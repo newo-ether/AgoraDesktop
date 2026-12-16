@@ -53,7 +53,7 @@ public sealed class WebTitleCapsule : Panel
         string identity = conversationId is null ? "new-chat" : string.IsNullOrEmpty(title) ? "brand" :
             System.Text.Json.JsonSerializer.Serialize(new[] { conversationId, title });
         bool changed = _initialized && identity != _identity;
-        _reduced = reduced; _newChat = conversationId is null && string.IsNullOrEmpty(subtitle);
+        _reduced = reduced; _newChat = conversationId is null;
         if (changed)
         {
             var previous = new StackPanel { VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
@@ -70,12 +70,13 @@ public sealed class WebTitleCapsule : Panel
             _widthFrom = _drawWidth; _widthStarted = _fadeStarted;
             _deadline = _fadeStarted + (long)(System.Diagnostics.Stopwatch.Frequency * .4);
         }
-        bool hasSubtitle = !_newChat && !string.IsNullOrEmpty(subtitle);
+        bool hasSubtitle = !_newChat && title.Length > 0 && !string.IsNullOrEmpty(subtitle);
         _title.Text = _newChat ? "" : string.IsNullOrEmpty(title) ? "Agora" : SingleLine(title);
         _title.IsVisible = !_newChat;
         _title.FontSize = hasSubtitle ? 15 : string.IsNullOrEmpty(title) ? 20 : 17;
         _title.LineHeight = hasSubtitle ? 20 : string.IsNullOrEmpty(title) ? 26 : 22;
-        _subtitle.Text = subtitle is null ? null : SingleLine(subtitle); _subtitle.IsVisible = hasSubtitle;
+        _subtitle.Text = hasSubtitle ? SingleLine(subtitle!) : null;
+        _subtitle.IsVisible = hasSubtitle;
         _identity = identity; _initialized = true;
         InvalidateMeasure();
         if (changed) _clock.Start();

@@ -63,8 +63,9 @@ public partial class MainWindow
     {
         var conversation = _graph?.Conversation ?? _conversations.FirstOrDefault(value => value.Id == _conversationId);
         var usage = _contextConversation == _conversationId ? _contextUsage : null;
-        string context = UiText.Get("Context") + " · " + (usage?.UsageLabel ?? "—");
-        TitleCapsule.Update(conversation?.Id, conversation?.Title ?? "", context, ReducedMotion);
+        string title = conversation?.Title?.Trim() ?? "";
+        string? subtitle = title.Length > 0 && usage is { EstimatedTokens: > 0 } ? UiText.ContextLabel(usage) : null;
+        TitleCapsule.Update(conversation?.Id, title, subtitle, ReducedMotion);
     }
 
     private void ApplyContextUsage(ContextUsage? usage, bool animate)
@@ -73,7 +74,7 @@ public partial class MainWindow
         UpdateChatTitle();
         _contextRing.UpdateValue(usage?.Fraction ?? 0, ReducedMotion, animate);
         _contextRing.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable(usage?.OverCompactThreshold == true ? "Error" : "Primary"));
-        AutomationProperties.SetName(ContextButton, usage is null ? "Context" : "Context: " + usage.UsageLabel);
+        AutomationProperties.SetName(ContextButton, usage is null ? UiText.Get("Context") : UiText.Get("Context") + ": " + UiText.ContextLabel(usage));
         if (usage is not null) _contextMenuBody?.Update(usage, ReducedMotion, animate);
         else if (_contextMenuBody is not null) _moreMenu?.Close();
     }

@@ -41,6 +41,11 @@ internal static class UiText
         };
     }
 
+    internal static string ContextLabel(ContextUsage usage) =>
+        Get("~%1$s / %2$s tokens")
+            .Replace("%1$s", ContextUsage.CompactLabel(usage.EstimatedTokens))
+            .Replace("%2$s", ContextUsage.CompactLabel(usage.TokenBudget));
+
     public static string Get(string text) => language != "en" && Strings.TryGetValue(text, out var translations)
         && translations.TryGetValue(language, out var translated) ? translated : text;
 }

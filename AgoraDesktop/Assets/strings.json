@@ -5221,6 +5221,19 @@
     "ar": "الموقع الإلكتروني",
     "vi": "Trang web"
   },
+  "Welcome to Agora.": {
+    "zh": "欢迎使用 Agora。",
+    "zh-Hant": "歡迎使用 Agora。",
+    "es": "Bienvenido a Agora.",
+    "fr": "Bienvenue sur Agora.",
+    "de": "Willkommen bei Agora.",
+    "ru": "Добро пожаловать в Agora.",
+    "pt-BR": "Bem-vindo ao Agora.",
+    "ja": "Agora へようこそ。",
+    "ko": "Agora에 오신 것을 환영합니다.",
+    "ar": "مرحبًا بك في Agora.",
+    "vi": "Chào mừng đến với Agora."
+  },
   "When disabled, single-dollar expressions such as $ x $ remain ordinary text. Other math delimiters are unchanged.": {
     "zh": "关闭后，$ x $ 这类单美元符号表达式将按普通文本显示，其他数学公式分隔符不受影响。",
     "zh-Hant": "關閉後，$ x $ 這類單美元符號運算式會以一般文字顯示，其他數學公式分隔符不受影響。",
@@ -5259,5 +5272,15 @@
     "ko": "매우 높음",
     "ar": "عالٍ جدًا",
     "vi": "Rất cao"
+  },
+  "~%1$s / %2$s tokens": {
+    "zh": "约 %1$s / %2$s tokens",
+    "zh-Hant": "約 %1$s / %2$s tokens",
+    "fr": "~%1$s / %2$s jetons",
+    "de": "~%1$s / %2$s Tokens",
+    "ru": "~%1$s / %2$s токенов",
+    "ja": "約 %1$s / %2$s tokens",
+    "ko": "약 %1$s / %2$s tokens",
+    "vi": "~%1$s / %2$s token"
   }
 }

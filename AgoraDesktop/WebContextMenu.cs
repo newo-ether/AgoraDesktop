@@ -29,7 +29,7 @@ public sealed class WebContextMenu : Border
 
     public void Update(ContextUsage usage, bool reduced, bool animate = true)
     {
-        Usage.Text = usage.UsageLabel; Percent.Text = usage.PercentLabel;
+        Usage.Text = UiText.ContextLabel(usage); Percent.Text = usage.PercentLabel;
         Bar.Update(usage, reduced, animate);
         Legend.Children.Clear();
         foreach (var part in usage.Parts)

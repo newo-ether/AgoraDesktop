@@ -133,7 +133,9 @@ public partial class MainWindow
         MessageColumn.Margin = new Thickness(8, 140, 8, bottom);
         Snackbar.Margin = new Thickness(0, 0, 0, bottom - 8 + 2);
         InteractionHost.Margin = new Thickness(12, 0, 12, Math.Max(0, ComposerHost.Bounds.Height - 4));
-        Welcome.Margin = new Thickness(24, 24, 24, 24 + Math.Max(0, bottom - 8 - 34));
+        // ChatWelcomeContent positions the top of the headline using half the 64dp app bar.
+        double welcomeTop = Math.Max(0, (Chat.Bounds.Height + 32 - ComposerHost.Bounds.Height) / 2);
+        Welcome.Margin = new Thickness(24, welcomeTop, 24, 0);
         UpdateScrollBottom();
     }
 }

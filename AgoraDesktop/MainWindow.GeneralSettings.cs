@@ -19,6 +19,7 @@ public partial class MainWindow
 {
     private void ApplyLanguage()
     {
+        UpdateWelcomeLanguage();
         DrawerTasksLabel.Text = Get("Tasks");
         DrawerNewChatLabel.Text = Get("New Chat");
         DrawerSettingsLabel.Text = Get("Settings");
