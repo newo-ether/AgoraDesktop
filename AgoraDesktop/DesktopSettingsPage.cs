@@ -130,6 +130,7 @@ public sealed class DesktopSettingsPage : Grid
             var corners = new CornerRadius(i == 0 ? 24 : 5, i == 0 ? 24 : 5, i == rows.Length - 1 ? 24 : 5, i == rows.Length - 1 ? 24 : 5);
             if (rows[i] is Button button) button.CornerRadius = corners;
             else if (rows[i] is Border border) border.CornerRadius = corners;
+            else if (rows[i] is DesktopModelGroup models) models.SetCorners(corners);
             else if (rows[i] is StackPanel { Children.Count: > 0 } groupRows && groupRows.Children[0] is Button header)
                 header.CornerRadius = corners;
             rows[i].Margin = new Thickness(0, i == 0 ? 0 : 2, 0, 0);

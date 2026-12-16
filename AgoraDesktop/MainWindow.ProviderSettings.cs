@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
@@ -293,6 +294,7 @@ public partial class MainWindow
     {
         if (_settingsPage is null || _settingsDestination != "models") return;
         var body = _settingsPage.Body;
+        var previous = body.GetVisualDescendants().OfType<DesktopModelSyncButton>().FirstOrDefault()?.Progress;
         body.Children.Clear();
         var providers = _runtime.ReadProviders();
         var enabled = _runtime.ReadEnabledModels();
@@ -327,7 +329,9 @@ public partial class MainWindow
         customRows.Add(DesktopSettingsPage.Add("SettingsAddCustomModel", "Add Custom Model", () => _ = OpenCustomModelDialogAsync()));
         body.Children.Add(DesktopSettingsPage.Group("Custom Models", customRows.ToArray()));
 
-        var fetchedRows = new List<Control> { BuildSyncRow(), BuildModelSearchField() };
+        var sync = new DesktopModelSyncButton(_syncingModels, ReducedMotion, previous);
+        sync.Click += (_, _) => _ = SyncAllModelsAsync(sync);
+        var fetchedRows = new List<Control> { sync, BuildModelSearchField() };
         string query = _modelSearchQuery.Trim();
         bool searchActive = query.Length > 0;
         bool any = false;
@@ -351,45 +355,13 @@ public partial class MainWindow
     private static string ModelDisplayName(IReadOnlyDictionary<string, string> aliases, string provider, string model) =>
         aliases.TryGetValue(provider + ":" + model, out var alias) && alias.Length > 0 ? alias : model;
 
-    private Control BuildSyncRow()
-    {
-        var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        labels.Children.Add(new TextBlock { Text = _syncingModels ? "Syncing..." : "Sync from All Providers",
-            FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium });
-        var description = new TextBlock { Text = "Fetch the latest model list for all configured APIs",
-            FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
-        description.Bind(TextBlock.ForegroundProperty, description.GetResourceObservable("Muted"));
-        labels.Children.Add(description);
-        // The phone crossfades the leading Refresh icon into a CircularProgressIndicator while syncing.
-        Control leading;
-        if (_syncingModels)
-        {
-            leading = new WebCircularProgress(24, 2.5, ReducedMotion) { VerticalAlignment = VerticalAlignment.Center };
-            leading.Bind(WebCircularProgress.ForegroundProperty, leading.GetResourceObservable("Primary"));
-        }
-        else
-        {
-            leading = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(SettingsControls.RefreshIcon), VerticalAlignment = VerticalAlignment.Center };
-            leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
-        }
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,Auto") };
-        grid.Children.Add(leading); Grid.SetColumn(labels, 2); grid.Children.Add(labels);
-        var row = new Button { Name = "SettingsModelsSync", Content = grid, Padding = new Thickness(16, 12, 16, 12),
-            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Classes = { "preview" }, IsEnabled = !_syncingModels };
-        row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
-        Avalonia.Automation.AutomationProperties.SetName(row, "Sync from All Providers");
-        row.Click += (_, _) => _ = SyncAllModelsAsync();
-        return row;
-    }
-
-    private async Task SyncAllModelsAsync()
+    private async Task SyncAllModelsAsync(DesktopModelSyncButton button)
     {
         if (_syncingModels || _pageDialog is not null) return;
         var targets = _runtime.ReadProviders().Where(p => _runtime.ProviderStatus(p).Configured).Select(p => p.Name).ToList();
         if (targets.Count == 0) { Notice("Configure a provider before syncing."); return; }
         _syncingModels = true;
-        RenderModelsSettings();
+        button.SetSyncing(true);
         var synced = 0;
         var failures = new List<string>();
         try
@@ -462,30 +434,27 @@ public partial class MainWindow
         string status = $"{enabledCount} enabled · {models.Count} " + (searchActive ? "matches" : "total");
         var arrow = new WebIcon { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
         arrow.Bind(WebIcon.ForegroundProperty, arrow.GetResourceObservable("Muted"));
-        var group = new StackPanel();
-        DesktopSettingsReveal? reveal = null;
+        DesktopModelGroup group = null!;
         var header = DesktopSettingsPage.Row("SettingsModelGroup" + SafeName(key), provider.Name, status,
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () =>
             {
                 _modelGroupExpanded[key] = expanded = !expanded;
                 Update(true);
             }, arrow);
-        group.Children.Add(header);
+        group = new DesktopModelGroup(header, () =>
+        {
+            var block = new StackPanel();
+            foreach (var model in models)
+                block.Children.Add(BuildModelRow(provider, model, enabledKeys, aliases, prefix));
+            return block;
+        }, ReducedMotion);
         rows.Add(group);
         Update(false);
 
         void Update(bool animate)
         {
             arrow.Data = StreamGeometry.Parse(expanded ? ChevronUpIcon : ChevronDownIcon);
-            if (expanded && reveal is null)
-            {
-                var block = new StackPanel { Spacing = 2, Margin = new Thickness(0, 2, 0, 0) };
-                foreach (var model in models)
-                    block.Children.Add(BuildModelRow(provider, model, enabledKeys, aliases, prefix));
-                reveal = new DesktopSettingsReveal(block, !animate, ReducedMotion, vertical: true) { Name = "ModelBlock" + SafeName(key) };
-                group.Children.Add(reveal);
-            }
-            reveal?.SetExpanded(expanded);
+            group.SetExpanded("ModelBlock" + SafeName(key), expanded, animate);
         }
     }
 
@@ -513,7 +482,7 @@ public partial class MainWindow
         // alias never renders the same string twice.
         var row = DesktopSettingsPage.Row(namePrefix + "Model" + SafeName(provider.Name + model),
             ModelDisplayName(aliases, provider.Name, model), provider.Name, null, () => { }, trailing);
-        row.CornerRadius = new CornerRadius(5);
+        row.CornerRadius = default;
         return row;
     }
 
