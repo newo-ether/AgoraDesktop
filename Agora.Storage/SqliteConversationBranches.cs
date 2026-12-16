@@ -1,0 +1,136 @@
+using Agora.Runtime;
+using Microsoft.Data.Sqlite;
+
+namespace Agora.Storage;
+
+public sealed partial class SqliteConversationStore
+{
+    public bool SelectMessageBranch(string conversationId, StoredMessage expected, string childId,
+        IReadOnlyList<BranchSelection> expectedSelections, long at)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            var messages = ReadMessages(transaction, conversationId);
+            var runs = ReadRuns(transaction, conversationId);
+            if (runs.Any(run => run.IsLive) || messages.SingleOrDefault(row => row.Id == expected.Id) != expected ||
+                !SelectionsEqual(ReadSelections(transaction, "message_selections", conversationId), expectedSelections))
+                throw new InvalidOperationException("Branch target changed or the conversation is busy.");
+            var child = messages.SingleOrDefault(row => row.Id == childId);
+            if (child is null || child.ParentId != expected.ParentId || child.Role != expected.Role ||
+                expected.ConversationId != conversationId ||
+                child.Role == StoredMessageRole.User && (HasToolSegments(child) || HasToolSegments(expected)) ||
+                child.Id.StartsWith("compact_", StringComparison.Ordinal) || expected.Id.StartsWith("compact_", StringComparison.Ordinal))
+                throw new ArgumentException("Branch selection requires an ordinary sibling.", nameof(childId));
+            WriteSelection(transaction, "message_selections", conversationId, new(child.ParentId, child.Id));
+            SelectRunAncestry(transaction, runs, child.RunId);
+            TouchTree(transaction, conversationId, at, false);
+            CommitChange(transaction, conversationId);
+            return true;
+        }
+    }
+
+    public bool DeleteMessageBranch(string conversationId, StoredMessage expected,
+        IReadOnlyList<BranchSelection> expectedSelections, long at)
+    {
+        if (expected.ConversationId != conversationId)
+            throw new InvalidOperationException("Deletion target belongs to another conversation.");
+        if (expected.Id.StartsWith("compact_", StringComparison.Ordinal))
+            throw new ArgumentException("Compact deletion has target-only semantics.", nameof(expected));
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            var messages = ReadMessages(transaction, conversationId);
+            var runs = ReadRuns(transaction, conversationId);
+            if (messages.All(row => row.Id != expected.Id)) return false;
+            if (expected.ConversationId != conversationId || messages.Single(row => row.Id == expected.Id) != expected ||
+                runs.Any(run => run.IsLive) || !SelectionsEqual(ReadSelections(transaction, "message_selections", conversationId), expectedSelections))
+                throw new InvalidOperationException("Deletion target changed or the conversation is busy.");
+            var removed = new HashSet<string>(StringComparer.Ordinal) { expected.Id };
+            var pending = new Queue<string>(); pending.Enqueue(expected.Id);
+            while (pending.TryDequeue(out var parent))
+                foreach (var child in messages.Where(row => row.ParentId == parent))
+                    if (removed.Add(child.Id)) pending.Enqueue(child.Id);
+            var emptyRuns = runs.Where(run => messages.Where(row => row.RunId == run.Id).All(row => removed.Contains(row.Id)))
+                .Select(run => run.Id).ToHashSet(StringComparer.Ordinal);
+            // An empty ancestor is retained whenever a surviving Run still depends on it.
+            bool changed;
+            do
+            {
+                changed = false;
+                foreach (var run in runs.Where(run => run.ParentRunId is not null && !emptyRuns.Contains(run.Id)))
+                    changed |= emptyRuns.Remove(run.ParentRunId!);
+            } while (changed);
+            var repaired = RepairMessageSelections(ReadSelections(transaction, "message_selections", conversationId), messages, removed);
+            Execute(transaction, "DELETE FROM message_selections WHERE conversation_id=$c", ("$c", conversationId));
+            foreach (var edge in repaired) WriteSelection(transaction, "message_selections", conversationId, edge);
+            var runEdges = RepairRunSelections(ReadSelections(transaction, "run_selections", conversationId), runs, emptyRuns);
+            Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c", ("$c", conversationId));
+            foreach (var edge in runEdges) WriteSelection(transaction, "run_selections", conversationId, edge);
+            Execute(transaction, "PRAGMA defer_foreign_keys=ON");
+            foreach (var id in removed) Execute(transaction, "DELETE FROM messages WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
+            foreach (var id in emptyRuns) Execute(transaction, "DELETE FROM runs WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
+            var survivingRuns = runs.Where(run => !emptyRuns.Contains(run.Id)).ToArray();
+            var replacement = repaired.SingleOrDefault(edge => edge.ParentId == expected.ParentId)?.ChildId;
+            if (replacement is not null) SelectRunAncestry(transaction, survivingRuns, messages.Single(row => row.Id == replacement).RunId);
+            if (removed.Count == messages.Count)
+                Execute(transaction, "DELETE FROM conversations WHERE id=$c", ("$c", conversationId));
+            else TouchTree(transaction, conversationId, at, true);
+            CommitChange(transaction, conversationId);
+            return true;
+        }
+    }
+
+    private static bool HasToolSegments(StoredMessage message) => message.Payload.Element.TryGetProperty("segments", out var segments) &&
+        segments.EnumerateArray().Any(segment => segment.TryGetProperty("type", out var type) && type.GetString() == "tool");
+
+    private static IReadOnlyList<BranchSelection> RepairMessageSelections(IReadOnlyList<BranchSelection> edges,
+        IReadOnlyList<StoredMessage> rows, HashSet<string> removed)
+    {
+        var result = new List<BranchSelection>();
+        foreach (var edge in edges)
+        {
+            if (edge.ParentId is not null && removed.Contains(edge.ParentId)) continue;
+            if (!removed.Contains(edge.ChildId)) { result.Add(edge); continue; }
+            var old = rows.Single(row => row.Id == edge.ChildId);
+            var siblings = rows.Where(row => row.ParentId == old.ParentId && row.Role == old.Role &&
+                (row.Role == StoredMessageRole.Model || !HasToolSegments(row)))
+                .OrderBy(row => row.Timestamp).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
+            int index = Array.FindIndex(siblings, row => row.Id == old.Id);
+            var replacement = index < 0 ? null : siblings.Skip(index + 1).FirstOrDefault(row => !removed.Contains(row.Id)) ??
+                siblings.Take(index).LastOrDefault(row => !removed.Contains(row.Id));
+            if (replacement is not null) result.Add(new(edge.ParentId, replacement.Id));
+        }
+        return result;
+    }
+    private static IReadOnlyList<BranchSelection> RepairRunSelections(IReadOnlyList<BranchSelection> edges,
+        IReadOnlyList<StoredRun> rows, HashSet<string> removed)
+    {
+        var result = new List<BranchSelection>();
+        foreach (var edge in edges)
+        {
+            if (edge.ParentId is not null && removed.Contains(edge.ParentId)) continue;
+            if (!removed.Contains(edge.ChildId)) { result.Add(edge); continue; }
+            var old = rows.Single(row => row.Id == edge.ChildId);
+            var siblings = rows.Where(row => row.ParentRunId == old.ParentRunId).OrderBy(row => row.StartedAt)
+                .ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
+            int index = Array.FindIndex(siblings, row => row.Id == old.Id);
+            var replacement = siblings.Skip(index + 1).FirstOrDefault(row => !removed.Contains(row.Id)) ??
+                siblings.Take(index).LastOrDefault(row => !removed.Contains(row.Id));
+            if (replacement is not null) result.Add(new(edge.ParentId, replacement.Id));
+        }
+        return result;
+    }
+    private void SelectRunAncestry(SqliteTransaction transaction, IReadOnlyList<StoredRun> rows, string id)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            if (!seen.Add(id)) throw new InvalidDataException("Run ancestry is cyclic.");
+            var run = rows.Single(value => value.Id == id);
+            WriteSelection(transaction, "run_selections", run.ConversationId, new(run.ParentRunId, run.Id));
+            if (run.ParentRunId is null) return;
+            id = run.ParentRunId;
+        }
+    }
+}

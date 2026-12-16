@@ -1,0 +1,72 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed record SystemPromptChoice(string Id, string Title, string Content);
+
+public sealed partial class DesktopRuntime
+{
+    private readonly ConcurrentDictionary<string, string> draftSystemPrompts = new(StringComparer.Ordinal);
+
+    public IReadOnlyList<SystemPromptChoice> ReadSystemPrompts()
+    {
+        var settings = Settings.Read().Element;
+        if (!settings.TryGetProperty("systemPrompts", out var items)) return [];
+        if (items.ValueKind != JsonValueKind.Array) throw new InvalidDataException("System prompt catalog is invalid.");
+        var result = items.EnumerateArray().Select(item => new SystemPromptChoice(
+            item.GetProperty("id").GetString()!, item.GetProperty("title").GetString()!,
+            item.TryGetProperty("content", out var content) ? content.GetString() ?? "" : "")).ToArray();
+        if (result.Any(item => string.IsNullOrWhiteSpace(item.Id)) || result.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != result.Length)
+            throw new InvalidDataException("System prompt identities are invalid.");
+        return result;
+    }
+
+    public string? ReadConversationSystemPromptId(string conversationId)
+    {
+        var conversation = Store.ReadSnapshot(conversationId)?.Conversation;
+        if (conversation is null) return draftSystemPrompts.GetValueOrDefault(conversationId);
+        return conversation.Payload.Element.TryGetProperty("systemPromptId", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    }
+
+    public Task SetConversationSystemPromptAsync(string conversationId, string? promptId, CancellationToken token = default) =>
+        Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
+        {
+            if (promptId is not null && !ReadSystemPrompts().Any(item => item.Id == promptId))
+                throw new InvalidOperationException("System prompt is no longer available.");
+            var conversation = Store.ReadSnapshot(conversationId)?.Conversation;
+            if (conversation is not null) Store.SetConversationSystemPrompt(conversation, promptId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            else if (promptId is null) draftSystemPrompts.TryRemove(conversationId, out _);
+            else draftSystemPrompts[conversationId] = promptId;
+            return true;
+        }, token);
+
+    private JsonObjectPayload NewConversationPrompt(string conversationId) => new(new JsonObject
+    {
+        ["systemPromptId"] = draftSystemPrompts.GetValueOrDefault(conversationId),
+        ["conversationSettings"] = InitialChatSettings(conversationId)
+    }.ToJsonString());
+
+    private async ValueTask<CompiledPrompt> ResolveConversationPromptAsync(OpenAiChatConfiguration configuration, string? conversationId,
+        CancellationToken token)
+    {
+        async ValueTask<CompiledPrompt> Fallback()
+        {
+            var text = await configuration.ResolveSystemPromptAsync(token).ConfigureAwait(false);
+            return new(text is null ? null : PromptTemplate.ExpandLegacy(text,
+                BuildPromptValues(configuration.Model, PromptTemplate.LegacyVariables(text))));
+        }
+        if (conversationId is null) return await Fallback().ConfigureAwait(false);
+        string? selected = ReadConversationSystemPromptId(conversationId);
+        var settings = Settings.Read().Element;
+        string? active = settings.TryGetProperty("activeSystemPromptId", out var activeId) && activeId.ValueKind == JsonValueKind.String ? activeId.GetString() : null;
+        string? id = selected ?? active;
+        if (id is null) return await Fallback().ConfigureAwait(false);
+        var item = ReadSystemPrompts().SingleOrDefault(item => item.Id == id);
+        if (item is null) throw new InvalidOperationException("Selected system prompt is missing; it was not replaced silently.");
+        var raw = settings.GetProperty("systemPrompts").EnumerateArray().Single(value => value.GetProperty("id").GetString() == id);
+        return PromptTemplate.Compile(raw, BuildPromptValues(configuration.Model, PromptTemplate.Variables(raw)));
+    }
+}

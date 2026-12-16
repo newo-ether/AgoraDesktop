@@ -1,0 +1,177 @@
+using System.Text.Json;
+using Agora.Runtime;
+
+namespace Agora.Storage;
+
+public sealed record ScheduledAgentTask(string Id, string Name, string Prompt, string Cron, DateTimeOffset? RunAt,
+    string Model, string SystemPrompt, string TimeZone, bool Enabled = false, DateTimeOffset? NextFireAt = null, long Revision = 0, string? NativePayload = null);
+public sealed record ConversationLoop(string ConversationId, int IntervalSeconds, int MaxCycles, string Prompt,
+    bool Active, DateTimeOffset? NextFireAt, int CycleCount = 0, long Revision = 0);
+public sealed record AutomationHistory(string Id, string Kind, string SourceId, string ConversationId, DateTimeOffset StartedAt,
+    string Status, string? RunId = null, string? Detail = null);
+
+// Definitions and occurrence claims share one document; the runtime persists it with the graph.
+public sealed partial class AutomationStore
+{
+    private sealed record Document(int Version, ScheduledAgentTask[] Tasks, ConversationLoop[] Loops, AutomationHistory[] History);
+    private readonly object gate = new();
+    private readonly string path;
+    private readonly SqliteConversationStore? storage;
+    private Document document;
+    private Document Data => storage is null ? document : DecodeDocument(storage.ReadAutomationState()
+        ?? throw new InvalidDataException("Automation state is missing."));
+
+    public AutomationStore(string root, SqliteConversationStore? storage = null)
+    {
+        path = Path.Combine(root, "automation.json");
+        this.storage = storage;
+        string? saved = storage?.ReadAutomationState();
+        document = saved is not null ? DecodeDocument(saved) : File.Exists(path) ? DecodeDocument(File.ReadAllText(path)) : new(1, [], [], []);
+        if (storage is not null && saved is null)
+            document = DecodeDocument(storage.InitializeAutomationState(JsonSerializer.Serialize(document)));
+    }
+
+    private static Document DecodeDocument(string json)
+    {
+        var value = JsonSerializer.Deserialize<Document>(json) ?? throw new InvalidDataException("Invalid automation store.");
+        if (value.Version != 1 || value.Tasks is null || value.Loops is null || value.History is null ||
+            value.Tasks.Select(task => task.Id).Distinct(StringComparer.Ordinal).Count() != value.Tasks.Length ||
+            value.Loops.Select(loop => loop.ConversationId).Distinct(StringComparer.Ordinal).Count() != value.Loops.Length)
+            throw new InvalidDataException("Unsupported or duplicated automation data.");
+        return value;
+    }
+    public IReadOnlyList<ScheduledAgentTask> Tasks { get { lock (gate) return Data.Tasks.ToArray(); } }
+    public (ConversationLoop? Loop, bool Running) ReadLoopStatus(string conversationId)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            var loop = data.Loops.FirstOrDefault(item => item.ConversationId == conversationId && item.Active);
+            return (loop, loop is not null && data.History.LastOrDefault(item =>
+                item.Kind == "loop" && item.ConversationId == conversationId)?.Status == "claimed");
+        }
+    }
+
+    public IReadOnlyList<ConversationLoop> Loops { get { lock (gate) return Data.Loops.ToArray(); } }
+    public IReadOnlyList<AutomationHistory> History { get { lock (gate) return Data.History.ToArray(); } }
+    public void SaveTask(ScheduledAgentTask value, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value.Id); ArgumentException.ThrowIfNullOrWhiteSpace(value.Name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(value.Prompt); ArgumentException.ThrowIfNullOrWhiteSpace(value.Model);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(value.TimeZone);
+        if (value.Enabled && value.RunAt is null && string.IsNullOrWhiteSpace(value.Cron)) throw new ArgumentException("An enabled task requires a schedule.");
+        if (value.RunAt is not null && !string.IsNullOrWhiteSpace(value.Cron)) throw new ArgumentException("A one-shot cannot also have a recurring schedule.");
+        var next = value.RunAt ?? (string.IsNullOrWhiteSpace(value.Cron) ? null : CronExpression.Parse(value.Cron).Next(now, zone));
+        if (value.Enabled && (next is null || next <= now)) throw new ArgumentException("Enabled task must have a future occurrence.");
+        lock (gate)
+        {
+            var data = Data;
+            var previous = data.Tasks.SingleOrDefault(item => item.Id == value.Id);
+            var saved = value with { Revision = checked((previous?.Revision ?? -1) + 1), NextFireAt = value.Enabled ? next : null };
+            Commit(data with { Tasks = data.Tasks.Where(item => item.Id != value.Id).Append(saved).ToArray() });
+        }
+    }
+    public void DeleteTask(string id)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            Commit(data with { Tasks = data.Tasks.Where(value => value.Id != id).ToArray() });
+        }
+    }
+    public ConversationLoop StartLoop(string conversation, int seconds, int maximum, string? prompt, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(conversation);
+        if (seconds is < 10 or > 604800 || maximum is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(seconds));
+        lock (gate)
+        {
+            var data = Data;
+            var previous = data.Loops.SingleOrDefault(value => value.ConversationId == conversation);
+            if (previous?.Active == true) throw new InvalidOperationException("A Loop is already active.");
+            var saved = new ConversationLoop(conversation, seconds, maximum, string.IsNullOrWhiteSpace(prompt) ? "Continue." : prompt.Trim(), true,
+                now.AddSeconds(seconds), Revision: checked((previous?.Revision ?? -1) + 1));
+            Commit(data with { Loops = data.Loops.Where(value => value.ConversationId != conversation).Append(saved).ToArray() });
+            return saved;
+        }
+    }
+    public void StopLoop(string conversation)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            Commit(data with { Loops = data.Loops.Select(value => value.ConversationId == conversation ? value with
+                { Active = false, NextFireAt = null, Revision = checked(value.Revision + 1) } : value).ToArray() });
+        }
+    }
+    public bool ClaimTask(ScheduledAgentTask expected, string conversation, DateTimeOffset now, bool manual = false)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            if (!data.Tasks.Contains(expected) || (!manual && (!expected.Enabled || expected.NextFireAt > now || expected.NextFireAt is null))) return false;
+            var next = manual ? expected.NextFireAt : expected.RunAt is null ? CronExpression.Parse(expected.Cron).Next(now, TimeZoneInfo.FindSystemTimeZoneById(expected.TimeZone)) : null;
+            var claimed = manual ? expected : expected with { NextFireAt = next, Enabled = next is not null, Revision = checked(expected.Revision + 1) };
+            Commit(data with { Tasks = data.Tasks.Select(value => value == expected ? claimed : value).ToArray(),
+                History = data.History.Append(new AutomationHistory(Guid.NewGuid().ToString("N"), "task", expected.Id, conversation, now, "claimed")).ToArray() });
+            return true;
+        }
+    }
+    public ConversationLoop? ClaimLoop(ConversationLoop expected, DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            if (!data.Loops.Contains(expected) || !expected.Active || expected.NextFireAt > now || expected.NextFireAt is null) return null;
+            var count = checked(expected.CycleCount + 1);
+            var claimed = expected with { CycleCount = count, Active = count < expected.MaxCycles,
+                NextFireAt = count < expected.MaxCycles ? now.AddSeconds(expected.IntervalSeconds) : null };
+            Commit(data with { Loops = data.Loops.Select(value => value == expected ? claimed : value).ToArray(),
+                History = data.History.Append(new AutomationHistory(Guid.NewGuid().ToString("N"), "loop", expected.ConversationId, expected.ConversationId, now, "claimed")).ToArray() });
+            return claimed;
+        }
+    }
+    public void Finish(string kind, string source, string conversation, string status, string? runId, string? detail, DateTimeOffset now,
+        ConversationLoop? claimed = null)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            var history = data.History.LastOrDefault(value => value.Kind == kind && value.SourceId == source && value.ConversationId == conversation && value.Status == "claimed");
+            if (history is null) return;
+            Commit(data with { History = data.History.Select(value => value.Id == history.Id ? value with { Status = status, RunId = runId, Detail = detail } : value).ToArray(),
+                Loops = claimed is null ? data.Loops : data.Loops.Select(value => value == claimed && value.Active ? value with
+                    { NextFireAt = now.AddSeconds(value.IntervalSeconds) } : value).ToArray() });
+        }
+    }
+    public void ReconcileStartup(DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            Commit(data with
+            {
+                Loops = data.Loops.Select(value => value with { Active = false, NextFireAt = null, Revision = checked(value.Revision + 1) }).ToArray(),
+                Tasks = data.Tasks.Select(value => !value.Enabled ? value : value.RunAt is { } once ? value with { Enabled = once > now, NextFireAt = once > now ? once : null } :
+                    value with { NextFireAt = CronExpression.Parse(value.Cron).Next(now, TimeZoneInfo.FindSystemTimeZoneById(value.TimeZone)) }).ToArray(),
+                History = data.History.Select(value => value.Status == "claimed" ? value with { Status = "interrupted", Detail = "Process ended; occurrence was not replayed." } : value).ToArray()
+            });
+        }
+    }
+    private void Commit(Document next)
+    {
+        if (storage is not null)
+        {
+            storage.WriteAutomationState(JsonSerializer.Serialize(next));
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { JsonSerializer.Serialize(stream, next); stream.Flush(flushToDisk: true); }
+            File.Move(temporary, path, overwrite: true); document = next;
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+}

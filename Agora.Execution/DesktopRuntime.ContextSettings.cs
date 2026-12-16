@@ -1,0 +1,41 @@
+using System.Text.Json.Nodes;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed record DesktopContextOptions(int Window = 262144, bool Visualize = false, bool CompactEnabled = false,
+    int ThresholdPercent = 90, int RetainCount = 8, bool PreserveSystemPrompt = true, string? Model = null,
+    string Prompt = "Summarize the older conversation accurately for later continuation.");
+
+public sealed partial class DesktopRuntime
+{
+    public DesktopContextOptions ReadContextOptions()
+    {
+        var settings = Settings.Read().Element;
+        string? Text(string key) => settings.TryGetProperty(key, out var value) ? value.GetString() : null;
+        return new(ReadGenerationDefaults().ContextWindow ?? 262144, ReadSwitch("visualizeContextRollout", false),
+            ReadSwitch("contextCompactEnabled", false), SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100),
+            SettingInt(settings, "contextCompactRetainCount", 8, 0, int.MaxValue), ReadSwitch("contextCompactPreserveSystemPrompt", true),
+            Text("contextCompactModel"), Text("contextCompactPrompt") ?? new DesktopContextOptions().Prompt);
+    }
+
+    public void ConfigureContext(DesktopContextOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Window is < 4096 or > 1048576 || options.ThresholdPercent is < 50 or > 100 || options.RetainCount < 0)
+            throw new ArgumentOutOfRangeException(nameof(options));
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.Prompt);
+        if (options.Model is not null) ArgumentException.ThrowIfNullOrWhiteSpace(options.Model);
+        Settings.Update(settings =>
+        {
+            settings["contextTokenBudget"] = options.Window;
+            settings["visualizeContextRollout"] = options.Visualize;
+            settings["contextCompactEnabled"] = options.CompactEnabled;
+            settings["contextCompactThresholdPercent"] = options.ThresholdPercent;
+            settings["contextCompactRetainCount"] = options.RetainCount;
+            settings["contextCompactPreserveSystemPrompt"] = options.PreserveSystemPrompt;
+            settings["contextCompactModel"] = options.Model;
+            settings["contextCompactPrompt"] = options.Prompt;
+        });
+    }
+}

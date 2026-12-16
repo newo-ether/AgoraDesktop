@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Agora.Runtime/Agora.Runtime.csproj" />
+    <ProjectReference Include="../Agora.Storage/Agora.Storage.csproj" />
+    <ProjectReference Include="../Agora.Providers/Agora.Providers.csproj" />
+    <InternalsVisibleTo Include="Agora.Runtime.Tests" />
+  </ItemGroup>
+</Project>

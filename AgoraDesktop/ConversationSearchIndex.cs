@@ -1,0 +1,61 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Agora.Execution;
+using Agora.Storage;
+using Markdig;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+
+namespace AgoraDesktop;
+
+public static class ConversationSearchIndex
+{
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().UsePipeTables().Build();
+
+    public static IReadOnlyList<WebSearchMatch> Find(DurableGraphSnapshot graph, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        var result = new List<WebSearchMatch>();
+        foreach (var row in DesktopRuntime.SelectedMessages(graph))
+        {
+            if (row.Role is not (StoredMessageRole.User or StoredMessageRole.Model) ||
+                row.Id.StartsWith("compact_", StringComparison.Ordinal) || row.Id.StartsWith("tool_", StringComparison.Ordinal) ||
+                row.Id.StartsWith("result_", StringComparison.Ordinal) ||
+                row.Payload.Element.TryGetProperty("segments", out var segments) && row.Role == StoredMessageRole.User &&
+                segments.EnumerateArray().Any(segment => segment.TryGetProperty("toolResult", out _))) continue;
+            string source = row.Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";
+            var hidden = new List<(int Start, int End)>();
+            if (row.Role == StoredMessageRole.Model) Visit(Markdown.Parse(source, Pipeline), source, hidden);
+            int from = 0;
+            while (from <= source.Length - query.Length)
+            {
+                int index = source.IndexOf(query, from, StringComparison.OrdinalIgnoreCase);
+                if (index < 0) break;
+                if (!hidden.Any(range => index >= range.Start && index + query.Length <= range.End))
+                    result.Add(new WebSearchMatch(row.Id, index, index + query.Length));
+                from = index + query.Length;
+            }
+        }
+        return result;
+    }
+
+    private static void Visit(MarkdownObject node, string source, List<(int Start, int End)> hidden)
+    {
+        if (node is LinkInline link)
+        {
+            if (link.IsImage) { hidden.Add((link.Span.Start, link.Span.End + 1)); return; }
+            if (link.UrlSpan.Start >= 0) hidden.Add((link.UrlSpan.Start, link.UrlSpan.End + 1));
+            if (link.TitleSpan.Start >= 0) hidden.Add((link.TitleSpan.Start, link.TitleSpan.End + 1));
+        }
+        if (node is LinkReferenceDefinitionGroup) { hidden.Add((node.Span.Start, node.Span.End + 1)); return; }
+        if (node is FencedCodeBlock)
+        {
+            int end = source.IndexOf('\n', node.Span.Start);
+            hidden.Add((node.Span.Start, end < 0 ? source.Length : end));
+        }
+        if (node is ContainerBlock block) foreach (var child in block) Visit(child, source, hidden);
+        if (node is LeafBlock { Inline: { } content }) Visit(content, source, hidden);
+        if (node is ContainerInline inline) foreach (var child in inline) Visit(child, source, hidden);
+    }
+}

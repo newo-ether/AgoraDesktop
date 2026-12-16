@@ -1,0 +1,189 @@
+using System.Text.Json;
+using Agora.Runtime;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed partial class DesktopRuntime
+{
+    public AutomationStore Automation { get; private set; } = null!;
+    private readonly object automationGate = new();
+    private readonly Dictionary<string, OpenAiChatConfiguration> automationProviders = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task> automationRuns = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource automationStop = new();
+    private Task automationPump = Task.CompletedTask;
+    private TimeProvider automationClock = TimeProvider.System;
+    public string? AutomationError { get; private set; }
+
+    private void InitializeAutomation(TimeProvider? clock)
+    {
+        automationClock = clock ?? TimeProvider.System;
+        Automation = new AutomationStore(Paths.Root, Store);
+        Automation.ReconcileStartup(automationClock.GetUtcNow());
+        automationPump = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(automationStop.Token).ConfigureAwait(false))
+                    try { await TickAutomationAsync().ConfigureAwait(false); AutomationError = null; }
+                    catch (Exception error) { AutomationError = error.GetType().Name; }
+            }
+            catch (OperationCanceledException) when (automationStop.IsCancellationRequested) { }
+        });
+    }
+
+    // Only an explicitly supplied session configuration may authorize a scheduled Provider call.
+    public void RegisterAutomationProvider(OpenAiChatConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        lock (automationGate)
+            if (!catalogOwners.ContainsKey(configuration.Model)) automationProviders[configuration.Model] = configuration;
+    }
+
+    public event Action<string>? LoopChanged;
+
+    public ConversationLoop StartLoop(string conversationId, int intervalSeconds, int maxCycles = 10, string? prompt = null)
+    {
+        if (Store.ReadSnapshot(conversationId) is null) throw new InvalidOperationException("Conversation is missing.");
+        var loop = Automation.StartLoop(conversationId, intervalSeconds, maxCycles, prompt, automationClock.GetUtcNow());
+        LoopChanged?.Invoke(conversationId);
+        return loop;
+    }
+    public void StopLoop(string conversationId)
+    {
+        Automation.StopLoop(conversationId);
+        LoopChanged?.Invoke(conversationId);
+    }
+
+    internal async Task TickAutomationAsync()
+    {
+        if (automationStop.IsCancellationRequested) return;
+        var now = automationClock.GetUtcNow();
+        foreach (var task in Automation.Tasks.Where(value => value.Enabled && value.NextFireAt <= now))
+            await LaunchAutomationAsync("task:" + task.Id, () => BeginTaskAsync(task, false, now)).ConfigureAwait(false);
+        foreach (var loop in Automation.Loops.Where(value => value.Active && value.NextFireAt <= now))
+            await LaunchAutomationAsync("loop:" + loop.ConversationId, () => BeginLoopAsync(loop, now)).ConfigureAwait(false);
+    }
+
+    private async Task LaunchAutomationAsync(string key, Func<Task<Task?>> begin)
+    {
+        TaskCompletionSource reserved;
+        lock (automationGate)
+        {
+            if (automationStop.IsCancellationRequested || automationRuns.ContainsKey(key) || automationRuns.Count >= 2) return;
+            reserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            automationRuns.Add(key, reserved.Task);
+        }
+        try
+        {
+            var pending = await begin().ConfigureAwait(false);
+            _ = CompleteAsync(pending);
+        }
+        catch { lock (automationGate) automationRuns.Remove(key); reserved.TrySetResult(); throw; }
+        async Task CompleteAsync(Task? pending)
+        {
+            try { if (pending is not null) await pending.ConfigureAwait(false); }
+            catch (Exception error) { AutomationError = error.GetType().Name; }
+            finally { lock (automationGate) automationRuns.Remove(key); reserved.TrySetResult(); }
+        }
+    }
+
+    public async Task<string?> RunTaskNowAsync(string taskId)
+    {
+        var task = Automation.Tasks.Single(value => value.Id == taskId);
+        string? conversation = null;
+        await LaunchAutomationAsync("task:" + task.Id, async () =>
+        {
+            var pending = await BeginTaskAsync(task, true, automationClock.GetUtcNow(), id => conversation = id).ConfigureAwait(false);
+            return pending;
+        }).ConfigureAwait(false);
+        return conversation;
+    }
+
+    private async Task<Task?> BeginTaskAsync(ScheduledAgentTask task, bool manual, DateTimeOffset now, Action<string>? accepted = null)
+    {
+        var conversation = Guid.NewGuid().ToString("N");
+        if (!Automation.ClaimTask(task, conversation, now, manual)) return null;
+        accepted?.Invoke(conversation);
+        OpenAiChatConfiguration? configuration;
+        lock (automationGate) automationProviders.TryGetValue(task.Model, out configuration);
+        if (configuration is null)
+        {
+            Automation.Finish("task", task.Id, conversation, "failed", null, "Session Provider configuration is required.", now);
+            return null;
+        }
+        try
+        {
+            var selected = configuration.WithSystemPrompt(_ => ValueTask.FromResult<string?>(task.SystemPrompt));
+            var request = BuildAutomationRequest(conversation, task.Prompt, selected);
+            var run = await generation.SendAsync(Host.OpenConversation(conversation), request, ResolveInstructions(selected),
+                automationStop.Token, BuildTools(conversation, selected, automation: true)).ConfigureAwait(false);
+            return ObserveAutomationAsync("task", task.Id, conversation, run);
+        }
+        catch (Exception error)
+        {
+            Automation.Finish("task", task.Id, conversation, "failed", null, error.GetType().Name, automationClock.GetUtcNow());
+            throw;
+        }
+    }
+
+    private async Task<Task?> BeginLoopAsync(ConversationLoop loop, DateTimeOffset now)
+    {
+        var session = Host.OpenConversation(loop.ConversationId);
+        // The mailbox makes the final FIFO check, persistent occurrence claim and Send one decision.
+        return await session.InvokeAsync(() =>
+        {
+            if (!session.CanAdmitAutomation) return null;
+            var graph = Store.ReadSnapshot(loop.ConversationId);
+            if (graph is null) { StopLoop(loop.ConversationId); return null; }
+            OpenAiChatConfiguration? configuration;
+            lock (automationGate) automationProviders.TryGetValue(graph.Conversation.ModelId ?? "", out configuration);
+            if (configuration is null) return null;
+            var claimed = Automation.ClaimLoop(loop, now);
+            if (claimed is null) return null;
+            LoopChanged?.Invoke(loop.ConversationId);
+            var request = BuildAutomationRequest(loop.ConversationId, loop.Prompt, configuration);
+            var run = session.StartAutomation(request, context => generation.ExecuteAutomationAsync(context,
+                ResolveInstructions(configuration, loop.ConversationId), BuildTools(loop.ConversationId, configuration, automation: true)), automationStop.Token);
+            return ObserveAutomationAsync("loop", loop.ConversationId, loop.ConversationId, run, claimed);
+        }).ConfigureAwait(false);
+    }
+
+    private DirectSendRequest BuildAutomationRequest(string conversation, string prompt, OpenAiChatConfiguration configuration)
+    {
+        var ordinary = BuildRequest(conversation, new JsonObjectPayload(JsonSerializer.Serialize(new { text = prompt })), configuration, null);
+        return new DirectSendRequest(conversation, ordinary.Input, configuration.Model, ordinary.ParentMessageId,
+            ordinary.ParentRunId, ordinary.NewConversation, ordinary.ConversationModelId, touchConversation: false,
+            expectedSelections: ordinary.ExpectedSelections);
+    }
+
+    private async Task ObserveAutomationAsync(string kind, string source, string conversation, ExecutionRun? run, ConversationLoop? claimed = null)
+    {
+        try
+        {
+            if (run is null) { Automation.Finish(kind, source, conversation, "busy", null, null, automationClock.GetUtcNow(), claimed); return; }
+            var result = await run.Completion.ConfigureAwait(false);
+            Automation.Finish(kind, source, conversation, result.Persisted ? result.Status.ToString().ToLowerInvariant() : "failed",
+                run.Identity.RunId, result.Error?.GetType().Name, automationClock.GetUtcNow(), claimed);
+        }
+        catch (Exception error)
+        {
+            Automation.Finish(kind, source, conversation, "failed", run?.Identity.RunId, error.GetType().Name, automationClock.GetUtcNow(), claimed);
+        }
+        finally { if (kind == "loop") LoopChanged?.Invoke(conversation); }
+    }
+
+    private async Task StopAutomationPumpAsync()
+    {
+        await automationStop.CancelAsync().ConfigureAwait(false);
+        await automationPump.ConfigureAwait(false);
+    }
+    private async Task AwaitAutomationAsync()
+    {
+        Task[] pending;
+        lock (automationGate) pending = automationRuns.Values.ToArray();
+        await Task.WhenAll(pending).ConfigureAwait(false);
+        automationStop.Dispose();
+    }
+}

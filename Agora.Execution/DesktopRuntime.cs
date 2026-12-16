@@ -1,0 +1,178 @@
+using System.Text.Json;
+using Agora.Providers;
+using Agora.Runtime;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+// Application composition owns resources; conversation lifecycle stays in RuntimeHost.
+public sealed partial class DesktopRuntime : IAsyncDisposable
+{
+    public DesktopDataPaths Paths { get; }
+    public DesktopSettingsStore Settings { get; }
+    public SqliteConversationStore Store { get; }
+    public RuntimeHost Host { get; }
+    public McpRegistry Mcp { get; }
+    public LocalShellJobs ShellJobs { get; }
+    public ShellConfirmationController ShellConfirmation { get; }
+    public bool ShellEnabled => ReadSwitch("shellEnabled", false);
+    public bool ShellConfirmEnabled => ReadSwitch("shellConfirmEnabled", true);
+    private bool ReadSwitch(string name, bool fallback)
+    {
+        var settings = Settings.Read().Element;
+        return settings.TryGetProperty(name, out var value) ? value.GetBoolean() : fallback;
+    }
+    private readonly HttpClient http;
+    private readonly OpenAiChatGeneration generation;
+    private readonly bool ownsHttp;
+    private Task? disposal;
+    private readonly object disposalGate = new();
+
+    public DesktopRuntime(DesktopDataPaths paths, HttpClient? httpClient = null, TimeProvider? clock = null,
+        IProviderKeyVault? providerVault = null)
+    {
+        vault = providerVault ?? new MemoryProviderKeyVault();
+        Paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        Directory.CreateDirectory(paths.Root);
+        Settings = new DesktopSettingsStore(paths);
+        InitializeInstructions();
+        ShellJobs = new LocalShellJobs(paths.Root);
+        ShellConfirmation = new ShellConfirmationController(() => ShellConfirmEnabled);
+        Store = new SqliteConversationStore(paths.Database);
+        Host = new RuntimeHost(Store);
+        ownsHttp = httpClient is null;
+        http = httpClient ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            { Timeout = Timeout.InfiniteTimeSpan };
+        Mcp = new McpRegistry(http);
+        InitializeMcpSettings();
+        InitializeConchSettings();
+        generation = new OpenAiChatGeneration(Store, new OpenAiChatClient(http));
+        generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
+        InitializeAutomation(clock);
+        InitializeBackup(clock);
+    }
+
+    public async Task<DurableGraphSnapshot?> OpenAsync(string conversationId, CancellationToken token = default)
+    {
+        var session = Host.OpenConversation(conversationId);
+        var snapshot = Store.ReadSnapshot(conversationId);
+        if (snapshot is null) return null;
+        if (await session.ReadStateAsync().ConfigureAwait(false) is RunState.Idle)
+        {
+            foreach (var run in snapshot.Runs.Where(r => r.IsLive))
+                await session.RecoverAsync(new RunRecoverySnapshot(conversationId, run.Id, run.CurrentPass, run.Status), token).ConfigureAwait(false);
+        }
+        return Store.ReadSnapshot(conversationId);
+    }
+
+    public Task<ExecutionRun?> SendAsync(string conversationId, string text, OpenAiChatConfiguration configuration,
+        string? parentMessageId = null, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var request = BuildRequest(conversationId, new JsonObjectPayload(JsonSerializer.Serialize(new { text })), configuration, parentMessageId);
+        return generation.SendAsync(Host.OpenConversation(conversationId), request, ResolveInstructions(configuration, conversationId), token, Tools(conversationId, configuration));
+    }
+
+    public Task<SendReceipt> SendOrQueueAsync(string conversationId, string text, OpenAiChatConfiguration configuration,
+        CancellationToken token = default) => SendInputOrQueueAsync(conversationId,
+            new JsonObjectPayload(JsonSerializer.Serialize(new { text })), configuration, token);
+
+    public Task<SendReceipt> SendInputOrQueueAsync(string conversationId, JsonObjectPayload input, OpenAiChatConfiguration configuration,
+        CancellationToken token = default)
+    {
+        UserInputPayload.Validate(input);
+        return SendChatInputAsync(conversationId, input, configuration, null, token);
+    }
+
+    private Task<SendReceipt> SendChatInputAsync(string id, JsonObjectPayload input, OpenAiChatConfiguration selected,
+        DraftConsumption? consumption, CancellationToken token)
+    {
+        // Queue items carry input. Resolve the request and its worker together at mailbox claim,
+        // so changing model or tools never redirects an in-flight Run or reuses an old key.
+        OpenAiChatConfiguration Current()
+        {
+            if (selected.Model == selected.ApiModel) return selected;
+            var model = Store.ReadConversationModel(id) ?? selected.Model;
+            return ReadChatModels(model).Configuration
+                ?? throw new InvalidOperationException("Select an available model to send this message.");
+        }
+
+        PreparedGuidance Build(JsonObjectPayload batch)
+        {
+            var config = Current();
+            return generation.Prepare(BuildRequest(id, batch, config, null, consumption),
+                ResolveInstructions(config, id), Tools(id, config));
+        }
+
+        return Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
+            ReadSwitch("contextCompactEnabled", false) ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token);
+    }
+
+    private DirectSendRequest BuildRequest(string conversationId, JsonObjectPayload input,
+        OpenAiChatConfiguration configuration, string? parentMessageId, DraftConsumption? consumption = null)
+    {
+        var text = input.Element.GetProperty("text").GetString()!;
+        if (string.IsNullOrWhiteSpace(text)) text = "New Chat";
+        var graph = Store.ReadSnapshot(conversationId);
+        var selected = graph is null ? [] : SelectedMessages(graph);
+        var parent = parentMessageId is null ? selected.LastOrDefault() :
+            graph?.Messages.SingleOrDefault(m => m.Id == parentMessageId)
+                ?? throw new ArgumentException("Selected parent is missing.", nameof(parentMessageId));
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return new DirectSendRequest(conversationId,
+            input, configuration.Model, parent?.Id, parent?.RunId,
+            graph is null ? new StoredConversation(conversationId, InitialTitle(text), null, now, now, payload: NewConversationPrompt(conversationId)) : null,
+            graph?.Conversation.ModelId == configuration.Model ? null : configuration.Model, expectedSelections: graph?.MessageSelections, draftConsumption: consumption);
+    }
+
+    public static IReadOnlyList<StoredMessage> SelectedMessages(DurableGraphSnapshot graph)
+    {
+        var result = new List<StoredMessage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? parent = null;
+        while (true)
+        {
+            var children = graph.Messages.Where(m => m.ParentId == parent).ToArray();
+            if (children.Length == 0) break;
+            var selection = graph.MessageSelections.SingleOrDefault(s => s.ParentId == parent);
+            var child = selection is null ? children.OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).First() :
+                children.SingleOrDefault(m => m.Id == selection.ChildId)
+                    ?? throw new InvalidDataException("Selected message edge is missing.");
+            if (!seen.Add(child.Id)) throw new InvalidDataException("Selected message path is cyclic.");
+            result.Add(child);
+            parent = child.Id;
+        }
+        return result.AsReadOnly();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        lock (disposalGate) return new ValueTask(disposal ??= CloseAsync());
+    }
+    private int exiting;
+    private async Task CloseAsync()
+    {
+        Interlocked.Exchange(ref exiting, 1);
+        try
+        {
+            await StopBackupAsync().ConfigureAwait(false);
+            await StopComposerImportsAsync().ConfigureAwait(false);
+            await StopAutomationPumpAsync().ConfigureAwait(false);
+            try { await Host.DisposeAsync().ConfigureAwait(false); }
+            finally
+            {
+                try { await AwaitAutomationAsync().ConfigureAwait(false); }
+                finally
+                {
+                    try { await ShellJobs.DisposeAsync().ConfigureAwait(false); }
+                    finally { await Mcp.DisposeAsync().ConfigureAwait(false); }
+                }
+            }
+        }
+        finally
+        {
+            if (ownsHttp) http.Dispose();
+            Store.Dispose();
+        }
+    }
+}

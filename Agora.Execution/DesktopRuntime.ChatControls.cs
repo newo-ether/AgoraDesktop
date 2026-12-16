@@ -1,0 +1,145 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
+using Agora.Providers;
+
+namespace Agora.Execution;
+
+public sealed record ChatTool(string Name, string Description, int Tokens);
+public sealed record ChatToolGroup(string Id, string Label, bool Enabled, IReadOnlyList<ChatTool> Tools);
+
+public sealed partial class DesktopRuntime
+{
+    public static IReadOnlyList<int> QuestionTimeouts { get; } = Array.AsReadOnly(new[] { 1, 2, 5, 10, 15, 30, 60 });
+
+    public int QuestionTimeoutMinutes
+    {
+        get
+        {
+            int value = SettingInt(Settings.Read().Element, "askUserTimeoutMinutes", 5, 1, 60);
+            return QuestionTimeouts.Contains(value) ? value : 5;
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, JsonObject> draftControls = new();
+
+    private JsonObject ChatSettings(string id) => Store.ReadConversationSettings(id)
+        ?? draftControls.GetValueOrDefault(id)?.DeepClone().AsObject() ?? new();
+
+    private JsonObject? InitialChatSettings(string id)
+    {
+        var settings = draftGenerationParameters.GetValueOrDefault(id)?.ToJson();
+        if (!draftControls.TryGetValue(id, out var draft)) return settings;
+        settings ??= new();
+        foreach (var pair in draft) settings[pair.Key] = pair.Value?.DeepClone();
+        return settings;
+    }
+
+    private Task ChangeControlAsync(string id, Func<JsonObject, JsonObject> change) =>
+        Host.OpenConversation(id).InvokeAsync(() =>
+        {
+            var current = Store.ReadConversationSettings(id);
+            var patch = change(current ?? draftControls.GetValueOrDefault(id) ?? new());
+            if (current is not null) Store.PatchConversationSettings(id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            else
+            {
+                var next = ChatSettings(id);
+                foreach (var pair in patch) next[pair.Key] = pair.Value?.DeepClone();
+                draftControls[id] = next;
+            }
+            return true;
+        });
+
+    private DesktopThinkingOptions ChatThinking(JsonObject settings)
+    {
+        var defaults = ReadThinkingOptions();
+        return new(settings["thinkingEnabled"]?.GetValue<bool>() ?? defaults.Enabled,
+            DesktopThinkingOptions.NormalizeEffort(Text(settings, "thinkingLevel") ?? defaults.Effort),
+            settings["thinkingBudgetEnabled"]?.GetValue<bool>() ?? defaults.BudgetEnabled,
+            settings["thinkingBudgetTokens"]?.GetValue<int>() ?? defaults.BudgetTokens,
+            settings["openAiServiceTierEnabled"]?.GetValue<bool>() ?? defaults.ServiceTierEnabled,
+            DesktopThinkingOptions.NormalizeTier(Text(settings, "openAiServiceTier") ?? defaults.ServiceTier));
+    }
+
+    public DesktopThinkingOptions ReadChatThinking(string id) => ChatThinking(ChatSettings(id));
+    public bool ChatSwitch(string id, string key) => ChatSettings(id)[key]?.GetValue<bool>() ?? ReadSwitch(key, false);
+
+    public Task SetChatSwitchAsync(string id, string key, bool enabled)
+    {
+        if (key is not ("thinkingEnabled" or "thinkingBudgetEnabled" or "openAiServiceTierEnabled"
+            or "codeExecutionEnabled" or "googleSearchEnabled" or "openAiWebSearchEnabled" or "shellEnabled"))
+            throw new ArgumentException("Unknown chat switch.");
+        return ChangeControlAsync(id, _ => new JsonObject { [key] = enabled });
+    }
+
+    public Task SetChatLevelAsync(string id, string key, string level)
+    {
+        JsonNode value = key switch
+        {
+            "thinkingLevel" when DesktopThinkingOptions.Efforts.Contains(level) => JsonValue.Create(level),
+            "openAiServiceTier" when DesktopThinkingOptions.ServiceTiers.Contains(level) => JsonValue.Create(level),
+            "thinkingBudgetTokens" when int.TryParse(level, out int tokens) && DesktopThinkingOptions.BudgetPresets.Contains(tokens)
+                => JsonValue.Create(tokens),
+            _ => throw new ArgumentException("Unknown chat level.")
+        };
+        return ChangeControlAsync(id, _ => new JsonObject { [key] = value });
+    }
+
+    private static HashSet<string> DisabledGroups(JsonObject settings) =>
+        (settings["disabledToolGroups"] as JsonArray)?.OfType<JsonValue>()
+            .Select(entry => entry.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
+
+    public Task SetChatToolGroupAsync(string id, string group, bool enabled) => ChangeControlAsync(id, settings =>
+    {
+        if (group == "terminal") return new JsonObject { ["shellEnabled"] = enabled };
+        var disabled = DisabledGroups(settings);
+        if (enabled) disabled.Remove(group); else disabled.Add(group);
+        return new JsonObject { ["disabledToolGroups"] = new JsonArray(disabled.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()) };
+    });
+
+    private sealed record Group(string Id, string Label, bool Enabled, AgentTool[] Entries);
+
+    private IEnumerable<Group> ToolGroups(string id, OpenAiChatConfiguration config, bool automation, JsonObject settings)
+    {
+        var disabled = DisabledGroups(settings);
+        var memory = new List<AgentTool>();
+        if (ReadSwitch("accessSavedMemories", true)) memory.AddRange(InstructionTools.Saved(Memories, "memory", () => ReadSwitch("accessSavedMemories", true)));
+        if (ReadSwitch("accessActiveMemory", true)) memory.AddRange(InstructionTools.Active(ActiveMemory, () => ReadSwitch("accessActiveMemory", true)));
+        yield return new("memory", "Memory", !disabled.Contains("memory"), [.. memory]);
+        yield return new("skills", "Skills", !disabled.Contains("skills"), ReadSwitch("accessSkills", true)
+            ? [.. InstructionTools.Saved(Skills, "skill", () => ReadSwitch("accessSkills", true))] : []);
+        yield return new("terminal", "Shell", settings["shellEnabled"]?.GetValue<bool>() ?? true,
+            ShellEnabled ? [.. ShellTools(id).Entries] : []);
+        if (!automation)
+            yield return new("automation", "Automation", !disabled.Contains("automation"),
+                AutomationToolsEnabled ? [.. AutomationTools(id, config)] : []);
+        yield return new("ask_user", "Interaction", !disabled.Contains("ask_user"), ReadSwitch("askUserEnabled", true)
+            ? [Questions.Tool(id, async text =>
+            {
+                var receipt = await SendOrQueueAsync(id, text, config).ConfigureAwait(false);
+                if (receipt.Run is null && !receipt.Queued) throw new InvalidOperationException("Question answer was not accepted.");
+            }, () => ReadSwitch("askUserEnabled", true), () => TimeSpan.FromMinutes(QuestionTimeoutMinutes))] : []);
+        yield return new("mcp", "MCP", !disabled.Contains("mcp"), [.. Mcp.Tools]);
+    }
+
+    public ChatToolGroup[] ChatTools(string id, OpenAiChatConfiguration config) =>
+        ToolGroups(id, config, false, ChatSettings(id)).Select(group => new ChatToolGroup(group.Id, group.Label,
+            group.Enabled, group.Entries.Select(t => new ChatTool(t.Name,
+                t.Definition.Element.GetProperty("function").GetProperty("description").GetString() ?? "",
+                16 + ContextTokenEstimate.CountText(t.Definition.Json))).ToArray())).ToArray();
+
+    internal AgentToolRegistry BuildTools(string conversationId, OpenAiChatConfiguration configuration, bool automation)
+    {
+        var settings = ChatSettings(conversationId);
+        var registry = new AgentToolRegistry(ToolGroups(conversationId, configuration, automation, settings)
+            .Where(group => group.Enabled).SelectMany(group => group.Entries));
+        bool On(string key) => settings[key]?.GetValue<bool>() ?? ReadSwitch(key, false);
+        if (configuration.Protocol == ProviderProtocol.Gemini)
+        {
+            if (On("codeExecutionEnabled")) registry.Hosted.Add(new JsonObject { ["code_execution"] = new JsonObject() });
+            if (On("googleSearchEnabled")) registry.Hosted.Add(new JsonObject { ["google_search"] = new JsonObject() });
+        }
+        if (configuration.ResponsesApi && On("openAiWebSearchEnabled"))
+            registry.Hosted.Add(new JsonObject { ["type"] = "web_search" });
+        return registry;
+    }
+}

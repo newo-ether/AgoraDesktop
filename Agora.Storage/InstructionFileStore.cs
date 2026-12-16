@@ -1,0 +1,205 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Agora.Storage;
+
+public sealed record StoredInstructionFile(string Name, string Content, string Description = "");
+public sealed record SavedInstructionFile(string Name, string Description);
+
+// Shared safe storage mechanics; Memory and Skills remain separate instances and directories.
+public sealed partial class InstructionFileStore
+{
+    private readonly string root;
+    private readonly string metadata;
+    private readonly object gate = new();
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    public InstructionFileStore(string directory, string metadataName)
+    {
+        if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("Instruction store root must be absolute.");
+        root = Path.GetFullPath(directory);
+        metadata = Path.Combine(root, metadataName);
+        if (Path.GetDirectoryName(metadata) != root) throw new ArgumentException("Metadata must belong to its store.");
+    }
+
+    public IReadOnlyList<SavedInstructionFile> List()
+    {
+        lock (gate)
+        {
+            if (!Directory.Exists(root)) return [];
+            CheckRoot();
+            var descriptions = Descriptions();
+            return Directory.EnumerateFiles(root, "*.md").Select(Path.GetFileName).Select(name =>
+            {
+                var normalized = NormalizeName(name!);
+                CheckFile(Path.Combine(root, normalized));
+                return new SavedInstructionFile(normalized, descriptions.GetValueOrDefault(normalized, ""));
+            }).OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+        }
+    }
+
+    public IReadOnlyList<StoredInstructionFile> Capture()
+    {
+        lock (gate) return List().Select(item => new StoredInstructionFile(item.Name, Read(item.Name), item.Description)).ToArray();
+    }
+
+    public void Import(IReadOnlyList<StoredInstructionFile> files, bool replace)
+    {
+        lock (gate)
+        {
+            var imported = new Dictionary<string, StoredInstructionFile>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in files)
+            {
+                string name = NormalizeName(file.Name);
+                if (!imported.TryAdd(name, file with { Name = name })) throw new InvalidDataException("Duplicate instruction file identity.");
+                _ = Utf8.GetBytes(file.Content);
+            }
+            var original = Capture();
+            var desired = replace ? imported : original.ToDictionary(item => item.Name, StringComparer.OrdinalIgnoreCase);
+            if (!replace) foreach (var pair in imported) desired.TryAdd(pair.Key, pair.Value);
+            try { Publish(desired.Values.ToArray()); }
+            catch (Exception error)
+            {
+                try { Publish(original); }
+                catch (Exception rollback) { throw new AggregateException("Instruction import and rollback failed.", error, rollback); }
+                throw;
+            }
+        }
+    }
+
+    private void Publish(IReadOnlyList<StoredInstructionFile> files)
+    {
+        var names = files.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var obsolete = List().Where(item => !names.Contains(item.Name)).ToArray();
+        foreach (var file in files) AtomicWrite(FilePath(file.Name), file.Content);
+        WriteDescriptions(files.Where(item => !string.IsNullOrWhiteSpace(item.Description))
+            .ToDictionary(item => item.Name, item => item.Description, StringComparer.OrdinalIgnoreCase));
+        foreach (var file in obsolete) File.Delete(FilePath(file.Name));
+    }
+
+    public string Catalog() => string.Join("\n", List().Select(item => JsonSerializer.Serialize(item)));
+    public string Read(string name)
+    {
+        lock (gate) return File.ReadAllText(FilePath(name), Utf8);
+    }
+    public void Create(string name, string content, string description = "")
+    {
+        lock (gate)
+        {
+            var path = FilePath(name);
+            if (File.Exists(path)) throw new IOException("Instruction file already exists.");
+            AtomicWrite(path, content, overwrite: false);
+            try { SetDescription(Path.GetFileName(path), description); }
+            catch { File.Delete(path); throw; }
+        }
+    }
+    public void Edit(string name, string operation, string? content = null, string? oldString = null,
+        string? newString = null, string? newName = null, string? description = null)
+    {
+        lock (gate)
+        {
+            var path = FilePath(name);
+            if (!File.Exists(path)) throw new FileNotFoundException("Instruction file is missing.");
+            switch (operation)
+            {
+                case "replace": AtomicWrite(path, content ?? throw new ArgumentException("Replacement content is required.")); break;
+                case "patch":
+                    if (string.IsNullOrEmpty(oldString)) throw new ArgumentException("Patch match must not be empty.");
+                    var original = File.ReadAllText(path, Utf8);
+                    var at = original.IndexOf(oldString, StringComparison.Ordinal);
+                    if (at < 0 || original.IndexOf(oldString, at + 1, StringComparison.Ordinal) >= 0)
+                        throw new ArgumentException("Patch match must occur exactly once.");
+                    AtomicWrite(path, original[..at] + (newString ?? throw new ArgumentException("Patch replacement is required.")) + original[(at + oldString.Length)..]);
+                    break;
+                case "rename":
+                    var target = FilePath(newName ?? throw new ArgumentException("Rename target is required."));
+                    if (File.Exists(target)) throw new IOException("Rename target already exists.");
+                    var descriptions = Descriptions();
+                    descriptions.Remove(Path.GetFileName(path), out var savedDescription);
+                    if (!string.IsNullOrEmpty(savedDescription)) descriptions[Path.GetFileName(target)] = savedDescription;
+                    File.Move(path, target, overwrite: false);
+                    try { WriteDescriptions(descriptions); }
+                    catch { File.Move(target, path, overwrite: false); throw; }
+                    break;
+                case "describe": SetDescription(Path.GetFileName(path), description ?? throw new ArgumentException("Description is required.")); break;
+                default: throw new ArgumentException("Unknown instruction edit operation.");
+            }
+        }
+    }
+    public void Delete(string name)
+    {
+        lock (gate)
+        {
+            var path = FilePath(name);
+            if (!File.Exists(path)) throw new FileNotFoundException("Instruction file is missing.");
+            var descriptions = Descriptions();
+            descriptions.Remove(Path.GetFileName(path));
+            WriteDescriptions(descriptions);
+            File.Delete(path);
+        }
+    }
+
+    private Dictionary<string, string> Descriptions()
+    {
+        if (!File.Exists(metadata)) return new(StringComparer.OrdinalIgnoreCase);
+        CheckFile(metadata);
+        try { return new(JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(metadata, Utf8)) ?? [], StringComparer.OrdinalIgnoreCase); }
+        catch (JsonException) { return new(StringComparer.OrdinalIgnoreCase); }
+    }
+    private void SetDescription(string name, string description)
+    {
+        var descriptions = Descriptions();
+        if (string.IsNullOrWhiteSpace(description)) descriptions.Remove(name);
+        else descriptions[name] = description;
+        WriteDescriptions(descriptions);
+    }
+    private void WriteDescriptions(Dictionary<string, string> values) => AtomicWrite(metadata, JsonSerializer.Serialize(values));
+    public static string NormalizeName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (name != name.Trim() || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Contains('/') || name.Contains('\\'))
+            throw new ArgumentException("Instruction name must be a single file name.");
+        var normalized = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? name[..^3] + ".md" : name + ".md";
+        var stem = normalized[..^3];
+        if (stem.Length == 0 || stem.EndsWith('.') || stem.EndsWith(' ') || stem is "." or ".." ||
+            new[] { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" }
+                .Contains(stem.Split('.')[0], StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Instruction name is not safe on Windows.");
+        return normalized;
+    }
+    private string FilePath(string name)
+    {
+        CheckRoot();
+        var path = Path.GetFullPath(Path.Combine(root, NormalizeName(name)));
+        if (!string.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Instruction path escapes its store.");
+        CheckFile(path);
+        return path;
+    }
+    private void CheckRoot()
+    {
+        for (var directory = new DirectoryInfo(root); directory is not null; directory = directory.Parent)
+            if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Instruction stores cannot traverse links.");
+    }
+    private static void CheckFile(string path)
+    {
+        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Instruction files cannot be links.");
+    }
+    private void AtomicWrite(string path, string content, bool overwrite = true)
+    {
+        CheckRoot();
+        CheckFile(path);
+        Directory.CreateDirectory(root);
+        var temporary = Path.Combine(root, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                file.Write(Utf8.GetBytes(content));
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, path, overwrite);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+}

@@ -1,0 +1,133 @@
+using Agora.Runtime;
+using Microsoft.Data.Sqlite;
+
+namespace Agora.Storage;
+
+public sealed partial class SqliteConversationStore
+{
+    public DurableGraphSnapshot AdmitGraph(RunEffectIdentity inputIdentity, StoredRun run,
+        IReadOnlyList<StoredMessage> messages, IReadOnlyList<BranchSelection> messageSelections,
+        string? conversationModelId, long at, bool touchConversationOnAdmission,
+        StoredConversation? newConversation = null, IReadOnlyList<BranchSelection>? expectedSelections = null,
+        DraftConsumption? draftConsumption = null)
+    {
+        ArgumentNullException.ThrowIfNull(inputIdentity);
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(messages);
+        ArgumentNullException.ThrowIfNull(messageSelections);
+        if (inputIdentity.ConversationId != run.ConversationId || inputIdentity.RunId != run.Id ||
+            inputIdentity.Pass != 0 || run.CurrentPass != 0 || run.Status != RunStatus.Active || messages.Count == 0 ||
+            messages.Any(m => m.ConversationId != run.ConversationId || m.RunId != run.Id) ||
+            !messages.Select(m => m.RunSequence).SequenceEqual(Enumerable.Range(0, messages.Count).Select(i => (long)i)) ||
+            messages.Select(m => m.Id).Distinct(StringComparer.Ordinal).Count() != messages.Count)
+            throw new ArgumentException("Admission requires a fresh exact pass-zero Run and ordered messages.");
+        if (conversationModelId is not null) ArgumentException.ThrowIfNullOrWhiteSpace(conversationModelId);
+        if (newConversation is not null && (newConversation.Id != run.ConversationId || conversationModelId is null))
+            throw new ArgumentException("New conversation must match the Run and declare its model.");
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            var conversation = ReadConversation(transaction, run.ConversationId);
+            if (newConversation is not null)
+            {
+                if (conversation is not null) throw new InvalidOperationException("Conversation already exists.");
+                InsertConversation(transaction, newConversation);
+                conversation = newConversation;
+            }
+            if (conversation is null) throw new InvalidOperationException("Conversation does not exist.");
+            var priorRuns = ReadRuns(transaction, run.ConversationId);
+            if (priorRuns.Any(r => r.IsLive) || ScalarLong(transaction, "SELECT count(*) FROM runs WHERE id=$id", ("$id", run.Id)) != 0)
+                throw new InvalidOperationException("Run identity is used or the conversation already has live work.");
+            if (run.ParentRunId is not null && !priorRuns.Any(r => r.Id == run.ParentRunId && !r.IsLive))
+                throw new InvalidOperationException("Parent Run is missing or not terminal.");
+            var oldSelections = ReadSelections(transaction, "message_selections", run.ConversationId);
+            if (expectedSelections is not null && !SelectionsEqual(oldSelections, expectedSelections))
+                throw new InvalidOperationException("Branch selection changed before admission.");
+            var priorMessages = ReadMessages(transaction, run.ConversationId);
+            var graph = priorMessages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+            foreach (var message in messages)
+            {
+                if (!graph.TryAdd(message.Id, message)) throw new InvalidOperationException("Message identity is used.");
+                if (ScalarLong(transaction, "SELECT count(*) FROM messages WHERE id=$id", ("$id", message.Id)) != 0)
+                    throw new InvalidOperationException("Message identity belongs to another graph.");
+            }
+            foreach (var message in messages) ValidateParentChain(message, graph);
+            foreach (var selection in messageSelections)
+                if (!messages.Any(m => m.Id == selection.ChildId && m.ParentId == selection.ParentId))
+                    throw new ArgumentException("Admission selections must identify a newly inserted exact edge.");
+            if (messageSelections.Select(s => s.ParentId).Distinct(StringComparer.Ordinal).Count() != messageSelections.Count)
+                throw new ArgumentException("Admission cannot select two children for one parent.");
+            InsertRun(transaction, run);
+            foreach (var message in messages) InsertMessage(transaction, message);
+            foreach (var selection in messageSelections) WriteSelection(transaction, "message_selections", run.ConversationId, selection);
+            WriteSelection(transaction, "run_selections", run.ConversationId, new BranchSelection(run.ParentRunId, run.Id));
+            Execute(transaction, """
+                UPDATE conversations SET model_id=coalesce($model,model_id), data_changed_at=$at,
+                    last_updated=CASE WHEN $touch=1 THEN $at ELSE last_updated END WHERE id=$c
+                """, ("$model", conversationModelId), ("$at", at), ("$touch", touchConversationOnAdmission), ("$c", run.ConversationId));
+            if (draftConsumption is not null) ConsumeComposerDraft(transaction, draftConsumption);
+            var receipt = new DurableGraphSnapshot(ReadConversation(transaction, run.ConversationId)!,
+                ReadRuns(transaction, run.ConversationId), ReadMessages(transaction, run.ConversationId),
+                ReadSelections(transaction, "message_selections", run.ConversationId), ReadSelections(transaction, "run_selections", run.ConversationId));
+            CommitChange(transaction, run.ConversationId);
+            return receipt;
+        }
+    }
+
+    // A caller can reconcile an uncertain commit using the exact proposed durable Run.
+    public StoredRun? FindRun(string conversationId, string runId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction(deferred: true);
+            var result = ReadRuns(transaction, conversationId).SingleOrDefault(r => r.Id == runId);
+            transaction.Commit();
+            return result;
+        }
+    }
+
+    private void InsertConversation(SqliteTransaction transaction, StoredConversation conversation) =>
+        Execute(transaction, "INSERT INTO conversations VALUES($id,$title,$model,$updated,$changed,$unread,$payload)",
+            ("$id", conversation.Id), ("$title", conversation.Title), ("$model", conversation.ModelId),
+            ("$updated", conversation.LastUpdated), ("$changed", conversation.DataChangedAt),
+            ("$unread", conversation.HasUnreadGeneration), ("$payload", conversation.Payload.Json));
+
+    private void InsertRun(SqliteTransaction transaction, StoredRun run) =>
+        Execute(transaction, "INSERT INTO runs VALUES($id,$c,$parent,$status,$pass,$started,$checkpoint,$stop,$ended,$reason,$slot,$payload)",
+            ("$id", run.Id), ("$c", run.ConversationId), ("$parent", run.ParentRunId), ("$status", (int)run.Status),
+            ("$pass", run.CurrentPass), ("$started", run.StartedAt), ("$checkpoint", run.LastCheckpointAt),
+            ("$stop", run.StopRequestedAt), ("$ended", run.EndedAt), ("$reason", run.EndReason is null ? null : (int)run.EndReason),
+            ("$slot", run.IsLive ? 1 : null), ("$payload", run.Payload.Json));
+
+    private void InsertMessage(SqliteTransaction transaction, StoredMessage message) =>
+        Execute(transaction, "INSERT INTO messages VALUES($id,$c,$parent,$run,$sequence,$consumed,$role,$status,$at,$model,$payload)",
+            ("$id", message.Id), ("$c", message.ConversationId), ("$parent", message.ParentId), ("$run", message.RunId),
+            ("$sequence", message.RunSequence), ("$consumed", message.ConsumedAtPass), ("$role", (int)message.Role),
+            ("$status", (int)message.Status), ("$at", message.Timestamp), ("$model", message.ModelName), ("$payload", message.Payload.Json));
+
+    private void WriteSelection(SqliteTransaction transaction, string table, string conversationId, BranchSelection selection)
+    {
+        Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$c AND parent_id IS $parent",
+            ("$c", conversationId), ("$parent", selection.ParentId));
+        Execute(transaction, $"INSERT INTO {table} VALUES($c,$parent,$child)",
+            ("$c", conversationId), ("$parent", selection.ParentId), ("$child", selection.ChildId));
+    }
+
+    private static bool SelectionsEqual(IEnumerable<BranchSelection> left, IEnumerable<BranchSelection> right) =>
+        left.OrderBy(s => s.ParentId, StringComparer.Ordinal).ThenBy(s => s.ChildId, StringComparer.Ordinal)
+            .SequenceEqual(right.OrderBy(s => s.ParentId, StringComparer.Ordinal).ThenBy(s => s.ChildId, StringComparer.Ordinal));
+
+    private static void ValidateParentChain(StoredMessage message, IReadOnlyDictionary<string, StoredMessage> graph)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { message.Id };
+        var parent = message.ParentId;
+        while (parent is not null)
+        {
+            if (!visited.Add(parent) || !graph.TryGetValue(parent, out var ancestor))
+                throw new InvalidOperationException("Message parent chain is missing or cyclic.");
+            parent = ancestor.ParentId;
+        }
+    }
+}

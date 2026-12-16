@@ -1,0 +1,76 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agora.Providers;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed partial class DesktopRuntime
+{
+    private readonly ConcurrentDictionary<string, GenerationParameters> draftGenerationParameters = new(StringComparer.Ordinal);
+
+    public GenerationParameters ReadGenerationParameters(string conversationId)
+    {
+        var conversation = Store.ReadSnapshot(conversationId)?.Conversation;
+        if (conversation is null) return draftGenerationParameters.GetValueOrDefault(conversationId) ?? new();
+        return conversation.Payload.Element.TryGetProperty("conversationSettings", out var settings) ? GenerationParameters.Read(settings) : new();
+    }
+
+    public GenerationParameters ReadGenerationDefaults()
+    {
+        var settings = Settings.Read().Element;
+        var defaults = new JsonObject { ["contextWindow"] = GenerationParameters.NormalizeContext(SettingInt(settings, "contextTokenBudget", 262144, int.MinValue, int.MaxValue)) };
+        foreach (string key in GenerationParameters.Fields.Where(key => key != "contextWindow"))
+        {
+            string name = "default" + char.ToUpperInvariant(key[0]) + key[1..];
+            if (settings.TryGetProperty(name, out var value))
+                defaults[key] = JsonNode.Parse(value.GetRawText());
+        }
+        return GenerationParameters.Read(JsonSerializer.SerializeToElement(defaults));
+    }
+
+    public Task SetGenerationParametersAsync(string conversationId, GenerationParameters parameters, CancellationToken token = default)
+    {
+        parameters.Validate();
+        return Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
+        {
+            if (Store.ReadSnapshot(conversationId) is null) draftGenerationParameters[conversationId] = parameters;
+            else Store.SetConversationGenerationParameters(conversationId, parameters, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            return true;
+        }, token);
+    }
+
+    private int ContextBudgetFor(string? conversationId) => conversationId is not null && ReadGenerationParameters(conversationId).ContextWindow is { } budget
+        ? GenerationParameters.NormalizeContext(budget) : ReadGenerationDefaults().ContextWindow ?? 262144;
+
+    private OpenAiChatConfiguration ResolveGenerationParameters(OpenAiChatConfiguration configuration, string? conversationId)
+    {
+        var values = (conversationId is null ? new GenerationParameters() : ReadGenerationParameters(conversationId)).Inherit(ReadGenerationDefaults());
+        var options = JsonNode.Parse(configuration.Options.Json)!.AsObject();
+        foreach (var (value, wire) in new[] { (values.Temperature, "temperature"), (values.TopP, "top_p"),
+            (values.FrequencyPenalty, "frequency_penalty"), (values.PresencePenalty, "presence_penalty"), ((double?)values.MaxTokens, "max_tokens") })
+        {
+            if (value is null) continue;
+            bool penalty = wire is "frequency_penalty" or "presence_penalty";
+            if (penalty && configuration.Protocol is ProviderProtocol.Anthropic or ProviderProtocol.Ollama or ProviderProtocol.OpenAiResponses) continue;
+            string? nested = configuration.Protocol == ProviderProtocol.Gemini ? "generationConfig" : configuration.Protocol == ProviderProtocol.Ollama ? "options" : null;
+            string target = configuration.Protocol == ProviderProtocol.Gemini ? wire switch
+            { "top_p" => "topP", "max_tokens" => "maxOutputTokens", "frequency_penalty" => "frequencyPenalty", "presence_penalty" => "presencePenalty", _ => wire }
+                : configuration.Protocol == ProviderProtocol.Ollama && wire == "max_tokens" ? "num_predict" : wire;
+            if (nested is not null && options[nested] is JsonObject container) container.Remove(target);
+            if (configuration.ResponsesApi && wire == "max_tokens") options.Remove("max_output_tokens");
+            options[wire] = wire == "max_tokens" ? JsonValue.Create(checked((int)value.Value)) : JsonValue.Create(value.Value);
+        }
+        ApplyGenerationControls(configuration, options, conversationId);
+        return configuration.WithProtocolOptions(new JsonObjectPayload(options.ToJsonString()), configuration.Protocol)
+            .WithContextBudget(ContextBudgetFor(conversationId));
+    }
+}
+
+public sealed partial class OpenAiChatConfiguration
+{
+    internal int? RequestTokenBudget { get; private init; }
+    internal OpenAiChatConfiguration WithContextBudget(int budget) => new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
+    { MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = budget };
+}

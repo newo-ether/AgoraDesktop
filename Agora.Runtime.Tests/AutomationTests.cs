@@ -1,0 +1,171 @@
+using System.Text.Json;
+using Agora.Execution;
+using Agora.Runtime;
+using Agora.Storage;
+using Xunit;
+
+namespace Agora.Runtime.Tests;
+
+public sealed class AutomationTests
+{
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+    private static readonly DateTimeOffset Epoch = new(2026, 10, 16, 0, 0, 0, TimeSpan.Zero);
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("*/15 9-17 * * 1-5", "2026-10-16T09:01:00Z", "2026-10-16T09:15:00Z")]
+    [InlineData("0 0 29 2 *", "2026-10-16T00:00:00Z", "2028-02-29T00:00:00Z")]
+    [InlineData("0 0 1 * 1", "2026-10-16T00:00:00Z", "2026-10-19T00:00:00Z")]
+    [InlineData("0 0 * * 7", "2026-10-16T00:00:00Z", "2026-10-18T00:00:00Z")]
+    public void CronNextUsesFiveFieldsAndCalendarRules(string expression, string after, string expected) =>
+        Assert.Equal(DateTimeOffset.Parse(expected), CronExpression.Parse(expression).Next(DateTimeOffset.Parse(after), TimeZoneInfo.Utc));
+
+    [Theory]
+    [InlineData("* * * *")]
+    [InlineData("60 * * * *")]
+    [InlineData("*/0 * * * *")]
+    [InlineData("1,,2 * * * *")]
+    [InlineData("* * * * MON")]
+    [InlineData("* * * * 6-2")]
+    public void CronRejectsMalformedSchedules(string expression) => Assert.Throws<ArgumentException>(() => CronExpression.Parse(expression));
+
+    [Fact]
+    public void CronRetainsDstOverlapAndSkipsGap()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
+        var cron = CronExpression.Parse("30 1 * * *");
+        var first = cron.Next(DateTimeOffset.Parse("2026-11-01T04:00:00Z"), zone)!.Value;
+        Assert.Equal(DateTimeOffset.Parse("2026-11-01T05:30:00Z"), first);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-01T06:30:00Z"), cron.Next(first, zone));
+        Assert.Equal(DateTimeOffset.Parse("2026-03-09T06:30:00Z"),
+            CronExpression.Parse("30 2 * * *").Next(DateTimeOffset.Parse("2026-03-08T05:00:00Z"), zone));
+    }
+
+    [Fact]
+    public void ClaimsAndRestartNeverReplayOrReviveLoops()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var store = new AutomationStore(paths.Root);
+        store.SaveTask(new("t", "Task", "prompt", "* * * * *", null, "model", "", TimeZoneInfo.Utc.Id, true), Epoch);
+        var task = Assert.Single(store.Tasks);
+        Assert.True(store.ClaimTask(task, "c", Epoch.AddMinutes(1)));
+        Assert.False(store.ClaimTask(task, "c", Epoch.AddMinutes(1)));
+        var loop = store.StartLoop("c", 10, 2, "  ", Epoch);
+        Assert.Equal("Continue.", loop.Prompt);
+        var claimed = store.ClaimLoop(loop, Epoch.AddSeconds(10))!;
+        Assert.Null(store.ClaimLoop(loop, Epoch.AddSeconds(10)));
+        store.StopLoop("c");
+        store.Finish("loop", "c", "c", "completed", "r", null, Epoch.AddHours(1), claimed);
+        Assert.False(Assert.Single(store.Loops).Active);
+        var reopened = new AutomationStore(paths.Root);
+        reopened.ReconcileStartup(Epoch.AddDays(1));
+        Assert.False(Assert.Single(reopened.Loops).Active);
+        Assert.All(reopened.History, value => Assert.NotEqual("claimed", value.Status));
+        Assert.Equal(Epoch.AddDays(1).AddMinutes(1), Assert.Single(reopened.Tasks).NextFireAt);
+    }
+
+    [Fact]
+    public async Task TaskClaimsBeforeNetworkAndUsesOrdinaryToolPipelineWithoutRecursiveAutomation()
+    {
+        int pass = 0;
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            await LoopbackProviderServer.WriteAsync(stream, Interlocked.Increment(ref pass) == 1
+                ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"one\",\"function\":{\"name\":\"create_memory_file\",\"arguments\":\"{\\\"name\\\":\\\"timer.md\\\",\\\"content\\\":\\\"saved\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+                : Answer, token);
+        });
+        var clock = new Clock(Epoch);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), clock: clock);
+        runtime.RegisterAutomationProvider(new(server.Endpoint, "model"));
+        runtime.Automation.SaveTask(new("t", "Timer", "scheduled input", "* * * * *", null, "model", "task system", "UTC", true), Epoch);
+        clock.Now = Epoch.AddMinutes(1);
+        await runtime.TickAutomationAsync();
+        var first = await server.NextRequestAsync(Token);
+        Assert.Contains("task system", first.Body);
+        Assert.DoesNotContain("create_task", first.Body);
+        Assert.DoesNotContain("start_loop", first.Body);
+        await runtime.TickAutomationAsync();
+        await server.NextRequestAsync(Token);
+        await UntilAsync(() => runtime.Automation.History.Single().Status == "completed");
+        Assert.Equal(2, server.RequestCount);
+        Assert.Equal("saved", runtime.Memories.Read("timer.md"));
+        var history = Assert.Single(runtime.Automation.History);
+        var graph = runtime.Store.ReadSnapshot(history.ConversationId)!;
+        Assert.Single(graph.Runs);
+        Assert.Equal(1, graph.Runs[0].CurrentPass);
+        Assert.Equal("scheduled input", graph.Conversation.Title);
+    }
+
+    [Fact]
+    public async Task LoopDefersBehindFifoStopsOnlyTimerAndRespectsCycleLimit()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int pass = 0;
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            if (Interlocked.Increment(ref pass) == 2) await hold.Task.WaitAsync(token);
+            await LoopbackProviderServer.WriteAsync(stream, Answer, token);
+        });
+        var clock = new Clock(Epoch);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), clock: clock);
+        var config = new OpenAiChatConfiguration(server.Endpoint, "model");
+        runtime.RegisterAutomationProvider(config);
+        await (await runtime.SendAsync("c", "seed", config, token: Token))!.Completion.WaitAsync(Token);
+        await server.NextRequestAsync(Token);
+        var before = runtime.Store.ReadSnapshot("c")!.Conversation.LastUpdated;
+        runtime.StartLoop("c", 10, 2);
+        clock.Now = Epoch.AddSeconds(10);
+        await runtime.TickAutomationAsync();
+        var wire = await server.NextRequestAsync(Token);
+        Assert.Contains("Continue.", wire.Body);
+        Assert.DoesNotContain("start_loop", wire.Body);
+        var receipt = await runtime.SendOrQueueAsync("c", "human FIFO", config, Token);
+        Assert.True(receipt.Queued);
+        runtime.StopLoop("c");
+        Assert.IsType<RunState.Active>(await runtime.Host.OpenConversation("c").ReadStateAsync());
+        Assert.Equal(before, runtime.Store.ReadSnapshot("c")!.Conversation.LastUpdated);
+        hold.TrySetResult();
+        Assert.Contains("human FIFO", (await server.NextRequestAsync(Token)).Body);
+        await UntilAsync(async () => await runtime.Host.OpenConversation("c").ReadStateAsync() is RunState.Idle);
+        Assert.False(Assert.Single(runtime.Automation.Loops).Active);
+        runtime.StartLoop("c", 10, 1, "last cycle");
+        clock.Now = Epoch.AddSeconds(20);
+        await runtime.TickAutomationAsync();
+        Assert.Contains("last cycle", (await server.NextRequestAsync(Token)).Body);
+        await UntilAsync(() => runtime.Automation.History.Count(value => value.Status == "completed") == 2);
+        Assert.Equal(1, Assert.Single(runtime.Automation.Loops).CycleCount);
+        Assert.False(Assert.Single(runtime.Automation.Loops).Active);
+        clock.Now = Epoch.AddDays(1);
+        await runtime.TickAutomationAsync();
+        Assert.Equal(4, server.RequestCount);
+    }
+
+    [Fact]
+    public async Task MissingSessionFailsOccurrenceWithoutReadingCredentialsAndRunNowPreservesSchedule()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var clock = new Clock(Epoch);
+        await using var runtime = new DesktopRuntime(paths, clock: clock);
+        runtime.Automation.SaveTask(new("t", "Task", "prompt", "* * * * *", null, "model", "", "UTC", true), Epoch);
+        var next = runtime.Automation.Tasks[0].NextFireAt;
+        await runtime.RunTaskNowAsync("t");
+        Assert.Equal(next, runtime.Automation.Tasks[0].NextFireAt);
+        Assert.Equal("failed", Assert.Single(runtime.Automation.History).Status);
+        Assert.Empty(runtime.Store.ReadConversations());
+    }
+
+    private const string Answer = "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+    private static Task UntilAsync(Func<bool> condition) => UntilAsync(() => Task.FromResult(condition()));
+    private static async Task UntilAsync(Func<Task<bool>> condition)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!await condition()) await Task.Delay(10, deadline.Token);
+    }
+}

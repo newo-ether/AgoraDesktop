@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace AgoraDesktop;
+
+// SettingsTwoPane.kt uses the same destinations on either side of the 840 dp breakpoint.
+public sealed class DesktopSettingsShell : Grid
+{
+    public DesktopSettingsNavigation Navigation { get; }
+    public Button BackButton { get; private set; } = null!;
+    public bool IsWide { get; private set; }
+    public DesktopSettingsPage Overview { get; }
+    private readonly Border pane;
+    private readonly Dictionary<string, Button> items = new();
+    private readonly Func<bool> reduced;
+    private string selected = "";
+
+    public DesktopSettingsShell(Func<bool> reduced, Action close, IReadOnlyList<DesktopSettingsCategory> categories,
+        double width, Action<bool> layoutChanged)
+    {
+        this.reduced = reduced;
+        categories = categories.Select(item => item with
+        {
+            Title = UiText.Get(item.Title), Description = UiText.Get(item.Description), Group = UiText.Get(item.Group)
+        }).ToArray();
+        ColumnDefinitions = new ColumnDefinitions("400,*");
+        Name = "SettingsShell";
+        this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
+
+        Navigation = new DesktopSettingsNavigation(reduced);
+        Grid.SetColumn(Navigation, 1);
+        Children.Add(Navigation);
+        pane = new Border
+        {
+            CornerRadius = new CornerRadius(0, 24, 24, 0),
+            ClipToBounds = true,
+            Child = BuildNavigation(close, categories)
+        };
+        pane.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
+        Children.Add(pane);
+
+        Overview = new DesktopSettingsPage(UiText.Get("Settings"), close, reduced);
+        Overview.Body.Spacing = 20;
+        foreach (var group in categories.GroupBy(category => category.Group))
+        {
+            var rows = group.Select(category => DesktopSettingsPage.Row("SettingsHome" + category.Key,
+                category.Title, category.Description, category.Icon, category.Select));
+            Overview.Body.Children.Add(DesktopSettingsPage.Group(group.Key, rows.ToArray()));
+        }
+
+        SetLayout(categories.Count > 0 && width >= 840);
+        if (categories.Count == 0) return;
+        SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width <= 0 || (e.NewSize.Width >= 840) == IsWide) return;
+            SetLayout(e.NewSize.Width >= 840);
+            layoutChanged(IsWide);
+        };
+    }
+
+    private void SetLayout(bool wide)
+    {
+        IsWide = wide;
+        pane.IsVisible = wide;
+        ColumnDefinitions[0].Width = new GridLength(wide ? 400 : 0);
+        Navigation.Margin = new Thickness(wide ? 16 : 0, 0);
+    }
+
+    private Control BuildNavigation(Action close, IReadOnlyList<DesktopSettingsCategory> categories)
+    {
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var header = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16, 12, 20, 12)
+        };
+        BackButton = MaterialControls.BackButton("SettingsNavBack", close);
+        header.Children.Add(BackButton);
+        var title = new TextBlock { Text = UiText.Get("Settings"), FontSize = 24, LineHeight = 32, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+        title.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+        header.Children.Add(title);
+        root.Children.Add(header);
+
+        var list = new StackPanel { Spacing = 8, Margin = new Thickness(12, 0, 12, 24) };
+        string? group = null;
+        foreach (var category in categories)
+        {
+            if (category.Group != group)
+            {
+                group = category.Group;
+                var label = new TextBlock
+                {
+                    Text = group, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
+                    Margin = new Thickness(12, 18, 12, 6)
+                };
+                label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Primary"));
+                list.Children.Add(label);
+            }
+            list.Children.Add(BuildItem(category));
+        }
+        var navScroll = new ScrollViewer
+        {
+            Content = list,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        };
+        root.Children.Add(navScroll);
+        Grid.SetRow(navScroll, 1);
+        SmoothScroll.Attach(navScroll, () => reduced());
+        WebOverlayScrollBar.Attach(navScroll, () => reduced());
+        return root;
+    }
+
+    private Button BuildItem(DesktopSettingsCategory category)
+    {
+        var icon = new WebIcon
+        {
+            Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center,
+            Data = StreamGeometry.Parse(category.Icon)
+        };
+        var label = new TextBlock
+        {
+            Text = category.Title, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var summary = new TextBlock
+        {
+            Text = category.Description, FontSize = 14, LineHeight = 16, FontWeight = FontWeight.Normal,
+            MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "supporting" }
+        };
+        var labels = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center,
+            Children = { label, summary } };
+        Grid.SetColumn(labels, 2);
+        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("22,12,*"), Children = { icon, labels } };
+        var button = new Button
+        {
+            Name = "SettingsNav" + category.Key,
+            Content = content,
+            MinHeight = 56,
+            Padding = new Thickness(16, 13.5),
+            CornerRadius = new CornerRadius(24),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Classes = { "preview", "settingsNav" }
+        };
+        AutomationProperties.SetName(button, category.Title);
+        button.Click += (_, _) => category.Select();
+        items[category.Key] = button;
+        Transitions Fade(AvaloniaProperty property) => reduced() ? new Transitions() :
+            new Transitions { new BrushTransition { Property = property, Duration = TimeSpan.FromMilliseconds(250),
+                Easing = MotionClock.Standard } };
+        button.Transitions = Fade(Button.BackgroundProperty);
+        icon.Transitions = Fade(WebIcon.ForegroundProperty);
+        label.Transitions = Fade(TextBlock.ForegroundProperty);
+        summary.Transitions = Fade(TextBlock.ForegroundProperty);
+        return button;
+    }
+
+    public void Select(string key)
+    {
+        if (selected == key) return;
+        if (items.TryGetValue(selected, out var previous)) previous.Classes.Remove("selected");
+        selected = key;
+        if (items.TryGetValue(key, out var current)) current.Classes.Add("selected");
+    }
+
+    internal void FocusCategory()
+    {
+        if (items.TryGetValue(selected, out var current)) current.Focus();
+        else BackButton.Focus();
+    }
+}
+
+public sealed record DesktopSettingsCategory(string Key, string Title, string Group, string Icon, Action Select, string Description = "");

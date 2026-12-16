@@ -1,0 +1,119 @@
+using System.Text.Json.Nodes;
+
+namespace Agora.Storage;
+
+public sealed partial class SqliteConversationStore
+{
+    public IReadOnlySet<string> ReadGeneratingConversations()
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction(deferred: true);
+            using var command = Command(transaction, "SELECT DISTINCT conversation_id FROM runs WHERE active_slot=1");
+            using var reader = command.ExecuteReader();
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            while (reader.Read()) result.Add(reader.GetString(0));
+            return result;
+        }
+    }
+
+    public string? ReadConversationModel(string id)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction(deferred: true);
+            using var command = Command(transaction, "SELECT model_id FROM conversations WHERE id=$id", ("$id", id));
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    // Only this field belongs to the composer. A branch, draft, title or pin may change
+    // between displaying the picker and committing its selection.
+    public void SetConversationModel(string id, string? expectedModel, string model, long at)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(model);
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            if (ReadConversation(transaction, id) is not { } current || current.ModelId != expectedModel)
+                throw new InvalidOperationException("The conversation model changed. Select it again.");
+            Execute(transaction, "UPDATE conversations SET model_id=$model,data_changed_at=max(data_changed_at,$at) WHERE id=$id",
+                ("$model", model), ("$at", at), ("$id", id));
+            CommitChange(transaction, id);
+        }
+    }
+
+    // Drawer commands edit only the displayed field. A streaming checkpoint may have
+    // committed new graph data after the menu opened.
+    public bool TryUpdateTitle(string id, string expectedTitle, string title, long at)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            using var command = Command(transaction, """
+                UPDATE conversations SET title=$title,data_changed_at=max(data_changed_at,$at)
+                WHERE id=$id AND title=$expected
+                """, ("$title", title), ("$at", at), ("$id", id), ("$expected", expectedTitle));
+            if (command.ExecuteNonQuery() != 1) return false;
+            CommitChange(transaction, id);
+            return true;
+        }
+    }
+
+    public bool TryTogglePin(string id, bool expected, long at)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            if (ReadConversation(transaction, id) is not { } current) return false;
+            var payload = JsonNode.Parse(current.Payload.Json)!.AsObject();
+            if ((payload["isPinned"]?.GetValue<bool>() ?? false) != expected) return false;
+            payload["isPinned"] = !expected;
+            Execute(transaction, "UPDATE conversations SET payload=$payload,data_changed_at=max(data_changed_at,$at) WHERE id=$id",
+                ("$payload", payload.ToJsonString()), ("$at", at), ("$id", id));
+            CommitChange(transaction, id);
+            return true;
+        }
+    }
+
+    public void RenameConversation(StoredConversation expected, string title, long at) =>
+        ChangeConversation(expected, title, null, at);
+
+    public void SetConversationPinned(StoredConversation expected, bool pinned, long at) =>
+        ChangeConversation(expected, null, pinned, at);
+
+    private void ChangeConversation(StoredConversation expected, string? title, bool? pinned, long at)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            if (ReadConversation(transaction, expected.Id) != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
+                throw new InvalidOperationException("Conversation changed or is generating.");
+            var payload = JsonNode.Parse(expected.Payload.Json)!.AsObject();
+            if (pinned.HasValue) payload["isPinned"] = pinned.Value;
+            Execute(transaction, "UPDATE conversations SET title=$title,payload=$payload,data_changed_at=$at WHERE id=$id",
+                ("$title", title ?? expected.Title), ("$payload", payload.ToJsonString()), ("$at", at), ("$id", expected.Id));
+            CommitChange(transaction, expected.Id);
+        }
+    }
+
+    public bool DeleteConversation(StoredConversation expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            var actual = ReadConversation(transaction, expected.Id);
+            if (actual is null) return false;
+            if (actual != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
+                throw new InvalidOperationException("Conversation changed or is generating.");
+            Execute(transaction, "PRAGMA defer_foreign_keys=ON");
+            foreach (var table in new[] { "message_selections", "run_selections", "messages", "runs" })
+                Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$id", ("$id", expected.Id));
+            Execute(transaction, "DELETE FROM conversations WHERE id=$id", ("$id", expected.Id));
+            CommitChange(transaction, expected.Id);
+            return true;
+        }
+    }
+}

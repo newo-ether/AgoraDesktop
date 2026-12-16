@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="AgoraDesktop/AgoraDesktop.csproj" />
+  <Project Path="Agora.Runtime/Agora.Runtime.csproj" />
+  <Project Path="Agora.Runtime.Tests/Agora.Runtime.Tests.csproj" />
+  <Project Path="Agora.Storage/Agora.Storage.csproj" />
+  <Project Path="Agora.Execution/Agora.Execution.csproj" />
+  <Project Path="Agora.Providers/Agora.Providers.csproj" />
+</Solution>

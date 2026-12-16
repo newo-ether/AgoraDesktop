@@ -1,0 +1,435 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:AgoraDesktop">
+  <!--
+    Material 3 defaults for every ordinary Avalonia control the product uses.
+    Fluent chrome must not leak into product surfaces; explicit
+    Classes="preview|materialField|interactionChoice" styles are included later
+    and keep their own, more specific behaviour.
+  -->
+  <Style Selector="Button">
+    <Setter Property="Background" Value="{DynamicResource Tonal4}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Padding" Value="20,0" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button, ToggleButton.webMenuItem, ToggleButton.desktopSettingsSwitch, ToggleButton.materialSwitch">
+    <!-- M3E press feedback is the ripple alone: no solid pressed fill, no hover fill swap.
+       The state layer and the press wave come from WebTouchFeedback over the fill. -->
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                MinHeight="{TemplateBinding MinHeight}">
+          <Grid>
+            <local:WebTouchFeedback Name="TouchFeedback" CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}" />
+            <ContentPresenter Name="PreviewContent" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+    <Setter Property="Cursor" Value="Arrow" />
+  </Style>
+  <!-- Press feedback is the ripple alone; the Fluent theme's 0.98 press scale is removed. -->
+  <Style Selector="Button:pressed, ToggleButton:pressed">
+    <Setter Property="RenderTransform" Value="none" />
+  </Style>
+  <Style Selector="Button.primaryAction">
+    <Setter Property="Background" Value="{DynamicResource Primary}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimary}" />
+  </Style>
+  <Style Selector="Button.primaryAction:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Primary}" />
+    <Setter Property="Opacity" Value="0.9" />
+  </Style>
+  <Style Selector="Button.dangerAction">
+    <Setter Property="Background" Value="{DynamicResource Error}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <!-- Template internals of NumericUpDown/ComboBox must not inherit the pill. -->
+  <Style Selector="RepeatButton">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="RepeatButton:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Hover}" />
+  </Style>
+  <Style Selector="ToggleButton">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <!-- Switch rows carry their own WebTouchFeedback state layer; a solid
+       hover/checked fill on the content would double-tint them (M3E has none). -->
+  <Style Selector="ToggleButton:pointerover:not(.desktopSettingsSwitch):not(.webMenuItem):not(.materialSwitch) /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Hover}" />
+  </Style>
+  <!-- Menu rows (webMenuItem) keep their row background flat when checked,
+       matching webui where only the tool switch itself changes color. -->
+  <Style Selector="ToggleButton:checked:not(.desktopSettingsSwitch):not(.webMenuItem):not(.materialSwitch) /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Selection}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource OnSelection}" />
+  </Style>
+
+  <!-- Outlined text field, 16 radius; focus raises the 2 dp primary border. -->
+  <Style Selector="TextBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="15,7" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource Selection}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource Primary}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource OnSurface}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+  <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="NumericUpDown TextBox, ComboBox TextBox">
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- Choice controls: 18 dp mark, primary fill when selected. -->
+  <Style Selector="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Orientation="Horizontal" Background="Transparent" Spacing="12">
+          <Border Name="ChoiceBox" Width="18" Height="18" CornerRadius="2" BorderThickness="2"
+                  BorderBrush="{DynamicResource ChoiceOutline}" VerticalAlignment="Center">
+            <local:WebIcon Name="ChoiceCheck" IsVisible="False" Width="14" Height="14"
+                           Foreground="{DynamicResource OnPrimary}" Data="M9 16.17 L5.53 12.7 C5.14 12.31 4.51 12.31 4.12 12.7 C3.73 13.09 3.73 13.72 4.12 14.11 L8.3 18.29 C8.69 18.68 9.32 18.68 9.71 18.29 L20.29 7.71 C20.68 7.32 20.68 6.69 20.29 6.3 C19.9 5.91 19.27 5.91 18.88 6.3 L9 16.17 z" />
+          </Border>
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            VerticalAlignment="Center" />
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox.modelCheck">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Background="Transparent">
+          <local:WebTouchFeedback Width="40" Height="40" CornerRadius="20" Foreground="{DynamicResource Primary}" />
+          <Border Name="ChoiceBox" Width="18" Height="18" CornerRadius="2" BorderThickness="2"
+                  BorderBrush="{DynamicResource ChoiceOutline}" />
+          <local:WebIcon Name="ChoiceCheck" IsVisible="False" Width="20" Height="20"
+                         Foreground="{DynamicResource OnPrimary}" Data="M9 16.17 L4.83 12 L3.41 13.41 L9 19 L21 7 L19.59 5.59 Z" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#ChoiceBox">
+    <Setter Property="Background" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+  </Style>
+  <Style Selector="CheckBox:checked /template/ local|WebIcon#ChoiceCheck">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="CheckBox:pointerover /template/ Border#ChoiceBox">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+  </Style>
+  <Style Selector="CheckBox:disabled, RadioButton:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+  <Style Selector="CheckBox, RadioButton">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Orientation="Horizontal" Background="Transparent" Spacing="12">
+          <Border Name="ChoiceRing" Width="20" Height="20" CornerRadius="10" BorderThickness="2"
+                  BorderBrush="{DynamicResource ChoiceOutline}" VerticalAlignment="Center">
+            <Ellipse Name="ChoiceDot" IsVisible="False" Width="10" Height="10" Fill="{DynamicResource Primary}" />
+          </Border>
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            VerticalAlignment="Center" />
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton:checked /template/ Border#ChoiceRing">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+  </Style>
+  <Style Selector="RadioButton:checked /template/ Ellipse#ChoiceDot">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="RadioButton:pointerover /template/ Border#ChoiceRing">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+  </Style>
+
+  <Style Selector="ToggleButton.materialSwitch">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ToggleButton.materialSwitch:disabled, ToggleButton.desktopSettingsSwitch:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+  <Style Selector="ToggleSwitch">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Orientation="Horizontal" Background="Transparent" Spacing="12">
+          <Grid Name="PART_MovingKnobs" Width="52" Height="32">
+            <local:MaterialSwitch />
+          </Grid>
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            VerticalAlignment="Center" />
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ToggleSwitch:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+  <Style Selector="ToggleSwitch">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- Outlined select and numeric fields. -->
+  <Style Selector="ComboBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="15,7" />
+    <Setter Property="MinHeight" Value="56" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{DynamicResource OnSurface}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ComboBox:focus /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="ComboBoxItem">
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Hover}" />
+  </Style>
+  <Style Selector="ComboBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Selection}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource OnSelection}" />
+  </Style>
+  <Style Selector="NumericUpDown">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="15,7,6,7" />
+    <Setter Property="MinHeight" Value="56" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="NumericUpDown:focus-within">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+
+  <!-- Surfaces. -->
+  <Style Selector="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHighest}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="ContextMenu">
+    <Setter Property="Background" Value="{DynamicResource Tonal4}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="4,8" />
+  </Style>
+  <Style Selector="MenuItem">
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource Hover}" />
+  </Style>
+  <Style Selector="Separator">
+    <Setter Property="Background" Value="{DynamicResource OutlineVariant}" />
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Margin" Value="8,4" />
+  </Style>
+
+  <!-- Capsule scrollbars: 12px gutter, 4px pill thumb, gray at 42/68/92% opacity.
+       Thumb carries its own Border template because a type-keyed theme ControlTheme
+       otherwise overrides the local Background. -->
+  <Style Selector="ScrollBar:vertical">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Track Minimum="{TemplateBinding Minimum}"
+                 Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}"
+                 ViewportSize="{TemplateBinding ViewportSize}"
+                 Orientation="Vertical"
+                 IsDirectionReversed="True">
+            <Track.DecreaseButton>
+              <RepeatButton Focusable="False">
+                <RepeatButton.Template>
+                  <ControlTemplate><Border Background="Transparent" /></ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Focusable="False">
+                <RepeatButton.Template>
+                  <ControlTemplate><Border Background="Transparent" /></ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.IncreaseButton>
+            <Thumb Width="4" Margin="0,4" MinHeight="40" CornerRadius="2">
+              <Thumb.Template>
+                <ControlTemplate>
+                  <Border Background="#8A8A8A" CornerRadius="{TemplateBinding CornerRadius}" />
+                </ControlTemplate>
+              </Thumb.Template>
+              <Thumb.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+                </Transitions>
+              </Thumb.Transitions>
+            </Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter>
+  </Style>
+  <Style Selector="ScrollBar:horizontal">
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Track Minimum="{TemplateBinding Minimum}"
+                 Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}"
+                 ViewportSize="{TemplateBinding ViewportSize}"
+                 Orientation="Horizontal">
+            <Track.DecreaseButton>
+              <RepeatButton Focusable="False">
+                <RepeatButton.Template>
+                  <ControlTemplate><Border Background="Transparent" /></ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Focusable="False">
+                <RepeatButton.Template>
+                  <ControlTemplate><Border Background="Transparent" /></ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.IncreaseButton>
+            <Thumb Height="4" Margin="4,0" MinWidth="40" CornerRadius="2">
+              <Thumb.Template>
+                <ControlTemplate>
+                  <Border Background="#8A8A8A" CornerRadius="{TemplateBinding CornerRadius}" />
+                </ControlTemplate>
+              </Thumb.Template>
+              <Thumb.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+                </Transitions>
+              </Thumb.Transitions>
+            </Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter>
+  </Style>
+  <Style Selector="ScrollBar /template/ Thumb">
+    <Setter Property="Opacity" Value="0.42" />
+  </Style>
+  <Style Selector="ScrollBar:pointerover /template/ Thumb">
+    <Setter Property="Opacity" Value="0.68" />
+  </Style>
+  <Style Selector="ScrollBar /template/ Thumb:pressed">
+    <Setter Property="Opacity" Value="0.92" />
+  </Style>
+</Styles>

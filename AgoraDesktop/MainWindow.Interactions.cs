@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Agora.Execution;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace AgoraDesktop;
+
+public partial class MainWindow
+{
+    private readonly Dictionary<string, string> _interactionPages = new();
+    private readonly HashSet<string> _foldedInteractions = new();
+    private readonly Dictionary<long, bool> _shellTrust = new();
+    private WebInteractionPages? _interactionPageBody;
+    private string? _interactionBodyOwner;
+    private int _interactionPageDirection;
+    private WebInteractionAppearance? _interactionAppearance;
+
+    private void ShellInteractionChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_windowClosed) return;
+        UpdateDrawerViewport();
+        RenderShellInteraction();
+    });
+
+    private void RenderShellInteraction()
+    {
+        var all = _runtime.Questions.Requests;
+        foreach (var stale in _questionDrafts.Keys.Where(id => all.All(set => set.Id != id)).ToArray())
+            _questionDrafts.Remove(stale);
+        var pending = _runtime.ShellConfirmation.Pending;
+        foreach (long stale in _shellTrust.Keys.Where(id => pending?.Id != id).ToArray()) _shellTrust.Remove(stale);
+        var pages = new List<(string Key, ShellConfirmation? Shell, UserQuestionSet? Set, int Question)>();
+        if (pending?.ConversationId == _conversationId) pages.Add(("shell:" + pending.Id, pending, null, 0));
+        foreach (var set in all.Where(set => set.ConversationId == _conversationId))
+            for (int index = 0; index < set.Questions.Count; index++) pages.Add(($"question:{set.Id}:{index}", null, set, index));
+        if (pages.Count == 0)
+        {
+            _interactionAppearance?.Hide(() =>
+            {
+                InteractionHost.IsVisible = false;
+                InteractionHost.Children.Clear();
+                _interactionAppearance = null;
+            });
+            if (_interactionAppearance is null) InteractionHost.IsVisible = false;
+            _interactionPages.Remove(_conversationId);
+            _foldedInteractions.Remove(_conversationId);
+            _interactionPageBody = null;
+            _interactionBodyOwner = null;
+            _interactionPageDirection = 0;
+            return;
+        }
+        InteractionHost.IsVisible = true;
+        if (_interactionAppearance is null)
+        {
+            _interactionAppearance = new WebInteractionAppearance(ReducedMotion);
+            InteractionHost.Children.Add(_interactionAppearance);
+        }
+        string? selected = _interactionPages.GetValueOrDefault(_conversationId);
+        int page = Math.Max(0, pages.FindIndex(item => item.Key == selected));
+        var current = pages[page];
+        _interactionPages[_conversationId] = current.Key;
+        var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 6, 0, 0) };
+        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        Grid.SetColumn(navigation, 2); actions.Children.Add(navigation);
+        void Move(int delta)
+        {
+            _interactionPageDirection = delta;
+            _interactionPages[_conversationId] = pages[page + delta].Key;
+            RenderShellInteraction();
+        }
+        if (page > 0)
+        {
+            var back = InteractionAction("Back", "InteractionBack");
+            back.Click += (_, e) => { e.Handled = true; Move(-1); };
+            navigation.Children.Add(back);
+        }
+        if (page + 1 < pages.Count)
+        {
+            var next = InteractionAction("Next", "InteractionNext", current.Shell is null);
+            next.Click += (_, e) => { e.Handled = true; Move(1); };
+            navigation.Children.Add(next);
+        }
+        Control body;
+        bool busy = current.Set?.Delivering == true;
+        if (current.Shell is { } shell)
+        {
+            var stack = new StackPanel { Spacing = 10 };
+            var command = Body(shell.Summary);
+            command.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"); command.FontSize = 13; command.LineHeight = 20;
+            command.TextWrapping = TextWrapping.NoWrap;
+            stack.Children.Add(new ScrollViewer { MaxHeight = 200, Padding = new Thickness(12), Content = command,
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
+            var trust = new CheckBox { Name = "TrustShellServer", Content = new TextBlock {
+                Text = "Trust this server for this app session", TextWrapping = TextWrapping.Wrap },
+                Classes = { "interactionChoice" }, IsChecked = _shellTrust.GetValueOrDefault(shell.Id) };
+            trust.IsCheckedChanged += (_, _) => _shellTrust[shell.Id] = trust.IsChecked == true;
+            stack.Children.Add(trust);
+            body = stack;
+            var deny = InteractionAction("Deny", "DenyShell");
+            deny.Classes.Add("denyAction");
+            var allow = InteractionAction("Allow", "AllowShell", true);
+            void Resolve(bool accepted)
+            {
+                if (!_runtime.ShellConfirmation.Resolve(shell.Id, accepted, trust.IsChecked == true)) return;
+                actions.IsEnabled = false; stack.IsEnabled = false;
+            }
+            deny.Click += (_, e) => { e.Handled = true; Resolve(false); };
+            allow.Click += (_, e) => { e.Handled = true; Resolve(true); };
+            navigation.Children.Add(deny); navigation.Children.Add(allow);
+        }
+        else
+        {
+            body = QuestionBody(current.Set!, current.Question, actions, navigation, page == pages.Count - 1);
+        }
+        if (_interactionBodyOwner != _conversationId)
+        {
+            _interactionBodyOwner = _conversationId;
+            _interactionPageBody = new WebInteractionPages();
+        }
+        if (_interactionPageBody!.Parent is Panel previous) previous.Children.Remove(_interactionPageBody);
+        _interactionPageBody.Show(body, _interactionPageDirection, ReducedMotion || _foldedInteractions.Contains(_conversationId));
+        _interactionPageDirection = 0;
+        _interactionAppearance.Show(InteractionCard(current.Shell is null ? "Ask User" : "Shell confirmation",
+            current.Shell is null ? HelpGeometry : TerminalGeometry, current.Shell?.Server,
+            pages.Count > 1 ? $"{page + 1} / {pages.Count}" : "", _interactionPageBody, actions, busy));
+    }
+
+}

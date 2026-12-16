@@ -1,0 +1,35 @@
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed partial class DesktopRuntime
+{
+    public InstructionFileStore Memories { get; private set; } = null!;
+    public InstructionFileStore Skills { get; private set; } = null!;
+    public InstructionFileStore ActiveMemory { get; private set; } = null!;
+    private void InitializeInstructions()
+    {
+        Memories = new(Path.Combine(Paths.Root, "memories", "memory_db"), "memory_meta.json");
+        ActiveMemory = new(Path.Combine(Paths.Root, "memories"), "active_meta.json");
+        Skills = new(Path.Combine(Paths.Root, "skills", "skill_db"), "skill_meta.json");
+    }
+
+    public AskUserController Questions { get; } = new();
+    private AgentToolRegistry Tools(string conversationId, OpenAiChatConfiguration configuration) => BuildTools(conversationId, configuration, false);
+    private OpenAiChatConfiguration ResolveInstructions(OpenAiChatConfiguration configuration, string? conversationId = null) =>
+        ResolveGenerationParameters(configuration, conversationId).WithPromptProjection(token => ResolveConversationPromptAsync(configuration, conversationId, token))
+            .WithMediaRoot(Path.Combine(Paths.Root, "media"));
+
+    private IReadOnlyDictionary<string, string> BuildPromptValues(string model, IEnumerable<string> referencedVariables)
+    {
+        var variables = referencedVariables.ToHashSet(StringComparer.Ordinal);
+        string active = "";
+        if (variables.Contains("active_memory") && ReadSwitch("accessActiveMemory", true))
+            try { active = ActiveMemory.Read("active_memory.md"); }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        return PromptTemplate.Values(DateTimeOffset.Now, model, active,
+            variables.Contains("skill_catalog") && ReadSwitch("accessSkills", true) ? Skills.Catalog() : "",
+            variables.Contains("memory_catalog") && ReadSwitch("accessSavedMemories", true) ? Memories.Catalog() : "");
+    }
+}

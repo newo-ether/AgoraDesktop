@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using Agora.Storage;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+
+namespace AgoraDesktop;
+
+public partial class MainWindow
+{
+    private readonly Dictionary<string, bool> _autoGroupStates = new();
+    private readonly Dictionary<(string Row, int Segment), (WebTimelineSurface Surface, WebSegmentAppearance Appearance)> _infoCards = new();
+
+    private static bool IsInfoSegment(JsonElement segment) => StringValue(segment, "type") switch
+    {
+        "thought" or "tool" or "hosted_tool" or "transcription" => true,
+        _ => false
+    };
+
+    private void RenderAssistantBlocks(StackPanel content, StoredMessage row, List<JsonElement> blocks)
+    {
+        var display = _runtime.Settings.Read().Element;
+        string mode = StringValue(display, "toolCallDisplayMode");
+        if (mode is not ("compact" or "timeline")) mode = "grouped_timeline";
+        bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
+        bool live = row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+        bool autoExpand = mode == "grouped_timeline" && !sheet &&
+            (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
+        var visible = blocks.Where(segment => IsInfoSegment(segment) ||
+            StringValue(segment, "type") == "answer" && !string.IsNullOrWhiteSpace(StringValue(segment, "content"))).ToArray();
+        if (mode == "compact" || sheet)
+        {
+            var details = visible.Where(IsInfoSegment).ToArray();
+            if (details.Length > 0) content.Children.Add(ThinkingGroup(row, details, 0, live && IsInfoSegment(visible[^1]), false, false, false));
+            string answer = string.Concat(visible.Where(segment => StringValue(segment, "type") == "answer")
+                .Select(segment => StringValue(segment, "content")));
+            if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0));
+            return;
+        }
+        int detail = 0, answerIndex = 0;
+        for (int index = 0; index < visible.Length; index++)
+        {
+            var segment = visible[index];
+            if (!IsInfoSegment(segment))
+            {
+                content.Children.Add(AnswerMarkdown(row, StringValue(segment, "content"), answerIndex++));
+                continue;
+            }
+            bool afterAnswer = index > 0 && !IsInfoSegment(visible[index - 1]);
+            if (mode == "timeline")
+            {
+                bool previous = index > 0 && IsInfoSegment(visible[index - 1]);
+                bool next = index + 1 < visible.Length && IsInfoSegment(visible[index + 1]);
+                content.Children.Add(TimelineCard(row, segment, detail++, previous, next, afterAnswer,
+                    live && index == visible.Length - 1));
+                continue;
+            }
+            int end = index;
+            while (end < visible.Length && IsInfoSegment(visible[end])) end++;
+            int startDetail = detail;
+            detail += end - index;
+            content.Children.Add(ThinkingGroup(row, visible[index..end], startDetail, live && end == visible.Length,
+                live && end == visible.Length, autoExpand, afterAnswer));
+            index = end - 1;
+        }
+    }
+
+    private bool ApplyGroupExpansion(string key, bool active, bool enabled)
+    {
+        bool expanded = _expandedGroups.GetValueOrDefault(key, enabled && active && !_autoGroupStates.ContainsKey(key));
+        if (!enabled)
+        {
+            if (active) _autoGroupStates.Remove(key); else _autoGroupStates[key] = false;
+            return expanded;
+        }
+        if (!_autoGroupStates.TryGetValue(key, out bool wasActive) || !wasActive)
+        {
+            _autoGroupStates[key] = active;
+            if (active) expanded = true;
+        }
+        else if (!active) { _autoGroupStates[key] = false; expanded = false; }
+        _expandedGroups[key] = expanded;
+        return expanded;
+    }
+
+    private Control TimelineCard(StoredMessage row, JsonElement segment, int index, bool previous, bool next,
+        bool afterAnswer, bool streaming)
+    {
+        var key = (row.Id, index);
+        if (!_infoCards.TryGetValue(key, out var card))
+        {
+            var surface = new WebTimelineSurface { HorizontalAlignment = HorizontalAlignment.Stretch };
+            surface.Bind(BackgroundProperty, this.GetResourceObservable("Tonal2"));
+            bool entering = _auxiliaryAppearances.Add("card:" + row.Id + ":" + index) &&
+                row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+            card = (surface, new WebSegmentAppearance(surface, entering,
+                StringValue(segment, "type") is "tool" or "hosted_tool", ReducedMotion));
+            _infoCards.Add(key, card);
+        }
+        var item = SegmentOption(row, segment, index, streaming);
+        if (item.Parent is Panel itemParent) itemParent.Children.Remove(item);
+        else if (item.Parent is Decorator owner) owner.Child = null;
+        ((WebSegmentAppearance)item).Child = null;
+        card.Surface.Child = _infoItems[key].Item;
+        var corners = previous ? next ? new CornerRadius(5) : new CornerRadius(5, 5, 24, 24)
+            : next ? new CornerRadius(24, 24, 5, 5) : new CornerRadius(24);
+        _infoItems[key].Item.SetCompact(false, card.Surface.CornerRadius == default ? corners : card.Surface.CornerRadius);
+        card.Surface.SetCorners(corners, ReducedMotion);
+        card.Appearance.Margin = new Thickness(-4, afterAnswer ? 14 : previous ? 2 : 6, -4, next ? 0 : 4);
+        if (card.Appearance.Parent is Panel parent) parent.Children.Remove(card.Appearance);
+        return card.Appearance;
+    }
+}

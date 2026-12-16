@@ -1,0 +1,236 @@
+using System;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace AgoraDesktop;
+
+internal sealed class WebAttachmentViewer : Grid
+{
+    private readonly MessageAttachment[] _items;
+    private readonly string _root;
+    private readonly bool _reduced;
+    private readonly Grid _viewport = new() { Name = "AttachmentImageViewport", ClipToBounds = true, Background = Brushes.Black };
+    private readonly TextBlock _count = new() { FontSize = 14, LineHeight = 20 };
+    private readonly Button _previous, _next;
+    private readonly TaskCompletionSource _completion = new();
+    private readonly ScaleTransform _scale = new(1, 1);
+    private readonly TranslateTransform _pan = new();
+    private WebAttachmentImage? _image;
+    private WebVideoPlayer? _video;
+    private Task _releasedVideos = Task.CompletedTask;
+    public Task Release => Task.WhenAll(_releasedVideos, _video?.Release ?? Task.CompletedTask);
+    private Point? _drag;
+    private Point _dragPan;
+    private double _zoom = 1;
+    private double? _pinchZoom;
+    private FrameTimer? _zoomMotion;
+    private readonly ScaleTransform _windowScale = new(.96, .96);
+    private readonly Grid _surface = new() { Name = "AttachmentViewerSurface", Opacity = 0, RenderTransformOrigin = RelativePoint.Center };
+    private readonly Border _backdrop = new() { Name = "AttachmentViewerBackdrop", Background = Brushes.Black, Opacity = 0 };
+    private readonly FrameTimer _appearance;
+    private bool _closing;
+    private Action? _paintAppearance;
+    public bool IsTransitioning => _appearance.IsEnabled;
+    public Button CloseButton { get; }
+    public int Index { get; private set; }
+    public Task Completion => _completion.Task;
+
+    public WebAttachmentViewer(MessageAttachment[] items, int index, string root, bool reduced)
+    {
+        _items = items; _root = root; _reduced = reduced;
+        Name = "AttachmentViewer"; Background = Brushes.Transparent; Focusable = true;
+        _appearance = new FrameTimer(this, () => _paintAppearance?.Invoke());
+        _surface.RenderTransform = _windowScale;
+        if (_reduced) _windowScale.ScaleX = _windowScale.ScaleY = 1;
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        Children.Add(_backdrop); Children.Add(_surface); _surface.Children.Add(_viewport);
+        if (items.Length == 1 && items[0].Type == "file")
+        {
+            _backdrop.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
+            _viewport.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
+        }
+        var controls = new Grid { Name = "AttachmentViewerControls", ColumnDefinitions = new ColumnDefinitions("*,12,48"),
+            Margin = new Thickness(20, 24, 24, 0), VerticalAlignment = VerticalAlignment.Top };
+        var badge = new Border { Name = "AttachmentViewerCount", CornerRadius = new CornerRadius(999), Padding = new Thickness(18, 10),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = _count };
+        badge.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
+        _count.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+        controls.Children.Add(badge);
+        CloseButton = IconButton("CloseAttachmentViewer", "Close", "M18.3 5.71 12 12l6.3 6.29-1.42 1.42L10.59 13.41 4.3 19.71l-1.42-1.42L9.17 12 2.88 5.71 4.3 4.29l6.29 6.3 6.29-6.3z");
+        Grid.SetColumn(CloseButton, 2); controls.Children.Add(CloseButton); _surface.Children.Add(controls);
+        CloseButton.Click += (_, _) => Close();
+        const string chevron = "M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z";
+        _previous = IconButton("PreviousAttachment", "Previous", chevron);
+        ((Control)_previous.Content!).RenderTransform = new RotateTransform(180);
+        _previous.HorizontalAlignment = HorizontalAlignment.Left; _previous.Margin = new Thickness(20, 0, 0, 0);
+        _next = IconButton("NextAttachment", "Next", chevron);
+        _next.HorizontalAlignment = HorizontalAlignment.Right; _next.Margin = new Thickness(0, 0, 20, 0);
+        _previous.VerticalAlignment = _next.VerticalAlignment = VerticalAlignment.Center;
+        _previous.IsVisible = _next.IsVisible = items.Length > 1;
+        _previous.Click += (_, _) => Navigate(Index - 1); _next.Click += (_, _) => Navigate(Index + 1);
+        _surface.Children.Add(_previous); _surface.Children.Add(_next);
+        KeyDown += (_, e) =>
+        {
+            if (_closing) { e.Handled = true; return; }
+            if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+            else if (e.Key == Key.Left && _items.Length > 1) { Navigate(Index - 1); e.Handled = true; }
+            else if (e.Key == Key.Right && _items.Length > 1) { Navigate(Index + 1); e.Handled = true; }
+        };
+        _viewport.GestureRecognizers.Add(new PinchGestureRecognizer());
+        _viewport.Pinch += (_, e) =>
+        {
+            if (_closing || _image?.IsImageLoaded != true || !double.IsFinite(e.Scale) || e.Scale <= 0) return;
+            _zoomMotion?.Stop(); _drag = null; _pinchZoom ??= _zoom;
+            ApplyZoom(_pinchZoom.Value * e.Scale, e.ScaleOrigin); e.Handled = true;
+        };
+        _viewport.PinchEnded += (_, _) => _pinchZoom = null;
+        _viewport.PointerWheelChanged += (_, e) => { ZoomAt(_zoom * Math.Pow(1.2, e.Delta.Y), e.GetPosition(_viewport)); e.Handled = true; };
+        _viewport.PointerPressed += (_, e) =>
+        {
+            if (_closing || _pinchZoom is not null || e.Pointer.Type == PointerType.Mouse && !e.GetCurrentPoint(_viewport).Properties.IsLeftButtonPressed) return;
+            var point = e.GetPosition(_viewport);
+            if (e.ClickCount == 2) { ToggleZoom(point); e.Handled = true; return; }
+            if (_zoom <= 1) return;
+            _zoomMotion?.Stop(); _drag = point; _dragPan = new Point(_pan.X, _pan.Y); e.Pointer.Capture(_viewport); e.Handled = true;
+        };
+        _viewport.PointerMoved += (_, e) =>
+        {
+            if (_closing || _pinchZoom is not null || _drag is not { } start) return;
+            var delta = e.GetPosition(_viewport) - start; _pan.X = _dragPan.X + delta.X; _pan.Y = _dragPan.Y + delta.Y; ClampPan();
+        };
+        _viewport.PointerReleased += (_, e) => { _drag = null; e.Pointer.Capture(null); };
+        _viewport.PointerCaptureLost += (_, _) => _drag = null;
+        _viewport.SizeChanged += (_, _) => { _zoomMotion?.Stop(); _pinchZoom = null; _pan.X = _pan.Y = 0; };
+        AttachedToVisualTree += (_, _) => { if (!_closing) AnimateAppearance(false); };
+        DetachedFromVisualTree += (_, _) => { _zoomMotion?.Stop(); _appearance.Stop(); _paintAppearance = null; _completion.TrySetResult(); };
+        Navigate(index);
+    }
+
+    private Button IconButton(string name, string label, string geometry)
+    {
+        var icon = new WebIcon { Data = StreamGeometry.Parse(geometry), Width = 24, Height = 24 };
+        var button = MaterialControls.IconButton(name, label, icon, 48);
+        button.Classes.Add("attachmentViewerAction");
+        button.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
+        button.Bind(Button.ForegroundProperty, this.GetResourceObservable("Muted"));
+        return button;
+    }
+
+    private void Navigate(int index)
+    {
+        if (index < 0 || index >= _items.Length) return;
+        Index = index; _zoomMotion?.Stop(); _pinchZoom = null; _drag = null; _zoom = 1; _scale.ScaleX = _scale.ScaleY = 1; _pan.X = _pan.Y = 0;
+        var previousVideo = _video; _video = null;
+        _viewport.Children.Clear();
+        if (previousVideo is not null) _releasedVideos = Task.WhenAll(_releasedVideos, previousVideo.Release);
+        var item = _items[index];
+        if (item.Type == "file")
+        {
+            _image = null;
+            Control body;
+            if (item.Name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || item.Name.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase))
+            {
+                var markdown = new MarkdownView(); markdown.Update(item.Text ?? ""); body = markdown;
+            }
+            else
+            {
+                var text = new SelectableTextBlock { Name = "AttachmentFileText", Text = item.Text ?? "", FontSize = 13, LineHeight = 20,
+                    TextWrapping = TextWrapping.NoWrap };
+                text.Bind(SelectableTextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface")); body = text;
+            }
+            _viewport.Children.Add(new ScrollViewer { Name = "AttachmentFileContent", Padding = new Thickness(24, 92, 24, 32), Content = body,
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
+            _count.Text = item.Name;
+        }
+        else if (item.Type == "video")
+        {
+            _image = null;
+            var video = new WebVideoPlayer(item.Path, _root, _reduced); _video = video;
+            video.PlaybackLoaded += success => { if (success) video.Play(); };
+            _viewport.Children.Add(video); _count.Text = $"{index + 1} / {_items.Length}";
+        }
+        else
+        {
+            _image = new WebAttachmentImage(item.Path, _root, true, _reduced) { RenderTransformOrigin = RelativePoint.Center,
+                RenderTransform = new TransformGroup { Children = { _scale, _pan } } };
+            _viewport.Children.Add(_image); _count.Text = $"{index + 1} / {_items.Length}";
+        }
+        _count.TextTrimming = TextTrimming.CharacterEllipsis;
+        AutomationProperties.SetName(this, item.Name);
+        _previous.IsEnabled = index > 0; _next.IsEnabled = index < _items.Length - 1;
+    }
+
+    private void ZoomAt(double zoom, Point point)
+    {
+        _zoomMotion?.Stop(); ApplyZoom(zoom, point);
+    }
+
+    private void ApplyZoom(double zoom, Point point)
+    {
+        if (_closing || _image?.IsImageLoaded != true || !double.IsFinite(zoom) || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return;
+        zoom = Math.Clamp(zoom, 1, 10);
+        double ratio = zoom / _zoom;
+        _pan.X = (point.X - _viewport.Bounds.Width / 2) * (1 - ratio) + _pan.X * ratio;
+        _pan.Y = (point.Y - _viewport.Bounds.Height / 2) * (1 - ratio) + _pan.Y * ratio;
+        _zoom = zoom; _scale.ScaleX = _scale.ScaleY = zoom; ClampPan();
+    }
+
+    private void ClampPan()
+    {
+        double x = _viewport.Bounds.Width * (_zoom - 1) / 2, y = _viewport.Bounds.Height * (_zoom - 1) / 2;
+        _pan.X = Math.Clamp(_pan.X, -x, x); _pan.Y = Math.Clamp(_pan.Y, -y, y);
+    }
+
+    private void ToggleZoom(Point point)
+    {
+        _zoomMotion?.Stop();
+        double from = _zoom, target = from <= 1.05 ? 3 : 1;
+        if (_reduced) { ApplyZoom(target, point); return; }
+        long started = Environment.TickCount64;
+        _zoomMotion = new FrameTimer(this, () =>
+        {
+            double seconds = (Environment.TickCount64 - started) / 1000d;
+            double progress = 1 - (1 + 20 * seconds) * Math.Exp(-20 * seconds);
+            if (1 - progress < .001) { ApplyZoom(target, point); _zoomMotion?.Stop(); return; }
+            ApplyZoom(from + (target - from) * progress, point);
+        });
+        _zoomMotion.Start();
+    }
+
+    private void AnimateAppearance(bool closing)
+    {
+        _appearance.Stop();
+        double alpha = _surface.Opacity, backdrop = _backdrop.Opacity, scale = _windowScale.ScaleX;
+        double alphaDuration = closing ? 180 : 220, scaleDuration = closing ? 220 : 300;
+        double targetAlpha = closing ? 0 : 1, targetScale = _reduced || !closing ? 1 : .96;
+        var fade = MotionClock.Standard;
+        var spatial = closing ? MotionClock.Bezier(.4, 0, 1, 1) : fade;
+        long started = Environment.TickCount64;
+        _paintAppearance = () =>
+        {
+            double elapsed = Environment.TickCount64 - started;
+            double a = fade.Ease(Math.Clamp(elapsed / alphaDuration, 0, 1));
+            double s = spatial.Ease(Math.Clamp(elapsed / scaleDuration, 0, 1));
+            _surface.Opacity = alpha + (targetAlpha - alpha) * a;
+            _backdrop.Opacity = backdrop + (targetAlpha - backdrop) * a;
+            _windowScale.ScaleX = _windowScale.ScaleY = scale + (targetScale - scale) * s;
+            if (elapsed < (_reduced ? alphaDuration : scaleDuration)) return;
+            _appearance.Stop(); _paintAppearance = null;
+            if (closing) _completion.TrySetResult();
+        };
+        _appearance.Start();
+    }
+
+    public void Close()
+    {
+        if (_closing || _completion.Task.IsCompleted) return;
+        _closing = true; _surface.IsHitTestVisible = false; _zoomMotion?.Stop(); _drag = null; _pinchZoom = null;
+        AnimateAppearance(true);
+    }
+}

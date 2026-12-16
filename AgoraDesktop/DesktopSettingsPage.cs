@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace AgoraDesktop;
+
+// SettingsScaffold.kt geometry. The title is one glyph run glued to the scroll offset.
+public sealed class DesktopSettingsPage : Grid
+{
+    public StackPanel Body { get; } = new() { Spacing = 24, Margin = new Thickness(24, 154, 24, 32) };
+    public ScrollViewer Viewport { get; }
+    public TextBlock Heading { get; }
+    public Button Back { get; }
+    public StackPanel HeaderActions { get; } = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+    private readonly Canvas titleLayer;
+    private readonly ScaleTransform titleScale = new(1, 1);
+    private bool _twoPane;
+
+    public DesktopSettingsPage(string title, Action back, Func<bool>? reduced = null)
+    {
+        ClipToBounds = true;
+        this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
+        Viewport = new ScrollViewer { Name = "SettingsViewport", Content = Body, MaxWidth = 840, AllowAutoHide = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        Children.Add(Viewport);
+        var bar = new Border { Height = 64, VerticalAlignment = VerticalAlignment.Top };
+        bar.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
+        Children.Add(bar);
+        titleLayer = new Canvas { MaxWidth = 840, HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false };
+        Heading = new TextBlock { Name = "SettingsHeading", Text = title, FontSize = 33, LineHeight = 40,
+            FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis,
+            RenderTransform = titleScale, RenderTransformOrigin = RelativePoint.TopLeft };
+        Heading.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+        titleLayer.Children.Add(Heading);
+        Children.Add(titleLayer);
+        var actions = new Grid { MaxWidth = 840, HorizontalAlignment = HorizontalAlignment.Stretch, Height = 64, VerticalAlignment = VerticalAlignment.Top };
+        Back = MaterialControls.BackButton("SettingsBack", back);
+        Back.Margin = new Thickness(16, 12, 0, 12);
+        Back.HorizontalAlignment = HorizontalAlignment.Left;
+        actions.Children.Add(Back); actions.Children.Add(HeaderActions); Children.Add(actions);
+        SmoothScroll.Attach(Viewport, reduced);
+        WebOverlayScrollBar.Attach(Viewport, reduced);
+        Viewport.ScrollChanged += (_, _) => PositionTitle();
+        SizeChanged += (_, _) => PositionTitle();
+        AttachedToVisualTree += (_, _) => PositionTitle();
+    }
+
+    /// <summary>
+    /// In the two-pane shell the category is chosen in the navigation pane, so the
+    /// page keeps the title but drops its own back button (SettingsTwoPane.kt).
+    /// </summary>
+    public bool TwoPane
+    {
+        set
+        {
+            _twoPane = value;
+            Back.IsVisible = !value;
+            HeaderActions.Margin = new Thickness(0, 0, value ? 24 : 16, 0);
+            PositionTitle();
+        }
+    }
+
+    private void PositionTitle()
+    {
+        double width = Math.Max(0, Math.Min(840, Bounds.Width) - 40);
+        double font = 33;
+        Heading.MaxWidth = double.PositiveInfinity;
+        Heading.FontSize = font;
+        Heading.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        while (font > 20 && Heading.DesiredSize.Width > width)
+        {
+            Heading.FontSize = --font;
+            Heading.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        }
+        Heading.MaxWidth = width;
+        double fraction = Math.Clamp(Viewport.Offset.Y / 66, 0, 1);
+        double eased = fraction == 0 ? 0 : fraction == 1 ? 1 : Ease(fraction);
+        titleScale.ScaleX = titleScale.ScaleY = 1 - (1 - 22 / font) * eased;
+        Canvas.SetLeft(Heading, 24 + (_twoPane ? 0 : 46 * eased));
+        Canvas.SetTop(Heading, 84 - 66 * fraction);
+    }
+
+    private static double Ease(double x)
+    {
+        double low = 0, high = 1;
+        for (int i = 0; i < 16; i++)
+        {
+            double t = (low + high) / 2, u = 1 - t;
+            if (3 * u * u * t * .2 + 3 * u * t * t * .5 + t * t * t < x) low = t; else high = t;
+        }
+        double value = (low + high) / 2;
+        return 3 * (1 - value) * value * value + value * value * value;
+    }
+
+    /// <summary>One SettingsIconContent row: a primary leading icon beside a caption and the field below it.</summary>
+    public static Control IconFieldRow(string name, string icon, string caption, Control field)
+    {
+        var leading = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(icon),
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
+        leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
+        var labels = new StackPanel();
+        var heading = new TextBlock { Text = caption, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium };
+        heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("OnSurface"));
+        labels.Children.Add(heading);
+        field.Margin = new Thickness(0, 4, 0, 0);
+        labels.Children.Add(field);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*") };
+        grid.Children.Add(leading); Grid.SetColumn(labels, 2); grid.Children.Add(labels);
+        var row = new Border { Name = name, Child = grid, Padding = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Stretch };
+        row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        return row;
+    }
+
+    public static StackPanel Group(string title, params Control[] rows)
+    {
+        var group = new StackPanel();
+        var label = new TextBlock { Text = UiText.Get(title), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium, Margin = new Thickness(16, 10) };
+        label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Primary"));
+        group.Children.Add(label);
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var corners = new CornerRadius(i == 0 ? 24 : 5, i == 0 ? 24 : 5, i == rows.Length - 1 ? 24 : 5, i == rows.Length - 1 ? 24 : 5);
+            if (rows[i] is Button button) button.CornerRadius = corners;
+            else if (rows[i] is Border border) border.CornerRadius = corners;
+            else if (rows[i] is StackPanel { Children.Count: > 0 } groupRows && groupRows.Children[0] is Button header)
+                header.CornerRadius = corners;
+            rows[i].Margin = new Thickness(0, i == 0 ? 0 : 2, 0, 0);
+            group.Children.Add(rows[i]);
+        }
+        return group;
+    }
+
+    /// <summary>The muted "nothing here yet" row: faint icon, muted title, fainter summary.</summary>
+    public static Button Empty(string name, string title, string summary, string path, double minHeight = 64)
+    {
+        var row = Row(name, title, summary, path, () => { });
+        row.MinHeight = minHeight;
+        row.VerticalContentAlignment = VerticalAlignment.Center;
+        var grid = (Grid)row.Content!;
+        var icon = (WebIcon)grid.Children[0];
+        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("EmptyIconInk"));
+        var labels = (StackPanel)grid.Children[1];
+        labels.Children[0].Bind(TextBlock.ForegroundProperty, labels.Children[0].GetResourceObservable("Muted"));
+        labels.Children[1].Bind(TextBlock.ForegroundProperty, labels.Children[1].GetResourceObservable("PlaceholderInk"));
+        row.IsHitTestVisible = false; row.Focusable = false;
+        return row;
+    }
+
+    public static Button Add(string name, string label, Action action)
+    {
+        label = UiText.Get(label);
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        content.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(SettingsControls.AddIcon), VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new TextBlock { Text = label, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center });
+        var button = new Button { Name = name, MinHeight = 56, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "preview" } };
+        button.Bind(Button.ForegroundProperty, button.GetResourceObservable("Primary"));
+        button.Bind(Button.BackgroundProperty, button.GetResourceObservable("Tonal1"));
+        button.Click += (_, _) => action();
+        AutomationProperties.SetName(button, label);
+        return button;
+    }
+
+    public static ToggleButton Switch(string name, string title, string summary, string icon, Func<bool> read, Action change) =>
+        SwitchAsync(name, title, summary, icon, read, () => { change(); return Task.CompletedTask; });
+
+    public static ToggleButton SwitchAsync(string name, string title, string summary, string icon, Func<bool> read, Func<Task> change)
+    {
+        var row = new ToggleButton { Classes = { "desktopSettingsSwitch" } };
+        ConfigureRow(row, name, UiText.Get(title), UiText.Get(summary), icon, new MaterialSwitch(), true);
+        MaterialControls.BindSwitch(row, read, change);
+        return row;
+    }
+
+    // Compose PromptSettingItem: description, 4dp gap, then two lines of bodySmall.
+    public static Button PromptRow(string name, string title, string description, string prompt, Action edit)
+    {
+        var preview = new TextBlock { Name = name + "Preview", Text = prompt, Margin = new Thickness(0, 4, 0, 0),
+            FontSize = 12, FontWeight = FontWeight.Normal, LineHeight = 16, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis, Opacity = .72 };
+        preview.Bind(TextBlock.ForegroundProperty, preview.GetResourceObservable("Muted"));
+        var row = new Button();
+        ConfigureRow(row, name, UiText.Get(title), UiText.Get(description), RoundedIcons.Psychology, null, true, preview);
+        row.Click += (_, _) => edit();
+        return row;
+    }
+
+    public static Button Row(string name, string title, string summary, string? path, Action action, Control? trailing = null, bool tonal = true)
+    {
+        var row = new Button();
+        ConfigureRow(row, name, title, summary, path, trailing, tonal);
+        row.Click += (_, _) => action();
+        return row;
+    }
+
+    private static void ConfigureRow(Button row, string name, string title, string summary, string? path, Control? trailing, bool tonal, Control? preview = null)
+    {
+        var labels = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(new TextBlock { Text = title, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap });
+        var description = new TextBlock { Name = name + "Description", Text = summary, FontSize = 14, LineHeight = 16, FontWeight = FontWeight.Normal, TextWrapping = TextWrapping.Wrap,
+            IsVisible = !string.IsNullOrWhiteSpace(summary) };
+        description.Bind(TextBlock.ForegroundProperty, description.GetResourceObservable("Muted")); labels.Children.Add(description);
+        if (preview is not null) labels.Children.Add(preview);
+        // A null path drops the leading icon and indents the labels to 32, matching the phone's model
+        // rows (SettingsItem startPadding 16 plus the row's own 16) which carry no leading icon.
+        var content = new Grid { ColumnDefinitions = path is null ? new ColumnDefinitions("*,Auto") : new ColumnDefinitions("24,16,*,Auto") };
+        int labelColumn = 0;
+        if (path is not null)
+        {
+            var icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(path), VerticalAlignment = VerticalAlignment.Center };
+            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+            content.Children.Add(icon); labelColumn = 2;
+        }
+        Grid.SetColumn(labels, labelColumn); content.Children.Add(labels);
+        if (trailing is not null) { trailing.Margin = new Thickness(16, 0, 0, 0); Grid.SetColumn(trailing, path is null ? 1 : 3); content.Children.Add(trailing); }
+        // Android's SettingsItem pads 16dp vertically around a headline+supporting pair and 12dp
+        // around a single line; the desktop keeps that rule verbatim.
+        double vertical = string.IsNullOrWhiteSpace(summary) ? 12 : 16;
+        row.Name = name; row.Content = content;
+        row.Padding = path is null ? new Thickness(32, vertical, 16, vertical) : new Thickness(16, vertical, 16, vertical);
+        row.HorizontalAlignment = HorizontalAlignment.Stretch; row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        row.Classes.Add("preview");
+        if (tonal) row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        AutomationProperties.SetName(row, title);
+    }
+}

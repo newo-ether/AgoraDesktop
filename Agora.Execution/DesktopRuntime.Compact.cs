@@ -1,0 +1,131 @@
+using System.Text.Json;
+using Agora.Runtime;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed partial class DesktopRuntime
+{
+    public async Task<ExecutionRun?> CompactAsync(string conversationId, OpenAiChatConfiguration configuration,
+        int retainCount = 8, string compactPrompt = "Summarize the older conversation accurately for later continuation.",
+        bool preserveSystemPrompt = true, CancellationToken token = default, string? replaceMessageId = null,
+        bool automatic = false)
+    {
+        var prepared = await PrepareCompactAsync(conversationId, configuration, retainCount, compactPrompt,
+            preserveSystemPrompt, token, replaceMessageId, automatic).ConfigureAwait(false);
+        return prepared is null ? null : await Host.OpenConversation(conversationId)
+            .SendAsync(prepared.Request, prepared.Worker, token).ConfigureAwait(false);
+    }
+
+    private async Task<PreparedGuidance?> PrepareCompactAsync(string conversationId, OpenAiChatConfiguration configuration,
+        int retainCount, string compactPrompt, bool preserveSystemPrompt, CancellationToken token,
+        string? replaceMessageId = null, bool automatic = false, string? boundaryMessageId = null, bool allowLiveRun = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(retainCount);
+        ArgumentException.ThrowIfNullOrWhiteSpace(compactPrompt);
+        var graph = Store.ReadSnapshot(conversationId) ?? throw new InvalidOperationException("There is no conversation to compact.");
+        if (!allowLiveRun && graph.Runs.Any(run => run.IsLive)) return null;
+        StoredMessage? target = replaceMessageId is null ? null : graph.Messages.SingleOrDefault(m => m.Id == replaceMessageId)
+            ?? throw new InvalidOperationException("Compact target is missing.");
+        if (target is not null && !target.Id.StartsWith("compact_", StringComparison.Ordinal))
+            throw new ArgumentException("Recompact requires a Compact target.", nameof(replaceMessageId));
+        var boundary = boundaryMessageId is not null ? graph.Messages.Single(m => m.Id == boundaryMessageId) :
+            target?.ParentId is { } parent ? graph.Messages.Single(m => m.Id == parent) : SelectedMessages(graph).LastOrDefault();
+        if (boundary is null) return null;
+        var selected = Ancestors(graph, boundary.Id);
+        int nearest = selected.FindLastIndex(message => message.Id.StartsWith("compact_", StringComparison.Ordinal) &&
+            message.Status == StoredMessageStatus.Success);
+        var active = selected.Skip(nearest + 1).Where(m => !m.Id.StartsWith("compact_", StringComparison.Ordinal)).ToArray();
+        // Canonical same-role groups have one weight. Tool rounds stay attached to their continuation.
+        var normal = active.Select((message, index) => (message, index)).Where(pair => IsNormalMessage(pair.message) &&
+            !string.IsNullOrWhiteSpace(MessageText(pair.message))).ToArray();
+        var groups = new List<List<int>>();
+        StoredMessageRole? previous = null;
+        foreach (var (message, index) in normal)
+        {
+            if (groups.Count == 0 || previous != message.Role) groups.Add([]);
+            groups[^1].Add(index);
+            previous = message.Role;
+        }
+        if (groups.Count <= retainCount) return null;
+        int cut = retainCount == 0 ? active.Length : groups[groups.Count - retainCount][0];
+        while (cut > 0 && !IsNormalMessage(active[cut - 1])) cut--;
+        if (cut == 0) return null;
+        var prefix = selected.Take(nearest + 1).Concat(active.Take(cut)).ToArray();
+        var retainedText = RetainedText(ExpandToolResults(graph, active.Skip(cut)));
+        var resolved = ResolveInstructions(configuration, conversationId);
+        var originalPrompt = preserveSystemPrompt ? await resolved.ResolveSystemPromptAsync(token).ConfigureAwait(false) : compactPrompt;
+        const string invocation = "Produce the requested context summary now.";
+        var output = resolved.WithSystemPrompt(_ => ValueTask.FromResult(originalPrompt))
+            .ForCompact(prefix.Select(message => message.Id).ToHashSet(StringComparer.Ordinal),
+                preserveSystemPrompt ? compactPrompt + "\n\n" + invocation : invocation,
+                text => CompactText(text, retainedText));
+        var id = target?.Id ?? "compact_" + Guid.NewGuid().ToString("N");
+        var request = new DirectSendRequest(conversationId, JsonObjectPayload.Empty, configuration.Model, boundary.Id,
+            boundary.RunId, expectedSelections: graph.MessageSelections, outputMessageId: id,
+            persistInput: false, touchConversation: !automatic, replaceOutput: target);
+        return generation.Prepare(request, output);
+    }
+
+    public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default) =>
+        Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
+        {
+            var target = Store.ReadSnapshot(conversationId)?.Messages.SingleOrDefault(m => m.Id == messageId);
+            return target is not null && Store.DeleteCompact(conversationId, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }, token);
+
+    private static List<StoredMessage> Ancestors(DurableGraphSnapshot graph, string id)
+    {
+        var rows = graph.Messages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var result = new List<StoredMessage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? next = id;
+        while (next is not null)
+        {
+            if (!seen.Add(next) || !rows.TryGetValue(next, out var row)) throw new InvalidDataException("Context ancestry is invalid.");
+            result.Add(row);
+            next = row.ParentId;
+        }
+        result.Reverse();
+        return result;
+    }
+
+    private static bool IsNormalMessage(StoredMessage message) => !message.Id.StartsWith("compact_", StringComparison.Ordinal) &&
+        (!message.Payload.Element.TryGetProperty("segments", out var segments) || segments.EnumerateArray().All(segment =>
+            !segment.TryGetProperty("type", out var type) || type.GetString() != "tool"));
+    private static string MessageText(StoredMessage message) => message.Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";
+    private static IEnumerable<StoredMessage> ExpandToolResults(DurableGraphSnapshot graph, IEnumerable<StoredMessage> rows)
+    {
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (!emitted.Add(row.Id)) continue;
+            yield return row;
+            if (row.Role != StoredMessageRole.Model || IsNormalMessage(row)) continue;
+            foreach (var result in graph.Messages.Where(m => m.ParentId == row.Id && m.RunId == row.RunId &&
+                m.Role == StoredMessageRole.User && m.Status == StoredMessageStatus.Success).OrderBy(m => m.RunSequence))
+                if (emitted.Add(result.Id)) yield return result;
+        }
+    }
+
+    private static string RetainedText(IEnumerable<StoredMessage> suffix) => string.Join("\n\n", suffix.Select(message =>
+        "[" + message.Role + "]\n" + MessageText(message) +
+        (IsNormalMessage(message) ? "" : "\n" + message.Payload.Element.GetProperty("segments").GetRawText())));
+
+    private static string CompactText(string text, string retained)
+    {
+        const string start = "<context_summary>";
+        const string end = "</context_summary>";
+        var clean = text.Trim();
+        if (start.StartsWith(clean, StringComparison.Ordinal)) return "";
+        if (clean.StartsWith(start, StringComparison.Ordinal))
+        {
+            clean = clean[start.Length..].TrimStart();
+            if (clean.EndsWith(end, StringComparison.Ordinal)) clean = clean[..^end.Length].TrimEnd();
+            else for (int length = Math.Min(end.Length - 1, clean.Length); length > 0; length--)
+                if (end.StartsWith(clean[^length..], StringComparison.Ordinal)) { clean = clean[..^length].TrimEnd(); break; }
+        }
+        if (retained.Length != 0 && clean.Length != 0) clean += "\n\n--- Recent messages (verbatim) ---\n\n" + retained;
+        return clean;
+    }
+}

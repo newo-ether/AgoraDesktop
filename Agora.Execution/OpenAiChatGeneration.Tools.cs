@@ -1,0 +1,107 @@
+using System.Text.Json.Nodes;
+using Agora.Providers;
+using Agora.Runtime;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed partial class OpenAiChatGeneration
+{
+    internal Task<ExecutionOutcome> ExecuteAutomationAsync(ExecutionContext context, OpenAiChatConfiguration configuration, AgentToolRegistry? tools) =>
+        ExecuteAsync(context, configuration, tools);
+
+    private async Task<ExecutionOutcome> ExecuteAsync(ExecutionContext context, OpenAiChatConfiguration configuration,
+        AgentToolRegistry? tools)
+    {
+        while (true)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            var identity = context.Identity;
+            var effect = new RunEffectIdentity(identity.ConversationId, identity.OwnerToken, identity.RunId, identity.Pass,
+                "provider-" + identity.Pass);
+            var admission = await context.DispatchAsync(new ConversationCommand.ProviderPassRequested(effect)).ConfigureAwait(false);
+            RequireEffect<RunEffect.StartProviderPass>(admission, context);
+            async Task<OpenAiChatRequest> Compile(CancellationToken token)
+            {
+                var graph = store.ReadSnapshot(identity.ConversationId) ?? throw new InvalidDataException("Generation graph is missing.");
+                var model = graph.Messages.Single(m => m.Id == context.ModelMessageId);
+                var request = await OpenAiChatContext.CompileAsync(graph, model.ParentId!, configuration, token,
+                    tools is null || configuration.ToolsDisabled ? null : System.Text.Json.JsonSerializer.SerializeToElement(tools.Definitions())).ConfigureAwait(false);
+                if (tools is null || configuration.ToolsDisabled) return request;
+                var payload = JsonNode.Parse(request.Payload.GetRawText())!.AsObject();
+                var definitions = !tools.Entries.Any() ? new JsonArray() : configuration.Protocol switch
+                {
+                    ProviderProtocol.OpenAiResponses => OpenAiResponsesRequest.CompileTools(tools.Definitions()),
+                    ProviderProtocol.Anthropic => AnthropicRequest.CompileTools(tools.Definitions()),
+                    ProviderProtocol.Gemini => GeminiRequest.CompileTools(tools.Definitions()),
+                    _ => tools.Definitions()
+                };
+                foreach (var hosted in tools.Hosted) definitions.Add(hosted?.DeepClone());
+                if (definitions.Count != 0) payload["tools"] = definitions;
+                else payload.Remove("tools");
+                return new OpenAiChatRequest(configuration.Endpoint, System.Text.Json.JsonSerializer.SerializeToElement(payload),
+                    configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
+            }
+            var initial = await Compile(context.CancellationToken).ConfigureAwait(false);
+            bool first = true;
+            Task<OpenAiChatRequest> Recompile(CancellationToken token)
+            {
+                if (first) { first = false; return Task.FromResult(initial); }
+                return Compile(token);
+            }
+            var output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
+                retry: true, recompile: Recompile).ConfigureAwait(false);
+            var snapshot = output.Snapshot().Element;
+            var hasText = snapshot.TryGetProperty("text", out var text) && !string.IsNullOrWhiteSpace(text.GetString());
+            var hasThought = snapshot.TryGetProperty("thoughts", out var thought) && !string.IsNullOrWhiteSpace(thought.GetString());
+            if (output.Completed && !output.HasTools && !hasText && !output.HasHostedOutput && (configuration.ToolsDisabled || !hasThought))
+                output.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, "The Provider completed without output.")));
+            var result = output.Failure is not null ? ProviderPassResult.Failed : output.HasTools
+                ? ProviderPassResult.CompletedToolCalls : ProviderPassResult.CompletedText;
+            var accepted = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(effect, result)).ConfigureAwait(false);
+            RequireEffect<RunEffect.ProviderPassAccepted>(accepted, context);
+            if (output.Failure is not null || !output.Completed)
+                return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, output.Snapshot());
+            if (!output.HasTools) return new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted, output.Snapshot());
+            if (tools is null || configuration.ToolsDisabled)
+            {
+                output.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, "Tool execution is not installed.")));
+                return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, output.Snapshot());
+            }
+            var batch = RequireEffect<RunEffect.ExecuteToolBatch>(
+                await context.DispatchAsync(new ConversationCommand.ToolBatchRequested(effect)).ConfigureAwait(false), context);
+            var rows = new List<StoredMessage>();
+            foreach (var call in output.ReadyTools)
+            {
+                var value = await tools.ExecuteAsync(call, context.CancellationToken).ConfigureAwait(false);
+                context.CancellationToken.ThrowIfCancellationRequested();
+                output.CompleteTool(call.StreamKey, value);
+                if (!await context.CheckpointAsync(StoredMessageStatus.ToolCalling, output.Snapshot()).ConfigureAwait(false))
+                    throw new OperationCanceledException("Tool output lost its execution owner.", context.CancellationToken);
+                var payload = new JsonObject { ["text"] = "", ["segments"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "tool", ["toolCallId"] = call.Id, ["toolName"] = call.Name,
+                    ["toolResult"] = value.Content, ["toolState"] = value.IsError ? "failed" : "succeeded"
+                }) };
+                rows.Add(new StoredMessage(Guid.NewGuid().ToString("N"), identity.ConversationId, context.ModelMessageId,
+                    identity.RunId, 0, StoredMessageRole.User, StoredMessageStatus.Success,
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), payload: new JsonObjectPayload(payload.ToJsonString())));
+            }
+            var commit = RequireEffect<RunEffect.CommitToolRound>(
+                await context.DispatchAsync(new ConversationCommand.ToolBatchCompleted(batch.Identity)).ConfigureAwait(false), context);
+            if (!await context.ContinueToolsAsync(commit.Identity, output.Snapshot(), rows).ConfigureAwait(false))
+                throw new OperationCanceledException("Tool continuation lost its execution owner.", context.CancellationToken);
+            // Tool rows are durable before Compact/FIFO evaluation. The next pass still owns Stop.
+            if (ToolBoundaryPreparation is { } prepare)
+                await prepare(context, configuration, tools).ConfigureAwait(false);
+        }
+    }
+
+    private static T RequireEffect<T>(Transition transition, ExecutionContext context) where T : RunEffect
+    {
+        var effect = transition.Effects.OfType<T>().SingleOrDefault();
+        if (effect is not null) return effect;
+        context.CancellationToken.ThrowIfCancellationRequested();
+        throw new InvalidOperationException("Generation lifecycle effect was rejected.");
+    }
+}

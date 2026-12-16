@@ -1,0 +1,257 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:local="using:AgoraDesktop"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <Color x:Key="TopSurface98">#FAF7FBF1</Color>
+          <Color x:Key="TopSurface80">#CCF7FBF1</Color>
+          <Color x:Key="SurfaceColor">#F7FBF1</Color>
+          <RadialGradientBrush x:Key="ComposerExpandBackground" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Offset="0" Color="#EAF1E4" />
+            <GradientStop Offset="0.5" Color="#80EAF1E4" />
+            <GradientStop Offset="1" Color="#00EAF1E4" />
+          </RadialGradientBrush>
+          <Color x:Key="Tonal2Color">#EAF1E4</Color>
+          <SolidColorBrush x:Key="Surface">#F7FBF1</SolidColorBrush>
+          <SolidColorBrush x:Key="OnSurface">#181D17</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#424940</SolidColorBrush>
+          <SolidColorBrush x:Key="SubtitleInk">#B3424940</SolidColorBrush>
+          <SolidColorBrush x:Key="Primary">#3B6939</SolidColorBrush>
+          <SolidColorBrush x:Key="Secondary">#52634F</SolidColorBrush>
+          <SolidColorBrush x:Key="Tertiary">#38656A</SolidColorBrush>
+          <SolidColorBrush x:Key="OnPrimary">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="InvalidModelInk">#80181D17</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceVariant">#DEE5D8</SolidColorBrush>
+          <SolidColorBrush x:Key="Selection">#D7E8CD</SolidColorBrush>
+          <SolidColorBrush x:Key="OnSelection">#121F0E</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal1">#EDF4E8</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal2">#EAF1E4</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal4">#E6EEE0</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal6">#E3EBDD</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal8">#E1EADB</SolidColorBrush>
+          <SolidColorBrush x:Key="PrimaryContainer">#BCF0B4</SolidColorBrush>
+          <SolidColorBrush x:Key="OnPrimaryContainer">#002204</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceContainer">#EBEFE6</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceHigh">#E5E9E0</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceHighest">#E0E4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="BranchSurface">#80DEE5D8</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionInk">#99424940</SolidColorBrush>
+          <SolidColorBrush x:Key="DetailRowFill">#40DEE5D8</SolidColorBrush>
+          <SolidColorBrush x:Key="CompactErrorFill">#66DEE5D8</SolidColorBrush>
+          <SolidColorBrush x:Key="CompactErrorInk">#CC424940</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledActionInk">#4D424940</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledInk">#61181D17</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledFill">#1F181D17</SolidColorBrush>
+          <SolidColorBrush x:Key="ChoiceOutline">#8C181D17</SolidColorBrush>
+          <SolidColorBrush x:Key="DisclosureInk">#80424940</SolidColorBrush>
+          <SolidColorBrush x:Key="HandleInk">#4D424940</SolidColorBrush>
+          <SolidColorBrush x:Key="FaintInk">#8C424940</SolidColorBrush>
+          <SolidColorBrush x:Key="CardInk">#B33B6939</SolidColorBrush>
+          <SolidColorBrush x:Key="Outline">#72796F</SolidColorBrush>
+          <SolidColorBrush x:Key="OutlineVariant">#C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledMenuIcon">#61424940</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledErrorInk">#61BA1A1A</SolidColorBrush>
+          <SolidColorBrush x:Key="Error">#BA1A1A</SolidColorBrush>
+          <SolidColorBrush x:Key="TableSurface">#05181D17</SolidColorBrush>
+          <SolidColorBrush x:Key="CodeSurface">#E1E5DB</SolidColorBrush>
+          <SolidColorBrush x:Key="Hover">#14424940</SolidColorBrush>
+          <SolidColorBrush x:Key="PlaceholderInk">#99424940</SolidColorBrush>
+          <SolidColorBrush x:Key="EmptyIconInk">#66424940</SolidColorBrush>
+          <SolidColorBrush x:Key="SoftPrimaryInk">#993B6939</SolidColorBrush>
+          <SolidColorBrush x:Key="ExpandInk">#E63B6939</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <Color x:Key="TopSurface98">#FA10140F</Color>
+          <Color x:Key="TopSurface80">#CC10140F</Color>
+          <Color x:Key="SurfaceColor">#10140F</Color>
+          <RadialGradientBrush x:Key="ComposerExpandBackground" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Offset="0" Color="#1A2119" />
+            <GradientStop Offset="0.5" Color="#801A2119" />
+            <GradientStop Offset="1" Color="#001A2119" />
+          </RadialGradientBrush>
+          <Color x:Key="Tonal2Color">#1A2119</Color>
+          <SolidColorBrush x:Key="Surface">#10140F</SolidColorBrush>
+          <SolidColorBrush x:Key="OnSurface">#E0E4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="Muted">#C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="SubtitleInk">#B3C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="Primary">#A1D39A</SolidColorBrush>
+          <SolidColorBrush x:Key="Secondary">#BACCB3</SolidColorBrush>
+          <SolidColorBrush x:Key="Tertiary">#A0CFD4</SolidColorBrush>
+          <SolidColorBrush x:Key="OnPrimary">#0A390F</SolidColorBrush>
+          <SolidColorBrush x:Key="InvalidModelInk">#80E0E4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceVariant">#424940</SolidColorBrush>
+          <SolidColorBrush x:Key="Selection">#3B4B38</SolidColorBrush>
+          <SolidColorBrush x:Key="OnSelection">#D6E8CE</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal1">#171E16</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal2">#1A2119</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal4">#1D261C</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal6">#20291E</SolidColorBrush>
+          <SolidColorBrush x:Key="Tonal8">#212B20</SolidColorBrush>
+          <SolidColorBrush x:Key="PrimaryContainer">#235024</SolidColorBrush>
+          <SolidColorBrush x:Key="OnPrimaryContainer">#BCF0B4</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceContainer">#1C211B</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceHigh">#272B25</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceHighest">#32362F</SolidColorBrush>
+          <SolidColorBrush x:Key="BranchSurface">#80424940</SolidColorBrush>
+          <SolidColorBrush x:Key="ActionInk">#99C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="DetailRowFill">#40424940</SolidColorBrush>
+          <SolidColorBrush x:Key="CompactErrorFill">#66424940</SolidColorBrush>
+          <SolidColorBrush x:Key="CompactErrorInk">#CCC2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledActionInk">#4DC2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledInk">#61E0E4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledFill">#1FE0E4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="ChoiceOutline">#8CE0E4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="DisclosureInk">#80C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="HandleInk">#4DC2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="FaintInk">#8CC2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="CardInk">#B3A1D39A</SolidColorBrush>
+          <SolidColorBrush x:Key="Outline">#8C9388</SolidColorBrush>
+          <SolidColorBrush x:Key="OutlineVariant">#424940</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledMenuIcon">#61C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="DisabledErrorInk">#61FFB4AB</SolidColorBrush>
+          <SolidColorBrush x:Key="Error">#FFB4AB</SolidColorBrush>
+          <SolidColorBrush x:Key="TableSurface">#05E0E4DB</SolidColorBrush>
+          <SolidColorBrush x:Key="CodeSurface">#252923</SolidColorBrush>
+          <SolidColorBrush x:Key="Hover">#14C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="PlaceholderInk">#99C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="EmptyIconInk">#66C2C9BD</SolidColorBrush>
+          <SolidColorBrush x:Key="SoftPrimaryInk">#99A1D39A</SolidColorBrush>
+          <SolidColorBrush x:Key="ExpandInk">#E6A1D39A</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <!-- Material rounded paths extracted from androidx material-icons 1.7.8 (Apache 2.0), viewport 24x24. -->
+      <StreamGeometry x:Key="MenuIcon">M4 18 H20 C20.55 18 21 17.55 21 17 C21 16.45 20.55 16 20 16 L4 16 C3.45 16 3 16.45 3 17 C3 17.55 3.45 18 4 18 z M4 13 H20 C20.55 13 21 12.55 21 12 C21 11.45 20.55 11 20 11 L4 11 C3.45 11 3 11.45 3 12 C3 12.55 3.45 13 4 13 z M3 7 C3 7.55 3.45 8 4 8 H20 C20.55 8 21 7.55 21 7 C21 6.45 20.55 6 20 6 L4 6 C3.45 6 3 6.45 3 7 z</StreamGeometry>
+      <StreamGeometry x:Key="AddIcon">M18 13 H13 V18 C13 18.55 12.55 19 12 19 C11.45 19 11 18.55 11 18 V13 H6 C5.45 13 5 12.55 5 12 C5 11.45 5.45 11 6 11 H11 V6 C11 5.45 11.45 5 12 5 C12.55 5 13 5.45 13 6 V11 H18 C18.55 11 19 11.45 19 12 C19 12.55 18.55 13 18 13 z</StreamGeometry>
+      <StreamGeometry x:Key="MoreIcon">M12 8 C13.1 8 14 7.1 14 6 C14 4.9 13.1 4 12 4 C10.9 4 10 4.9 10 6 C10 7.1 10.9 8 12 8 z M12 10 C10.9 10 10 10.9 10 12 C10 13.1 10.9 14 12 14 C13.1 14 14 13.1 14 12 C14 10.9 13.1 10 12 10 z M12 16 C10.9 16 10 16.9 10 18 C10 19.1 10.9 20 12 20 C13.1 20 14 19.1 14 18 C14 16.9 13.1 16 12 16 z</StreamGeometry>
+      <StreamGeometry x:Key="SearchIcon">M15.5 14 H14.71 L14.43 13.73 C15.63 12.33 16.25 10.42 15.91 8.39 C15.44 5.61 13.12 3.39 10.32 3.05 C6.09 2.53 2.53 6.09 3.05 10.32 C3.39 13.12 5.61 15.44 8.39 15.91 C10.42 16.25 12.33 15.63 13.73 14.43 L14 14.71 V15.5 L18.25 19.75 C18.66 20.16 19.33 20.16 19.74 19.75 C20.15 19.34 20.15 18.67 19.74 18.26 L15.5 14 z M9.5 14 C7.01 14 5 11.99 5 9.5 C5 7.01 7.01 5 9.5 5 C11.99 5 14 7.01 14 9.5 C14 11.99 11.99 14 9.5 14 z</StreamGeometry>
+      <StreamGeometry x:Key="SendIcon">M13 19 V7.83 L17.88 12.71 C18.27 13.1 18.91 13.1 19.3 12.71 C19.69 12.32 19.69 11.69 19.3 11.3 L12.71 4.71 C12.32 4.32 11.69 4.32 11.3 4.71 L4.7 11.29 C4.31 11.68 4.31 12.31 4.7 12.7 C5.09 13.09 5.72 13.09 6.11 12.7 L11 7.83 V19 C11 19.55 11.45 20 12 20 C12.55 20 13 19.55 13 19 z</StreamGeometry>
+      <StreamGeometry x:Key="AttachIcon">M16.5 6.75 V17.33 C16.5 19.42 14.97 21.28 12.89 21.48 C10.5 21.71 8.5 19.84 8.5 17.5 V5.14 C8.5 3.83 9.44 2.64 10.74 2.51 C12.24 2.36 13.5 3.53 13.5 5 V15.5 C13.5 16.05 13.05 16.5 12.5 16.5 C11.95 16.5 11.5 16.05 11.5 15.5 V6.75 C11.5 6.34 11.16 6 10.75 6 C10.34 6 10 6.34 10 6.75 V15.36 C10 16.67 10.94 17.86 12.24 17.99 C13.74 18.14 15 16.97 15 15.5 V5.17 C15 3.08 13.47 1.22 11.39 1.02 C9.01 0.79 7 2.66 7 5 V17.27 C7 20.14 9.1 22.71 11.96 22.98 C15.25 23.28 18 20.72 18 17.5 V6.75 C18 6.34 17.66 6 17.25 6 C16.84 6 16.5 6.34 16.5 6.75 z</StreamGeometry>
+      <StreamGeometry x:Key="WebIcon">M20 4 L4 4 C2.9 4 2.01 4.9 2.01 6 L2 18 C2 19.1 2.9 20 4 20 H20 C21.1 20 22 19.1 22 18 L22 6 C22 4.9 21.1 4 20 4 z M4 9 H14.5 V12.5 L4 12.5 L4 9 z M4 14.5 H14.5 L14.5 18 L5 18 C4.45 18 4 17.55 4 17 V14.5 z M19 18 H16.5 L16.5 9 L20 9 V17 C20 17.55 19.55 18 19 18 z</StreamGeometry>
+      <StreamGeometry x:Key="SettingsIcon">M19.5 12 C19.5 11.77 19.49 11.55 19.47 11.32 L21.33 9.91 C21.73 9.61 21.84 9.05 21.59 8.61 L19.72 5.38 C19.47 4.94 18.93 4.76 18.47 4.96 L16.32 5.87 C15.95 5.61 15.56 5.38 15.15 5.19 L14.86 2.88 C14.8 2.38 14.37 2 13.87 2 H10.14 C9.63 2 9.2 2.38 9.14 2.88 L8.85 5.19 C8.44 5.38 8.05 5.61 7.68 5.87 L5.53 4.96 C5.07 4.76 4.53 4.94 4.28 5.38 L2.41 8.62 C2.16 9.06 2.27 9.61 2.67 9.92 L4.53 11.33 C4.51 11.55 4.5 11.77 4.5 12 C4.5 12.23 4.51 12.45 4.53 12.68 L2.67 14.09 C2.27 14.39 2.16 14.95 2.41 15.39 L4.28 18.62 C4.53 19.06 5.07 19.24 5.53 19.04 L7.68 18.13 C8.05 18.39 8.44 18.62 8.85 18.81 L9.14 21.12 C9.2 21.62 9.63 22 10.13 22 H13.86 C14.36 22 14.79 21.62 14.85 21.12 L15.14 18.81 C15.55 18.62 15.94 18.39 16.31 18.13 L18.46 19.04 C18.92 19.24 19.46 19.06 19.71 18.62 L21.58 15.39 C21.83 14.95 21.72 14.4 21.32 14.09 L19.46 12.68 C19.49 12.45 19.5 12.23 19.5 12 z M12.04 15.5 C10.11 15.5 8.54 13.93 8.54 12 C8.54 10.07 10.11 8.5 12.04 8.5 C13.97 8.5 15.54 10.07 15.54 12 C15.54 13.93 13.97 15.5 12.04 15.5 z</StreamGeometry>
+    </ResourceDictionary>
+  </Styles.Resources>
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontFamily" Value="avares://AgoraDesktop/Assets/Fonts#Mi Outfit" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="UseLayoutRounding" Value="False" />
+  </Style>
+  <Style Selector="Button.preview">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.preview:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+    <Setter Property="Cursor" Value="Arrow" />
+  </Style>
+  <Style Selector="Button.settingsRow">
+    <Setter Property="Background" Value="{DynamicResource Tonal2}" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="Button.settingsPrimary">
+    <Setter Property="Background" Value="{DynamicResource Primary}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimary}" />
+    <Setter Property="Padding" Value="20,10" />
+  </Style>
+  <Style Selector="Button.icon">
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="CornerRadius" Value="22" />
+  </Style>
+  <Style Selector="Button.conversation">
+    <Setter Property="Height" Value="40" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="LetterSpacing" Value="0.5" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.conversation.selected">
+    <Setter Property="Background" Value="{DynamicResource Selection}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSelection}" />
+  </Style>
+  <Style Selector="Button.settingsNav local|WebIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Primary}" />
+  </Style>
+  <Style Selector="Button.settingsNav TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+  </Style>
+  <Style Selector="Button.settingsNav TextBlock.supporting">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="Button.settingsNav.selected">
+    <Setter Property="Background" Value="{DynamicResource Selection}" />
+  </Style>
+  <Style Selector="Button.settingsNav.selected local|WebIcon">
+    <Setter Property="Foreground" Value="{DynamicResource OnSelection}" />
+  </Style>
+  <Style Selector="Button.settingsNav.selected TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnSelection}" />
+  </Style>
+  <Style Selector="Button.settingsNav.selected TextBlock.supporting">
+    <Setter Property="Opacity" Value="0.75" />
+  </Style>
+  <Style Selector="Button.drawerAction">
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.trayItem">
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Border.capsule">
+    <Setter Property="Height" Value="52" />
+    <Setter Property="CornerRadius" Value="26" />
+    <Setter Property="Background" Value="{DynamicResource Tonal4}" />
+    <Setter Property="BoxShadow" Value="0 1 3 0 #40000000, 0 4 8 3 #18000000" />
+  </Style>
+  <Style Selector="TextBox.preview">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource Primary}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource Selection}" />
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource PlaceholderInk}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <!-- PlaceholderInk already includes the WebUI opacity. -->
+  <Style Selector="TextBox.preview /template/ TextBlock#PART_Placeholder">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="TextBox.preview /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="SelectableTextBlock.body">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="LineHeight" Value="24.2" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource Selection}" />
+  </Style>
+  <Style Selector="Button.attachmentThumbnail:disabled">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.attachmentThumbnail /template/ Grid">
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="Button.attachmentViewerAction /template/ Border">
+    <Setter Property="BoxShadow" Value="0 4 8 0 #37000000" />
+  </Style>
+  <StyleInclude Source="avares://AgoraDesktop/ChatStyles.axaml" />
+  <StyleInclude Source="avares://AgoraDesktop/DesktopSettingsStyles.axaml" />
+</Styles>

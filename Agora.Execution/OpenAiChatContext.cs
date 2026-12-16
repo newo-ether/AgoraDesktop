@@ -1,0 +1,213 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agora.Providers;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public static partial class OpenAiChatContext
+{
+    public static async Task<OpenAiChatRequest> CompileAsync(DurableGraphSnapshot graph, string parentMessageId,
+        OpenAiChatConfiguration configuration, CancellationToken cancellationToken = default, JsonElement? toolDefinitions = null)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(configuration);
+        var messages = await CompileMessagesAsync(graph, parentMessageId, configuration, cancellationToken).ConfigureAwait(false);
+        TrimRequestMessages(messages, configuration, toolDefinitions);
+        var body = JsonNode.Parse(configuration.Options.Json)!.AsObject();
+        body["model"] = configuration.ApiModel;
+        body["stream"] = true;
+        body["messages"] = messages;
+        var chat = JsonSerializer.SerializeToElement(body);
+        return new OpenAiChatRequest(configuration.Endpoint, configuration.CompilePayload(chat),
+            configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
+    }
+
+    internal static async Task<JsonArray> CompileMessagesAsync(DurableGraphSnapshot graph, string parentMessageId,
+        OpenAiChatConfiguration configuration, CancellationToken cancellationToken, bool accountPendingTools = false, Dictionary<JsonNode, HashSet<string>>? sources = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(parentMessageId);
+        var rows = graph.Messages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var path = new List<StoredMessage>();
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        string? next = parentMessageId;
+        while (next is not null)
+        {
+            if (!visited.Add(next) || !rows.TryGetValue(next, out var row) || row.ConversationId != graph.Conversation.Id)
+                throw new InvalidDataException("Provider context has a missing, foreign or cyclic parent.");
+            path.Add(row);
+            if (IsCompact(row) && row.Status == StoredMessageStatus.Success) break;
+            next = row.ParentId;
+        }
+        if (configuration.ContextMessageIds is not null) path.RemoveAll(row => !configuration.ContextMessageIds.Contains(row.Id));
+        path.Reverse();
+        var messages = new JsonArray();
+        var projection = await configuration.ResolvePromptAsync(cancellationToken).ConfigureAwait(false);
+        var prompt = projection.System;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!string.IsNullOrEmpty(prompt)) messages.Add(new JsonObject { ["role"] = "system", ["content"] = prompt });
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        void Track(JsonNode node, string id)
+        {
+            if (sources is null) return;
+            if (!sources.TryGetValue(node, out var ids)) sources[node] = ids = new(StringComparer.Ordinal);
+            ids.Add(id);
+        }
+        void Ordinary(string role, string text, string id)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            AddOrdinary(messages, role, text); Track(messages[^1]!, id);
+        }
+        void Append(JsonObject message, string id) { messages.Add(message); Track(message, id); }
+        foreach (var row in path)
+        {
+            if (!emitted.Add(row.Id)) continue;
+            if (IsCompact(row))
+            {
+                if (row.Status == StoredMessageStatus.Success)
+                    Ordinary("user", "<context_summary>\n" + Text(row.Payload.Element, "text") + "\n</context_summary>", row.Id);
+                continue;
+            }
+            var payload = row.Payload.Element;
+            var tools = ToolSegments(payload).ToArray();
+            if (tools.Length != 0 && accountPendingTools && graph.Runs.Any(run => run.Id == row.RunId && run.IsLive))
+            {
+                Ordinary("assistant", Text(payload, "text") + "\n" + ArchivedTools(tools), row.Id);
+                continue;
+            }
+            if (tools.Length != 0 && row.Role == StoredMessageRole.Model &&
+                row.Status is StoredMessageStatus.Error or StoredMessageStatus.Stopped)
+            {
+                // Interrupted calls are historical facts, not replayable protocol requests.
+                Ordinary("assistant", TerminalText(row, Text(payload, "text") +
+                    "\n\n[Interrupted tool round]\n" + ArchivedTools(tools)), row.Id);
+                continue;
+            }
+            if (tools.Length != 0)
+            {
+                if (row.Role != StoredMessageRole.Model)
+                    throw new InvalidDataException("A tool result is missing its assistant request.");
+                var calls = new JsonArray();
+                var results = new List<StoredMessage>();
+                foreach (var tool in tools)
+                {
+                    var id = Text(tool, "toolCallId");
+                    var result = graph.Messages.Where(m => m.ParentId == row.Id && m.RunId == row.RunId &&
+                        m.Role == StoredMessageRole.User && m.Status == StoredMessageStatus.Success)
+                        .Where(m => ToolSegments(m.Payload.Element).Any(s => Text(s, "toolCallId") == id && s.TryGetProperty("toolResult", out _)))
+                        .SingleOrDefault() ?? throw new InvalidDataException("Provider tool history is incomplete.");
+                    calls.Add(new JsonObject { ["id"] = id, ["type"] = "function", ["function"] = new JsonObject
+                    { ["name"] = Text(tool, "toolName"), ["arguments"] = Text(tool, "toolArgs") } });
+                    results.Add(result);
+                }
+                if (!CompatibleSignedRound(row, configuration))
+                {
+                    Ordinary("assistant", Text(payload, "text") + "\n\n[Archived tool calls]\n" + ArchivedTools(tools), row.Id);
+                    foreach (var result in results)
+                    {
+                        emitted.Add(result.Id);
+                        Ordinary("user", "[Archived tool result]\n" + result.Payload.Json, result.Id);
+                    }
+                    continue;
+                }
+                var assistant = new JsonObject { ["role"] = "assistant", ["content"] = Text(payload, "text"), ["tool_calls"] = calls };
+                AttachProtocolHistory(assistant, row, configuration);
+                Append(assistant, row.Id);
+                foreach (var result in results)
+                {
+                    emitted.Add(result.Id);
+                    var tool = ToolSegments(result.Payload.Element).Single();
+                    Append(new JsonObject { ["role"] = "tool", ["tool_call_id"] = Text(tool, "toolCallId"),
+                        ["content"] = Text(tool, "toolResult") }, result.Id);
+                }
+                continue;
+            }
+            var text = projection.Project(row, Text(payload, "text"));
+            if (row.Role == StoredMessageRole.User) text = AppendFileText(text, payload);
+            if (row.Role == StoredMessageRole.Model) text = TerminalText(row, text);
+            if (row.Role == StoredMessageRole.Error) throw new InvalidDataException("Unpaired error row in Provider context.");
+            JsonNode content = JsonValue.Create(text)!;
+            if (row.Role == StoredMessageRole.User && payload.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array && images.GetArrayLength() != 0)
+                content = await ImageContentAsync(text, images, configuration.MediaRoot, cancellationToken, accountPendingTools).ConfigureAwait(false);
+            var ordinary = new JsonObject { ["role"] = row.Role == StoredMessageRole.User ? "user" : "assistant", ["content"] = content };
+            AttachProtocolHistory(ordinary, row, configuration);
+            projection.ProjectGeminiHistory(ordinary, row, Text(payload, "text"));
+            if (content is JsonArray || HasProtocolHistory(ordinary)) Append(ordinary, row.Id);
+            else Ordinary(row.Role == StoredMessageRole.User ? "user" : "assistant", text, row.Id);
+        }
+        if (configuration.InitialUserPrompt is not null)
+            messages.Add(new JsonObject { ["role"] = "user", ["content"] = configuration.InitialUserPrompt });
+        else if (path.Count > 0 && IsCompact(path[0]) && !path.Skip(1).Any(m => m.Role == StoredMessageRole.User && !IsCompact(m)))
+            AddOrdinary(messages, "user", "Please continue.");
+        return messages;
+    }
+
+    private static void AttachProtocolHistory(JsonObject message, StoredMessage row, OpenAiChatConfiguration configuration)
+    {
+        if (row.Role != StoredMessageRole.Model || row.Status != StoredMessageStatus.Success) return;
+        var (itemsName, endpointName, modelName, target) = configuration.Protocol switch
+        {
+            ProviderProtocol.OpenAiResponses => ("responseItems", "responseEndpoint", "responseModel", "agora_response_items"),
+            ProviderProtocol.Anthropic => ("anthropicBlocks", "anthropicEndpoint", "anthropicModel", "agora_anthropic_blocks"),
+            ProviderProtocol.Gemini => ("geminiParts", "geminiEndpoint", "geminiModel", "agora_gemini_parts"),
+            _ => ("", "", "", "")
+        };
+        var payload = row.Payload.Element;
+        if (target.Length != 0 && Text(payload, endpointName) == configuration.Endpoint.AbsoluteUri && Text(payload, modelName) == configuration.ApiModel &&
+            payload.TryGetProperty(itemsName, out var items) && items.ValueKind == JsonValueKind.Array && items.GetArrayLength() != 0)
+            message[target] = JsonNode.Parse(items.GetRawText());
+    }
+
+    private static bool CompatibleSignedRound(StoredMessage row, OpenAiChatConfiguration configuration)
+    {
+        if (configuration.Protocol == ProviderProtocol.Gemini && configuration.ApiModel.Contains("gemini-3", StringComparison.OrdinalIgnoreCase))
+        {
+            var replay = new JsonObject();
+            AttachProtocolHistory(replay, row, configuration);
+            return replay["agora_gemini_parts"] is JsonArray parts &&
+                parts.OfType<JsonObject>().Any(part => part["functionCall"] is not null) &&
+                parts.OfType<JsonObject>().Where(part => part["functionCall"] is not null)
+                    .All(part => !string.IsNullOrWhiteSpace(part["thoughtSignature"]?.GetValue<string>()));
+        }
+        if (configuration.Protocol != ProviderProtocol.Anthropic ||
+            !configuration.Options.Element.TryGetProperty("thinking", out var thinking) ||
+            Text(thinking, "type") is not ("enabled" or "adaptive")) return true;
+        var payload = row.Payload.Element;
+        return Text(payload, "anthropicEndpoint") == configuration.Endpoint.AbsoluteUri && Text(payload, "anthropicModel") == configuration.ApiModel &&
+            payload.TryGetProperty("anthropicBlocks", out var blocks) && blocks.ValueKind == JsonValueKind.Array && blocks.GetArrayLength() != 0;
+    }
+
+    private static string TerminalText(StoredMessage row, string text)
+    {
+        if (row.Status is not (StoredMessageStatus.Error or StoredMessageStatus.Stopped)) return text;
+        var detail = Text(row.Payload.Element, "statusDetail");
+        return text + "\n\n[" + (row.Status == StoredMessageStatus.Stopped ? "Generation stopped." : "Generation failed.") +
+            (detail.Length == 0 ? "" : " " + detail) + "]";
+    }
+
+    private static string ArchivedTools(IEnumerable<JsonElement> tools) => JsonSerializer.Serialize(tools.Select(tool =>
+    {
+        var safe = new JsonObject();
+        foreach (var name in new[] { "toolCallId", "toolName", "toolArgs", "toolResult", "toolState" })
+            if (tool.TryGetProperty(name, out var value)) safe[name] = JsonNode.Parse(value.GetRawText());
+        return safe;
+    }));
+
+    private static bool IsCompact(StoredMessage message) => message.Id.StartsWith("compact_", StringComparison.Ordinal);
+    private static string Text(JsonElement value, string name) => value.TryGetProperty(name, out var field) &&
+        field.ValueKind == JsonValueKind.String ? field.GetString()! : "";
+    private static IEnumerable<JsonElement> ToolSegments(JsonElement payload) =>
+        payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
+            ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object && Text(s, "type") == "tool").ToArray() : [];
+    private static bool HasProtocolHistory(JsonObject value) => value.ContainsKey("agora_response_items") ||
+        value.ContainsKey("agora_anthropic_blocks") || value.ContainsKey("agora_gemini_parts");
+    private static void AddOrdinary(JsonArray messages, string role, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        if (messages.LastOrDefault() is JsonObject last && last["role"]?.GetValue<string>() == role && last["tool_calls"] is null && last["content"] is JsonValue && !HasProtocolHistory(last))
+            last["content"] = last["content"]!.GetValue<string>() + "\n\n" + text;
+        else if (messages.LastOrDefault() is JsonObject media && media["role"]?.GetValue<string>() == role && media["content"] is JsonArray parts && !HasProtocolHistory(media))
+            parts.Add(new JsonObject { ["type"] = "text", ["text"] = text });
+        else messages.Add(new JsonObject { ["role"] = role, ["content"] = text });
+    }
+}

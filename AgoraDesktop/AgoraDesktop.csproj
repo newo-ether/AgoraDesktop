@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\agora.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\agora.png" Link="Assets/agora.png" />
+    <AvaloniaResource Include="Assets\agora.ico" Link="Assets/agora.ico" />
+    <AvaloniaResource Include="Assets/Fonts/jetbrains_mono*.ttf" Link="Assets/Fonts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets/strings.json" LogicalName="AgoraDesktop.strings.json" />
+    <None Update="Assets/Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets/Apache-2.0.txt" CopyToOutputDirectory="PreserveNewest" />
+    <WebUiFontWeight Include="200;300;400;500;700" />
+    <AvaloniaResource Include="@(WebUiFontWeight->'$(IntermediateOutputPath)WebUiFonts/mioutfit_%(Identity).ttf')"
+                      Link="Assets/Fonts/%(Filename)%(Extension)" />
+    <ProjectReference Include="../Agora.Execution/Agora.Execution.csproj" />
+    <PackageReference Include="Markdig" Version="1.4.0" />
+    <PackageReference Include="CSharpMath.Avalonia" Version="1.0.0-pre.2" />
+    <PackageReference Include="Avalonia" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.2" />
+  </ItemGroup>
+  <Target Name="GenerateWebUiFontFaces" BeforeTargets="GenerateAvaloniaResources"
+          Inputs="Assets/Fonts/mioutfit_variable.ttf"
+          Outputs="@(WebUiFontWeight->'$(IntermediateOutputPath)WebUiFonts/mioutfit_%(Identity).ttf')">
+    <MakeDir Directories="$(IntermediateOutputPath)WebUiFonts" />
+    <Exec Command="fonttools varLib.instancer &quot;Assets/Fonts/mioutfit_variable.ttf&quot; wght=%(WebUiFontWeight.Identity) --static --no-recalc-timestamp -q -o &quot;$(IntermediateOutputPath)WebUiFonts/mioutfit_%(WebUiFontWeight.Identity).ttf&quot;" />
+  </Target>
+</Project>

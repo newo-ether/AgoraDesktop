@@ -1,0 +1,285 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Agora.Providers;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace AgoraDesktop;
+
+public partial class MainWindow
+{
+    private const string BuildIcon = WebChatIcons.Build;
+
+    private Button SwitchControl(string name, string label, bool initial, Func<bool,Task> save, bool fullSize = false)
+    {
+        return MaterialControls.Switch(name, label, initial, async next =>
+        {
+            try { await save(next); RefreshContextUsage(); return true; }
+            catch (Exception error) { Notice(error.Message); return false; }
+        }, fullSize);
+    }
+
+    private void RenderShellAccess()
+    {
+        if (_settingsDestination != "shell" || _settingsPage is null) return;
+        Button Row(string key, string label, string description, Func<bool> read) =>
+            DesktopSettingsPage.Switch("Setting" + key, label, description, TerminalGeometry, read, () =>
+            {
+                try
+                {
+                    bool next = !read();
+                    _runtime.Settings.Update(root => root[key] = next);
+                    RefreshContextUsage();
+                }
+                catch (Exception error) { Notice(error.Message); }
+            });
+        _settingsPage.Body.Children.Clear();
+        _settingsPage.Body.Children.Add(DesktopSettingsPage.Group("Shell",
+            Row("shellEnabled", "Shell", "Allow the model to run commands as the current user", () => _runtime.ShellEnabled),
+            Row("shellConfirmEnabled", "Confirm Shell Commands", "Ask before running commands", () => _runtime.ShellConfirmEnabled)));
+        RenderDevices(_settingsPage);
+    }
+
+    private void ShowTools(object? sender, RoutedEventArgs e)
+    {
+        string id = _conversationId;
+        var config = _configuration;
+        var entries = new List<WebMenuItem>();
+        bool ready = !ConversationSwitching && !ComposerLocked && !_loadingConversation;
+        var thinking = _runtime.ReadChatThinking(id);
+        void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null)
+        {
+            var mark = SwitchControl(key, label, value, next => _runtime.SetChatSwitchAsync(id, key, next));
+            entries.Add(new("Chat_" + key, label, icon, details ??
+                (() => mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))), ready, KeepOpen: details is null, Trailing: mark,
+                SupportingText: summary is null ? null : enabled => enabled ? summary : "Off"));
+        }
+        if (config is not null)
+        {
+            string effort = thinking.BudgetEnabled ? $"{thinking.BudgetTokens} tokens" : TitleWords(thinking.Effort);
+            bool locked = config.ApiModel.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase)
+                && (config.Protocol == ProviderProtocol.Ollama || config.Endpoint.Host == "api.groq.com");
+            if (locked)
+                entries.Add(new("ChatThinking", "Thinking", ThinkingSettingsIcon, () => ShowThinkingPanel(id, false), ready,
+                    SupportingText: _ => thinking.Enabled ? effort : "Off"));
+            else Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, () => ShowThinkingPanel(id, false), effort);
+            if (config.Protocol == ProviderProtocol.Gemini)
+            {
+                Setting("codeExecutionEnabled", "Code Execution", TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"));
+                Setting("googleSearchEnabled", "Google Search", SearchIcon, _runtime.ChatSwitch(id, "googleSearchEnabled"));
+            }
+            if (config.ResponsesApi)
+            {
+                Setting("openAiServiceTierEnabled", "Service Tier", ServiceTierSettingsIcon, thinking.ServiceTierEnabled,
+                    () => ShowThinkingPanel(id, true), TitleWords(thinking.ServiceTier));
+                Setting("openAiWebSearchEnabled", "OpenAI Search", SearchIcon, _runtime.ChatSwitch(id, "openAiWebSearchEnabled"));
+            }
+        }
+        if (_runtime.ShellEnabled) Setting("shellEnabled", "Shell", TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));
+        bool idle = ready && _graph?.Runs.Any(run => run.IsLive) != true;
+        entries.Add(new("ChatTools", "Tools", BuildIcon, () => ShowSessionTools(id), ready && config is not null));
+        entries.Add(new("ComposerCompactMenu", "Context Compact", "M8 19h3v3h2v-3h3l-4-4-4 4zM16 4h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zM4 12h16v2H4z",
+            async () => await ConfigureCompactAsync(), idle && _graph is not null && config is not null));
+        entries.Add(new("ComposerAdvancedMenu", "Advanced", GenerationSettingsIcon, async () => await AdvancedSettingsAsync(), idle));
+        OpenMessageMenu(ToolsButton, entries, above: true);
+    }
+
+    private void ShowThinkingPanel(string id, bool tier)
+    {
+        if (_conversationId != id || _configuration is not { } config) return;
+        string title = tier ? "Service Tier" : "Thinking";
+        string icon = tier ? ServiceTierSettingsIcon : ThinkingSettingsIcon;
+        BeginDetails(title, settings: true);
+        DetailScroll.Margin = default;
+        DetailContent.Margin = new Thickness(16, 16, 16, 40);
+        bool advanced = !tier && _runtime.ReadChatThinking(id).BudgetEnabled;
+        bool locked = config.ApiModel.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase)
+            && (config.Protocol == ProviderProtocol.Ollama || config.Endpoint.Host == "api.groq.com");
+        bool supportsBudget = config.Protocol is ProviderProtocol.Anthropic or ProviderProtocol.Gemini ||
+            config.ApiModel.StartsWith("qwen", StringComparison.OrdinalIgnoreCase);
+        void ExpandForOptions()
+        {
+            _detailsExpanded = true;
+            AnimateDetails(.94);
+        }
+        void Draw(bool animateBudget = false)
+        {
+            if (id != _conversationId || !DetailLayer.IsVisible || _detailClosing || !_composerSettingsSheet) return;
+            DetailContent.Children.Clear();
+            var options = _runtime.ReadChatThinking(id);
+            bool budget = supportsBudget && options.BudgetEnabled;
+            bool enabled = tier ? options.ServiceTierEnabled : options.Enabled;
+            Control Toggle(string label, string key, string summary, bool value, bool editable)
+            {
+                var glyph = ChatIcon(icon, 24);
+                glyph.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
+                var text = new TextBlock { Text = summary, FontSize = 13, LineHeight = 19,
+                    TextWrapping = TextWrapping.Wrap, LetterSpacing = .25 };
+                text.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+                var labels = new StackPanel { Spacing = key == "thinkingBudgetEnabled" ? 4 : 2, VerticalAlignment = VerticalAlignment.Center };
+                labels.Children.Add(new TextBlock { Text = label, FontSize = 16, LineHeight = 23,
+                    FontWeight = FontWeight.Medium, LetterSpacing = .5 });
+                labels.Children.Add(text);
+                var toggle = SwitchControl(key, label, value, async next =>
+                {
+                    await _runtime.SetChatSwitchAsync(id, key, next);
+                    if (id != _conversationId || !DetailLayer.IsVisible || _detailClosing || !_composerSettingsSheet || DetailTitle.Text != title) return;
+                    if (next && key == "thinkingBudgetEnabled") { advanced = true; ExpandForOptions(); }
+                    Draw(key == "thinkingBudgetEnabled");
+                }, fullSize: true);
+                toggle.IsEnabled = editable;
+                var header = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,16,52"), MinHeight = 48 };
+                header.Children.Add(glyph);
+                Grid.SetColumn(labels, 2); header.Children.Add(labels);
+                Grid.SetColumn(toggle, 4); header.Children.Add(toggle);
+                return header;
+            }
+            Control Levels(string key, string label, string? description, string current, string[] values, bool available)
+            {
+                var slider = new DesktopSettingsSlider("Panel_" + key, label, description, icon,
+                    0, values.Length - 1, Math.Max(0, Array.IndexOf(values, current)), true, ReducedMotion,
+                    v => key == "thinkingBudgetTokens" ? values[(int)Math.Round(v)] + " tokens" : TitleWords(values[(int)Math.Round(v)]),
+                    async v =>
+                    {
+                        try { await _runtime.SetChatLevelAsync(id, key, values[(int)Math.Round(v)]); RefreshContextUsage(); }
+                        catch (Exception error) { Notice(error.Message); }
+                    }, composer: true);
+                slider.IsEnabled = available; slider.Opacity = available ? 1 : .38;
+                slider.Margin = new Thickness(0, 32, 0, key == "thinkingBudgetTokens" ? 0 : 8);
+                return slider;
+            }
+            string summary = !enabled ? "Off" : tier ? TitleWords(options.ServiceTier) :
+                budget ? $"{options.BudgetTokens} tokens" : TitleWords(options.Effort);
+            DetailContent.Children.Add(Toggle(title, tier ? "openAiServiceTierEnabled" : "thinkingEnabled",
+                summary, enabled, tier || !locked || !enabled));
+            if (tier)
+            {
+                DetailContent.Children.Add(Levels("openAiServiceTier", title, "Controls latency and processing priority for OpenAI-protocol requests.",
+                    options.ServiceTier, DesktopThinkingOptions.ServiceTiers, enabled));
+                return;
+            }
+            DetailContent.Children.Add(Levels("thinkingLevel", "Thinking Effort",
+                "Controls how thoroughly the model reasons before answering", options.Effort,
+                locked ? ["low", "medium", "high"] : DesktopThinkingOptions.Efforts, enabled && !budget));
+            var extra = new StackPanel { IsEnabled = advanced && enabled && supportsBudget,
+                Opacity = enabled && supportsBudget ? 1 : .38, Margin = new Thickness(0, 8, 0, 0) };
+            extra.Children.Add(Toggle("Use Thinking Budget", "thinkingBudgetEnabled",
+                "Thinking budget uses hidden output tokens before the visible answer. Higher values can improve hard tasks but may be slower and more expensive.",
+                budget, enabled && supportsBudget));
+            if (budget || animateBudget)
+            {
+                var slider = Levels("thinkingBudgetTokens", "Budget (tokens)", null, options.BudgetTokens.ToString(),
+                    DesktopThinkingOptions.BudgetPresets.Select(t => t.ToString()).ToArray(), enabled && budget);
+                var section = new DesktopSettingsReveal(slider, animateBudget ? !budget : budget, ReducedMotion);
+                extra.Children.Add(section);
+                section.SetExpanded(budget);
+            }
+            var reveal = new DesktopSettingsReveal(extra, advanced, ReducedMotion);
+            var caption = new TextBlock { Text = advanced ? "Hide advanced" : "Advanced", FontSize = 13,
+                LineHeight = 18, FontWeight = FontWeight.Medium };
+            var arrow = ChatIcon(advanced ? ChevronUpIcon : ChevronDownIcon, 18);
+            var button = new Button { Name = "ThinkingAdvanced", Classes = { "preview" }, HorizontalAlignment = HorizontalAlignment.Left,
+                Height = 48, CornerRadius = new CornerRadius(20), Padding = new Thickness(12, 0), Content = new StackPanel { Orientation = Orientation.Horizontal,
+                    Spacing = 4, Children = { caption, arrow } } };
+            button.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
+            button.Click += (_, _) =>
+            {
+                advanced = !advanced;
+                extra.IsEnabled = advanced && enabled && supportsBudget;
+                caption.Text = advanced ? "Hide advanced" : "Advanced";
+                arrow.Data = StreamGeometry.Parse(advanced ? ChevronUpIcon : ChevronDownIcon);
+                if (advanced) ExpandForOptions();
+                reveal.SetExpanded(advanced);
+            };
+            DetailContent.Children.Add(button);
+            DetailContent.Children.Add(reveal);
+        }
+        if (advanced && supportsBudget) ExpandForOptions();
+        Draw();
+    }
+
+    private void ShowSessionTools(string id)
+    {
+        if (_conversationId != id || _configuration is not { } config) return;
+        BeginDetails("Tools");
+        DetailScroll.Margin = new Thickness(0);
+        DetailContent.Margin = new Thickness(12, 4, 12, 24);
+        DetailStats.FontWeight = FontWeight.Medium;
+        DetailTitle.FontSize = 24; DetailTitle.LineHeight = 32;
+        DetailStats.IsVisible = true;
+        var groups = _runtime.ChatTools(id, config);
+        var on = groups.Where(g => g.Enabled).Select(g => g.Id).ToHashSet();
+        void Count()
+        {
+            var selected = groups.Where(g => on.Contains(g.Id)).SelectMany(g => g.Tools).ToArray();
+            DetailStats.Text = $"{selected.Length} / {groups.Sum(g => g.Tools.Count)} ({selected.Sum(t => t.Tokens)} tokens)";
+        }
+        Count();
+        foreach (var group in groups.OrderBy(g => g.Tools.Count == 0))
+        {
+            var icon = group.Id switch
+            {
+                "memory" => WebChatIcons.Description, "skills" => WebChatIcons.Extension,
+                "automation" => RoundedIcons.Repeat, "terminal" => WebChatIcons.Terminal,
+                "ask_user" => WebChatIcons.QuestionAnswer, "mcp" => WebChatIcons.Mcp, _ => BuildIcon
+            };
+            if (group.Tools.Count == 0)
+            {
+                DetailContent.Children.Add(DesktopSettingsPage.Empty("Unavailable_" + group.Id, group.Label, "No tools available", icon));
+                continue;
+            }
+            var tools = new StackPanel { Margin = new Thickness(40, 0, 0, 4), IsEnabled = false };
+            var reveal = new DesktopSettingsReveal(tools, false, ReducedMotion);
+            var chevron = ChatIcon(ChevronDownIcon, 22);
+            chevron.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Muted"));
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+            var toggle = SwitchControl("Group_" + group.Id, group.Label, group.Enabled, async enabled =>
+            {
+                await _runtime.SetChatToolGroupAsync(id, group.Id, enabled);
+                if (enabled) on.Add(group.Id); else on.Remove(group.Id);
+                Count();
+            }, fullSize: true);
+            actions.Children.Add(toggle); actions.Children.Add(chevron);
+            var header = DesktopSettingsPage.Row("Expand_" + group.Id, group.Label,
+                $"{group.Tools.Count} tools ({group.Tools.Sum(t => t.Tokens)} tokens)", icon, () =>
+                {
+                    tools.IsEnabled = !tools.IsEnabled;
+                    reveal.SetExpanded(tools.IsEnabled);
+                    chevron.Data = StreamGeometry.Parse(tools.IsEnabled ? ChevronUpIcon : ChevronDownIcon);
+                }, actions, tonal: false);
+            header.MinHeight = 62; header.CornerRadius = new CornerRadius(24);
+            header.Padding = new Thickness(12,10); header.Margin = new Thickness(0,2);
+            var labels = ((Grid)header.Content!).Children.OfType<StackPanel>().First();
+            labels.Spacing = 2;
+            var meta = (TextBlock)labels.Children[1];
+            meta.FontSize = 12; meta.LineHeight = 16; meta.LetterSpacing = .5; meta.FontWeight = FontWeight.Medium;
+            DetailContent.Children.Add(header);
+            foreach (var tool in group.Tools)
+            {
+                var tokens = new TextBlock { Text = $"{tool.Tokens} tokens", FontSize = 11, LineHeight = 16,
+                    LetterSpacing = .5, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
+                tokens.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+                var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,Auto") };
+                heading.Children.Add(new TextBlock { Text = tool.Name, FontSize = 14, LineHeight = 20,
+                    FontWeight = FontWeight.Medium, LetterSpacing = .25, TextTrimming = TextTrimming.CharacterEllipsis });
+                Grid.SetColumn(tokens, 2); heading.Children.Add(tokens);
+                var description = new TextBlock { Text = tool.Description, FontSize = 12, LineHeight = 16,
+                    TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2,
+                    IsVisible = !string.IsNullOrWhiteSpace(tool.Description) };
+                description.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+                var row = new Button { Name = "Tool_" + tool.Name, Classes = { "preview" },
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(12, 8), Content = new StackPanel { Spacing = 2, Children = { heading, description } } };
+                row.Click += (_, _) => description.MaxLines = description.MaxLines == 2 ? 0 : 2;
+                tools.Children.Add(row);
+            }
+            DetailContent.Children.Add(reveal);
+        }
+    }
+}

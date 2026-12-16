@@ -1,0 +1,43 @@
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+// Bootstrap supplies exactly one host; disposing it never disposes the caller-owned store.
+public sealed partial class RuntimeHost : IAsyncDisposable
+{
+    private readonly object gate = new();
+    private readonly Dictionary<string, ConversationRuntime> sessions = new(StringComparer.Ordinal);
+    private readonly SqliteConversationStore store;
+    private Task? disposal;
+
+    public RuntimeHost(SqliteConversationStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        this.store = store;
+    }
+
+    public ConversationRuntime OpenConversation(string conversationId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposal is not null, this);
+            if (graphMaintenance) throw new InvalidOperationException("Conversation import is in progress.");
+            if (!sessions.TryGetValue(conversationId, out var session))
+                sessions.Add(conversationId, session = new ConversationRuntime(conversationId, store));
+            return session;
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        lock (gate)
+            return new ValueTask(disposal ??= CloseAfterArchiveAsync(sessions.Values.ToArray(), archiveFinished?.Task));
+    }
+
+    private static async Task CloseAfterArchiveAsync(ConversationRuntime[] current, Task? archive)
+    {
+        if (archive is not null) await archive.ConfigureAwait(false);
+        await Task.WhenAll(current.Select(session => session.DisposeAsync().AsTask())).ConfigureAwait(false);
+    }
+}

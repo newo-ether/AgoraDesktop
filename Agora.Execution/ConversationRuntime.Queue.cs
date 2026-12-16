@@ -1,0 +1,231 @@
+using System.Text.Json;
+using Agora.Runtime;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+public sealed record QueuedMessage(string Id, string Text, int AttachmentCount);
+
+public sealed record SendReceipt(ExecutionRun? Run, bool Queued);
+
+public sealed partial class ConversationRuntime
+{
+    private sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload, PreparedGuidance> Build,
+        Func<Task<PreparedGuidance?>>? Prepare = null, bool SkipPreparation = false)
+    {
+        public string Id { get; } = Guid.NewGuid().ToString("N");
+        public QueuedMessage Preview()
+        {
+            var input = Input.Element;
+            int count = input.TryGetProperty("images", out var images) ? images.GetArrayLength() : 0;
+            if (input.TryGetProperty("attachmentMeta", out var metadata))
+            {
+                using var document = JsonDocument.Parse(metadata.GetString()!);
+                int items = document.RootElement.GetProperty("items").GetArrayLength();
+                if (items > 0) count = items;
+            }
+            return new(Id, input.GetProperty("text").GetString() ?? "", count);
+        }
+    }
+
+    // The UI sees only unclaimed manual input. Never expose a worker, path or hidden continuation.
+    public event Action? QueueChanged;
+    private void NotifyQueue()
+    {
+        try { QueueChanged?.Invoke(); }
+        catch (Exception) { /* A detached view cannot interrupt admission or settlement. */ }
+    }
+
+    public Task<QueuedMessage[]> ReadQueueAsync() => InvokeAsync(() =>
+        guidance.Where(item => !item.SkipPreparation).Select(item => item.Preview()).ToArray());
+
+    public Task<bool> RemoveQueuedAsync(string id) => InvokeAsync(() =>
+    {
+        int index = guidance.FindIndex(item => item.Id == id && !item.SkipPreparation);
+        if (index < 0) return false;
+        guidance.RemoveAt(index);
+        if (index == 0) { skipGuidancePreparation = false; PendingGuidanceError = null; }
+        NotifyQueue();
+        return true;
+    });
+
+    public Exception? PendingGuidanceError { get; private set; }
+    public Task RetryGuidanceAsync() => InvokeAsync(() => { blockAutomaticGuidance = false; PendingGuidanceError = null; DrainGuidance(); return true; });
+    private bool preparingGuidance;
+    private bool skipGuidancePreparation;
+    private readonly List<Guidance> guidance = [];
+    public Task<int> PendingGuidanceCountAsync() => InvokeAsync(() => guidance.Count);
+
+    public Task<SendReceipt> SendOrQueueAsync(JsonObjectPayload input, Func<JsonObjectPayload, DirectSendRequest> buildRequest,
+        Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken token = default) =>
+        SendOrQueuePreparedAsync(input, buildRequest, worker, null, token);
+
+    internal Task<SendReceipt> SendOrQueuePreparedAsync(JsonObjectPayload input, Func<JsonObjectPayload, DirectSendRequest> buildRequest,
+        Func<ExecutionContext, Task<ExecutionOutcome>> worker, Func<Task<PreparedGuidance?>>? prepare,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(buildRequest);
+        ArgumentNullException.ThrowIfNull(worker);
+        return SendOrQueueBatchAsync(input, value => new(buildRequest(value), worker), prepare, token);
+    }
+
+    internal Task<SendReceipt> SendOrQueueBatchAsync(JsonObjectPayload input,
+        Func<JsonObjectPayload, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(build);
+        UserInputPayload.Validate(input);
+        return InvokeAsync(() =>
+        {
+            blockAutomaticGuidance = false;
+            if (state is RunState.Idle && guidance.Count == 0 && prepare is null)
+            {
+                var (request, worker) = build(input);
+                ValidateGuidanceRequest(request);
+                return new SendReceipt(StartSend(request, worker, token), false);
+            }
+            if (state is RunState.Idle && guidance.Count == 0 && prepare is not null)
+            {
+                guidance.Add(new Guidance(input, build, prepare)); NotifyQueue();
+                DrainGuidance();
+                return new SendReceipt(null, true);
+            }
+            var identity = new RunEffectIdentity(ConversationId, NextOwnerToken(), Guid.NewGuid().ToString("N"), 0,
+                "guidance-" + Guid.NewGuid().ToString("N"));
+            var decision = Apply(new ConversationCommand.SendRequested(identity, hasPendingGuidance: guidance.Count != 0));
+            if (decision.Rejection is not null || !decision.Effects.Any(e => e is RunEffect.AcceptGuidance or
+                RunEffect.AwaitRunRelease or RunEffect.DrainGuidanceFirst)) return new SendReceipt(null, false);
+            guidance.Add(new Guidance(input, build, prepare)); NotifyQueue();
+            if (state is RunState.Idle) DrainGuidance();
+            return new SendReceipt(null, true);
+        }, token);
+    }
+
+    private void ValidateGuidanceRequest(DirectSendRequest request)
+    {
+        if (request.ConversationId != ConversationId) throw new ArgumentException("Guidance belongs to another conversation.");
+    }
+
+    private bool blockAutomaticGuidance;
+    private PreparedGuidance? afterRun;
+    private Guidance? afterCompact;
+    private sealed class ToolBoundaryHandoff : Exception { }
+
+    internal Task BlockAutomaticGuidanceAsync(ExecutionContext context) => InvokeOwnedAsync(() =>
+    { if (ownedRun?.Context == context) blockAutomaticGuidance = true; return true; });
+
+    internal async Task HandoffToolBoundaryAsync(ExecutionContext context, PreparedGuidance? compact,
+        Func<JsonObjectPayload, DirectSendRequest> build, Func<ExecutionContext, Task<ExecutionOutcome>> worker)
+    {
+        bool accepted = await InvokeOwnedAsync(() =>
+        {
+            if (ownedRun?.Context != context || state is not RunState.Active active || active.ProviderPhase is not null ||
+                active.ToolPhase is not RunToolPhase.None) return false;
+            if (compact is null && guidance.Count == 0) return false;
+            if (compact is not null) afterRun = compact;
+            else blockAutomaticGuidance = false;
+            afterCompact = new Guidance(new JsonObjectPayload("{\"text\":\"Continue.\"}"), value => new(build(value), worker), SkipPreparation: true);
+            ownedRun.Handoff = true;
+            return true;
+        }).ConfigureAwait(false);
+        if (accepted) throw new ToolBoundaryHandoff();
+    }
+
+    private void ContinueAfterRun(AcceptedRun work, ExecutionResult result)
+    {
+        bool compact = work.CurrentModelId.StartsWith("compact_", StringComparison.Ordinal);
+        if (Volatile.Read(ref closing) != 0) { afterRun = null; afterCompact = null; return; }
+        if (work.Handoff && (!result.Persisted || result.Status != RunStatus.Completed))
+        { afterRun = null; afterCompact = null; }
+        if (work.Handoff && result.Persisted && result.Error is null && result.Status == RunStatus.Completed && afterRun is { } prepared)
+        {
+            afterRun = null;
+            var run = StartSend(prepared.Request, prepared.Worker, CancellationToken.None, claimedBatch: true);
+            if (run is null) { blockAutomaticGuidance = true; return; }
+            ownedRun!.AutomaticCompact = true;
+            return;
+        }
+        if (work.AutomaticCompact)
+        {
+            var row = store.ReadSnapshot(ConversationId)?.Messages.SingleOrDefault(value => value.Id == work.CurrentModelId);
+            if (!result.Persisted || result.Error is not null || result.Status != RunStatus.Completed || row?.Status != StoredMessageStatus.Success)
+            { blockAutomaticGuidance = true; afterCompact = null; return; }
+            skipGuidancePreparation = true;
+        }
+        if ((work.Handoff && result.Status == RunStatus.Completed) || work.AutomaticCompact)
+        {
+            var continuation = afterCompact;
+            afterCompact = null;
+            if (guidance.Count == 0 && continuation is not null) guidance.Add(continuation);
+        }
+        if (result.Persisted && (!compact || result.Status == RunStatus.Completed)) DrainGuidance();
+    }
+
+    internal bool CanAdmitAutomation => !blockAutomaticGuidance && afterCompact is null && state is RunState.Idle && ownedRun is null && guidance.Count == 0 && !preparingGuidance && Volatile.Read(ref closing) == 0;
+    internal ExecutionRun? StartAutomation(DirectSendRequest request, Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken token) =>
+        CanAdmitAutomation ? StartSend(request, worker, token) : null;
+
+    private void DrainGuidance()
+    {
+        if (blockAutomaticGuidance || Volatile.Read(ref closing) != 0 || state is not RunState.Idle || ownedRun is not null || guidance.Count == 0 || preparingGuidance) return;
+        if (!skipGuidancePreparation && !guidance[0].SkipPreparation && guidance[0].Prepare is { } prepare)
+        {
+            var head = guidance[0];
+            preparingGuidance = true;
+            Track(Task.Run(async () =>
+            {
+                PreparedGuidance? prepared = null;
+                Exception? failure = null;
+                try { prepared = await prepare().ConfigureAwait(false); }
+                catch (Exception error) { failure = error; }
+                await InvokeOwnedAsync(() =>
+                {
+                    preparingGuidance = false;
+                    if (guidance.Count == 0 || !ReferenceEquals(head, guidance[0]))
+                    {
+                        DrainGuidance();
+                        return false;
+                    }
+                    if (failure is not null) { PendingGuidanceError = failure; NotifyQueue(); return false; }
+                    if (Volatile.Read(ref closing) != 0) return false;
+                    PendingGuidanceError = null;
+                    if (prepared is not null)
+                    {
+                        var compact = StartSend(prepared.Request, prepared.Worker, CancellationToken.None, claimedBatch: true);
+                        if (compact is null) return false;
+                        skipGuidancePreparation = true;
+                    }
+                    else
+                    {
+                        skipGuidancePreparation = true;
+                        DrainGuidance();
+                    }
+                    return true;
+                }).ConfigureAwait(false);
+                return true;
+            }));
+            return;
+        }
+        skipGuidancePreparation = false;
+        // The mailbox owns this exact batch until durable acceptance; newer input cannot overtake it.
+        var batch = guidance.ToArray();
+        try
+        {
+            var merged = UserInputPayload.Merge(batch.Select(item => item.Input));
+            var (request, worker) = batch[0].Build(merged);
+            ValidateGuidanceRequest(request);
+            var run = StartSend(request, worker, CancellationToken.None, claimedBatch: true);
+            if (run is null) return;
+            guidance.RemoveRange(0, batch.Length);
+            ownedRun!.ClaimedGuidance = batch;
+            PendingGuidanceError = null;
+            NotifyQueue();
+        }
+        catch (Exception error)
+        {
+            PendingGuidanceError = error;
+            NotifyQueue();
+            // No accepted Run means the original batch remains at the front for an explicit retry.
+        }
+    }
+}

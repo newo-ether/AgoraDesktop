@@ -1,0 +1,262 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Agora.Runtime;
+using Agora.Storage;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace AgoraDesktop;
+
+public partial class MainWindow
+{
+    private int _reloadQueued;
+    private long _reloadVersion;
+
+    private void OnStoreChanged(string conversationId)
+    {
+        if (_windowClosed) return;
+        if (System.Threading.Interlocked.Exchange(ref _reloadQueued, 1) != 0) return;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            System.Threading.Interlocked.Exchange(ref _reloadQueued, 0);
+            if (_windowClosed) return;
+            await ReloadAsync();
+        });
+    }
+
+    private async Task ReloadAsync(bool recover = false)
+    {
+        if (_windowClosed) return;
+        var id = _conversationId;
+        var epoch = _selectionEpoch;
+        var version = ++_reloadVersion;
+        try
+        {
+            var data = await Task.Run(async () => (
+                Conversations: _runtime.Store.ReadConversations(),
+                Generating: _runtime.Store.ReadGeneratingConversations(),
+                Graph: recover ? await _runtime.OpenAsync(id) : _runtime.Store.ReadSnapshot(id)));
+            if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return;
+            _conversations = data.Conversations;
+            _generatingConversations = data.Generating;
+            _graph = data.Graph;
+            if (_graph is { } loaded)
+            {
+                if (loaded.Conversation.ModelId != _presentedModel) RefreshChatModel(loaded.Conversation.ModelId);
+            }
+            RenderConversations();
+            RenderGraph();
+            _loadingConversation = false;
+            UpdateCommands();
+            if (data.Graph?.Conversation is { HasUnreadGeneration: true } seen && seen.Id == _conversationId)
+                await Task.Run(() => _runtime.Store.MarkGenerationRead(seen));
+        }
+        catch (Exception error)
+        {
+            if (epoch == _selectionEpoch && version == _reloadVersion)
+            {
+                _loadingConversation = false;
+                _branchVisual?.Presented.TrySetResult(false);
+            }
+            Notice("Could not read conversation: " + error.GetType().Name);
+        }
+    }
+
+    private WebChatFrameTransition? _chatFrameTransition;
+    private void RenderGraph()
+    {
+        bool welcome = _graph is null && !_loadingConversation;
+        _chatFrameTransition!.Apply(welcome, () =>
+        {
+            ReconcileMessageRows();
+            RefreshThreadSearch();
+            SetWelcomeVisible(welcome);
+            MessageScroll.IsVisible = !welcome;
+        });
+        RefreshContextUsage();
+        UpdateCommands();
+        UpdateScrollBottom();
+    }
+
+    private readonly HashSet<string> _stoppingChats = new();
+    private bool EmptyComposer => string.IsNullOrWhiteSpace(DraftInput.Text) && _composerDraft.Attachments.Count == 0;
+    private bool ShouldStop => EmptyComposer && _graph?.Runs.Any(r => r.IsLive) == true;
+
+    private void UpdateCommands()
+    {
+        if (_windowClosed || SendButton is null) return;
+        bool stop = ShouldStop;
+        _composerSends.TryGetValue(_draftOwner, out var submission);
+        bool waiting = submission?.Waiting == true;
+        bool submitting = ComposerLocked || _stoppingChats.Contains(_conversationId) || _selectingModel;
+        bool ready = !ConversationSwitching && _branchVisual is null && !_loadingConversation;
+        bool valid = !_composerDraft.Attachments.Any(item => item.State is not ("processing" or "ready"));
+        SendButton.IsEnabled = ready && (waiting || !submitting && (stop || valid && _configuration is not null &&
+            (!EmptyComposer || _queued.Length > 0)));
+        ModelButton.IsEnabled = ready && !submitting;
+        // Admission owns a frozen revision. Let the user prepare the next draft while it settles.
+        DraftInput.IsReadOnly = !ready;
+        AttachButton.IsEnabled = ready && !ComposerLocked;
+        UpdateComposerVisuals(submitting, waiting, stop);
+    }
+
+    private (bool Busy, bool Waiting, bool Stop, bool Enabled, bool ValidModel)? _composerState;
+    private WebCircularProgress? _busyGlyph;
+    private long _busyRevision;
+    private IDisposable? _modelInk, _sendInk, _sendFill;
+    private void UpdateComposerVisuals(bool busy, bool waiting, bool stop)
+    {
+        var state = (busy, waiting, stop, SendButton.IsEnabled, _configuration is not null);
+        if (_composerState == state) return;
+        var previous = _composerState;
+        _composerState = state;
+        string action = waiting ? "Cancel" : stop ? "Stop" : "Send";
+        ToolTip.SetTip(SendButton, action);
+        Avalonia.Automation.AutomationProperties.SetName(SendButton, action);
+        if (previous?.ValidModel != (_configuration is not null))
+        {
+            _modelInk?.Dispose();
+            _modelInk = ModelButton.Bind(ForegroundProperty, this.GetResourceObservable(_configuration is null ? "InvalidModelInk" : "Primary"));
+        }
+        if (previous?.Enabled != SendButton.IsEnabled)
+        {
+            _sendFill?.Dispose(); _sendInk?.Dispose();
+            _sendFill = SendButton.Bind(BackgroundProperty, this.GetResourceObservable(SendButton.IsEnabled ? "Primary" : "SurfaceVariant"));
+            _sendInk = SendButton.Bind(ForegroundProperty, this.GetResourceObservable(SendButton.IsEnabled ? "OnPrimary" : "Muted"));
+        }
+        static void Fade(Control glyph, bool visible)
+        {
+            glyph.Transitions ??= new Avalonia.Animation.Transitions
+            {
+                new Avalonia.Animation.DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }
+            };
+            glyph.Opacity = visible ? 1 : 0;
+        }
+        Fade(SendGlyph, !busy && !stop);
+        Fade(StopGlyph, !busy && stop);
+        if (busy)
+        {
+            _busyRevision++;
+            if (_busyGlyph is null)
+            {
+                _busyGlyph = new WebCircularProgress(24, 3, ReducedMotion) { Opacity = 0 };
+                SendSlot.Children.Add(_busyGlyph);
+            }
+            _busyGlyph.Foreground = waiting ? Brushes.White : Brushes.Gray;
+            Fade(_busyGlyph, true);
+        }
+        else if (_busyGlyph is { } outgoing && previous?.Busy == true)
+        {
+            Fade(outgoing, false);
+            _ = RetireProgressAsync(outgoing, _busyRevision);
+        }
+    }
+
+    private async Task RetireProgressAsync(WebCircularProgress glyph, long revision)
+    {
+        await Task.Delay(220);
+        if (_busyGlyph != glyph || revision != _busyRevision || _composerState?.Busy == true) return;
+        SendSlot.Children.Remove(glyph);
+        _busyGlyph = null;
+    }
+
+    private async void SendOrStop(object? sender, RoutedEventArgs e)
+    {
+        if (!SendButton.IsEnabled) return;
+        if (_composerSends.TryGetValue(_draftOwner, out var pending))
+        {
+            if (pending.Waiting) pending.Cancel.Cancel();
+            return;
+        }
+        if (ConversationSwitching || _submitting.Contains(_conversationId)) return;
+        if (EmptyComposer)
+        {
+            var owner = _conversationId;
+            bool stop = ShouldStop;
+            if (!_stoppingChats.Add(owner)) return;
+            UpdateCommands();
+            try
+            {
+                var session = _runtime.Host.OpenConversation(owner);
+                if (stop) await session.StopAsync();
+                else if (_queued.Length > 0) await session.RetryGuidanceAsync();
+                if (owner == _conversationId) await ReloadAsync();
+            }
+            catch (Exception error) { Notice(error.Message); }
+            finally { _stoppingChats.Remove(owner); UpdateCommands(); }
+            return;
+        }
+        if (_configuration is null) return;
+        AttachQueue();
+        var id = _conversationId;
+        var epoch = _selectionEpoch;
+        var frozen = _runtime.FreezeComposerInput(_draftOwner);
+        var submission = new ComposerSubmission(frozen, id);
+        var cancel = submission.Cancel;
+        _composerSends.Add(frozen.Owner, submission);
+        var configuration = _configuration;
+        _submitting.Add(id);
+        bool pendingAdmission = true;
+        _entranceSends.Add(id);
+        UpdateCommands(); RenderComposerAttachments();
+        try
+        {
+            var receipt = await _runtime.SendComposerInputAsync(frozen,id,configuration,cancel.Token,()=>
+                Dispatcher.UIThread.Post(()=> { if (_windowClosed) return; submission.Waiting=false; UpdateCommands(); RenderComposerAttachments(); }));
+            if (receipt.Run is null && !receipt.Queued) { Notice("This conversation is busy."); return; }
+            if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
+            if (_draftOwner == frozen.Owner)
+            {
+                if (frozen.Owner == "new-chat" && epoch == _selectionEpoch && id == _conversationId)
+                {
+                    _runtime.MoveComposerDraft(frozen.Owner, id);
+                    _draftOwner = id;
+                }
+                RestoreComposerDraft(_draftOwner);
+            }
+            _submitting.Remove(id); pendingAdmission = false;
+            await ReloadAsync();
+            if (receipt.Queued) return;
+            var result = await receipt.Run!.Completion;
+            if (!result.Persisted) Notice("The generation could not be saved. Recovery is required.");
+            else if (result.Error is not null) Notice("Generation failed: " + result.Error.GetType().Name);
+            else if (frozen.Owner == "new-chat" && _runtime.AutoGenerateTitle)
+                _ = GenerateDrawerTitleAsync(id, automatic: true);
+            await ReloadAsync();
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        catch (Exception error) { Notice("Could not send message: " + error.GetType().Name); }
+        finally
+        {
+            if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
+            cancel.Dispose();
+            if (pendingAdmission) _submitting.Remove(id);
+            _entranceSends.Remove(id); UpdateCommands(); RenderComposerAttachments();
+        }
+    }
+
+    private void Notice(string text) => Snackbar.Show(text, ReducedMotion);
+
+    private void ShowOptions(object? sender, RoutedEventArgs e)
+    {
+        OpenPageActions();
+    }
+
+    internal DesktopLifetime? Lifetime { get; set; }
+    internal Task ExitAsync() => Lifetime?.ExitAsync() ?? CloseRuntimeAsync();
+
+    internal async Task CloseRuntimeAsync()
+    {
+        try { await _runtime.DisposeAsync(); }
+        catch (Exception error) { Notice("Exit could not settle all writes: " + error.GetType().Name); }
+        _runtime.Store.Changed -= OnStoreChanged;
+        _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
+        _runtime.Questions.Changed -= ShellInteractionChanged;
+    }
+}

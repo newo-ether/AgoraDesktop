@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Agora.Storage;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace AgoraDesktop;
+
+public partial class MainWindow
+{
+    private void RenderPromptSettings()
+    {
+        if (_settingsPage is null || _settingsDestination != "prompts") return;
+        var body = _settingsPage.Body; body.Children.Clear();
+        try
+        {
+            var prompts = _runtime.ReadSystemPrompts();
+            string? active = _runtime.Settings.Read().Element.TryGetProperty("activeSystemPromptId", out var value) ? value.GetString() : null;
+            var rows = new List<Control>();
+            if (prompts.Count == 0)
+            {
+                var empty = DesktopSettingsPage.Empty("SettingsPromptEmpty", "No System Prompts", "Create custom personalities and instructions", PromptGeometry);
+                rows.Add(empty);
+            }
+            foreach (var prompt in prompts)
+            {
+                var definition = _runtime.ReadSystemPromptDefinition(prompt.Id);
+                var menu = SettingsControls.More("More " + prompt.Title);
+                menu.Name = "SettingsPromptMore"; menu.Tag = prompt.Id;
+                menu.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    OpenMessageMenu(menu, [new("PromptEdit", "Edit", RoundedIcons.Edit, () => OpenPromptEditor(definition)),
+                        new("PromptDuplicate", "Duplicate", RoundedIcons.ContentCopy, () => OpenPromptEditor(definition, duplicate: true)),
+                        new("PromptDelete", "Delete", RoundedIcons.Delete, async () => await DeletePromptAsync(prompt.Id, definition), Destructive: true)]);
+                };
+                string preview = prompt.Content;
+                var raw = JsonNode.Parse(definition.Json)!.AsObject();
+                if (raw["systemItems"] is JsonArray items)
+                    preview = items.OfType<JsonObject>().Select(item => item["value"]?.GetValue<string>() ?? "").FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? preview;
+                var row = DesktopSettingsPage.Row("SettingsPromptRow", prompt.Title, string.IsNullOrWhiteSpace(preview) ? "Empty prompt" : preview.Split('\n')[0].TrimEnd(),
+                    PromptGeometry, () =>
+                    {
+                        try { _runtime.SetDefaultSystemPrompt(prompt.Id); RenderPromptSettings(); RefreshContextUsage(); }
+                        catch (Exception error) { Notice(error.Message); }
+                    }, menu);
+                row.Tag = prompt.Id;
+                var grid = (Grid)row.Content!; grid.Children.RemoveAt(0);
+                var radio = new RadioButton { Name = "SettingsPromptChoice", Tag = prompt.Id, IsChecked = prompt.Id == active,
+                    Classes = { "interactionChoice" }, Width = 24, Height = 24, MinWidth = 24, MinHeight = 24,
+                    Padding = new Thickness(0), IsHitTestVisible = false, Focusable = false };
+                grid.Children.Add(radio);
+                var summary = ((StackPanel)grid.Children[0]).Children.OfType<TextBlock>().Last();
+                summary.MaxLines = 1; summary.TextTrimming = TextTrimming.CharacterEllipsis;
+                rows.Add(row);
+            }
+            rows.Add(DesktopSettingsPage.Add("SettingsPromptAdd", "Add New Prompt", async () => await AddPromptAsync()));
+            body.Children.Add(DesktopSettingsPage.Group("System Prompts", rows.ToArray()));
+        }
+        catch (Exception error)
+        {
+            body.Children.Add(DesktopSettingsPage.Row("SettingsPromptRetry", "Retry", error.Message, SettingsControls.RefreshIcon, RenderPromptSettings));
+        }
+    }
+
+    private async Task AddPromptAsync()
+    {
+        if (_pageDialog is not null) return;
+        var dialog = new WebPageDialog("Choose a Template", ReducedMotion);
+        dialog.Section.Children.Add(DesktopSettingsPage.Row("PromptTemplateBlank", "Blank", "Start with an empty editable system prompt.", SettingsControls.AddIcon, () => dialog.Dismiss("blank")));
+        dialog.Section.Children.Add(DesktopSettingsPage.Row("PromptTemplateDefault", "Default", "Use Agora's default response rules, tool guidance, skill catalog, and active memory.", PromptGeometry, () => dialog.Dismiss("default")));
+        var choice = await OpenPageDialogAsync(dialog, dialog);
+        if (choice is not null && _settingsDestination == "prompts") OpenPromptEditor(builtIn: choice == "default");
+    }
+
+    private async Task DeletePromptAsync(string id, JsonObjectPayload expected)
+    {
+        if (_pageDialog is not null) return;
+        var dialog = new WebPageDialog("Delete System Instruction?", ReducedMotion);
+        var text = new TextBlock { Text = "Are you sure you want to delete '" + expected.Element.GetProperty("title").GetString() + "'? This action cannot be undone.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+        var cancel = PageDialogAction("Cancel", "CancelPromptDelete"); var delete = PageDialogAction("Delete", "ConfirmPromptDelete");
+        delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
+        cancel.Click += (_, _) => dialog.Dismiss();
+        delete.Click += (_, _) =>
+        {
+            try { _runtime.DeleteSystemPrompt(id, expected); dialog.Dismiss("deleted"); }
+            catch (Exception error) { text.Text = error.Message; }
+        };
+        dialog.Section.Children.Add(text); dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(delete); dialog.Section.Children.Add(dialog.Footer);
+        await OpenPageDialogAsync(dialog, cancel); RenderPromptSettings(); RefreshContextUsage();
+    }
+
+    private void OpenPromptEditor(JsonObjectPayload? source = null, bool duplicate = false, bool builtIn = false)
+    {
+        if (_settingsNavigation is null || _pageDialog is not null) return;
+        var draft = DesktopRuntime.CreateSystemPromptDraft(source, duplicate, builtIn);
+        JsonObjectPayload? expected = duplicate ? null : source;
+        var editor = new DesktopPromptEditor(draft, source is not null && !duplicate, ReducedMotion,
+            () => _ = LeavePromptEditorAsync(), desired =>
+            {
+                try
+                {
+                    _runtime.SaveSystemPromptDefinition(desired, expected);
+                    NavigateSettings("prompts"); RefreshContextUsage(); return null;
+                }
+                catch (Exception error) { return error.Message; }
+            }, (anchor, actions) => OpenMessageMenu(anchor, actions));
+        _promptEditor = editor; _settingsDestination = "prompt-editor"; _settingsPage = editor.Page;
+        _settingsNavigation.Navigate(editor.Page, true);
+    }
+
+    private DesktopPromptEditor? _promptEditor;
+    private async Task LeavePromptEditorAsync()
+    {
+        var editor = _promptEditor;
+        if (editor is null || _pageDialog is not null || _moreMenu is not null) return;
+        if (editor.IsDirty)
+        {
+            var dialog = new WebPageDialog("Discard Changes?", ReducedMotion);
+            dialog.Section.Children.Add(new TextBlock { Text = "Your changes have not been saved.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
+            var cancel = PageDialogAction("Cancel", "CancelPromptDiscard"); var discard = PageDialogAction("Discard", "ConfirmPromptDiscard");
+            discard.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
+            cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");
+            dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(discard); dialog.Section.Children.Add(dialog.Footer);
+            if (await OpenPageDialogAsync(dialog, cancel) != "discard") return;
+        }
+        if (!ReferenceEquals(_promptEditor, editor)) return;
+        _promptEditor = null; NavigateSettings("prompts");
+    }
+}
