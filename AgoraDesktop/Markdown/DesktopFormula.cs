@@ -6,11 +6,14 @@ using CSharpMath.Avalonia;
 
 namespace AgoraDesktop;
 
-// CSharpMath owns TeX parsing and layout; this control supplies only intrinsic size and theme paint.
+// CSharpMath owns TeX parsing and layout, including the app’s boxed-math extension.
 public sealed class DesktopFormula : Control
 {
     public static readonly StyledProperty<IBrush?> ForegroundProperty = TextBlock.ForegroundProperty.AddOwner<DesktopFormula>();
     public IBrush? Foreground { get => GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
+    static DesktopFormula() => BoxedMath.Register();
+
+    private readonly float boxEm;
     private readonly MathPainter painter;
     private readonly float baseline;
     internal double Baseline => baseline;
@@ -26,13 +29,20 @@ public sealed class DesktopFormula : Control
         // KaTeX uses 1.21em. MathPainter takes points and converts them to 96-DPI units.
         float points = (float)(textSize * 1.21 * 72 / 96);
         painter = new MathPainter { FontSize = points, LineStyle = display ? CSharpMath.Atom.LineStyle.Display : CSharpMath.Atom.LineStyle.Text,
-            DisplayErrorInline = false, LaTeX = formula };
+            DisplayErrorInline = false };
         try
         {
+            painter.LaTeX = formula;
             if (painter.ErrorMessage is not null)
             {
                 string adapted = FormulaCompatibility.Adapt(formula);
                 if (adapted != formula) painter.LaTeX = adapted;
+            }
+            FormulaFonts.Apply(painter, formula);
+            if (painter.Content is { } content && formula.Contains(@"\boxed", StringComparison.Ordinal))
+            {
+                boxEm = (float)(textSize * 1.21);
+                BoxedMath.Prepare(content, painter, boxEm);
             }
             var bounds = painter.Measure();
             HasError = painter.ErrorMessage is not null || bounds.Width <= 0 || bounds.Height <= 0;
@@ -53,6 +63,8 @@ public sealed class DesktopFormula : Control
     {
         if (HasError) return;
         painter.TextColor = Foreground is ISolidColorBrush color ? color.Color : Colors.Black;
-        painter.Draw(new AvaloniaCanvas(context, Bounds.Size), 0, baseline);
+        var canvas = new AvaloniaCanvas(context, Bounds.Size);
+        if (boxEm > 0) BoxedMath.Draw(painter, canvas, baseline, boxEm);
+        else painter.Draw(canvas, 0, baseline);
     }
 }

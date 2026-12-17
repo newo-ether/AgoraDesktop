@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 namespace AgoraDesktop;
@@ -10,9 +11,15 @@ internal static class FormulaCompatibility
     public static string Adapt(string source)
     {
         var output = new StringBuilder(source.Length);
+        var fractionEnds = new Stack<int>();
         int bars = 0;
         for (int i = 0; i < source.Length;)
         {
+            while (fractionEnds.TryPeek(out int close) && i >= close)
+            {
+                output.Append('}');
+                fractionEnds.Pop();
+            }
             if (source[i] != '\\' || i + 1 == source.Length) { output.Append(source[i++]); continue; }
             int start = i++;
             if (!char.IsAsciiLetter(source[i]))
@@ -35,8 +42,9 @@ internal static class FormulaCompatibility
                     if (ReadGroup(source, ref end) && ReadGroup(source, ref end))
                     {
                         output.Append(command == @"\tfrac" ? @"{\textstyle\frac" : @"{\displaystyle\frac");
-                        output.Append(source, i, end - i).Append('}');
-                        i = end;
+                        // Keep scanning both arguments so nested commands also
+                        // receive compatibility handling inside a boxed result.
+                        fractionEnds.Push(end);
                     }
                     else output.Append(@"\frac");
                     break;
@@ -59,7 +67,7 @@ internal static class FormulaCompatibility
                     break;
             }
         }
-        return output.ToString();
+        return output.Append('}', fractionEnds.Count).ToString();
     }
 
     private static bool ReadGroup(string source, ref int at)
