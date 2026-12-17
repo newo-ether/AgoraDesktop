@@ -111,6 +111,8 @@ public partial class MainWindow
             "Route network traffic through an HTTP or SOCKS proxy"),
         new("webui", "WebUI", "Network", SettingsSymbols.Web, () => NavigateSettings("webui"),
             "Control Agora from a browser"),
+        new("sync", "Device Sync", "Network", SettingsSymbols.Sync, () => NavigateSettings("sync"),
+            "Share selected chats between your devices"),
         new("memory", "Memory", "Memory & Data", DocumentIcon, () => NavigateSettings("memory"),
             "Active memory and saved files"),
         new("skills", "Skills", "Memory & Data", SkillIcon, () => NavigateSettings("skills"),
@@ -130,6 +132,7 @@ public partial class MainWindow
     private void ShowSettingsOverview()
     {
         if (_settingsShell is null || _backupPicking || _instructionOperation) return;
+        if (_settingsDestination == "sync") ClearPeerSettings();
         _settingsDestination = "overview";
         _settingsPage = _settingsShell.Overview;
         _settingsShell.Navigation.Navigate(_settingsPage);
@@ -171,6 +174,7 @@ public partial class MainWindow
         if (_settingsNavigation is null || _backupPicking || _instructionOperation || destination == _settingsDestination) return;
         if (GuardVoiceNavigation(() => NavigateSettings(destination)) || GuardMcpNavigation(() => NavigateSettings(destination)) || GuardShellNavigation(() => NavigateSettings(destination))) return;
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
+        if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
         _providerEditor = null;
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
@@ -199,6 +203,7 @@ public partial class MainWindow
         else if (destination == "search") RenderConversationSearchSettings(_settingsPage);
         else if (destination == "proxy") RenderProxySettings(_settingsPage);
         else if (destination == "webui") RenderWebUiSettings(_settingsPage);
+        else if (destination == "sync") RenderPeerSync(_settingsPage);
         else if (destination == "usage") RenderUsageSettings(_settingsPage);
         else RenderDataSettings();
         AddDocumentation(_settingsPage, destination switch
@@ -216,6 +221,7 @@ public partial class MainWindow
         var shell = _settingsShell;
         if (navigation is null || shell is null || _backupPicking || _instructionOperation) return;
         if (GuardVoiceNavigation(CloseSettings) || GuardMcpNavigation(CloseSettings) || GuardShellNavigation(CloseSettings)) return;
+        if (_settingsDestination == "sync") ClearPeerSettings();
         navigation.Cancel();
         _providerEditor = null;
         FadeSettingsShell(shell, 1, 0, () =>

@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _windowClosed = true;
+            DisposePeerSync();
             _runtime.DraftWriter.Failed -= DraftSaveFailed;
             StopVoiceSession();
             DetachQueue();
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             await ReloadAsync();
+            await RestorePeerSyncAsync();
             if (!_windowClosed && _runtime.DesktopAutoUpdate) await CheckReleaseAsync(true);
         };
         SelectConversation(null);

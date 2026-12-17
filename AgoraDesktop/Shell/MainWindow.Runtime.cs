@@ -302,6 +302,7 @@ public partial class MainWindow
     internal async Task CloseRuntimeAsync()
     {
         _closingRuntime = true;
+        DisposePeerSync();
         try { await _runtime.DisposeAsync(); }
         catch (Exception error) { Notice("Exit could not settle all writes: " + error.GetType().Name); }
         _runtime.Store.Changed -= OnStoreChanged;

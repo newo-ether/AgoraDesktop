@@ -185,10 +185,12 @@ public sealed class DesktopSettingsPage : Grid
         return row;
     }
 
-    public static ToggleButton SwitchAsync(string name, string title, string summary, string icon, Func<bool> read, Func<Task> change)
+    public static ToggleButton SwitchAsync(string name, string title, string summary, string icon, Func<bool> read, Func<Task> change,
+        bool translate = true)
     {
         var row = new ToggleButton { Classes = { "desktopSettingsSwitch" } };
-        ConfigureRow(row, name, UiText.Get(title), UiText.Get(summary), icon, new MaterialSwitch(), true);
+        ConfigureRow(row, name, translate ? UiText.Get(title) : title, translate ? UiText.Get(summary) : summary,
+            icon, new MaterialSwitch(), true);
         MaterialControls.BindSwitch(row, read, change);
         return row;
     }
