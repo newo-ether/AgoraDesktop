@@ -38,14 +38,15 @@ public partial class MainWindow
         var rows = new List<Control>();
         if (providers.Count == 0)
             rows.Add(DesktopSettingsPage.Empty("SettingsProviderEmpty", "No Providers yet", "", ProviderIcon));
-        for (int i = 0; i < providers.Count; i++)
-            rows.Add(BuildProviderRow(providers[i], i, providers.Count));
+        var reorder = new ProviderReorder(_settingsPage.Viewport, () => ReducedMotion, _runtime.ReorderProviders, message => Notice(message));
+        foreach (var provider in providers)
+            rows.Add(BuildProviderRow(provider, reorder, providers.Count));
         rows.Add(DesktopSettingsPage.Add("SettingsAddProvider", "Add Provider", OpenProviderAddPage));
         // Unlike the phone this page carries no Local Models group: the desktop has no local runner.
         body.Children.Add(DesktopSettingsPage.Group("Providers", rows.ToArray()));
     }
 
-    private Button BuildProviderRow(DesktopProviderInfo provider, int index, int count)
+    private Button BuildProviderRow(DesktopProviderInfo provider, ProviderReorder reorder, int count)
     {
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
         if (!provider.BuiltIn)
@@ -66,8 +67,7 @@ public partial class MainWindow
         var status = _runtime.ProviderStatus(provider);
         var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, status.Summary,
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(provider), trailing, compactLabels: false);
-        ProviderReorder.Attach(row, handle, index, count, delta => MoveProvider(provider, delta),
-            () => OpenProviderMenu(provider, index, count, handle));
+        reorder.Attach(provider.Name, row, handle, index => OpenProviderMenu(provider, index, count, handle));
         if (!status.Configured)
         {
             var icon = (WebIcon)((Grid)row.Content!).Children[0];
@@ -75,7 +75,7 @@ public partial class MainWindow
         }
         row.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (e.GetCurrentPoint(row).Properties.IsRightButtonPressed) { OpenProviderMenu(provider, index, count, row); e.Handled = true; }
+            if (e.GetCurrentPoint(row).Properties.IsRightButtonPressed) { OpenProviderMenu(provider, reorder.IndexOf(row), count, row); e.Handled = true; }
         }, RoutingStrategies.Bubble);
         return row;
     }
