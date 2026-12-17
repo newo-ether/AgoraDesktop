@@ -60,6 +60,25 @@ public sealed class ConversationCleanupTests
     }
 
     [Fact]
+    public async Task FinalRootBranchDeletionUsesConversationCleanup()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var chat = await Import(runtime);
+        var graph = runtime.Store.ReadSnapshot(chat.Id)!;
+        string path = Path.Combine(Directory.CreateDirectory(Path.Combine(runtime.Paths.Root, "media")).FullName, "draft.png");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        runtime.Store.UpdateComposerDraft(chat.Id, draft => draft with
+        {
+            Attachments = [new("file", "draft.png", path, path, "ready")]
+        });
+        var root = Assert.Single(graph.Messages, message => message.ParentId == null);
+        Assert.True(runtime.Store.DeleteMessageBranch(chat.Id, root, graph.MessageSelections, chat.LastUpdated + 1));
+        Assert.Null(runtime.Store.ReadSnapshot(chat.Id));
+        Assert.False(File.Exists(path));
+        Assert.Equal(ComposerDraft.Empty, runtime.ReadComposerDraft(chat.Id));
+    }
+
+    [Fact]
     public async Task DeletesOnlyMediaWithNoRemainingReferenceAndMaintainsAggregateCounts()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());

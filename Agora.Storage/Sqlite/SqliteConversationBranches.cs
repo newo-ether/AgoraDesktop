@@ -47,11 +47,17 @@ public sealed partial class SqliteConversationStore
                 runs.Any(run => run.IsLive) || !SelectionsEqual(ReadSelections(transaction, "message_selections", conversationId), expectedSelections))
                 throw new InvalidOperationException("Deletion target changed or the conversation is busy.");
             var removed = new HashSet<string>(StringComparer.Ordinal) { expected.Id };
+            var children = messages.ToLookup(row => row.ParentId);
             var pending = new Queue<string>(); pending.Enqueue(expected.Id);
             while (pending.TryDequeue(out var parent))
-                foreach (var child in messages.Where(row => row.ParentId == parent))
+                foreach (var child in children[parent])
                     if (removed.Add(child.Id)) pending.Enqueue(child.Id);
-            var emptyRuns = runs.Where(run => messages.Where(row => row.RunId == run.Id).All(row => removed.Contains(row.Id)))
+            if (removed.Count == messages.Count) return DeleteConversationTree(transaction, conversationId);
+            var media = new HashSet<string>(MediaComparer);
+            foreach (var row in messages)
+                if (removed.Contains(row.Id)) ReadMessageMedia(row.Payload.Element, media);
+            var survivingRunIds = messages.Where(row => !removed.Contains(row.Id)).Select(row => row.RunId).ToHashSet(StringComparer.Ordinal);
+            var emptyRuns = runs.Where(run => !survivingRunIds.Contains(run.Id))
                 .Select(run => run.Id).ToHashSet(StringComparer.Ordinal);
             // An empty ancestor is retained whenever a surviving Run still depends on it.
             bool changed;
@@ -73,10 +79,9 @@ public sealed partial class SqliteConversationStore
             var survivingRuns = runs.Where(run => !emptyRuns.Contains(run.Id)).ToArray();
             var replacement = repaired.SingleOrDefault(edge => edge.ParentId == expected.ParentId)?.ChildId;
             if (replacement is not null) SelectRunAncestry(transaction, survivingRuns, messages.Single(row => row.Id == replacement).RunId);
-            if (removed.Count == messages.Count)
-                Execute(transaction, "DELETE FROM conversations WHERE id=$c", ("$c", conversationId));
-            else TouchTree(transaction, conversationId, at, true);
+            TouchTree(transaction, conversationId, at, true);
             CommitChange(transaction, conversationId);
+            ReclaimMedia(media);
             return true;
         }
     }
