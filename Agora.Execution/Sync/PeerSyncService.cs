@@ -23,6 +23,9 @@ public sealed partial class PeerSyncService : IDisposable
     public string? Comparison { get; private set; }
     public string? Recovery { get; private set; }
     public string Address => profile?.Address ?? "";
+    // Match the short device ID displayed locally on Android, without exchanging hostnames.
+    public string? PhoneTag => profile?.PhoneKeys is { } keys
+        ? Convert.ToHexString(PeerIdentity.Device(ArrayOf(Decode(keys), 3)), 0, 4) : null;
     public bool Paired => profile?.Roster != null;
     public bool Enabled => worker != null || profile?.Enabled == true;
     public event Action? Changed;

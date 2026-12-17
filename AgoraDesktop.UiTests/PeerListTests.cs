@@ -43,7 +43,9 @@ internal sealed partial class WindowTests
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         byte[] roster = [1, 2, 3];
-        var profile = new { Address = "127.0.0.1", Roster = roster, PhoneKeys = new byte[3], Enabled = false };
+        // CBOR array of three synthetic public key descriptors.
+        byte[] phoneKeys = [0x83, 0x58, 32, .. new byte[32], 0x58, 32, .. new byte[32], 0x58, 32, .. new byte[32]];
+        var profile = new { Address = "127.0.0.1", Roster = roster, PhoneKeys = phoneKeys, Enabled = false };
         var data = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(profile), null, DataProtectionScope.CurrentUser);
         var folder = Directory.CreateDirectory(Path.Combine(paths.Root, "peer-sync"));
         File.WriteAllBytes(Path.Combine(folder.FullName, "device.v1"), data);
@@ -54,6 +56,8 @@ internal sealed partial class WindowTests
             WITH RECURSIVE ids(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM ids WHERE i<240)
             INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
             SELECT 'test-'||i,(CASE WHEN i%2=0 THEN 'Result ' ELSE 'Other ' END)||i,241-i,241-i,0,'{}' FROM ids;
+            INSERT INTO runs VALUES('turn','test-0',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
+            INSERT INTO messages VALUES('question','test-0',NULL,'turn',0,NULL,0,4,1,NULL,'{"text":"Example"}');
             INSERT INTO sync_roots(root,pair,conversation_id) VALUES($root,$pair,'test-240');
             INSERT INTO sync_full(root) VALUES($root);
             """;
@@ -76,10 +80,12 @@ internal sealed partial class WindowTests
             Find<Button>("PeerShare0").CornerRadius.TopLeft == 5, "Search and chats form one group");
         var viewport = list.GetVisualAncestors().OfType<ScrollViewer>().First();
         Check(list.Children.Count < 40, "Only rows near the viewport are mounted");
+        Check(Find<TextBlock>("PeerLocalDescription").Text!.Contains("127.0.0.1") &&
+            Find<Button>("PeerEnabled").GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => text.Text?.StartsWith("Android · ") == true), "Devices identify the local PC and paired phone");
         Click("PeerShare0");
-        await UntilAsync(() => Lookup<Button>("ConfirmPeerShare") != null, "Full share needs confirmation");
-        Click("CancelPeerShare");
-        await UntilAsync(() => Lookup<Button>("CancelPeerShare") == null, "Share cancelled");
+        await UntilAsync(() => Lookup<TextBlock>("PeerShare0Description")?.Text?.Contains(
+            narrow ? "已暂停" : "Paused") == true, "One click enables full sharing without a dialog");
         await ReachEnd(240);
         viewport.ScrollToHome();
         await UntilAsync(() => Lookup<Button>("PeerShare0") != null, "First row remounted");
@@ -89,8 +95,7 @@ internal sealed partial class WindowTests
         await ReachEnd(120);
         var before = viewport.Offset;
         Click("PeerShare120");
-        await UntilAsync(() => Lookup<Button>("StopPeerShare") != null, "Stop sharing confirmation");
-        Click("StopPeerShare");
+        Check(Lookup<Button>("StopPeerShare") == null, "Stop sharing directly");
         await UntilAsync(() => Lookup<TextBlock>("PeerShare120Description")?.Text ==
             (narrow ? "仅在本机" : "On this device"), "Live share status changed");
         Check(before == viewport.Offset && filter.Text == "result", "Status change preserves scroll and query");

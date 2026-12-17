@@ -186,11 +186,14 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     public static ToggleButton SwitchAsync(string name, string title, string summary, string icon, Func<bool> read, Func<Task> change,
-        bool translate = true)
+        bool translate = true, Button? action = null)
     {
         var row = new ToggleButton { Classes = { "desktopSettingsSwitch" } };
+        Control trailing = new MaterialSwitch();
+        if (action != null)
+            trailing = new StackPanel { Orientation = Orientation.Horizontal, Children = { action, trailing } };
         ConfigureRow(row, name, translate ? UiText.Get(title) : title, translate ? UiText.Get(summary) : summary,
-            icon, new MaterialSwitch(), true);
+            icon, trailing, true);
         MaterialControls.BindSwitch(row, read, change);
         return row;
     }

@@ -18,8 +18,11 @@ for a production release. The [product contract](crdt-sync.md) and
    invitation is required after cancellation, failure or the two-minute timeout.
    If confirmation was interrupted after Windows saved membership, forget
    that pairing before starting again.
-3. Select an ordinary, settled conversation. Review the scope and confirm
-   sharing. All its branches, including tool history and eligible files, are
+3. Devices lists this computer and the paired phone. Match the desktop address
+   and the short Android device ID across the two screens. Use the switch on
+   the other device's row to pause or resume. Forgetting still needs confirmation.
+   Under Conversations, turn on a settled chat to share it immediately.
+   All its branches, including tool history and eligible files, are
    shared with the paired device. Existing active shares automatically include
    the entire tree on the same root when both peers update. Paused links wait
    for resume. Stopped shares and forgotten pairings stay retired.

@@ -13915,58 +13915,6 @@
     "ar": "المحادثة كاملة",
     "vi": "Toàn bộ cuộc trò chuyện"
   },
-  "Share Full Conversation?": {
-    "zh": "共享完整对话？",
-    "zh-Hant": "共享完整對話？",
-    "es": "¿Compartir el chat completo?",
-    "fr": "Partager toute la discussion ?",
-    "de": "Ganzen Chat teilen?",
-    "ru": "Поделиться всем чатом?",
-    "pt-BR": "Compartilhar a conversa inteira?",
-    "ja": "チャット全体を共有しますか？",
-    "ko": "전체 대화를 공유할까요?",
-    "ar": "هل تريد مشاركة المحادثة كاملة؟",
-    "vi": "Chia sẻ toàn bộ cuộc trò chuyện?"
-  },
-  "Stop Sharing": {
-    "zh": "停止共享",
-    "zh-Hant": "停止共享",
-    "es": "Dejar de compartir",
-    "fr": "Arrêter le partage",
-    "de": "Freigabe beenden",
-    "ru": "Закрыть доступ",
-    "pt-BR": "Parar de compartilhar",
-    "ja": "共有を停止",
-    "ko": "공유 중지",
-    "ar": "إيقاف المشاركة",
-    "vi": "Dừng chia sẻ"
-  },
-  "Stop Sharing?": {
-    "zh": "停止共享？",
-    "zh-Hant": "停止共享？",
-    "es": "¿Dejar de compartir?",
-    "fr": "Arrêter le partage ?",
-    "de": "Freigabe beenden?",
-    "ru": "Закрыть доступ?",
-    "pt-BR": "Parar de compartilhar?",
-    "ja": "共有を停止しますか？",
-    "ko": "공유를 중지할까요?",
-    "ar": "هل تريد إيقاف المشاركة؟",
-    "vi": "Dừng chia sẻ?"
-  },
-  "Your paired device will receive all current and future branches, including tool calls, results and attachments. These may contain private data.": {
-    "zh": "已配对的设备将收到当前和今后的所有分支，包括工具调用、结果和附件。这些内容可能包含隐私数据。",
-    "zh-Hant": "已配對的裝置將收到現有及日後的所有分支，包含工具呼叫、結果和附件。這些內容可能包含私人資料。",
-    "es": "El dispositivo vinculado recibirá las ramas actuales y futuras, incluidas llamadas a herramientas, resultados y adjuntos. Pueden contener datos privados.",
-    "fr": "L’appareil associé recevra toutes les branches actuelles et futures, y compris les appels d’outils, résultats et pièces jointes. Ils peuvent contenir des données privées.",
-    "de": "Das gekoppelte Gerät erhält alle aktuellen und künftigen Zweige, einschließlich Toolaufrufen, Ergebnissen und Anhängen. Diese können private Daten enthalten.",
-    "ru": "Связанное устройство получит все текущие и будущие ветки, включая вызовы инструментов, результаты и вложения. Они могут содержать личные данные.",
-    "pt-BR": "O dispositivo pareado receberá todas as ramificações atuais e futuras, incluindo chamadas de ferramentas, resultados e anexos. Esses itens podem conter dados privados.",
-    "ja": "ペアリングした端末は現在と今後のすべての分岐を受信します。ツールの呼び出し、結果、添付ファイルも含まれ、個人情報を含む場合があります。",
-    "ko": "페어링된 기기에 현재와 향후의 모든 분기와 도구 호출, 결과, 첨부파일이 전송됩니다. 개인 정보가 포함될 수 있습니다.",
-    "ar": "سيتلقى الجهاز المقترن كل الفروع الحالية والمستقبلية بما فيها استدعاءات الأدوات والنتائج والمرفقات. قد تتضمن هذه العناصر بيانات خاصة.",
-    "vi": "Thiết bị đã ghép nối sẽ nhận tất cả các nhánh hiện tại và tương lai, bao gồm lệnh gọi công cụ, kết quả và tệp đính kèm. Những nội dung này có thể chứa dữ liệu riêng tư."
-  },
   "Transferring attachments": {
     "zh": "正在传输附件",
     "zh-Hant": "正在傳送附件",

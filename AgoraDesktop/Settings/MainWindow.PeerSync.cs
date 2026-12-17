@@ -148,7 +148,7 @@ public partial class MainWindow
         var controls = new List<Control>();
         if (!service.Paired)
         {
-            var info = Page.Information("PeerStatus", Get("Connection"), PeerStatusText(service.Status), SettingsSymbols.SyncDesktop);
+            var info = Page.Information("PeerStatus", Environment.MachineName, PeerStatusText(service.Status), SettingsSymbols.SyncDesktop);
             _peerStatus = info.Child?.GetVisualDescendants().OfType<TextBlock>()
                 .FirstOrDefault(text => text.Name == "PeerStatusDescription");
             page.Body.Children.Add(Page.Group("Devices", info));
@@ -163,21 +163,23 @@ public partial class MainWindow
 
         if (service.Paired)
         {
-            var enabled = Page.SwitchAsync("PeerEnabled", "Connection", PeerStatusText(service.Status), SettingsSymbols.SyncDesktop,
-                () => service.Enabled, () => Change(async () =>
+            controls.Add(Page.Information("PeerLocal", Environment.MachineName,
+                Get("On this device") + " · " + service.Address, SettingsSymbols.SyncDesktop));
+            var forget = MaterialControls.IconButton("PeerForget", Get("Forget Device"), SettingsControls.Glyph(RoundedIcons.Delete), 48);
+            forget.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                if (await ConfirmDestructiveActionAsync("Forget Device?", Get("Both devices keep existing chats."),
+                    "Forget Device", "Cancel")) await Change(() => { service.Forget(); return Task.CompletedTask; });
+            };
+            var enabled = Page.SwitchAsync("PeerEnabled", $"Android · {service.PhoneTag}", PeerStatusText(service.Status),
+                VoiceIcons.PhoneAndroid, () => service.Enabled, () => Change(async () =>
                 {
                     if (service.Enabled) service.Stop();
                     else await service.ResumeAsync();
-                }));
+                }), translate: false, action: forget);
             _peerStatus = PeerSummary(enabled);
             controls.Add(enabled);
-            controls.Add(Page.Information("PeerBoundAddress", Get("Local IPv4 Address"), service.Address, ProxyIcons.Lan));
-            controls.Add(Page.Row("PeerForget", Get("Forget Device"), Get("Both devices keep existing chats."),
-                RoundedIcons.Delete, async () =>
-                {
-                    if (await ConfirmDestructiveActionAsync("Forget Device?", Get("Both devices keep existing chats."),
-                        "Forget Device", "Cancel")) await Change(() => { service.Forget(); return Task.CompletedTask; });
-                }));
         }
         else if (comparison != null)
         {
@@ -274,44 +276,6 @@ public partial class MainWindow
         return Get("Full conversation") + " · " + Get(status);
     }
 
-    private async Task<string?> ReviewPeerShareAsync(string title, PeerScope scope)
-    {
-        var dialog = new WebPageDialog(Get(scope == PeerScope.Full ? "Stop Sharing?" : "Share Full Conversation?"),
-            ReducedMotion, scaleFromCenter: true);
-        dialog.Section.Children.OfType<TextBlock>().First().TextWrapping = TextWrapping.Wrap;
-        dialog.Section.Children.Add(new TextBlock
-        {
-            Text = title, FontSize = 16, FontWeight = FontWeight.Medium, MaxLines = 3,
-            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 12)
-        });
-        dialog.Section.Children.Add(WebUiDescription(scope == PeerScope.Full
-            ? "Both devices keep existing chats."
-            : "Your paired device will receive all current and future branches, including tool calls, results and attachments. These may contain private data."));
-        var actions = new WrapPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 24, 0, 0)
-        };
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelPeerShare");
-        cancel.Click += (_, _) => dialog.Dismiss();
-        actions.Children.Add(cancel);
-        if (scope != PeerScope.Local)
-        {
-            var stop = MaterialControls.DialogAction("Stop Sharing", "StopPeerShare");
-            stop.Bind(Button.ForegroundProperty, stop.GetResourceObservable("Error"));
-            stop.Click += (_, _) => dialog.Dismiss("stop");
-            actions.Children.Add(stop);
-        }
-        if (scope != PeerScope.Full)
-        {
-            var approve = MaterialControls.DialogAction("Share", "ConfirmPeerShare");
-            approve.Click += (_, _) => dialog.Dismiss("share");
-            actions.Children.Add(approve);
-        }
-        dialog.Section.Children.Add(actions);
-        return await OpenPageDialogAsync(dialog, cancel);
-    }
-
     private void RenderPeerChatList(Page page, PeerSyncService service, int version)
     {
         var search = new MaterialSearchField("PeerFilter", _peerFilter, "Search conversations...", true, "Clear search");
@@ -349,15 +313,13 @@ public partial class MainWindow
             {
                 string title = string.IsNullOrWhiteSpace(chat.Title) ? Get("New Chat") : chat.Title;
                 var scope = Scope(chat.Id);
-                async Task Review()
+                async Task ToggleShare()
                 {
                     if (version != _peerPageVersion || scope != Scope(chat.Id) || !busy.Add(chat.Id)) return;
                     try
                     {
-                        var decision = await ReviewPeerShareAsync(title, scope);
-                        if (decision == null || version != _peerPageVersion || scope != Scope(chat.Id)) return;
-                        if (decision == "share") await service.ShareAsync(chat.Id);
-                        else if (decision == "stop") await service.UnshareAsync(chat.Id);
+                        if (scope == PeerScope.Local) await service.ShareAsync(chat.Id);
+                        else await service.UnshareAsync(chat.Id);
                         await Refresh();
                     }
                     catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
@@ -369,7 +331,7 @@ public partial class MainWindow
                     string name = "PeerShare" + index;
                     string subtitle = PeerSubtitle(service, chat.Id, scope);
                     var action = Page.SwitchAsync(name, title, subtitle, RoundedIcons.QuestionAnswer,
-                            () => shared.Contains(chat.Id), Review, translate: false);
+                            () => shared.Contains(chat.Id), ToggleShare, translate: false);
                     action.Tag = chat.Id;
                     action.CornerRadius = corners;
                     if (action.Content is Control content)
