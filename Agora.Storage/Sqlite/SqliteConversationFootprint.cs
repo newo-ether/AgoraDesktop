@@ -34,30 +34,107 @@ public sealed partial class SqliteConversationStore
         internal long Count, Bytes, Text, Tools, Embeddings;
         internal HashSet<string> Files { get; } = new(MediaComparer);
 
-        private static long Size(JsonElement field) => field.ValueKind switch
+        private static long ReadSize(ref Utf8JsonReader reader)
         {
-            JsonValueKind.String => Encoding.UTF8.GetByteCount(field.GetString()!),
-            JsonValueKind.Null or JsonValueKind.Undefined => 0,
-            _ => Encoding.UTF8.GetByteCount(field.GetRawText())
-        };
+            if (reader.TokenType == JsonTokenType.Null) return 0;
+            if (reader.TokenType == JsonTokenType.String)
+                return reader.ValueIsEscaped ? Encoding.UTF8.GetByteCount(reader.GetString()!) : reader.ValueSpan.Length;
+            long start = reader.TokenStartIndex;
+            reader.Skip();
+            return reader.BytesConsumed - start;
+        }
 
-        public void Include(string payload, bool includeMedia)
+        // Count tool objects directly from their UTF-8 extent instead of allocating
+        // and encoding a second string for every segment in a large transcript.
+        private long ReadToolBytes(ref Utf8JsonReader reader, bool includeMedia)
+        {
+            long bytes = 0;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); continue; }
+                long start = reader.TokenStartIndex;
+                bool tool = false;
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+                {
+                    bool type = reader.ValueTextEquals("type"u8);
+                    bool images = includeMedia && reader.ValueTextEquals("toolImages"u8);
+                    reader.Read();
+                    if (images && reader.TokenType == JsonTokenType.StartArray) ReadToolImages(ref reader);
+                    if (type) tool = reader.TokenType == JsonTokenType.String && reader.ValueTextEquals("tool"u8);
+                    reader.Skip();
+                }
+                if (tool) bytes += reader.BytesConsumed - start;
+            }
+            return bytes;
+        }
+
+        private void ReadToolImages(ref Utf8JsonReader reader)
+        {
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); continue; }
+                string? source = null;
+                bool preview = false;
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+                {
+                    bool path = reader.ValueTextEquals("path"u8);
+                    bool flag = reader.ValueTextEquals("previewOnly"u8);
+                    reader.Read();
+                    if (path && reader.TokenType == JsonTokenType.String) source = reader.GetString();
+                    if (flag) preview = reader.TokenType == JsonTokenType.True;
+                    reader.Skip();
+                }
+                AddToolImage(Files, source, preview);
+            }
+        }
+
+        public void Include(byte[] payload, bool includeMedia)
         {
             Count++;
-            Bytes += Encoding.UTF8.GetByteCount(payload);
-            using var json = JsonDocument.Parse(payload);
-            JsonElement row = json.RootElement;
-            if (row.TryGetProperty("text", out var text)) Text += Size(text);
-            if (row.TryGetProperty("thoughts", out var thoughts) && thoughts.ValueKind != JsonValueKind.Null)
-                Text += Size(thoughts);
-            else if (row.TryGetProperty("thinking", out var thinking)) Text += Size(thinking);
-            if (row.TryGetProperty("toolCallJson", out var calls)) Tools += Size(calls);
-            if (row.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)
-                foreach (var segment in segments.EnumerateArray())
-                    if (segment.ValueKind == JsonValueKind.Object && segment.TryGetProperty("type", out var type)
-                        && type.ValueKind == JsonValueKind.String && type.ValueEquals("tool")) Tools += Size(segment);
-            if (row.TryGetProperty("embedding", out var embedding)) Embeddings += Size(embedding);
-            if (includeMedia) ReadMessageMedia(row, Files);
+            Bytes += payload.Length;
+            var reader = new Utf8JsonReader(payload);
+            reader.Read();
+            long? thoughts = null;
+            long thinking = 0;
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var name = reader.GetString();
+                reader.Read();
+                switch (name)
+                {
+                    case "text": Text += ReadSize(ref reader); break;
+                    case "thoughts" when reader.TokenType != JsonTokenType.Null: thoughts = ReadSize(ref reader); break;
+                    case "thinking": thinking = ReadSize(ref reader); break;
+                    case "segments" when reader.TokenType == JsonTokenType.StartArray:
+                        Tools += ReadToolBytes(ref reader, includeMedia);
+                        break;
+                    case "images" when includeMedia && reader.TokenType == JsonTokenType.StartArray:
+                        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                        {
+                            if (reader.TokenType == JsonTokenType.String) AddPath(Files, reader.GetString());
+                            reader.Skip();
+                        }
+                        break;
+                    case "attachmentMeta" or "toolCallJson" or "draftAttachments" when includeMedia:
+                        string? embedded = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                        long start = reader.TokenStartIndex;
+                        long size = ReadSize(ref reader);
+                        if (name == "toolCallJson") Tools += size;
+                        if (reader.TokenType == JsonTokenType.Null) break;
+                        try
+                        {
+                            using var json = embedded != null ? JsonDocument.Parse(embedded)
+                                : JsonDocument.Parse(payload.AsMemory((int)start, (int)size));
+                            ReadMessageMedia(json.RootElement, Files, name);
+                        }
+                        catch (JsonException) { /* Legacy metadata may be plain text. */ }
+                        break;
+                    case "toolCallJson": Tools += ReadSize(ref reader); break;
+                    case "embedding": Embeddings += ReadSize(ref reader); break;
+                    default: reader.Skip(); break;
+                }
+            }
+            Text += thoughts ?? thinking;
         }
     }
 
@@ -79,7 +156,7 @@ public sealed partial class SqliteConversationStore
         using var snapshot = db.BeginTransaction(deferred: true);
         using var command = db.CreateCommand();
         command.Transaction = snapshot;
-        command.CommandText = "SELECT conversation_id,payload FROM messages";
+        command.CommandText = "SELECT conversation_id,cast(payload AS blob) FROM messages";
         using (var messages = command.ExecuteReader())
         {
             while (messages.Read())
@@ -87,7 +164,7 @@ public sealed partial class SqliteConversationStore
                 token.ThrowIfCancellationRequested();
                 string id = messages.GetString(0);
                 if (!sizes.TryGetValue(id, out var size)) sizes[id] = size = new MessageSize();
-                size.Include(messages.GetString(1), media.Count > 0);
+                size.Include(messages.GetFieldValue<byte[]>(1), media.Count > 0);
             }
         }
         command.CommandText = """

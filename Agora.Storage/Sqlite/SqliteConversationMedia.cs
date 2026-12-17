@@ -44,7 +44,17 @@ public sealed partial class SqliteConversationStore
             paths.Add(path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar));
     }
 
-    private static void ReadMessageMedia(JsonElement payload, HashSet<string> paths)
+    private static void AddToolImage(HashSet<string> paths, string? source, bool preview)
+    {
+        AddPath(paths, source);
+        // Generated previews have an app-owned twin with the same generated name.
+        if (preview && Path.GetDirectoryName(source) is { } folder && Path.GetFileName(folder) == "tool-media"
+            && Guid.TryParseExact(Path.GetFileNameWithoutExtension(source), "N", out _)
+            && Path.GetDirectoryName(folder) is { } root)
+            AddPath(paths, Path.Combine(root, "generated", Path.GetFileName(source)!));
+    }
+
+    private static void ReadMessageMedia(JsonElement payload, HashSet<string> paths, string scope = "row")
     {
         // Only typed attachment fields establish ownership. Arbitrary tool arguments,
         // user text and remote URLs must never become deletion candidates.
@@ -71,14 +81,8 @@ public sealed partial class SqliteConversationStore
                         {
                             if (image.ValueKind != JsonValueKind.Object || !image.TryGetProperty("path", out var path)
                                 || path.ValueKind != JsonValueKind.String) continue;
-                            string? source = path.GetString();
-                            AddPath(paths, source);
-                            // Generated previews have an app-owned twin with the same generated name.
-                            if (image.TryGetProperty("previewOnly", out var preview) && preview.ValueKind == JsonValueKind.True
-                                && Path.GetDirectoryName(source) is { } folder && Path.GetFileName(folder) == "tool-media"
-                                && Guid.TryParseExact(Path.GetFileNameWithoutExtension(source), "N", out _)
-                                && Path.GetDirectoryName(folder) is { } root)
-                                AddPath(paths, Path.Combine(root, "generated", Path.GetFileName(source)!));
+                            AddToolImage(paths, path.GetString(), image.TryGetProperty("previewOnly", out var preview)
+                                && preview.ValueKind == JsonValueKind.True);
                         }
                         break;
                     case ("items", "originalUri") or ("draftAttachments", "localPath" or "uri")
@@ -101,7 +105,7 @@ public sealed partial class SqliteConversationStore
                 }
             }
         }
-        Visit(payload, paths, "row");
+        Visit(payload, paths, scope);
     }
 
     private static void ReadDraftMedia(ComposerDraft draft, HashSet<string> paths)
