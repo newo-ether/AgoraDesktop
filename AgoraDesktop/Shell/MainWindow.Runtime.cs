@@ -288,7 +288,7 @@ public partial class MainWindow
         }
     }
 
-    private void Notice(string text) => Snackbar.Show(text, ReducedMotion);
+    private void Notice(string text) => (_settingsShell?.NoticeBar ?? Snackbar).Show(text, ReducedMotion);
 
     private void ShowOptions(object? sender, RoutedEventArgs e)
     {

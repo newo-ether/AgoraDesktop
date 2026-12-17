@@ -96,7 +96,25 @@ public partial class MainWindow : Window
 
     private void ClearTextFocusOutside(object? sender, PointerPressedEventArgs e)
     {
-        if (FocusManager?.GetFocusedElement() is not TextBox input || e.Source is not Visual source) return;
+        if (e.Source is not Visual source) return;
+        // During a dialog's entrance the compositor can still hit the old window panel.
+        // Keep that stale press out of the page below and use the live field bounds for focus.
+        if (ActiveOverlay is WebPageDialog dialog && OutsideInputLayer(source))
+        {
+            e.Handled = true;
+            if (dialog.Section.IsHitTestVisible && new Rect(dialog.Surface.Bounds.Size).Contains(e.GetPosition(dialog.Surface)))
+            {
+                foreach (var field in dialog.Section.GetVisualDescendants().OfType<TextBox>())
+                {
+                    if (!field.IsEffectivelyVisible || !field.IsEffectivelyEnabled || !field.IsHitTestVisible ||
+                        !new Rect(field.Bounds.Size).Contains(e.GetPosition(field))) continue;
+                    field.Focus(NavigationMethod.Pointer);
+                    break;
+                }
+            }
+            return;
+        }
+        if (FocusManager?.GetFocusedElement() is not TextBox input) return;
         if (source == input || input.IsVisualAncestorOf(source)) return;
         FocusManager.Focus(null);
     }

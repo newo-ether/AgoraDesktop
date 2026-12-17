@@ -14,6 +14,7 @@ namespace AgoraDesktop;
 public sealed class DesktopSettingsShell : Grid
 {
     public DesktopSettingsNavigation Navigation { get; }
+    internal WebSnackbar NoticeBar { get; } = new() { Name = "SettingsSnackbar", ZIndex = 1 };
     public Button BackButton { get; private set; } = null!;
     public bool IsWide { get; private set; }
     public DesktopSettingsPage Overview { get; }
@@ -37,6 +38,8 @@ public sealed class DesktopSettingsShell : Grid
         Navigation = new DesktopSettingsNavigation();
         Grid.SetColumn(Navigation, 1);
         Children.Add(Navigation);
+        Grid.SetColumn(NoticeBar, 1);
+        Children.Add(NoticeBar);
         pane = new Border
         {
             CornerRadius = new CornerRadius(0, 24, 24, 0),

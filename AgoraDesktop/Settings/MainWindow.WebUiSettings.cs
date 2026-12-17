@@ -35,7 +35,7 @@ public partial class MainWindow
         var enable = Page.SwitchAsync("WebUiEnabled", "Enable WebUI", status, SettingsSymbols.Web,
             () => service.Enabled, () =>
             {
-                if (!service.HasPassword) { Notice(required); return Task.CompletedTask; }
+                if (!service.Enabled && !service.HasPassword) { Notice(required); return Task.CompletedTask; }
                 return Change(() => service.SetEnabledAsync(!service.Enabled));
             });
         enable.MinHeight = 80;

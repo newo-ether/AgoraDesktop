@@ -100,6 +100,7 @@ internal sealed partial class WindowTests
             (narrow ? "仅在本机" : "On this device"), "Live share status changed");
         Check(before == viewport.Offset && filter.Text == "result", "Status change preserves scroll and query");
         Check(provider.Requests == 0, "Sync list made no model requests");
+        await WebUiPasswordAsync(narrow);
 
         async Task ReachEnd(int index)
         {
