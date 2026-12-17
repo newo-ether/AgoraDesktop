@@ -109,15 +109,22 @@ public sealed partial class SqliteConversationStore
             if (actual != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
                 throw new InvalidOperationException("Conversation changed or is generating.");
             Execute(transaction, "PRAGMA defer_foreign_keys=ON");
-            foreach (var id in AgentIds(transaction, expected.Id).Append(expected.Id))
+            var ids = AgentIds(transaction, expected.Id).Append(expected.Id).ToHashSet(StringComparer.Ordinal);
+            var media = RemoveDrafts(transaction, ids);
+            foreach (var id in ids)
             {
                 if (ReadRuns(transaction, id).Any(run => run.IsLive))
                     throw new InvalidOperationException("Wait for subagents to finish before deleting the conversation.");
+                CollectMedia(transaction, media, id);
                 foreach (var table in new[] { "message_selections", "run_selections", "messages", "runs" })
                     Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$id", ("$id", id));
                 Execute(transaction, "DELETE FROM conversations WHERE id=$id", ("$id", id));
             }
             CommitChange(transaction, expected.Id);
+            foreach (string owner in draftEpochs.Keys)
+                if (OwnedDraft(owner, ids)) draftEpochs.TryRemove(owner, out _);
+            foreach (string id in ids) queuedMedia.Remove(id);
+            ReclaimMedia(media);
             return true;
         }
     }

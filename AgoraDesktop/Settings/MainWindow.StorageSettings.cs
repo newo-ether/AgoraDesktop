@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
@@ -72,7 +73,7 @@ public partial class MainWindow
         >= 1000 => $"{n / 1e3:0.#} kB", _ => n + " B"
     };
 
-    private (string Name, long Size)[] StorageSizes()
+    private (string Name, long Size)[] StorageSizes(long mediaBytes, CancellationToken token)
     {
         long Folder(string name)
         {
@@ -81,10 +82,14 @@ public partial class MainWindow
             return new DirectoryInfo(path).EnumerateFiles("*", new EnumerationOptions
             {
                 RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint
-            }).Sum(f => f.Exists ? f.Length : 0);
+            }).Sum(f =>
+            {
+                token.ThrowIfCancellationRequested();
+                return f.Exists ? f.Length : 0;
+            });
         }
         long db = Directory.EnumerateFiles(_runtime.Paths.Root, "*.sqlite*").Sum(f => new FileInfo(f).Length);
-        return [("Database", db), ("Attachments", Folder("media")), ("Memory", Folder("memories")),
+        return [("Database", db), ("Attachments", mediaBytes), ("Memory", Folder("memories")),
             ("Skills", Folder("skills")), ("Temporary Files", Folder("archive-work") + Folder("cache"))];
     }
 
@@ -108,10 +113,29 @@ public partial class MainWindow
         _settingsDestination = "storage"; _settingsPage = page;
         _settingsNavigation.Navigate(page, RestoreSettingsFocus);
         page.HeaderActions.Children.Add(remove);
+        CancellationTokenSource? loading = null;
+        page.DetachedFromVisualTree += (_, _) => loading?.Cancel();
         async Task Load()
         {
-            (sizes, rows) = await Task.Run(() => (StorageSizes(), _runtime.Store.ReadFootprints()));
-            if (ReferenceEquals(page, _settingsPage)) Render();
+            if (!ReferenceEquals(page, _settingsPage)) return;
+            loading?.Cancel();
+            using var pending = loading = new CancellationTokenSource();
+            var token = pending.Token;
+            try
+            {
+                var data = await Task.Run(() =>
+                {
+                    var result = _runtime.Store.ReadFootprints(out long mediaBytes, token);
+                    return (StorageSizes(mediaBytes, token), result);
+                }, token);
+                if (!token.IsCancellationRequested && ReferenceEquals(page, _settingsPage))
+                {
+                    (sizes, rows) = data;
+                    Render();
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { if (ReferenceEquals(loading, pending)) loading = null; }
         }
         remove.Click += async (_, _) =>
         {

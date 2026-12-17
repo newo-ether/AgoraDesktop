@@ -48,46 +48,60 @@ public sealed partial class SqliteConversationStore
     {
         // Only typed attachment fields establish ownership. Arbitrary tool arguments,
         // user text and remote URLs must never become deletion candidates.
-        static void Visit(JsonElement node, HashSet<string> paths)
+        static void Visit(JsonElement node, HashSet<string> paths, string scope)
         {
             if (node.ValueKind == JsonValueKind.Array)
             {
-                foreach (var item in node.EnumerateArray()) Visit(item, paths);
+                foreach (var item in node.EnumerateArray()) Visit(item, paths, scope);
                 return;
             }
             if (node.ValueKind != JsonValueKind.Object) return;
             foreach (var field in node.EnumerateObject())
             {
                 var value = field.Value;
-                switch (field.Name)
+                switch (scope, field.Name)
                 {
-                    case "images" or "processedFrames" or "preRenderedPaths" when value.ValueKind == JsonValueKind.Array:
+                    case ("row", "images") or ("draftAttachments", "processedFrames" or "preRenderedPaths")
+                        when value.ValueKind == JsonValueKind.Array:
                         foreach (var image in value.EnumerateArray())
                             if (image.ValueKind == JsonValueKind.String) AddPath(paths, image.GetString());
                         break;
-                    case "toolImages" when value.ValueKind == JsonValueKind.Array:
+                    case ("segments" or "toolCallJson", "toolImages") when value.ValueKind == JsonValueKind.Array:
                         foreach (var image in value.EnumerateArray())
-                            if (image.ValueKind == JsonValueKind.Object && image.TryGetProperty("path", out var path)
-                                && path.ValueKind == JsonValueKind.String) AddPath(paths, path.GetString());
+                        {
+                            if (image.ValueKind != JsonValueKind.Object || !image.TryGetProperty("path", out var path)
+                                || path.ValueKind != JsonValueKind.String) continue;
+                            string? source = path.GetString();
+                            AddPath(paths, source);
+                            // Generated previews have an app-owned twin with the same generated name.
+                            if (image.TryGetProperty("previewOnly", out var preview) && preview.ValueKind == JsonValueKind.True
+                                && Path.GetDirectoryName(source) is { } folder && Path.GetFileName(folder) == "tool-media"
+                                && Guid.TryParseExact(Path.GetFileNameWithoutExtension(source), "N", out _)
+                                && Path.GetDirectoryName(folder) is { } root)
+                                AddPath(paths, Path.Combine(root, "generated", Path.GetFileName(source)!));
+                        }
                         break;
-                    case "originalUri" or "localPath" or "uri" when value.ValueKind == JsonValueKind.String:
+                    case ("items", "originalUri") or ("draftAttachments", "localPath" or "uri")
+                        when value.ValueKind == JsonValueKind.String:
                         AddPath(paths, value.GetString());
                         break;
-                    case "attachmentMeta" or "toolCallJson" or "draftAttachments" when value.ValueKind == JsonValueKind.String:
+                    case ("row", "attachmentMeta" or "toolCallJson" or "draftAttachments")
+                        when value.ValueKind == JsonValueKind.String:
                         try
                         {
                             using var embedded = JsonDocument.Parse(value.GetString()!);
-                            Visit(embedded.RootElement, paths);
+                            Visit(embedded.RootElement, paths, field.Name);
                         }
                         catch (JsonException) { /* Legacy text without structured attachment references. */ }
                         break;
-                    case "segments" or "attachmentMeta" or "items" or "agoraDesktopPayload":
-                        Visit(value, paths);
+                    case ("row", "segments" or "attachmentMeta" or "draftAttachments" or "toolCallJson"):
+                    case ("attachmentMeta", "items"):
+                        Visit(value, paths, field.Name);
                         break;
                 }
             }
         }
-        Visit(payload, paths);
+        Visit(payload, paths, "row");
     }
 
     private static void ReadDraftMedia(ComposerDraft draft, HashSet<string> paths)
@@ -156,7 +170,12 @@ public sealed partial class SqliteConversationStore
             CollectMedia(guard, retained);
             using (var lookup = Command(guard, "SELECT payload FROM composer_drafts"))
             using (var reader = lookup.ExecuteReader())
-                while (reader.Read()) ReadDraftMedia(JsonSerializer.Deserialize<ComposerDraft>(reader.GetString(0))!, retained);
+                while (reader.Read())
+                {
+                    var draft = JsonSerializer.Deserialize<ComposerDraft>(reader.GetString(0));
+                    if (draft?.Attachments == null || draft.Attachments.Any(a => a == null)) return;
+                    ReadDraftMedia(draft, retained);
+                }
             foreach (var queue in queuedMedia.Values) retained.UnionWith(queue);
             var root = MediaDirectory;
             var files = MediaSizes(CancellationToken.None);
@@ -184,19 +203,14 @@ public sealed partial class SqliteConversationStore
                 if (protectedFolders.Contains(folder)) candidates.Remove(path);
                 else if (IsGeneratedDraftFile(folder, path)) candidates.Add(path);
             }
-            foreach (string path in candidates.ToArray())
-            {
-                if (MediaComparer.Equals(Path.GetDirectoryName(path), Path.Combine(root, "tool-media"))
-                    && Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out _))
-                {
-                    var output = Path.Combine(root, "generated", Path.GetFileName(path));
-                    if (files.ContainsKey(output) && !retained.Contains(path)) candidates.Add(output);
-                }
-            }
             candidates.ExceptWith(retained);
             foreach (var path in candidates)
             {
-                try { File.Delete(path); }
+                try
+                {
+                    // Re-check the directory chain after enumeration. Never traverse a link.
+                    if (IsManagedFile(path, root)) File.Delete(path);
+                }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ReportCleanupError(error); }
             }
         }
@@ -205,6 +219,18 @@ public sealed partial class SqliteConversationStore
             // A post-commit failure must never turn a committed deletion into a retry.
             ReportCleanupError(error);
         }
+    }
+
+    private static bool IsManagedFile(string path, string root)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
+        for (var folder = file.Directory; folder != null; folder = folder.Parent)
+        {
+            if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
+            if (MediaComparer.Equals(folder.FullName, root)) return true;
+        }
+        return false;
     }
 
     private static void ReportCleanupError(Exception error) =>

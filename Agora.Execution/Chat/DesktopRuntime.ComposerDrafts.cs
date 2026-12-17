@@ -26,6 +26,12 @@ public sealed partial class DesktopRuntime
     {
         var draft = Store.UpdateComposerDraft(owner,current=>current with { Text=text }); NotifyDraft(owner); return draft;
     }
+    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch)
+    {
+        var draft = Store.TryWriteComposerText(owner, text, epoch);
+        if (draft != null) NotifyDraft(owner);
+        return draft;
+    }
     private void NotifyDraft(string owner) => ComposerDraftChanged?.Invoke(owner);
 
     public Task AddComposerImagesAsync(string owner, IEnumerable<string> sources, CancellationToken token = default) =>
@@ -35,6 +41,7 @@ public sealed partial class DesktopRuntime
     private Task AddComposerAttachmentsAsync(string owner, IEnumerable<string> sources, string type, CancellationToken token)
     {
         if (type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
+        long epoch = Store.CaptureDraftEpoch(owner);
         return Task.Run(async () =>
         {
             foreach (string source in sources)
@@ -42,7 +49,7 @@ public sealed partial class DesktopRuntime
                 token.ThrowIfCancellationRequested();
                 if (!Path.IsPathFullyQualified(source)) throw new ArgumentException("Image source must be local and absolute.");
                 using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-                await StageComposerAttachmentAsync(owner, Path.GetFileName(source), input, type == "file" ? NativeDraftMediaProcessor.FileType(source) : type, token).ConfigureAwait(false);
+                await StageComposerAttachmentAsync(owner, Path.GetFileName(source), input, type == "file" ? NativeDraftMediaProcessor.FileType(source) : type, token, epoch).ConfigureAwait(false);
             }
         },token);
     }
@@ -53,8 +60,9 @@ public sealed partial class DesktopRuntime
         return StageComposerAttachmentAsync(owner, Path.GetFileName(fileName), content, "image", token);
     }
 
-    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type, CancellationToken token)
+    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type, CancellationToken token, long? epoch = null)
     {
+        epoch ??= Store.CaptureDraftEpoch(owner);
         if (type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
         string id = Guid.NewGuid().ToString("N");
         string directory = Path.Combine(Paths.Root, "media", "drafts", id); Directory.CreateDirectory(directory);
@@ -74,7 +82,9 @@ public sealed partial class DesktopRuntime
             }
             token.ThrowIfCancellationRequested();
             var item = new DraftAttachment(id, fileName, staged, null, "processing", Type: type);
-            Store.UpdateComposerDraft(owner, current => current with { Attachments = current.Attachments.Append(item).ToArray() });
+            if (Store.TryUpdateComposerDraft(owner, epoch.Value,
+                current => current with { Attachments = current.Attachments.Append(item).ToArray() }) is null)
+                throw new InvalidOperationException("The draft was deleted during upload.");
             NotifyDraft(owner); StartDraftImage(owner, item);
             return id;
         }
@@ -86,6 +96,10 @@ public sealed partial class DesktopRuntime
         lock (draftImportsGate)
         {
             if (draftImports.ContainsKey(item.Id)) return;
+            void Publish(Func<ComposerDraft, ComposerDraft> update) =>
+                Store.UpdateComposerDraft(owner, draft => draft.Attachments.Any(value => value.Id == item.Id)
+                    ? update(draft) : draft);
+            Store.BeginDraftPreparation(item.StagedPath);
             draftImports[item.Id] = Task.Run(async () =>
             {
                 try
@@ -93,7 +107,7 @@ public sealed partial class DesktopRuntime
                     if (item.Type is "pdf" or "video")
                     {
                         var prepared = await NativeDraftMediaProcessor.PrepareAsync(item, draftImportsStop.Token, ModelImagePolicy.From(Settings.Read().Element)).ConfigureAwait(false);
-                        Store.UpdateComposerDraft(owner, current => current with { Attachments = current.Attachments.Select(value => value.Id == item.Id ? prepared : value).ToArray() });
+                        Publish(current => current with { Attachments = current.Attachments.Select(value => value.Id == item.Id ? prepared : value).ToArray() });
                     }
                     else if (item.Type == "file")
                     {
@@ -105,13 +119,13 @@ public sealed partial class DesktopRuntime
                             if (count == 0) break;
                             text.Append(buffer, 0, count);
                         }
-                        Store.UpdateComposerDraft(owner,current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
+                        Publish(current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
                             ? value with { Path=item.StagedPath,Text=text.ToString(),State="ready",Error=null } : value).ToArray() });
                     }
                     else
                     {
                         var prepared = await imagePreparer!(item.StagedPath,Path.GetDirectoryName(item.StagedPath)!,draftImportsStop.Token).ConfigureAwait(false);
-                        Store.UpdateComposerDraft(owner,current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
+                        Publish(current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
                             ? value with { Path=prepared.Path,State="ready",Error=null } : value).ToArray() });
                     }
                 }
@@ -121,10 +135,15 @@ public sealed partial class DesktopRuntime
                 }
                 catch (Exception error)
                 {
-                    Store.UpdateComposerDraft(owner,current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
+                    Publish(current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
                         ? value with { Path=null,State="failed",Error=error.GetType().Name } : value).ToArray() });
                 }
-                finally { lock(draftImportsGate) draftImports.Remove(item.Id); NotifyDraft(owner); }
+                finally
+                {
+                    Store.EndDraftPreparation(item.StagedPath);
+                    lock (draftImportsGate) draftImports.Remove(item.Id);
+                    NotifyDraft(owner);
+                }
             });
         }
     }

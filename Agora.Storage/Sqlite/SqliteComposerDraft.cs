@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace Agora.Storage;
@@ -13,6 +14,26 @@ public sealed record DraftConsumption(string Owner, long TextRevision, string Te
 
 public sealed partial class SqliteConversationStore
 {
+    // A draft can outlive a view. Invalidate only the deleted owners, including
+    // writes and uploads queued before their first durable row existed.
+    private readonly ConcurrentDictionary<string, long> draftEpochs = new(StringComparer.Ordinal);
+    private long nextDraftEpoch;
+
+    public long CaptureDraftEpoch(string owner) =>
+        draftEpochs.GetOrAdd(owner, _ => Interlocked.Increment(ref nextDraftEpoch));
+
+    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch) =>
+        TryUpdateComposerDraft(owner, epoch, draft => draft with { Text = text });
+
+    public ComposerDraft? TryUpdateComposerDraft(string owner, long epoch, Func<ComposerDraft, ComposerDraft> edit)
+    {
+        lock (gate)
+        {
+            if (!draftEpochs.TryGetValue(owner, out var current) || current != epoch) return null;
+            return UpdateComposerDraft(owner, edit);
+        }
+    }
+
     public ComposerDraft ReadComposerDraft(string owner)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
@@ -30,6 +51,7 @@ public sealed partial class SqliteConversationStore
         {
             using var transaction = connection.BeginTransaction();
             var current = ReadComposerDraft(transaction,owner); var changed = edit(current);
+            if (ReferenceEquals(current, changed)) return current;
             var updated = changed with { Revision = checked(current.Revision + 1),
                 TextRevision = changed.Text == current.Text ? current.TextRevision : checked(current.TextRevision + 1),
                 Attachments = Array.AsReadOnly(changed.Attachments.ToArray()) };
