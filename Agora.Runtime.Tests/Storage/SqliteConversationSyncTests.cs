@@ -12,7 +12,7 @@ public sealed class SqliteConversationSyncTests
     private static readonly string Pair = new('a', 64);
     private static readonly string OtherPair = new('b', 64);
 
-    private static void Send(SqliteConversationStore store, string conversation, string prefix,
+    internal static void Send(SqliteConversationStore store, string conversation, string prefix,
         string? parent = null, string? parentRun = null, string? payload = null, bool settle = true)
     {
         var run = prefix + "run";

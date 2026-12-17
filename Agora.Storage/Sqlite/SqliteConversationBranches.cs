@@ -75,6 +75,7 @@ public sealed partial class SqliteConversationStore
             foreach (var edge in runEdges) WriteSelection(transaction, "run_selections", conversationId, edge);
             Execute(transaction, "PRAGMA defer_foreign_keys=ON");
             foreach (var id in removed) Execute(transaction, "DELETE FROM messages WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
+            EraseStaleSyncDetails(transaction, conversationId);
             foreach (var id in emptyRuns) Execute(transaction, "DELETE FROM runs WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
             var survivingRuns = runs.Where(run => !emptyRuns.Contains(run.Id)).ToArray();
             var replacement = repaired.SingleOrDefault(edge => edge.ParentId == expected.ParentId)?.ChildId;

@@ -36,6 +36,7 @@ public sealed partial class SqliteConversationStore
                 """, ("$run", run.Id), ("$status", (int)output.Status), ("$model", output.ModelName),
                 ("$payload", ReplacementPayload(expected.Payload, output.Payload).Json), ("$id", output.Id), ("$c", run.ConversationId));
             RewireRun(transaction, run.ConversationId, oldRun, run.Id);
+            EraseStaleSyncDetails(transaction, run.ConversationId, expected.Id);
             Execute(transaction, "DELETE FROM runs WHERE id=$id", ("$id", oldRun.Id));
             TouchTree(transaction, run.ConversationId, at, touchConversation);
             CommitChange(transaction, run.ConversationId);
@@ -63,6 +64,7 @@ public sealed partial class SqliteConversationStore
             if (child is not null && selections.Any(s => s.ParentId == expected.ParentId && s.ChildId == expected.Id))
                 WriteSelection(transaction, "message_selections", conversationId, new BranchSelection(expected.ParentId, child.ChildId));
             Execute(transaction, "DELETE FROM messages WHERE id=$id", ("$id", expected.Id));
+            EraseStaleSyncDetails(transaction, conversationId);
             if (rows.Count(m => m.RunId == expected.RunId) == 1)
             {
                 var run = runs.Single(r => r.Id == expected.RunId);

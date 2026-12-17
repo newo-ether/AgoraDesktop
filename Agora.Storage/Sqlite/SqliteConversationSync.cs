@@ -9,34 +9,39 @@ public sealed partial class SqliteConversationStore
 {
     // A sync root names one explicit grant to one pair. Nulling its owner permanently
     // retires the incarnation, including when an archive replaces the local graph.
-    public IReadOnlyDictionary<string, string> SharedSync(string pair)
+    public IReadOnlyDictionary<string, string> SharedSync(string pair) => ListSharedSync(pair, false);
+    public IReadOnlyDictionary<string, string> FullSync(string pair) => ListSharedSync(pair, true);
+
+    private IReadOnlyDictionary<string, string> ListSharedSync(string pair, bool fullOnly)
     {
         CheckSyncId(pair);
         lock (gate)
         {
             using var tx = connection.BeginTransaction(deferred: true);
-            var grants = ReadGrants(tx, pair);
+            var grants = ReadGrants(tx, pair, fullOnly);
             tx.Commit();
             return grants;
         }
     }
 
-    private Dictionary<string, string> ReadGrants(SqliteTransaction tx, string pair)
+    private Dictionary<string, string> ReadGrants(SqliteTransaction tx, string pair, bool fullOnly = false)
     {
         using var cmd = Command(tx, """
             SELECT conversation_id,root FROM sync_roots
-            WHERE pair=$pair AND conversation_id IS NOT NULL ORDER BY root
-            """, ("$pair", pair));
+            WHERE pair=$pair AND conversation_id IS NOT NULL
+            AND ($full=0 OR root IN (SELECT root FROM sync_full)) ORDER BY root
+            """, ("$pair", pair), ("$full", fullOnly));
         using var reader = cmd.ExecuteReader();
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         while (reader.Read()) result.Add(reader.GetString(0), reader.GetString(1));
         return result;
     }
 
-    public string ShareSync(string pair, string conversationId)
+    public string ShareSync(string pair, string conversationId, bool full = false)
     {
         CheckSyncId(pair);
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+        var media = PrepareSyncMedia(pair, null, conversationId, full);
         lock (gate)
         {
             using var tx = connection.BeginTransaction();
@@ -47,7 +52,8 @@ public sealed partial class SqliteConversationStore
                 root = FreshSyncId();
                 GrantSync(tx, pair, root, conversationId);
             }
-            CaptureText(tx, root, conversationId);
+            if (full) Execute(tx, "INSERT OR IGNORE INTO sync_full(root) VALUES($r)", ("$r", root));
+            CaptureSync(tx, root, conversationId, media);
             tx.Commit();
             return root;
         }
@@ -87,7 +93,7 @@ public sealed partial class SqliteConversationStore
             throw new SyncUnavailableException("This conversation is already shared with another device pair.");
         if (ScalarLong(tx, "SELECT count(*) FROM sync_roots WHERE pair=$pair AND conversation_id IS NOT NULL",
                 ("$pair", pair)) >= 128)
-            throw new SyncUnavailableException("A pair can share up to 128 text chats.");
+            throw new SyncUnavailableException("A pair can share up to 128 chats.");
         Execute(tx, "INSERT INTO sync_roots(root,pair,conversation_id) VALUES($root,$pair,$id)",
             ("$root", root), ("$pair", pair), ("$id", conversationId));
     }
@@ -97,28 +103,35 @@ public sealed partial class SqliteConversationStore
     public IReadOnlyList<SyncChat> ExportSync(string pair)
     {
         var snapshots = new List<SyncChat>();
-        foreach (var (id, root) in SharedSync(pair))
+        foreach (var root in SharedSync(pair).Values)
+            if (ExportSyncRoot(pair, root) is { } chat) snapshots.Add(chat);
+        return snapshots;
+    }
+
+    public SyncChat? ExportSyncRoot(string pair, string root)
+    {
+        CheckSyncId(pair);
+        CheckSyncId(root);
+        try
         {
+            var media = PrepareSyncMedia(pair, root, null);
             lock (gate)
             {
                 using var tx = connection.BeginTransaction();
-                if (ScalarLong(tx, """
-                    SELECT count(*) FROM sync_roots WHERE root=$root AND pair=$pair AND conversation_id=$id
-                    """, ("$root", root), ("$pair", pair), ("$id", id)) == 0) continue;
-                try
-                {
-                    var chat = CaptureText(tx, root, id);
-                    tx.Commit();
-                    snapshots.Add(chat);
-                }
-                catch (SyncUnavailableException)
-                {
-                    // A busy or unsupported root must not block unrelated roots. The
-                    // caller can compare SharedSync with exported roots to show pending.
-                }
+                using var cmd = Command(tx, "SELECT conversation_id FROM sync_roots WHERE root=$root AND pair=$pair",
+                    ("$root", root), ("$pair", pair));
+                if (cmd.ExecuteScalar() is not string id) return null;
+                var chat = CaptureSync(tx, root, id, media);
+                tx.Commit();
+                return chat;
             }
         }
-        return snapshots;
+        catch (Exception error) when (error is SyncUnavailableException or JsonException or
+            InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            // A busy root or a missing local file cannot block unrelated conversations.
+            return null;
+        }
     }
 
     private sealed class SyncUnavailableException(string message) : InvalidOperationException(message);
@@ -127,7 +140,11 @@ public sealed partial class SqliteConversationStore
 
     private static string FreshSyncId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
-    private static byte[] Commitment<T>(T value) => SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value));
+    // Retain the original v4 commitment byte sequence when enriching a text grant.
+    private static byte[] Commitment<T>(T value) => value is SyncMessage m
+        ? SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            { m.Id, m.ParentId, m.RunId, m.Sequence, m.Role, m.Status, m.Timestamp, m.Text, m.Model }))
+        : SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value));
 
     private void AddBinding(SqliteTransaction tx, string root, string conversationId,
         int kind, string local, string portable, byte[] commitment) =>
@@ -149,7 +166,7 @@ public sealed partial class SqliteConversationStore
         return map;
     }
 
-    private SyncChat CaptureText(SqliteTransaction tx, string root, string id)
+    private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media)
     {
         var chat = ReadConversation(tx, id) ?? throw new SyncUnavailableException("Conversation no longer exists.");
         var metadata = chat.Payload.Element;
@@ -157,9 +174,10 @@ public sealed partial class SqliteConversationStore
             (metadata.TryGetProperty("parentConversationId", out var parent) && parent.ValueKind != JsonValueKind.Null) ||
             (metadata.TryGetProperty("taskId", out var task) && task.ValueKind != JsonValueKind.Null))
             throw new SyncUnavailableException("Choose a user chat without linked agent or task ownership.");
-        if (ScalarLong(tx, "SELECT count(*) FROM runs WHERE conversation_id=$id", ("$id", id)) > 256 ||
-            ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", id)) > 512)
-            throw new SyncUnavailableException("Text sync supports at most 256 runs and 512 messages per chat.");
+        bool full = ScalarLong(tx, "SELECT count(*) FROM sync_full WHERE root=$r", ("$r", root)) != 0;
+        if (ScalarLong(tx, "SELECT count(*) FROM runs WHERE conversation_id=$id", ("$id", id)) > (full ? 4096 : 256) ||
+            ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", id)) > (full ? 8192 : 512))
+            throw new SyncUnavailableException("This conversation exceeds the sync profile limits.");
 
         var runs = ReadRuns(tx, id);
         if (runs.Any(run => run.IsLive))
@@ -197,15 +215,31 @@ public sealed partial class SqliteConversationStore
             Bind(0, run.Id, entry);
             return entry;
         }).OrderBy(run => run.Id, StringComparer.Ordinal).ToArray();
+        var files = new OutgoingFiles(media);
+        var details = ReadDetails(tx, root);
+        // Desktop assistant calls are visible rows even when their text needs
+        // tool-specific filtering. Only their user result children are hidden.
+        var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var outgoingMessages = rows.Select(row =>
         {
+            bool protocolCall = full && row.Role == StoredMessageRole.Model &&
+                callParents.Contains((row.Id, row.RunId)) && !row.Payload.Element.TryGetProperty("syncHistory", out _);
+            var detail = full ? ExportDetail(row, key => portable.GetValueOrDefault((1, key)), files.Map) : null;
             var entry = new SyncMessage(portable[(1, row.Id)],
                 row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)],
-                row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp, PlainText(row), row.ModelName);
+                row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
+                full ? HistoryText(row, protocolCall) : PlainText(row), row.ModelName);
             Bind(1, row.Id, entry);
-            return entry;
+            if (details.TryGetValue(entry.Id, out var stored))
+            {
+                if (!full || !Commitment(detail).SequenceEqual(stored.Seal))
+                    throw new SyncUnavailableException("Previously shared message details changed.");
+                detail = stored.Wire;
+            }
+            else if (detail is not null) RememberDetail(tx, entry.Id, detail, detail);
+            return entry with { Detail = detail };
         }).OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
-        var result = new SyncChat(root, chat.Title, outgoingRuns, outgoingMessages);
+        var result = new SyncChat(root, chat.Title, outgoingRuns, outgoingMessages, full, files.Manifest);
         try { ValidateSyncChat(result); }
         catch (InvalidDataException e) { throw new SyncUnavailableException(e.Message); }
         return result;

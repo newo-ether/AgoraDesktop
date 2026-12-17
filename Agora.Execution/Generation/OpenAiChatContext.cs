@@ -73,6 +73,11 @@ public static partial class OpenAiChatContext
             }
             var payload = row.Payload.Element;
             var tools = ToolSegments(payload).ToArray();
+            // A peer can use a different tool protocol or only keep the visible
+            // result. Retain its historical text without reconstructing live calls.
+            if (payload.TryGetProperty("syncHistory", out var synced) && synced.ValueKind == JsonValueKind.True &&
+                AppendSyncedHistory(row, payload, Ordinary))
+                continue;
             if (tools.Length != 0 && accountPendingTools && graph.Runs.Any(run => run.Id == row.RunId && run.IsLive))
             {
                 Ordinary("assistant", Text(payload, "text") + "\n" + ArchivedTools(tools), row.Id);
@@ -220,11 +225,30 @@ public static partial class OpenAiChatContext
             (detail.Length == 0 ? "" : " " + detail) + "]";
     }
 
-    private static string ArchivedTools(IEnumerable<JsonElement> tools) => JsonSerializer.Serialize(tools.Select(tool =>
+    private static bool AppendSyncedHistory(StoredMessage row, JsonElement payload, Action<string, string, string> add)
+    {
+        var tools = payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
+            ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object &&
+                Text(s, "type") is "tool" or "hosted_tool").ToArray() : [];
+        bool result = row.Id.StartsWith("result_", StringComparison.Ordinal);
+        if (tools.Length == 0 && !result && !row.Id.StartsWith("tool_", StringComparison.Ordinal) &&
+            row.Role != StoredMessageRole.Error) return false;
+        var text = TerminalText(row, Text(payload, "text"));
+        if (tools.Length != 0) text += "\n" + ArchivedTools(tools, includeDisplay: true);
+        string label = row.Role == StoredMessageRole.Error ? "error" : result ? "tool result" : "tool history";
+        add("assistant", "[Archived " + label + "]\n" + text, row.Id);
+        return true;
+    }
+
+    private static string ArchivedTools(IEnumerable<JsonElement> tools, bool includeDisplay = false) =>
+        JsonSerializer.Serialize(tools.Select(tool =>
     {
         var safe = new JsonObject();
         foreach (var name in new[] { "toolCallId", "toolName", "toolArgs", "toolResult", "toolState" })
             if (tool.TryGetProperty(name, out var value)) safe[name] = JsonNode.Parse(value.GetRawText());
+        if (includeDisplay)
+            foreach (var name in new[] { "content", "toolResultText", "toolStructuredResult", "toolTranscription" })
+                if (Text(tool, name) is { Length: > 0 } text) safe[name] = text;
         return safe;
     }));
 

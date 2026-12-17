@@ -85,7 +85,7 @@ public sealed partial class SqliteConversationStore
                                 && preview.ValueKind == JsonValueKind.True);
                         }
                         break;
-                    case ("items", "originalUri") or ("draftAttachments", "localPath" or "uri")
+                    case ("items", "originalUri") or ("imageArtifacts", "path") or ("draftAttachments", "localPath" or "uri")
                         when value.ValueKind == JsonValueKind.String:
                         AddPath(paths, value.GetString());
                         break;
@@ -100,6 +100,7 @@ public sealed partial class SqliteConversationStore
                         break;
                     case ("row", "segments" or "attachmentMeta" or "draftAttachments" or "toolCallJson"):
                     case ("attachmentMeta", "items"):
+                    case ("items", "imageArtifacts"):
                         Visit(value, paths, field.Name);
                         break;
                 }

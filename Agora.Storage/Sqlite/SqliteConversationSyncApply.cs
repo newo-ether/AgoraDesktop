@@ -3,6 +3,7 @@ using Agora.Runtime.Sync;
 using Microsoft.Data.Sqlite;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Agora.Storage;
 
@@ -14,10 +15,15 @@ public sealed partial class SqliteConversationStore
     {
         CheckSyncId(pair);
         ArgumentNullException.ThrowIfNull(chat);
-        if (chat.Runs.Count > 256 || chat.Messages.Count > 512)
-            throw new InvalidDataException("The incoming text chat is too large.");
-        chat = chat with { Runs = chat.Runs.ToArray(), Messages = chat.Messages.ToArray() };
+        if (chat.Runs.Count > 4096 || chat.Messages.Count > 8192 || chat.Blobs?.Count > 1024)
+            throw new InvalidDataException("The incoming chat is too large.");
+        chat = chat with { Runs = chat.Runs.ToArray(), Messages = chat.Messages.ToArray(), Blobs = chat.Blobs?.ToArray() };
         ValidateSyncChat(chat);
+        if (chat.Full && !CanReceiveFull(pair, chat.Root))
+            throw new InvalidOperationException("Enable full history on this device first.");
+        var media = PrepareSyncMedia(pair, chat.Root, null);
+        using var files = new IncomingFiles(media, chat);
+        files.Prepare();
 
         lock (gate)
         {
@@ -36,13 +42,16 @@ public sealed partial class SqliteConversationStore
             }
 
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var existing = id is null ? null : CaptureText(tx, chat.Root, id);
+            var existing = id is null ? null : CaptureSync(tx, chat.Root, id, media);
+            if (existing is { Full: false } && chat.Full)
+                throw new InvalidOperationException("Enable full history on this device first.");
             if (id is null)
             {
                 // Local identifiers and model choice never come from the wire.
                 id = Guid.NewGuid().ToString("N");
                 InsertConversation(tx, new StoredConversation(id, chat.Title, null, now, now));
                 GrantSync(tx, pair, chat.Root, id);
+                if (chat.Full) Execute(tx, "INSERT INTO sync_full(root) VALUES($r)", ("$r", chat.Root));
             }
 
             var oldRuns = existing?.Runs.ToDictionary(r => r.Id) ?? [];
@@ -52,27 +61,56 @@ public sealed partial class SqliteConversationStore
                     throw new InvalidDataException("A shared generation changed.");
             foreach (var row in chat.Messages)
             {
-                if (oldRows.TryGetValue(row.Id, out var previous) ? row != previous : oldRuns.ContainsKey(row.RunId))
+                if (oldRows.TryGetValue(row.Id, out var previous)
+                    ? (row with { Detail = null }) != (previous with { Detail = null }) ||
+                        (row.Detail != null && previous.Detail != null && row.Detail != previous.Detail)
+                    : oldRuns.ContainsKey(row.RunId))
                     throw new InvalidDataException("A shared message conflicts with immutable history.");
             }
             var newRuns = chat.Runs.Where(r => !oldRuns.ContainsKey(r.Id)).ToArray();
             var newRows = chat.Messages.Where(m => !oldRows.ContainsKey(m.Id)).ToArray();
-            if (newRuns.Length == 0 && newRows.Length == 0)
-            {
-                tx.Commit();
-                return false;
-            }
+            var enriched = chat.Messages.Where(row => row.Detail != null && oldRows.TryGetValue(row.Id, out var old)
+                && old.Detail == null).ToDictionary(m => m.Id);
             if (existing is not null)
                 ValidateSyncChat(new(chat.Root, existing.Title, existing.Runs.Concat(newRuns).ToArray(),
-                    existing.Messages.Concat(newRows).ToArray()));
+                    existing.Messages.Select(m => enriched.GetValueOrDefault(m.Id) ?? m).Concat(newRows).ToArray(), existing.Full));
 
             var local = ReadBindings(tx, chat.Root).ToDictionary(kv => kv.Value.Portable, kv => kv.Key.Local);
+            var details = chat.Messages.Where(row => row.Detail != null)
+                .ToDictionary(row => row.Id, row => ReadDetail(row.Detail!));
             string? Parent(string? parent) => parent is null ? null : local[parent];
             foreach (var portable in newRuns.Select(r => r.Id).Concat(newRows.Select(m => m.Id)))
             {
                 if (ScalarLong(tx, "SELECT count(*) FROM sync_nodes WHERE portable=$p", ("$p", portable)) > 0)
                     throw new InvalidDataException("A shared identity belongs to a different graph.");
                 local.Add(portable, Guid.NewGuid().ToString("N"));
+            }
+            foreach (var row in newRows)
+                if (details.TryGetValue(row.Id, out var detail))
+                    local[row.Id] = SyncRowPrefix(row, detail) + local[row.Id];
+            var messages = chat.Messages.ToDictionary(row => row.Id);
+            var mapped = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+            foreach (var (key, detail) in details)
+            {
+                var row = messages[key];
+                string? Round(string remote) => messages.TryGetValue(remote, out var target) && target.RunId == row.RunId
+                    ? local[remote] : null;
+                try
+                {
+                    if (enriched.ContainsKey(key) && !local[key].StartsWith(SyncRowPrefix(row, detail), StringComparison.Ordinal))
+                        throw new InvalidDataException("Shared message kind changed.");
+                    mapped.Add(key, new DetailMapper(true, Round, files.Resolve).Project(detail));
+                }
+                catch (Exception error) when (error is InvalidOperationException or JsonException or FormatException)
+                {
+                    throw new InvalidDataException("Invalid message detail.", error);
+                }
+            }
+            files.Validate();
+            if (newRuns.Length == 0 && newRows.Length == 0 && enriched.Count == 0)
+            {
+                tx.Commit();
+                return false;
             }
 
             foreach (var run in newRuns)
@@ -89,13 +127,42 @@ public sealed partial class SqliteConversationStore
                     run.StartedAt, run.EndedAt, endedAt: run.EndedAt, endReason: reason));
                 AddBinding(tx, chat.Root, id, 0, local[run.Id], run.Id, Commitment(run));
             }
-            foreach (var row in newRows)
+            var remoteIds = oldRows.Keys.Concat(newRows.Select(row => row.Id)).ToDictionary(key => local[key]);
+            var exported = new OutgoingFiles(media);
+            foreach (var row in newRows.Concat(enriched.Values))
             {
-                var payload = new JsonObjectPayload(JsonSerializer.Serialize(new { text = row.Text }));
-                InsertMessage(tx, new StoredMessage(local[row.Id], id, Parent(row.ParentId), local[row.RunId],
+                var body = mapped.GetValueOrDefault(row.Id) ?? new JsonObject();
+                body.Remove("kind");
+                if (row.Role != 0 && body["consumedAtPass"] != null)
+                    throw new InvalidDataException("Invalid consumed message marker.");
+                int? pass = row.Role == 0 && !local[row.Id].StartsWith("result_", StringComparison.Ordinal)
+                    ? checked((int)(body["consumedAtPass"]?.GetValue<long>() ?? 0)) : null;
+                body.Remove("consumedAtPass");
+                if (body["attachmentMeta"] is JsonObject meta) body["attachmentMeta"] = meta.ToJsonString();
+                body["text"] = row.Text;
+                if (row.Detail != null || row.Role == 2) body["syncHistory"] = true;
+                var payload = new JsonObjectPayload(body.ToJsonString());
+                var message = new StoredMessage(local[row.Id], id, Parent(row.ParentId), local[row.RunId],
                     row.Sequence, (StoredMessageRole)row.Role, (StoredMessageStatus)row.Status,
-                    row.Timestamp, row.Model, consumedAtPass: row.Role == 0 ? 0 : null, payload: payload));
-                AddBinding(tx, chat.Root, id, 1, local[row.Id], row.Id, Commitment(row));
+                    row.Timestamp, row.Model, consumedAtPass: pass, payload: payload);
+                if (chat.Full && HistoryText(message) != row.Text)
+                    throw new InvalidDataException("Unexpected sensitive tool history.");
+                if (enriched.ContainsKey(row.Id))
+                {
+                    if (Execute(tx, """
+                        UPDATE messages SET payload=json_patch(payload,$payload),consumed_at_pass=$pass
+                        WHERE id=$id AND conversation_id=$c
+                        """, ("$payload", payload.Json), ("$pass", pass), ("$id", message.Id), ("$c", id)) != 1)
+                        throw new InvalidDataException("Missing history to enrich.");
+                }
+                else
+                {
+                    InsertMessage(tx, message);
+                    AddBinding(tx, chat.Root, id, 1, message.Id, row.Id, Commitment(row));
+                }
+                if (row.Detail != null)
+                    RememberDetail(tx, row.Id, row.Detail,
+                        ExportDetail(message, key => remoteIds.GetValueOrDefault(key), exported.Map));
             }
 
             // Never take the cursor from a local sibling. Even an implicit selection
@@ -111,10 +178,14 @@ public sealed partial class SqliteConversationStore
                     .Select(r => new BranchSelection(Parent(r.ParentId), local[r.Id])),
                 newRuns.OrderBy(r => r.Id, StringComparer.Ordinal)
                     .Select(r => new BranchSelection(Parent(r.ParentId), local[r.Id])));
+            // Parallel results can be siblings. Prefer the path that reaches the
+            // assistant's continuation only when the reader has no selection yet.
+            var continued = newRows.Select(row => row.ParentId).ToHashSet();
             FillGaps("message_selections",
                 oldRows.Values.OrderBy(m => m.Timestamp).ThenBy(m => local[m.Id], StringComparer.Ordinal)
                     .Select(m => new BranchSelection(Parent(m.ParentId), local[m.Id])),
-                newRows.OrderBy(m => m.Id, StringComparer.Ordinal)
+                newRows.OrderBy(m => !continued.Contains(m.Id) && details.GetValueOrDefault(m.Id)?["kind"]?.GetValue<string>() == "result")
+                    .ThenBy(m => m.Id, StringComparer.Ordinal)
                     .Select(m => new BranchSelection(Parent(m.ParentId), local[m.Id])));
 
             Execute(tx, """
@@ -122,6 +193,7 @@ public sealed partial class SqliteConversationStore
                     data_changed_at=max(data_changed_at,$now) WHERE id=$c
                 """, ("$now", now), ("$c", id));
             CommitChange(tx, id);
+            files.Published();
             return true;
         }
     }
@@ -135,15 +207,17 @@ public sealed partial class SqliteConversationStore
     private static void ValidateSyncChat(SyncChat chat)
     {
         CheckSyncId(chat.Root);
-        if (chat.Runs.Count is < 1 or > 256 || chat.Messages.Count is < 1 or > 512)
-            throw new InvalidDataException("Text sync requires 1–256 runs and 1–512 messages.");
+        if (chat.Runs.Count < 1 || chat.Runs.Count > (chat.Full ? 4096 : 256) ||
+            chat.Messages.Count < 1 || chat.Messages.Count > (chat.Full ? 8192 : 512) ||
+            !chat.Full && chat.Blobs is { Count: > 0 })
+            throw new InvalidDataException("Invalid sync profile or history size.");
 
-        int remaining = 384 * 1024;
+        int remaining = chat.Full ? 12 * 1024 * 1024 : 384 * 1024;
         void Count(string text, int limit)
         {
             int size = text is null || text.Length > limit ? limit + 1 : Encoding.UTF8.GetByteCount(text);
             if (size > limit || (remaining -= size) < 0)
-                throw new InvalidDataException("Text sync requires at most 384 KiB of text and 4 KiB per title or model.");
+                throw new InvalidDataException("History exceeds the sync profile limit.");
         }
 
         Count(chat.Title, 4096);
@@ -168,7 +242,12 @@ public sealed partial class SqliteConversationStore
                 !messages.Add((row.RunId, row.Sequence)) || row.Timestamp is < 0 or > lastTimestamp ||
                 row.Role is < 0 or > 2 || row.Status is < 4 or > 6)
                 throw new InvalidDataException("Invalid sync message.");
-            Count(row.Text, 384 * 1024);
+            Count(row.Text, remaining);
+            if (row.Detail is not null)
+            {
+                if (!chat.Full) throw new InvalidDataException("Details require an explicit full grant.");
+                Count(row.Detail, remaining);
+            }
             if (row.Model is not null) Count(row.Model, 4096);
         }
         if (!runs.SetEquals(messages.Select(entry => entry.Item1)))

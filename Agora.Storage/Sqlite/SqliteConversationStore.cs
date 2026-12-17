@@ -8,7 +8,7 @@ public sealed partial class SqliteConversationStore : IDisposable
 {
     private readonly SqliteConnection connection;
     private readonly object gate = new();
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
     private static readonly string[] Schema =
     [
         """
@@ -86,6 +86,16 @@ public sealed partial class SqliteConversationStore : IDisposable
             local_id TEXT NOT NULL, portable TEXT NOT NULL UNIQUE CHECK(length(portable)=64),
             commitment BLOB NOT NULL CHECK(length(commitment)=32),
             PRIMARY KEY(root,kind,local_id))
+        """,
+        """
+        CREATE TABLE sync_full (
+            root TEXT PRIMARY KEY NOT NULL REFERENCES sync_roots(root))
+        """,
+        """
+        CREATE TABLE sync_details (
+            portable TEXT PRIMARY KEY NOT NULL REFERENCES sync_nodes(portable) ON DELETE CASCADE,
+            wire TEXT NOT NULL CHECK(json_valid(wire) AND json_type(wire)='object'),
+            commitment BLOB NOT NULL CHECK(length(commitment)=32))
         """
     ];
 
@@ -106,7 +116,7 @@ public sealed partial class SqliteConversationStore : IDisposable
             {
                 command.CommandText = "PRAGMA user_version";
                 long existing = Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
-                if (existing is 1 or 2 or 3) CreateMigrationBackup(databasePath, existing);
+                if (existing is >= 1 and < SchemaVersion) CreateMigrationBackup(databasePath, existing);
             }
             using var transaction = connection.BeginTransaction();
             long version = ScalarLong(transaction, "PRAGMA user_version");
@@ -117,9 +127,9 @@ public sealed partial class SqliteConversationStore : IDisposable
                 foreach (var statement in Schema) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
             }
-            else if (version is 1 or 2 or 3)
+            else if (version is >= 1 and < SchemaVersion)
             {
-                int priorCount = version switch { 1 => 7, 2 => 8, _ => 9 };
+                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, _ => 11 };
                 ValidateSchema(transaction, Schema[..priorCount]);
                 foreach (var statement in Schema[priorCount..]) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
