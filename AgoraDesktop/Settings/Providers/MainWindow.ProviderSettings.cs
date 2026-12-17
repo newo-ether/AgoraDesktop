@@ -110,14 +110,13 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- add-provider picker (full page, ProviderAddPage.kt)
 
-    private TextBox? _addProviderSearchInput;
-
     private void OpenProviderAddPage()
     {
         if (_settingsNavigation is null || _pageDialog is not null) return;
         var page = new DesktopSettingsPage("Add Provider", () => NavigateSettings("provider"), () => ReducedMotion);
         var existing = _runtime.ReadProviders().Select(provider => provider.Name).ToHashSet(StringComparer.Ordinal);
         string query = "";
+        TextBox? searchInput = null;
         void Rebuild()
         {
             page.Body.Children.Clear();
@@ -138,14 +137,14 @@ public partial class MainWindow
             }
             var searchCard = new Border { Padding = new Thickness(16, 10), CornerRadius = new CornerRadius(24), Child = searchGrid };
             searchCard.Bind(Border.BackgroundProperty, searchCard.GetResourceObservable("Tonal1"));
-            _addProviderSearchInput = input;
+            searchInput = input;
             input.TextChanged += (_, _) =>
             {
                 string text = input.Text ?? "";
                 if (string.Equals(text, query, StringComparison.Ordinal)) return;
                 query = text;
                 Rebuild();
-                FocusEnd(_addProviderSearchInput);
+                FocusEnd(searchInput);
             };
             page.Body.Children.Add(searchCard);
             page.Body.Children.Add(DesktopSettingsPage.Group("Custom Providers",
@@ -215,8 +214,10 @@ public partial class MainWindow
             try { (storedKeys, activeKeyId) = _runtime.ReadProviderKeyState(source.Name); }
             catch (System.ComponentModel.Win32Exception) { Notice("Could not open the credential store."); return; }
         }
+        // Keep the picker and its search/scroll state only for the pending add route.
+        var picker = _settingsDestination == "provider-add" ? _settingsPage : null;
         var editor = new DesktopProviderEditor(source, builtIn, ReducedMotion,
-            () => _ = LeaveProviderEditorAsync(),
+            () => _ = LeaveProviderEditorAsync(picker),
             draft => SaveProviderDraft(source, draft),
             (anchor, actions) => OpenMessageMenu(anchor, actions),
             (dialog, focus) => OpenPageDialogAsync(dialog, focus),
@@ -245,7 +246,7 @@ public partial class MainWindow
         }
     }
 
-    private async Task LeaveProviderEditorAsync()
+    private async Task LeaveProviderEditorAsync(DesktopSettingsPage? picker)
     {
         var editor = _providerEditor;
         if (editor is null || _pageDialog is not null || _moreMenu is not null) return;
@@ -259,9 +260,16 @@ public partial class MainWindow
             dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(discard); dialog.Section.Children.Add(dialog.Footer);
             if (await OpenPageDialogAsync(dialog, cancel) != "discard") return;
         }
-        if (!ReferenceEquals(_providerEditor, editor)) return;
+        if (_providerEditor != editor || _settingsPage != editor.Page || _settingsNavigation is null) return;
         _providerEditor = null;
-        NavigateSettings("provider");
+        if (picker is null)
+        {
+            NavigateSettings("provider");
+            return;
+        }
+        _settingsDestination = "provider-add";
+        _settingsPage = picker;
+        _settingsNavigation.Navigate(picker, false, RestoreSettingsFocus);
     }
 
     private async Task DeleteProviderAsync(DesktopProviderInfo provider)

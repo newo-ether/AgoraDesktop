@@ -152,6 +152,7 @@ public partial class MainWindow
             !((_settingsDestination == "prompt-editor" && destination == "prompts")
                 || (_settingsDestination == "provider-editor" && destination == "provider")
                 || (_settingsDestination == "provider-add" && destination == "provider"));
+        _providerEditor = null;
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
         string heading = destination == "tasks" ? "Tasks" : SettingsCategories().First(item => item.Key == destination).Title;
@@ -180,6 +181,7 @@ public partial class MainWindow
         var shell = _settingsShell;
         if (navigation is null || shell is null || _backupPicking || _instructionOperation) return;
         navigation.Cancel();
+        _providerEditor = null;
         FadeSettingsShell(shell, 1, 0, () =>
         {
             if (!ReferenceEquals(_settingsNavigation, navigation)) return;

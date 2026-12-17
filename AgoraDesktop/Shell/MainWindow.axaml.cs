@@ -117,7 +117,9 @@ public partial class MainWindow : Window
         {
             if (e.Key == Key.Escape)
             {
-                if (_settingsDestination == "management-editor" && _managementParent == "tasks") _settingsPage?.Back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (_settingsDestination is "provider-editor" or "provider-add" ||
+                    (_settingsDestination == "management-editor" && _managementParent == "tasks"))
+                    _settingsPage?.Back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 else if (_settingsDestination == "management-editor") NavigateSettings(_managementParent);
                 else CloseSettings();
                 e.Handled = true;
