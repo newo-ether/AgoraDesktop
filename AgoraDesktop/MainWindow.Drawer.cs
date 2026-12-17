@@ -138,7 +138,7 @@ public partial class MainWindow
     private async Task RenameConversationAsync(StoredConversation conversation)
     {
         var dialog = new WebPageDialog("Rename Chat", ReducedMotion);
-        var field = new TextBox { Name = "ConversationRenameText", Classes = { "materialField", "messageEdit" },
+        var field = new TextBox { Name = "ConversationRenameText", Classes = { "materialField" },
             Text = conversation.Title, Height = 49, MinHeight = 0, Padding = new Thickness(16, 12), FontSize = 16, LineHeight = 23 };
         bool edited = false;
         field.TextChanging += (_, _) => edited = true;

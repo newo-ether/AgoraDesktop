@@ -99,7 +99,7 @@
     <Setter Property="TextElement.Foreground" Value="{DynamicResource OnSelection}" />
   </Style>
 
-  <!-- Outlined text field, 16 radius; focus raises the 2 dp primary border. -->
+  <!-- The field owns its resting outline, including zero-width borders inside a wrapper. -->
   <Style Selector="TextBox">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
@@ -113,14 +113,10 @@
     <Setter Property="CaretBrush" Value="{DynamicResource Primary}" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
-    <Setter Property="BorderBrush" Value="{DynamicResource OnSurface}" />
-    <Setter Property="Background" Value="Transparent" />
-  </Style>
-  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
-    <Setter Property="BorderThickness" Value="2" />
-    <Setter Property="Background" Value="Transparent" />
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement, TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{Binding $parent[TextBox].BorderBrush}" />
+    <Setter Property="BorderThickness" Value="{Binding $parent[TextBox].BorderThickness}" />
+    <Setter Property="Background" Value="{Binding $parent[TextBox].Background}" />
   </Style>
   <Style Selector="TextBox:disabled">
     <Setter Property="Opacity" Value="0.38" />

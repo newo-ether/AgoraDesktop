@@ -131,9 +131,10 @@ internal sealed class WebOutlinedField : Grid
             Margin = new Thickness(12, -8, 0, 0), IsHitTestVisible = false, ZIndex = 1 };
         notch.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
         Children.Add(field); Children.Add(outline); Children.Add(notch);
-        if (floating && (field as TextBox ?? (field as Grid)?.Children.OfType<TextBox>().FirstOrDefault()) is { } box)
+        var box = field as TextBox ?? (field as Grid)?.Children.OfType<TextBox>().FirstOrDefault();
+        if (box is not null) box.BorderThickness = default;
+        if (floating && box is not null)
         {
-            box.BorderThickness = default;
             void UpdateLabel()
             {
                 bool up = box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Text);
@@ -154,8 +155,8 @@ internal sealed class WebOutlinedField : Grid
     private void Refresh()
     {
         bool focused = expanded || field.IsKeyboardFocusWithin;
-        outline.BorderThickness = new Thickness(focused ? 2 : 1);
-        outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(focused ? "Primary" : "Outline"));
+        outline.BorderThickness = new Thickness(expanded ? 2 : 1);
+        outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(expanded ? "Primary" : "Outline"));
         caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(focused ? "Primary" : "Muted"));
     }
 }

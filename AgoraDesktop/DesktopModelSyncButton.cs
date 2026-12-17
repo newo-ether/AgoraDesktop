@@ -11,6 +11,8 @@ namespace AgoraDesktop;
 // SettingsModelsPage.kt crossfades just the headline and leading icon together.
 internal sealed class DesktopModelSyncButton : Button
 {
+    protected override Type StyleKeyOverride => typeof(Button);
+
     private readonly TextBlock idle = Headline("Sync from All Providers");
     private readonly TextBlock busy = Headline("Syncing...");
     private readonly WebIcon refresh = new() { Width = 24, Height = 24, Data = StreamGeometry.Parse(SettingsControls.RefreshIcon) };
