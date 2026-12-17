@@ -39,7 +39,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         ShellJobs = new LocalShellJobs(paths.Root);
         ShellConfirmation = new ShellConfirmationController(() => ShellConfirmEnabled);
         Store = new SqliteConversationStore(paths.Database);
-        Host = new RuntimeHost(Store);
+        Host = new RuntimeHost(Store) { AgentSlots = new AgentCapacity(() => SubagentConcurrent) };
         ownsHttp = httpClient is null;
         http = httpClient ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
             { Timeout = Timeout.InfiniteTimeSpan };
@@ -61,6 +61,20 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         {
             foreach (var run in snapshot.Runs.Where(r => r.IsLive))
                 await session.RecoverAsync(new RunRecoverySnapshot(conversationId, run.Id, run.CurrentPass, run.Status), token).ConfigureAwait(false);
+        }
+        if (SqliteConversationStore.AgentParent(snapshot.Conversation) is { } parent)
+            session.OnSettled = _ => QueueAgentDelivery(parent);
+        else if (SubagentsEnabled)
+        {
+            foreach (var child in Store.ReadAgents(conversationId))
+            {
+                var childSession = Host.OpenConversation(child.Id);
+                childSession.OnSettled = _ => QueueAgentDelivery(conversationId);
+                if (await childSession.ReadStateAsync().ConfigureAwait(false) is RunState.Idle && Store.ReadSnapshot(child.Id) is { } graph)
+                    foreach (var live in graph.Runs.Where(r => r.IsLive))
+                        await childSession.RecoverAsync(new RunRecoverySnapshot(child.Id, live.Id, live.CurrentPass, live.Status), token).ConfigureAwait(false);
+            }
+            await DeliverAgentResultsAsync(conversationId).ConfigureAwait(false);
         }
         return Store.ReadSnapshot(conversationId);
     }

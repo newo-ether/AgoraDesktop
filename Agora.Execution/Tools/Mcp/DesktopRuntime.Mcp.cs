@@ -68,6 +68,16 @@ public sealed partial class DesktopRuntime
         }
     }
 
+    public Task RefreshMcpServerAsync(string id, CancellationToken token = default)
+    {
+        lock (mcpSettingsGate)
+        {
+            if (!McpToolsEnabled || !mcpConfigurations.TryGetValue(id, out var current) || !current.Enabled)
+                return Task.CompletedTask;
+            return Mcp.ConfigureAsync(current, token);
+        }
+    }
+
     public Task RefreshMcpAsync(CancellationToken token = default)
     {
         lock (mcpSettingsGate)

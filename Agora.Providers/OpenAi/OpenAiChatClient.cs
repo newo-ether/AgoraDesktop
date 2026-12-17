@@ -54,7 +54,7 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
         var framed = compiledRequest.Protocol == ProviderProtocol.Ollama ? JsonLines.ReadAsync(ownedStream!, readCancellation.Token) :
             ServerSentEvents.ReadAsync(ownedStream!, cancellationToken: readCancellation.Token);
         await using var events = framed.GetAsyncEnumerator(readCancellation.Token);
-        var decoder = new OpenAiChatStream();
+        var decoder = new OpenAiChatStream(compiledRequest.HasDeepSeekSearch);
         var responses = compiledRequest.ResponsesApi ? new OpenAiResponsesStream() : null;
         var anthropic = compiledRequest.Protocol == ProviderProtocol.Anthropic ? new AnthropicStream() : null;
         var gemini = compiledRequest.Protocol == ProviderProtocol.Gemini ? new GeminiStream(compiledRequest.Payload.GetProperty("model").GetString()!.Contains("gemini-3", StringComparison.OrdinalIgnoreCase)) : null;

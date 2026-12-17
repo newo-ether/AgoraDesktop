@@ -14,7 +14,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
 
     internal async Task<ProviderOutputAccumulator> ReadPassAsync(ExecutionContext context, OpenAiChatRequest request,
         Func<string, string>? textProjection = null, bool retry = false,
-        Func<CancellationToken, Task<OpenAiChatRequest>>? recompile = null)
+        Func<CancellationToken, Task<OpenAiChatRequest>>? recompile = null, JsonArray? transcriptions = null)
     {
         var output = new ProviderOutputAccumulator(textProjection, request.ResponsesApi ? request.Endpoint.AbsoluteUri : null,
             request.ResponsesApi ? request.Payload.GetProperty("model").GetString() : null,
@@ -22,6 +22,8 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             request.Protocol == ProviderProtocol.Anthropic ? request.Payload.GetProperty("model").GetString() : null,
             request.Protocol == ProviderProtocol.Gemini ? request.Endpoint.AbsoluteUri : null,
             request.Protocol == ProviderProtocol.Gemini ? request.Payload.GetProperty("model").GetString() : null);
+        output.Transcriptions = transcriptions;
+        if (request.HasDeepSeekSearch) output.DeepSeekEndpoint = request.Endpoint.AbsoluteUri;
         var events = retry ? client.StreamWithRetryAsync(recompile ?? (_ => Task.FromResult(request)), context.CancellationToken)
             : client.StreamAsync(request, context.CancellationToken);
         bool hideSummary = request.ResponsesApi && request.Payload.TryGetProperty("reasoning", out var reasoning) &&
@@ -69,6 +71,8 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     private readonly JsonObject counters = [];
     private JsonElement? metadata;
     private int retryAttempt;
+    internal string? DeepSeekEndpoint { get; set; }
+    internal JsonArray? Transcriptions { get; set; }
     public bool Completed { get; private set; }
     public bool HasHostedOutput => hosted.Count != 0;
     public bool HasTools => tools.Count != 0;
@@ -118,11 +122,14 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
                 var id = value.Data.GetProperty("id").GetString()!;
                 if (!hosted.TryGetValue(id, out var hostedSegment))
                 {
-                    hostedSegment = new JsonObject { ["type"] = "hosted_tool", ["toolName"] = geminiEndpoint is not null ?
+                    hostedSegment = new JsonObject { ["type"] = "hosted_tool", ["toolName"] = DeepSeekEndpoint != null ?
+                        "deepseek_search" : geminiEndpoint is not null ?
                         (id.StartsWith("gemini_code", StringComparison.Ordinal) ? "gemini_code_execution" : "gemini_google_search") : "openai_search", ["streamKey"] = id };
                     hosted.Add(id, hostedSegment);
                     segments.Add(hostedSegment);
                 }
+                if (DeepSeekEndpoint != null && value.Data.TryGetProperty("arguments", out var args))
+                    hostedSegment["toolArgs"] = args.GetRawText();
                 hostedSegment["content"] = value.Data.GetRawText();
                 hostedSegment["toolState"] = value.Data.TryGetProperty("status", out var state) ? state.GetString() : "in_progress";
                 break;
@@ -167,12 +174,25 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
         Status = StoredMessageStatus.ToolCalling;
     }
 
-    public void CompleteTool(string streamKey, AgentToolResult result)
+    public void ToolProgress(string streamKey, string text, int? percent)
+    {
+        if (!tools.TryGetValue(streamKey, out var segment)) return;
+        segment["toolState"] = "running";
+        segment["content"] = text;
+        if (percent.HasValue) segment["toolProgressPercent"] = Math.Clamp(percent.Value, 0, 100);
+    }
+
+    public void CompleteTool(string streamKey, AgentToolResult result, JsonArray? images = null)
     {
         if (tools.TryGetValue(streamKey, out var segment))
         {
+            segment.Remove("toolProgressPercent");
+            segment["content"] = "";
             segment["toolState"] = result.IsError ? "failed" : "succeeded";
             segment["toolResult"] = result.Content;
+            if (result.ToolDisplayName != null) segment["toolDisplayName"] = result.ToolDisplayName;
+            if (result.ToolTarget != null) segment["toolTarget"] = result.ToolTarget;
+            if (images is { Count: > 0 }) segment["toolImages"] = images;
         }
     }
 
@@ -199,6 +219,11 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     {
         var result = new JsonObject { ["text"] = textProjection?.Invoke(text.ToString()) ?? text.ToString(), ["thoughts"] = thoughts.ToString(),
             ["retryAttempt"] = retryAttempt, ["segments"] = segments.DeepClone() };
+        if (Transcriptions is { Count: > 0 })
+        {
+            var all = result["segments"]!.AsArray();
+            for (int i = Transcriptions.Count - 1; i >= 0; i--) all.Insert(0, Transcriptions[i]?.DeepClone());
+        }
         if (textProjection is not null)
         {
             var transformed = new JsonArray();
@@ -214,6 +239,24 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
             result["thoughts"] = "";
             result["segments"] = new JsonArray(segments.OfType<JsonObject>()
                 .Where(segment => segment["type"]?.GetValue<string>() == "error").Select(segment => segment.DeepClone()).ToArray());
+        }
+        if (DeepSeekEndpoint != null)
+        {
+            result["deepSeekEndpoint"] = DeepSeekEndpoint;
+            result["deepSeekModel"] = "deepseek-flash";
+            foreach (var item in responseItems.OfType<JsonObject>())
+            {
+                if (item["server_tool_calls"] is JsonArray actions)
+                {
+                    result["deepSeekCalls"] = actions.DeepClone();
+                    result["deepSeekThought"] = item["reasoning_content"]?.DeepClone();
+                }
+            }
+            var citations = new JsonArray();
+            foreach (var updates in responseItems.OfType<JsonObject>().Select(item => item["citations"]).OfType<JsonArray>())
+                foreach (var update in updates) citations.Add(update?.DeepClone());
+            if (citations.Count > 0) AnswerCitations.WriteSegments(result, citations);
+            result["deepSeekThought"] ??= thoughts.ToString();
         }
         if (responseEndpoint is not null)
         {

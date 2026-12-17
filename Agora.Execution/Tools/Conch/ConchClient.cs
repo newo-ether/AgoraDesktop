@@ -7,6 +7,7 @@ namespace Agora.Execution;
 
 public sealed partial class ConchClient
 {
+    internal string TrustKey { get; } = Guid.NewGuid().ToString("N");
     private readonly HttpClient http;
     private readonly Uri endpoint;
     private readonly string apiKey;
@@ -18,15 +19,39 @@ public sealed partial class ConchClient
         this.http = http; this.endpoint = endpoint; this.apiKey = apiKey;
     }
 
-    // Every operation has fresh keys and one attempt. Unknown mutation outcomes never authorize replay.
+    // Rebuild the envelope for each read retry. For mutations only a proven pre-connect
+    // failure permits a retry. A lost response must never duplicate a submitted write.
     public async Task<JsonObjectPayload> PostAsync(string path, JsonObjectPayload payload, CancellationToken token = default)
     {
-        if (!new[] { "/jobs/start", "/jobs/list", "/jobs/get", "/jobs/stop", "/jobs/ack", "/file/read", "/file/write", "/file/edit", "/file/glob", "/file/grep" }
+        if (!new[] { "/jobs/start", "/jobs/list", "/jobs/get", "/jobs/stop", "/jobs/ack", "/file/read", "/file/write", "/file/edit", "/file/glob", "/file/grep",
+            "/file/image", "/file/transfer/capabilities", "/file/transfer/info", "/file/transfer/read", "/file/transfer/probe",
+            "/file/transfer/begin", "/file/transfer/chunk", "/file/transfer/pull", "/file/transfer/status", "/file/transfer/commit", "/file/transfer/abort" }
             .Contains(path, StringComparer.Ordinal)) throw new ArgumentException("Unknown Conch path.");
+        bool read = path is "/file/read" or "/file/image" or "/file/glob" or "/file/grep" or "/jobs/list" or "/jobs/get"
+            or "/file/transfer/capabilities" or "/file/transfer/info" or "/file/transfer/read" or "/file/transfer/status";
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         cancellation.CancelAfter(TimeSpan.FromSeconds(130));
         token = cancellation.Token;
-        var peer = await HandshakeAsync(token).ConfigureAwait(false);
+        for (int attempt = 0; ; attempt++)
+        {
+            var peer = await HandshakeAsync(token).ConfigureAwait(false);
+            try { return await PostOnceAsync(path, payload, peer, token).ConfigureAwait(false); }
+            catch (Exception e) when (attempt < 3 && !token.IsCancellationRequested &&
+                (read ? ToolHttpRetry.Transient(e) : BeforeConnect(e)))
+            {
+                await ToolHttpRetry.DelayAsync(e, token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static bool BeforeConnect(Exception failure) =>
+        failure is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } or
+            HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError, InnerException:
+                System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused or
+                    System.Net.Sockets.SocketError.NetworkUnreachable or System.Net.Sockets.SocketError.HostUnreachable } };
+
+    private async Task<JsonObjectPayload> PostOnceAsync(string path, JsonObjectPayload payload, byte[] peer, CancellationToken token)
+    {
         using var pair = new WindowsX25519();
         var key = ConchCrypto.SessionKey(pair.Derive(peer));
         try
@@ -40,7 +65,7 @@ public sealed partial class ConchClient
             if (!response.Headers.TryGetValues("X-Conch-Response-Signature", out var signatures) ||
                 !ConchCrypto.Verify(ConchCrypto.ResponseSignature(key, (int)response.StatusCode, body), signatures.Single()))
                 throw new CryptographicException("Conch response authentication failed; execution outcome is unknown.");
-            if (!response.IsSuccessStatusCode) throw new IOException("Authenticated Conch HTTP status " + (int)response.StatusCode);
+            if (!response.IsSuccessStatusCode) throw ToolHttpRetry.Status(response);
             return new JsonObjectPayload(new UTF8Encoding(false, true).GetString(ConchCrypto.Decrypt(key, body)));
         }
         finally { CryptographicOperations.ZeroMemory(key); }
@@ -48,11 +73,23 @@ public sealed partial class ConchClient
 
     private async Task<byte[]> HandshakeAsync(CancellationToken token)
     {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return await HandshakeOnceAsync(token).ConfigureAwait(false); }
+            catch (Exception e) when (attempt < 3 && !token.IsCancellationRequested && ToolHttpRetry.Transient(e))
+            {
+                await ToolHttpRetry.DelayAsync(e, token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<byte[]> HandshakeOnceAsync(CancellationToken token)
+    {
         var challenge = ConchCrypto.Nonce();
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "/public-key?challenge=" + challenge));
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         var bytes = await ReadBoundedAsync(await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false), 64 * 1024, token).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) throw new IOException("Conch handshake HTTP status " + (int)response.StatusCode);
+        if (!response.IsSuccessStatusCode) throw ToolHttpRetry.Status(response);
         using var document = JsonDocument.Parse(bytes);
         var root = document.RootElement;
         string Text(string name) => root.GetProperty(name).GetString() ?? throw new InvalidDataException("Missing Conch handshake field.");

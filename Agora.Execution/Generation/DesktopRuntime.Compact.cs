@@ -64,7 +64,7 @@ public sealed partial class DesktopRuntime
         var request = new DirectSendRequest(conversationId, JsonObjectPayload.Empty, configuration.Model, boundary.Id,
             boundary.RunId, expectedSelections: graph.MessageSelections, outputMessageId: id,
             persistInput: false, touchConversation: !automatic, replaceOutput: target);
-        return generation.Prepare(request, output);
+        return generation.Prepare(request, ConfigureImages(output));
     }
 
     public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default) =>

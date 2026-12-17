@@ -61,12 +61,14 @@ public sealed partial class DesktopRuntime
     }
 
     public DesktopThinkingOptions ReadChatThinking(string id) => ChatThinking(ChatSettings(id));
-    public bool ChatSwitch(string id, string key) => ChatSettings(id)[key]?.GetValue<bool>() ?? ReadSwitch(key, false);
+    public bool ChatSwitch(string id, string key) => key == "webSearchEnabled"
+        ? WebSearchEnabled && (ChatSettings(id)[key]?.GetValue<bool>() ?? true)
+        : ChatSettings(id)[key]?.GetValue<bool>() ?? ReadSwitch(key, false);
 
     public Task SetChatSwitchAsync(string id, string key, bool enabled)
     {
         if (key is not ("thinkingEnabled" or "thinkingBudgetEnabled" or "openAiServiceTierEnabled"
-            or "codeExecutionEnabled" or "googleSearchEnabled" or "openAiWebSearchEnabled" or "shellEnabled"))
+            or "codeExecutionEnabled" or "googleSearchEnabled" or "openAiWebSearchEnabled" or "webSearchEnabled" or "shellEnabled"))
             throw new ArgumentException("Unknown chat switch.");
         return ChangeControlAsync(id, _ => new JsonObject { [key] = enabled });
     }
@@ -90,6 +92,7 @@ public sealed partial class DesktopRuntime
 
     public Task SetChatToolGroupAsync(string id, string group, bool enabled) => ChangeControlAsync(id, settings =>
     {
+        if (group == "web") return new JsonObject { ["webSearchEnabled"] = enabled };
         if (group == "terminal") return new JsonObject { ["shellEnabled"] = enabled };
         var disabled = DisabledGroups(settings);
         if (enabled) disabled.Remove(group); else disabled.Add(group);
@@ -105,11 +108,17 @@ public sealed partial class DesktopRuntime
         if (ReadSwitch("accessSavedMemories", true)) memory.AddRange(InstructionTools.Saved(Memories, "memory", () => ReadSwitch("accessSavedMemories", true)));
         if (ReadSwitch("accessActiveMemory", true)) memory.AddRange(InstructionTools.Active(ActiveMemory, () => ReadSwitch("accessActiveMemory", true)));
         yield return new("memory", "Memory", !disabled.Contains("memory"), [.. memory]);
-        yield return new("skills", "Skills", !disabled.Contains("skills"), ReadSwitch("accessSkills", true)
-            ? [.. InstructionTools.Saved(Skills, "skill", () => ReadSwitch("accessSkills", true))] : []);
+        yield return new("skills", "Skills", !disabled.Contains("skills"),
+            [.. InstructionTools.Saved(Skills, "skill", () => SkillReadEnabled, () => SkillModifyEnabled)]);
+        yield return new("web", "Web Search", WebSearchEnabled && (settings["webSearchEnabled"]?.GetValue<bool>() ?? true),
+            WebSearchEnabled ? [.. WebTools(id)] : []);
         yield return new("terminal", "Shell", settings["shellEnabled"]?.GetValue<bool>() ?? true,
             ShellEnabled ? [.. ShellTools(id).Entries] : []);
-        if (!automation)
+        yield return new("image", "Image Generation", !disabled.Contains("image"), [.. ImageGenerationTools(id)]);
+        yield return new("todo", "Plan", !disabled.Contains("todo"), [.. PlanTools(id)]);
+        if (!automation && SubagentsEnabled && !Store.IsAgent(id))
+            yield return new("subagent", "Subagents", !disabled.Contains("subagent"), [.. SubagentTools(id)]);
+        if (!automation && !Store.IsAgent(id))
             yield return new("automation", "Automation", !disabled.Contains("automation"),
                 AutomationToolsEnabled ? [.. AutomationTools(id, config)] : []);
         yield return new("ask_user", "Interaction", !disabled.Contains("ask_user"), ReadSwitch("askUserEnabled", true)
@@ -118,7 +127,7 @@ public sealed partial class DesktopRuntime
                 var receipt = await SendOrQueueAsync(id, text, config).ConfigureAwait(false);
                 if (receipt.Run is null && !receipt.Queued) throw new InvalidOperationException("Question answer was not accepted.");
             }, () => ReadSwitch("askUserEnabled", true), () => TimeSpan.FromMinutes(QuestionTimeoutMinutes))] : []);
-        yield return new("mcp", "MCP", !disabled.Contains("mcp"), [.. Mcp.Tools]);
+        yield return new("mcp", "MCP", !disabled.Contains("mcp"), [.. McpDirectoryTools(id)]);
     }
 
     public ChatToolGroup[] ChatTools(string id, OpenAiChatConfiguration config) =>
@@ -140,6 +149,9 @@ public sealed partial class DesktopRuntime
         }
         if (configuration.ResponsesApi && On("openAiWebSearchEnabled"))
             registry.Hosted.Add(new JsonObject { ["type"] = "web_search" });
+        if (configuration.SupportsDeepSeekSearch && On("openAiWebSearchEnabled") &&
+            ChatThinking(settings) is { Enabled: true, Effort: not "none" })
+            registry.Hosted.Add(new JsonObject { ["type"] = "deepseek_web_search" });
         return registry;
     }
 }

@@ -18,7 +18,11 @@ public static partial class OpenAiChatContext
             if (role == "assistant" && row["tool_calls"] is JsonArray calls)
                 foreach (var call in calls) pendingTools.Add(call!["id"]!.GetValue<string>());
             if (role == "tool" && row["tool_call_id"] is JsonValue id) pendingTools.Remove(id.GetValue<string>());
-            if (role == "user" && pendingTools.Count == 0) anchors.Add(index);
+            // A synthetic user image row completes the preceding tool round, never split it off.
+            if (role == "user" && pendingTools.Count == 0 && (index == 0 ||
+                messages[index - 1]?["role"]?.GetValue<string>() != "tool" ||
+                row["content"] is not JsonArray { Count: > 0 } parts ||
+                parts[0]?["text"]?.GetValue<string>() != "[Tool result images]")) anchors.Add(index);
         }
         if (anchors.Count < 2) return 0;
         var fixedRows = messages.Where(node => node?["role"]?.GetValue<string>() is "system" or "developer").Select(node => node!.DeepClone()).ToArray();

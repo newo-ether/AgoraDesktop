@@ -49,7 +49,7 @@ public sealed class BuiltInToolNameTests
     public async Task SessionPublishesAndroidNamesAndNeverExposesAliases()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        runtime.Settings.Update(root => { root["shellEnabled"] = true; root["automationToolsEnabled"] = true; });
+        runtime.Settings.Update(root => { root["localShellEnabled"] = true; root["accessSkills"] = true; root["shellEnabled"] = true; root["automationToolsEnabled"] = true; });
         var config = new OpenAiChatConfiguration(new Uri("https://example.invalid/v1/chat/completions"), "model");
         var tools = runtime.BuildTools("chat", config, false);
         string[] expected =
@@ -58,7 +58,8 @@ public sealed class BuiltInToolNameTests
             "active_memory_read", "active_memory_update",
             "skill_list", "skill_read", "skill_create", "skill_edit", "skill_delete",
             "shell_list", "shell_exec", "shell_job_list", "shell_job_get", "shell_job_wait", "shell_job_stop",
-            "file_read", "file_write", "file_edit", "file_glob", "file_grep",
+            "file_read", "file_write", "file_edit", "file_glob", "file_grep", "file_view_image", "file_multi_edit", "file_transfer",
+            "web_search", "web_fetch", "todo_read", "todo_update", "goal_read", "goal_update",
             "task_create", "task_list", "task_delete", "loop_start", "loop_stop", "ask_user"
         ];
         var published = tools.Definitions().Select(t => t!["function"]!["name"]!.GetValue<string>());

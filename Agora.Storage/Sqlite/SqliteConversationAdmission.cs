@@ -57,6 +57,9 @@ public sealed partial class SqliteConversationStore
                     throw new ArgumentException("Admission selections must identify a newly inserted exact edge.");
             if (messageSelections.Select(s => s.ParentId).Distinct(StringComparer.Ordinal).Count() != messageSelections.Count)
                 throw new ArgumentException("Admission cannot select two children for one parent.");
+            foreach (var input in messages.Where(m => m.Role == StoredMessageRole.User))
+                if (input.Payload.Element.TryGetProperty("subagentReceipts", out var receipts))
+                    AckAgentResults(transaction, run.ConversationId, receipts, at);
             InsertRun(transaction, run);
             foreach (var message in messages) InsertMessage(transaction, message);
             foreach (var selection in messageSelections) WriteSelection(transaction, "message_selections", run.ConversationId, selection);

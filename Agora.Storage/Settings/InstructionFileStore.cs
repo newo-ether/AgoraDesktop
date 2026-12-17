@@ -12,6 +12,7 @@ public sealed partial class InstructionFileStore
     private readonly string root;
     private readonly string metadata;
     private readonly object gate = new();
+    public event Action? CatalogChanged;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public InstructionFileStore(string directory, string metadataName)
     {
@@ -64,6 +65,7 @@ public sealed partial class InstructionFileStore
                 throw;
             }
         }
+        CatalogChanged?.Invoke();
     }
 
     private void Publish(IReadOnlyList<StoredInstructionFile> files)
@@ -77,6 +79,22 @@ public sealed partial class InstructionFileStore
     }
 
     public string Catalog() => string.Join("\n", List().Select(item => JsonSerializer.Serialize(item)));
+    public string SkillCatalog()
+    {
+        var skills = List();
+        if (skills.Count == 0) return "";
+        var catalog = new StringBuilder("<available_skills>\n")
+            .Append("Use the skill file tools to read a relevant skill before following it. Only names and descriptions are preloaded.\n");
+        foreach (var skill in skills)
+        {
+            catalog.Append("- ").Append(skill.Name);
+            if (!string.IsNullOrWhiteSpace(skill.Description))
+                catalog.Append(": ").Append(skill.Description.ReplaceLineEndings(" ").Trim());
+            catalog.Append('\n');
+        }
+        return catalog.Append("</available_skills>").ToString();
+    }
+
     public string Read(string name)
     {
         lock (gate) return File.ReadAllText(FilePath(name), Utf8);
@@ -91,8 +109,9 @@ public sealed partial class InstructionFileStore
             try { SetDescription(Path.GetFileName(path), description); }
             catch { File.Delete(path); throw; }
         }
+        CatalogChanged?.Invoke();
     }
-    public void Edit(string name, string operation, string? content = null, string? oldString = null,
+    public bool Edit(string name, string operation, string? content = null, string? oldString = null,
         string? newString = null, string? newName = null, string? description = null)
     {
         lock (gate)
@@ -106,12 +125,13 @@ public sealed partial class InstructionFileStore
                     if (string.IsNullOrEmpty(oldString)) throw new ArgumentException("Patch match must not be empty.");
                     var original = File.ReadAllText(path, Utf8);
                     var at = original.IndexOf(oldString, StringComparison.Ordinal);
-                    if (at < 0 || original.IndexOf(oldString, at + 1, StringComparison.Ordinal) >= 0)
+                    if (at < 0 || original.IndexOf(oldString, at + oldString.Length, StringComparison.Ordinal) >= 0)
                         throw new ArgumentException("Patch match must occur exactly once.");
                     AtomicWrite(path, original[..at] + (newString ?? throw new ArgumentException("Patch replacement is required.")) + original[(at + oldString.Length)..]);
                     break;
                 case "rename":
                     var target = FilePath(newName ?? throw new ArgumentException("Rename target is required."));
+                    if (string.Equals(path, target, StringComparison.OrdinalIgnoreCase)) return false;
                     if (File.Exists(target)) throw new IOException("Rename target already exists.");
                     var descriptions = Descriptions();
                     descriptions.Remove(Path.GetFileName(path), out var savedDescription);
@@ -120,10 +140,14 @@ public sealed partial class InstructionFileStore
                     try { WriteDescriptions(descriptions); }
                     catch { File.Move(target, path, overwrite: false); throw; }
                     break;
-                case "describe": SetDescription(Path.GetFileName(path), description ?? throw new ArgumentException("Description is required.")); break;
+                case "describe":
+                    if (!SetDescription(Path.GetFileName(path), description ?? throw new ArgumentException("Description is required."))) return false;
+                    break;
                 default: throw new ArgumentException("Unknown instruction edit operation.");
             }
         }
+        CatalogChanged?.Invoke();
+        return true;
     }
     public void Delete(string name)
     {
@@ -132,10 +156,19 @@ public sealed partial class InstructionFileStore
             var path = FilePath(name);
             if (!File.Exists(path)) throw new FileNotFoundException("Instruction file is missing.");
             var descriptions = Descriptions();
-            descriptions.Remove(Path.GetFileName(path));
-            WriteDescriptions(descriptions);
-            File.Delete(path);
+            var file = Path.GetFileName(path);
+            bool removed = descriptions.Remove(file, out var description);
+            if (removed) WriteDescriptions(descriptions);
+            try { File.Delete(path); }
+            catch (Exception failure) when (removed)
+            {
+                descriptions[file] = description!;
+                try { WriteDescriptions(descriptions); }
+                catch (Exception rollback) { throw new AggregateException("Instruction delete and rollback failed.", failure, rollback); }
+                throw;
+            }
         }
+        CatalogChanged?.Invoke();
     }
 
     private Dictionary<string, string> Descriptions()
@@ -145,12 +178,20 @@ public sealed partial class InstructionFileStore
         try { return new(JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(metadata, Utf8)) ?? [], StringComparer.OrdinalIgnoreCase); }
         catch (JsonException) { return new(StringComparer.OrdinalIgnoreCase); }
     }
-    private void SetDescription(string name, string description)
+    private bool SetDescription(string name, string description)
     {
         var descriptions = Descriptions();
-        if (string.IsNullOrWhiteSpace(description)) descriptions.Remove(name);
-        else descriptions[name] = description;
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            if (!descriptions.Remove(name)) return false;
+        }
+        else
+        {
+            if (descriptions.GetValueOrDefault(name) == description) return false;
+            descriptions[name] = description;
+        }
         WriteDescriptions(descriptions);
+        return true;
     }
     private void WriteDescriptions(Dictionary<string, string> values) => AtomicWrite(metadata, JsonSerializer.Serialize(values));
     public static string NormalizeName(string name)

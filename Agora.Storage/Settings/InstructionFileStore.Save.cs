@@ -48,5 +48,6 @@ public sealed partial class InstructionFileStore
                 throw;
             }
         }
+        CatalogChanged?.Invoke();
     }
 }

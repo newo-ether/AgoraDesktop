@@ -67,6 +67,7 @@ public sealed class InstructionRuntimeTests
             await LoopbackProviderServer.WriteAsync(stream, response, token);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.Settings.Update(root => root["accessSkills"] = true);
         var config = new OpenAiChatConfiguration(server.Endpoint, "model", systemPrompt: _ => ValueTask.FromResult<string?>("before {skill_catalog} after {current_model_id}"));
         var run = await runtime.SendAsync("c", "question", config, token: TestContext.Current.CancellationToken);
         var result = await run!.Completion.WaitAsync(TestContext.Current.CancellationToken);
@@ -76,7 +77,8 @@ public sealed class InstructionRuntimeTests
         using var first = JsonDocument.Parse((await server.NextRequestAsync(TestContext.Current.CancellationToken)).Body);
         using var second = JsonDocument.Parse((await server.NextRequestAsync(TestContext.Current.CancellationToken)).Body);
         Assert.Equal("before  after model", first.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
-        Assert.Contains("fresh catalog", second.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
+        Assert.Contains("<available_skills>\nUse the skill file tools to read a relevant skill before following it. " +
+            "Only names and descriptions are preloaded.\n- new.md: fresh catalog\n</available_skills>", second.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         Assert.Equal("body", runtime.Skills.Read("new"));
         runtime.Settings.Update(settings => settings["accessSkills"] = false);
         var next = await runtime.SendAsync("c", "next", config, token: TestContext.Current.CancellationToken);

@@ -6,7 +6,10 @@ namespace Agora.Execution;
 
 public sealed record QueuedMessage(string Id, string Text, int AttachmentCount);
 
-public sealed record SendReceipt(ExecutionRun? Run, bool Queued);
+public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
+{
+    public string? QueueId { get; init; }
+}
 
 public sealed partial class ConversationRuntime
 {
@@ -14,6 +17,9 @@ public sealed partial class ConversationRuntime
         Func<Task<PreparedGuidance?>>? Prepare = null, bool SkipPreparation = false)
     {
         public string Id { get; } = Guid.NewGuid().ToString("N");
+        public bool IsAgentInput => Input.Element.TryGetProperty("source", out var source) && source.ToString() == "subagent";
+        public string? ChildId { get; init; }
+        public string? ResultId { get; init; }
         public QueuedMessage Preview()
         {
             var input = Input.Element;
@@ -43,7 +49,10 @@ public sealed partial class ConversationRuntime
     {
         int index = guidance.FindIndex(item => item.Id == id && !item.SkipPreparation);
         if (index < 0) return false;
+        if (guidance[index] is { ChildId: { } child, ResultId: { } receipt })
+            store.DismissAgentResult(ConversationId, child, receipt);
         guidance.RemoveAt(index);
+        ReleaseAgentWhenIdle();
         if (index == 0) { skipGuidancePreparation = false; PendingGuidanceError = null; }
         NotifyQueue();
         return true;
@@ -86,18 +95,20 @@ public sealed partial class ConversationRuntime
             }
             if (state is RunState.Idle && guidance.Count == 0 && prepare is not null)
             {
-                guidance.Add(new Guidance(input, build, prepare)); NotifyQueue();
+                var pending = new Guidance(input, build, prepare);
+                guidance.Add(pending); NotifyQueue();
                 DrainGuidance();
-                return new SendReceipt(null, true);
+                return new SendReceipt(null, true) { QueueId = pending.Id };
             }
             var identity = new RunEffectIdentity(ConversationId, NextOwnerToken(), Guid.NewGuid().ToString("N"), 0,
                 "guidance-" + Guid.NewGuid().ToString("N"));
             var decision = Apply(new ConversationCommand.SendRequested(identity, hasPendingGuidance: guidance.Count != 0));
             if (decision.Rejection is not null || !decision.Effects.Any(e => e is RunEffect.AcceptGuidance or
                 RunEffect.AwaitRunRelease or RunEffect.DrainGuidanceFirst)) return new SendReceipt(null, false);
-            guidance.Add(new Guidance(input, build, prepare)); NotifyQueue();
+            var queued = new Guidance(input, build, prepare);
+            guidance.Add(queued); NotifyQueue();
             if (state is RunState.Idle) DrainGuidance();
-            return new SendReceipt(null, true);
+            return new SendReceipt(null, true) { QueueId = queued.Id };
         }, token);
     }
 
@@ -121,7 +132,7 @@ public sealed partial class ConversationRuntime
         {
             if (ownedRun?.Context != context || state is not RunState.Active active || active.ProviderPhase is not null ||
                 active.ToolPhase is not RunToolPhase.None) return false;
-            if (compact is null && guidance.Count == 0) return false;
+            if (compact is null && guidance.All(item => item.ChildId != null)) return false;
             if (compact is not null) afterRun = compact;
             else blockAutomaticGuidance = false;
             afterCompact = new Guidance(new JsonObjectPayload("{\"text\":\"Continue.\"}"), value => new(build(value), worker), SkipPreparation: true);
@@ -165,9 +176,33 @@ public sealed partial class ConversationRuntime
     internal ExecutionRun? StartAutomation(DirectSendRequest request, Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken token) =>
         CanAdmitAutomation ? StartSend(request, worker, token) : null;
 
+    internal string? QueueAgentInput(JsonObjectPayload input, Func<JsonObjectPayload, PreparedGuidance> build,
+        Func<Task<PreparedGuidance?>>? prepare, string? child = null, string? result = null)
+    {
+        if (child != null)
+        {
+            if (guidance.Concat(ownedRun?.ClaimedGuidance ?? []).Any(g => g.ChildId == child && g.ResultId == result)) return null;
+            guidance.RemoveAll(g => g.ChildId == child);
+        }
+        var entry = new Guidance(input, build, prepare) { ChildId = child, ResultId = result };
+        guidance.Add(entry);
+        NotifyQueue();
+        return entry.Id;
+    }
+
+    internal void DrainAgentInput() => DrainGuidance();
+
+    private void RetireAgentGuidance()
+    {
+        if (guidance.RemoveAll(g => g.ChildId != null && !store.HasPendingAgentResult(ConversationId, g.ChildId, g.ResultId!)) != 0)
+            NotifyQueue();
+    }
+
     private void DrainGuidance()
     {
-        if (blockAutomaticGuidance || Volatile.Read(ref closing) != 0 || state is not RunState.Idle || ownedRun is not null || guidance.Count == 0 || preparingGuidance) return;
+        if (graphMaintenance || blockAutomaticGuidance || Volatile.Read(ref closing) != 0 || state is not RunState.Idle || ownedRun is not null || guidance.Count == 0 || preparingGuidance) return;
+        RetireAgentGuidance();
+        if (guidance.Count == 0) return;
         if (!skipGuidancePreparation && !guidance[0].SkipPreparation && guidance[0].Prepare is { } prepare)
         {
             var head = guidance[0];
@@ -187,7 +222,7 @@ public sealed partial class ConversationRuntime
                         return false;
                     }
                     if (failure is not null) { PendingGuidanceError = failure; NotifyQueue(); return false; }
-                    if (Volatile.Read(ref closing) != 0) return false;
+                    if (graphMaintenance || Volatile.Read(ref closing) != 0) return false;
                     PendingGuidanceError = null;
                     if (prepared is not null)
                     {
@@ -214,7 +249,7 @@ public sealed partial class ConversationRuntime
             var merged = UserInputPayload.Merge(batch.Select(item => item.Input));
             var (request, worker) = batch[0].Build(merged);
             ValidateGuidanceRequest(request);
-            var run = StartSend(request, worker, CancellationToken.None, claimedBatch: true);
+            var run = StartSend(request, worker, CancellationToken.None, claimedBatch: true, batch: batch);
             if (run is null) return;
             guidance.RemoveRange(0, batch.Length);
             ownedRun!.ClaimedGuidance = batch;

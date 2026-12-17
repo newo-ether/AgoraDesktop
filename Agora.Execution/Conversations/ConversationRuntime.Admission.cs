@@ -16,7 +16,7 @@ public sealed partial class ConversationRuntime
         public required DirectSendRequest Request { get; init; }
         public Guidance[]? ClaimedGuidance { get; set; }
         public required StoredRun Run { get; init; }
-        public required StoredMessage[] Messages { get; init; }
+        public required StoredMessage[] Messages { get; set; }
         public required Func<ExecutionContext, Task<ExecutionOutcome>> Worker { get; init; }
         public required CancellationToken CallerCancellation { get; init; }
         public CancellationTokenRegistration CallerRegistration;
@@ -31,6 +31,16 @@ public sealed partial class ConversationRuntime
         public Task<ExecutionResult>? TerminalWrite { get; set; }
     }
     private AcceptedRun? ownedRun;
+    internal Action<string>? OnSettled { get; set; }
+    internal Task<bool>? CurrentAcceptance => ownedRun?.Acceptance.Task;
+    internal AgentCapacity? AgentSlots { get; init; }
+
+    internal void ReleaseAgentWhenIdle()
+    {
+        if (ownedRun == null && guidance.Count == 0 && !preparingGuidance) AgentSlots?.Release(ConversationId);
+    }
+
+    internal Task? CurrentCompletion => ownedRun?.Completion.Task;
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     // Deterministic fault injection at the actual commit boundary, unavailable to application callers.
     internal Action? BeforeAdmissionCommit { get; set; }
@@ -46,7 +56,8 @@ public sealed partial class ConversationRuntime
     }
 
     private ExecutionRun? StartSend(DirectSendRequest request,
-        Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken cancellationToken, bool claimedBatch = false)
+        Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken cancellationToken, bool claimedBatch = false,
+        Guidance[]? batch = null)
     {
             var runId = Guid.NewGuid().ToString("N");
             var userId = Guid.NewGuid().ToString("N");
@@ -69,6 +80,22 @@ public sealed partial class ConversationRuntime
                     : [new StoredMessage(modelId, ConversationId, request.ParentMessageId, runId, 0, StoredMessageRole.Model,
                         StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}"))]
             };
+            if (batch != null && batch.Any(g => g.IsAgentInput))
+            {
+                // Keep each origin and receipt on its own row. All share one fresh Run.
+                var parent = request.ParentMessageId;
+                var rows = new List<StoredMessage>();
+                foreach (var item in batch)
+                {
+                    var id = Guid.NewGuid().ToString("N");
+                    rows.Add(new StoredMessage(id, ConversationId, parent, runId, rows.Count, StoredMessageRole.User,
+                        StoredMessageStatus.Success, at, consumedAtPass: 0, payload: item.Input));
+                    parent = id;
+                }
+                rows.Add(new StoredMessage(modelId, ConversationId, parent, runId, rows.Count, StoredMessageRole.Model,
+                    StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}")));
+                work.Messages = rows.ToArray();
+            }
             ownedRun = work;
             work.CallerRegistration = cancellationToken.UnsafeRegister(ignored =>
             {
@@ -116,6 +143,7 @@ public sealed partial class ConversationRuntime
                     work.ExecutionSettled.TrySetResult();
                     if (ReferenceEquals(ownedRun, work)) ownedRun = null;
                     if (work.ClaimedGuidance is not null) { guidance.InsertRange(0, work.ClaimedGuidance); NotifyQueue(); }
+                    ReleaseAgentWhenIdle();
                     if (work.AutomaticCompact) { blockAutomaticGuidance = true; afterCompact = null; skipGuidancePreparation = false; }
                     work.Completion.TrySetException(admissionError ?? new InvalidOperationException("Admission did not commit."));
                     return true;
@@ -132,7 +160,12 @@ public sealed partial class ConversationRuntime
                 else if (bound.NewState is RunState.Active active && active.Identity == work.Identity.RunIdentity())
                 {
                     work.Context = CreateContext(work);
-                    work.WorkerTask = Task.Run(() => work.Worker(work.Context));
+                    work.WorkerTask = Task.Run(async () =>
+                    {
+                        if (AgentSlots != null && SqliteConversationStore.AgentParent(store.ReadChatHeader(ConversationId)) is { } parent)
+                            await AgentSlots.EnterAsync(parent, ConversationId, work.Cancellation.Token).ConfigureAwait(false);
+                        return await work.Worker(work.Context).ConfigureAwait(false);
+                    });
                 }
                 else throw new InvalidOperationException("Committed input lost its exact process owner.");
                 return true;
@@ -141,8 +174,10 @@ public sealed partial class ConversationRuntime
             await InvokeOwnedAsync(() =>
             {
                 if (result.Persisted && state is RunState.Idle && ReferenceEquals(ownedRun, work)) ownedRun = null;
-                work.Completion.TrySetResult(result);
                 ContinueAfterRun(work, result);
+                ReleaseAgentWhenIdle();
+                work.Completion.TrySetResult(result);
+                if (result.Persisted && CanAdmitAutomation && !work.Handoff && !work.AutomaticCompact) OnSettled?.Invoke(ConversationId);
                 return true;
             }).ConfigureAwait(false);
         }

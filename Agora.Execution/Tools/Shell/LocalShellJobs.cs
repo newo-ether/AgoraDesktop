@@ -18,8 +18,12 @@ public sealed class LocalShellJobs : IAsyncDisposable
     private bool closed;
     public LocalShellJobs(string dataRoot) => journal = Path.Combine(dataRoot, "shell-jobs");
 
-    public async Task<ShellJobSnapshot> ExecuteAsync(string command, string workdir, int timeoutMilliseconds,
-        bool background, CancellationToken runToken)
+    public Task<ShellJobSnapshot> ExecuteAsync(string command, string workdir, int timeoutMilliseconds,
+        bool background, CancellationToken runToken) =>
+        ExecuteAsync(command, workdir, timeoutMilliseconds, background, runToken, 7200000, null);
+
+    internal async Task<ShellJobSnapshot> ExecuteAsync(string command, string workdir, int timeoutMilliseconds,
+        bool background, CancellationToken runToken, int backgroundLifetimeMs, ToolProgress? progress)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(command);
         ArgumentException.ThrowIfNullOrWhiteSpace(workdir);
@@ -67,12 +71,18 @@ public sealed class LocalShellJobs : IAsyncDisposable
             }
             jobs.Add(job.Id, job);
             if (!background) job.OwnerCancellation = runToken.Register(() => Stop(job));
+            int runtime = background ? Math.Clamp(backgroundLifetimeMs, 1000, 7200000) : 7200000;
+            job.Deadline = new Timer(_ => Stop(job, timedOut: true), null, runtime, Timeout.Infinite);
             job.Completion = ObserveAsync(job);
         }
-        return await WaitAsync(job.Id, timeoutMilliseconds, runToken, wait: !background).ConfigureAwait(false);
+        return await WaitWithProgressAsync(job.Id, timeoutMilliseconds, runToken, !background, progress).ConfigureAwait(false);
     }
 
-    public async Task<ShellJobSnapshot> WaitAsync(string id, int timeoutMilliseconds, CancellationToken token, bool wait = true)
+    public Task<ShellJobSnapshot> WaitAsync(string id, int timeoutMilliseconds, CancellationToken token, bool wait = true) =>
+        WaitWithProgressAsync(id, timeoutMilliseconds, token, wait, null);
+
+    internal async Task<ShellJobSnapshot> WaitWithProgressAsync(string id, int timeoutMilliseconds, CancellationToken token,
+        bool wait, ToolProgress? progress)
     {
         ValidateWait(timeoutMilliseconds);
         Job? job;
@@ -80,8 +90,31 @@ public sealed class LocalShellJobs : IAsyncDisposable
         if (job is null) return ReadArchived(id);
         if (wait)
         {
-            try { await job.Completion.WaitAsync(TimeSpan.FromMilliseconds(timeoutMilliseconds), token).ConfigureAwait(false); }
-            catch (TimeoutException) { /* A wait budget is not a process runtime limit. */ }
+            var elapsed = Stopwatch.StartNew();
+            int seen = 0;
+            while (elapsed.ElapsedMilliseconds < timeoutMilliseconds)
+            {
+                int remaining = Math.Max(1, timeoutMilliseconds - (int)elapsed.ElapsedMilliseconds);
+                int window = progress is null ? remaining : Math.Min(250, remaining);
+                try
+                {
+                    await job.Completion.WaitAsync(TimeSpan.FromMilliseconds(window), token).ConfigureAwait(false);
+                    break;
+                }
+                catch (TimeoutException) { /* A wait budget is not a process runtime limit. */ }
+                if (progress is null) break;
+                string? latest = null;
+                lock (job.Gate)
+                {
+                    if (job.Output.Length > seen)
+                    {
+                        seen = job.Output.Length;
+                        int count = Math.Min(16384, seen);
+                        latest = job.Output.ToString(seen - count, count);
+                    }
+                }
+                if (latest is not null) await progress(latest).ConfigureAwait(false);
+            }
         }
         return job.Snapshot();
     }
@@ -115,12 +148,13 @@ public sealed class LocalShellJobs : IAsyncDisposable
         return job.Snapshot();
     }
 
-    private static void Stop(Job job)
+    private static void Stop(Job job, bool timedOut = false)
     {
         lock (job.Gate)
         {
             if (job.State != "running") return;
             job.State = "stopping";
+            job.TimedOut = timedOut;
             try { job.ProcessTree.Stop(); }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { job.State = "running"; }
@@ -139,7 +173,7 @@ public sealed class LocalShellJobs : IAsyncDisposable
             lock (job.Gate)
             {
                 job.ExitCode = job.Process.ExitCode;
-                job.State = job.State == "stopping" ? "stopped" : job.ExitCode == 0 ? "succeeded" : "failed";
+                job.State = job.State == "stopping" ? job.TimedOut ? "timed_out" : "stopped" : job.ExitCode == 0 ? "succeeded" : "failed";
             }
         }
         catch
@@ -150,6 +184,7 @@ public sealed class LocalShellJobs : IAsyncDisposable
         }
         finally
         {
+            job.Deadline?.Dispose();
             job.OwnerCancellation.Dispose();
             job.ProcessTree.Dispose();
             Persist(job.Snapshot());
@@ -232,6 +267,8 @@ public sealed class LocalShellJobs : IAsyncDisposable
         public StringBuilder Output { get; } = new();
         public int OutputBytes;
         public bool Truncated;
+        public bool TimedOut;
+        public Timer? Deadline;
         public string State = "running";
         public int? ExitCode;
         public CancellationTokenRegistration OwnerCancellation;

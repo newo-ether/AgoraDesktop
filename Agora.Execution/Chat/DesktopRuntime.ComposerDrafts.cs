@@ -91,7 +91,7 @@ public sealed partial class DesktopRuntime
                 {
                     if (item.Type is "pdf" or "video")
                     {
-                        var prepared = await NativeDraftMediaProcessor.PrepareAsync(item, draftImportsStop.Token).ConfigureAwait(false);
+                        var prepared = await NativeDraftMediaProcessor.PrepareAsync(item, draftImportsStop.Token, ModelImagePolicy.From(Settings.Read().Element)).ConfigureAwait(false);
                         Store.UpdateComposerDraft(owner, current => current with { Attachments = current.Attachments.Select(value => value.Id == item.Id ? prepared : value).ToArray() });
                     }
                     else if (item.Type == "file")

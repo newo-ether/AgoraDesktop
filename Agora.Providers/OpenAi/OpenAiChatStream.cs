@@ -6,8 +6,9 @@ using System.Text.RegularExpressions;
 namespace Agora.Providers;
 
 // One Chat request's protocol state. Transport EOF is never a semantic terminal marker.
-public sealed class OpenAiChatStream
+public sealed class OpenAiChatStream(bool deepSeekSearch = false)
 {
+    private readonly DeepSeekSearchStream? search = deepSeekSearch ? new() : null;
     private readonly Dictionary<int, PendingCall> calls = [];
     private string? finishReason;
     private bool producedOutput;
@@ -79,6 +80,7 @@ public sealed class OpenAiChatStream
                         }
                         Require(finishReason is null || !hasDelta);
                     }
+                    if (search != null) producedOutput |= search.Accept(choice, events);
                     if (Text(choice, "finish_reason") is { } reason && !string.IsNullOrWhiteSpace(reason))
                     {
                         reason = reason.ToLowerInvariant();

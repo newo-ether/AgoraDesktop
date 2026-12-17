@@ -43,7 +43,12 @@ public sealed class ConchRuntimeTests
         if (deny) Assert.Empty(fixture.Paths);
         else
         {
-            Assert.Equal(new[] { "/jobs/start", "/jobs/get" }, fixture.Paths);
+            Assert.Equal(new[] { "/jobs/start", "/jobs/get", "/jobs/ack" }, fixture.Paths);
+            await provider.NextRequestAsync(deadline.Token);
+            using var followUp = JsonDocument.Parse((await provider.NextRequestAsync(deadline.Token)).Body);
+            var output = followUp.RootElement.GetProperty("messages").EnumerateArray().Single(m => m.GetProperty("role").GetString() == "tool");
+            Assert.Contains("state: succeeded", output.GetProperty("content").GetString());
+            Assert.Contains("\n\nremote synthetic output", output.GetProperty("content").GetString());
             Assert.Contains(runtime.Store.ReadSnapshot("c")!.Messages, row => row.Payload.Json.Contains("remote synthetic output"));
         }
         Assert.DoesNotContain(ConchFixture.Credential, File.ReadAllText(runtime.Paths.Settings));

@@ -2,13 +2,16 @@ namespace Agora.Storage;
 
 public sealed partial class SqliteConversationStore
 {
-    public IReadOnlyList<StoredConversation> ReadConversations()
+    public IReadOnlyList<StoredConversation> ReadConversations() => ReadConversations(false);
+
+    public IReadOnlyList<StoredConversation> ReadConversations(bool creationOrder)
     {
         lock (gate)
         {
             using var transaction = connection.BeginTransaction(deferred: true);
             using var command = Command(transaction,
-                "SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations ORDER BY last_updated DESC,id");
+                "SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations ORDER BY " +
+                (creationOrder ? "rowid" : "last_updated DESC,id"));
             using var reader = command.ExecuteReader();
             var result = new List<StoredConversation>();
             while (reader.Read()) result.Add(new StoredConversation(reader.GetString(0), reader.GetString(1), Text(reader, 2),

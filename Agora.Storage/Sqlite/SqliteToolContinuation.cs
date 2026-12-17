@@ -35,6 +35,7 @@ public sealed partial class SqliteConversationStore
             foreach (var row in assigned.Append(next))
                 if (!graph.TryAdd(row.Id, row)) throw new InvalidOperationException("Tool continuation identity is used.");
             foreach (var row in assigned.Append(next)) ValidateParentChain(row, graph);
+            CommitAgentReceipts(transaction, identity.ConversationId, assigned, at);
             ApplyCheckpoint(transaction, model, StoredMessageStatus.Success, modelPatch);
             foreach (var row in assigned.Append(next)) InsertMessage(transaction, row);
             WriteSelection(transaction, "message_selections", run.ConversationId, new BranchSelection(model.Id, assigned[^1].Id));

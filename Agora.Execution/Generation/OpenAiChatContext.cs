@@ -41,6 +41,7 @@ public static partial class OpenAiChatContext
         }
         if (configuration.ContextMessageIds is not null) path.RemoveAll(row => !configuration.ContextMessageIds.Contains(row.Id));
         path.Reverse();
+        configuration.PassTranscription?.Restore(path);
         var messages = new JsonArray();
         var projection = await configuration.ResolvePromptAsync(cancellationToken).ConfigureAwait(false);
         var prompt = projection.System;
@@ -100,6 +101,17 @@ public static partial class OpenAiChatContext
                     { ["name"] = Text(tool, "toolName"), ["arguments"] = Text(tool, "toolArgs") } });
                     results.Add(result);
                 }
+                async Task AppendToolImages()
+                {
+                    var paths = tools.Where(t => t.TryGetProperty("toolImages", out var entries) && entries.ValueKind == JsonValueKind.Array)
+                        .SelectMany(t => t.GetProperty("toolImages").EnumerateArray())
+                        .Where(t => !t.TryGetProperty("previewOnly", out var local) || local.ValueKind != JsonValueKind.True)
+                        .Select(t => Text(t, "path")).Where(p => p.Length > 0).ToArray();
+                    if (paths.Length == 0) return;
+                    var media = await ImageContentAsync("[Tool result images]", JsonSerializer.SerializeToElement(paths),
+                        configuration.MediaRoot, cancellationToken, accountPendingTools, row.Id, configuration.PassTranscription).ConfigureAwait(false);
+                    Append(new JsonObject { ["role"] = "user", ["content"] = media }, row.Id);
+                }
                 if (!CompatibleSignedRound(row, configuration))
                 {
                     Ordinary("assistant", Text(payload, "text") + "\n\n[Archived tool calls]\n" + ArchivedTools(tools), row.Id);
@@ -108,6 +120,7 @@ public static partial class OpenAiChatContext
                         emitted.Add(result.Id);
                         Ordinary("user", "[Archived tool result]\n" + result.Payload.Json, result.Id);
                     }
+                    await AppendToolImages().ConfigureAwait(false);
                     continue;
                 }
                 var assistant = new JsonObject { ["role"] = "assistant", ["content"] = Text(payload, "text"), ["tool_calls"] = calls };
@@ -120,6 +133,7 @@ public static partial class OpenAiChatContext
                     Append(new JsonObject { ["role"] = "tool", ["tool_call_id"] = Text(tool, "toolCallId"),
                         ["content"] = Text(tool, "toolResult") }, result.Id);
                 }
+                await AppendToolImages().ConfigureAwait(false);
                 continue;
             }
             var text = projection.Project(row, Text(payload, "text"));
@@ -128,7 +142,8 @@ public static partial class OpenAiChatContext
             if (row.Role == StoredMessageRole.Error) throw new InvalidDataException("Unpaired error row in Provider context.");
             JsonNode content = JsonValue.Create(text)!;
             if (row.Role == StoredMessageRole.User && payload.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array && images.GetArrayLength() != 0)
-                content = await ImageContentAsync(text, images, configuration.MediaRoot, cancellationToken, accountPendingTools).ConfigureAwait(false);
+                content = await ImageContentAsync(text, images, configuration.MediaRoot, cancellationToken, accountPendingTools,
+                    row.Id, configuration.PassTranscription).ConfigureAwait(false);
             var ordinary = new JsonObject { ["role"] = row.Role == StoredMessageRole.User ? "user" : "assistant", ["content"] = content };
             AttachProtocolHistory(ordinary, row, configuration);
             projection.ProjectGeminiHistory(ordinary, row, Text(payload, "text"));
@@ -153,6 +168,14 @@ public static partial class OpenAiChatContext
             _ => ("", "", "", "")
         };
         var payload = row.Payload.Element;
+        if (configuration.SupportsDeepSeekSearch && Text(payload, "deepSeekEndpoint") == configuration.Endpoint.AbsoluteUri &&
+            Text(payload, "deepSeekModel") == configuration.ApiModel)
+        {
+            if (payload.TryGetProperty("deepSeekCalls", out var steps) && steps.ValueKind == JsonValueKind.Array)
+                message["server_tool_calls"] = JsonNode.Parse(steps.GetRawText());
+            if (configuration.Options.Element.TryGetProperty("thinking", out var thinking) && thinking.ValueKind == JsonValueKind.Object &&
+                Text(thinking, "type") == "enabled") message["reasoning_content"] = Text(payload, "deepSeekThought");
+        }
         if (target.Length != 0 && Text(payload, endpointName) == configuration.Endpoint.AbsoluteUri && Text(payload, modelName) == configuration.ApiModel &&
             payload.TryGetProperty(itemsName, out var items) && items.ValueKind == JsonValueKind.Array && items.GetArrayLength() != 0)
             message[target] = JsonNode.Parse(items.GetRawText());
@@ -200,7 +223,8 @@ public static partial class OpenAiChatContext
         payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
             ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object && Text(s, "type") == "tool").ToArray() : [];
     private static bool HasProtocolHistory(JsonObject value) => value.ContainsKey("agora_response_items") ||
-        value.ContainsKey("agora_anthropic_blocks") || value.ContainsKey("agora_gemini_parts");
+        value.ContainsKey("agora_anthropic_blocks") || value.ContainsKey("agora_gemini_parts") ||
+        value.ContainsKey("server_tool_calls") || value.ContainsKey("reasoning_content");
     private static void AddOrdinary(JsonArray messages, string role, string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;

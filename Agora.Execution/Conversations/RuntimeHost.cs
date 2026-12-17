@@ -9,6 +9,7 @@ public sealed partial class RuntimeHost : IAsyncDisposable
     private readonly Dictionary<string, ConversationRuntime> sessions = new(StringComparer.Ordinal);
     private readonly SqliteConversationStore store;
     private Task? disposal;
+    internal AgentCapacity? AgentSlots { get; set; }
 
     public RuntimeHost(SqliteConversationStore store)
     {
@@ -24,7 +25,7 @@ public sealed partial class RuntimeHost : IAsyncDisposable
             ObjectDisposedException.ThrowIf(disposal is not null, this);
             if (graphMaintenance) throw new InvalidOperationException("Conversation import is in progress.");
             if (!sessions.TryGetValue(conversationId, out var session))
-                sessions.Add(conversationId, session = new ConversationRuntime(conversationId, store));
+                sessions.Add(conversationId, session = new ConversationRuntime(conversationId, store) { AgentSlots = AgentSlots });
             return session;
         }
     }

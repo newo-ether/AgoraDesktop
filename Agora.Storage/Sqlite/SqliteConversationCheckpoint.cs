@@ -11,7 +11,8 @@ public sealed partial class SqliteConversationStore
     {
         "text", "images", "thoughts", "thoughtTitle", "tokenCount", "inputTokenCount", "cachedInputTokenCount",
         "cacheWriteInputTokenCount", "uncachedInputTokenCount", "outputTokenCount", "reasoningTokenCount",
-        "generationDurationMs", "thoughtTimeMs", "segments", "statusDetail", "errorCode", "retryAttempt", "responseItems", "responseEndpoint", "responseModel", "anthropicBlocks", "anthropicEndpoint", "anthropicModel", "geminiParts", "geminiEndpoint", "geminiModel"
+        "generationDurationMs", "thoughtTimeMs", "segments", "statusDetail", "errorCode", "retryAttempt", "responseItems", "responseEndpoint", "responseModel", "anthropicBlocks", "anthropicEndpoint", "anthropicModel", "geminiParts", "geminiEndpoint", "geminiModel",
+        "deepSeekEndpoint", "deepSeekModel", "deepSeekCalls", "deepSeekThought"
     };
 
     public bool UpdateCheckpoint(RunEffectIdentity identity, string messageId, StoredMessageStatus status,

@@ -38,6 +38,7 @@ public sealed partial class ConversationRuntime
                         Apply(new ConversationCommand.ToolRoundCommitted(commit, false));
                         throw;
                     }
+                    RetireAgentGuidance();
                     var completed = Apply(new ConversationCommand.ToolRoundCommitted(commit, true));
                     if (!completed.Effects.OfType<RunEffect.ContinueProviderPass>().Any())
                         throw new InvalidOperationException("Committed tools lost continuation authority.");

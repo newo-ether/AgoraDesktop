@@ -6,14 +6,37 @@ namespace Agora.Execution;
 public static partial class OpenAiChatContext
 {
     private static async Task<JsonArray> ImageContentAsync(string text, JsonElement images, string? mediaRoot,
-        CancellationToken token, bool estimateOnly)
+        CancellationToken token, bool estimateOnly, string row, ImageTranscription? transcription)
     {
         var content = new JsonArray();
         if (text.Length != 0) content.Add(new JsonObject { ["type"] = "text", ["text"] = text });
-        foreach (var image in images.EnumerateArray())
+        void AddDescription(string description) => content.Add(new JsonObject
+            { ["type"] = "text", ["text"] = "[Image description]\n" + description });
+        for (int index = 0; index < images.GetArrayLength(); index++)
         {
             token.ThrowIfCancellationRequested();
-            string? url = estimateOnly ? "agora-image-estimate" : await ReadImageAsync(image.GetString(), mediaRoot, token).ConfigureAwait(false);
+            if (!estimateOnly && transcription is not null && transcription.TryRead(row, index, out var saved))
+            {
+                AddDescription(saved.Text);
+                index += saved.Count - 1;
+                continue;
+            }
+            string? url = estimateOnly ? "agora-image-estimate" : await ReadImageAsync(images[index].GetString(), mediaRoot, token).ConfigureAwait(false);
+            if (!estimateOnly && url is not null && transcription is not null)
+            {
+                var batch = new List<string> { url };
+                while (batch.Count < transcription.BatchSize && index + batch.Count < images.GetArrayLength())
+                {
+                    int next = index + batch.Count;
+                    if (transcription.TryRead(row, next, out _)) break;
+                    var image = await ReadImageAsync(images[next].GetString(), mediaRoot, token).ConfigureAwait(false);
+                    if (image is null) break;
+                    batch.Add(image);
+                }
+                AddDescription(await transcription.DescribeAsync(row, index, batch, token).ConfigureAwait(false));
+                index += batch.Count - 1;
+                continue;
+            }
             content.Add(url is null ? new JsonObject { ["type"] = "text", ["text"] = "[Attachment unavailable]" } :
                 new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = url } });
         }

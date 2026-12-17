@@ -59,7 +59,28 @@ public sealed partial class McpClient(HttpClient http, McpServerConfiguration co
             await InitializeAsync(linked.Token).ConfigureAwait(false);
             var result = await RequestAsync("tools/call", new JsonObject { ["name"] = name,
                 ["arguments"] = JsonNode.Parse(arguments.GetRawText()) }, linked.Token).ConfigureAwait(false);
-            return new(result.GetRawText(), result.TryGetProperty("isError", out var error) && error.ValueKind == JsonValueKind.True);
+            var failed = result.TryGetProperty("isError", out var error) && error.ValueKind == JsonValueKind.True;
+            if (!result.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+                return new(result.GetRawText(), failed);
+            var body = JsonNode.Parse(result.GetRawText())!.AsObject();
+            var images = new List<ToolImage>();
+            foreach (var block in body["content"]!.AsArray().OfType<JsonObject>())
+            {
+                if (block["type"]?.GetValue<string>() != "image") continue;
+                var mime = block["mimeType"]?.GetValue<string>();
+                var extension = mime switch
+                {
+                    "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif",
+                    _ => throw new InvalidDataException("Unsupported MCP image format.")
+                };
+                byte[] bytes = Convert.FromBase64String(block["data"]!.GetValue<string>());
+                if (images.Count >= 16 || bytes.Length == 0) throw new InvalidDataException("Invalid MCP image count or size.");
+                var file = $"mcp-{images.Count + 1}.{extension}";
+                images.Add(new ToolImage(bytes, mime!, file));
+                block.Remove("data");
+                block["name"] = file;
+            }
+            return new(body.ToJsonString(), failed, images.Count == 0 ? null : images);
         }
         finally { mutex.Release(); }
     }
@@ -129,7 +150,7 @@ public sealed partial class McpClient(HttpClient http, McpServerConfiguration co
         // A failed mutation is never replayed; reconnect on the next explicit operation instead.
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
         { initialized = false; session = null; }
-        if (!response.IsSuccessStatusCode) throw new IOException("MCP HTTP status " + (int)response.StatusCode);
+        if (!response.IsSuccessStatusCode) throw ToolHttpRetry.Status(response);
         if (response.Headers.TryGetValues("Mcp-Session-Id", out var values))
         {
             var received = values.Single();

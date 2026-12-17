@@ -36,6 +36,13 @@ public sealed partial class SqliteConversationStore
                 if (kind == "conversations")
                 {
                     var restored = RewriteNativeRecord(value, media);
+                    if (restored.TryGetProperty("subagentResultId", out var receipt) && receipt.ValueKind == JsonValueKind.String)
+                    {
+                        // Imported history must never silently start a new generation.
+                        var saved = JsonNode.Parse(restored.GetRawText())!.AsObject();
+                        saved["subagentDeliveredResultId"] = receipt.GetString();
+                        restored = JsonSerializer.SerializeToElement(saved);
+                    }
                     if (resolvePromptId is not null)
                     {
                         var payload = JsonNode.Parse(restored.GetRawText())!.AsObject();
@@ -95,6 +102,14 @@ public sealed partial class SqliteConversationStore
         using (var command = Command(transaction, "PRAGMA foreign_key_check"))
         using (var reader = command.ExecuteReader())
             if (reader.Read()) throw new InvalidDataException("Native graph has a missing or foreign parent.");
+        // Reject an orphan, nested or self-owned agent before exposing the imported graph.
+        if (ScalarLong(transaction, """
+            SELECT EXISTS(SELECT 1 FROM conversations c
+              LEFT JOIN conversations p ON p.id=json_extract(c.payload,'$.parentConversationId')
+              WHERE json_extract(c.payload,'$.origin')='subagent'
+                AND (p.id IS NULL OR json_type(c.payload,'$.parentConversationId') IS NOT 'text'
+                     OR json_extract(p.payload,'$.origin')='subagent'))
+            """) != 0) throw new InvalidDataException("Native subagent has a missing or nested parent.");
         foreach (string table in new[] { "messages", "runs" })
         {
             string parent = table == "messages" ? "parent_id" : "parent_run_id";

@@ -4,7 +4,7 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed class McpRegistry(HttpClient http) : IAsyncDisposable
+public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
 {
     private sealed record Entry(McpServerConfiguration Configuration, McpClient Client, IReadOnlyList<AgentTool> Tools, IReadOnlyList<McpRemoteTool> Remote);
     private sealed record Build(McpServerConfiguration Configuration, CancellationTokenSource Cancellation, Task Task);
@@ -35,6 +35,8 @@ public sealed class McpRegistry(HttpClient http) : IAsyncDisposable
                 return active.Task.WaitAsync(token);
             long ticket = ++generation;
             generations[configuration.Id] = ticket;
+            if (configuration.Enabled) published[configuration.Id] = configuration;
+            else published.Remove(configuration.Id);
             builds.Remove(configuration.Id, out var oldBuild);
             entries.Remove(configuration.Id, out var previous);
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -61,7 +63,20 @@ public sealed class McpRegistry(HttpClient http) : IAsyncDisposable
             client = new McpClient(http, configuration);
             await permits.WaitAsync(cancellation.Token).ConfigureAwait(false);
             IReadOnlyList<McpRemoteTool> remote;
-            try { remote = await client.ListToolsAsync(cancellation.Token).ConfigureAwait(false); }
+            try
+            {
+                for (int attempt = 0; ; attempt++)
+                {
+                    try { remote = await client.ListToolsAsync(cancellation.Token).ConfigureAwait(false); break; }
+                    catch (Exception error) when (attempt < 3 && !cancellation.IsCancellationRequested &&
+                        configuration.Transport != McpTransport.Stdio && ToolHttpRetry.Transient(error))
+                    {
+                        await client.DisposeAsync().ConfigureAwait(false);
+                        await ToolHttpRetry.DelayAsync(error, cancellation.Token).ConfigureAwait(false);
+                        client = new McpClient(http, configuration);
+                    }
+                }
+            }
             finally { permits.Release(); }
             var tools = remote.Where(tool => !configuration.DisabledTools.Contains(tool.Name)).Select(tool => new AgentTool(PublicName(configuration.Id, tool.Name),
                 tool.Description + " (MCP: " + configuration.Name + ")", new JsonObjectPayload(tool.InputSchema.GetRawText()), async (args, token) =>
@@ -96,8 +111,13 @@ public sealed class McpRegistry(HttpClient http) : IAsyncDisposable
 
     public static string PublicName(string serverId, string remoteName)
     {
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serverId + "\0" + remoteName))).ToLowerInvariant();
-        return "mcp_" + hash[..24];
+        var server = new string(serverId.Where(char.IsLetterOrDigit).Take(10).ToArray());
+        if (server.Length == 0) server = "server";
+        var tool = new string(remoteName.Select(c => char.IsLetterOrDigit(c) || c == '-' ? c : '_').ToArray()).Trim('_');
+        if (tool.Length == 0) tool = "tool";
+        var suffix = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(remoteName)).AsSpan(0, 3));
+        var prefix = $"mcp_{server}_";
+        return prefix + tool[..Math.Min(tool.Length, 64 - prefix.Length - 7)] + "_" + suffix;
     }
     public async ValueTask DisposeAsync()
     {

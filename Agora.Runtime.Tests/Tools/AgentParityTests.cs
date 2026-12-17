@@ -1,0 +1,284 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agora.Execution;
+using Agora.Providers;
+using Agora.Runtime;
+using Agora.Storage;
+using Xunit;
+
+namespace Agora.Runtime.Tests;
+
+public sealed class AgentParityTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private static readonly Uri Endpoint = new("https://test.invalid/v1/chat/completions");
+    private static readonly OpenAiChatConfiguration Config = new(Endpoint, "root");
+    private sealed class Provider(Func<JsonElement, string> next, TaskCompletionSource? holdWorker = null, Task? release = null) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            if (holdWorker != null && doc.RootElement.GetProperty("model").GetString() == "worker")
+            {
+                holdWorker.TrySetResult();
+                await (release ?? Task.Delay(Timeout.Infinite, token)).WaitAsync(token);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data: " + next(doc.RootElement) + "\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
+            };
+        }
+    }
+
+    private static string Reply(string content) =>
+        JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content }, finish_reason = "stop" } } });
+    private static string Calls(params (string name, object args)[] tools) =>
+        JsonSerializer.Serialize(new { choices = new[] { new
+        {
+            delta = new { tool_calls = tools.Select((tool, index) => new { index, id = Guid.NewGuid().ToString("N"),
+                type = "function", function = new { name = tool.name, arguments = JsonSerializer.Serialize(tool.args) } }) },
+            finish_reason = "tool_calls"
+        } } });
+    private static ProviderToolCall Tool(string name, object args) =>
+        new("test", "id", name, JsonSerializer.Serialize(args), JsonSerializer.SerializeToElement(new { }));
+
+    [Fact]
+    public async Task PlanPersistsAtToolBoundaryAndRejectsStaleWrites()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        int pass = 0;
+        using var client = new HttpClient(new Provider(request => ++pass == 1 ? Calls(
+            ("todo_update", new { todos = new[] { new { content = "one", status = "in_progress" } } }),
+            ("goal_update", new { objective = "objective", status = "active" }),
+            ("todo_update", new { todos = new[] { new { content = "invalid", status = "bogus" } } }),
+            ("goal_update", new { objective = "invalid", status = "clear" })) : Reply("done")));
+        await using (var runtime = new DesktopRuntime(paths, client))
+        {
+            var run = await runtime.SendAsync("p", "input", Config, token: Token);
+            Assert.Equal(RunStatus.Completed, (await run!.Completion.WaitAsync(Token)).Status);
+            var update = Tool("goal_update", new { objective = "", status = "clear" });
+            Assert.True((await runtime.BuildTools("p", Config, false).ExecuteAsync(update, Token, run.Identity)).IsError);
+            Assert.Throws<InvalidOperationException>(() => runtime.Store.SetPlan(run.Identity, true, null));
+        }
+        await using var reopened = new DesktopRuntime(paths, client);
+        var plan = DesktopRuntime.ReadPlan(reopened.Store.ReadChatHeader("p"));
+        Assert.Equal("one", Assert.Single(plan.Todos).Content);
+        Assert.Equal("objective", plan.Goal?.Objective);
+        await reopened.SetChatToolGroupAsync("p", "todo", false);
+        Assert.DoesNotContain(reopened.BuildTools("p", Config, false).Entries, t => t.Name is "goal_read" or "todo_read");
+    }
+
+    [Fact]
+    public async Task SkillModificationRequiresReadAndRechecksPermissionsAfterPublication()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        AgentToolRegistry Tools() => runtime.BuildTools("s", Config, false);
+        Assert.DoesNotContain(Tools().Entries, t => t.Name.StartsWith("skill_", StringComparison.Ordinal));
+        runtime.Settings.Update(s => s["accessSkills"] = true);
+        var original = Tools();
+        Assert.Equal(5, original.Entries.Count(t => t.Name.StartsWith("skill_", StringComparison.Ordinal)));
+        runtime.Settings.Update(s => s["accessSkillsModify"] = false);
+        Assert.True((await original.ExecuteAsync(Tool("create_skill_file", new { name = "one", content = "text" }), Token)).IsError);
+        Assert.DoesNotContain(Tools().Entries, t => t.Name == "skill_edit");
+        runtime.Settings.Update(s => { s["accessSkills"] = false; s["accessSkillsModify"] = true; });
+        Assert.True((await original.ExecuteAsync(Tool("skill_list", new { }), Token)).IsError);
+        Assert.DoesNotContain(Tools().Entries, t => t.Name.StartsWith("skill_", StringComparison.Ordinal));
+        Assert.True(runtime.SkillModifyPreference);
+        runtime.Settings.Update(s => s["accessSkills"] = true);
+        Assert.False((await Tools().ExecuteAsync(Tool("skill_create", new { name = "one", content = "text" }), Token)).IsError);
+        Assert.Equal("text", runtime.Skills.Read("one"));
+    }
+
+    [Fact]
+    public async Task DesktopToolSurfaceUsesAndroidNamesAndHonorsAutomationBoundary()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, "https://example.invalid", false, ["root", "worker"]));
+        runtime.SetEnabledModels([new("Relay", "root"), new("Relay", "worker")]);
+        runtime.Settings.Update(s =>
+        {
+            foreach (string key in new[] { "accessSkills", "shellEnabled", "localShellEnabled", "subagentToolsEnabled",
+                "subagentDeleteEnabled", "mcpToolsEnabled", "imageGenEnabled", "webSearchEnabled" }) s[key] = true;
+            s["subagentEnabledModels"] = new JsonArray("Relay:worker");
+            s["imageGenModel"] = "Relay:worker";
+        });
+        var names = """
+            active_memory_read active_memory_update memory_create memory_delete memory_edit memory_list memory_read
+            skill_create skill_delete skill_edit skill_list skill_read web_fetch web_search
+            file_edit file_glob file_grep file_multi_edit file_read file_view_image file_write file_transfer
+            shell_exec shell_job_get shell_job_list shell_job_stop shell_job_wait shell_list
+            image_generate goal_read goal_update todo_read todo_update
+            agent_delete agent_list agent_send_message agent_spawn agent_stop agent_wait
+            loop_start loop_stop task_create task_delete task_list ask_user mcp_call_tool mcp_list_servers mcp_search_tools
+            """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var actual = runtime.BuildTools("root", Config, false).Entries.Select(t => t.Name).ToArray();
+        Assert.True(names.Order().SequenceEqual(actual.Order()), $"Missing {string.Join(',', names.Except(actual))}. " +
+            $"Extra {string.Join(',', actual.Except(names))}. Total {actual.Length}.");
+        Assert.DoesNotContain(runtime.BuildTools("root", Config, true).Entries,
+            t => t.Name.StartsWith("agent_", StringComparison.Ordinal) || t.Name is "task_create" or "loop_start");
+    }
+
+    [Fact]
+    public async Task ConcurrentLimitAppliesPerParentAndWakesOnChanges()
+    {
+        int max = 1;
+        var capacity = new AgentCapacity(() => max);
+        capacity.Reserve("parent", "first");
+        capacity.Reserve("parent", "first");
+        capacity.Reserve("another", "independent");
+        Assert.Throws<InvalidOperationException>(() => capacity.Reserve("parent", "next"));
+        var waiting = capacity.EnterAsync("parent", "next", Token);
+        Assert.False(waiting.IsCompleted);
+        max = 2;
+        capacity.Pulse();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var cancelled = capacity.EnterAsync("parent", "third", stop.Token);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        max = 1;
+        waiting = capacity.EnterAsync("parent", "third", Token);
+        capacity.Release("next");
+        Assert.False(waiting.IsCompleted);
+        capacity.Release("first");
+        await waiting.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        Assert.Throws<InvalidOperationException>(() => capacity.Reserve("parent", "other"));
+    }
+
+    [Fact]
+    public async Task DeleteCancelsOnlyOwnedChildrenBeforeRemovingTheGraph()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int pass = 0;
+        using var client = new HttpClient(new Provider(_ => Interlocked.Increment(ref pass) == 1
+            ? Calls(("agent_spawn", new { name = "working", task = "do work", model_id = "Relay:worker" }))
+            : Reply("done"), entered));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, "https://example.invalid", false, ["root", "worker"]));
+        runtime.SetEnabledModels([new("Relay", "root"), new("Relay", "worker")]);
+        runtime.Settings.Update(s =>
+        {
+            s["subagentToolsEnabled"] = true;
+            s["subagentEnabledModels"] = new JsonArray("Relay:worker");
+        });
+        var config = runtime.ReadChatModels("Relay:root").Configuration!;
+        var parent = await runtime.SendAsync("parent", "delegate", config, token: Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(6), Token);
+        await parent!.Completion.WaitAsync(TimeSpan.FromSeconds(6), Token);
+        var child = Assert.Single(runtime.Store.ReadAgents("parent"));
+        var other = await runtime.SendAsync("unrelated", "test", config, token: Token);
+        await other!.Completion.WaitAsync(TimeSpan.FromSeconds(6), Token);
+        Assert.Contains(child.Id, runtime.Store.ReadGeneratingConversations());
+        var root = runtime.Store.ReadChatHeader("parent")!;
+        await runtime.DeleteConversationTreeAsync(root).WaitAsync(TimeSpan.FromSeconds(6), Token);
+        Assert.Null(runtime.Store.ReadSnapshot("parent"));
+        Assert.Null(runtime.Store.ReadSnapshot(child.Id));
+        Assert.NotNull(runtime.Store.ReadSnapshot("unrelated"));
+        Assert.Equal(3, pass);
+    }
+
+    [Fact]
+    public async Task ImportedUndeliveredResultDoesNotTriggerARequest()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int pass = 0;
+        using var client = new HttpClient(new Provider(_ => Interlocked.Increment(ref pass) == 1
+            ? Calls(("agent_spawn", new { name = "child", task = "work", model_id = "Relay:worker" }))
+            : Reply("done"), entered, release.Task));
+        var paths = DesktopRuntimeTests.Paths();
+        void Configure(DesktopRuntime runtime)
+        {
+            runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, "https://example.invalid", false, ["root", "worker"]));
+            runtime.SetEnabledModels([new("Relay", "root"), new("Relay", "worker")]);
+            runtime.Settings.Update(s =>
+            {
+                s["subagentToolsEnabled"] = true;
+                s["subagentEnabledModels"] = new JsonArray("Relay:worker");
+            });
+        }
+        await using var source = new DesktopRuntime(paths, client);
+        Configure(source);
+        var run = await source.SendAsync("parent", "delegate", source.ReadChatModels("Relay:root").Configuration!, token: Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(6), Token);
+        await run!.Completion.WaitAsync(TimeSpan.FromSeconds(6), Token);
+        var session = source.Host.OpenConversation(Assert.Single(source.Store.ReadAgents("parent")).Id);
+        var complete = await session.InvokeAsync(() => session.CurrentCompletion, Token);
+        source.Settings.Update(s => s["subagentToolsEnabled"] = false);
+        release.SetResult();
+        await complete!.WaitAsync(TimeSpan.FromSeconds(6), Token);
+        var saved = Assert.Single(source.Store.ReadAgents("parent")).Payload.Element;
+        Assert.False(saved.TryGetProperty("subagentDeliveredResultId", out _));
+        var file = Path.Combine(paths.Root, "pending.agora");
+        await source.ExportArchiveAsync(file, new(true, false, false), Token);
+        using var archive = new NativeArchive(file, Token);
+        await using var target = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        Configure(target);
+        await target.ImportArchiveAsync(archive, new(NativeImportStrategy.Merge, NativeImportStrategy.Skip, NativeImportStrategy.Skip), Token);
+        await target.OpenAsync("parent", Token);
+        var restored = Assert.Single(target.Store.ReadAgents("parent")).Payload.Element;
+        Assert.Equal(saved.GetProperty("subagentResultId").GetString(), restored.GetProperty("subagentDeliveredResultId").GetString());
+        Assert.Empty(await target.Host.OpenConversation("parent").ReadQueueAsync());
+        Assert.Equal(3, pass);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AgentRunsInIsolationAndDeliversExactlyOnce(bool wait)
+    {
+        var parentPass = 0;
+        var notification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        string Next(JsonElement root)
+        {
+            var messages = root.GetProperty("messages");
+            if (root.GetProperty("model").GetString() == "worker")
+            {
+                if (!messages.ToString().Contains("worker task") || messages.ToString().Contains("private parent")) errors.Enqueue("history");
+                if (root.GetProperty("tools").ToString().Contains("agent_spawn")) errors.Enqueue("nested");
+                return Reply("worker answer");
+            }
+            int pass = Interlocked.Increment(ref parentPass);
+            if (pass == 1) return Calls(("agent_spawn", new { name = "worker name", task = "worker task", model_id = "Relay:worker" }));
+            if (pass == 2) return wait ? Calls(("agent_wait", new { timeout_ms = 5000 })) : Reply("initial");
+            if (messages.ToString().Contains("worker answer")) notification.TrySetResult();
+            else errors.Enqueue(messages.ToString());
+            return Reply("received");
+        }
+        using var client = new HttpClient(new Provider(Next));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, "https://example.invalid", false, ["root", "worker"]));
+        runtime.SetEnabledModels([new("Relay", "root"), new("Relay", "worker")]);
+        runtime.Settings.Update(s =>
+        {
+            s["subagentToolsEnabled"] = true;
+            s["subagentEnabledModels"] = new JsonArray("Relay:worker");
+        });
+        var config = runtime.ReadChatModels("Relay:root").Configuration!;
+        var run = await runtime.SendAsync("parent", "private parent", config, token: Token);
+        Assert.Equal(RunStatus.Completed, (await run!.Completion.WaitAsync(TimeSpan.FromSeconds(12), Token)).Status);
+        var child = Assert.Single(runtime.Store.ReadAgents("parent"));
+        await notification.Task.WaitAsync(TimeSpan.FromSeconds(8), Token);
+        Assert.Empty(errors);
+        var snapshot = runtime.Store.ReadSnapshot("parent")!;
+        Assert.Equal(wait ? 1 : 2, snapshot.Runs.Count);
+        var data = runtime.Store.ReadChatHeader(child.Id)!.Payload.Element;
+        Assert.Equal(data.GetProperty("subagentResultId").GetString(), data.GetProperty("subagentDeliveredResultId").GetString());
+        Assert.Equal(3, parentPass);
+        var file = Path.Combine(DesktopRuntimeTests.Paths().Root, "agents.agora");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await runtime.ExportArchiveAsync(file, new(true, false, false), Token);
+        using var archive = new NativeArchive(file, Token);
+        await using var restored = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        await restored.ImportArchiveAsync(archive, new(NativeImportStrategy.Merge, NativeImportStrategy.Skip, NativeImportStrategy.Skip), Token);
+        restored.Settings.Update(s => s["subagentToolsEnabled"] = true);
+        await restored.OpenAsync("parent", Token);
+        var imported = Assert.Single(restored.Store.ReadAgents("parent")).Payload.Element;
+        Assert.Equal(data.GetProperty("subagentResultId").GetString(), imported.GetProperty("subagentDeliveredResultId").GetString());
+        Assert.Empty(await restored.Host.OpenConversation("parent").ReadQueueAsync());
+        Assert.Equal(3, parentPass);
+    }
+}

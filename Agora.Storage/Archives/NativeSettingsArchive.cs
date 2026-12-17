@@ -12,7 +12,7 @@ public static class NativeSettingsArchive
         visualizeContextRollout contextCompactEnabled contextCompactPreserveSystemPrompt codeExecutionEnabled googleSearchEnabled
         thinkingEnabled thinkingBudgetEnabled openAiServiceTierEnabled openAiResponsesApiEnabled anthropicCacheEnabled
         titleGenerationEnabled titleGenerationNotificationsEnabled accessPastConversations accessSavedMemories accessActiveMemory
-        accessSkills ragSearchEnabled webSearchEnabled imageGenEnabled autoCacheEnabled showUncachedNotification autoUpdateCheck
+        accessSkills accessSkillsModify todoEnabled goalEnabled subagentToolsEnabled subagentDeleteEnabled ragSearchEnabled webSearchEnabled imageGenEnabled autoCacheEnabled showUncachedNotification autoUpdateCheck
         imageTranscriptionEnabled shellEnabled shellConfirmEnabled askUserEnabled automationToolsEnabled exactExecutionEnabled
         automationWakeLockEnabled proxyEnabled showDocumentationFab amoledEnabled dynamicColor blurEffectsEnabled reduceMotion
         stickToBottom parseInlineDollarMath autoWrapCodeBlocks hapticsEnabled detailedTokenUsage autoExpandActiveGroup
@@ -21,18 +21,18 @@ public static class NativeSettingsArchive
         selectedModel contextCompactPrompt thinkingLevel openAiServiceTier anthropicCacheTtl titleGenerationPrompt
         modelSearchMethod manualSearchMethod appLanguage webSearchProvider webSearchBaseUrl imageGenSize imageTranscriptionPrompt
         proxyType proxyHost proxyPort proxyUsername proxyBypass themeMode colorScheme toolCallDisplayMode
-        thinkingSegmentDisplayMode schemeStyle fontPreference customFontName
+        imageQualityMode subagentCapsuleDisplayMode thinkingSegmentDisplayMode schemeStyle fontPreference customFontName
         """);
     private static readonly HashSet<string> NullableStrings = Words("""
-        contextCompactModel titleGenerationModel activeRemoteEmbeddingModelId imageGenModel imageTranscriptionModel activeSystemPromptId
+        subagentRecommendedModel contextCompactModel titleGenerationModel activeRemoteEmbeddingModelId imageGenModel imageTranscriptionModel activeSystemPromptId
         """);
     private static readonly HashSet<string> Integers = Words("""
         contextTokenBudget contextCompactRetainCount contextCompactThresholdPercent thinkingBudgetTokens webSearchNumResults
-        searchContextWindow searchMatchLimit imageTranscriptionBatchSize
+        imageQualityMaxLongEdge imageQualityJpegQuality subagentMaxTotal subagentMaxConcurrent searchContextWindow searchMatchLimit imageTranscriptionBatchSize
         """);
     private static readonly HashSet<string> Numbers = Words("ragThreshold");
     private static readonly HashSet<string> NullableNumbers = Words("defaultTemperature defaultMaxTokens defaultTopP defaultFrequencyPenalty defaultPresencePenalty");
-    private static readonly HashSet<string> Sets = Words("customModels enabledModels imageTranscriptionEnabledModels");
+    private static readonly HashSet<string> Sets = Words("customModels enabledModels imageTranscriptionEnabledModels subagentEnabledModels");
     private static readonly HashSet<string> Maps = Words("modelAliases modelProviderNames providerBaseUrls");
     private static readonly Dictionary<string, HashSet<string>> Records = new(StringComparer.Ordinal)
     {
@@ -44,13 +44,18 @@ public static class NativeSettingsArchive
     private static readonly HashSet<string> Applied = Words("""
         contextTokenBudget contextCompactEnabled contextCompactModel contextCompactPrompt
         contextCompactRetainCount contextCompactPreserveSystemPrompt contextCompactThresholdPercent
+        imageQualityMode imageQualityMaxLongEdge imageQualityJpegQuality imageGenModel imageGenSize imageGenEnabled
+        imageTranscriptionEnabled imageTranscriptionModel imageTranscriptionPrompt imageTranscriptionBatchSize imageTranscriptionEnabledModels
+        webSearchEnabled webSearchProvider webSearchNumResults
+        accessSkillsModify todoEnabled goalEnabled subagentToolsEnabled subagentDeleteEnabled
+        subagentMaxTotal subagentMaxConcurrent subagentCapsuleDisplayMode subagentEnabledModels subagentRecommendedModel
         accessSavedMemories accessActiveMemory accessSkills shellEnabled shellConfirmEnabled automationToolsEnabled askUserEnabled
         visualizeContextRollout blurEffectsEnabled reduceMotion toolCallDisplayMode thinkingSegmentDisplayMode autoExpandActiveGroup activeSystemPromptId
         themeMode amoledEnabled colorScheme schemeStyle stickToBottom autoWrapCodeBlocks parseInlineDollarMath
         defaultTemperature defaultMaxTokens defaultTopP defaultFrequencyPenalty defaultPresencePenalty
         thinkingEnabled thinkingLevel thinkingBudgetEnabled thinkingBudgetTokens openAiServiceTierEnabled openAiServiceTier
         """);
-    private static readonly HashSet<string> ExecutionSwitches = Words("shellEnabled automationToolsEnabled");
+    private static readonly HashSet<string> ExecutionSwitches = Words("shellEnabled automationToolsEnabled subagentToolsEnabled subagentDeleteEnabled imageTranscriptionEnabled imageGenEnabled");
     private static readonly HashSet<string> All = new(Booleans.Concat(Strings).Concat(NullableStrings).Concat(Integers)
         .Concat(Numbers).Concat(NullableNumbers).Concat(Sets).Concat(Maps).Concat(Records.Keys), StringComparer.Ordinal);
 
@@ -129,7 +134,7 @@ public static class NativeSettingsArchive
         if (replace)
         {
             foreach (string key in Applied) settings.Remove(key);
-            settings.Remove("accessSkillsModify");
+            settings["localShellEnabled"] = false;
             foreach (string key in ExecutionSwitches) settings[key] = false;
         }
         foreach (string key in Applied)

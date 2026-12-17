@@ -35,7 +35,7 @@ public sealed partial class McpClient
             request.Headers.Remove("Accept");
             request.Headers.Add("Accept", "text/event-stream");
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) throw new IOException("MCP SSE HTTP status " + (int)response.StatusCode);
+            if (!response.IsSuccessStatusCode) throw ToolHttpRetry.Status(response);
             await using var body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             await foreach (var item in ServerSentEvents.ReadAsync(body, cancellationToken: token).ConfigureAwait(false))
             {
@@ -84,7 +84,7 @@ public sealed partial class McpClient
             using var request = Message(HttpMethod.Post, endpoint);
             request.Content = new StringContent(envelope.ToJsonString(), Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) throw new IOException("MCP POST HTTP status " + (int)response.StatusCode);
+            if (!response.IsSuccessStatusCode) throw ToolHttpRetry.Status(response);
             if (id is null) return null;
             if (response.StatusCode != HttpStatusCode.Accepted && response.Content.Headers.ContentLength != 0)
             {

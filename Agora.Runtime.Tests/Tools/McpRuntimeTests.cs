@@ -36,7 +36,7 @@ public sealed class McpRuntimeTests
                 JsonSerializer.Serialize(new { jsonrpc = "2.0", id, result }), token);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        await runtime.Mcp.ConfigureAsync(new("synthetic", "Local MCP", mcp.Endpoint, enabled: true), TestContext.Current.CancellationToken);
+        await runtime.SaveMcpAsync(new("synthetic", "Local MCP", mcp.Endpoint, enabled: true), TestContext.Current.CancellationToken);
         Assert.Equal("connected", Assert.Single(runtime.Mcp.Snapshots).Status);
         var tool = Assert.Single(runtime.Mcp.Tools);
         Assert.Equal(McpRegistry.PublicName("synthetic", "echo.remote"), tool.Name);
@@ -45,7 +45,7 @@ public sealed class McpRuntimeTests
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
             var response = Interlocked.Increment(ref count) == 1 ? JsonSerializer.Serialize(new { choices = new[] { new {
-                delta = new { tool_calls = new[] { new { index = 0, id = "remote_call", function = new { name = tool.Name, arguments = "{\"value\":\"answer\"}" } } } }, finish_reason = "tool_calls" } } }) :
+                delta = new { tool_calls = new[] { new { index = 0, id = "remote_call", function = new { name = "mcp_call_tool", arguments = JsonSerializer.Serialize(new { tool_id = tool.Name, arguments = new { value = "answer" } }) } } } }, finish_reason = "tool_calls" } } }) :
                 "{\"choices\":[{\"delta\":{\"content\":\"mcp round complete\"},\"finish_reason\":\"stop\"}]}";
             await LoopbackProviderServer.WriteAsync(stream, "data: " + response + "\n\ndata: [DONE]\n\n", token);
         });
@@ -55,8 +55,10 @@ public sealed class McpRuntimeTests
         Assert.False(headers[0].ContainsKey("Mcp-Session-Id"));
         Assert.All(headers.Skip(1), h => Assert.Equal("synthetic-session", h["Mcp-Session-Id"]));
         Assert.Contains(runtime.Store.ReadSnapshot("c")!.Messages, row => row.Payload.Json.Contains("mcp returned answer"));
-        await runtime.Mcp.ConfigureAsync(new("synthetic", "Local MCP", mcp.Endpoint), TestContext.Current.CancellationToken);
+        await runtime.SaveMcpAsync(new("synthetic", "Local MCP", mcp.Endpoint), TestContext.Current.CancellationToken);
         Assert.Empty(runtime.Mcp.Tools);
+        Assert.Contains(runtime.Store.ReadSnapshot("c")!.Messages, row =>
+            row.Payload.Json.Contains("toolDisplayName") && row.Payload.Json.Contains("echo.remote") && row.Payload.Json.Contains("Local MCP"));
         using var args = JsonDocument.Parse("{}");
         Assert.True((await tool.ExecuteAsync(args.RootElement, TestContext.Current.CancellationToken)).IsError);
     }

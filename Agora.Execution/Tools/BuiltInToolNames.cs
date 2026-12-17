@@ -29,6 +29,16 @@ internal static class BuiltInToolNames
         "delete_task" => "task_delete",
         "start_loop" => "loop_start",
         "stop_loop" => "loop_stop",
+        "read_todo" => "todo_read",
+        "update_todo" => "todo_update",
+        "view_image" => "file_view_image",
+        "spawn_agent" => "agent_spawn",
+        "send_agent_message" => "agent_send_message",
+        "wait_agents" => "agent_wait",
+        "list_agents" => "agent_list",
+        "stop_agent" => "agent_stop",
+        "delete_agent" => "agent_delete",
+        "generate_image" => "image_generate",
         _ => name
     };
 }

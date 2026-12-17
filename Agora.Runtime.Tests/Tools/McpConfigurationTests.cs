@@ -49,7 +49,7 @@ public sealed class McpConfigurationTests
             runtime.Settings.Update(root => root["unknown"] = true);
             await runtime.SaveMcpAsync(new("s", "Synthetic", new Uri("http://127.0.0.1/mcp"), enabled: true,
                 headers: new Dictionary<string, string> { ["Authorization"] = "synthetic-session-secret" }), TestContext.Current.CancellationToken);
-            Assert.Equal(1, calls);
+            Assert.Equal(4, calls); // Initial request plus three transient retries.
             Assert.DoesNotContain("synthetic-session-secret", File.ReadAllText(paths.Settings));
             Assert.DoesNotContain("Authorization", File.ReadAllText(paths.Settings));
             Assert.True(runtime.Settings.Read().Element.GetProperty("unknown").GetBoolean());
@@ -58,7 +58,7 @@ public sealed class McpConfigurationTests
         var saved = Assert.Single(reopened.McpConfigurations);
         Assert.True(saved.Enabled); Assert.True(saved.RequiresHeaders); Assert.Empty(saved.Headers);
         await reopened.RefreshMcpAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(1, calls);
+        Assert.Equal(4, calls);
         await reopened.RemoveMcpAsync(saved.Id, TestContext.Current.CancellationToken);
         Assert.Empty(reopened.McpConfigurations);
         Assert.True(reopened.Settings.Read().Element.GetProperty("unknown").GetBoolean());

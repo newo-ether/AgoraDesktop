@@ -25,7 +25,20 @@ public static class NativeDraftMediaProcessor
     };
 
     public static async Task<DraftAttachment> PrepareAsync(DraftAttachment item, CancellationToken token)
+        => await PrepareAsync(item, token, new ModelImagePolicy()).ConfigureAwait(false);
+
+    internal static async Task<DraftAttachment> PrepareAsync(DraftAttachment item, CancellationToken token, ModelImagePolicy policy)
     {
+        string edge = policy.Edge.ToString(CultureInfo.InvariantCulture);
+        string Publish(string path)
+        {
+            CheckArtifact(path, 0);
+            var artifact = policy.Prepare(File.ReadAllBytes(path));
+            var prepared = Path.ChangeExtension(path, artifact.Extension);
+            File.WriteAllBytes(prepared, artifact.Bytes);
+            if (prepared != path) File.Delete(path);
+            return prepared;
+        }
         if (!File.Exists(item.StagedPath) || new FileInfo(item.StagedPath).Length > FileLimit)
             throw new InvalidDataException("Staged media is missing or exceeds20MiB.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -48,8 +61,8 @@ public static class NativeDraftMediaProcessor
                     token.ThrowIfCancellationRequested(); CheckSpace(directory);
                     string prefix = Path.Combine(directory, "page-" + page.ToString(CultureInfo.InvariantCulture));
                     await RunAsync("pdftoppm", ["-f", page.ToString(CultureInfo.InvariantCulture), "-l", page.ToString(CultureInfo.InvariantCulture),
-                        "-singlefile", "-scale-to", "1536", "-jpeg", item.StagedPath, prefix], directory, token).ConfigureAwait(false);
-                    string path = prefix + ".jpg"; total = CheckArtifact(path, total); previews.Add(path);
+                        "-singlefile", "-scale-to", edge, "-png", item.StagedPath, prefix], directory, token).ConfigureAwait(false);
+                    string path = Publish(prefix + ".png"); total = CheckArtifact(path, total); previews.Add(path);
                 }
                 return item with { State = "selecting", Error = null, Path = previews[0], PageCount = pages, Previews = previews.ToArray(), Artifacts = null };
             }
@@ -67,10 +80,10 @@ public static class NativeDraftMediaProcessor
             {
                 token.ThrowIfCancellationRequested(); CheckSpace(directory);
                 long position = extract ? (long)Math.Min((double)index * item.IntervalMs!.Value, Math.Max(0, duration - 1)) : 0;
-                string path = Path.Combine(directory, "frame-" + index.ToString(CultureInfo.InvariantCulture) + ".jpg");
+                string path = Path.Combine(directory, "frame-" + index.ToString(CultureInfo.InvariantCulture) + ".png");
                 await RunAsync("ffmpeg", ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm,avi", "-ss", (position / 1000d).ToString("0.###", CultureInfo.InvariantCulture),
-                    "-i", item.StagedPath, "-frames:v", "1", "-vf", "scale=1536:1536:force_original_aspect_ratio=decrease", "-q:v", "3", "-y", path], directory, token).ConfigureAwait(false);
-                bytes = CheckArtifact(path, bytes); frames.Add(path);
+                    "-i", item.StagedPath, "-frames:v", "1", "-vf", $"scale=min({edge}\\,iw):min({edge}\\,ih):force_original_aspect_ratio=decrease", "-y", path], directory, token).ConfigureAwait(false);
+                path = Publish(path); bytes = CheckArtifact(path, bytes); frames.Add(path);
             }
             return item with { State = extract ? "ready" : "selecting", Error = null, Path = frames[0], DurationMs = duration,
                 Previews = frames.ToArray(), Artifacts = extract ? frames.ToArray() : null };

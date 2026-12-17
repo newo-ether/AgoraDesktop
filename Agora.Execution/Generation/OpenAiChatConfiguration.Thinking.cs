@@ -5,6 +5,9 @@ namespace Agora.Execution;
 
 public sealed partial class OpenAiChatConfiguration
 {
+    public bool SupportsDeepSeekSearch => Protocol == ProviderProtocol.OpenAiChat && ApiModel == "deepseek-flash" &&
+        (Model.StartsWith("DeepSeek:", StringComparison.OrdinalIgnoreCase) || Endpoint.Host == "api.deepseek.com");
+
     internal void ApplyGenerationControls(JsonObject options, DesktopThinkingOptions settings, bool configured)
     {
         bool enabled = settings.Enabled && settings.Effort != "none";
@@ -53,6 +56,12 @@ public sealed partial class OpenAiChatConfiguration
             return;
         }
         if (options.ContainsKey("reasoning_effort") || options.ContainsKey("thinking") || options.ContainsKey("enable_thinking") || options.ContainsKey("thinking_budget")) return;
+        if (SupportsDeepSeekSearch)
+        {
+            options["thinking"] = new JsonObject { ["type"] = enabled ? "enabled" : "disabled" };
+            if (enabled) options["reasoning_effort"] = NearestEffort(effort, ["low", "high", "max"]);
+            return;
+        }
         string host = Endpoint.Host.ToLowerInvariant();
         bool qwen38 = model is "qwen3.8-max" or "qwen3.8-flash" or "qwen3.8-27b" or "qwen3.8-2.4t-a95b" ||
             model.StartsWith("qwen3.8-max-", StringComparison.Ordinal) || model.StartsWith("qwen3.8-flash-", StringComparison.Ordinal);

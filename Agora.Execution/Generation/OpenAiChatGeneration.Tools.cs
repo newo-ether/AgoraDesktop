@@ -21,11 +21,12 @@ public sealed partial class OpenAiChatGeneration
                 "provider-" + identity.Pass);
             var admission = await context.DispatchAsync(new ConversationCommand.ProviderPassRequested(effect)).ConfigureAwait(false);
             RequireEffect<RunEffect.StartProviderPass>(admission, context);
+            var imagePass = configuration.BeginImagePass(context);
             async Task<OpenAiChatRequest> Compile(CancellationToken token)
             {
                 var graph = store.ReadSnapshot(identity.ConversationId) ?? throw new InvalidDataException("Generation graph is missing.");
                 var model = graph.Messages.Single(m => m.Id == context.ModelMessageId);
-                var request = await OpenAiChatContext.CompileAsync(graph, model.ParentId!, configuration, token,
+                var request = await OpenAiChatContext.CompileAsync(graph, model.ParentId!, imagePass, token,
                     tools is null || configuration.ToolsDisabled ? null : System.Text.Json.JsonSerializer.SerializeToElement(tools.Definitions())).ConfigureAwait(false);
                 if (tools is null || configuration.ToolsDisabled) return request;
                 var payload = JsonNode.Parse(request.Payload.GetRawText())!.AsObject();
@@ -36,13 +37,28 @@ public sealed partial class OpenAiChatGeneration
                     ProviderProtocol.Gemini => GeminiRequest.CompileTools(tools.Definitions()),
                     _ => tools.Definitions()
                 };
-                foreach (var hosted in tools.Hosted) definitions.Add(hosted?.DeepClone());
+                foreach (var hosted in tools.Hosted)
+                {
+                    if (hosted?["type"]?.GetValue<string>() == "deepseek_web_search" && definitions.Count != 0 &&
+                        (payload["thinking"] as JsonObject)?["type"]?.GetValue<string>() != "enabled") continue;
+                    definitions.Add(hosted?.DeepClone());
+                }
                 if (definitions.Count != 0) payload["tools"] = definitions;
                 else payload.Remove("tools");
                 return new OpenAiChatRequest(configuration.Endpoint, System.Text.Json.JsonSerializer.SerializeToElement(payload),
                     configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
             }
-            var initial = await Compile(context.CancellationToken).ConfigureAwait(false);
+            OpenAiChatRequest initial;
+            try { initial = await Compile(context.CancellationToken).ConfigureAwait(false); }
+            catch (TranscriptionException error)
+            {
+                var rejected = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(
+                    effect, ProviderPassResult.Failed)).ConfigureAwait(false);
+                RequireEffect<RunEffect.ProviderPassAccepted>(rejected, context);
+                var failure = new ProviderOutputAccumulator { Transcriptions = imagePass.PassTranscription?.Segments };
+                failure.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, error.Message)));
+                return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, failure.Snapshot());
+            }
             bool first = true;
             Task<OpenAiChatRequest> Recompile(CancellationToken token)
             {
@@ -50,7 +66,7 @@ public sealed partial class OpenAiChatGeneration
                 return Compile(token);
             }
             var output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
-                retry: true, recompile: Recompile).ConfigureAwait(false);
+                retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments).ConfigureAwait(false);
             var snapshot = output.Snapshot().Element;
             var hasText = snapshot.TryGetProperty("text", out var text) && !string.IsNullOrWhiteSpace(text.GetString());
             var hasThought = snapshot.TryGetProperty("thoughts", out var thought) && !string.IsNullOrWhiteSpace(thought.GetString());
@@ -71,17 +87,30 @@ public sealed partial class OpenAiChatGeneration
             var batch = RequireEffect<RunEffect.ExecuteToolBatch>(
                 await context.DispatchAsync(new ConversationCommand.ToolBatchRequested(effect)).ConfigureAwait(false), context);
             var rows = new List<StoredMessage>();
+            var acknowledgements = new HashSet<ShellAcknowledgement>();
             foreach (var call in output.ReadyTools)
             {
-                var value = await tools.ExecuteAsync(call, context.CancellationToken).ConfigureAwait(false);
+                async Task Progress(string text, int? percent)
+                {
+                    context.CancellationToken.ThrowIfCancellationRequested();
+                    output.ToolProgress(call.StreamKey, text, percent);
+                    if (!await context.CheckpointAsync(StoredMessageStatus.ToolCalling, output.Snapshot()).ConfigureAwait(false))
+                        throw new OperationCanceledException("Tool progress lost its execution owner.", context.CancellationToken);
+                }
+                var value = await tools.ExecuteAsync(call, context.CancellationToken, batch.Identity, Progress).ConfigureAwait(false);
                 context.CancellationToken.ThrowIfCancellationRequested();
-                output.CompleteTool(call.StreamKey, value);
+                using var artifacts = new ToolImageBatch();
+                value = await artifacts.PrepareAsync(value, configuration, call.Name is "image_generate" or "generate_image",
+                    context.CancellationToken).ConfigureAwait(false);
+                output.CompleteTool(call.StreamKey, value, artifacts.Metadata);
                 if (!await context.CheckpointAsync(StoredMessageStatus.ToolCalling, output.Snapshot()).ConfigureAwait(false))
                     throw new OperationCanceledException("Tool output lost its execution owner.", context.CancellationToken);
+                artifacts.Accept();
+                if (value.ShellReceipt is { } receipt) acknowledgements.Add(receipt);
                 var payload = new JsonObject { ["text"] = "", ["segments"] = new JsonArray(new JsonObject
                 {
                     ["type"] = "tool", ["toolCallId"] = call.Id, ["toolName"] = call.Name,
-                    ["toolResult"] = value.Content, ["toolState"] = value.IsError ? "failed" : "succeeded"
+                    ["toolResult"] = ShellToolText.Render(call.Name, call.Arguments, value.Content), ["toolState"] = value.IsError ? "failed" : "succeeded"
                 }) };
                 rows.Add(new StoredMessage(Guid.NewGuid().ToString("N"), identity.ConversationId, context.ModelMessageId,
                     identity.RunId, 0, StoredMessageRole.User, StoredMessageStatus.Success,
@@ -91,6 +120,9 @@ public sealed partial class OpenAiChatGeneration
                 await context.DispatchAsync(new ConversationCommand.ToolBatchCompleted(batch.Identity)).ConfigureAwait(false), context);
             if (!await context.ContinueToolsAsync(commit.Identity, output.Snapshot(), rows).ConfigureAwait(false))
                 throw new OperationCanceledException("Tool continuation lost its execution owner.", context.CancellationToken);
+            // Acknowledge only after the full structured result crossed the durable tool boundary.
+            if (acknowledgements.Count > 0)
+                await Task.WhenAll(acknowledgements.Select(a => a.SendAsync(context.CancellationToken))).ConfigureAwait(false);
             // Tool rows are durable before Compact/FIFO evaluation. The next pass still owns Stop.
             if (ToolBoundaryPreparation is { } prepare)
                 await prepare(context, configuration, tools).ConfigureAwait(false);

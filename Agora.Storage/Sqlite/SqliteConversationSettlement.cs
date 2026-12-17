@@ -21,7 +21,7 @@ public sealed partial class SqliteConversationStore
     }
 
     public bool FinishRun(RunEffectIdentity identity, RunStatus status, RunEndReason reason,
-        IReadOnlyList<StoredCheckpoint> checkpoints, long at, bool markConversationUnread)
+        IReadOnlyList<StoredCheckpoint> checkpoints, long at, bool markConversationUnread, bool intermediate = false)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(checkpoints);
@@ -77,6 +77,8 @@ public sealed partial class SqliteConversationStore
                 ("$id", run.Id), ("$c", run.ConversationId), ("$pass", run.CurrentPass));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at,unread=CASE WHEN $unread=1 THEN 1 ELSE unread END WHERE id=$c",
                 ("$at", at), ("$unread", markConversationUnread), ("$c", run.ConversationId));
+            if (!intermediate && !after.Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal)))
+                RecordAgentCompletion(transaction, identity.ConversationId, status, after, at);
             CommitChange(transaction, identity.ConversationId);
             return true;
         }
@@ -109,6 +111,9 @@ public sealed partial class SqliteConversationStore
                     Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c AND parent_id IS $parent",
                         ("$c", run.ConversationId), ("$parent", edge.ParentId));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$c", ("$at", at), ("$c", run.ConversationId));
+            var interrupted = ReadMessages(transaction, expected.ConversationId).Where(m => m.RunId == run.Id).ToArray();
+            if (!interrupted.Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal)))
+                RecordAgentCompletion(transaction, expected.ConversationId, RunStatus.Failed, interrupted, at);
             CommitChange(transaction, expected.ConversationId);
             return true;
         }

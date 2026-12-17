@@ -109,9 +109,14 @@ public sealed partial class SqliteConversationStore
             if (actual != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
                 throw new InvalidOperationException("Conversation changed or is generating.");
             Execute(transaction, "PRAGMA defer_foreign_keys=ON");
-            foreach (var table in new[] { "message_selections", "run_selections", "messages", "runs" })
-                Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$id", ("$id", expected.Id));
-            Execute(transaction, "DELETE FROM conversations WHERE id=$id", ("$id", expected.Id));
+            foreach (var id in AgentIds(transaction, expected.Id).Append(expected.Id))
+            {
+                if (ReadRuns(transaction, id).Any(run => run.IsLive))
+                    throw new InvalidOperationException("Wait for subagents to finish before deleting the conversation.");
+                foreach (var table in new[] { "message_selections", "run_selections", "messages", "runs" })
+                    Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$id", ("$id", id));
+                Execute(transaction, "DELETE FROM conversations WHERE id=$id", ("$id", id));
+            }
             CommitChange(transaction, expected.Id);
             return true;
         }

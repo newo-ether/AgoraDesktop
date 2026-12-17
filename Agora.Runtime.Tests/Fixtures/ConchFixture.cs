@@ -11,6 +11,7 @@ internal sealed class ConchFixture : HttpMessageHandler
     public const string Credential = "synthetic-conch-session";
     private readonly HttpMessageInvoker provider = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
     private readonly WindowsX25519 key = new();
+    public Func<string, JsonElement, object>? Respond { get; init; }
     public List<string> Paths { get; } = [];
     public string State { get; set; } = "succeeded";
     public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -38,7 +39,8 @@ internal sealed class ConchFixture : HttpMessageHandler
             string path = request.RequestUri!.AbsolutePath;
             lock (Paths) Paths.Add(path);
             object result;
-            if (path == "/jobs/start") { Started.TrySetResult(); result = new { job_id = "synthetic-job" }; }
+            if (Respond is not null) result = Respond(path, document.RootElement);
+            else if (path == "/jobs/start") { Started.TrySetResult(); result = new { job_id = "synthetic-job" }; }
             else if (path == "/jobs/stop") { State = "stopped"; Stopped.TrySetResult(); result = new { job_id = "synthetic-job", state = State }; }
             else if (path == "/jobs/get") { Polled.TrySetResult(); result = new { job_id = "synthetic-job", state = State, output = "remote synthetic output", exit_code = 0 }; }
             else result = new { content = "synthetic file", returned_bytes = 14, truncated = false };

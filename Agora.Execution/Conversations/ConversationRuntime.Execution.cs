@@ -114,7 +114,7 @@ public sealed partial class ConversationRuntime
                 _ => StoredMessageStatus.Error
             };
             success = store.FinishRun(effect.Identity, effect.Status, effect.Reason,
-                [new StoredCheckpoint(work.CurrentModelId, messageStatus, outcome.Patch)], Now(), effect.MarkConversationUnread);
+                [new StoredCheckpoint(work.CurrentModelId, messageStatus, outcome.Patch)], Now(), effect.MarkConversationUnread, work.Handoff || work.AutomaticCompact);
         }
         catch (Exception error) { failure = error; }
         await InvokeOwnedAsync(() => Apply(new ConversationCommand.FinalizationCompleted(effect.Identity, success))).ConfigureAwait(false);

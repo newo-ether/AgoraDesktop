@@ -126,6 +126,7 @@ public sealed class StructuredPromptIntegrationTests
             await LoopbackProviderServer.WriteAsync(stream, response, token);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.Settings.Update(root => root["accessSkills"] = true);
         var entry = Prompt();
         entry["systemItems"] = new JsonArray(Item("CUSTOM", "skills:"), Item("PREDEFINED", "skill_catalog"));
         runtime.Settings.Update(root => { root["systemPrompts"] = new JsonArray(entry); root["activeSystemPromptId"] = "structured"; });
@@ -134,7 +135,8 @@ public sealed class StructuredPromptIntegrationTests
         using var first = JsonDocument.Parse((await server.NextRequestAsync(Token)).Body);
         using var second = JsonDocument.Parse((await server.NextRequestAsync(Token)).Body);
         Assert.Equal("skills:", first.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
-        Assert.Contains("fresh catalog", second.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
+        Assert.Contains("<available_skills>\nUse the skill file tools to read a relevant skill before following it. " +
+            "Only names and descriptions are preloaded.\n- new.md: fresh catalog\n</available_skills>", second.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         var messages = second.RootElement.GetProperty("messages").EnumerateArray().ToArray();
         Assert.Equal("", messages.Single(message => message.TryGetProperty("tool_calls", out _)).GetProperty("content").GetString());
         Assert.DoesNotContain("U[", messages.Single(message => message.GetProperty("role").GetString() == "tool").GetProperty("content").GetString()!);

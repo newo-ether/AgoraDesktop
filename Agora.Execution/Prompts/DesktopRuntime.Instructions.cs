@@ -14,11 +14,15 @@ public sealed partial class DesktopRuntime
         Skills = new(Path.Combine(Paths.Root, "skills", "skill_db"), "skill_meta.json");
     }
 
+    public bool SkillReadEnabled => ReadSwitch("accessSkills", false);
+    public bool SkillModifyPreference => ReadSwitch("accessSkillsModify", SkillReadEnabled);
+    public bool SkillModifyEnabled => SkillReadEnabled && SkillModifyPreference;
+
     public AskUserController Questions { get; } = new();
     private AgentToolRegistry Tools(string conversationId, OpenAiChatConfiguration configuration) => BuildTools(conversationId, configuration, false);
     private OpenAiChatConfiguration ResolveInstructions(OpenAiChatConfiguration configuration, string? conversationId = null, string? promptId = null) =>
-        ResolveGenerationParameters(configuration, conversationId).WithPromptProjection(token => ResolveConversationPromptAsync(configuration, conversationId, token, promptId))
-            .WithMediaRoot(Path.Combine(Paths.Root, "media"));
+        ConfigureImages(ResolveGenerationParameters(configuration, conversationId).WithPromptProjection(token => ResolveConversationPromptAsync(configuration, conversationId, token, promptId))
+            .WithMediaRoot(Path.Combine(Paths.Root, "media")));
 
     private IReadOnlyDictionary<string, string> BuildPromptValues(string model, IEnumerable<string> referencedVariables)
     {
@@ -29,7 +33,7 @@ public sealed partial class DesktopRuntime
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
         return PromptTemplate.Values(DateTimeOffset.Now, model, active,
-            variables.Contains("skill_catalog") && ReadSwitch("accessSkills", true) ? Skills.Catalog() : "",
+            variables.Contains("skill_catalog") && SkillReadEnabled ? Skills.SkillCatalog() : "",
             variables.Contains("memory_catalog") && ReadSwitch("accessSavedMemories", true) ? Memories.Catalog() : "");
     }
 }

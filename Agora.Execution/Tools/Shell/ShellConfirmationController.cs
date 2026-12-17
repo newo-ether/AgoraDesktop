@@ -23,10 +23,10 @@ public sealed class ShellConfirmationController
         if (this.timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
     }
 
-    public async Task<bool> ConfirmAsync(string conversationId, string server, string summary, CancellationToken token)
+    public async Task<bool> ConfirmAsync(string conversationId, string server, string summary, CancellationToken token, string? trustKey = null)
     {
         token.ThrowIfCancellationRequested();
-        lock (gate) if (!enabled() || trusted.Contains(server)) return true;
+        lock (gate) if (!enabled() || trusted.Contains(trustKey ?? server)) return true;
         await prompts.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -34,7 +34,7 @@ public sealed class ShellConfirmationController
             lock (gate)
             {
                 token.ThrowIfCancellationRequested();
-                if (!enabled() || trusted.Contains(server)) return true;
+                if (!enabled() || trusted.Contains(trustKey ?? server)) return true;
                 pending = new ShellConfirmation(checked(++sequence), conversationId, server, summary);
                 answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 response = answer.Task;
@@ -43,7 +43,7 @@ public sealed class ShellConfirmationController
             try
             {
                 var result = await response.WaitAsync(timeout, token).ConfigureAwait(false);
-                lock (gate) if (result.Allow && result.Trust) trusted.Add(server);
+                lock (gate) if (result.Allow && result.Trust) trusted.Add(trustKey ?? server);
                 return result.Allow;
             }
             catch (TimeoutException) { return false; }

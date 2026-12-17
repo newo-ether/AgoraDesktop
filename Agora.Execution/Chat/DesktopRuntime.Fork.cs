@@ -41,6 +41,8 @@ public sealed partial class DesktopRuntime
             var messageIds = messages.Keys.ToDictionary(key => key, key => ForkMessageId(key), StringComparer.Ordinal);
             var payload = JsonNode.Parse(source.Conversation.Payload.Json)!.AsObject();
             foreach (string key in new[] { "isPinned", "agoraDesktopArchivedLoops", "selectedBranchesJson", "selectedRunBranchesJson" }) payload.Remove(key);
+            foreach (var key in new[] { "parentConversationId", "subagentResultJson", "subagentResultId", "subagentResultStatus", "subagentDeliveredResultId" })
+                payload.Remove(key);
             payload["taskId"] = null; payload["origin"] = "user"; payload["graduated"] = false;
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var conversation = new StoredConversation(id, source.Conversation.Title, source.Conversation.ModelId, now, now,

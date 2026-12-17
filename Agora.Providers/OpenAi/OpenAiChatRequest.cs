@@ -94,6 +94,10 @@ public sealed class OpenAiChatRequest
         catch { request.Dispose(); throw; }
     }
 
+    public bool HasDeepSeekSearch => Protocol == ProviderProtocol.OpenAiChat &&
+        Payload.TryGetProperty("tools", out var tools) && tools.ValueKind == JsonValueKind.Array &&
+        tools.EnumerateArray().Any(t => t.GetProperty("type").GetString() == "deepseek_web_search");
+
     private static void Validate(JsonElement root)
     {
         Require(root.ValueKind == JsonValueKind.Object, "body must be an object");
@@ -156,8 +160,18 @@ public sealed class OpenAiChatRequest
         if (!root.TryGetProperty("tools", out var tools) || tools.ValueKind == JsonValueKind.Null) return;
         Require(tools.ValueKind == JsonValueKind.Array, "tools must be an array");
         var names = new HashSet<string>(StringComparer.Ordinal);
+        bool search = false;
         foreach (var tool in tools.EnumerateArray())
         {
+            if (tool.ValueKind == JsonValueKind.Object && String(tool, "type") == "deepseek_web_search")
+            {
+                Require(!search && tool.EnumerateObject().Count() == 1 && String(root, "model") == "deepseek-flash" &&
+                    (tools.GetArrayLength() == 1 || root.TryGetProperty("thinking", out var thinking) &&
+                        thinking.ValueKind == JsonValueKind.Object && String(thinking, "type") == "enabled"),
+                    "DeepSeek web search requires deepseek-flash and thinking when combined with functions");
+                search = true;
+                continue;
+            }
             Require(tool.ValueKind == JsonValueKind.Object && String(tool, "type") == "function", "invalid tool definition");
             var function = Object(tool, "function");
             var name = String(function, "name");
