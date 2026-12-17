@@ -32,12 +32,20 @@ public sealed partial class MarkdownView
         else if (_streaming && source.Length > prefix)
             _births.Add(new FadeRange(prefix, source.Length, now));
 
-        foreach (var text in _fading.Keys) text.OpacityMask = null;
-        _fading.Clear();
-        if (_births.Count == 0) { _fadeClock.Stop(); return; }
+        if (_births.Count == 0)
+        {
+            foreach (var text in _fading.Keys) text.OpacityMask = null;
+            _fading.Clear();
+            _fadeClock.Stop();
+            return;
+        }
+        // Retained paragraphs keep their current alpha until the next paint.
+        // Clearing every mask here can expose one fully opaque frame per delta.
+        var expired = new HashSet<WebSearchText>(_fading.Keys);
         foreach (var block in _text)
         {
             if (block is not WebSearchText text) continue;
+            if (_fading.TryGetValue(text, out var previous)) previous.Clear();
             var map = text.SourcePositions;
             int birth = 0;
             for (int i = 0; i < map.Length; i++)
@@ -50,8 +58,14 @@ public sealed partial class MarkdownView
                 var range = _births[birth];
                 while (i + 1 < map.Length && map[i + 1] >= range.Start && map[i + 1] < range.End) i++;
                 if (!_fading.TryGetValue(text, out var spans)) _fading.Add(text, spans = new());
+                expired.Remove(text);
                 spans.Add(new FadeRange(first, i + 1, range.Born));
             }
+        }
+        foreach (var text in expired)
+        {
+            text.OpacityMask = null;
+            _fading.Remove(text);
         }
         if (_fading.Count > 0)
         {

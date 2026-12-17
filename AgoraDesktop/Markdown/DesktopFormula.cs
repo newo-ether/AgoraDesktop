@@ -29,6 +29,11 @@ public sealed class DesktopFormula : Control
             DisplayErrorInline = false, LaTeX = formula };
         try
         {
+            if (painter.ErrorMessage is not null)
+            {
+                string adapted = FormulaCompatibility.Adapt(formula);
+                if (adapted != formula) painter.LaTeX = adapted;
+            }
             var bounds = painter.Measure();
             HasError = painter.ErrorMessage is not null || bounds.Width <= 0 || bounds.Height <= 0;
             baseline = -bounds.Top;

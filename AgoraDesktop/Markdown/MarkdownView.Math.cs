@@ -4,6 +4,9 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Documents;
+using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Layout;
 using Markdig.Syntax.Inlines;
 
@@ -11,6 +14,22 @@ namespace AgoraDesktop;
 
 public sealed partial class MarkdownView
 {
+    private static bool HasOpenDisplayMath(string text)
+    {
+        string? close = null;
+        for (int i = 0; i + 1 < text.Length; i++)
+        {
+            if (text[i] is not ('\\' or '$')) continue;
+            var pair = text.AsSpan(i, 2);
+            if (close != null && pair.SequenceEqual(close)) close = null;
+            else if (close == null && pair.SequenceEqual(@"\[")) close = @"\]";
+            else if (close == null && pair.SequenceEqual("$$")) close = "$$";
+            else if (text[i] != '\\') continue;
+            i++;
+        }
+        return close != null;
+    }
+
     private Control MathParagraph(ContainerInline? inline, string source)
     {
         if (inline is null || !inline.OfType<MarkdownMathInline>().Any(math => math.Display)) return InlineText(inline, source);
@@ -53,6 +72,35 @@ public sealed partial class MarkdownView
             if (pending.Count == 0) return;
             panel.Children.Add(InlineText(pending.ToArray(), source)); pending.Clear();
         }
+    }
+
+    // Reuse already-shaped formulas while the surrounding paragraph grows.
+    // Scope the lookup to the block being replaced, including nested bold/link spans.
+    private readonly Dictionary<(int Offset, string Source), (InlineCollection Owner, InlineUIContainer Inline)> _reusableMath = new();
+
+    private void CollectFormulaInlines(Control control)
+    {
+        if (control is WebSearchText { Inlines: { } inlines }) Collect(inlines);
+        else foreach (var child in control.GetLogicalChildren().OfType<Control>()) CollectFormulaInlines(child);
+
+        void Collect(InlineCollection items)
+        {
+            foreach (var item in items)
+                if (item is Span span) Collect(span.Inlines);
+                else if (item is InlineUIContainer { Child: Control { Tag: MarkdownMathInline math } } container)
+                    _reusableMath[(math.Span.Start, math.Original)] = (items, container);
+        }
+    }
+
+    private InlineUIContainer? FormulaInline(MarkdownMathInline math)
+    {
+        if (_reusableMath.Remove((math.Span.Start, math.Original), out var prior))
+        {
+            prior.Owner.Remove(prior.Inline);
+            return prior.Inline;
+        }
+        var control = FormulaControl(math);
+        return control is null ? null : new InlineUIContainer(control) { BaselineAlignment = BaselineAlignment.Baseline };
     }
 
     private Control? FormulaControl(MarkdownMathInline math)

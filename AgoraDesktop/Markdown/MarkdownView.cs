@@ -44,7 +44,7 @@ public sealed partial class MarkdownView : StackPanel
     }
     private bool _parsing;
     private long _revision;
-    private readonly List<(string Signature, Control Control)> _blocks = new();
+    private readonly List<(string Signature, Control Control, int Tail)> _blocks = new();
     private readonly List<SelectableTextBlock> _text = new();
     public string Source => _source;
     public bool IsStreaming => _streaming;
@@ -116,22 +116,31 @@ public sealed partial class MarkdownView : StackPanel
     private void Publish((Block Block, string Signature)[] parsed, string source)
     {
         int previousEnd = -1;
-        var next = new List<(string Signature, Control Control)>();
+        var next = new List<(string Signature, Control Control, int Tail)>();
         for (int index = 0; index < parsed.Length; index++)
         {
             var (block, signature) = parsed[index];
             int newlines = CountBreaks(source, previousEnd + 1, block.Span.Start);
             int tail = index == parsed.Length - 1 ? CountBreaks(source, block.Span.End + 1, source.Length) : 0;
             double gap = _thought ? 5 : 8;
-            signature = $"{newlines}:{tail}:{signature}";
+            signature = $"{newlines}:{signature}";
             Control control;
-            if (index < _blocks.Count && _blocks[index].Signature == signature) control = _blocks[index].Control;
+            if (index < _blocks.Count && _blocks[index].Signature == signature)
+            {
+                control = _blocks[index].Control;
+                // Trailing newlines belong to the layout, not the content. Starting
+                // the next paragraph must not remount the one that just finished.
+                int difference = tail - _blocks[index].Tail;
+                if (difference != 0) control.Margin += new Thickness(0, 0, 0, difference * gap);
+            }
             else
             {
-                control = BlockControl(block, source);
+                if (index < _blocks.Count) CollectFormulaInlines(_blocks[index].Control);
+                try { control = BlockControl(block, source); }
+                finally { _reusableMath.Clear(); }
                 control.Margin += new Thickness(0, (1 + newlines) * gap, 0, tail * gap);
             }
-            next.Add((signature, control));
+            next.Add((signature, control, tail));
             previousEnd = Math.Max(previousEnd, block.Span.End);
             // Markdig can include the terminal newline in a list's span. WebUI counts
             // separators from the last visible character when sizing the next block.
@@ -170,6 +179,14 @@ public sealed partial class MarkdownView : StackPanel
         switch (block)
         {
             case HeadingBlock heading:
+                if (heading.IsSetext)
+                {
+                    // A delta ending just after a line-leading "=" or "-" inside
+                    // unfinished display math is not a Markdown heading.
+                    string raw = Slice(source, heading.Span.Start, heading.Span.End);
+                    if (HasOpenDisplayMath(raw))
+                        return PlainText(raw.Replace('\r', ' ').Replace('\n', ' '), heading.Span.Start);
+                }
                 var title = InlineText(heading.Inline, source);
                 int level = Math.Clamp(heading.Level, 1, 6) - 1;
                 title.Name = "MarkdownHeading";

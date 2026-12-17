@@ -68,10 +68,10 @@ public sealed partial class MarkdownView
             switch (item)
             {
                 case MarkdownMathInline math:
-                    var formula = FormulaControl(math);
+                    var formula = FormulaInline(math);
                     math.Rendered = formula is not null;
                     if (formula is null) AppendRun(target, math.Original, ref position);
-                    else { target.Add(new InlineUIContainer(formula) { BaselineAlignment = BaselineAlignment.Baseline }); position++; }
+                    else { target.Add(formula); position++; }
                     break;
                 case LiteralInline literal: AppendRun(target, literal.Content.ToString(), ref position); break;
                 case HtmlEntityInline entity: AppendRun(target, entity.Transcoded.ToString(), ref position); break;
