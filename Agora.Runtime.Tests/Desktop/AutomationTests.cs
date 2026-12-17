@@ -76,7 +76,7 @@ public sealed class AutomationTests
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
             await LoopbackProviderServer.WriteAsync(stream, Interlocked.Increment(ref pass) == 1
-                ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"one\",\"function\":{\"name\":\"create_memory_file\",\"arguments\":\"{\\\"name\\\":\\\"timer.md\\\",\\\"content\\\":\\\"saved\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+                ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"one\",\"function\":{\"name\":\"memory_create\",\"arguments\":\"{\\\"name\\\":\\\"timer.md\\\",\\\"content\\\":\\\"saved\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
                 : Answer, token);
         });
         var clock = new Clock(Epoch);
@@ -87,8 +87,8 @@ public sealed class AutomationTests
         await runtime.TickAutomationAsync();
         var first = await server.NextRequestAsync(Token);
         Assert.Contains("task system", first.Body);
-        Assert.DoesNotContain("create_task", first.Body);
-        Assert.DoesNotContain("start_loop", first.Body);
+        Assert.DoesNotContain("task_create", first.Body);
+        Assert.DoesNotContain("loop_start", first.Body);
         await runtime.TickAutomationAsync();
         await server.NextRequestAsync(Token);
         await UntilAsync(() => runtime.Automation.History.Single().Status == "completed");
@@ -124,7 +124,7 @@ public sealed class AutomationTests
         await runtime.TickAutomationAsync();
         var wire = await server.NextRequestAsync(Token);
         Assert.Contains("Continue.", wire.Body);
-        Assert.DoesNotContain("start_loop", wire.Body);
+        Assert.DoesNotContain("loop_start", wire.Body);
         var receipt = await runtime.SendOrQueueAsync("c", "human FIFO", config, Token);
         Assert.True(receipt.Queued);
         runtime.StopLoop("c");

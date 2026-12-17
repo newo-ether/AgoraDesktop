@@ -42,7 +42,9 @@ public sealed class AgentToolRegistry
     {
         token.ThrowIfCancellationRequested();
         if (call.Name == "agora_malformed_tool_call") return new("The Provider returned a malformed tool call.", true);
-        if (!tools.TryGetValue(call.Name, out var tool)) return new("Tool is unavailable or access is disabled.", true);
+        if (!tools.TryGetValue(call.Name, out var tool) &&
+            !tools.TryGetValue(BuiltInToolNames.Canonical(call.Name), out tool))
+            return new("Tool is unavailable or access is disabled.", true);
         try
         {
             using var arguments = JsonDocument.Parse(call.Arguments);

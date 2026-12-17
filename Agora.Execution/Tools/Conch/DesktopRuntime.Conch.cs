@@ -73,7 +73,7 @@ public sealed partial class DesktopRuntime
                 new JsonObjectPayload(schema.ToJsonString()), async (args, token) =>
                 {
                     if (!ShellEnabled) return new("Shell access is disabled.", true);
-                    if (source.Name == "list_shells")
+                    if (source.Name == "shell_list")
                     {
                         lock (conchGate) return new(JsonSerializer.Serialize(new[] { LocalShellTools.ServerName }.Concat(conchServers.Values
                             .Where(value => value.Configuration.Enabled && value.Client is not null).Select(value => value.Configuration.Name))));
@@ -105,7 +105,7 @@ public sealed partial class DesktopRuntime
             client = entry.Client; id = entry.Configuration?.Id;
         }
         if (!ShellEnabled || client is null) return new("Conch server is unavailable or Shell access is disabled.", true);
-        if (tool is "execute_shell_command" or "stop_shell_job" or "file_write" or "file_edit")
+        if (tool is "shell_exec" or "shell_job_stop" or "file_write" or "file_edit")
         {
             var summary = tool + "\n" + arguments.GetRawText();
             if (!await ShellConfirmation.ConfirmAsync(conversationId, "Conch " + id, summary, token).ConfigureAwait(false)) return new("Conch operation was refused.", true);
@@ -115,7 +115,7 @@ public sealed partial class DesktopRuntime
                 return new("Conch server configuration changed.", true);
         token.ThrowIfCancellationRequested();
         var payload = JsonNode.Parse(arguments.GetRawText())!.AsObject(); payload.Remove("server");
-        if (tool == "execute_shell_command")
+        if (tool == "shell_exec")
         {
             int wait = payload["timeout_ms"]?.GetValue<int>() ?? 10000;
             if (wait is < 1 or > 295000) throw new ArgumentOutOfRangeException(nameof(arguments));
@@ -137,7 +137,7 @@ public sealed partial class DesktopRuntime
             }, null);
             return new((await WaitConchAsync(client, jobId, wait, token).ConfigureAwait(false)).Json);
         }
-        if (tool == "wait_for_job") return new((await WaitConchAsync(client, payload["job_id"]!.GetValue<string>(), payload["timeout_ms"]!.GetValue<int>(), token).ConfigureAwait(false)).Json);
+        if (tool == "shell_job_wait") return new((await WaitConchAsync(client, payload["job_id"]!.GetValue<string>(), payload["timeout_ms"]!.GetValue<int>(), token).ConfigureAwait(false)).Json);
         if (tool.StartsWith("file_", StringComparison.Ordinal))
         {
             if (tool is "file_write" or "file_edit")
@@ -154,7 +154,7 @@ public sealed partial class DesktopRuntime
             if (tool == "file_glob" && payload["depth"] is not null && payload["depth"]!.GetValue<int>() < 0)
                 throw new ArgumentOutOfRangeException(nameof(arguments));
         }
-        string path = tool switch { "list_shell_jobs" => "/jobs/list", "get_shell_job" => "/jobs/get", "stop_shell_job" => "/jobs/stop",
+        string path = tool switch { "shell_job_list" => "/jobs/list", "shell_job_get" => "/jobs/get", "shell_job_stop" => "/jobs/stop",
             _ when tool.StartsWith("file_", StringComparison.Ordinal) => "/file/" + tool[5..], _ => throw new ArgumentException("Unknown Conch tool.") };
         return new((await client.PostAsync(path, new(payload.ToJsonString()), token).ConfigureAwait(false)).Json);
     }

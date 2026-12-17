@@ -26,9 +26,9 @@ public static class LocalShellTools
         static string Text(JsonElement args, string key) => args.GetProperty(key).GetString()
             ?? throw new ArgumentException("A required Shell field is null.");
         return new AgentToolRegistry([
-            Tool("list_shells", "List local ordinary-user Shell servers.", "", "", (_, _) =>
+            Tool("shell_list", "List local ordinary-user Shell servers.", "", "", (_, _) =>
                 Task.FromResult<object>(new[] { new { name = ServerName, shell = "Windows PowerShell", identity = "current user; no elevation" } })),
-            Tool("execute_shell_command", "Run PowerShell as the current user. An expired wait leaves the same job running; use wait_for_job, not a duplicate command.",
+            Tool("shell_exec", "Run PowerShell as the current user. An expired wait leaves the same job running; use shell_job_wait, not a duplicate command.",
                 serverProperty + ",\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"}," + waitProperty +
                 ",\"background\":{\"type\":\"boolean\"}", "\"server\",\"command\",\"workdir\",\"timeout_ms\"", async (args, token) =>
                 {
@@ -40,14 +40,14 @@ public static class LocalShellTools
                     return await jobs.ExecuteAsync(command, workdir, Budget(args),
                         args.TryGetProperty("background", out var background) && background.GetBoolean(), token).ConfigureAwait(false);
                 }),
-            Tool("list_shell_jobs", "List current and archived local Shell jobs. Interrupted jobs are not restarted.", serverProperty, "\"server\"",
+            Tool("shell_job_list", "List current and archived local Shell jobs. Interrupted jobs are not restarted.", serverProperty, "\"server\"",
                 (_, _) => Task.FromResult<object>(jobs.List())),
-            Tool("get_shell_job", "Read bounded current Shell job output without waiting.", serverProperty + "," + jobProperty,
+            Tool("shell_job_get", "Read bounded current Shell job output without waiting.", serverProperty + "," + jobProperty,
                 "\"server\",\"job_id\"", (args, _) => Task.FromResult<object>(jobs.Get(Text(args, "job_id")))),
-            Tool("wait_for_job", "Wait on the same Shell job for at most 295000 ms. Expiry does not stop or restart it.",
+            Tool("shell_job_wait", "Wait on the same Shell job for at most 295000 ms. Expiry does not stop or restart it.",
                 serverProperty + "," + jobProperty + "," + waitProperty, "\"server\",\"job_id\",\"timeout_ms\"",
                 async (args, token) => await jobs.WaitAsync(Text(args, "job_id"), Budget(args), token).ConfigureAwait(false)),
-            Tool("stop_shell_job", "Stop the selected local Shell process tree.", serverProperty + "," + jobProperty,
+            Tool("shell_job_stop", "Stop the selected local Shell process tree.", serverProperty + "," + jobProperty,
                 "\"server\",\"job_id\"", async (args, token) =>
                 {
                     var id = Text(args, "job_id");

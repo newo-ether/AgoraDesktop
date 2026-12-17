@@ -50,7 +50,7 @@ public sealed class WebChatParityTests
             var run = await runtime.SendAsync("c", "question", config, token: Token);
             await run!.Completion.WaitAsync(Token);
             var request = await server.NextRequestAsync(Token);
-            Assert.DoesNotContain("create_memory_file", request.Body);
+            Assert.DoesNotContain("memory_create", request.Body);
             Assert.Equal("a", JsonDocument.Parse(request.Body).RootElement.GetProperty("model").GetString());
             var old = runtime.Store.ReadSnapshot("c")!.Conversation;
             runtime.Store.RenameConversation(old, "Renamed", old.DataChangedAt + 1);
@@ -66,8 +66,8 @@ public sealed class WebChatParityTests
         Assert.Equal(8192, reopened.ReadGenerationParameters("c").ContextWindow);
         Assert.False(reopened.ReadChatThinking("c").Enabled);
         var selected = reopened.ReadChatModels(current.ModelId).Configuration!;
-        Assert.DoesNotContain(reopened.BuildTools("c", selected, false).Entries, t => t.Name == "create_memory_file");
-        Assert.Contains(reopened.BuildTools("another", selected, false).Entries, t => t.Name == "create_memory_file");
+        Assert.DoesNotContain(reopened.BuildTools("c", selected, false).Entries, t => t.Name == "memory_create");
+        Assert.Contains(reopened.BuildTools("another", selected, false).Entries, t => t.Name == "memory_create");
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class WebChatParityTests
         {
             var sent = await server.NextRequestAsync(timeout.Token);
             Assert.Equal("a", JsonDocument.Parse(sent.Body).RootElement.GetProperty("model").GetString());
-            Assert.Contains("create_memory_file", sent.Body);
+            Assert.Contains("memory_create", sent.Body);
             Assert.True(await runtime.ToggleChatPinAsync("c", false));
             Assert.False(await runtime.ToggleChatPinAsync("c", false));
             runtime.WriteComposerText("c", "next");
@@ -104,7 +104,7 @@ public sealed class WebChatParityTests
         await first.Run!.Completion.WaitAsync(timeout.Token);
         var second = await server.NextRequestAsync(timeout.Token);
         Assert.Equal("b", JsonDocument.Parse(second.Body).RootElement.GetProperty("model").GetString());
-        Assert.DoesNotContain("create_memory_file", second.Body);
+        Assert.DoesNotContain("memory_create", second.Body);
         Assert.Equal("Relay:b", runtime.Store.ReadConversationModel("c"));
         Assert.Empty(await runtime.Host.OpenConversation("c").ReadQueueAsync());
     }

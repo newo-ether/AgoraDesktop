@@ -14,7 +14,7 @@ public static class InstructionTools
         foreach (var operation in new[] { "list", "read", "create", "edit", "delete" })
         {
             var action = operation;
-            var name = action + "_" + kind + (action == "list" ? "_files" : "_file");
+            var name = kind + "_" + action;
             var required = action is "list" or "read" ? "" : action == "create" ? "\"name\",\"content\"" :
                 action == "edit" ? "\"name\",\"operation\"" : "\"name\"";
             yield return new AgentTool(name, action + " saved " + kind + " Markdown files. Edit applies only the selected operation; patch requires one exact match.",
@@ -52,9 +52,9 @@ public static class InstructionTools
     public static IEnumerable<AgentTool> Active(InstructionFileStore store, Func<bool> enabled)
     {
         string Read() { try { return store.Read("active_memory.md"); } catch (FileNotFoundException) { return ""; } catch (DirectoryNotFoundException) { return ""; } }
-        yield return new AgentTool("read_active_memory", "Read the current stored active memory.", JsonObjectPayload.Empty,
+        yield return new AgentTool("active_memory_read", "Read the current stored active memory.", JsonObjectPayload.Empty,
             (_, _) => Task.FromResult(enabled() ? new AgentToolResult(Read()) : new AgentToolResult("Active Memory access is disabled.", true)));
-        yield return new AgentTool("update_active_memory", "Update active memory. patch requires exactly one nonempty match; append/prepend preserve current content.",
+        yield return new AgentTool("active_memory_update", "Update active memory. patch requires exactly one nonempty match; append/prepend preserve current content.",
             new JsonObjectPayload("{\"type\":\"object\",\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"replace\",\"append\",\"prepend\",\"patch\"]},\"content\":{\"type\":\"string\"},\"old_string\":{\"type\":\"string\"},\"new_string\":{\"type\":\"string\"}},\"required\":[\"mode\"]}"),
             (args, token) =>
             {

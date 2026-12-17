@@ -130,11 +130,11 @@ public sealed class OpenAiResponsesTests
     private static string ToolResponse()
     {
         var reason = new { type = "reasoning", id = "rs", summary = Array.Empty<object>(), encrypted_content = "opaque-synthetic" };
-        var call = new { type = "function_call", id = "fc", call_id = "call_memory", name = "create_memory_file",
+        var call = new { type = "function_call", id = "fc", call_id = "call_memory", name = "memory_create",
             arguments = "{\"name\":\"test.md\",\"content\":\"stored\",\"description\":\"synthetic\"}" };
         return Wire("response.output_item.added", 0, new { output_index = 0, item = reason }) +
             Wire("response.output_item.done", 1, new { output_index = 0, item = reason }) +
-            Wire("response.output_item.added", 2, new { output_index = 1, item = new { type = "function_call", id = "fc", call_id = "call_memory", name = "create_memory_file", arguments = "" } }) +
+            Wire("response.output_item.added", 2, new { output_index = 1, item = new { type = "function_call", id = "fc", call_id = "call_memory", name = "memory_create", arguments = "" } }) +
             Wire("response.function_call_arguments.delta", 3, new { output_index = 1, item_id = "fc", delta = call.arguments }) +
             Wire("response.output_item.done", 4, new { output_index = 1, item = call }) +
             Wire("response.completed", 5, new { response = new { status = "completed" } });

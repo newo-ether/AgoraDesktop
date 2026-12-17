@@ -43,7 +43,7 @@ public sealed class OllamaRuntimeTests
         Assert.False(first.RootElement.TryGetProperty("max_tokens", out _));
         var messages = second.RootElement.GetProperty("messages");
         Assert.Equal(JsonValueKind.Object, messages[1].GetProperty("tool_calls")[0].GetProperty("function").GetProperty("arguments").ValueKind);
-        Assert.Equal("create_memory_file", messages[2].GetProperty("tool_name").GetString());
+        Assert.Equal("memory_create", messages[2].GetProperty("tool_name").GetString());
         Assert.False(messages[2].TryGetProperty("tool_call_id", out _));
         Assert.Contains("stored", runtime.Memories.Read("ollama.md"));
         var output = runtime.Store.ReadSnapshot("c")!.Messages.Single(row => row.Role == StoredMessageRole.Model && row.Payload.Element.GetProperty("text").GetString() == "ollama answer");
@@ -98,6 +98,6 @@ public sealed class OllamaRuntimeTests
         Assert.Contains(runtime.Store.ReadSnapshot("c")!.Messages, row => row.Status == StoredMessageStatus.Stopped && row.Payload.Json.Contains("ollama partial"));
     }
 
-    private static string ToolResponse() => "{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"create_memory_file\",\"arguments\":{\"name\":\"ollama.md\",\"content\":\"stored\",\"description\":\"synthetic\"}}}]},\"done\":false}\n{\"done\":true,\"done_reason\":\"stop\"}\n";
+    private static string ToolResponse() => "{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"memory_create\",\"arguments\":{\"name\":\"ollama.md\",\"content\":\"stored\",\"description\":\"synthetic\"}}}]},\"done\":false}\n{\"done\":true,\"done_reason\":\"stop\"}\n";
     private static string AnswerResponse() => "{\"message\":{\"thinking\":\"summary\",\"content\":\"ollama answer\"},\"done\":false}\r\n{\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":9,\"eval_count\":3}";
 }

@@ -13,7 +13,7 @@ public sealed class ToolBoundaryTests
     private static string ToolReply => "data: " + JsonSerializer.Serialize(new { choices = new[] { new
     {
         delta = new { tool_calls = new[] { new { index = 0, id = "boundary-tool", function = new
-            { name = "create_memory_file", arguments = JsonSerializer.Serialize(new { name = "boundary.md", content = "saved" }) } } } },
+            { name = "memory_create", arguments = JsonSerializer.Serialize(new { name = "boundary.md", content = "saved" }) } } } },
         finish_reason = "tool_calls"
     } } }) + "\n\ndata: [DONE]\n\n";
 

@@ -62,7 +62,7 @@ public sealed class InstructionRuntimeTests
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
             var response = Interlocked.Increment(ref pass) == 1
-                ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"new_skill\",\"function\":{\"name\":\"create_skill_file\",\"arguments\":\"{\\\"name\\\":\\\"new\\\",\\\"content\\\":\\\"body\\\",\\\"description\\\":\\\"fresh catalog\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+                ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"new_skill\",\"function\":{\"name\":\"skill_create\",\"arguments\":\"{\\\"name\\\":\\\"new\\\",\\\"content\\\":\\\"body\\\",\\\"description\\\":\\\"fresh catalog\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
                 : "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
             await LoopbackProviderServer.WriteAsync(stream, response, token);
         });
@@ -83,7 +83,7 @@ public sealed class InstructionRuntimeTests
         await next!.Completion.WaitAsync(TestContext.Current.CancellationToken);
         using var third = JsonDocument.Parse((await server.NextRequestAsync(TestContext.Current.CancellationToken)).Body);
         Assert.Equal("before  after model", third.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
-        Assert.DoesNotContain("create_skill_file", third.RootElement.GetProperty("tools").GetRawText());
+        Assert.DoesNotContain("skill_create", third.RootElement.GetProperty("tools").GetRawText());
         var plain = await runtime.SendAsync("other", "no variable", new OpenAiChatConfiguration(server.Endpoint, "model"), token: TestContext.Current.CancellationToken);
         await plain!.Completion.WaitAsync(TestContext.Current.CancellationToken);
         using var fourth = JsonDocument.Parse((await server.NextRequestAsync(TestContext.Current.CancellationToken)).Body);

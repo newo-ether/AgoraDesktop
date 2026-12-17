@@ -39,7 +39,7 @@ public sealed class ForkShareTests
     public async Task ToolResultHistorySurvivesForkButIsNotDisclosedByShare()
     {
         int pass = 0;
-        string tool = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"fork-call\",\"function\":{\"name\":\"create_memory_file\",\"arguments\":\"{\\\"name\\\":\\\"fork.md\\\",\\\"content\\\":\\\"private tool content\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+        string tool = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"fork-call\",\"function\":{\"name\":\"memory_create\",\"arguments\":\"{\\\"name\\\":\\\"fork.md\\\",\\\"content\\\":\\\"private tool content\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
         await using var server = new LoopbackProviderServer(async (stream, token) =>
         { await LoopbackProviderServer.HeadersAsync(stream, token); await LoopbackProviderServer.WriteAsync(stream, Interlocked.Increment(ref pass)==1?tool:Answer, token); });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());

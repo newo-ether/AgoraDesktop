@@ -22,7 +22,7 @@ public sealed class ConchRuntimeTests
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
             var body = Interlocked.Increment(ref requests) == 1 ? JsonSerializer.Serialize(new { choices = new[] { new { delta = new { tool_calls = new[] {
-                new { index = 0, id = "conch_call", function = new { name = "execute_shell_command", arguments = JsonSerializer.Serialize(new {
+                new { index = 0, id = "conch_call", function = new { name = "shell_exec", arguments = JsonSerializer.Serialize(new {
                     server = "Synthetic Conch", command = "synthetic command", workdir = "synthetic remote directory", timeout_ms = 1000 }) } } } }, finish_reason = "tool_calls" } } }) :
                 "{\"choices\":[{\"delta\":{\"content\":\"remote round done\"},\"finish_reason\":\"stop\"}]}";
             await LoopbackProviderServer.WriteAsync(stream, "data: " + body + "\n\ndata: [DONE]\n\n", token);
@@ -69,7 +69,7 @@ public sealed class ConchRuntimeTests
                 newConversation: new Agora.Storage.StoredConversation("c", "Synthetic", null, 1, 1), conversationModelId: "model");
             var run = await runtime.Host.OpenConversation("c").SendAsync(request, async context =>
             {
-                await tools.ExecuteAsync(new ProviderToolCall("call", "call", "execute_shell_command", JsonSerializer.Serialize(new {
+                await tools.ExecuteAsync(new ProviderToolCall("call", "call", "shell_exec", JsonSerializer.Serialize(new {
                     server = "Synthetic Conch", command = "synthetic command", workdir = "synthetic remote directory", timeout_ms = 295000 }), JsonSerializer.SerializeToElement(new { })), context.CancellationToken);
                 return new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted, new Agora.Storage.JsonObjectPayload("{}"));
             }, TestContext.Current.CancellationToken);
@@ -92,13 +92,13 @@ public sealed class ConchRuntimeTests
         runtime.SaveConch(new("s", "Synthetic Conch", new Uri("http://127.0.0.1:1/"), true), ConchFixture.Credential);
         var tools = (AgentToolRegistry)typeof(DesktopRuntime).GetMethod("Tools", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(runtime, ["c", new OpenAiChatConfiguration(new Uri("http://127.0.0.1:1/"), "model")])!;
-        var started = await tools.ExecuteAsync(new ProviderToolCall("call", "call", "execute_shell_command", JsonSerializer.Serialize(new {
+        var started = await tools.ExecuteAsync(new ProviderToolCall("call", "call", "shell_exec", JsonSerializer.Serialize(new {
             server = "Synthetic Conch", command = "synthetic command", workdir = "remote", timeout_ms = 1 }), JsonSerializer.SerializeToElement(new { })), TestContext.Current.CancellationToken);
         Assert.False(started.IsError);
         Assert.Contains("synthetic-job", started.Content);
         Assert.DoesNotContain("/jobs/stop", fixture.Paths);
         fixture.State = "succeeded";
-        var waited = await tools.ExecuteAsync(new ProviderToolCall("wait", "wait", "wait_for_job", "{\"server\":\"Synthetic Conch\",\"job_id\":\"synthetic-job\",\"timeout_ms\":1000}", JsonSerializer.SerializeToElement(new { })), TestContext.Current.CancellationToken);
+        var waited = await tools.ExecuteAsync(new ProviderToolCall("wait", "wait", "shell_job_wait", "{\"server\":\"Synthetic Conch\",\"job_id\":\"synthetic-job\",\"timeout_ms\":1000}", JsonSerializer.SerializeToElement(new { })), TestContext.Current.CancellationToken);
         Assert.Contains("remote synthetic output", waited.Content);
         Assert.Equal(1, fixture.Paths.Count(path => path == "/jobs/start"));
         var file = await tools.ExecuteAsync(new ProviderToolCall("file", "file", "file_read", "{\"server\":\"Synthetic Conch\",\"path\":\"synthetic-path\"}", JsonSerializer.SerializeToElement(new { })), TestContext.Current.CancellationToken);

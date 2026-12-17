@@ -83,7 +83,7 @@ public sealed class BranchRuntimeTests
         int pass = 0;
         var tool = "data: " + System.Text.Json.JsonSerializer.Serialize(new { choices = new[] { new {
             delta = new { tool_calls = new[] { new { index = 0, id = "branch-call", function = new {
-                name = "create_memory_file", arguments = "{\"name\":\"branch.md\",\"content\":\"saved\"}" } } } },
+                name = "memory_create", arguments = "{\"name\":\"branch.md\",\"content\":\"saved\"}" } } } },
             finish_reason = "tool_calls" } } }) + "\n\ndata: [DONE]\n\n";
         await using var server = new LoopbackProviderServer(async (stream, token) =>
         {

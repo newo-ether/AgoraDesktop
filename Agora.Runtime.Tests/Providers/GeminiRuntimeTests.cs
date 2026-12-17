@@ -9,14 +9,16 @@ namespace Agora.Runtime.Tests;
 
 public sealed class GeminiRuntimeTests
 {
-    [Fact]
-    public async Task ActualFunctionRoundRetainsSignatureAndNativeRequestShapes()
+    [Theory]
+    [InlineData("memory_create")]
+    [InlineData("create_memory_file")]
+    public async Task ActualFunctionRoundRetainsSignatureAndNativeRequestShapes(string toolName)
     {
         int count = 0;
         await using var server = new LoopbackProviderServer(async (stream, token) =>
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
-            await LoopbackProviderServer.WriteAsync(stream, Interlocked.Increment(ref count) == 1 ? ToolResponse() : AnswerResponse(), token, 1);
+            await LoopbackProviderServer.WriteAsync(stream, Interlocked.Increment(ref count) == 1 ? ToolResponse(toolName) : AnswerResponse(), token, 1);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var config = new OpenAiChatConfiguration(server.Endpoint, "gemini-3-synthetic", "synthetic-key",
@@ -35,11 +37,15 @@ public sealed class GeminiRuntimeTests
         Assert.False(initial.RootElement.TryGetProperty("stream", out _));
         Assert.Equal("system text", initial.RootElement.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString());
         Assert.Equal(128, initial.RootElement.GetProperty("generationConfig").GetProperty("maxOutputTokens").GetInt32());
-        Assert.True(initial.RootElement.GetProperty("tools")[0].TryGetProperty("function_declarations", out _));
+        var declarations = initial.RootElement.GetProperty("tools")[0].GetProperty("function_declarations");
+        var names = declarations.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToArray();
+        Assert.Contains("memory_create", names);
+        Assert.DoesNotContain("create_memory_file", names);
         using var continuation = JsonDocument.Parse(second.Body);
         var contents = continuation.RootElement.GetProperty("contents");
         Assert.Equal("opaque-gemini", contents[1].GetProperty("parts")[0].GetProperty("thoughtSignature").GetString());
-        Assert.Equal("create_memory_file", contents[2].GetProperty("parts")[0].GetProperty("functionResponse").GetProperty("name").GetString());
+        Assert.Equal(toolName, contents[1].GetProperty("parts")[0].GetProperty("functionCall").GetProperty("name").GetString());
+        Assert.Equal(toolName, contents[2].GetProperty("parts")[0].GetProperty("functionResponse").GetProperty("name").GetString());
         Assert.Contains("stored", runtime.Memories.Read("gemini.md"));
         var graph = runtime.Store.ReadSnapshot("c")!;
         var final = graph.Messages.Single(row => row.Role == StoredMessageRole.Model && row.Payload.Element.GetProperty("text").GetString() == "gemini answer");
@@ -103,6 +109,6 @@ public sealed class GeminiRuntimeTests
         Assert.Empty(events.OfType<ProviderStreamEvent.ToolCallsReady>());
         Assert.Single(events.OfType<ProviderStreamEvent.Completed>());
     }
-    private static string ToolResponse() => "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"id\":\"call_memory\",\"name\":\"create_memory_file\",\"args\":{\"name\":\"gemini.md\",\"content\":\"stored\",\"description\":\"synthetic\"}},\"thoughtSignature\":\"opaque-gemini\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+    private static string ToolResponse(string toolName) => "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"id\":\"call_memory\",\"name\":" + JsonSerializer.Serialize(toolName) + ",\"args\":{\"name\":\"gemini.md\",\"content\":\"stored\",\"description\":\"synthetic\"}},\"thoughtSignature\":\"opaque-gemini\"}]},\"finishReason\":\"STOP\"}]}\n\n";
     private static string AnswerResponse() => "data: {\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"summary\"},{\"text\":\"gemini answer\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":3,\"thoughtsTokenCount\":2,\"totalTokenCount\":15}}\n\n";
 }

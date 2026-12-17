@@ -121,7 +121,7 @@ public sealed class StructuredPromptIntegrationTests
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
             var response = Interlocked.Increment(ref pass) == 1
-                ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"new_skill\",\"function\":{\"name\":\"create_skill_file\",\"arguments\":\"{\\\"name\\\":\\\"new\\\",\\\"content\\\":\\\"body\\\",\\\"description\\\":\\\"fresh catalog\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+                ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"new_skill\",\"function\":{\"name\":\"skill_create\",\"arguments\":\"{\\\"name\\\":\\\"new\\\",\\\"content\\\":\\\"body\\\",\\\"description\\\":\\\"fresh catalog\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
                 : "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
             await LoopbackProviderServer.WriteAsync(stream, response, token);
         });

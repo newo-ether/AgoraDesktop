@@ -129,7 +129,7 @@ public sealed class AnthropicRuntimeTests
         Wire(new { type = "content_block_delta", index = 0, delta = new { type = "thinking_delta", thinking = "summary" } }) +
         Wire(new { type = "content_block_delta", index = 0, delta = new { type = "signature_delta", signature = "opaque-signature" } }) +
         Wire(new { type = "content_block_stop", index = 0 }) +
-        Wire(new { type = "content_block_start", index = 1, content_block = new { type = "tool_use", id = "call_memory", name = "create_memory_file", input = new { } } }) +
+        Wire(new { type = "content_block_start", index = 1, content_block = new { type = "tool_use", id = "call_memory", name = "memory_create", input = new { } } }) +
         Wire(new { type = "content_block_delta", index = 1, delta = new { type = "input_json_delta", partial_json = "{\"name\":\"anthropic.md\",\"content\":\"stored\",\"description\":\"synthetic\"}" } }) +
         Wire(new { type = "content_block_stop", index = 1 }) +
         Wire(new { type = "message_delta", delta = new { stop_reason = "tool_use" }, usage = new { output_tokens = 3 } }) +
