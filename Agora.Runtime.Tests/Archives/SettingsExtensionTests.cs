@@ -12,6 +12,47 @@ public sealed class SettingsExtensionTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task FootprintCountsManagedMediaOnceAndSeparatesToolAndReasoningBytes()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using var runtime = new DesktopRuntime(paths);
+        var source = Path.Combine(paths.Root, "sample.json");
+        await File.WriteAllTextAsync(source, """
+            [{"uuid":"c","name":"Sample","chat_messages":[{"uuid":"u","sender":"human","text":"Hello"},
+              {"uuid":"a","sender":"assistant","text":"Answer"}]}]
+            """, Token);
+        using var prepared = await ExternalHistory.PrepareAsync(source, true, Path.Combine(paths.Root, "import"), Token);
+        using var archive = new NativeArchive(prepared.Path, Token);
+        await runtime.ImportArchiveAsync(archive, new(), Token);
+
+        var directory = Directory.CreateDirectory(Path.Combine(paths.Root, "media"));
+        string image = Path.Combine(directory.FullName, "image.png");
+        string tool = Path.Combine(directory.FullName, "generated.png");
+        string video = Path.Combine(directory.FullName, "video.mp4");
+        await File.WriteAllBytesAsync(image, new byte[45], Token);
+        await File.WriteAllBytesAsync(tool, new byte[32], Token);
+        await File.WriteAllBytesAsync(video, new byte[99], Token);
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = paths.Database, Pooling = false }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE messages SET payload=$payload";
+        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(new
+        {
+            text = "Hello", thoughts = "abc", embedding = new[] { 1, 2 }, images = new[] { image, source, image },
+            segments = new[] { new { type = "tool", toolImages = new[] { new { path = tool } } } },
+            attachmentMeta = JsonSerializer.Serialize(new { items = new[] { new { originalUri = video, type = "video" } } })
+        }));
+        Assert.Equal(2, command.ExecuteNonQuery());
+        var row = Assert.Single(runtime.Store.ReadFootprints());
+        Assert.Equal(176, row.Attachments);
+        Assert.Equal(16, row.Text);
+        Assert.True(row.Tools > 0);
+        Assert.Equal(10, row.Embeddings);
+        Assert.Equal(row.Attachments + row.Text + row.Tools + row.Embeddings + row.Metadata, row.Bytes);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
