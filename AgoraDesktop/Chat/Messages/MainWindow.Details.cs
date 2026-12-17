@@ -48,18 +48,14 @@ public partial class MainWindow
         section.Children.Add(body);
         DetailContent.Children.Add(section);
     }
-    private void ShowTextDetails(string title, string text, bool plain = false)
+    private void ShowSelectableText(string text)
     {
-        BeginDetails(title);
-        if (plain)
-        {
-            var body = Body(text); body.FontSize = 14; DetailContent.Children.Add(body);
-        }
-        else
-        {
-            var markdown = new MarkdownView(true); markdown.Update(text); DetailContent.Children.Add(markdown);
-        }
+        BeginDetails(UiText.Get("Select Text"));
+        var body = Body(text);
+        body.FontSize = 14;
+        DetailContent.Children.Add(body);
     }
+
     private bool _composerSettingsSheet;
 
     private void BeginDetails(string title, bool settings = false)

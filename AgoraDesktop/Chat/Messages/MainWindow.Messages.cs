@@ -24,7 +24,7 @@ public partial class MainWindow
             row.Role == StoredMessageRole.User ? 0 : 8, 8) };
         content.Tag = row.Id;
         string text = StringValue(row.Payload.Element, "text");
-        if (row.Id.StartsWith("compact_", StringComparison.Ordinal)) return CompactRow(row, text);
+        if (row.Id.StartsWith("compact_", StringComparison.Ordinal)) return CompactRow(row);
         if (row.Role == StoredMessageRole.User)
         {
             content.Children.Add(UserMessage(row, text));

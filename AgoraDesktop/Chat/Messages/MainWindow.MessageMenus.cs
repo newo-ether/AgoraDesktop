@@ -39,7 +39,7 @@ public partial class MainWindow
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
         new("EditMessage", "Edit", EditGeometry, async () => await EditRowAsync(row), MessageCommandsEnabled(row)),
         new("SelectMessageText", "Select Text", RoundedIcons.SelectAll,
-            () => ShowTextDetails("Select Text", StringValue(row.Payload.Element, "text"), true),
+            () => ShowSelectableText(StringValue(row.Payload.Element, "text")),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
         new("MessageInfo", "Info", InfoGeometry, () => ShowMessageInfo(row)),
         new("DeleteMessage", "Delete", DeleteGeometry, async () =>

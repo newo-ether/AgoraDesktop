@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -91,7 +92,10 @@ public partial class MainWindow
         await OpenPageDialogAsync(dialog, cancel);
     }
 
-    private Control CompactRow(StoredMessage row, string text)
+    private static bool CompactRunning(StoredMessage row) =>
+        row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Stopped or StoredMessageStatus.Error);
+
+    private Control CompactRow(StoredMessage row)
     {
         var state = row.Status switch
         {
@@ -100,7 +104,7 @@ public partial class MainWindow
             StoredMessageStatus.Error => "Compact error",
             _ => "Compacting context\u2026"
         };
-        bool running = row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Stopped or StoredMessageStatus.Error);
+        bool running = CompactRunning(row);
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("32,7,*,7,32"), MinHeight = 42 };
         Control mark = running ? new WebCircularProgress(18, 2, ReducedMotion) : ChatIcon(row.Status switch
         {
@@ -111,7 +115,7 @@ public partial class MainWindow
         mark.Name = "CompactMark";
         header.Children.Add(new Grid { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Center,
             Children = { mark } });
-        var label = new TextBlock { Text = state, FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium,
+        var label = new TextBlock { Text = UiText.Get(state), FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(label, 2); header.Children.Add(label);
         var actions = MessageButton("CompactActions", "Compact actions", MoreGeometry);
@@ -132,7 +136,65 @@ public partial class MainWindow
         if (row.Status == StoredMessageStatus.Error) pill.Classes.Add("compactError");
         pill.Bind(BackgroundProperty, this.GetResourceObservable(row.Status == StoredMessageStatus.Error ? "CompactErrorFill" : "Selection"));
         pill.Bind(ForegroundProperty, this.GetResourceObservable(row.Status == StoredMessageStatus.Error ? "CompactErrorInk" : "OnSelection"));
-        pill.Click += (_, _) => ShowTextDetails("Compact", text);
+        pill.Click += (_, _) => ShowCompactDetails(row);
         return pill;
+    }
+
+    private sealed class CompactDetails : StackPanel
+    {
+        public string MessageId { get; }
+        private bool _waiting;
+        private readonly MarkdownView _markdown = new(true);
+        private readonly TextBlock _pending = new()
+        {
+            Name = "CompactPending", Text = UiText.Get("Context compacting…"), IsHitTestVisible = false,
+            FontSize = 13, LineHeight = 20.9, Margin = new Thickness(0, 8, 0, 0), Opacity = 0
+        };
+        private readonly TextBlock _error = new()
+        {
+            Name = "CompactDetailError", TextWrapping = TextWrapping.Wrap, Opacity = .55,
+            FontSize = 16, LineHeight = 24, Margin = new Thickness(0, 8, 0, 4)
+        };
+
+        public CompactDetails(StoredMessage row, bool reducedMotion)
+        {
+            MessageId = row.Id;
+            _pending.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
+            _error.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
+            if (!reducedMotion)
+                _pending.Transitions = new Transitions { new DoubleTransition
+                    { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(180) } };
+            Children.Add(new Grid { Children = { _markdown, _pending } });
+            Children.Add(_error);
+            _pending.Loaded += (_, _) => _pending.Opacity = _waiting ? 1 : 0;
+            Update(row);
+        }
+
+        public void Update(StoredMessage row)
+        {
+            var payload = row.Payload.Element;
+            string text = StringValue(payload, "text");
+            bool running = CompactRunning(row);
+            bool waiting = running && string.IsNullOrWhiteSpace(text);
+            _waiting = waiting;
+            if (_pending.IsLoaded) _pending.Opacity = waiting ? 1 : 0;
+            _markdown.Update(text, running);
+            _error.Text = StringValue(payload, "statusDetail", StringValue(payload, "error", UiText.Get("Generation failed")));
+            _error.IsVisible = row.Status == StoredMessageStatus.Error && !string.IsNullOrWhiteSpace(_error.Text);
+        }
+    }
+
+    private void ShowCompactDetails(StoredMessage row)
+    {
+        BeginDetails(UiText.Get("Context Compact"));
+        DetailContent.Children.Add(new CompactDetails(row, ReducedMotion));
+    }
+
+    private void RefreshCompactDetails(StoredMessage[] path)
+    {
+        if (!DetailLayer.IsVisible || _detailClosing || DetailContent.Children.FirstOrDefault() is not CompactDetails details)
+            return;
+        if (path.FirstOrDefault(row => row.Id == details.MessageId) is { } current) details.Update(current);
+        else HideDetails();
     }
 }
