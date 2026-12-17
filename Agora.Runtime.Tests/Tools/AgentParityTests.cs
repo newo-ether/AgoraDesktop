@@ -70,6 +70,33 @@ public sealed class AgentParityTests
         Assert.DoesNotContain(reopened.BuildTools("p", Config, false).Entries, t => t.Name is "goal_read" or "todo_read");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlanAfterCompactControlsDurableSnapshotAndContext(bool enabled)
+    {
+        int count = 0;
+        var requests = new List<string>();
+        using var http = new HttpClient(new Provider(root =>
+        {
+            requests.Add(root.GetProperty("messages").ToString());
+            return ++count == 1 ? Calls(("goal_update", new { objective = "plan<one>", status = "active" })) : Reply("done");
+        }));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        Assert.True(runtime.PlanAfterCompact);
+        runtime.Settings.Update(s => s["planAfterCompact"] = enabled);
+        await (await runtime.SendAsync("plan", "test", Config, token: Token))!.Completion.WaitAsync(Token);
+        await (await runtime.CompactAsync("plan", Config, retainCount: 0, token: Token))!.Completion.WaitAsync(Token);
+        var summary = runtime.Store.ReadSnapshot("plan")!.Messages.Single(m => m.Id.StartsWith("compact_", StringComparison.Ordinal));
+        Assert.Equal(enabled, summary.Payload.Element.TryGetProperty("planSnapshotJson", out _));
+        await (await runtime.SendAsync("plan", "continue", Config, token: Token))!.Completion.WaitAsync(Token);
+        Assert.Equal(enabled, requests[^1].Contains("conversation_plan"));
+        runtime.Settings.Update(s => s["goalEnabled"] = false);
+        await (await runtime.SendAsync("plan", "continue", Config, token: Token))!.Completion.WaitAsync(Token);
+        Assert.DoesNotContain("conversation_plan", requests[^1]);
+        Assert.Equal("plan<one>", DesktopRuntime.ReadPlan(runtime.Store.ReadChatHeader("plan")).Goal!.Objective);
+    }
+
     [Fact]
     public async Task SkillModificationRequiresReadAndRechecksPermissionsAfterPublication()
     {

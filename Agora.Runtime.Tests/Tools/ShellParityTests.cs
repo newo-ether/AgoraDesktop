@@ -185,6 +185,40 @@ public sealed class ShellParityTests
     }
 
     [Fact]
+    public async Task ChangingDeviceProtocolRequiresNewSessionAndCommitsBothCollectionsTogether()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var ssh = new SshServerConfiguration("a", "Remote", "example.invalid", 22, "tester", "SHA256:example", true);
+        var conch = new ConchServerConfiguration("a", "Remote", new("http://127.0.0.1:1"), true);
+        await using (var runtime = new DesktopRuntime(paths))
+        {
+            runtime.SaveConch(conch, ConchFixture.Credential);
+            Assert.Throws<ArgumentException>(() => runtime.SaveSsh(ssh, "example-password"));
+            Assert.Throws<ArgumentException>(() => runtime.SaveSsh(ssh, replaceProtocol: true));
+            Assert.Throws<ArgumentException>(() => runtime.SaveSsh(ssh with { HostKey = "" }, "example-password", replaceProtocol: true));
+            Assert.True(runtime.HasConchSession("a"));
+            runtime.SaveSsh(ssh, privateKey: "example-private-key", replaceProtocol: true);
+            Assert.True(runtime.UsesSshPrivateKey("a"));
+            Assert.Empty(runtime.ConchConfigurations);
+            Assert.False(runtime.HasConchSession("a"));
+        }
+        await using (var reopened = new DesktopRuntime(paths))
+        {
+            Assert.Empty(reopened.ConchConfigurations);
+            Assert.Equal(ssh, Assert.Single(reopened.SshConfigurations));
+            Assert.False(reopened.UsesSshPrivateKey("a"));
+            Assert.Throws<ArgumentException>(() => reopened.SaveConch(conch, replaceProtocol: true));
+            Assert.Equal(ssh, Assert.Single(reopened.SshConfigurations));
+            reopened.SaveConch(conch, ConchFixture.Credential, replaceProtocol: true);
+            Assert.Empty(reopened.SshConfigurations);
+        }
+        await using var final = new DesktopRuntime(paths);
+        Assert.Empty(final.SshConfigurations);
+        Assert.Equal(conch, Assert.Single(final.ConchConfigurations));
+        Assert.False(final.HasConchSession("a"));
+    }
+
+    [Fact]
     public async Task SshConfigurationIsSessionOnlyAndNeverOffersDurableJobs()
     {
         var paths = DesktopRuntimeTests.Paths();

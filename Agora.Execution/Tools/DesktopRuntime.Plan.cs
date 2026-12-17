@@ -11,6 +11,7 @@ public sealed record ConversationPlan(PlanTodo[] Todos, PlanGoal? Goal);
 
 public sealed partial class DesktopRuntime
 {
+    public bool PlanAfterCompact => ReadSwitch("planAfterCompact", true);
     public bool TodoEnabled => ReadSwitch("todoEnabled", true);
     public bool GoalEnabled => ReadSwitch("goalEnabled", true);
 

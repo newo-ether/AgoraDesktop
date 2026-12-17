@@ -21,6 +21,11 @@ public sealed partial class DesktopRuntime
         lock (conchGate) return sshServers.TryGetValue(id, out var value) && value.Configured;
     }
 
+    public bool UsesSshPrivateKey(string id)
+    {
+        lock (conchGate) return sshServers.TryGetValue(id, out var value) && value.UsesPrivateKey;
+    }
+
     private void InitializeSshSettings()
     {
         if (!Settings.Read().Element.TryGetProperty("sshServers", out var list)) return;
@@ -44,12 +49,15 @@ public sealed partial class DesktopRuntime
             throw new ArgumentException("Enter the host key fingerprint in SHA256:… format.");
     }
 
-    public void SaveSsh(SshServerConfiguration server, string? password = null, string? privateKey = null, string? passphrase = null)
+    public void SaveSsh(SshServerConfiguration server, string? password = null, string? privateKey = null, string? passphrase = null,
+        bool replaceProtocol = false)
     {
         ValidateSsh(server);
         lock (conchGate)
         {
-            if (conchServers.Values.Any(t => t.Configuration.Name.Equals(server.Name, StringComparison.OrdinalIgnoreCase)) ||
+            if (replaceProtocol && (!conchServers.ContainsKey(server.Id) || sshServers.ContainsKey(server.Id)))
+                throw new InvalidOperationException("Device changed during editing.");
+            if (conchServers.Values.Any(t => (!replaceProtocol || t.Configuration.Id != server.Id) && t.Configuration.Name.Equals(server.Name, StringComparison.OrdinalIgnoreCase)) ||
                 sshServers.Values.Any(t => t.Settings.Id != server.Id && t.Settings.Name.Equals(server.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("Shell server names must be unique.");
             var session = new SshSession(server, password, privateKey, passphrase);
@@ -60,13 +68,20 @@ public sealed partial class DesktopRuntime
             if (server.Enabled && !session.Configured) throw new ArgumentException("Enter an SSH password or a private key.");
             if (server.Enabled && string.IsNullOrWhiteSpace(server.HostKey))
                 throw new ArgumentException("Verify the host fingerprint before enabling SSH.");
-            PersistSsh(sshServers.Values.Select(t => t.Settings).Where(t => t.Id != server.Id).Append(server));
+            PersistSsh(sshServers.Values.Select(t => t.Settings).Where(t => t.Id != server.Id).Append(server),
+                replaceProtocol ? server.Id : null);
+            if (replaceProtocol) conchServers.Remove(server.Id);
             sshServers[server.Id] = session;
         }
     }
 
-    private void PersistSsh(IEnumerable<SshServerConfiguration> settings) =>
-        Settings.Update(root => root["sshServers"] = JsonSerializer.SerializeToNode(settings, JsonSerializerOptions.Web));
+    private void PersistSsh(IEnumerable<SshServerConfiguration> settings, string? replacedConch = null) =>
+        Settings.Update(root =>
+        {
+            root["sshServers"] = JsonSerializer.SerializeToNode(settings, JsonSerializerOptions.Web);
+            if (replacedConch is not null)
+                root["conchServers"] = SerializeConch(conchServers.Values.Select(x => x.Configuration).Where(x => x.Id != replacedConch));
+        });
 
     public void RemoveSsh(string id)
     {
@@ -97,7 +112,8 @@ internal sealed class SshSession(SshServerConfiguration settings, string? passwo
 {
     public SshServerConfiguration Settings { get; } = settings;
     public string TrustKey { get; } = Guid.NewGuid().ToString("N");
-    public bool Configured => !string.IsNullOrEmpty(password) || !string.IsNullOrWhiteSpace(key);
+    public bool UsesPrivateKey => !string.IsNullOrWhiteSpace(key);
+    public bool Configured => !string.IsNullOrEmpty(password) || UsesPrivateKey;
     public SshSession WithSettings(SshServerConfiguration next) => new(next, password, key, passphrase);
 
     private async Task<T> RunAsync<T>(bool files, Func<BaseClient, Task<T>> action, CancellationToken token)

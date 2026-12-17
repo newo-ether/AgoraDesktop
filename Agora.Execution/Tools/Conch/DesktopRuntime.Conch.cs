@@ -27,20 +27,23 @@ public sealed partial class DesktopRuntime
             if (!conchServers.TryAdd(configuration.Id, (configuration, null))) throw new InvalidDataException("Duplicate Conch identity.");
         }
     }
-    public void SaveConch(ConchServerConfiguration configuration, string? sessionKey = null)
+    public void SaveConch(ConchServerConfiguration configuration, string? sessionKey = null, bool replaceProtocol = false)
     {
         ValidateConch(configuration);
         lock (conchGate)
         {
+            if (replaceProtocol && (!sshServers.ContainsKey(configuration.Id) || conchServers.ContainsKey(configuration.Id)))
+                throw new InvalidOperationException("Device changed during editing.");
             if (conchServers.Values.Any(value => value.Configuration.Id != configuration.Id && value.Configuration.Name.Equals(configuration.Name, StringComparison.OrdinalIgnoreCase)) ||
-                sshServers.Values.Any(value => value.Settings.Name.Equals(configuration.Name, StringComparison.OrdinalIgnoreCase)))
+                sshServers.Values.Any(value => (!replaceProtocol || value.Settings.Id != configuration.Id) && value.Settings.Name.Equals(configuration.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("Conch server names must be unique.");
             conchServers.TryGetValue(configuration.Id, out var old);
             var client = string.IsNullOrEmpty(sessionKey) ? old.Configuration?.Endpoint == configuration.Endpoint ? old.Client : null :
                 new ConchClient(http, configuration.Endpoint, sessionKey);
             if (configuration.Enabled && client is null) throw new ArgumentException("A session API key is required to enable Conch.");
             var updated = conchServers.Values.Select(value => value.Configuration).Where(value => value.Id != configuration.Id).Append(configuration).ToArray();
-            PersistConch(updated);
+            PersistConch(updated, replaceProtocol ? configuration.Id : null);
+            if (replaceProtocol) sshServers.Remove(configuration.Id);
             conchServers[configuration.Id] = (configuration, client);
         }
     }
@@ -59,9 +62,18 @@ public sealed partial class DesktopRuntime
             configuration.Endpoint.Scheme is not ("http" or "https") || configuration.Endpoint.UserInfo.Length != 0 ||
             configuration.Endpoint.Query.Length != 0 || configuration.Endpoint.Fragment.Length != 0) throw new ArgumentException("Invalid Conch server.");
     }
-    private void PersistConch(IEnumerable<ConchServerConfiguration> configurations) => Settings.Update(root => root["conchServers"] = new JsonArray(
+    private void PersistConch(IEnumerable<ConchServerConfiguration> configurations, string? replacedSsh = null) =>
+        Settings.Update(root =>
+        {
+            root["conchServers"] = SerializeConch(configurations);
+            if (replacedSsh is not null)
+                root["sshServers"] = JsonSerializer.SerializeToNode(sshServers.Values.Select(x => x.Settings)
+                    .Where(x => x.Id != replacedSsh), JsonSerializerOptions.Web);
+        });
+
+    private static JsonArray SerializeConch(IEnumerable<ConchServerConfiguration> configurations) => new(
         configurations.Select(value => (JsonNode)new JsonObject { ["id"] = value.Id, ["name"] = value.Name,
-            ["description"] = value.Description, ["endpoint"] = value.Endpoint.ToString(), ["enabled"] = value.Enabled }).ToArray()));
+            ["description"] = value.Description, ["endpoint"] = value.Endpoint.ToString(), ["enabled"] = value.Enabled }).ToArray());
 
     private async Task<AgentToolResult> ExecuteConchToolAsync(ConchClient client, string tool, JsonObject payload, CancellationToken token, ToolProgress? progress)
     {

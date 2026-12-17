@@ -32,7 +32,7 @@ public sealed class DesktopModelNames
         }
     }
 
-    internal string ProviderName(string key) => ProviderId.Replace(providerNames.GetValueOrDefault(key, key), "Custom");
+    public string ProviderName(string key) => ProviderId.Replace(providerNames.GetValueOrDefault(key, key), "Custom");
 
     private string ReplaceIds(string text) => text.Contains("custom-provider-", StringComparison.OrdinalIgnoreCase)
         ? ProviderId.Replace(text, match => ProviderName(match.Value)) : text;

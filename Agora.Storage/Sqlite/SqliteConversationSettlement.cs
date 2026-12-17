@@ -28,7 +28,9 @@ public sealed partial class SqliteConversationStore
         if (status is not (RunStatus.Completed or RunStatus.Stopped or RunStatus.Failed) || !Enum.IsDefined(reason) ||
             checkpoints.Select(c => c.MessageId).Distinct(StringComparer.Ordinal).Count() != checkpoints.Count)
             throw new ArgumentException("Finalization requires a known terminal outcome and unique checkpoints.");
-        foreach (var checkpoint in checkpoints) ValidateCheckpointPatch(checkpoint.Patch);
+        foreach (var checkpoint in checkpoints)
+            ValidateCheckpointPatch(checkpoint.Patch, status == RunStatus.Completed && checkpoint.Status == StoredMessageStatus.Success &&
+                checkpoint.MessageId.StartsWith("compact_", StringComparison.Ordinal));
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();

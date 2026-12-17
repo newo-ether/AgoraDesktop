@@ -66,7 +66,8 @@ public static partial class OpenAiChatContext
             if (IsCompact(row))
             {
                 if (row.Status == StoredMessageStatus.Success)
-                    Ordinary("user", "<context_summary>\n" + Text(row.Payload.Element, "text") + "\n</context_summary>", row.Id);
+                    Ordinary("user", "<context_summary>\n" + Text(row.Payload.Element, "text") + "\n</context_summary>" +
+                        configuration.Plan?.Render(row.Payload.Element), row.Id);
                 continue;
             }
             var payload = row.Payload.Element;
@@ -137,7 +138,12 @@ public static partial class OpenAiChatContext
                 continue;
             }
             var text = projection.Project(row, Text(payload, "text"));
-            if (row.Role == StoredMessageRole.User) text = AppendFileText(text, payload);
+            if (row.Role == StoredMessageRole.User)
+            {
+                text = AppendFileText(text, payload);
+                if (path.Count != 0 && IsCompact(path[0]) && !row.Id.StartsWith("result_", StringComparison.Ordinal))
+                    text += configuration.Plan?.Render(payload);
+            }
             if (row.Role == StoredMessageRole.Model) text = TerminalText(row, text);
             if (row.Role == StoredMessageRole.Error) throw new InvalidDataException("Unpaired error row in Provider context.");
             JsonNode content = JsonValue.Create(text)!;

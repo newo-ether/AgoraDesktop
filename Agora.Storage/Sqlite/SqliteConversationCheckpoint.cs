@@ -117,14 +117,15 @@ public sealed partial class SqliteConversationStore
     private static bool IsInFlight(StoredMessageStatus status) => status is StoredMessageStatus.Sending or
         StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Transcribing;
 
-    private static void ValidateCheckpointPatch(JsonObjectPayload patch)
+    private static void ValidateCheckpointPatch(JsonObjectPayload patch, bool completedSummary = false)
     {
-        if (patch.Element.EnumerateObject().Any(field => !CheckpointFields.Contains(field.Name)))
+        if (patch.Element.EnumerateObject().Any(field => !CheckpointFields.Contains(field.Name) &&
+            !(completedSummary && field.NameEquals("planSnapshotJson") && field.Value.ValueKind == JsonValueKind.String)))
             throw new ArgumentException("Checkpoint attempts to change a non-streaming payload field.", nameof(patch));
     }
     private void ApplyCheckpoint(SqliteTransaction transaction, StoredMessage message, StoredMessageStatus status, JsonObjectPayload patch)
     {
-        ValidateCheckpointPatch(patch);
+        ValidateCheckpointPatch(patch, status == StoredMessageStatus.Success && message.Id.StartsWith("compact_", StringComparison.Ordinal));
         var root = JsonNode.Parse(message.Payload.Json)!.AsObject();
         foreach (var field in patch.Element.EnumerateObject()) root[field.Name] = JsonNode.Parse(field.Value.GetRawText());
         Execute(transaction, "UPDATE messages SET status=$status,payload=$payload WHERE id=$id AND run_id=$run AND conversation_id=$c",

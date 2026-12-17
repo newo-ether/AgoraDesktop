@@ -64,6 +64,7 @@ public sealed partial class DesktopRuntime
         var request = new DirectSendRequest(conversationId, JsonObjectPayload.Empty, configuration.Model, boundary.Id,
             boundary.RunId, expectedSelections: graph.MessageSelections, outputMessageId: id,
             persistInput: false, touchConversation: !automatic, replaceOutput: target);
+        output.CompactPlanJson = resolved.Plan?.Capture(ReadPlan(graph.Conversation));
         return generation.Prepare(request, ConfigureImages(output));
     }
 

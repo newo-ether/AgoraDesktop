@@ -78,7 +78,17 @@ public sealed partial class OpenAiChatGeneration
             RequireEffect<RunEffect.ProviderPassAccepted>(accepted, context);
             if (output.Failure is not null || !output.Completed)
                 return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, output.Snapshot());
-            if (!output.HasTools) return new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted, output.Snapshot());
+            if (!output.HasTools)
+            {
+                var payload = output.Snapshot();
+                if (configuration.CompactPlanJson is { } planJson)
+                {
+                    var summary = JsonNode.Parse(payload.Json)!.AsObject();
+                    summary["planSnapshotJson"] = planJson;
+                    payload = new JsonObjectPayload(summary.ToJsonString());
+                }
+                return new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted, payload);
+            }
             if (tools is null || configuration.ToolsDisabled)
             {
                 output.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, "Tool execution is not installed.")));

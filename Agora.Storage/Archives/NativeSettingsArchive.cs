@@ -12,7 +12,7 @@ public static class NativeSettingsArchive
         visualizeContextRollout contextCompactEnabled contextCompactPreserveSystemPrompt codeExecutionEnabled googleSearchEnabled
         thinkingEnabled thinkingBudgetEnabled openAiServiceTierEnabled openAiResponsesApiEnabled anthropicCacheEnabled
         titleGenerationEnabled titleGenerationNotificationsEnabled accessPastConversations accessSavedMemories accessActiveMemory
-        accessSkills accessSkillsModify todoEnabled goalEnabled subagentToolsEnabled subagentDeleteEnabled ragSearchEnabled webSearchEnabled imageGenEnabled autoCacheEnabled showUncachedNotification autoUpdateCheck
+        accessSkills accessSkillsModify todoEnabled goalEnabled planAfterCompact subagentToolsEnabled subagentDeleteEnabled ragSearchEnabled webSearchEnabled imageGenEnabled autoCacheEnabled showUncachedNotification autoUpdateCheck
         imageTranscriptionEnabled shellEnabled shellConfirmEnabled askUserEnabled automationToolsEnabled exactExecutionEnabled
         automationWakeLockEnabled proxyEnabled showDocumentationFab amoledEnabled dynamicColor blurEffectsEnabled reduceMotion
         stickToBottom parseInlineDollarMath autoWrapCodeBlocks hapticsEnabled detailedTokenUsage autoExpandActiveGroup
@@ -47,11 +47,11 @@ public static class NativeSettingsArchive
         imageQualityMode imageQualityMaxLongEdge imageQualityJpegQuality imageGenModel imageGenSize imageGenEnabled
         imageTranscriptionEnabled imageTranscriptionModel imageTranscriptionPrompt imageTranscriptionBatchSize imageTranscriptionEnabledModels
         webSearchEnabled webSearchProvider webSearchNumResults
-        accessSkillsModify todoEnabled goalEnabled subagentToolsEnabled subagentDeleteEnabled
+        accessSkillsModify todoEnabled goalEnabled planAfterCompact subagentToolsEnabled subagentDeleteEnabled
         subagentMaxTotal subagentMaxConcurrent subagentCapsuleDisplayMode subagentEnabledModels subagentRecommendedModel
         accessSavedMemories accessActiveMemory accessSkills shellEnabled shellConfirmEnabled automationToolsEnabled askUserEnabled
         visualizeContextRollout blurEffectsEnabled reduceMotion toolCallDisplayMode thinkingSegmentDisplayMode autoExpandActiveGroup activeSystemPromptId
-        themeMode amoledEnabled colorScheme schemeStyle stickToBottom autoWrapCodeBlocks parseInlineDollarMath
+        themeMode showDocumentationFab amoledEnabled colorScheme schemeStyle stickToBottom autoWrapCodeBlocks parseInlineDollarMath
         defaultTemperature defaultMaxTokens defaultTopP defaultFrequencyPenalty defaultPresencePenalty
         thinkingEnabled thinkingLevel thinkingBudgetEnabled thinkingBudgetTokens openAiServiceTierEnabled openAiServiceTier
         """);

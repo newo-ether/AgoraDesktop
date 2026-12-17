@@ -5,6 +5,8 @@ public sealed partial class OpenAiChatConfiguration
     internal IReadOnlySet<string>? ContextMessageIds { get; private init; }
     internal string? InitialUserPrompt { get; private init; }
     internal bool ToolsDisabled { get; private init; }
+    internal CompactPlanProjection? Plan { get; set; }
+    internal string? CompactPlanJson { get; set; }
     internal Func<string, string>? OutputTextProjection { get; private init; }
 
     internal OpenAiChatConfiguration ForCompact(IReadOnlySet<string> contextMessageIds, string invocation,
