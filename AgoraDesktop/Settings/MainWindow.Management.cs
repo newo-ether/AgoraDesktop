@@ -112,7 +112,7 @@ public partial class MainWindow
             {
                 try { bool next = !read(); _runtime.Settings.Update(root => root[key] = next); RenderTitleSettings(); }
                 catch (Exception failure) { Notice(failure.Message); }
-            });
+            }, independentSwitch: true);
         var rows = new System.Collections.Generic.List<Control> {
             Toggle("titleGenerationEnabled", "Auto-Generate Title", "Generate a title after the first response",
                 RoundedIcons.Edit, () => _runtime.AutoGenerateTitle)
@@ -121,7 +121,7 @@ public partial class MainWindow
         {
             var selected = _runtime.TitleModel;
             string label = selected is null ? "Use Current Model" : _runtime.ReadModelNames().Label(selected);
-            rows.Add(Page.Row("SettingsTitleModel", "Title Model", label, RoundedIcons.Layers,
+            rows.Add(Page.Row("SettingsTitleModel", UiText.Get("Title Model"), selected == null ? UiText.Get(label) : label, RoundedIcons.Layers,
                 async () => await PickSettingsModelAsync("Select Title Model", selected, true, value =>
                 {
                     _runtime.Settings.Update(root => { if (value is null) root.Remove("titleGenerationModel"); else root["titleGenerationModel"] = value; });
@@ -147,7 +147,8 @@ public partial class MainWindow
     private async Task EditSettingPromptAsync(string name, string title, string initial, Action<string> apply, bool required = false)
     {
         var dialog = new WebPageDialog(title, ReducedMotion);
-        var input = new TextBox { Name = name, Text = initial, MinHeight = 180, MaxHeight = Math.Clamp(ClientSize.Height - 260, 180, 320),
+        var input = new TextBox { Name = name, Text = initial, FontSize = 16, LineHeight = 24, VerticalContentAlignment = VerticalAlignment.Top,
+            MinHeight = 180, MaxHeight = Math.Clamp(ClientSize.Height - 260, 180, 320),
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(16), Classes = { "preview" } };
         var save = PageDialogAction("Save", "Save" + name);
         var cancel = PageDialogAction("Cancel", "Cancel" + name);
@@ -162,7 +163,7 @@ public partial class MainWindow
             try { apply(input.Text ?? ""); dialog.Dismiss("saved"); }
             catch (Exception failure) { Notice(failure.Message); }
         };
-        dialog.Section.Children.Add(new WebOutlinedField("Prompt", input));
+        dialog.Section.Children.Add(new WebOutlinedField(UiText.Get("Prompt"), input));
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, input);
     }

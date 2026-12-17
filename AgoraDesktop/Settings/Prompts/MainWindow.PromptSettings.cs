@@ -113,6 +113,7 @@ public partial class MainWindow
                 catch (Exception error) { return error.Message; }
             }, (anchor, actions) => OpenMessageMenu(anchor, actions));
         _promptEditor = editor; _settingsDestination = "prompt-editor"; _settingsPage = editor.Page;
+        AddDocumentation(editor.Page, "system-prompts");
         _settingsNavigation.Navigate(editor.Page, true);
     }
 

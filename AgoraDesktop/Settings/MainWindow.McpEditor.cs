@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Fields = AgoraDesktop.RemoteSettingsFields;
+using Page = AgoraDesktop.DesktopSettingsPage;
+using static AgoraDesktop.UiText;
+
+namespace AgoraDesktop;
+
+public partial class MainWindow
+{
+    private Func<bool>? _mcpDirty;
+
+    private bool GuardMcpNavigation(Action leave)
+    {
+        if (_settingsDestination != "management-editor" || _managementParent != "mcp" || _mcpDirty is null) return false;
+        if (!_mcpDirty()) { _mcpDirty = null; return false; }
+        if (_pageDialog is null) _ = ConfirmMcpLeaveAsync(leave);
+        return true;
+    }
+
+    private async Task ConfirmMcpLeaveAsync(Action leave)
+    {
+        var page = _settingsPage;
+        if (await McpConfirmAsync(Get("Unsaved changes"), Get("You have unsaved changes. Discard them?"), "Keep editing", "Discard")
+            && page == _settingsPage)
+        {
+            _mcpDirty = null;
+            leave();
+        }
+    }
+
+    private void EditMcp(McpServerConfiguration? original)
+    {
+        if (_settingsNavigation is null || _settingsDestination != "mcp" || _settingsPage is null) return;
+        var page = new Page(Get(original is null ? "Add MCP Server" : "Edit MCP Server"), () => NavigateSettings("mcp"), () => ReducedMotion);
+        string id = original?.Id ?? Guid.NewGuid().ToString("N");
+        var transport = original?.Transport ?? McpTransport.StreamableHttp;
+        var disabled = new HashSet<string>(original?.DisabledTools ?? new HashSet<string>(), StringComparer.Ordinal);
+        var name = Fields.Input("McpName", original?.Name);
+        var url = Fields.Input("McpUrl", original?.Endpoint?.AbsoluteUri);
+        var command = Fields.Input("McpCommand", original?.Command);
+        var args = Fields.Input("McpArguments", JsonSerializer.Serialize(original?.Arguments ?? []));
+        var directory = Fields.Input("McpDirectory", original?.WorkingDirectory);
+        var headers = new McpSessionFields(false, original?.Headers, ReducedMotion);
+        var environment = new McpSessionFields(true, original?.Environment, ReducedMotion);
+        var enteredHeaders = new McpSessionFields(false, null, ReducedMotion);
+        var enteredEnvironment = new McpSessionFields(true, null, ReducedMotion);
+
+        var save = SettingsControls.Action(RoundedIcons.Save, Get("Save"));
+        save.Name = "SettingsEditorSave";
+        page.HeaderActions.Children.Add(save);
+        var error = new TextBlock { Name = "SettingsEditorError", IsVisible = false, TextWrapping = TextWrapping.Wrap };
+        error.Bind(TextBlock.ForegroundProperty, error.GetResourceObservable("Error"));
+        page.Body.Children.Add(error);
+        var validation = new TextBlock
+        {
+            Name = "McpUrlError", Text = Get("Enter a valid http:// or https:// URL"),
+            FontSize = 11, LineHeight = 16, LetterSpacing = .4, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 4, 16, 0)
+        };
+        validation.Bind(TextBlock.ForegroundProperty, validation.GetResourceObservable("Error"));
+        var address = Fields.Outlined(url);
+        Avalonia.Automation.AutomationProperties.SetName(url, Get("Server URL"));
+        var connection = Page.Group("Connection");
+        page.Body.Children.Add(connection);
+        var secrets = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        page.Body.Children.Add(secrets);
+        bool Local() => transport == McpTransport.Stdio;
+        string TextOf(TextBox box) => box.Text?.Trim() ?? "";
+        Uri? Endpoint() => Uri.TryCreate(TextOf(url), UriKind.Absolute, out var endpoint) &&
+            endpoint.Scheme is "http" or "https" && endpoint.Host.Length > 0 && endpoint.UserInfo.Length == 0 &&
+            endpoint.Fragment.Length == 0 && endpoint.IsWellFormedOriginalString() ? endpoint : null;
+        bool SameCommand() => original?.Transport == McpTransport.Stdio && TextOf(command) == original.Command &&
+            TextOf(args) == JsonSerializer.Serialize(original.Arguments) && TextOf(directory) == (original.WorkingDirectory ?? "");
+        // An entered URL or executable never inherits another connection's session credentials.
+        McpSessionFields CurrentSecrets() => Local()
+            ? original?.Environment.Count > 0 && !SameCommand() ? enteredEnvironment : environment
+            : original?.Headers.Count > 0 && original.Endpoint != Endpoint() ? enteredHeaders : headers;
+        void Validate()
+        {
+            bool invalid = !Local() && !string.IsNullOrWhiteSpace(url.Text) && Endpoint() is null;
+            validation.IsVisible = invalid;
+            address.SetError(invalid);
+            save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text) &&
+                (Local() ? Path.IsPathFullyQualified(TextOf(command)) : Endpoint() is not null);
+            secrets.Content = CurrentSecrets().Group;
+        }
+        foreach (var box in new[] { name, url, command, args, directory }) box.TextChanging += (_, _) => Validate();
+
+        Action? redrawConnection = null;
+        DesktopPillTabs? tabs = null;
+        tabs = new DesktopPillTabs([Get("Streamable HTTP"), Get("SSE"), "Stdio"], "McpTransport", ReducedMotion, index =>
+        {
+            var next = (McpTransport)index;
+            if (next == transport) return;
+            bool change = Local() != (next == McpTransport.Stdio);
+            transport = next;
+            tabs!.Select(index);
+            if (change) redrawConnection?.Invoke();
+            Validate();
+        });
+        // Retain the full protocol name in the compact pane whenever its measured text fits.
+        if (tabs.Children[0] is Button { Content: TextBlock caption } http)
+        {
+            string full = Get("Streamable HTTP");
+            Avalonia.Automation.AutomationProperties.SetName(http, full);
+            var sample = new TextBlock { Text = full, FontSize = 13, FontWeight = FontWeight.SemiBold };
+            http.SizeChanged += (_, _) =>
+            {
+                bool compact = http.Bounds.Width < 144;
+                caption.FontSize = compact ? 13 : 14;
+                http.Padding = new Thickness(compact ? 4 : 12, 0);
+                sample.FontFamily = caption.FontFamily;
+                sample.Measure(Size.Infinity);
+                caption.Text = http.Bounds.Width < sample.DesiredSize.Width + 8 ? "HTTP" : full;
+            };
+        }
+        tabs.Select((int)transport, false);
+        var protocols = Fields.Row("McpProtocol", McpSettingsIcons.SwapHoriz, "Transport", tabs, 10);
+        var title = Fields.Row("McpNameField", RoundedIcons.Label, "Name", Fields.Outlined(name));
+        var network = Fields.Row("McpUrlField", RoundedIcons.Link, "Server URL", new StackPanel { Children = { address, validation } });
+        var executable = Fields.Row("McpCommandField", RoundedIcons.Terminal, "Executable path", Fields.Outlined(command));
+        var arguments = Fields.Row("McpArgumentsField", RoundedIcons.DataObject, "Arguments (JSON array)", Fields.Outlined(args));
+        var folder = Fields.Row("McpDirectoryField", RoundedIcons.Folder, "Working directory", Fields.Outlined(directory));
+        void DrawConnection()
+        {
+            while (connection.Children.Count > 1) connection.Children.RemoveAt(1);
+            var fields = Local() ? Page.Group(null, protocols, title, executable, arguments, folder)
+                : Page.Group(null, protocols, title, network);
+            while (fields.Children.Count > 0)
+            {
+                var row = fields.Children[0];
+                fields.Children.RemoveAt(0); connection.Children.Add(row);
+            }
+        }
+        redrawConnection = DrawConnection;
+        DrawConnection();
+        Validate();
+        if (original is not null) AttachMcpStatus(page, original, disabled);
+        var inputs = new[] { name, url, command, args, directory };
+        string?[] initial = inputs.Select(box => box.Text).ToArray();
+        _mcpDirty = () => transport != (original?.Transport ?? McpTransport.StreamableHttp)
+            || !inputs.Select(box => box.Text).SequenceEqual(initial)
+            || !disabled.SetEquals(original?.DisabledTools ?? new HashSet<string>())
+            || headers.Dirty || environment.Dirty || enteredHeaders.Dirty || enteredEnvironment.Dirty;
+        save.Click += async (_, _) =>
+        {
+            if (_settingsPage != page || !save.IsEnabled) return;
+            try
+            {
+                bool local = Local();
+                var entries = CurrentSecrets().Read();
+                string[] values = local ? JsonSerializer.Deserialize<string[]>(TextOf(args).Length == 0 ? "[]" : TextOf(args))
+                    ?? throw new JsonException() : [];
+                // Newly entered executables require a deliberate enable from the server list.
+                bool enabled = local ? SameCommand() && original!.Enabled : original?.Enabled ?? true;
+                var server = new McpServerConfiguration(id, TextOf(name), local ? null : Endpoint(), transport, enabled,
+                    headers: local ? null : entries, disabledTools: disabled,
+                    requiresHeaders: !local && entries.Count == 0 && original is { RequiresHeaders: true, Headers.Count: 0 },
+                    command: local ? TextOf(command) : null, arguments: values,
+                    workingDirectory: local && TextOf(directory).Length > 0 ? TextOf(directory) : null,
+                    environment: local ? entries : null,
+                    requiresEnvironment: local && entries.Count == 0 && original is { RequiresEnvironment: true, Environment.Count: 0 });
+                // Configuration persistence is synchronous; discovery belongs to the registry.
+                var connecting = _runtime.SaveMcpAsync(server);
+                _mcpDirty = null;
+                NavigateSettings("mcp");
+                await connecting;
+                RefreshContextUsage();
+            }
+            catch (Exception e)
+            {
+                string message = e is JsonException ? Get("Enter a JSON array of strings.") :
+                    e is FormatException ? Get("Use a unique, non-reserved HTTP header name") : Get(e.Message);
+                if (page != _settingsPage) { Notice(message); return; }
+                error.Text = message; error.IsVisible = true; page.Viewport.Offset = default;
+            }
+        };
+        AddDocumentation(page, "mcp");
+        _managementParent = "mcp";
+        _settingsDestination = "management-editor";
+        _settingsPage = page;
+        _settingsNavigation.Navigate(page, true, RestoreSettingsFocus);
+    }
+
+    private void AttachMcpStatus(Page page, McpServerConfiguration server, HashSet<string> disabled)
+    {
+        var host = new Grid();
+        var row = new Border { Padding = new Thickness(16, 12), Child = host };
+        row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        page.Body.Children.Add(Page.Group("Status", row));
+        Control? tools = null;
+        FrameTimer? fade = null;
+        McpServerSnapshot? previous = null;
+        IReadOnlyList<McpRemoteTool>? previousTools = null;
+        void Draw()
+        {
+            var snapshot = _runtime.Mcp.Snapshots.FirstOrDefault(s => s.Id == server.Id);
+            var remote = _runtime.Mcp.RemoteTools(server.Id);
+            if (host.Children.Count != 0 && snapshot == previous && ReferenceEquals(remote, previousTools)) return;
+            previous = snapshot;
+            previousTools = remote;
+            var state = McpStatus(snapshot?.Status);
+            var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            var title = new TextBlock { Text = state.Title, FontSize = 16, LineHeight = 23, LetterSpacing = .5, FontWeight = FontWeight.Medium };
+            title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable(snapshot?.Status == "connecting" ? "Muted" : state.Ink));
+            labels.Children.Add(title);
+            string? detail = snapshot?.Status == "connected" ? McpEnabledCount(snapshot.ToolCount)
+                : server.RequiresHeaders && server.Headers.Count == 0 ? Get("Session headers required")
+                : server.RequiresEnvironment && server.Environment.Count == 0 ? Get("Session environment required") : snapshot?.Error;
+            if (!string.IsNullOrEmpty(detail))
+            {
+                bool ok = snapshot?.Status == "connected";
+                var line = new TextBlock { Text = detail, FontSize = ok ? 13 : 11, LineHeight = ok ? 19 : 16, LetterSpacing = ok ? .25 : .4, TextWrapping = TextWrapping.Wrap };
+                line.Bind(TextBlock.ForegroundProperty, line.GetResourceObservable(ok ? "Muted" : "Error"));
+                labels.Children.Add(line);
+            }
+            Control icon;
+            if (snapshot?.Status == "connecting")
+            {
+                icon = new WebCircularProgress(22, 2, ReducedMotion);
+                icon.Bind(WebCircularProgress.ForegroundProperty, icon.GetResourceObservable("Primary"));
+            }
+            else
+            {
+                icon = SettingsControls.Glyph(snapshot?.Status switch
+                {
+                    "connected" => McpSettingsIcons.CheckCircle, "error" => McpSettingsIcons.Error, _ => McpSettingsIcons.CloudOff
+                });
+                icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(state.Ink));
+            }
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            var refresh = MaterialControls.IconButton("McpRefresh", Get("Reconnect"), SettingsControls.Glyph(RoundedIcons.Refresh), 48);
+            refresh.Click += (_, _) => _ = RefreshMcpPageAsync(server.Id);
+            Grid.SetColumn(labels, 1); Grid.SetColumn(refresh, 2);
+            var status = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,48"), ColumnSpacing = 16, Children = { icon, labels, refresh } };
+            fade?.Stop();
+            if (host.Children.Count == 0 || ReducedMotion) { host.Children.Clear(); host.Children.Add(status); }
+            else
+            {
+                var old = host.Children[^1];
+                while (host.Children.Count > 1) host.Children.RemoveAt(0);
+                old.IsHitTestVisible = false;
+                status.Opacity = 0; host.Children.Add(status);
+                long start = Stopwatch.GetTimestamp();
+                fade = new FrameTimer(host, () =>
+                {
+                    double t = Math.Min(1, Stopwatch.GetElapsedTime(start).TotalMilliseconds / 250);
+                    status.Opacity = MotionClock.Standard.Ease(t); old.Opacity = 1 - status.Opacity;
+                    if (t == 1) { fade!.Stop(); host.Children.Remove(old); }
+                });
+                fade.Start();
+            }
+            if (tools is not null) page.Body.Children.Remove(tools);
+            var rows = remote.OrderBy(tool => tool.Name, StringComparer.Ordinal).Select(tool =>
+                (Control)Page.Switch("McpTool", tool.Name, "", WebChatIcons.Build, () => !disabled.Contains(tool.Name), () =>
+                { if (!disabled.Add(tool.Name)) disabled.Remove(tool.Name); })).ToArray();
+            if (rows.Length > 0)
+            {
+                tools = Page.Group(Get("Tools (%1$d)").Replace("%1$d", rows.Length.ToString()), rows);
+                page.Body.Children.Add(tools);
+            }
+        }
+        void Changed() => Dispatcher.UIThread.Post(() => { if (_settingsPage == page) Draw(); });
+        page.AttachedToVisualTree += (_, _) => { _runtime.Mcp.Changed += Changed; Draw(); };
+        page.DetachedFromVisualTree += (_, _) => { fade?.Stop(); _runtime.Mcp.Changed -= Changed; };
+        Draw();
+    }
+}

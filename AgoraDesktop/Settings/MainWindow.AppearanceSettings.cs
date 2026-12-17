@@ -34,19 +34,19 @@ public partial class MainWindow
             Func<DesktopAppearanceOptions, DesktopAppearanceOptions> change)
         {
             return DesktopSettingsPage.Switch(name, title, summary, icon, () => read(_runtime.ReadAppearanceOptions()),
-                () => ApplyAppearanceChange(change, render: false));
+                () => ApplyAppearanceChange(change, render: false), independentSwitch: name != "SettingsAmoled");
         }
         Button Choice(string name, string title, string summary, string current, string[] values, string[] labels,
             Func<DesktopAppearanceOptions, string, DesktopAppearanceOptions> change, string? icon = null)
         {
-            var label = new TextBlock { Text = labels[Array.IndexOf(values, current)], FontSize = 14, LineHeight = 20,
+            var label = new TextBlock { Text = UiText.Get(labels[Array.IndexOf(values, current)]), FontSize = 14, LineHeight = 20,
                 Width = name switch { "SettingsToolDisplay" => 72, "SettingsThinkingDisplay" => double.NaN, _ => 96 },
                 Padding = new Thickness(0, 0, name == "SettingsThinkingDisplay" ? 0 : 4, 0),
                 TextAlignment = TextAlignment.Right, MaxLines = 1,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Primary")); Button row = null!;
-            row = DesktopSettingsPage.Row(name, title, summary, icon ?? AppearanceIcon, () => OpenMessageMenu(row,
-                values.Select((value, index) => new WebMenuItem(name + "_" + value, labels[index], "",
+            row = DesktopSettingsPage.Row(name, UiText.Get(title), UiText.Get(summary), icon ?? AppearanceIcon, () => OpenMessageMenu(row,
+                values.Select((value, index) => new WebMenuItem(name + "_" + value, UiText.Get(labels[index]), "",
                     () => ApplyAppearanceChange(currentOptions => change(currentOptions, value)), Trailing: name == "SettingsThemeMode"
                         ? SettingsControls.Glyph(value switch { "LIGHT" => LightModeIcon, "DARK" => DarkModeIcon, _ => DeviceThemeIcon })
                         : name == "SettingsColorScheme"

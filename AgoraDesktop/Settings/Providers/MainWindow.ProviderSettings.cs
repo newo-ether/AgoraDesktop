@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Agora.Execution;
@@ -113,7 +112,7 @@ public partial class MainWindow
     private void OpenProviderAddPage()
     {
         if (_settingsNavigation is null || _pageDialog is not null) return;
-        var page = new DesktopSettingsPage("Add Provider", () => NavigateSettings("provider"), () => ReducedMotion);
+        var page = new DesktopSettingsPage(UiText.Get("Add Provider"), () => NavigateSettings("provider"), () => ReducedMotion) { ScrollKey = "provider-add" };
         var existing = _runtime.ReadProviders().Select(provider => provider.Name).ToHashSet(StringComparer.Ordinal);
         string query = "";
         TextBox? searchInput = null;
@@ -225,6 +224,7 @@ public partial class MainWindow
         _providerEditor = editor;
         _settingsDestination = "provider-editor";
         _settingsPage = editor.Page;
+        AddDocumentation(editor.Page, "provider");
         _settingsNavigation.Navigate(editor.Page, true);
     }
 
@@ -296,7 +296,6 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- models page (three sections, SettingsModelsPage.kt)
 
-    private static readonly HttpClient ModelSyncHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
     private readonly System.Threading.CancellationTokenSource _modelSyncStop = new();
     private bool _syncingModels;
     private string _modelSearchQuery = "";
@@ -382,7 +381,7 @@ public partial class MainWindow
                 if (_windowClosed) return;
                 try
                 {
-                    var outcome = await _runtime.SyncProviderModelsAsync(name, ModelSyncHttp, _modelSyncStop.Token);
+                    var outcome = await _runtime.SyncProviderModelsAsync(name, _modelSyncStop.Token);
                     if (outcome.Models is not null) synced++;
                     else failures.Add(name + ": " + outcome.Error);
                 }

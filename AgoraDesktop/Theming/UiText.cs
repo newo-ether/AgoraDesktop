@@ -18,6 +18,11 @@ internal static class UiText
 
     private static readonly Dictionary<string, Dictionary<string, string>> Strings = Load();
     private static string language = "en";
+    internal static string DocumentationPrefix => language switch
+    {
+        "zh-Hant" or "zh" or "es" or "fr" or "de" or "ru" or "ja" or "ko" or "ar" or "pt-BR" => language + "/",
+        _ => ""
+    };
     internal static string Selection { get; private set; } = "system";
 
     private static Dictionary<string, Dictionary<string, string>> Load()

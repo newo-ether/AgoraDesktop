@@ -59,20 +59,32 @@ public partial class MainWindow
         var advancedReveal = new DesktopSettingsReveal(advancedBody, advancedOpen, ReducedMotion) { Name = "SettingsThinkingAdvancedReveal" };
         var arrowRotation = new RotateTransform(advancedOpen ? 180 : 0);
         if (!ReducedMotion) arrowRotation.Transitions = new Transitions { new DoubleTransition { Property = RotateTransform.AngleProperty, Duration = TimeSpan.FromMilliseconds(400), Easing = MotionClock.Standard } };
-        var advancedLabel = new TextBlock { Text = advancedOpen ? "Hide advanced" : "Advanced", FontSize = 14, LineHeight = 20, VerticalAlignment = VerticalAlignment.Center };
+        var advancedLabel = new TextBlock { Text = UiText.Get(advancedOpen ? "Hide advanced" : "Advanced"), FontSize = 14, LineHeight = 20, VerticalAlignment = VerticalAlignment.Center };
         var advancedContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         advancedContent.Children.Add(advancedLabel);
         advancedContent.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse("M8.12 9.29 L12 13.17 L15.88 9.29 C16.27 8.9 16.9 8.9 17.29 9.29 C17.68 9.68 17.68 10.31 17.29 10.7 L12.7 15.29 C12.31 15.68 11.68 15.68 11.29 15.29 L6.7 10.7 C6.31 10.31 6.31 9.68 6.7 9.29 C7.09 8.91 7.73 8.9 8.12 9.29 z"), RenderTransform = arrowRotation, RenderTransformOrigin = RelativePoint.Center });
         var advanced = new Button { Name = "SettingsThinkingAdvanced", Classes = { "preview", "textAction" }, Content = advancedContent, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(20), Height = 48, Padding = new Thickness(12, 0), Margin = new Thickness(16, 0, 16, 0) };
         advanced.Bind(Button.ForegroundProperty, this.GetResourceObservable("Primary"));
-        advanced.Click += (_, _) => { advancedOpen = !advancedOpen; advancedLabel.Text = advancedOpen ? "Hide advanced" : "Advanced"; arrowRotation.Angle = advancedOpen ? 180 : 0; advancedReveal.SetExpanded(advancedOpen); };
+        advanced.Click += (_, _) => { advancedOpen = !advancedOpen; advancedLabel.Text = UiText.Get(advancedOpen ? "Hide advanced" : "Advanced"); arrowRotation.Angle = advancedOpen ? 180 : 0; advancedReveal.SetExpanded(advancedOpen); };
         thinking = DesktopSettingsPage.Switch("SettingsThinkingEnabled", "Thinking", ThinkingLabel(), ThinkingSettingsIcon, () => options.Enabled, () =>
         {
             if (Apply(current => current with { Enabled = !current.Enabled })) { options = _runtime.ReadThinkingOptions(); Update(); }
         });
         var thinkingPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 16) }; thinkingPanel.Children.Add(effort); thinkingPanel.Children.Add(advanced); thinkingPanel.Children.Add(advancedReveal);
         var thinkingSurface = new Border { Child = thinkingPanel, ClipToBounds = true }; thinkingSurface.Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));
-        body.Children.Add(DesktopSettingsPage.Group("Default Thinking", thinking, thinkingSurface));
+        var replay = DesktopSettingsPage.Switch("ReplayReasoning", "Replay Reasoning in History",
+            "Send reasoning_content on every assistant message; models that require the field accept an empty value",
+            ThinkingSettingsIcon, () => _runtime.ReplayReasoning, () =>
+            {
+                try
+                {
+                    var next = !_runtime.ReplayReasoning;
+                    _runtime.Settings.Update(root => root["replayReasoningInHistory"] = next);
+                    RefreshContextUsage();
+                }
+                catch (Exception error) { Notice(error.Message); }
+            }, independentSwitch: true);
+        body.Children.Add(DesktopSettingsPage.Group("Default Thinking", thinking, thinkingSurface, replay));
         var tiers = DesktopThinkingOptions.ServiceTiers;
         tier = new DesktopSettingsSlider("SettingsServiceTier", "Service Tier", "Controls latency and processing priority for OpenAI-protocol requests.", ServiceTierSettingsIcon,
             0, tiers.Length - 1, Array.IndexOf(tiers, options.ServiceTier), true, ReducedMotion, value => TierLabel(tiers[(int)Math.Round(value)]), value =>
@@ -95,7 +107,7 @@ public partial class MainWindow
             thinking.IsChecked = options.Enabled;
             budgetSwitch.IsChecked = options.BudgetEnabled;
             service.IsChecked = options.ServiceTierEnabled;
-            void Summary(Button row, string text) => ((StackPanel)((Grid)row.Content!).Children[1]).Children.OfType<TextBlock>().Last().Text = text;
+            void Summary(Button row, string text) => ((StackPanel)((Grid)row.Content!).Children[1]).Children.OfType<TextBlock>().Last().Text = UiText.Get(text);
             Summary(thinking, ThinkingLabel()); Summary(service, options.ServiceTierEnabled ? TierLabel(options.ServiceTier) : "Off");
         }
         Update();

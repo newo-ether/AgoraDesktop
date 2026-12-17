@@ -41,11 +41,14 @@ public partial class MainWindow
         var settings = _runtime.Settings.Read().Element;
         string Read(string key, string fallback) => settings.TryGetProperty(key, out var value) ? value.GetString() ?? fallback : fallback;
         var model = Read("contextCompactModel", configuration.Model);
-        var selected = configuration.WithConnection(configuration.Endpoint, model, null, configuration.ResolveSystemPromptAsync);
+        bool preserve = _runtime.ReadContextOptions().PreserveSystemPrompt;
+        OpenAiChatConfiguration selected;
+        try { selected = _runtime.CompactConfiguration(configuration, model, preserve); }
+        catch (InvalidOperationException error) { Notice(UiText.Get(error.Message)); return; }
         await RunCompactAsync(row.ConversationId, new CompactOptions(selected,
             settings.TryGetProperty("contextCompactRetainCount", out var retain) ? retain.GetInt32() : 8,
             Read("contextCompactPrompt", "Summarize the older conversation accurately for later continuation."),
-            !settings.TryGetProperty("contextCompactPreserveSystemPrompt", out var preserve) || preserve.GetBoolean()), row.Id);
+            preserve), row.Id);
     }
 
     private async Task DeleteCompactAsync(StoredMessage row)

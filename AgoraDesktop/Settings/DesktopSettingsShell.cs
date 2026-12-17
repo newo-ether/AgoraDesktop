@@ -71,6 +71,7 @@ public sealed class DesktopSettingsShell : Grid
         pane.IsVisible = wide;
         ColumnDefinitions[0].Width = new GridLength(wide ? 400 : 0);
         Navigation.Margin = new Thickness(wide ? 16 : 0, 0);
+        Navigation.MaxWidth = wide ? 840 : double.PositiveInfinity;
     }
 
     private Control BuildNavigation(Action close, IReadOnlyList<DesktopSettingsCategory> categories)
@@ -99,7 +100,7 @@ public sealed class DesktopSettingsShell : Grid
                 group = category.Group;
                 var label = new TextBlock
                 {
-                    Text = group, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
+                    Text = group, FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium,
                     Margin = new Thickness(12, 18, 12, 6)
                 };
                 label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Primary"));
@@ -129,15 +130,15 @@ public sealed class DesktopSettingsShell : Grid
         };
         var label = new TextBlock
         {
-            Text = category.Title, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium,
+            Text = category.Title, FontSize = 16, LineHeight = 20, LetterSpacing = .5, FontWeight = FontWeight.Medium,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         var summary = new TextBlock
         {
-            Text = category.Description, FontSize = 14, LineHeight = 16, FontWeight = FontWeight.Normal,
+            Text = category.Description, FontSize = 13, LineHeight = 17, LetterSpacing = .25, FontWeight = FontWeight.Normal,
             MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "supporting" }
         };
-        var labels = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center,
+        var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center,
             Children = { label, summary } };
         Grid.SetColumn(labels, 2);
         var content = new Grid { ColumnDefinitions = new ColumnDefinitions("22,12,*"), Children = { icon, labels } };
@@ -146,7 +147,7 @@ public sealed class DesktopSettingsShell : Grid
             Name = "SettingsNav" + category.Key,
             Content = content,
             MinHeight = 56,
-            Padding = new Thickness(16, 13.5),
+            Padding = new Thickness(16, 14),
             CornerRadius = new CornerRadius(24),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -170,7 +171,14 @@ public sealed class DesktopSettingsShell : Grid
         if (selected == key) return;
         if (items.TryGetValue(selected, out var previous)) previous.Classes.Remove("selected");
         selected = key;
-        if (items.TryGetValue(key, out var current)) current.Classes.Add("selected");
+        if (items.TryGetValue(key, out var current))
+        {
+            current.Classes.Add("selected");
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (IsWide && selected == key) current.BringIntoView();
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
     }
 
     internal void FocusCategory()

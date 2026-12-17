@@ -37,7 +37,7 @@ public partial class MainWindow
         Button Toggle(string name, string title, string summary, string icon, Func<DesktopContextOptions, bool> read,
             Func<DesktopContextOptions, DesktopContextOptions> change, bool rerender = false) =>
             DesktopSettingsPage.Switch(name, title, summary, icon, () => read(_runtime.ReadContextOptions()),
-                () => ApplyContextSetting(change, rerender));
+                () => ApplyContextSetting(change, rerender), independentSwitch: true);
         var presets = GenerationParameters.ContextPresets;
         int index = Enumerable.Range(0, presets.Length).MinBy(i => Math.Abs(presets[i] - options.Window));
         body.Children.Add(DesktopSettingsPage.Group("Default Context Window",
@@ -48,7 +48,12 @@ public partial class MainWindow
                 value => value.Visualize, current => current with { Visualize = !current.Visualize })));
         var rows = new List<Control>
         {
-            DesktopSettingsPage.Row("SettingsCompactModel", "Compact Model", options.Model is { } id ? _runtime.ReadModelNames().Label(id) : "Use Current Model", ModelIcon, async () => await PickCompactSettingModelAsync()),
+            options.PreserveSystemPrompt
+                ? DesktopSettingsPage.Empty("SettingsCompactModel", UiText.Get("Compact Model"),
+                    UiText.Get("Uses the conversation model while Preserve Context is on"), ModelIcon)
+                : DesktopSettingsPage.Row("SettingsCompactModel", UiText.Get("Compact Model"),
+                    options.Model is { } id ? _runtime.ReadModelNames().Label(id) : UiText.Get("Use Current Model"),
+                    ModelIcon, async () => await PickCompactSettingModelAsync()),
             Toggle("SettingsAutomaticCompact", "Automatic Compact", "Summarize older context before overflow", CompactSettingsIcon,
                 value => value.CompactEnabled, current => current with { CompactEnabled = !current.CompactEnabled }, rerender: true)
         };
@@ -59,8 +64,9 @@ public partial class MainWindow
         rows.Add(new DesktopSettingsSlider("SettingsCompactRetain", "Recent Messages to Keep", "Messages preserved verbatim after each compact", ContextSettingsIcon,
             0, 20, Math.Clamp(options.RetainCount, 0, 20), true, ReducedMotion, value => Math.Round(value).ToString(),
             value => ApplyContextSetting(current => current with { RetainCount = (int)Math.Round(value) }, false)));
-        rows.Add(Toggle("SettingsCompactPreserve", "Preserve System Prompt", "Use the conversation system prompt for compaction; the Compact Prompt leads the summary request instead",
-            CompactSettingsIcon, value => value.PreserveSystemPrompt, current => current with { PreserveSystemPrompt = !current.PreserveSystemPrompt }));
+        rows.Add(Toggle("SettingsCompactPreserve", "Preserve Context",
+            "Compact with the exact context of a normal turn — same model, system prompt, tools and generation parameters — and refuse tool calls instead of running them",
+            CompactSettingsIcon, value => value.PreserveSystemPrompt, current => current with { PreserveSystemPrompt = !current.PreserveSystemPrompt }, rerender: true));
         rows.Add(DesktopSettingsPage.PromptRow("SettingsCompactPrompt", "Compact Prompt", "Summary instructions", options.Prompt,
             async () => await EditSettingPromptAsync("CompactSettingPrompt", "Compact Prompt", _runtime.ReadContextOptions().Prompt, value =>
             {
@@ -74,12 +80,7 @@ public partial class MainWindow
     private async Task PickCompactSettingModelAsync()
     {
         var dialog = new WebPageDialog("Select Compact Model", ReducedMotion);
-        var settings = _runtime.Settings.Read().Element;
-        var models = new HashSet<string>(StringComparer.Ordinal);
-        if (_configuration is not null) models.Add(_configuration.Model);
-        if (settings.TryGetProperty("chatModel", out var model) && !string.IsNullOrWhiteSpace(model.GetString())) models.Add(model.GetString()!);
-        if (settings.TryGetProperty("portableSettings", out var portable) && portable.TryGetProperty("enabledModels", out var enabled))
-            foreach (var value in enabled.EnumerateArray()) if (!string.IsNullOrWhiteSpace(value.GetString())) models.Add(value.GetString()!);
+        var models = _runtime.ReadChatModels(null).Choices.Select(m => m.Reference.Prefixed).ToHashSet(StringComparer.Ordinal);
         var options = new StackPanel();
         var names = _runtime.ReadModelNames();
         string? selected = _runtime.ReadContextOptions().Model;

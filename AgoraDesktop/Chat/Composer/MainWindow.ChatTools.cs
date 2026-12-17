@@ -28,7 +28,6 @@ public partial class MainWindow
     private void RenderShellAccess()
     {
         if (_settingsDestination != "shell" || _settingsPage is null) return;
-        const string shield = "M11.3 2.26L4.3 5.37A2 2 0 0 0 3.12 7.2V10c0 5.55 3.84 10.74 8.88 12 5.04-1.26 8.88-6.45 8.88-12V7.2a2 2 0 0 0-1.18-1.83l-7-3.11a1.7 1.7 0 0 0-1.4 0Z";
         DesktopSettingsReveal? details = null;
         DesktopSettingsReveal? approval = null;
         Button? main = null;
@@ -38,8 +37,9 @@ public partial class MainWindow
             approval!.SetExpanded(enabled);
             details!.SetExpanded(enabled);
         }
-        Button Row(string key, string label, string description, Func<bool> read, string icon) =>
-            DesktopSettingsPage.Switch("Setting" + key, label, description, icon, read, () =>
+        Button Row(string key, string label, string description, Func<bool> read, string icon)
+        {
+            var row = DesktopSettingsPage.Switch("Setting" + key, label, description, icon, read, () =>
             {
                 try
                 {
@@ -50,16 +50,20 @@ public partial class MainWindow
                 }
                 catch (Exception error) { Notice(error.Message); }
             });
+            row.MinHeight = 80;
+            row.VerticalContentAlignment = VerticalAlignment.Center;
+            return row;
+        }
         var page = _settingsPage;
         page.Body.Children.Clear();
-        main = Row("shellEnabled", "Enable Shell Tools", "Allow the model to use configured Shell devices", () => _runtime.ShellEnabled, TerminalGeometry);
+        main = Row("shellEnabled", "Enable Shell Tools", "Allow the model to execute shell commands via remote servers", () => _runtime.ShellEnabled, RoundedIcons.Terminal);
         var confirm = Row("shellConfirmEnabled", "Confirm Shell Actions",
-            "Ask before the assistant runs commands or writes files, including on this computer", () => _runtime.ShellConfirmEnabled, shield);
+            "Ask before the assistant runs commands or writes files, including on this computer", () => _runtime.ShellConfirmEnabled, ShellDeviceIcons.Shield);
         confirm.CornerRadius = new CornerRadius(5, 5, 24, 24);
         approval = new DesktopSettingsReveal(confirm, _runtime.ShellEnabled, ReducedMotion);
         page.Body.Children.Add(DesktopSettingsPage.Group("Shell", main, approval));
-        var local = Row("localShellEnabled", "Local Shell", "Run PowerShell and access local files as the current Windows user",
-            () => _runtime.LocalShellEnabled, TerminalGeometry);
+        var local = Row("localShellEnabled", "Enable Local Shell", "Run PowerShell and access local files as the current Windows user",
+            () => _runtime.LocalShellEnabled, RoundedIcons.Terminal);
         var section = new StackPanel { Spacing = page.Body.Spacing };
         section.Children.Add(DesktopSettingsPage.Group("Local Shell", local));
         RenderDevices(section);
@@ -257,9 +261,9 @@ public partial class MainWindow
         {
             var icon = group.Id switch
             {
-                "todo" => ChecklistPath, "subagent" => AgentTree, "image" => WebChatIcons.Image,
+                "todo" => PlanChecklistPath, "subagent" => AgentTree, "image" => WebChatIcons.Image,
                 "memory" => WebChatIcons.Description, "skills" => WebChatIcons.Extension,
-                "web" => RoundedIcons.Language,
+                "past_conversations" => RoundedIcons.Search, "web" => RoundedIcons.Language,
                 "automation" => RoundedIcons.Repeat, "terminal" => WebChatIcons.Terminal,
                 "ask_user" => WebChatIcons.QuestionAnswer, "mcp" => WebChatIcons.Mcp, _ => BuildIcon
             };

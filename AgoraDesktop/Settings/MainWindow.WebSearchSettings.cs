@@ -1,13 +1,14 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Fields = AgoraDesktop.RemoteSettingsFields;
 using Page = AgoraDesktop.DesktopSettingsPage;
 using static AgoraDesktop.UiText;
 
@@ -18,48 +19,110 @@ public partial class MainWindow
     private void RenderWebSearch(Page page)
     {
         page.Body.Children.Clear();
-        var rows = new List<Control> {
-            Page.Switch("WebSearchEnabled", "Enable Web Search", "Allow models to search the web via tool calling",
-                RoundedIcons.Language, () => _runtime.WebSearchEnabled, () =>
-                {
-                    bool next = !_runtime.WebSearchEnabled;
-                    try { _runtime.Settings.Update(root => root["webSearchEnabled"] = next); RefreshContextUsage(); }
-                    catch (Exception error) { Notice(error.Message); }
-                    RenderWebSearch(page);
-                })
-        };
-        if (_runtime.WebSearchEnabled)
-        {
-            var provider = _runtime.WebSearchProvider;
-            rows.Add(Page.Row("WebSearchProvider", "Search Provider", DesktopRuntime.WebProviderName(provider),
-                RoundedIcons.Api, async () => await ChooseWebProviderAsync(page, provider)));
-            if (provider == "searxng")
+        Action? refresh = null;
+        var enabled = Page.Switch("WebSearchEnabled", "Enable Web Search", "Allow models to search the web via tool calling",
+            RoundedIcons.Language, () => _runtime.WebSearchEnabled, () =>
             {
-                var url = ManagementInput("WebSearchBaseUrl", _runtime.WebSearchBaseUrl);
-                url.PlaceholderText = "https://searx.be";
-                url.TextChanging += (_, _) =>
+                try
                 {
-                    try { _runtime.Settings.Update(root => root["webSearchBaseUrl"] = url.Text ?? ""); }
-                    catch (Exception e) { Notice(e.Message); }
-                };
-                var hint = new TextBlock { Text = Get("Public instances are often rate-limited. Self-hosting is recommended for reliable use."),
-                    TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 16 };
-                hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-                rows.Add(Page.IconFieldRow("SearxngUrl", RoundedIcons.Link, Get("SearXNG Base URL"),
-                    new StackPanel { Spacing = 6, Children = { url, hint } }));
-            }
-            else if (provider != "duckduckgo") rows.Add(WebProviderKey(provider));
-        }
-        page.Body.Children.Add(Page.Group("Web Search", rows.ToArray()));
-        if (!_runtime.WebSearchEnabled) return;
-        var limit = _runtime.WebSearchLimit;
-        var slider = new DesktopSettingsSlider("WebSearchLimit", "Max Results", null, RoundedIcons.Tune,
-            1, 10, limit, true, ReducedMotion, v => Math.Round(v).ToString(), v =>
-            {
-                try { _runtime.Settings.Update(root => root["webSearchNumResults"] = (int)Math.Round(v)); RefreshContextUsage(); }
-                catch (Exception error) { Notice(error.Message); RenderWebSearch(page); }
+                    var next = !_runtime.WebSearchEnabled;
+                    _runtime.Settings.Update(root => root["webSearchEnabled"] = next);
+                    RefreshContextUsage();
+                    refresh?.Invoke();
+                }
+                catch (Exception error) { Notice(error.Message); }
             });
-        page.Body.Children.Add(Page.Group("Advanced", slider));
+        // Compose gives this independently clickable switch a 48dp touch target.
+        enabled.MinHeight = 80;
+        var group = Page.Group("Web Search", enabled);
+        page.Body.Children.Add(group);
+        void UpdateRows()
+        {
+            while (group.Children.Count > 2) group.Children.RemoveAt(2);
+            while (page.Body.Children.Count > 1) page.Body.Children.RemoveAt(1);
+            enabled.CornerRadius = new CornerRadius(24);
+            if (!_runtime.WebSearchEnabled) return;
+            var provider = _runtime.WebSearchProvider;
+            var selector = Page.Row("WebSearchProvider", Get("Search Provider"), Get(DesktopRuntime.WebProviderName(provider)),
+                RoundedIcons.Api, async () => await ChooseWebProviderAsync(page, provider));
+            enabled.CornerRadius = new CornerRadius(24, 24, 5, 5);
+            selector.Margin = new Thickness(0, 2, 0, 0);
+            selector.CornerRadius = provider == "duckduckgo" ? new CornerRadius(5, 5, 24, 24) : new CornerRadius(5);
+            group.Children.Add(selector);
+            if (provider != "duckduckgo")
+            {
+                var field = (Border)(provider == "searxng" ? WebBaseUrl() : WebProviderKey(provider));
+                field.Margin = new Thickness(0, 2, 0, 0);
+                field.CornerRadius = new CornerRadius(5, 5, 24, 24);
+                group.Children.Add(field);
+            }
+            page.Body.Children.Add(Page.Group("Advanced", WebResultLimit()));
+        }
+        refresh = UpdateRows;
+        UpdateRows();
+    }
+
+    private static TextBox WebSearchInput(string name, string value, string placeholder)
+    {
+        var input = Fields.Input(name, value, placeholder);
+        // Compose leaves placeholder typography at bodyLarge while editing uses bodyMedium.
+        input.TemplateApplied += (_, e) =>
+        {
+            if (e.NameScope.Find("PART_Placeholder") is not TextBlock hint) return;
+            hint.FontSize = 16; hint.LetterSpacing = .5; hint.Opacity = 1;
+            hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        };
+        return input;
+    }
+
+    private Control WebBaseUrl()
+    {
+        var url = WebSearchInput("WebSearchBaseUrl", _runtime.WebSearchBaseUrl, "https://searx.be");
+        var debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        void Persist()
+        {
+            if (!debounce.IsEnabled) return;
+            debounce.Stop();
+            try { _runtime.Settings.Update(root => root["webSearchBaseUrl"] = url.Text ?? ""); }
+            catch (Exception e) { Notice(e.Message); }
+        }
+        debounce.Tick += (_, _) => Persist();
+        url.TextChanging += (_, _) => { debounce.Stop(); debounce.Start(); };
+        url.DetachedFromVisualTree += (_, _) => Persist();
+        var hint = new TextBlock { Text = Get("Public instances are often rate-limited. Self-hosting is recommended for reliable use."),
+            TextWrapping = TextWrapping.Wrap, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Opacity = .6 };
+        hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+        var field = Fields.Outlined(url);
+        AutomationProperties.SetName(url, Get("SearXNG Base URL"));
+        return Fields.Row("SearxngUrl", RoundedIcons.Link, "SearXNG Base URL",
+            new StackPanel { Spacing = 6, Children = { field, hint } });
+    }
+
+    private Control WebResultLimit()
+    {
+        int saved = _runtime.WebSearchLimit;
+        var label = new TextBlock { Name = "WebSearchLimitValue", FontSize = 13, LineHeight = 16, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
+        label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+        var input = new WebRangeSlider(true, ReducedMotion)
+        {
+            Name = "WebSearchLimit", Minimum = 1, Maximum = 10, Value = saved, Height = 48, Margin = new Thickness(0, 8, 0, 0)
+        };
+        AutomationProperties.SetName(input, Get("Max Results"));
+        void Feedback() => label.Text = Get("Number of results to fetch: %1$d (1-10)").Replace("%1$d", Math.Round(input.Value).ToString());
+        Feedback();
+        input.ValueChanged += (_, _) => Feedback();
+        void Commit()
+        {
+            int next = (int)Math.Round(input.Value);
+            if (next == saved) return;
+            try { _runtime.Settings.Update(root => root["webSearchNumResults"] = next); saved = next; RefreshContextUsage(); }
+            catch (Exception error) { input.Value = saved; Notice(error.Message); }
+        }
+        input.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Commit(), Avalonia.Interactivity.RoutingStrategies.Bubble, true);
+        input.KeyUp += (_, _) => Commit();
+        input.LostFocus += (_, _) => Commit();
+        return Fields.Row("WebSearchLimitField", RoundedIcons.Tune, "Max Results",
+            new StackPanel { Children = { label, input } }, 4);
     }
 
     private Control WebProviderKey(string provider)
@@ -75,35 +138,19 @@ public partial class MainWindow
         string key;
         try { key = _runtime.ReadWebKey(provider); }
         catch (Exception e) { Notice(e.Message); key = ""; }
-        var field = ManagementInput("WebSearchApiKey", key, secret: true);
-        field.PlaceholderText = Get(hint);
-        field.PasswordChar = '\u2022';
+        var field = WebSearchInput("WebSearchApiKey", key, Get(hint));
+        AutomationProperties.SetName(field, Get(label));
         field.TextChanging += (_, _) =>
         {
             try { _runtime.SaveWebKey(provider, field.Text ?? ""); }
             catch (Exception e) { Notice(e.Message); }
         };
-        var glyph = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.Visibility), Width = 24, Height = 24 };
-        var eye = new Button { Width = 40, Height = 40, Content = glyph, Classes = { "preview", "icon" } };
-        AutomationProperties.SetName(eye, Get("Show API key"));
-        eye.Click += (_, _) =>
-        {
-            bool show = field.PasswordChar != '\0';
-            field.PasswordChar = show ? '\0' : '\u2022';
-            glyph.Data = StreamGeometry.Parse(show ? RoundedIcons.VisibilityOff : RoundedIcons.Visibility);
-            AutomationProperties.SetName(eye, Get(show ? "Hide API key" : "Show API key"));
-        };
-        var box = new Grid { ColumnDefinitions = new ColumnDefinitions("*,46"), MinHeight = 56 };
-        field.MinHeight = 0;
-        Grid.SetColumn(eye, 1);
-        box.Children.Add(field);
-        box.Children.Add(eye);
-        return Page.IconFieldRow("WebSearchCredential", RoundedIcons.Key, Get(label), new WebOutlinedField("", box));
+        return Fields.Row("WebSearchCredential", RoundedIcons.Key, label, Fields.Outlined(field, secret: true));
     }
 
     private async Task ChooseWebProviderAsync(Page page, string current)
     {
-        var dialog = new WebPageDialog(Get("Select Search Provider"), ReducedMotion);
+        var dialog = new WebPageDialog(Get("Select Search Provider"), ReducedMotion, scaleFromCenter: true) { PreferredWidth = 560 };
         var options = new StackPanel();
         foreach (var provider in DesktopRuntime.WebProviders)
         {
@@ -117,26 +164,29 @@ public partial class MainWindow
                 "searxng" => "Self-hosted metasearch engine. Best used with your own instance.",
                 _ => "Neural search with page highlights. Works without a key through Exa's public MCP endpoint."
             };
-            var title = new TextBlock { Text = DesktopRuntime.WebProviderName(provider), FontSize = 16, LineHeight = 24,
+            var title = new TextBlock { Text = Get(DesktopRuntime.WebProviderName(provider)), FontSize = 16, LineHeight = 23, LetterSpacing = .5,
                 FontWeight = provider == current ? FontWeight.Bold : FontWeight.Normal };
-            var summary = new TextBlock { Text = Get(description), FontSize = 14, LineHeight = 18, TextWrapping = TextWrapping.Wrap };
+            var summary = new TextBlock { Text = Get(description), FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
             summary.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
             var item = new RadioButton
             {
                 Name = "WebProvider_" + provider, IsChecked = current == provider, GroupName = "SearchProviders",
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Classes = { "interactionChoice" }, MinHeight = 64, Padding = new Thickness(8),
-                Content = new StackPanel { Children = { title, summary } }
+                Classes = { "interactionChoice" }, MinHeight = 80, Padding = new Thickness(28, 16, 16, 16),
+                Content = new StackPanel { Margin = new Thickness(16, 0, 0, 0), Spacing = 3, Children = { title, summary } }
             };
             item.Click += (_, _) => dialog.Dismiss(provider);
             options.Children.Add(item);
         }
         var cancel = PageDialogAction("Cancel", "CancelWebProvider");
         cancel.Click += (_, _) => dialog.Dismiss();
-        dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, ClientSize.Height - 280) });
+        var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(ClientSize.Height - 240, 112, 480) };
+        SmoothScroll.Attach(scroll, () => ReducedMotion);
+        WebOverlayScrollBar.Attach(scroll, () => ReducedMotion);
+        dialog.Section.Children.Add(scroll);
         dialog.Footer.Children.Add(cancel);
         dialog.Section.Children.Add(dialog.Footer);
-        var selected = await OpenPageDialogAsync(dialog, options.Children.OfType<RadioButton>().First(r => r.IsChecked == true));
+        var selected = await OpenPageDialogAsync(dialog, cancel);
         if (selected == null || !ReferenceEquals(page, _settingsPage)) return;
         try { _runtime.Settings.Update(root => root["webSearchProvider"] = selected); RenderWebSearch(page); RefreshContextUsage(); }
         catch (Exception e) { Notice(e.Message); }

@@ -124,7 +124,7 @@
                 <local:WebIcon Width="20" Height="20" Viewport="960" Data="M480,880L240,640L297,583L480,766L663,583L720,640L480,880ZM298,376L240,320L480,80L720,320L662,376L480,194L298,376Z" />
               </Button>
             </Grid>
-            <Grid Grid.Row="3" ColumnDefinitions="*,14,48" Margin="6,6,6,0">
+            <Grid x:Name="VoiceComposerHost" Grid.Row="3" ColumnDefinitions="*,Auto,14,48" Margin="6,6,6,0">
               <Border x:Name="ControlCapsule" CornerRadius="24" Height="48"
                       Background="{DynamicResource Tonal8}" Padding="8,0" HorizontalAlignment="Left">
                 <Grid ColumnDefinitions="32,*,32,32" VerticalAlignment="Center">
@@ -147,7 +147,7 @@
                   </Button>
                 </Grid>
               </Border>
-              <Button x:Name="SendButton" Grid.Column="2" Classes="preview composerSend" Width="48" Height="48"
+              <Button x:Name="SendButton" Grid.Column="3" Classes="preview composerSend" Width="48" Height="48"
                       Background="{DynamicResource Primary}" Foreground="{DynamicResource OnPrimary}"
                       Click="SendOrStop" IsEnabled="False" AutomationProperties.Name="Send">
                 <Grid x:Name="SendSlot" Width="24" Height="24" IsHitTestVisible="False">

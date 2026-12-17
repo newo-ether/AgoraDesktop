@@ -51,6 +51,7 @@ public partial class MainWindow
     private void OpenSection(bool tasks, string? initial = null)
     {
         if (_settingsNavigation is not null || _pageDialog is not null || _attachmentViewer is not null || _moreMenu is not null) return;
+        StopVoiceSession();
         _settingsFocusReturn = FocusManager?.GetFocusedElement();
         _settingsShell = new DesktopSettingsShell(() => ReducedMotion, CloseSettings, tasks ? [] : SettingsCategories(),
             ClientSize.Width, SettingsLayoutChanged) { ZIndex = 15 };
@@ -84,36 +85,46 @@ public partial class MainWindow
             "Context management"),
         new("titlegen", "Title Generation", "Responses", RoundedIcons.Edit, () => NavigateSettings("titlegen"),
             "Auto-generate conversation titles"),
-        new("transcription", "Image Transcription", "Responses", WebChatIcons.Image, () => NavigateSettings("transcription"),
-            "Describe images for selected models"),
+        new("transcription", "Image Transcription", "Multimodal", ImageSearchPath, () => NavigateSettings("transcription"),
+            "Use a vision model to describe images for non-vision models"),
+        new("imagegen", "Image Generation", "Multimodal", AddPhotoAlternateIcon, () => NavigateSettings("imagegen"),
+            "Generate images from a text prompt"),
+        new("voice", "Voice", "Multimodal", SettingsSymbols.Voice, () => NavigateSettings("voice"),
+            "Speech input and read aloud"),
         new("websearch", "Web Search", "Tools", RoundedIcons.Language, () => NavigateSettings("websearch"),
-            "Search providers and page retrieval"),
-        new("imagegen", "Image Generation", "Tools", WebChatIcons.Image, () => NavigateSettings("imagegen"),
-            "Select a model to generate images"),
-        new("plan", "Plan", "Tools", RoundedIcons.TaskAlt, () => NavigateSettings("plan"),
-            "Conversation goals and to-do lists"),
-        new("subagent", "Subagents", "Tools", RoundedIcons.Layers, () => NavigateSettings("subagent"),
-            "Delegation, models and parallel runs"),
+            "Configure web search tool for all providers"),
+        new("search", "Conversation Search", "Tools", RoundedIcons.Search, () => NavigateSettings("search"),
+            "Access to conversation history and search method"),
         new("shell", "Shell", "Tools", RoundedIcons.Terminal, () => NavigateSettings("shell"),
-            "Shell access and command confirmation"),
+            "Remote shell command execution"),
         new("mcp", "MCP", "Tools", WebChatIcons.Mcp, () => NavigateSettings("mcp"),
             "Connect external tool servers"),
         new("automation", "Automation", "Tools", RoundedIcons.Repeat, () => NavigateSettings("automation"),
-            "Tasks and loops"),
+            "Tasks, loops, and scheduling precision"),
+        new("plan", "Plan", "Tools", PlanChecklistPath, () => NavigateSettings("plan"),
+            "Manage the conversation goal and checklist"),
+        new("subagent", "Subagents", "Tools", AgentTree, () => NavigateSettings("subagent"),
+            "Delegate work to isolated conversations"),
         new("interaction", "Interaction", "Tools", RoundedIcons.QuestionAnswer, () => NavigateSettings("interaction"),
             "Questions the assistant asks you"),
+        new("proxy", "Proxy", "Network", ProxyIcons.Lan, () => NavigateSettings("proxy"),
+            "Route network traffic through an HTTP or SOCKS proxy"),
+        new("webui", "WebUI", "Network", SettingsSymbols.Web, () => NavigateSettings("webui"),
+            "Control Agora from a browser"),
         new("memory", "Memory", "Memory & Data", DocumentIcon, () => NavigateSettings("memory"),
             "Active memory and saved files"),
         new("skills", "Skills", "Memory & Data", SkillIcon, () => NavigateSettings("skills"),
             "Saved instruction files available to the model"),
         new("data", "Data Control", "Memory & Data", ContentIcon, () => NavigateSettings("data"),
             "Export or import your data"),
+        new("usage", "Usage", "Memory & Data", SettingsSymbols.BarChart, () => NavigateSettings("usage"),
+            "Token and request activity"),
         new("appearance", "Appearance", "Appearance & Language", AppearanceIcon, () => NavigateSettings("appearance"),
-            "Theme, colors and chat display"),
+            "Theme, color scheme, and dynamic color"),
         new("language", "Language", "Appearance & Language", RoundedIcons.Translate, () => NavigateSettings("language"),
             "Change the app display language"),
         new("about", "About", "About", RoundedIcons.Info, () => NavigateSettings("about"),
-            "App info and links")
+            "App info, links, and rate the app")
     ];
 
     private void ShowSettingsOverview()
@@ -138,7 +149,7 @@ public partial class MainWindow
         {
             if (wide) NavigateSettings("provider");
         }
-        else if (_settingsDestination is not ("provider-add" or "provider-editor" or "prompt-editor" or "management-editor"))
+        else if (!_settingsDestination.StartsWith("voice-", StringComparison.Ordinal) && _settingsDestination is not ("provider-add" or "provider-editor" or "prompt-editor" or "management-editor" or "storage"))
         {
             // Keep the actual page, including unsaved fields and scroll position.
             _settingsPage.TwoPane = wide;
@@ -158,7 +169,8 @@ public partial class MainWindow
     private void NavigateSettings(string destination)
     {
         if (_settingsNavigation is null || _backupPicking || _instructionOperation || destination == _settingsDestination) return;
-        bool forward = _settingsDestination != "management-editor" &&
+        if (GuardVoiceNavigation(() => NavigateSettings(destination)) || GuardMcpNavigation(() => NavigateSettings(destination)) || GuardShellNavigation(() => NavigateSettings(destination))) return;
+        bool forward = _settingsDestination is not ("management-editor" or "storage") &&
             !((_settingsDestination == "prompt-editor" && destination == "prompts")
                 || (_settingsDestination == "provider-editor" && destination == "provider")
                 || (_settingsDestination == "provider-add" && destination == "provider"));
@@ -166,7 +178,7 @@ public partial class MainWindow
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
         string heading = destination == "tasks" ? "Tasks" : SettingsCategories().First(item => item.Key == destination).Title;
-        _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion) { TwoPane = _settingsShell?.IsWide == true };
+        _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion) { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
         if (destination is "provider" or "models") RenderProviderSettings();
         else if (destination == "transcription") RenderTranscriptionSettings();
         else if (destination == "websearch") RenderWebSearch(_settingsPage);
@@ -186,8 +198,19 @@ public partial class MainWindow
         else if (destination == "context") RenderContextSettings();
         else if (destination == "generation") RenderGenerationSettings();
         else if (destination is "memory" or "skills") _ = RenderInstructionSettingsAsync(destination == "skills");
+        else if (destination == "voice") RenderVoiceSettings(_settingsPage);
+        else if (destination == "search") RenderConversationSearchSettings(_settingsPage);
+        else if (destination == "proxy") RenderProxySettings(_settingsPage);
+        else if (destination == "webui") RenderWebUiSettings(_settingsPage);
+        else if (destination == "usage") RenderUsageSettings(_settingsPage);
         else RenderDataSettings();
-        _settingsNavigation.Navigate(_settingsPage, forward, RestoreSettingsFocus);
+        AddDocumentation(_settingsPage, destination switch
+        {
+            "models" or "generation" or "context" or "transcription" or "automation" or "skills" or "appearance" or "memory" => destination,
+            "data" => "import-export", "titlegen" => "title-generation", "imagegen" => "image-generation",
+            "websearch" => "web-search", _ => null
+        });
+        _settingsNavigation.Navigate(_settingsPage, forward, RestoreSettingsFocus, crossfade: _settingsShell?.IsWide == true && _settingsPage.TwoPane);
     }
 
     private void CloseSettings()
@@ -195,6 +218,7 @@ public partial class MainWindow
         var navigation = _settingsNavigation;
         var shell = _settingsShell;
         if (navigation is null || shell is null || _backupPicking || _instructionOperation) return;
+        if (GuardVoiceNavigation(CloseSettings) || GuardMcpNavigation(CloseSettings) || GuardShellNavigation(CloseSettings)) return;
         navigation.Cancel();
         _providerEditor = null;
         FadeSettingsShell(shell, 1, 0, () =>
@@ -244,8 +268,15 @@ public partial class MainWindow
         var body = _settingsPage.Body;
         body.Children.Clear();
         body.Children.Add(DesktopSettingsPage.Group("Data Control",
-            DesktopSettingsPage.Row("SettingsImport", "Import Data", "Restore from a previous .agora export file.", ImportIcon, async () => await ImportArchivePickerAsync()),
-            DesktopSettingsPage.Row("SettingsExport", "Export Data", "Save conversations, memories, prompts, and settings to a file.", ExportIcon, async () => await ExportArchivePickerAsync())));
+            DesktopSettingsPage.Row("SettingsImport", UiText.Get("Import Data"), UiText.Get("Restore from a previous .agora export file."), ImportIcon, async () => await ImportArchivePickerAsync()),
+            DesktopSettingsPage.Row("SettingsExport", UiText.Get("Export Data"), UiText.Get("Save conversations, memories, prompts, and settings to a file."), ExportIcon, async () => await ExportArchivePickerAsync()),
+            DesktopSettingsPage.Row("SettingsStorage", UiText.Get("Storage"), UiText.Get("See what uses space and clean up conversations"),
+                ContentIcon, OpenStorageSettings)));
+        body.Children.Add(DesktopSettingsPage.Group("Third-Party Import",
+            DesktopSettingsPage.Row("SettingsImportChatGPT", UiText.Get("Import from ChatGPT"), UiText.Get("Import conversations from a ChatGPT export .zip file."),
+                ImportIcon, async () => await PickExternalHistoryAsync(false)),
+            DesktopSettingsPage.Row("SettingsImportClaude", UiText.Get("Import from Claude"), UiText.Get("Import conversations from a Claude export .zip file."),
+                ImportIcon, async () => await PickExternalHistoryAsync(true))));
         var options = _runtime.ReadBackupOptions();
         var enabled = DesktopSettingsPage.SwitchAsync("SettingsBackupEnabled", "Auto Backup",
             "Automatically export data on a schedule", BackupIcon, () => _runtime.ReadBackupOptions().Enabled, ToggleBackupAsync);
@@ -253,7 +284,7 @@ public partial class MainWindow
         if (options.Enabled)
         {
             Button? period = null;
-            period = DesktopSettingsPage.Row("SettingsBackupPeriod", "Backup Frequency", BackupPeriodLabel(options.PeriodHours), BackupPeriodIcon, () =>
+            period = DesktopSettingsPage.Row("SettingsBackupPeriod", UiText.Get("Backup Frequency"), BackupPeriodLabel(options.PeriodHours), BackupPeriodIcon, () =>
                 OpenMessageMenu(period!, new[] { 24, 72, 120, 168, 720 }.Select(hours => new WebMenuItem("BackupPeriod" + hours,
                     BackupPeriodLabel(hours), "", () => ApplyBackup(_runtime.ReadBackupOptions() with { PeriodHours = hours }),
                     Selected: hours == options.PeriodHours))));
@@ -261,9 +292,9 @@ public partial class MainWindow
             var selection = options.Categories ?? new(true, true, true, true);
             string[] names = ["Conversations", "Memories and Skills", "System Prompts", "Settings"];
             bool[] flags = [selection.Conversations, selection.Memories, selection.SystemPrompts, selection.Settings];
-            rows.Add(DesktopSettingsPage.Row("SettingsBackupContent", "Backup Content", flags.All(value => value) ? "Choose what to back up"
-                : string.Join(", ", names.Where((_, i) => flags[i])), RoundedIcons.Topic, async () => await BackupCategoriesAsync()));
-            rows.Add(DesktopSettingsPage.Row("SettingsBackupDirectory", "Backup Location", options.Directory ?? "Select a folder", FolderIcon,
+            rows.Add(DesktopSettingsPage.Row("SettingsBackupContent", UiText.Get("Backup Content"), flags.All(value => value) ? UiText.Get("Choose what to back up")
+                : string.Join(", ", names.Where((_, i) => flags[i]).Select(UiText.Get)), RoundedIcons.Topic, async () => await BackupCategoriesAsync()));
+            rows.Add(DesktopSettingsPage.Row("SettingsBackupDirectory", UiText.Get("Backup Location"), options.Directory ?? UiText.Get("Select a folder"), FolderIcon,
                 async () => await ChooseBackupFolderAsync(false)));
         }
         body.Children.Add(DesktopSettingsPage.Group("Auto Backup", rows.ToArray()));
@@ -273,8 +304,8 @@ public partial class MainWindow
         if (focused is not null) _settingsPage.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == focused)?.Focus();
     }
 
-    private static string BackupPeriodLabel(int hours) => hours switch
-    { 24 => "1 day", 72 => "3 days", 120 => "5 days", 168 => "1 week", 720 => "1 month", _ => hours + " hours" };
+    private static string BackupPeriodLabel(int hours) => UiText.Get(hours switch
+    { 24 => "1 day", 72 => "3 days", 120 => "5 days", 168 => "1 week", 720 => "1 month", _ => hours + " hours" });
 
     private void ApplyBackup(DesktopBackupOptions options)
     {
@@ -304,7 +335,7 @@ public partial class MainWindow
         try
         {
             _backupUiError = null;
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Backup Location", AllowMultiple = false });
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = UiText.Get("Backup Location"), AllowMultiple = false });
             if (folders.Count == 0) return;
             string directory = folders[0].TryGetLocalPath() ?? throw new NotSupportedException("Select a local backup directory.");
             ApplyBackup(_runtime.ReadBackupOptions() with { Directory = directory, Enabled = enable || _runtime.ReadBackupOptions().Enabled });

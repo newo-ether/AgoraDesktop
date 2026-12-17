@@ -19,10 +19,11 @@ public sealed class DesktopSettingsPage : Grid
     public TextBlock Heading { get; }
     public Button Back { get; }
     public StackPanel HeaderActions { get; } = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
     private readonly Canvas titleLayer;
     private readonly ScaleTransform titleScale = new(1, 1);
     private bool _twoPane;
+    internal string? ScrollKey { get; init; }
 
     public DesktopSettingsPage(string title, Action back, Func<bool>? reduced = null)
     {
@@ -59,11 +60,12 @@ public sealed class DesktopSettingsPage : Grid
     /// </summary>
     public bool TwoPane
     {
+        get => _twoPane;
         set
         {
             _twoPane = value;
             Back.IsVisible = !value;
-            HeaderActions.Margin = new Thickness(0, 0, value ? 24 : 16, 0);
+            HeaderActions.Margin = new Thickness(0, 0, 4, 0);
             PositionTitle();
         }
     }
@@ -81,11 +83,15 @@ public sealed class DesktopSettingsPage : Grid
             Heading.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         }
         Heading.MaxWidth = width;
-        double fraction = Math.Clamp(Viewport.Offset.Y / 66, 0, 1);
+        bool compact = Bounds.Width is > 0 and < 400;
+        var margin = Body.Margin;
+        Body.Margin = new Thickness(margin.Left, compact ? 136 : 154, margin.Right, margin.Bottom);
+        double travel = compact ? 58 : 66;
+        double fraction = Math.Clamp(Viewport.Offset.Y / travel, 0, 1);
         double eased = fraction == 0 ? 0 : fraction == 1 ? 1 : Ease(fraction);
         titleScale.ScaleX = titleScale.ScaleY = 1 - (1 - 22 / font) * eased;
         Canvas.SetLeft(Heading, 24 + (_twoPane ? 0 : 46 * eased));
-        Canvas.SetTop(Heading, 84 - 66 * fraction);
+        Canvas.SetTop(Heading, 18 + travel * (1 - fraction));
     }
 
     private static double Ease(double x)
@@ -107,7 +113,7 @@ public sealed class DesktopSettingsPage : Grid
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
         leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
         var labels = new StackPanel();
-        var heading = new TextBlock { Text = caption, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium };
+        var heading = new TextBlock { Text = UiText.Get(caption), FontSize = 16, LineHeight = 20, LetterSpacing = .5, FontWeight = FontWeight.Medium };
         heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("OnSurface"));
         labels.Children.Add(heading);
         field.Margin = new Thickness(0, 4, 0, 0);
@@ -124,8 +130,8 @@ public sealed class DesktopSettingsPage : Grid
         var group = new StackPanel();
         if (title is not null)
         {
-            var label = new TextBlock { Text = UiText.Get(title), FontSize = 14, LineHeight = 20,
-                FontWeight = FontWeight.Medium, Margin = new Thickness(16, 10) };
+            var label = new TextBlock { Text = UiText.Get(title), FontSize = 13, LineHeight = 18, LetterSpacing = .1,
+                FontWeight = FontWeight.Medium, Margin = new Thickness(16, 12) };
             label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Primary"));
             group.Children.Add(label);
         }
@@ -144,7 +150,7 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     /// <summary>The muted "nothing here yet" row: faint icon, muted title, fainter summary.</summary>
-    public static Button Empty(string name, string title, string summary, string path, double minHeight = 64, bool compactLabels = true)
+    public static Button Empty(string name, string title, string summary, string path, double minHeight = 64, bool compactLabels = false)
     {
         var row = Row(name, title, summary, path, () => { }, compactLabels: compactLabels);
         row.MinHeight = minHeight;
@@ -164,7 +170,7 @@ public sealed class DesktopSettingsPage : Grid
         label = UiText.Get(label);
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         content.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(SettingsControls.AddIcon), VerticalAlignment = VerticalAlignment.Center });
-        content.Children.Add(new TextBlock { Text = label, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new TextBlock { Text = label, FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center });
         var button = new Button { Name = name, MinHeight = 56, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "preview" } };
         button.Bind(Button.ForegroundProperty, button.GetResourceObservable("Primary"));
         button.Bind(Button.BackgroundProperty, button.GetResourceObservable("Tonal1"));
@@ -173,8 +179,18 @@ public sealed class DesktopSettingsPage : Grid
         return button;
     }
 
-    public static ToggleButton Switch(string name, string title, string summary, string icon, Func<bool> read, Action change) =>
-        SwitchAsync(name, title, summary, icon, read, () => { change(); return Task.CompletedTask; });
+    public static ToggleButton Switch(string name, string title, string summary, string icon, Func<bool> read, Action change,
+        bool independentSwitch = false)
+    {
+        var row = SwitchAsync(name, title, summary, icon, read, () => { change(); return Task.CompletedTask; });
+        // Compose reserves a 48 dp touch target when the switch has its own onCheckedChange.
+        if (independentSwitch)
+        {
+            row.MinHeight = 80;
+            row.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        return row;
+    }
 
     public static ToggleButton SwitchAsync(string name, string title, string summary, string icon, Func<bool> read, Func<Task> change)
     {
@@ -198,7 +214,7 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     public static Button Row(string name, string title, string summary, string? path, Action action, Control? trailing = null,
-        bool tonal = true, bool compactLabels = true)
+        bool tonal = true, bool compactLabels = false)
     {
         var row = new Button();
         ConfigureRow(row, name, title, summary, path, trailing, tonal, compactLabels: compactLabels);
@@ -207,13 +223,15 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     private static void ConfigureRow(Button row, string name, string title, string summary, string? path, Control? trailing, bool tonal,
-        Control? preview = null, bool compactLabels = true)
+        Control? preview = null, bool compactLabels = false)
     {
+        // Compose trims leading above the first and below the final baseline.
+        // The 16/13 sp Outfit runs occupy 20/17 dp at rest.
         var labels = new StackPanel { Spacing = compactLabels ? 0 : 3, VerticalAlignment = VerticalAlignment.Center };
-        labels.Children.Add(new TextBlock { Text = title, FontSize = 16, LineHeight = compactLabels ? 24 : 23,
+        labels.Children.Add(new TextBlock { Text = title, FontSize = 16, LineHeight = compactLabels ? 24 : 20,
             LetterSpacing = compactLabels ? 0 : .5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap });
         var description = new TextBlock { Name = name + "Description", Text = summary, FontSize = compactLabels ? 14 : 13,
-            LineHeight = compactLabels ? 16 : 19, LetterSpacing = compactLabels ? 0 : .25, FontWeight = FontWeight.Normal, TextWrapping = TextWrapping.Wrap,
+            LineHeight = compactLabels ? 16 : 17, LetterSpacing = compactLabels ? 0 : .25, FontWeight = FontWeight.Normal, TextWrapping = TextWrapping.Wrap,
             IsVisible = !string.IsNullOrWhiteSpace(summary) };
         description.Bind(TextBlock.ForegroundProperty, description.GetResourceObservable("Muted")); labels.Children.Add(description);
         if (preview is not null) labels.Children.Add(preview);

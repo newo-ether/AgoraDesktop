@@ -40,14 +40,53 @@ public partial class MainWindow
         };
     }
 
+    private StackPanel InstructionAccessGroup(bool skills)
+    {
+        Button Access(string key, string title, string summary, string icon)
+        {
+            bool Read() => key == "accessSkills" ? _runtime.SkillReadEnabled
+                : !_runtime.Settings.Read().Element.TryGetProperty(key, out var saved) || saved.GetBoolean();
+            return DesktopSettingsPage.Switch("InstructionAccess_" + key, title, summary, icon, Read, () =>
+            {
+                try
+                {
+                    var next = !Read();
+                    _runtime.Settings.Update(root =>
+                    {
+                        root[key] = next;
+                        // Keep an existing read-only grant until the user explicitly changes access.
+                        if (key == "accessSkills") root["accessSkillsModify"] = next;
+                    });
+                    RefreshContextUsage();
+                }
+                catch (Exception error) { Notice(error.Message); }
+            }, independentSwitch: true);
+        }
+        return skills
+            ? DesktopSettingsPage.Group("Access",
+                Access("accessSkills", "Access Saved Skills", "Allow the model to read, create, and edit skill files", SkillIcon))
+            : DesktopSettingsPage.Group("Access",
+                Access("accessSavedMemories", "Access Saved Memories", "Allow the model to read, create, and edit memory files", DocumentIcon),
+                Access("accessActiveMemory", "Access Active Memory", "Allow the model to update active memory", ContextSettingsIcon));
+    }
+
     private async Task RenderInstructionSettingsAsync(bool skills)
     {
         var page = _settingsPage;
         if (page is null) return;
         if (skills) ObserveSkills(page);
         long epoch = ++_instructionLoadEpoch;
-        var progress = new WebCircularProgress(20, 2, ReducedMotion) { HorizontalAlignment = HorizontalAlignment.Center };
-        page.Body.Children.Clear(); page.Body.Children.Add(progress);
+        if (page.Body.Children.Count == 0 || !skills)
+        {
+            page.Body.Children.Clear();
+            page.Body.Children.Add(InstructionAccessGroup(skills));
+            var loading = new Border { MinHeight = 64, Child = new WebCircularProgress(20, 2, ReducedMotion)
+                { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            loading.Bind(Border.BackgroundProperty, this.GetResourceObservable("Tonal1"));
+            var add = DesktopSettingsPage.Add("InstructionAdd", skills ? "Add Skill" : "Add Memory", () => { });
+            add.IsEnabled = false;
+            page.Body.Children.Add(DesktopSettingsPage.Group(skills ? "Saved Skills" : "Saved Memories", loading, add));
+        }
         try
         {
             var loaded = await Task.Run(() =>
@@ -61,45 +100,7 @@ public partial class MainWindow
                 return (Files: files, Active: active);
             });
             if (!InstructionPageCurrent(page, skills, epoch)) return;
-            page.Body.Children.Clear();
-            bool Read(string key) => key switch
-            {
-                "accessSkills" => _runtime.SkillReadEnabled,
-                "accessSkillsModify" => _runtime.SkillModifyPreference,
-                _ => !_runtime.Settings.Read().Element.TryGetProperty(key, out var value) || value.GetBoolean()
-            };
-            Button Access(string key, string label, string summary, string icon)
-            {
-                return DesktopSettingsPage.Switch("InstructionAccess_" + key, label, summary, icon, () => Read(key), () =>
-                {
-                    try
-                    {
-                        var next = !Read(key);
-                        var modify = _runtime.SkillModifyPreference;
-                        _runtime.Settings.Update(root =>
-                        {
-                            if (key == "accessSkills") root["accessSkillsModify"] ??= modify;
-                            root[key] = next;
-                        });
-                        RefreshContextUsage();
-                        _ = RenderInstructionSettingsAsync(skills);
-                    }
-                    catch (Exception error) { Notice(error.Message); }
-                });
-            }
-            var access = new List<Button>();
-            if (skills)
-            {
-                access.Add(Access("accessSkills", "Read Skills", "Allow the model to list and read saved skills", SkillIcon));
-                if (_runtime.SkillReadEnabled)
-                    access.Add(Access("accessSkillsModify", "Modify Skills", "Allow the model to create, edit and delete skills", RoundedIcons.Edit));
-            }
-            else
-            {
-                access.Add(Access("accessSavedMemories", "Access Saved Memories", "Allow the model to read, create, and edit memory files", DocumentIcon));
-                access.Add(Access("accessActiveMemory", "Access Active Memory", "Allow the model to update active memory", ContextSettingsIcon));
-            }
-            page.Body.Children.Add(DesktopSettingsPage.Group("Access", access.ToArray()));
+            page.Body.Children.RemoveRange(1, page.Body.Children.Count - 1);
             if (!skills)
             {
                 string summary = string.IsNullOrWhiteSpace(loaded.Active) ? "No active memory set. The model will remember this across all conversations."
@@ -107,28 +108,39 @@ public partial class MainWindow
                 page.Body.Children.Add(DesktopSettingsPage.Group("Active Memory", DesktopSettingsPage.Row("InstructionActiveMemory", "Active Memory Context", summary,
                     ContextSettingsIcon, async () => await EditInstructionAsync(false, "active_memory.md", true))));
             }
-            var rows = new List<Button>();
+            var rows = new List<Control>();
             if (loaded.Files.Count == 0)
             {
-                var empty = DesktopSettingsPage.Empty("InstructionEmpty", skills ? "No Skills Yet" : "No memories yet", skills
-                    ? "Create a Skill or let the model create one via tool calling" : "Create a memory or let the model create one via tool calling", skills ? SkillIcon : RoundedIcons.Description);
+                var empty = DesktopSettingsPage.Empty("InstructionEmpty", UiText.Get(skills ? "No Skills Yet" : "No memories yet"),
+                    UiText.Get(skills ? "Create a Skill or let the model create one via tool calling" : "Create a memory or let the model create one via tool calling"),
+                    skills ? SkillIcon : RoundedIcons.Layers);
                 rows.Add(empty);
             }
             foreach (var file in loaded.Files)
             {
-                var menu = MaterialControls.IconButton("InstructionFileMenu", "More", ChatIcon(MoreGeometry, 24), 48);
+                var menu = MaterialControls.IconButton("InstructionFileMenu", UiText.Get("More"), ChatIcon(RoundedIcons.MoreVert, 24), 48);
+                menu.Bind(Button.ForegroundProperty, this.GetResourceObservable("Muted"));
                 menu.Tag = file.Name;
-                Avalonia.Automation.AutomationProperties.SetName(menu, "More " + file.Name);
+                Avalonia.Automation.AutomationProperties.SetName(menu, UiText.Get("More") + " " + file.Name);
                 menu.Click += (_, e) =>
                 {
                     e.Handled = true;
-                    OpenMessageMenu(menu, [new("InstructionEdit", "Edit", EditGeometry, async () => await EditInstructionAsync(skills, file.Name)),
-                        new("InstructionDelete", "Delete", DeleteGeometry, async () => await DeleteInstructionAsync(skills, file.Name), Destructive: true)]);
+                    OpenMessageMenu(menu, [new("InstructionEdit", UiText.Get("Edit"), RoundedIcons.Edit, async () => await EditInstructionAsync(skills, file.Name)),
+                        new("InstructionDelete", UiText.Get("Delete"), RoundedIcons.Delete, async () => await DeleteInstructionAsync(skills, file.Name), Destructive: true)]);
                 };
                 var row = DesktopSettingsPage.Row("InstructionFile", file.Name[..^3], file.Description, skills ? SkillIcon : DocumentIcon,
                     async () => await EditInstructionAsync(skills, file.Name), menu);
                 ((WebIcon)((Grid)row.Content!).Children[0]).Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("SoftPrimaryInk"));
-                row.Tag = file.Name; rows.Add(row);
+                if (skills)
+                {
+                    // Compose exposes the skill actions through the overflow button only.
+                    var layout = (Grid)row.Content!;
+                    row.Content = null;
+                    var item = new Border { Name = "InstructionFile", Tag = file.Name, Child = layout, Padding = row.Padding };
+                    item.Bind(Border.BackgroundProperty, this.GetResourceObservable("Tonal1"));
+                    rows.Add(item);
+                }
+                else { row.Tag = file.Name; rows.Add(row); }
             }
             rows.Add(DesktopSettingsPage.Add("InstructionAdd", skills ? "Add Skill" : "Add Memory", async () =>
             {
@@ -139,8 +151,8 @@ public partial class MainWindow
         catch (Exception error)
         {
             if (!InstructionPageCurrent(page, skills, epoch)) return;
-            page.Body.Children.Clear();
-            page.Body.Children.Add(DesktopSettingsPage.Row("InstructionRetry", "Retry", error.Message, SettingsControls.RefreshIcon,
+            page.Body.Children.RemoveRange(1, page.Body.Children.Count - 1);
+            page.Body.Children.Add(DesktopSettingsPage.Row("InstructionRetry", UiText.Get("Retry"), error.Message, SettingsControls.RefreshIcon,
                 () => _ = RenderInstructionSettingsAsync(skills)));
         }
     }
@@ -160,8 +172,8 @@ public partial class MainWindow
                 catch (FileNotFoundException) when (active) { }
                 catch (DirectoryNotFoundException) when (active) { }
             if (page is null || !InstructionPageCurrent(page, skills, epoch) || _pageDialog is not null) return;
-            var dialog = new WebPageDialog(active ? "Edit Active Memory" : name is null ? skills ? "Add Skill" : "Add Memory" : skills ? "Edit Skill" : "Edit Memory", ReducedMotion);
-            var fields = new StackPanel { Spacing = 12 };
+            var dialog = new WebPageDialog(UiText.Get(active ? "Edit Active Memory" : name is null ? skills ? "Add Skill" : "Add Memory" : skills ? "Edit Skill" : "Edit Memory"), ReducedMotion, scaleFromCenter: true);
+            var fields = new StackPanel { Spacing = skills ? 4 : 12 };
             if (active)
             {
                 var note = new TextBlock { Text = "This content is included in every API call. Write facts, preferences, or context the model should always remember.",
@@ -173,9 +185,23 @@ public partial class MainWindow
             {
                 var input = new TextBox { Name = fieldName, Text = text ?? "", Classes = { "preview" }, FontSize = multiline ? 12 : 16, LineHeight = multiline ? 16 : 24,
                     FontFamily = multiline ? FontFamily.Parse("Consolas") : FontFamily, Padding = new Thickness(16), MinHeight = multiline ? name is null ? 150 : 200 : 56,
-                    MaxHeight = multiline ? 400 : double.PositiveInfinity, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    MaxHeight = multiline && name is not null ? 400 : double.PositiveInfinity, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                     VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center };
-                var field = new WebOutlinedField(UiText.Get(label), input);
+                var field = new WebOutlinedField(UiText.Get(label), input, floating: skills);
+                if (skills && multiline)
+                {
+                    // A multiline field places its resting label on the first text line.
+                    var caption = (Border)field.Children[^1];
+                    void MoveLabel()
+                    {
+                        if (input.IsKeyboardFocusWithin || !string.IsNullOrEmpty(input.Text)) return;
+                        caption.VerticalAlignment = VerticalAlignment.Top;
+                        caption.Margin = new Thickness(12, 16, 0, 0);
+                    }
+                    input.TextChanging += (_, _) => MoveLabel();
+                    input.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) MoveLabel(); };
+                    MoveLabel();
+                }
                 fields.Children.Add(field); return input;
             }
             var fileName = active ? null : Field("InstructionName", expected?.Name[..^3], skills ? "File name" : "Title");
@@ -225,7 +251,7 @@ public partial class MainWindow
         _instructionOperation = true;
         try
         {
-            var dialog = new WebPageDialog(skills ? "Delete Skill?" : "Delete Memory?", ReducedMotion);
+            var dialog = new WebPageDialog(UiText.Get(skills ? "Delete Skill?" : "Delete Memory?"), ReducedMotion, scaleFromCenter: true);
             var message = new TextBlock { Text = UiText.Get("Are you sure you want to delete '%1$s'? This cannot be undone.").Replace("%1$s", name), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
             var cancel = PageDialogAction("Cancel", "CancelInstructionDelete");
             var delete = PageDialogAction("Delete", "ConfirmInstructionDelete"); delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));

@@ -1,209 +1,204 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Page = AgoraDesktop.DesktopSettingsPage;
+using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private void RenderDevices(StackPanel section)
-    {
-        var rows = new List<Control>();
-        foreach (var device in _runtime.ConchConfigurations)
-        {
-            bool session = _runtime.HasConchSession(device.Id);
-            string state = !device.Enabled ? "Off" : session ? "Enabled" : "API key required";
-            rows.Add(Page.Row("SettingsDevice", device.Name, $"Conch · {UiText.Get(state)} · {device.Endpoint.Authority}",
-                RoundedIcons.Terminal, () => EditDevice(device)));
-        }
-        foreach (var device in _runtime.SshConfigurations)
-        {
-            bool session = _runtime.HasSshSession(device.Id);
-            string state = !device.Enabled ? "Off" : session ? "Enabled" : "Credentials required";
-            rows.Add(Page.Row("SettingsSshDevice", device.Name, $"SSH · {UiText.Get(state)} · {device.Host}:{device.Port}",
-                RoundedIcons.Terminal, () => EditDevice(null, device)));
-        }
-        if (rows.Count == 0)
-            rows.Add(Page.Empty("SettingsNoDevices", "No devices configured", "", RoundedIcons.Terminal));
-        rows.Add(Page.Add("SettingsAddDevice", "Add Device", () => EditDevice(null)));
-        section.Children.Add(Page.Group("Devices", rows.ToArray()));
-    }
-
     private void OpenMcpSettings(Page page, bool entering)
     {
+        var refreshRows = new Dictionary<string, Action<McpServerConfiguration, McpServerSnapshot?>>(StringComparer.Ordinal);
         void Changed() => Dispatcher.UIThread.Post(() =>
         {
             if (!ReferenceEquals(page, _settingsPage)) return;
-            RenderMcpSettings(page);
+            RenderServers();
             RefreshContextUsage();
         });
         page.AttachedToVisualTree += (_, _) => _runtime.Mcp.Changed += Changed;
         page.DetachedFromVisualTree += (_, _) => _runtime.Mcp.Changed -= Changed;
-        RenderMcpSettings(page);
-        if (_runtime.McpToolsEnabled && entering) _ = ApplyMcpAsync(page, null);
+        var enabled = Page.SwitchAsync("SettingsMcpEnabled", "Enable MCP Tools",
+            "Allow the model to use tools from external MCP servers", WebChatIcons.Mcp, () => _runtime.McpToolsEnabled,
+            async () =>
+            {
+                try
+                {
+                    var update = _runtime.SetMcpToolsEnabledAsync(!_runtime.McpToolsEnabled);
+                    RenderServers();
+                    RefreshContextUsage();
+                    await update;
+                }
+                catch (Exception e) { Notice(e.Message); }
+            });
+        page.Body.Children.Add(Page.Group("MCP", enabled));
+        void RenderServers()
+        {
+            var servers = _runtime.McpConfigurations;
+            var snapshots = _runtime.Mcp.Snapshots.ToDictionary(s => s.Id, StringComparer.Ordinal);
+            if (_runtime.McpToolsEnabled && page.Body.Children.Count > 1 &&
+                refreshRows.Keys.SequenceEqual(servers.Select(s => s.Id)))
+            {
+                // Leave toggles and an open options menu mounted during registry updates.
+                foreach (var server in servers) refreshRows[server.Id](server, snapshots.GetValueOrDefault(server.Id));
+                return;
+            }
+            if (page.Body.Children.Count > 1) page.Body.Children.RemoveAt(1);
+            refreshRows.Clear();
+            if (!_runtime.McpToolsEnabled) return;
+            var rows = new List<Control>();
+            foreach (var server in servers)
+            {
+                rows.Add(McpServerRow(page, server, snapshots.GetValueOrDefault(server.Id), out var refresh));
+                refreshRows.Add(server.Id, refresh);
+            }
+            if (rows.Count == 0)
+                rows.Add(McpEmpty("SettingsNoMcp", "No MCP servers",
+                    "Add a Streamable HTTP or SSE endpoint to make its tools available in conversations.", WebChatIcons.Mcp));
+            rows.Add(Page.Add("SettingsAddMcp", "Add MCP Server", () => EditMcp(null)));
+            page.Body.Children.Add(Page.Group("MCP Servers", rows.ToArray()));
+        }
+
+        RenderServers();
+        if (entering && _runtime.McpToolsEnabled) _ = RefreshMcpPageAsync();
     }
 
-
-    private async Task ApplyMcpAsync(Page page, bool? enabled)
+    private async Task RefreshMcpPageAsync(string? id = null)
     {
         try
         {
-            var change = enabled is null ? _runtime.RefreshMcpAsync() : _runtime.SetMcpToolsEnabledAsync(enabled.Value);
-            if (ReferenceEquals(page, _settingsPage)) RenderMcpSettings(page);
-            await change;
+            if (id is null) await _runtime.RefreshMcpAsync();
+            else await _runtime.RefreshMcpServerAsync(id);
             RefreshContextUsage();
         }
-        catch (Exception failure) { if (ReferenceEquals(page, _settingsPage)) Notice(failure.GetType().Name); }
+        catch (Exception e) { Notice(e.Message); }
     }
 
-    private void RenderMcpSettings(Page page)
+    private static Control McpEmpty(string name, string title, string summary, string icon)
     {
-        page.Body.Children.Clear();
-        page.Body.Children.Add(Page.Group("MCP", Page.SwitchAsync("SettingsMcpEnabled", "Enable MCP Tools",
-            "Allow the model to use tools from external MCP servers", WebChatIcons.Mcp, () => _runtime.McpToolsEnabled,
-            () => ApplyMcpAsync(page, !_runtime.McpToolsEnabled))));
-        if (!_runtime.McpToolsEnabled) return;
-        var rows = new List<Control>();
-        var snapshots = _runtime.Mcp.Snapshots;
-        foreach (var server in _runtime.McpConfigurations)
-        {
-            var status = snapshots.FirstOrDefault(s => s.Id == server.Id);
-            string label = !server.Enabled ? "Off" :
-                server.RequiresHeaders && server.Headers.Count == 0 ? "Session headers required" :
-                server.RequiresEnvironment && server.Environment.Count == 0 ? "Session environment required" :
-                status?.Status switch
-                {
-                    "connecting" => "Connecting…",
-                    "connected" => $"Connected · {status.ToolCount} tools",
-                    "error" => "Connection error · " + status.Error,
-                    _ => "Idle"
-                };
-            var toggle = SwitchControl("SettingsServerEnabled", server.Name, server.Enabled,
-                next => _runtime.SaveMcpAsync(server.WithEnabled(next)), true);
-            var actions = new StackPanel { Spacing = 4, Orientation = Avalonia.Layout.Orientation.Horizontal };
-            if (server.Enabled && (!server.RequiresHeaders || server.Headers.Count != 0) &&
-                (!server.RequiresEnvironment || server.Environment.Count != 0))
-            {
-                var refresh = SettingsControls.Action(RoundedIcons.Refresh, UiText.Get("Refresh"));
-                refresh.Name = "McpRefresh";
-                refresh.IsEnabled = status?.Status != "connecting";
-                refresh.Click += async (_, e) =>
-                {
-                    e.Handled = true;
-                    try { await _runtime.RefreshMcpServerAsync(server.Id); }
-                    catch (Exception failure) { Notice(failure.Message); }
-                };
-                actions.Children.Add(refresh);
-            }
-            actions.Children.Add(toggle);
-            rows.Add(Page.Row("SettingsMcpServer", server.Name, label, WebChatIcons.Mcp, () => EditMcp(server), actions));
-        }
-        if (rows.Count == 0)
-            rows.Add(Page.Empty("SettingsNoMcp", "No MCP servers",
-                "Add a Streamable HTTP, SSE or stdio server to make its tools available in conversations.", WebChatIcons.Mcp));
-        rows.Add(Page.Add("SettingsAddMcp", "Add MCP Server", () => EditMcp(null)));
-        page.Body.Children.Add(Page.Group("MCP Servers", rows.ToArray()));
+        var row = Page.Row(name, Get(title), Get(summary), icon, () => { });
+        row.Bind(Button.ForegroundProperty, row.GetResourceObservable("Muted"));
+        if (row.Content is Grid grid && grid.Children[0] is WebIcon glyph)
+            glyph.Bind(WebIcon.ForegroundProperty, glyph.GetResourceObservable("Muted"));
+        row.Focusable = false;
+        row.IsHitTestVisible = false;
+        return row;
     }
 
-    private void EditMcp(McpServerConfiguration? original)
+    private static string McpEnabledCount(int count) => Get("%1$d tools enabled").Replace("%1$d", count.ToString());
+
+    private static (string Title, string Ink, double Alpha) McpStatus(string? state) => state switch
     {
-        string id = original?.Id ?? Guid.NewGuid().ToString("N");
-        var transport = original?.Transport ?? McpTransport.StreamableHttp;
-        bool enabled = original?.Enabled == true;
-        var disabled = new HashSet<string>(original?.DisabledTools ?? new HashSet<string>(), StringComparer.Ordinal);
-        var name = ManagementInput("McpName", original?.Name);
-        var url = ManagementInput("McpUrl", original?.Endpoint?.ToString());
-        var command = ManagementInput("McpCommand", original?.Command);
-        var args = ManagementInput("McpArguments", JsonSerializer.Serialize(original?.Arguments ?? []), true);
-        var directory = ManagementInput("McpDirectory", original?.WorkingDirectory);
-        var values = new List<(TextBox Key, TextBox Value)>();
-        var credentials = new ContentControl();
-        var network = Page.Group("Connection", Field("Server URL", RoundedIcons.Link, url));
-        var process = Page.Group("Process", Field("Executable path", RoundedIcons.Terminal, command),
-            Field("Arguments (JSON array)", RoundedIcons.DataObject, args), Field("Working directory", RoundedIcons.Folder, directory));
-        void RefreshFields()
+        "connecting" => (Get("Connecting…"), "Primary", .55),
+        "connected" => (Get("Connected"), "Primary", 1),
+        "error" => (Get("Connection error"), "Error", 1),
+        _ => (Get("Idle"), "Muted", .38)
+    };
+
+    private Control McpServerRow(Page page, McpServerConfiguration server, McpServerSnapshot? snapshot,
+        out Action<McpServerConfiguration, McpServerSnapshot?> refresh)
+    {
+        var state = McpStatus(server.Enabled ? snapshot?.Status : null);
+        string name = string.IsNullOrWhiteSpace(server.Name) ? server.Endpoint?.ToString() ?? "" : server.Name;
+        var toggle = MaterialControls.Switch("SettingsServerEnabled", name, server.Enabled, next =>
         {
-            bool local = transport == McpTransport.Stdio;
-            network.IsVisible = !local;
-            process.IsVisible = local;
-            var rows = new List<Control>();
-            foreach (var item in values)
+            if (next && (server.RequiresHeaders && server.Headers.Count == 0 ||
+                         server.RequiresEnvironment && server.Environment.Count == 0))
             {
-                if (item.Key.Parent is Panel previous) previous.Children.Clear();
-                var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,Auto"), ColumnSpacing = 8 };
-                var remove = SettingsControls.Action(RoundedIcons.Delete, "Remove");
-                remove.Click += (_, _) => { values.Remove(item); RefreshFields(); };
-                Grid.SetColumn(item.Value, 1); Grid.SetColumn(remove, 2);
-                line.Children.Add(item.Key); line.Children.Add(item.Value); line.Children.Add(remove);
-                var field = new Border { Child = line, Padding = new Thickness(16, 8) };
-                field.Bind(Border.BackgroundProperty, field.GetResourceObservable("Tonal1"));
-                rows.Add(field);
+                Notice(Get(server.Transport == McpTransport.Stdio ? "Session environment required" : "Session headers required"));
+                EditMcp(server);
+                return Task.FromResult(false);
             }
-            rows.Add(Page.Add("McpAddSecret", local ? "Add Variable" : "Add Header", () =>
+            try
             {
-                var key = ManagementInput("McpSecretName"); key.PlaceholderText = "Name";
-                var value = ManagementInput("McpSecretValue", secret: true); value.PlaceholderText = "Value";
-                values.Add((key, value)); RefreshFields(); key.Focus();
-            }));
-            credentials.Content = Page.Group((local ? "Environment" : "Custom Headers") + " · Current session only", rows.ToArray());
-        }
-        EditManagement("mcp", original is null ? "Add MCP Server" : "Edit MCP Server", page =>
-        {
-            DesktopPillTabs? tabs = null;
-            tabs = new DesktopPillTabs(["HTTP", "SSE", "Stdio"], "McpTransport", ReducedMotion, index =>
-            {
-                if (index == (int)transport) return;
-                if (index == 2 || transport == McpTransport.Stdio) values.Clear();
-                transport = (McpTransport)index;
-                tabs!.Select(index);
-                RefreshFields();
-            });
-            tabs.Select((int)transport, false);
-            page.Body.Children.Add(Page.Group("General", Field("Name", RoundedIcons.Label, name),
-                Page.Switch("McpEnabled", "Enabled", "Connect when MCP tools are enabled", WebChatIcons.Mcp,
-                    () => enabled, () => enabled = !enabled),
-                Page.IconFieldRow("McpProtocol", RoundedIcons.DataObject, "Transport", tabs)));
-            page.Body.Children.Add(network);
-            page.Body.Children.Add(process);
-            page.Body.Children.Add(credentials);
-            RefreshFields();
-            if (original is { RequiresEnvironment: true } or { RequiresHeaders: true })
-                page.Body.Children.Add(new TextBlock { Text = "Leave the list empty to retain session values for the same connection.",
-                    TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-            var tools = _runtime.Mcp.RemoteTools(id).Select(tool => (Control)Page.Switch("McpTool", tool.Name, tool.Description,
-                RoundedIcons.Extension, () => !disabled.Contains(tool.Name), () =>
-                { if (!disabled.Add(tool.Name)) disabled.Remove(tool.Name); })).ToArray();
-            if (tools.Length > 0) page.Body.Children.Add(Page.Group("Tools", tools));
-        }, () =>
-        {
-            bool local = transport == McpTransport.Stdio;
-            Uri? endpoint = local ? null : new Uri((url.Text ?? "").Trim(), UriKind.Absolute);
-            var arguments = local ? JsonSerializer.Deserialize<string[]>(args.Text ?? "[]")
-                ?? throw new ArgumentException("Enter a JSON array of strings.") : [];
-            var working = local && !string.IsNullOrWhiteSpace(directory.Text) ? directory.Text.Trim() : null;
-            var entries = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in values)
-            {
-                string key = item.Key.Text?.Trim() ?? "";
-                if (key.Length == 0 || !entries.TryAdd(key, item.Value.Text ?? "")) throw new ArgumentException("Enter a unique name.");
+                var connection = _runtime.SaveMcpAsync(server.WithEnabled(next));
+                _ = FinishMcpUpdateAsync(connection);
+                return Task.FromResult(true);
             }
-            bool same = original?.Transport == transport && (local
-                ? original.Command == command.Text?.Trim() && original.Arguments.SequenceEqual(arguments) && original.WorkingDirectory == working
-                : original.Endpoint == endpoint);
-            bool retain = same && entries.Count == 0;
-            return _runtime.SaveMcpAsync(new(id, (name.Text ?? "").Trim(), endpoint, transport, enabled,
-                headers: local ? null : retain ? original!.Headers : entries, disabledTools: disabled,
-                requiresHeaders: !local && entries.Count == 0 && original?.RequiresHeaders == true,
-                command: local ? command.Text?.Trim() : null, arguments: arguments, workingDirectory: working,
-                environment: !local ? null : retain ? original!.Environment : entries,
-                requiresEnvironment: local && entries.Count == 0 && original?.RequiresEnvironment == true));
-        }, original is null ? null : () => _runtime.RemoveMcpAsync(id));
+            catch (Exception failure) { Notice(failure.Message); return Task.FromResult(false); }
+        }, true);
+        var more = MaterialControls.IconButton("McpOptions", Get("Options"), SettingsControls.Glyph(RoundedIcons.MoreVert), 48);
+        more.Click += (_, e) =>
+        {
+            e.Handled = true;
+            OpenMessageMenu(more, [
+                new WebMenuItem("McpRefresh", Get("Reconnect"), RoundedIcons.Refresh, () => _ = RefreshMcpPageAsync(server.Id)),
+                new WebMenuItem("McpDelete", Get("Delete"), RoundedIcons.Delete,
+                    () => _ = DeleteMcpAsync(page, server), Destructive: true)
+            ]);
+        };
+        var actions = new StackPanel { Spacing = 2, Orientation = Orientation.Horizontal, Children = { toggle, more } };
+        var row = Page.Row("SettingsMcpServer", name, McpEnabledCount(snapshot?.ToolCount ?? 0),
+            WebChatIcons.Mcp, () => EditMcp(server), actions);
+        row.Padding = new Thickness(16, 16, 6, 16);
+        var content = (Grid)row.Content!;
+        content.Children.OfType<WebIcon>().First().Bind(WebIcon.ForegroundProperty, row.GetResourceObservable("Muted"));
+        var labels = content.Children.OfType<StackPanel>().First();
+        var title = (TextBlock)labels.Children[0];
+        title.MaxLines = 1; title.TextTrimming = TextTrimming.CharacterEllipsis;
+        labels.Children.Remove(title);
+        var dot = new Border
+        {
+            Name = "McpStatusDot", Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
+            VerticalAlignment = VerticalAlignment.Center, Opacity = state.Alpha
+        };
+        dot.Bind(Border.BackgroundProperty, row.GetResourceObservable(state.Ink));
+        AutomationProperties.SetName(dot, state.Title);
+        Grid.SetColumn(dot, 1);
+        labels.Children.Insert(0, new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,8"), ColumnSpacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Left, Children = { title, dot }
+        });
+        refresh = (updated, current) =>
+        {
+            server = updated;
+            var currentState = McpStatus(server.Enabled ? current?.Status : null);
+            title.Text = server.Name;
+            ((TextBlock)labels.Children[1]).Text = McpEnabledCount(current?.ToolCount ?? 0);
+            dot.Opacity = currentState.Alpha;
+            dot.Bind(Border.BackgroundProperty, row.GetResourceObservable(currentState.Ink));
+            AutomationProperties.SetName(dot, currentState.Title);
+        };
+        return row;
+    }
+
+    private async Task FinishMcpUpdateAsync(Task update)
+    {
+        try { await update; RefreshContextUsage(); }
+        catch (Exception error) { Notice(error.Message); }
+    }
+
+    private async Task DeleteMcpAsync(Page page, McpServerConfiguration server)
+    {
+        if (page != _settingsPage) return;
+        if (!await McpConfirmAsync(Get("Delete MCP Server?"), Get("Delete %1$s and remove its tools?").Replace("%1$s", server.Name),
+            "Cancel", "Delete") || page != _settingsPage) return;
+        try { await _runtime.RemoveMcpAsync(server.Id); }
+        catch (Exception e) { Notice(e.Message); }
+    }
+
+    private async Task<bool> McpConfirmAsync(string title, string body, string cancelText, string confirmText)
+    {
+        var dialog = new WebPageDialog(title, ReducedMotion, scaleFromCenter: true);
+        var message = new TextBlock { Text = body, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
+        message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("Muted"));
+        var cancel = PageDialogAction(cancelText, "CancelMcp" + confirmText);
+        var confirm = PageDialogAction(confirmText, "ConfirmMcp" + confirmText);
+        confirm.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
+        cancel.Click += (_, _) => dialog.Dismiss();
+        confirm.Click += (_, _) => dialog.Dismiss("yes");
+        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm);
+        dialog.Section.Children.Add(message); dialog.Section.Children.Add(dialog.Footer);
+        return await OpenPageDialogAsync(dialog, cancel) == "yes";
     }
 }

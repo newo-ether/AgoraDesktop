@@ -20,6 +20,14 @@ Bring your own API key, switch models within a conversation, and keep your chat 
 
 Open **Tasks** in the sidebar to schedule a prompt. A running loop belongs to its conversation and appears above the composer. Keep Agora running for scheduled work. Launching the app again brings the existing window to the foreground.
 
+### Optional services
+
+- **Voice** supports Windows speech services and cloud speech providers. Voice input and read-aloud are configured separately. Enable both for voice chat.
+- **Proxy** routes outgoing requests through an HTTP or SOCKS proxy. Check the bypass rules before using it with local services.
+- **WebUI** serves the browser interface bundled from [Agora](Agora.Execution/WebUi/README.md). Set a password and enable it only on a trusted network. Use HTTPS and compare the certificate fingerprint in Settings before signing in. A signed-in browser can read chats and submit requests.
+- **Usage** stores local request and token totals in 15-minute intervals. It counts new requests and keeps the statistics when you delete a conversation.
+- **Data Control** previews ChatGPT and Claude conversation exports before merging them. External imports focus on text and conversation branches. Keep the original files for unsupported attachments.
+
 ### Data and privacy
 
 - Conversations, attachments and settings live under `%LOCALAPPDATA%\AgoraDesktop`. Provider API keys are stored in Windows Credential Manager.
@@ -28,7 +36,7 @@ Open **Tasks** in the sidebar to schedule a prompt. A running loop belongs to it
 
 ## Build from source
 
-Use Windows with the .NET 10 SDK and Python 3. Install FontTools and make sure the `fonttools` command is on your PATH. The first build generates static font weights from the bundled variable font.
+Use Windows with the .NET 10 SDK and Python 3. Framework-dependent builds also require the ASP.NET Core 10 runtime for the optional WebUI server. The SDK includes this runtime. Install FontTools and make sure the `fonttools` command is on your PATH. The first build generates static font weights from the bundled variable font.
 
 ```powershell
 git clone https://github.com/newo-ether/AgoraDesktop.git

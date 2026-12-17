@@ -77,6 +77,29 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group(Get("Language"), rows.ToArray()));
     }
 
+    private async System.Threading.Tasks.Task CheckReleaseAsync(bool automatic)
+    {
+        try
+        {
+            var latest = await _runtime.CheckDesktopReleaseAsync(automatic);
+            if (_windowClosed) return;
+            if (latest is null)
+            {
+                if (!automatic) Notice(Get("No published release found."));
+                return;
+            }
+            if (latest <= typeof(MainWindow).Assembly.GetName().Version)
+            {
+                if (!automatic) Notice(Get("You're up to date."));
+                return;
+            }
+            if (await ShellConfirmAsync(Get("Update available: v%1$s").Replace("%1$s", latest.ToString()),
+                "newo-ether/AgoraDesktop", "Open", "Cancel"))
+                await Launcher.LaunchUriAsync(new Uri("https://github.com/newo-ether/AgoraDesktop/releases/latest"));
+        }
+        catch (Exception error) { if (!automatic && !_windowClosed) Notice(error.Message); }
+    }
+
     private void RenderAboutSettings(Page page)
     {
         const string project = "https://github.com/newo-ether/AgoraDesktop";
@@ -92,15 +115,62 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group(Get("Info"),
             Page.Row("AboutDeveloper", Get("Developer"), Get("Newo Ether · Solo developer"), RoundedIcons.Person, () => { }),
             Page.Row("AboutVersion", Get("Version"), "Agora Desktop " + version, RoundedIcons.Info, () => { })));
-        page.Body.Children.Add(Page.Group(Get("Updates"),
-            Link("Releases", "Check for Updates", Get("Check GitHub for the latest release"), RoundedIcons.Download, project + "/releases")));
+        var auto = Page.Switch("AboutAutoCheck", "Auto-Check for Updates", "Check on app launch (at most once per day)",
+            SettingsSymbols.Sync, () => _runtime.DesktopAutoUpdate, () =>
+            {
+                try
+                {
+                    var next = !_runtime.DesktopAutoUpdate;
+                    _runtime.Settings.Update(root => root["desktopAutoUpdateCheck"] = next);
+                }
+                catch (Exception error) { Notice(error.Message); }
+            });
+        auto.MinHeight = 80;
+        page.Body.Children.Add(Page.Group("Updates",
+            Page.Row("AboutReleases", Get("Check for Updates"), Get("Check GitHub for the latest release"),
+                RoundedIcons.Download, async () => await CheckReleaseAsync(false)), auto));
+        var docs = Page.Switch("SettingsDocumentation", "Show Documentation Links",
+            "Display documentation button on settings pages", RoundedIcons.MenuBook, ShowDocumentation, () =>
+            {
+                bool next = !ShowDocumentation();
+                try { _runtime.Settings.Update(root => root["showDocumentationFab"] = next); }
+                catch (Exception error) { Notice(error.Message); }
+            });
+        docs.MinHeight = 80;
+        page.Body.Children.Add(Page.Group("Documentation", docs));
         page.Body.Children.Add(Page.Group(Get("Links"),
             Link("Website", "Website", "agora.newoether.com", RoundedIcons.Language, "https://agora.newoether.com"),
-            Link("GitHub", "GitHub", "newo-ether/AgoraDesktop", RoundedIcons.Code, project),
+            Link("GitHub", "GitHub", "", RoundedIcons.Code, project),
+            Page.Row("AboutSponsor", Get("Sponsor"), Get("GitHub Sponsors is not available yet."), SettingsSymbols.FavoriteBorder, () => { }),
             Link("Issues", "Issue Tracker", "", RoundedIcons.BugReport, project + "/issues"),
             Link("Contribute", "Contribute", "", RoundedIcons.VolunteerActivism, project + "/pulls"),
-            Link("Privacy", "Privacy Policy", "Agora", RoundedIcons.VerifiedUser, "https://github.com/newo-ether/Agora/blob/master/PRIVACY.md"),
+            Link("Privacy", "Privacy Policy", "", RoundedIcons.VerifiedUser, "https://github.com/newo-ether/Agora/blob/master/PRIVACY.md"),
             Link("Licenses", "License", "Third-party notices", RoundedIcons.Policy, project + "/blob/master/NOTICE.md")));
+    }
+
+    private bool ShowDocumentation() =>
+        !_runtime.Settings.Read().Element.TryGetProperty("showDocumentationFab", out var field) ||
+        field.ValueKind != System.Text.Json.JsonValueKind.False;
+
+    private void AddDocumentation(Page page, string? path)
+    {
+        if (path is null || !ShowDocumentation()) return;
+        var button = new MaterialActionFab(RoundedIcons.MenuBook, () => ReducedMotion) { Name = "SettingsDocumentationFab" };
+        button.SetLabel(Get("Documentation"), false);
+        button.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            var uri = new Uri($"https://newo-ether.github.io/Agora/{UiText.DocumentationPrefix}{path}/");
+            try { if (!await Launcher.LaunchUriAsync(uri)) Notice(uri.ToString()); }
+            catch (Exception error) { Notice(error.Message); }
+        };
+        page.Children.Add(new Border
+        {
+            Child = button, Height = 56, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 16)
+        });
+        var pad = page.Body.Margin;
+        page.Body.Margin = new Thickness(pad.Left, pad.Top, pad.Right, pad.Bottom + 80);
     }
 
     private void RenderInteractionSettings(Page page)
@@ -114,15 +184,13 @@ public partial class MainWindow
         var rows = new List<Control>
         {
             Page.Switch("SettingsAskUser", Get("Let the assistant ask me"), Get("Gives the model a tool to ask you a question and wait for your choice"),
-                RoundedIcons.QuestionAnswer, Enabled, () =>
+                InteractionHelpPath, Enabled, () =>
                 {
                     bool enable = !Enabled();
                     try { _runtime.Settings.Update(root => root["askUserEnabled"] = enable); RefreshContextUsage(); }
                     catch (Exception error) { Notice(error.Message); }
-                    page.Body.Children.Clear(); RenderInteractionSettings(page);
                 })
         };
-        if (Enabled())
         {
             var presets = DesktopRuntime.QuestionTimeouts;
             rows.Add(new DesktopSettingsSlider("SettingsQuestionTimeout", Get("Timeout"),
@@ -134,6 +202,7 @@ public partial class MainWindow
                     catch (Exception error) { Notice(error.Message); page.Body.Children.Clear(); RenderInteractionSettings(page); }
                 }));
         }
+        rows[0].MinHeight = 80;
         page.Body.Children.Add(Page.Group(Get("Interaction"), rows.ToArray()));
     }
 }

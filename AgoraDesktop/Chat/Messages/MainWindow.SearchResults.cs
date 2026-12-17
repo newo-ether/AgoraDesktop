@@ -31,6 +31,9 @@ public partial class MainWindow
             "deepseek_search" => UiText.Get("DeepSeek Search"),
             "gemini_google_search" => UiText.Get("Google Search"),
             "web_search" => UiText.Get("Web Search"),
+            "conversation_search" => UiText.Get("Search Conversations"),
+            "conversation_list" => UiText.Get("List Conversations"),
+            "conversation_read" => UiText.Get("Read Conversation"),
             _ => ToolDisplayName(name)
         };
     }

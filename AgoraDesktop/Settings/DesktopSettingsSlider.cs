@@ -24,8 +24,8 @@ internal sealed class DesktopSettingsSlider : Border
         if (!composer) this.Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));
         var icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(iconPath), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
         icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
-        var heading = new TextBlock { Text = title, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
-        var label = new TextBlock { Name = name + "Value", FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+        var heading = new TextBlock { Text = title, FontSize = 16, LineHeight = 23, LetterSpacing = .5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
+        var label = new TextBlock { Name = name + "Value", FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Primary"));
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions(reset is null ? "*,12,Auto" : "*,12,Auto,8,Auto") };
         header.Children.Add(heading); Grid.SetColumn(label, 2); header.Children.Add(label);
@@ -40,7 +40,7 @@ internal sealed class DesktopSettingsSlider : Border
             resetButton.Click += (_, _) => { pending = false; reset(); };
             Grid.SetColumn(resetButton, 4); header.Children.Add(resetButton);
         }
-        var summary = new TextBlock { Text = description, FontSize = 14, LineHeight = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, composer ? 4 : 0, 0, 0),
+        var summary = new TextBlock { Text = description, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
             IsVisible = description is not null };
         summary.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
         Input = new WebRangeSlider(discrete, reduced) { Name = name, Minimum = minimum, Maximum = maximum, Value = value, Margin = new Thickness(0, 8, 0, 0) };
@@ -49,19 +49,14 @@ internal sealed class DesktopSettingsSlider : Border
         {
             bool explicitValue = specified?.Invoke(Input.Value) ?? true;
             label.Text = explicitValue ? format(Input.Value) : "Not specified";
-            label.FontSize = explicitValue ? (composer ? 13 : 14) : 12;
+            label.FontSize = explicitValue ? 13 : 12;
             label.FontWeight = explicitValue ? FontWeight.Bold : FontWeight.Normal;
             label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(explicitValue ? "Primary" : "PlaceholderInk"));
             if (resetButton is not null) resetButton.IsVisible = explicitValue;
         }
-        if (composer)
-        {
-            header.ColumnDefinitions = new ColumnDefinitions("*,0,Auto,0,Auto");
-            heading.LineHeight = 23; heading.LetterSpacing = .5;
-            label.LineHeight = 18; label.LetterSpacing = .1;
-            summary.FontSize = 13; summary.LineHeight = 19; summary.LetterSpacing = .25;
-            Input.Height = 48;
-        }
+        if (composer) header.ColumnDefinitions = new ColumnDefinitions("*,0,Auto,0,Auto");
+        else { heading.LineHeight = 20; summary.LineHeight = 16; }
+        Input.Height = 48;
         Feedback();
         Input.ValueChanged += (_, _) => { pending = true; Feedback(); };
         void Finish()

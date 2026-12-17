@@ -27,6 +27,13 @@ public partial class MainWindow
         var entries = new List<WebDrawerEntry>();
         string query = ConversationSearch.Text?.Trim() ?? "";
         ConversationList.PlacementEnabled = query.Length == 0 && !ReducedMotion;
+        if (query.Length > 0)
+        {
+            SearchDrawerHistory(query);
+            return;
+        }
+        _drawerHistoryStop?.Cancel();
+        _drawerHistoryStop = null;
         var pinned = _conversations.Where(IsPinned).ToArray();
         var ordinary = _conversations.Where(value => !IsPinned(value)).ToArray();
         void Heading(string title)
@@ -43,7 +50,6 @@ public partial class MainWindow
         if (query.Length == 0 && pinned.Length > 0) Heading("Pinned");
         foreach (var conversation in pinned.Concat(ordinary))
         {
-            if (!conversation.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
             if (query.Length == 0 && pinned.Length > 0 && ordinary.Length > 0 && conversation.Id == ordinary[0].Id)
                 Heading("Conversations");
             var item = conversation;
@@ -178,14 +184,7 @@ public partial class MainWindow
             confirm.Content = new WebCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
             try
             {
-                if (_submitting.Contains(conversation.Id)) throw new InvalidOperationException("A message is being submitted into this chat.");
-                await _runtime.DeleteConversationTreeAsync(conversation);
-                foreach (var child in _agentChats.Where(c => SqliteConversationStore.AgentParent(c) == conversation.Id))
-                    _drafts.Remove(child.Id);
-                try { _runtime.Automation.RemoveTaskHistoryForConversation(conversation.Id); }
-                catch (Exception error) { Notice(error.Message); }
-                _drafts.Remove(conversation.Id);
-                if ((_agentParent ?? _conversationId) == conversation.Id) SelectConversation(null);
+                await DeleteChatAndDraftsAsync(conversation);
                 dialog.CanDismiss = true; dialog.Dismiss();
                 await ReloadAsync();
             }
@@ -199,5 +198,17 @@ public partial class MainWindow
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, cancel);
+    }
+
+    private async Task DeleteChatAndDraftsAsync(StoredConversation conversation)
+    {
+        if (_submitting.Contains(conversation.Id)) throw new InvalidOperationException("A message is being submitted into this chat.");
+        await _runtime.DeleteConversationTreeAsync(conversation);
+        foreach (var child in _agentChats.Where(c => SqliteConversationStore.AgentParent(c) == conversation.Id))
+            _drafts.Remove(child.Id);
+        try { _runtime.Automation.RemoveTaskHistoryForConversation(conversation.Id); }
+        catch (Exception error) { Notice(error.Message); }
+        _drafts.Remove(conversation.Id);
+        if ((_agentParent ?? _conversationId) == conversation.Id) SelectConversation(null);
     }
 }

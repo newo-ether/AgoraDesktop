@@ -33,6 +33,7 @@ public partial class MainWindow
                 var copy = MessageButton("CopyMessage", "Copy", CopyGeometry, iconSize: 16);
                 copy.Click += async (_, e) => { e.Handled = true; await CopyMessageAsync(row); };
                 actions.Children.Add(copy);
+                if (_voiceOutputAvailable) actions.Children.Add(ReadAloudButton(row));
             }
             var regenerate = MessageButton("RegenerateMessage", "Regenerate", RefreshGeometry, iconSize: 19);
             regenerate.Tag = row.Id; regenerate.IsEnabled = MessageCommandsEnabled(row);

@@ -21,8 +21,10 @@ public partial class MainWindow
     {
         var settings = _runtime.Settings.Read().Element;
         string Read(string key, string fallback) => settings.TryGetProperty(key, out var value) ? value.GetString() ?? fallback : fallback;
-        string model = Read("contextCompactModel", configuration.Model);
-        string[] models = [configuration.Model];
+        bool preserve = _runtime.ReadContextOptions().PreserveSystemPrompt;
+        string model = preserve ? configuration.Model : Read("contextCompactModel", configuration.Model);
+        var models = _runtime.ReadChatModels(null).Choices.Select(m => m.Reference.Prefixed)
+            .Prepend(configuration.Model).Distinct(StringComparer.Ordinal).ToArray();
         var names = _runtime.ReadModelNames();
         var dialog = new WebPageDialog("Compact context", ReducedMotion);
         var fields = new StackPanel { Spacing = 12 };
@@ -55,6 +57,11 @@ public partial class MainWindow
         };
         modelField = new WebOutlinedField("Compact Model", modelButton);
         fields.Children.Add(modelField);
+        if (preserve)
+        {
+            modelButton.IsEnabled = false;
+            fields.Children.Add(ArchiveText(UiText.Get("Uses the conversation model while Preserve Context is on")));
+        }
         var prompt = new TextBox { Name = "CompactPrompt", Classes = { "preview" }, Text = Read("contextCompactPrompt", "Summarize the older conversation accurately for later continuation."),
             FontSize = 13, FontWeight = FontWeight.Normal, LineHeight = 19, LetterSpacing = .25, Padding = new Thickness(16), AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, MinHeight = 91, MaxHeight = 167, VerticalContentAlignment = VerticalAlignment.Top };
@@ -93,10 +100,10 @@ public partial class MainWindow
             if (failure is not null) { error.Text = failure; error.IsVisible = true; return; }
             try
             {
-                var selected = configuration.WithConnection(configuration.Endpoint, model, null, configuration.ResolveSystemPromptAsync);
+                var selected = _runtime.CompactConfiguration(configuration, model, preserve);
                 int keep = int.Parse(retain.Text!, CultureInfo.InvariantCulture);
-                _runtime.Settings.Update(root => { root["contextCompactModel"] = model; root["contextCompactPrompt"] = prompt.Text; root["contextCompactRetainCount"] = keep; });
-                result = new CompactOptions(selected, keep, prompt.Text!, !settings.TryGetProperty("contextCompactPreserveSystemPrompt", out var preserve) || preserve.GetBoolean());
+                _runtime.Settings.Update(root => { if (!preserve) root["contextCompactModel"] = model == configuration.Model ? null : model; root["contextCompactPrompt"] = prompt.Text; root["contextCompactRetainCount"] = keep; });
+                result = new CompactOptions(selected, keep, prompt.Text!, preserve);
                 dialog.Dismiss("compact");
             }
             catch (Exception failureException) { error.Text = failureException.Message; error.IsVisible = true; }
@@ -130,7 +137,7 @@ internal sealed class WebOutlinedField : Grid
             field.Margin = new Thickness(1);
         }
         caption = new TextBlock { Text = label, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Padding = new Thickness(4, 0) };
-        var notch = new Border { Child = caption, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+        var notch = new Border { IsVisible = label.Length != 0, Child = caption, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(12, -8, 0, 0), IsHitTestVisible = false, ZIndex = 1 };
         notch.Bind(BackgroundProperty, this.GetResourceObservable(field.Name == "PromptTitle" ? "Surface" : "SurfaceContainer"));
         Children.Add(field); Children.Add(outline); Children.Add(notch);

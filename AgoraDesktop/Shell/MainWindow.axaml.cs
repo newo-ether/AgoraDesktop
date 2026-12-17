@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _windowClosed = true;
+            StopVoiceSession();
             DetachQueue();
             _titleStop.Cancel(); _titleStop.Dispose();
             _modelSyncStop.Cancel();
@@ -62,6 +63,7 @@ public partial class MainWindow : Window
         InitializeAppearance();
         InitializeComposer();
         InitializeComposerAttachments();
+        InitializeVoiceControls();
         InitializeContextPresentation();
         InitializeWelcome();
         _chatFrameTransition = new WebChatFrameTransition(ChatBody, Welcome, MessageScroll);
@@ -80,7 +82,11 @@ public partial class MainWindow : Window
         _runtime.AgentActivityChanged += OnStoreChanged;
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
-        Opened += async (_, _) => await ReloadAsync();
+        Opened += async (_, _) =>
+        {
+            await ReloadAsync();
+            if (!_windowClosed && _runtime.DesktopAutoUpdate) await CheckReleaseAsync(true);
+        };
         SelectConversation(null);
         UpdateDrawer();
     }
@@ -125,10 +131,7 @@ public partial class MainWindow : Window
         {
             if (e.Key == Key.Escape)
             {
-                if (_settingsDestination is "provider-editor" or "provider-add" ||
-                    (_settingsDestination == "management-editor" && _managementParent == "tasks"))
-                    _settingsPage?.Back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                else if (_settingsDestination == "management-editor") NavigateSettings(_managementParent);
+                if (_settingsPage is { } page) page.Back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 else CloseSettings();
                 e.Handled = true;
             }
@@ -202,6 +205,7 @@ public partial class MainWindow : Window
         _conversationId = conversation?.Id ?? Guid.NewGuid().ToString("N");
         _graph = null;
         _selectionEpoch++;
+        StopVoiceSession();
         _moreMenu?.Close();
         _newChatModel = null;
         RefreshChatModel(conversation?.ModelId);

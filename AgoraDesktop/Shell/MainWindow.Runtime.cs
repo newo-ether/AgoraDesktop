@@ -69,6 +69,7 @@ public partial class MainWindow
                 if (loaded.Conversation.ModelId != _presentedModel) RefreshChatModel(loaded.Conversation.ModelId);
             }
             RefreshToolsRow();
+            ObserveVoiceReply();
             RenderConversations();
             RenderGraph();
             _loadingConversation = false;
@@ -123,6 +124,7 @@ public partial class MainWindow
         DraftInput.IsReadOnly = !ready;
         AttachButton.IsEnabled = ready && !ComposerLocked;
         UpdateComposerVisuals(submitting, waiting, stop);
+        UpdateVoiceActions(ready && !submitting && !waiting);
     }
 
     private (bool Busy, bool Waiting, bool Stop, bool Enabled, bool ValidModel)? _composerState;
@@ -186,7 +188,7 @@ public partial class MainWindow
 
     private async void SendOrStop(object? sender, RoutedEventArgs e)
     {
-        if (!SendButton.IsEnabled) return;
+        if (InterceptVoiceSend(sender) || !SendButton.IsEnabled) return;
         if (_composerSends.TryGetValue(_draftOwner, out var pending))
         {
             if (pending.Waiting) pending.Cancel.Cancel();
