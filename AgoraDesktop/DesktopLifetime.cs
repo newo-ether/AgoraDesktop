@@ -20,7 +20,7 @@ internal sealed class DesktopLifetime : IDisposable
         this.window = window;
         this.application = application;
         application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        tray = new TrayIconHost("Agora");
+        tray = new TrayIconHost();
         tray.LeftButton += Restore;
         tray.RightButton += ShowMenu;
         window.Closing += (_, e) =>

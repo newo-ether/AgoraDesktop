@@ -30,7 +30,6 @@ public partial class MainWindow
         var minimize = new Button { Name = "CollapseInteraction", Classes = { "preview" }, Width = 48, Height = 48,
             Content = ChatIcon(CollapseGeometry, 20), IsEnabled = !busy };
         minimize.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-        ToolTip.SetTip(minimize, "Collapse");
         Avalonia.Automation.AutomationProperties.SetName(minimize, "Collapse interaction");
         full.Children.Add(header);
         body.Margin = new Thickness(0, 10, 0, 0);
@@ -47,7 +46,6 @@ public partial class MainWindow
         capsuleBody.Children.Add(expand);
         var capsule = new Button { Name = "ExpandInteraction", Classes = { "preview" }, Content = capsuleBody,
             Height = 48, Padding = new Thickness(16, 0), IsEnabled = !busy };
-        ToolTip.SetTip(capsule, "Expand");
         Avalonia.Automation.AutomationProperties.SetName(capsule, "Expand interaction");
         var card = new WebInteractionCard(full, capsule, minimize, folded, ReducedMotion);
         minimize.Click += (_, e) =>

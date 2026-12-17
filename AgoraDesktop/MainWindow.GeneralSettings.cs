@@ -24,14 +24,11 @@ public partial class MainWindow
         DrawerNewChatLabel.Text = Get("New Chat");
         DrawerSettingsLabel.Text = Get("Settings");
         AutomationProperties.SetName(SettingsButton, Get("Settings"));
-        ToolTip.SetTip(SettingsButton, Get("Settings"));
         AutomationProperties.SetName(NewChatButton, Get("New Chat"));
-        ToolTip.SetTip(NewChatButton, Get("New Chat"));
         SearchEmpty.Text = Get("No conversations");
         DraftInput.PlaceholderText = Get("Ask Agora anything...");
         ConversationSearch.PlaceholderText = Get("Search");
         AutomationProperties.SetName(LoopStop, Get("Stop loop"));
-        ToolTip.SetTip(LoopStop, Get("Stop loop"));
     }
 
     private void RenderLanguageSettings(Page page)

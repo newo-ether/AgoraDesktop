@@ -36,6 +36,7 @@ public partial class MainWindow : Window
         UiText.Initialize(runtime);
         InitializeComponent();
         ApplyLanguage();
+        AddHandler(PointerPressedEvent, ClearTextFocusOutside, RoutingStrategies.Tunnel, handledEventsToo: true);
         WindowsFrame.Attach(this);
         Closed += (_, _) =>
         {
@@ -79,6 +80,13 @@ public partial class MainWindow : Window
         Opened += async (_, _) => await ReloadAsync();
         SelectConversation(null);
         UpdateDrawer();
+    }
+
+    private void ClearTextFocusOutside(object? sender, PointerPressedEventArgs e)
+    {
+        if (FocusManager?.GetFocusedElement() is not TextBox input || e.Source is not Visual source) return;
+        if (source == input || input.IsVisualAncestorOf(source)) return;
+        FocusManager.Focus(null);
     }
 
     private void OpenSettings(object? sender, RoutedEventArgs e) => ShowSettings();

@@ -68,7 +68,7 @@ public sealed class WebConversationRow : Grid
     {
         title = title.ReplaceLineEndings(" ").Trim();
         if (title.Length == 0) title = "New Chat";
-        Title.Text = title; AutomationProperties.SetName(Row, title); ToolTip.SetTip(Row, title);
+        Title.Text = title; AutomationProperties.SetName(Row, title);
         if (_selected != selected)
         {
             _selected = selected; _selectionFrom = _selectionValue; _selectionTo = selected ? 1 : 0;

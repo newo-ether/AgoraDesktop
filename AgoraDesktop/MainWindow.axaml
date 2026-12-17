@@ -11,7 +11,7 @@
         <local:WebTitleCapsule x:Name="TitleCapsule" MaxWidth="260">
           <Grid x:Name="TitleContent" ColumnDefinitions="44,*" Margin="0">
             <Button x:Name="DrawerToggle" Classes="preview icon" Click="ToggleDrawer" Margin="5,0,-5,0"
-                    ToolTip.Tip="Conversations" AutomationProperties.Name="Conversations">
+                    AutomationProperties.Name="Conversations">
               <local:WebIcon Data="{StaticResource MenuIcon}" Width="26" Height="26" RenderTransform="translate(-1px, 0px)" />
             </Button>
             <Grid x:Name="TitleLabels" Grid.Column="1" Margin="10,0,20,0" RenderTransform="translate(-3px, 0px)" MaxWidth="180" HorizontalAlignment="Left">
@@ -27,11 +27,11 @@
         <Border Grid.Column="2" Classes="capsule" Width="98" Padding="5,0">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="NewChatButton" Classes="preview icon" Click="NewChat"
-                    ToolTip.Tip="New Chat" AutomationProperties.Name="New Chat">
+                    AutomationProperties.Name="New Chat">
               <local:WebIcon Data="{StaticResource AddIcon}" Width="30" Height="30" />
             </Button>
             <Button x:Name="MoreButton" Classes="preview icon" Click="ShowOptions"
-                    ToolTip.Tip="More" AutomationProperties.Name="More">
+                    AutomationProperties.Name="More">
               <local:WebIcon Data="{StaticResource MoreIcon}" Width="26" Height="26" />
             </Button>
           </StackPanel>
@@ -67,7 +67,7 @@
       <Border x:Name="BottomSurface" Width="40" Height="40" CornerRadius="20">
       <Button x:Name="ScrollBottomButton" Classes="preview" Width="40" Height="40"
               CornerRadius="20" Background="{DynamicResource Tonal4}" HorizontalAlignment="Center" VerticalAlignment="Center"
-              Click="ScrollBottom" ToolTip.Tip="Scroll to bottom" AutomationProperties.Name="Scroll to bottom">
+              Click="ScrollBottom" AutomationProperties.Name="Scroll to bottom">
         <local:WebIcon Data="M8.12 9.29 L12 13.17 L15.88 9.29 C16.27 8.9 16.9 8.9 17.29 9.29 C17.68 9.68 17.68 10.31 17.29 10.7 L12.7 15.29 C12.31 15.68 11.68 15.68 11.29 15.29 L6.7 10.7 C6.31 10.31 6.31 9.68 6.7 9.29 C7.09 8.91 7.73 8.9 8.12 9.29 z" Width="24" Height="24" />
       </Button>
       </Border>
@@ -99,7 +99,7 @@
                 <TextBlock Grid.Column="2" x:Name="LoopLabel" FontSize="14" FontWeight="Medium" VerticalAlignment="Center"
                            Foreground="{DynamicResource OnSelection}" MaxLines="1" TextTrimming="CharacterEllipsis" />
                 <Button Grid.Column="3" x:Name="LoopStop" Width="36" Height="36" Padding="0" CornerRadius="18"
-                        Classes="preview" ToolTip.Tip="Stop loop" AutomationProperties.Name="Stop loop">
+                        Classes="preview" AutomationProperties.Name="Stop loop">
                   <local:WebIcon x:Name="StopLoopGlyph" Width="20" Height="20" Foreground="{DynamicResource OnSelection}" />
                 </Button>
               </Grid>
@@ -120,7 +120,7 @@
                        VerticalContentAlignment="Top" LineHeight="23" LetterSpacing="0.5" FontSize="16" AutomationProperties.Name="Message draft" />
               <Button x:Name="ExpandComposer" Grid.RowSpan="2" Classes="preview composerExpand" Width="40" Height="40" ZIndex="1"
                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,4,0"
-                      Click="ExpandComposerClick" ToolTip.Tip="Expand" AutomationProperties.Name="Expand composer">
+                      Click="ExpandComposerClick" AutomationProperties.Name="Expand composer">
                 <local:WebIcon Width="20" Height="20" Viewport="960" Data="M480,880L240,640L297,583L480,766L663,583L720,640L480,880ZM298,376L240,320L480,80L720,320L662,376L480,194L298,376Z" />
               </Button>
             </Grid>
@@ -129,26 +129,26 @@
                       Background="{DynamicResource Tonal8}" Padding="8,0" HorizontalAlignment="Left">
                 <Grid ColumnDefinitions="32,*,32,32" VerticalAlignment="Center">
                   <Button x:Name="AttachButton" Classes="preview" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center" Click="ShowAttachmentMenu"
-                          ToolTip.Tip="Attach File" AutomationProperties.Name="Attach File">
+                          AutomationProperties.Name="Attach File">
                     <local:WebIcon Data="{StaticResource AddIcon}" Width="18" Height="18" />
                   </Button>
                   <Button x:Name="ModelButton" Grid.Column="1" Classes="preview" Height="38" MinHeight="0" Padding="8,0"
-                          Click="ShowChatModels" ToolTip.Tip="Select Model" AutomationProperties.Name="Select Model">
+                          Click="ShowChatModels" AutomationProperties.Name="Select Model">
                     <local:WebModelSlot x:Name="ModelSlot" ClipToBounds="True">
                       <TextBlock x:Name="ModelLabel" Text="No model selected" FontSize="13" LineHeight="15" LetterSpacing="0.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                     </local:WebModelSlot>
                   </Button>
                   <Button x:Name="ContextButton" Grid.Column="2" Classes="preview" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center"
-                          Click="ShowContext" ToolTip.Tip="Context" AutomationProperties.Name="Context" />
+                          Click="ShowContext" AutomationProperties.Name="Context" />
                   <Button x:Name="ToolsButton" Grid.Column="3" Classes="preview" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center" Click="ShowTools"
-                          ToolTip.Tip="Tools" AutomationProperties.Name="Tools">
+                          AutomationProperties.Name="Tools">
                     <local:WebIcon Data="{StaticResource MoreIcon}" Width="18" Height="18" />
                   </Button>
                 </Grid>
               </Border>
               <Button x:Name="SendButton" Grid.Column="2" Classes="preview composerSend" Width="48" Height="48"
                       Background="{DynamicResource Primary}" Foreground="{DynamicResource OnPrimary}"
-                      Click="SendOrStop" IsEnabled="False" ToolTip.Tip="Send" AutomationProperties.Name="Send">
+                      Click="SendOrStop" IsEnabled="False" AutomationProperties.Name="Send">
                 <Grid x:Name="SendSlot" Width="24" Height="24" IsHitTestVisible="False">
                   <local:WebIcon x:Name="SendGlyph" Data="{StaticResource SendIcon}" />
                   <local:WebIcon x:Name="StopGlyph" Opacity="0" Data="M8 6 H16 C17.1 6 18 6.9 18 8 V16 C18 17.1 17.1 18 16 18 H8 C6.9 18 6 17.1 6 16 V8 C6 6.9 6.9 6 8 6 z" />
@@ -157,7 +157,7 @@
             </Grid>
             <Button x:Name="CollapseComposer" Grid.RowSpan="4" Classes="preview composerExpand" Width="40" Height="40"
                     IsVisible="False" Opacity="0" ZIndex="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0"
-                    Click="CollapseComposerClick" ToolTip.Tip="Collapse" AutomationProperties.Name="Collapse composer">
+                    Click="CollapseComposerClick" AutomationProperties.Name="Collapse composer">
               <local:WebIcon Width="20" Height="20" Viewport="960" Data="M296,880L240,824L480,584L720,824L664,880L480,696L296,880ZM480,376L240,136L296,80L480,264L664,80L720,136L480,376Z" />
             </Button>
           </Grid>
@@ -176,13 +176,13 @@
                   Background="Transparent">
             <Grid ColumnDefinitions="56,*,28" ClipToBounds="True">
               <Button x:Name="DrawerSearchToggle" Classes="preview" Width="56" Height="56" CornerRadius="28"
-                      Click="ToggleConversationSearch" ToolTip.Tip="Search" AutomationProperties.Name="Search conversations">
+                      Click="ToggleConversationSearch" AutomationProperties.Name="Search conversations">
                 <local:WebIcon x:Name="DrawerSearchGlyph" Data="{StaticResource SearchIcon}" Width="24" Height="24" Foreground="{DynamicResource Muted}" />
               </Button>
               <TextBox x:Name="ConversationSearch" Grid.Column="1" Classes="preview" PlaceholderText="Search"
                        IsVisible="False" Padding="0" FontSize="16" AutomationProperties.Name="Search conversations" />
               <Button x:Name="ClearConversationSearch" Grid.Column="2" Classes="preview" Width="28" Height="28"
-                      IsVisible="False" Click="ClearConversationSearchClick" ToolTip.Tip="Clear" AutomationProperties.Name="Clear search">
+                      IsVisible="False" Click="ClearConversationSearchClick" AutomationProperties.Name="Clear search">
                 <local:WebIcon Data="M18.3 5.71 C17.91 5.32 17.28 5.32 16.89 5.71 L12 10.59 L7.11 5.7 C6.72 5.31 6.09 5.31 5.7 5.7 C5.31 6.09 5.31 6.72 5.7 7.11 L10.59 12 L5.7 16.89 C5.31 17.28 5.31 17.91 5.7 18.3 C6.09 18.69 6.72 18.69 7.11 18.3 L12 13.41 L16.89 18.3 C17.28 18.69 17.91 18.69 18.3 18.3 C18.69 17.91 18.69 17.28 18.3 16.89 L13.41 12 L18.3 7.11 C18.68 6.73 18.68 6.09 18.3 5.71 z" Width="18" Height="18" />
               </Button>
             </Grid>
@@ -215,7 +215,7 @@
           <Button x:Name="SettingsButton" Classes="preview" Click="OpenSettings"
                   Height="42" CornerRadius="21" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                   Background="{DynamicResource Selection}" Foreground="{DynamicResource OnSelection}"
-                  AutomationProperties.Name="Settings" ToolTip.Tip="Settings">
+                  AutomationProperties.Name="Settings">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <local:WebIcon Data="{StaticResource SettingsIcon}" Width="20" Height="20"
                              Foreground="{DynamicResource OnSurface}" />
@@ -239,7 +239,7 @@
                   Background="{DynamicResource OutlineVariant}" Opacity=".3" />
           <Grid x:Name="DetailHeader" Grid.Row="1" ColumnDefinitions="Auto,*,44" Margin="24,0">
             <Button x:Name="DetailBack" Classes="preview icon" Width="40" Height="40" CornerRadius="20" IsVisible="False" Margin="-8,0,12,0"
-                    Background="{DynamicResource DetailRowFill}" Click="DetailBackClick" ToolTip.Tip="Back" AutomationProperties.Name="Back">
+                    Background="{DynamicResource DetailRowFill}" Click="DetailBackClick" AutomationProperties.Name="Back">
               <local:WebIcon Width="24" Height="24" Foreground="{DynamicResource OnSurface}" Data="M19 11 H7.83 L12.71 6.12 C13.1 5.73 13.1 5.09 12.71 4.7 C12.32 4.31 11.69 4.31 11.3 4.7 L4.71 11.29 C4.32 11.68 4.32 12.31 4.71 12.7 L11.3 19.29 C11.69 19.68 12.32 19.68 12.71 19.29 C13.1 18.9 13.1 18.27 12.71 17.88 L7.83 13 H19 C19.55 13 20 12.55 20 12 C20 11.45 19.55 11 19 11 z" />
             </Button>
             <TextBlock x:Name="DetailTitle" Grid.Column="1" VerticalAlignment="Center" FontSize="22" LineHeight="28" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
@@ -247,7 +247,7 @@
                        FontSize="12" LineHeight="16" Margin="64,0,12,0" TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource Muted}" IsVisible="False" />
             <Button x:Name="CloseDetails" Grid.Column="2" Classes="preview icon" Width="44" Height="44" Click="CloseDetailsClick"
-                    ToolTip.Tip="Close" AutomationProperties.Name="Close">
+                    AutomationProperties.Name="Close">
               <local:WebIcon Width="24" Height="24" Viewport="24" Data="M18.3 5.71 C17.91 5.32 17.28 5.32 16.89 5.71 L12 10.59 L7.11 5.7 C6.72 5.31 6.09 5.31 5.7 5.7 C5.31 6.09 5.31 6.72 5.7 7.11 L10.59 12 L5.7 16.89 C5.31 17.28 5.31 17.91 5.7 18.3 C6.09 18.69 6.72 18.69 7.11 18.3 L12 13.41 L16.89 18.3 C17.28 18.69 17.91 18.69 18.3 18.3 C18.69 17.91 18.69 17.28 18.3 16.89 L13.41 12 L18.3 7.11 C18.68 6.73 18.68 6.09 18.3 5.71 z" />
             </Button>
           </Grid>

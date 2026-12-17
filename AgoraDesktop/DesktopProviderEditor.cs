@@ -239,13 +239,13 @@ internal sealed class DesktopProviderEditor
         var toggle = new Button { Content = eye, Width = 40, Height = 40, Classes = { "preview", "icon" },
             VerticalAlignment = VerticalAlignment.Center };
         bool visible = false;
-        ToolTip.SetTip(toggle, "Show API key");
+        AutomationProperties.SetName(toggle, "Show API key");
         toggle.Click += (_, _) =>
         {
             visible = !visible;
             keyBox.PasswordChar = visible ? '\0' : '\u2022';
             eye.Data = StreamGeometry.Parse(visible ? SecretEyeOffIcon : SecretEyeIcon);
-            ToolTip.SetTip(toggle, visible ? "Hide API key" : "Show API key");
+            AutomationProperties.SetName(toggle, visible ? "Hide API key" : "Show API key");
         };
         var keyGrid = new Grid { MinHeight = 56, ColumnDefinitions = new ColumnDefinitions("*,46") };
         keyBox.MinHeight = 0;

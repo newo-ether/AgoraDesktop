@@ -50,19 +50,24 @@ public partial class MainWindow
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
         if (!provider.BuiltIn)
         {
-            var badgeText = new TextBlock { Text = ProviderProtocolNames.Label(provider.Protocol), FontSize = 11, LineHeight = 14, FontWeight = FontWeight.Medium };
+            var badgeText = new TextBlock { Text = ProviderProtocolNames.Label(provider.Protocol),
+                FontSize = 11, LineHeight = 15, LetterSpacing = .5, FontWeight = FontWeight.Medium };
             var badge = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 1), VerticalAlignment = VerticalAlignment.Center, Child = badgeText };
             badge.Bind(Border.BackgroundProperty, badge.GetResourceObservable("PrimaryContainer"));
             badgeText.Bind(TextBlock.ForegroundProperty, badgeText.GetResourceObservable("OnPrimaryContainer"));
             trailing.Children.Add(badge);
         }
-        var more = SettingsControls.More("Provider options");
-        more.Click += (_, e) => { e.Handled = true; OpenProviderMenu(provider, index, count, more); };
-        trailing.Children.Add(more);
+        // Reserve the same 24 dp slot as Compose while keeping a 40 dp desktop hit area.
+        var handle = MaterialControls.IconButton("ProviderHandle" + SafeName(provider.Name),
+            "Provider options", SettingsControls.Glyph(RoundedIcons.DragHandle), 40);
+        handle.Margin = new Thickness(-8, 0);
+        trailing.Children.Add(handle);
 
         var status = _runtime.ProviderStatus(provider);
         var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, status.Summary,
-            provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(provider), trailing);
+            provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(provider), trailing, compactLabels: false);
+        ProviderReorder.Attach(row, handle, index, count, delta => MoveProvider(provider, delta),
+            () => OpenProviderMenu(provider, index, count, handle));
         if (!status.Configured)
         {
             var icon = (WebIcon)((Grid)row.Content!).Children[0];
@@ -96,8 +101,9 @@ public partial class MainWindow
         var names = _runtime.ReadProviders().Select(entry => entry.Name).ToList();
         int index = names.FindIndex(name => string.Equals(name, provider.Name, StringComparison.Ordinal));
         int target = index + delta;
-        if (index < 0 || target < 0 || target >= names.Count) return;
-        (names[index], names[target]) = (names[target], names[index]);
+        if (index < 0 || target < 0 || target >= names.Count || index == target) return;
+        names.RemoveAt(index);
+        names.Insert(target, provider.Name);
         _runtime.ReorderProviders(names);
         RenderProvidersSettings();
     }
@@ -153,7 +159,7 @@ public partial class MainWindow
                 bool added = existing.Contains(option.Name);
                 var summary = added ? "Added" : _runtime.GetProvider(option.Name) is { } listed ? _runtime.ProviderStatus(listed).Summary : "Not configured";
                 var row = DesktopSettingsPage.Row("SettingsAddBuiltIn" + SafeName(option.Name), option.Name, summary, ProviderIcons.For(option.Name),
-                    () => OpenProviderEditor(builtIn: option));
+                    () => OpenProviderEditor(builtIn: option), compactLabels: false);
                 if (added)
                 {
                     row.IsHitTestVisible = false; row.Focusable = false;

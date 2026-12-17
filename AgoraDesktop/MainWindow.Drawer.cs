@@ -192,7 +192,8 @@ public partial class MainWindow
             }
             catch (Exception error)
             {
-                failure.IsVisible = true; ToolTip.SetTip(failure, error.Message);
+                failure.IsVisible = true;
+                Avalonia.Automation.AutomationProperties.SetHelpText(failure, error.Message);
                 confirm.Content = new TextBlock { Text = "Retry", FontSize = 13, LineHeight = 18, FontWeight = FontWeight.Medium, LetterSpacing = .1 };
                 dialog.CanDismiss = true; cancel.IsEnabled = confirm.IsEnabled = true;
             }

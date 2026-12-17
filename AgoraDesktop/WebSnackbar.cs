@@ -40,7 +40,6 @@ public sealed class WebSnackbar : Border
             CornerRadius = new CornerRadius(14), Content = icon, VerticalAlignment = VerticalAlignment.Center };
         CloseButton.Bind(TemplatedControl.ForegroundProperty, this.GetResourceObservable("Muted"));
         Avalonia.Automation.AutomationProperties.SetName(CloseButton, "Cancel");
-        ToolTip.SetTip(CloseButton, "Cancel");
         CloseButton.Click += (_, e) => { e.Handled = true; Dismiss(); };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,28"), Children = { Message, CloseButton } };
         Grid.SetColumn(CloseButton, 1);

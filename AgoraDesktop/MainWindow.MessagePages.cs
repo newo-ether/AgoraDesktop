@@ -105,6 +105,7 @@ public partial class MainWindow
         _messagePages.Update(_conversationId,rows);
         if (newTurn && _entranceSends.Contains(_conversationId) && newest is not null) _messagePages.Target(newest,true);
         if (_branchVisual?.TargetUser is { } target) _messagePages.Target(target);
+        if (ConversationSwitching && _switchDestination is { } destination) _messagePages.Target(destination);
         return _messagePages.Rows.ToArray();
     }
 

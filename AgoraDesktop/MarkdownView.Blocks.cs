@@ -24,7 +24,7 @@ public sealed partial class MarkdownView
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ActionInk")); header.Children.Add(label);
         var copy = new Button { Name = "CopyCode", Classes = { "preview" }, Width = 24, Height = 24,
             Content = new WebIcon { Width = 14, Height = 14, Data = StreamGeometry.Parse("M15 20 H5 V7 C5 6.45 4.55 6 4 6 H4 C3.45 6 3 6.45 3 7 V20 C3 21.1 3.9 22 5 22 H15 C15.55 22 16 21.55 16 21 V21 C16 20.45 15.55 20 15 20 z M20 16 V4 C20 2.9 19.1 2 18 2 H9 C7.9 2 7 2.9 7 4 V16 C7 17.1 7.9 18 9 18 H18 C19.1 18 20 17.1 20 16 z M18 16 H9 V4 H18 V16 z") } };
-        ToolTip.SetTip(copy, "Copy code"); Avalonia.Automation.AutomationProperties.SetName(copy, "Copy code");
+        Avalonia.Automation.AutomationProperties.SetName(copy, "Copy code");
         copy.Click += async (_, e) =>
         {
             e.Handled = true;

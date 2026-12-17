@@ -117,7 +117,6 @@ public partial class MainWindow
         var previous = _composerState;
         _composerState = state;
         string action = waiting ? "Cancel" : stop ? "Stop" : "Send";
-        ToolTip.SetTip(SendButton, action);
         Avalonia.Automation.AutomationProperties.SetName(SendButton, action);
         if (previous?.ValidModel != (_configuration is not null))
         {

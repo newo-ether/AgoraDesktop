@@ -22,14 +22,10 @@ internal sealed class TrayIconHost : IDisposable
     private const int WmContextMenu = 0x007B;
     private const int WmNull = 0x0000;
     private const uint NimAdd = 0;
-    private const uint NimModify = 1;
     private const uint NimDelete = 2;
     private const uint NifMessage = 1;
     private const uint NifIcon = 2;
-    private const uint NifTip = 4;
-    private const uint NifShowTip = 0x80;
 
-    private readonly string _tip;
     private readonly WndProc _proc;
     private readonly ushort _classAtom;
     private readonly IntPtr _window;
@@ -61,10 +57,9 @@ internal sealed class TrayIconHost : IDisposable
     [DllImport("user32")]
     private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
 
-    public TrayIconHost(string tip)
+    public TrayIconHost()
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The tray host uses the Windows shell.");
-        _tip = tip;
         _proc = WindowProc;
         var instance = GetModuleHandle(null);
         var windowClass = new WindowClass
@@ -85,7 +80,7 @@ internal sealed class TrayIconHost : IDisposable
 
     private void Add()
     {
-        var data = CreateData(NifMessage | NifIcon | NifTip);
+        var data = CreateData(NifMessage | NifIcon);
         _added = ShellNotifyIcon(NimAdd, ref data);
     }
 
@@ -97,7 +92,7 @@ internal sealed class TrayIconHost : IDisposable
         Flags = flags,
         CallbackMessage = TrayMessage,
         Icon = _icon,
-        Tip = _tip
+        Tip = string.Empty
     };
 
     private IntPtr WindowProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam)
@@ -124,14 +119,6 @@ internal sealed class TrayIconHost : IDisposable
             return IntPtr.Zero;
         }
         return DefWindowProc(window, message, wParam, lParam);
-    }
-
-    public void RefreshTip(string tip)
-    {
-        if (_disposed) return;
-        var data = CreateData(NifTip);
-        data.Tip = tip;
-        ShellNotifyIcon(NimModify, ref data);
     }
 
     public void Dispose()

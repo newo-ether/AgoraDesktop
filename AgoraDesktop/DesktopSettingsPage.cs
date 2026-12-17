@@ -193,19 +193,23 @@ public sealed class DesktopSettingsPage : Grid
         return row;
     }
 
-    public static Button Row(string name, string title, string summary, string? path, Action action, Control? trailing = null, bool tonal = true)
+    public static Button Row(string name, string title, string summary, string? path, Action action, Control? trailing = null,
+        bool tonal = true, bool compactLabels = true)
     {
         var row = new Button();
-        ConfigureRow(row, name, title, summary, path, trailing, tonal);
+        ConfigureRow(row, name, title, summary, path, trailing, tonal, compactLabels: compactLabels);
         row.Click += (_, _) => action();
         return row;
     }
 
-    private static void ConfigureRow(Button row, string name, string title, string summary, string? path, Control? trailing, bool tonal, Control? preview = null)
+    private static void ConfigureRow(Button row, string name, string title, string summary, string? path, Control? trailing, bool tonal,
+        Control? preview = null, bool compactLabels = true)
     {
-        var labels = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
-        labels.Children.Add(new TextBlock { Text = title, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap });
-        var description = new TextBlock { Name = name + "Description", Text = summary, FontSize = 14, LineHeight = 16, FontWeight = FontWeight.Normal, TextWrapping = TextWrapping.Wrap,
+        var labels = new StackPanel { Spacing = compactLabels ? 0 : 3, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(new TextBlock { Text = title, FontSize = 16, LineHeight = compactLabels ? 24 : 23,
+            LetterSpacing = compactLabels ? 0 : .5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap });
+        var description = new TextBlock { Name = name + "Description", Text = summary, FontSize = compactLabels ? 14 : 13,
+            LineHeight = compactLabels ? 16 : 19, LetterSpacing = compactLabels ? 0 : .25, FontWeight = FontWeight.Normal, TextWrapping = TextWrapping.Wrap,
             IsVisible = !string.IsNullOrWhiteSpace(summary) };
         description.Bind(TextBlock.ForegroundProperty, description.GetResourceObservable("Muted")); labels.Children.Add(description);
         if (preview is not null) labels.Children.Add(preview);

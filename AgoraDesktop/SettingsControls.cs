@@ -17,12 +17,12 @@ internal static class SettingsControls
         icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Muted"));
         return icon;
     }
-    public static Button More(string tip) =>
-        MaterialControls.IconButton(null, tip, Glyph(RoundedIcons.MoreVert, 18), 40);
+    public static Button More(string label) =>
+        MaterialControls.IconButton(null, label, Glyph(RoundedIcons.MoreVert, 18), 40);
 
-    public static Button Action(string path, string tip)
+    public static Button Action(string path, string label)
     {
-        return MaterialControls.IconButton(null, tip, Glyph(path), 44);
+        return MaterialControls.IconButton(null, label, Glyph(path), 44);
     }
     public static Button Row(string path, Control label, Control? trailing = null)
     {

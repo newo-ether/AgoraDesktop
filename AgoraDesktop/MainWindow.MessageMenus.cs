@@ -38,7 +38,7 @@ public partial class MainWindow
         new("CopyMessage", "Copy", CopyGeometry, async () => await CopyMessageAsync(row),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
         new("EditMessage", "Edit", EditGeometry, async () => await EditRowAsync(row), MessageCommandsEnabled(row)),
-        new("SelectMessageText", "Select Text", SelectGeometry,
+        new("SelectMessageText", "Select Text", RoundedIcons.SelectAll,
             () => ShowTextDetails("Select Text", StringValue(row.Payload.Element, "text"), true),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
         new("MessageInfo", "Info", InfoGeometry, () => ShowMessageInfo(row)),

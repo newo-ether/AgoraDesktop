@@ -15,7 +15,6 @@ internal static class MaterialControls
     {
         var button = new Button { Name = name, Width = size, Height = size, MinWidth = 0, MinHeight = 0,
             Padding = default, CornerRadius = new CornerRadius(size / 2), Content = icon, Classes = { "preview" } };
-        ToolTip.SetTip(button, label);
         AutomationProperties.SetName(button, label);
         return button;
     }

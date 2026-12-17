@@ -322,14 +322,6 @@
   </Style>
 
   <!-- Surfaces. -->
-  <Style Selector="ToolTip">
-    <Setter Property="Background" Value="{DynamicResource SurfaceHighest}" />
-    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="8,6" />
-    <Setter Property="FontSize" Value="12" />
-  </Style>
   <Style Selector="ContextMenu">
     <Setter Property="Background" Value="{DynamicResource Tonal4}" />
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />

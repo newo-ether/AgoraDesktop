@@ -56,7 +56,7 @@ internal sealed class WebComposerAttachmentTile : Grid
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -5, -5, 0),
             Content = new WebIcon { Data = StreamGeometry.Parse("M18.3 5.71 C17.91 5.32 17.28 5.32 16.89 5.71 L12 10.59 L7.11 5.7 C6.72 5.31 6.09 5.31 5.7 5.7 C5.31 6.09 5.31 6.72 5.7 7.11 L10.59 12 L5.7 16.89 C5.31 17.28 5.31 17.91 5.7 18.3 C6.09 18.69 6.72 18.69 7.11 18.3 L12 13.41 L16.89 18.3 C17.28 18.69 17.91 18.69 18.3 18.3 C18.69 17.91 18.69 17.28 18.3 16.89 L13.41 12 L18.3 7.11 C18.68 6.73 18.68 6.09 18.3 5.71 z"), Width = 10, Height = 10 } };
         _remove.Click += (_, _) => remove();
-        ToolTip.SetTip(_remove, "Remove"); Children.Add(_remove);
+        AutomationProperties.SetName(_remove, "Remove"); Children.Add(_remove);
         _clock = new FrameTimer(this, Advance);
         _delay = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Render, (sender, _) =>
         {
@@ -103,7 +103,6 @@ internal sealed class WebComposerAttachmentTile : Grid
         _busy = busy;
         _retryable = state is "import-failed" or "media-error";
         _preview.IsEnabled = _retryable ? _editable : state is "media-success" or "pdf" || state == "file" && item.Text is not null;
-        ToolTip.SetTip(_preview, _retryable ? "Retry" : item.FileName);
         AutomationProperties.SetName(_preview, _retryable ? "Retry " + item.FileName : item.FileName);
         Presentation = state;
         string key = state + ":" + _loading + ":" + _decodePath + ":" + item.FileName + ":" + item.Type;

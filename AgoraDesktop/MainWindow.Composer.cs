@@ -31,15 +31,6 @@ public partial class MainWindow
                 Easing = MotionClock.Standard } };
         }
         Closed += (_, _) => _composerMotion?.Stop();
-        // webui blurs the draft when the tap lands outside the field, so the caret never lingers
-        // on an input the user has left; a press inside the field keeps it.
-        AddHandler(PointerPressedEvent, (_, e) =>
-        {
-            if (!ReferenceEquals(FocusManager?.GetFocusedElement(), DraftInput)) return;
-            if (e.Source is Visual source &&
-                (ReferenceEquals(source, DraftInput) || source.GetVisualAncestors().Any(visual => ReferenceEquals(visual, DraftInput)))) return;
-            FocusManager?.Focus(null);
-        }, RoutingStrategies.Tunnel);
         PositionComposerLayers();
     }
 

@@ -92,7 +92,9 @@ public partial class MainWindow
         var dialog = new WebPageDialog("Edit", ReducedMotion);
         var input = new TextBox { Name = "MessageEditText", Text = StringValue(row.Payload.Element, "text"),
             Classes = { "materialField" }, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-            Height = 184, MinHeight = 120, MaxHeight = Math.Max(120, ClientSize.Height * .4), FontSize = 16, LineHeight = 25 };
+            VerticalContentAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            MinLines = 6, MaxLines = 6, MinHeight = 120, MaxHeight = Math.Max(120, ClientSize.Height * .4),
+            FontSize = 16, LineHeight = 25 };
         AutomationProperties.SetName(input, "Edit");
         dialog.Section.Children.Add(input);
         var cancel = PageDialogAction("Cancel", "CancelMessageEdit");

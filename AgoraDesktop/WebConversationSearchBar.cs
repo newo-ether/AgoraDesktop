@@ -51,6 +51,6 @@ public sealed class WebConversationSearchBar : Border
     {
         var button = new Button { Name = name, Width = size, Height = size, Classes = { "preview" },
             Content = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(geometry) } };
-        AutomationProperties.SetName(button, label); ToolTip.SetTip(button, label); return button;
+        AutomationProperties.SetName(button, label); return button;
     }
 }
