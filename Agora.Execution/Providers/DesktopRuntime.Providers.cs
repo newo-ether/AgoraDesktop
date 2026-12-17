@@ -161,8 +161,9 @@ public sealed partial class DesktopRuntime
             if (name is null) root.Remove(key);
             else root[key] = name + text[oldName.Length..];
         }
-        if (root["fetchedModels"] is JsonObject fetched && fetched.Remove(oldName, out var models) && name is not null)
-            fetched[name] = models;
+        foreach (var key in new[] { "fetchedModels", "fetchedModelLimits" })
+            if (root[key] is JsonObject fetched && fetched.Remove(oldName, out var models) && name is not null)
+                fetched[name] = models;
         foreach (var key in new[] { "modelAliases", "modelProviderNames" })
         {
             if (root[key] is not JsonObject map) continue;

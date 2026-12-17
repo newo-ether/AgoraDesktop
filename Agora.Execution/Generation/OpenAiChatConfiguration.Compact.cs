@@ -11,6 +11,7 @@ public sealed partial class OpenAiChatConfiguration
     internal OpenAiChatConfiguration ForCompact(string invocation,
         Func<string, string> outputProjection) => new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
     {
+        CatalogProvider = CatalogProvider,
         InitialUserPrompt = invocation,
         ToolsDisabled = true,
         OutputTextProjection = outputProjection,

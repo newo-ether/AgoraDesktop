@@ -20,7 +20,7 @@ public sealed partial class OpenAiChatConfiguration
     {
         if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Media root must be absolute.");
         return new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
+        { CatalogProvider = CatalogProvider, MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
             ToolsDisabled = ToolsDisabled, OutputTextProjection = OutputTextProjection, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
     }
 
@@ -70,23 +70,25 @@ public sealed partial class OpenAiChatConfiguration
         new(endpoint, model, replacementCredential ??
             (Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? BearerToken : null),
             Options, promptResolver, Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? Headers : null, protocol: Protocol,
-            apiModel: model == Model ? ApiModel : model) { MediaRoot = MediaRoot };
+            apiModel: model == Model ? ApiModel : model)
+        { CatalogProvider = model == Model && endpoint == Endpoint ? CatalogProvider : null, MediaRoot = MediaRoot };
 
     public OpenAiChatConfiguration WithOptions(JsonObjectPayload options, bool responsesApi) =>
         WithProtocolOptions(options, responsesApi ? ProviderProtocol.OpenAiResponses : ProviderProtocol.OpenAiChat);
 
     public OpenAiChatConfiguration WithProtocolOptions(JsonObjectPayload options, ProviderProtocol protocol) =>
         new(Endpoint, Model, BearerToken, options, systemPrompt, Headers, protocol: protocol, apiModel: ApiModel)
-        { MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
+        { CatalogProvider = CatalogProvider, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
 
     public OpenAiChatConfiguration WithResponsesApi(bool enabled) => WithOptions(Options, enabled);
 
     public OpenAiChatConfiguration WithSystemPrompt(Func<CancellationToken, ValueTask<string?>> resolver) =>
-        new(Endpoint, Model, BearerToken, Options, resolver, Headers, protocol: Protocol, apiModel: ApiModel) { MediaRoot = MediaRoot };
+        new(Endpoint, Model, BearerToken, Options, resolver, Headers, protocol: Protocol, apiModel: ApiModel)
+        { CatalogProvider = CatalogProvider, MediaRoot = MediaRoot };
 
     internal OpenAiChatConfiguration WithPromptProjection(Func<CancellationToken, ValueTask<CompiledPrompt>> resolver) =>
         new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { MediaRoot = MediaRoot, PromptProjection = resolver, RequestTokenBudget = RequestTokenBudget };
+        { CatalogProvider = CatalogProvider, MediaRoot = MediaRoot, PromptProjection = resolver, RequestTokenBudget = RequestTokenBudget };
 
     internal async ValueTask<CompiledPrompt> ResolvePromptAsync(CancellationToken token) => PromptProjection is { } resolver
         ? await resolver(token).ConfigureAwait(false) : new(await systemPrompt(token).ConfigureAwait(false));

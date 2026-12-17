@@ -38,6 +38,7 @@ public partial class MainWindow
             if (!result.Persisted) Notice("Compact could not be saved. Recovery is required.");
             await ReloadAsync();
         }
+        catch (CompactCapacityException error) { Notice(error.Message); }
         catch (Exception error) { Notice("Compact failed: " + error.GetType().Name); }
     }
 

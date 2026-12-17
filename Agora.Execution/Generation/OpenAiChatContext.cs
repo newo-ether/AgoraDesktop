@@ -19,6 +19,8 @@ public static partial class OpenAiChatContext
         body["stream"] = true;
         body["messages"] = messages;
         var chat = JsonSerializer.SerializeToElement(body);
+        // Transcription and tool results can change the compiled input after admission.
+        configuration.CheckCompactCapacity(chat, toolDefinitions);
         return new OpenAiChatRequest(configuration.Endpoint, configuration.CompilePayload(chat),
             configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
     }

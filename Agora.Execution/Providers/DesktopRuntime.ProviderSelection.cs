@@ -47,7 +47,8 @@ public sealed partial class DesktopRuntime
         var key = ActiveKey(root, provider.Name);
         if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(provider.BaseUrl)) return null;
         var endpoint = DesktopProviderCatalog.BuildEndpoint(provider.BaseUrl, reference.Model, provider.Protocol);
-        return new(endpoint, qualified ? reference.Prefixed : reference.Model, key, protocol: provider.Protocol, apiModel: reference.Model);
+        return new(endpoint, qualified ? reference.Prefixed : reference.Model, key, protocol: provider.Protocol, apiModel: reference.Model)
+        { CatalogProvider = reference.Provider };
     }
 
     public void SelectProviderModel(DesktopModelReference reference)
@@ -141,7 +142,7 @@ public sealed partial class DesktopRuntime
             if (revision != providerRevisions.GetValueOrDefault(name) || current is null ||
                 current.BaseUrl != provider.BaseUrl || current.Protocol != provider.Protocol || GetProviderKey(name) != key)
                 return new(null, "Provider changed during sync. Please sync again.");
-            SetFetchedModels(name, models);
+            SetFetchedModels(name, models, outcome.Capacities);
             return outcome;
         }
     }

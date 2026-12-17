@@ -23,7 +23,10 @@ public sealed record DesktopModelReference(string Provider, string Model)
     }
 }
 
-public sealed record DesktopModelFetchResult(IReadOnlyList<string>? Models, string? Error);
+public sealed record DesktopModelFetchResult(IReadOnlyList<string>? Models, string? Error)
+{
+    internal IReadOnlyDictionary<string, ModelCapacity>? Capacities { get; init; }
+}
 
 /// <summary>
 /// Fetches a provider's model list for the Models page's sync action. The parsing mirrors the phone's
@@ -79,7 +82,11 @@ public static class DesktopModelSync
                 : [.. array.OfType<JsonObject>().Select(item => Field(item, "id")).Where(id => id.Length > 0)];
             if (models.Count != array.Count || models.Any(string.IsNullOrWhiteSpace))
                 return new(null, "The Provider returned an invalid model list.");
-            return new(models, null);
+            var capacities = new Dictionary<string, ModelCapacity>(StringComparer.Ordinal);
+            for (int i = 0; i < models.Count; i++)
+                if (ModelCapacity.FromCatalog(array[i]!.AsObject()) is { } capacity)
+                    capacities[models[i]] = capacity;
+            return new(models, null) { Capacities = capacities.Count == 0 ? null : capacities };
         }
     }
 }
@@ -133,7 +140,11 @@ public sealed partial class DesktopRuntime
         return result;
     }
 
-    public void SetFetchedModels(string provider, IReadOnlyList<string> models)
+    public void SetFetchedModels(string provider, IReadOnlyList<string> models) =>
+        SetFetchedModels(provider, models, null);
+
+    private void SetFetchedModels(string provider, IReadOnlyList<string> models,
+        IReadOnlyDictionary<string, ModelCapacity>? capacities)
     {
         lock (automationGate)
         {
@@ -147,7 +158,21 @@ public sealed partial class DesktopRuntime
                     foreach (var model in models.Distinct(StringComparer.Ordinal)) array.Add(model);
                     map[provider] = array;
                 }
-                if (Providers(root).FirstOrDefault(p => p.Name == provider) is { } current) PruneModels(root, current);
+                (root["fetchedModelLimits"] as JsonObject)?.Remove(provider);
+                if (Providers(root).FirstOrDefault(p => p.Name == provider) is { } current)
+                {
+                    if (capacities != null)
+                    {
+                        if (root["fetchedModelLimits"] is not JsonObject limits)
+                            root["fetchedModelLimits"] = limits = new JsonObject();
+                        limits[provider] = new JsonObject
+                        {
+                            ["source"] = ModelCapacity.Source(current),
+                            ["models"] = System.Text.Json.JsonSerializer.SerializeToNode(capacities)
+                        };
+                    }
+                    PruneModels(root, current);
+                }
             });
             ProviderEdited(provider, provider);
         }

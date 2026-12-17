@@ -51,7 +51,7 @@ public sealed partial class OpenAiChatGeneration
             }
             OpenAiChatRequest initial;
             try { initial = await Compile(context.CancellationToken).ConfigureAwait(false); }
-            catch (TranscriptionException error)
+            catch (Exception error) when (error is TranscriptionException or CompactCapacityException)
             {
                 var rejected = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(
                     effect, ProviderPassResult.Failed)).ConfigureAwait(false);
