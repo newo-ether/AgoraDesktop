@@ -52,6 +52,24 @@ For video frame extraction, put `ffmpeg` and `ffprobe` on PATH. PDF page renderi
 | `Agora.Storage` | SQLite persistence, attachments and archive handling |
 | `Agora.Runtime.Tests` | Runtime, provider, storage and integration tests |
 
+### Source layout
+
+The desktop project groups views and their `MainWindow` partials by feature. Start in
+`Shell/` for window and tray behavior, `Chat/` for conversations, `Settings/` for
+preferences, or `Tasks/` for the scheduler. Chat has separate folders for navigation,
+messages, the composer and interactions. Reusable controls and motion live under
+`Controls/`. Styles, theme resources, Markdown rendering and media playback have
+their own folders.
+
+`Agora.Execution/Conversations/` coordinates the conversation lifecycle with
+`Agora.Runtime`. The execution project separates generation, tools, automation,
+provider configuration, prompts and archives. Wire formats live in the protocol
+folders under `Agora.Providers/`. Database operations and archive codecs live in
+`Agora.Storage/Sqlite/` and `Agora.Storage/Archives/`.
+
+Tests are grouped by feature under `Agora.Runtime.Tests/`. Shared test servers,
+synthetic media and temporary storage helpers live in `Fixtures/`.
+
 Run the tests after building the solution.
 
 ```powershell

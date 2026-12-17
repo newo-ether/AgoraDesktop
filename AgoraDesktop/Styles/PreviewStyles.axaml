@@ -251,6 +251,6 @@
   <Style Selector="Button.attachmentViewerAction /template/ Border">
     <Setter Property="BoxShadow" Value="0 4 8 0 #37000000" />
   </Style>
-  <StyleInclude Source="avares://AgoraDesktop/ChatStyles.axaml" />
-  <StyleInclude Source="avares://AgoraDesktop/DesktopSettingsStyles.axaml" />
+  <StyleInclude Source="avares://AgoraDesktop/Styles/ChatStyles.axaml" />
+  <StyleInclude Source="avares://AgoraDesktop/Styles/DesktopSettingsStyles.axaml" />
 </Styles>

@@ -4,7 +4,7 @@
              RequestedThemeVariant="Default">
   <Application.Styles>
     <FluentTheme />
-    <StyleInclude Source="avares://AgoraDesktop/MaterialStyles.axaml" />
-    <StyleInclude Source="avares://AgoraDesktop/PreviewStyles.axaml" />
+    <StyleInclude Source="avares://AgoraDesktop/Styles/MaterialStyles.axaml" />
+    <StyleInclude Source="avares://AgoraDesktop/Styles/PreviewStyles.axaml" />
   </Application.Styles>
 </Application>
