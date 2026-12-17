@@ -278,6 +278,7 @@ public partial class MainWindow
             await ReloadAsync();
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        catch (SyncScopeChangedException) { Notice(UiText.Get("Review sync")); }
         catch (Exception error) { Notice("Could not send message: " + error.GetType().Name); }
         finally
         {

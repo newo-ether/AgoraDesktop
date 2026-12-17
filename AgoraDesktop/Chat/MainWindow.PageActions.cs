@@ -27,6 +27,7 @@ public partial class MainWindow
         [
             new("ThreadSearchMenu", "Search", "M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 13.73 14.43l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z", OpenThreadSearch, ready),
             new("SystemPromptMenu", "System Prompt", PromptGeometry, async () => await PickSystemPromptAsync(), !ConversationSwitching && !_pageActionBusy),
+            .. SyncMenuEntries(current, !ConversationSwitching && !_pageActionBusy && !ComposerLocked),
             new("ForkConversationMenu", "Fork Conversation", ForkGeometry, async () => await ForkConversationDialogAsync(), enabled),
             new("ShareConversationMenu", "Share", ShareGeometry, async () => await ShareConversationDialogAsync(), enabled),
             new("RenameChatMenu", "Rename", EditGeometry, async () => await RenameConversationAsync(current!), ready),

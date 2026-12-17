@@ -229,6 +229,19 @@ public sealed class WebUiTests
         Assert.Equal(id, (await Read("search")).GetProperty("items")[0].GetProperty("id").GetString());
         Assert.Equal(1, handler.Count);
         Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync(path, attachment, TestContext.Current.CancellationToken)).StatusCode);
+        // Exercise the browser's own draft with a fake pair and no listener.
+        var pair = new string('a', 64);
+        runtime.Store.ConfigureNewChatSync(new(pair, "Android", true, false));
+        var initial = await Read("composer", frame => frame.GetProperty("newChatSync").ValueKind == JsonValueKind.Object);
+        Assert.False(initial.GetProperty("newChatSync").GetProperty("enabled").GetBoolean());
+        await Send(new { type = "new_chat_sync", seq = 2, actionId = 7, enabled = true, device = "Android" });
+        var selected = await Read("composer", frame => frame.GetProperty("actionId").GetInt64() == 7);
+        Assert.True(selected.GetProperty("newChatSync").GetProperty("enabled").GetBoolean());
+        Assert.Empty(runtime.Store.SharedSync(pair));
+        await Send(new { type = "send", seq = 2, text = "second", actionId = 8, syncEnabled = true, syncDevice = "Android" });
+        var shared = await Read("opened", frame => frame.GetProperty("conversationId").ValueKind == JsonValueKind.String);
+        Assert.Equal(shared.GetProperty("conversationId").GetString(), Assert.Single(runtime.Store.SharedSync(pair)).Key);
+        Assert.Null(runtime.Store.ActiveSyncRoot(pair, id));
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
     }
 }

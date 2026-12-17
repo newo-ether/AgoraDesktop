@@ -10,11 +10,18 @@ public sealed partial class PeerSyncService
         public string State = "Some chats pending";
         public long Version;
         public long Confirmed;
+        public DateTimeOffset? LastSynced;
+        public string? Failure;
+        public int? Files;
+        public long? Bytes;
         public void Dirty()
         {
             Version++;
             State = "Some chats pending";
             Confirmed = 0;
+            Failure = null;
+            Files = null;
+            Bytes = null;
         }
     }
 
@@ -55,9 +62,15 @@ public sealed partial class PeerSyncService
     {
         lock (gate)
         {
-            if (disposed || profile?.Roster is not { } roster ||
-                (id.Length != 0 && !chatStates.ContainsKey(id))) return;
-            RefreshGrants(Hex(Hash(roster)));
+            if (disposed || profile?.Roster is not { } roster) return;
+            string pair = Hex(Hash(roster));
+            if (id.Length == 0) RefreshGrants(pair);
+            else if (store.ActiveSyncRoot(pair, id) is { } root)
+            {
+                if (!chatStates.TryGetValue(id, out var grant) || grant.Root != root)
+                    chatStates[id] = new Grant(root);
+            }
+            else if (!chatStates.Remove(id)) return;
             MarkDirty(id);
             if (Status == "Synced") Status = "Some chats pending";
         }
@@ -76,6 +89,19 @@ public sealed partial class PeerSyncService
                 if (item.Confirmed == 0 || Environment.TickCount64 - item.Confirmed > 300000)
                     versions[item.Root] = item.Version;
             return versions.Keys.ToArray();
+        }
+
+        public void RecordExport(string root, Agora.Runtime.Sync.SyncChat? tree, string? reason)
+        {
+            lock (service.gate)
+            {
+                token.ThrowIfCancellationRequested();
+                var item = service.chatStates.Values.FirstOrDefault(x => x.Root == root);
+                if (item == null || versions.TryGetValue(root, out var version) && item.Version != version) return;
+                item.Failure = reason;
+                item.Files = tree?.Blobs?.Count;
+                item.Bytes = tree?.Blobs?.Sum(blob => blob.Size);
+            }
         }
 
         public void Report(string root, string status)
@@ -101,6 +127,8 @@ public sealed partial class PeerSyncService
                 {
                     if (!versions.TryGetValue(root, out long version) || item.Version != version) return;
                     item.Confirmed = Environment.TickCount64;
+                    item.LastSynced = DateTimeOffset.UtcNow;
+                    item.Failure = null;
                     item.State = status;
                 }
                 else item.State = status;

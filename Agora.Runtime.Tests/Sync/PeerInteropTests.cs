@@ -97,6 +97,19 @@ public sealed class PeerInteropTests
         Send("added", "ok");
         await Await("continuous");
         await Wait(() => resumed.ChatStatus(original) == "Synced");
+
+        // Simultaneous introductions require more than one bounded inventory in both directions.
+        var before = f.Store.SharedSync(pair).Values.ToHashSet();
+        var pages = Enumerable.Range(0, 129).Select(i => f.Seed(pair, $"desktop page {i}")).ToArray();
+        Send("desktop-pages", string.Join("\n", pages));
+        await Await("phone-pages");
+        var incoming = Read("phone-pages").Split('\n');
+        Assert.Equal(129, incoming.Length);
+        var grants = f.Store.SharedSync(pair);
+        Assert.Equal(before.Count + 258, grants.Count);
+        Assert.Equal(before.Concat(pages).Concat(incoming).Order(), grants.Values.Order());
+        Assert.Contains(f.Store.ExportSyncRoot(pair, incoming[^1])!.Messages, m => m.Text == "phone page 128");
+        await Wait(() => resumed.Status == "Synced");
         resumed.Forget();
         Assert.False(resumed.Paired);
         Assert.Empty(f.Store.SharedSync(pair));

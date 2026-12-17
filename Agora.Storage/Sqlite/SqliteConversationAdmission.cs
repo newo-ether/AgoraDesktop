@@ -32,6 +32,7 @@ public sealed partial class SqliteConversationStore
             {
                 if (conversation is not null) throw new InvalidOperationException("Conversation already exists.");
                 InsertConversation(transaction, newConversation);
+                if (draftConsumption != null) AdmitNewChatScope(transaction, run.ConversationId, draftConsumption);
                 conversation = newConversation;
             }
             if (conversation is null) throw new InvalidOperationException("Conversation does not exist.");

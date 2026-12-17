@@ -9,7 +9,7 @@ namespace Agora.Execution.Sync;
 
 internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream, CancellationToken token,
     string? staging = null, Action<string, string>? progress = null,
-    Func<string, SyncChat?>? cached = null, Func<string, bool>? canReceiveFull = null)
+    Func<string, SyncChat?>? cached = null, Func<string, bool>? canReceiveFull = null, PeerInventory? inventory = null)
 {
     private readonly byte[] local = identity.Id;
     private readonly byte[] remote = identity.RemoteId!;
@@ -88,11 +88,11 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
         [6, new[] { a, b }.OrderBy(Hex, StringComparer.Ordinal).Cast<object>().ToArray()];
 
     // One inventory per explicitly shared root. A repeated digest can use the cached durable receipt.
-    internal async Task<bool> SendChats(IEnumerable<string> roots, Func<string, SyncChat?> read,
+    internal async Task<bool> SendChats(IReadOnlyCollection<string> roots, Func<string, SyncChat?> read,
         Func<string, bool> allowed, Func<string, string> unavailable)
     {
-        bool complete = true;
-        foreach (var key in roots)
+        bool complete = roots.Count <= PeerInventory.PageSize;
+        foreach (var key in (inventory ?? new PeerInventory()).Page(roots))
         {
             token.ThrowIfCancellationRequested();
             var chat = read(key);
@@ -160,7 +160,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             if (header[2] is null) { Expect(header, End); return complete; }
             var root = Bytes(header[2]);
             var key = Hex(root);
-            Check(seen.Count < 128 && seen.Add(key));
+            PeerInventory.Accept(seen, key);
             var scopeId = Bytes(ArrayOf(header[3], 1)[0]);
             Expect(header, new object[] { 5, 1, root, new object[] { scopeId } });
             var offer = ArrayOf(await Next(), 4);
@@ -204,7 +204,6 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                     complete = false;
                     continue;
                 }
-                if (applied.Count >= 128) applied.Clear();
                 applied[key] = Hex(id);
             }
             await Send(7, identity.Record(5, remote, id, 1));

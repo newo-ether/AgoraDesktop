@@ -4,6 +4,7 @@ using Agora.Execution;
 using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -83,9 +84,18 @@ internal sealed partial class WindowTests
         Check(Find<TextBlock>("PeerLocalDescription").Text!.Contains("127.0.0.1") &&
             Find<Button>("PeerEnabled").GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text?.StartsWith("Android · ") == true), "Devices identify the local PC and paired phone");
+        Check(Find<ToggleButton>("PeerSyncNewChats").IsChecked == false, "Sync New Chats starts off on an existing device");
+        Click("PeerSyncNewChats");
+        await UntilAsync(() => Find<ToggleButton>("PeerSyncNewChats").IsChecked == true, "Sync New Chats accepts a local preference while paused");
+        Check(Find<ToggleButton>("PeerShare0").IsChecked == false, "Enabling the preference never shares older chats");
         Click("PeerShare0");
         await UntilAsync(() => Lookup<TextBlock>("PeerShare0Description")?.Text?.Contains(
             narrow ? "已暂停" : "Paused") == true, "One click enables full sharing without a dialog");
+        Click("PeerShare0Details");
+        await UntilAsync(() => Lookup<Button>("ClosePeerDetails") is { IsLoaded: true }, "Open per-chat sync details");
+        Click("ClosePeerDetails");
+        await UntilAsync(() => Lookup<Button>("ClosePeerDetails") == null, "Close sync details");
+        Check(Find<ToggleButton>("PeerShare0").IsChecked == true, "Details leave sharing unchanged");
         await ReachEnd(240);
         viewport.ScrollToHome();
         await UntilAsync(() => Lookup<Button>("PeerShare0") != null, "First row remounted");

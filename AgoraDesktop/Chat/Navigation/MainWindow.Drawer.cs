@@ -126,6 +126,7 @@ public partial class MainWindow
                 async () => await ChangeConversationAsync(() => _runtime.ToggleChatPinAsync(conversation.Id, IsPinned(conversation))), enabled),
             new("GenerateConversationTitle", "Generate Title", "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z",
                 async () => await GenerateDrawerTitleAsync(conversation.Id), enabled && !_titleRequests.Contains(conversation.Id)),
+            .. SyncMenuEntries(conversation, enabled),
             new("RenameConversation", "Rename", EditGeometry, async () => await RenameConversationAsync(conversation), enabled),
             new("DeleteConversation", "Delete", DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_generatingConversations.Contains(conversation.Id), true)
         ]);

@@ -134,7 +134,7 @@ on Android. Keep the unread marker reserved for unread generation results.
 
 | Action | Local result | Effect elsewhere |
 | --- | --- | --- |
-| **Enable sync** on a local chat | Preview the audience and explain that earlier branches, subagents, tool results and attachments are included. Confirm before queuing history. | Only authorized recipients can discover the shared root. |
+| **Enable sync** on a local chat | Show the audience and included history. The explicit switch or menu action authorizes queuing without another dialog. The two-device prototype includes settled branches, tools and eligible attachments. Linked agent chats remain separate. | Only authorized recipients can discover the shared root. |
 | **Manage sync** | Show scope, known delivery state, pending media, errors and available actions. | Opening the sheet changes nothing. |
 | **Pause sync** on this device | Keep history, local changes and membership. Mark pending edits. | Other devices continue. No deletion or revocation is sent. |
 | **Save a local copy** | Create an independent local root with new identities and its own media references. Leave the shared original intact. | No change to the original. Future edits to the copy stay local. |

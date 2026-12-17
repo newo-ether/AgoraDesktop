@@ -6,7 +6,7 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 public sealed record PreparedDraftImage(string Path, string FileName, int Width, int Height);
-public sealed record FrozenComposerInput(string Owner, long TextRevision, string Text, IReadOnlyList<DraftAttachment> Attachments);
+public sealed record FrozenComposerInput(string Owner, long TextRevision, string Text, IReadOnlyList<DraftAttachment> Attachments, string? SyncPair = null);
 
 public sealed partial class DesktopRuntime
 {
@@ -22,13 +22,19 @@ public sealed partial class DesktopRuntime
     {
         Store.MoveComposerDraft(source, destination); NotifyDraft(source); NotifyDraft(destination);
     }
+    public ComposerDraft ChooseNewChatSync(string owner, string pair)
+    {
+        var draft = Store.ChooseNewChatSync(owner, pair);
+        NotifyDraft(owner);
+        return draft;
+    }
     public ComposerDraft WriteComposerText(string owner, string text)
     {
         var draft = Store.UpdateComposerDraft(owner,current=>current with { Text=text }); NotifyDraft(owner); return draft;
     }
-    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch)
+    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null)
     {
-        var draft = Store.TryWriteComposerText(owner, text, epoch);
+        var draft = Store.TryWriteComposerText(owner, text, epoch, initialPair);
         if (draft != null) NotifyDraft(owner);
         return draft;
     }
@@ -42,6 +48,7 @@ public sealed partial class DesktopRuntime
     {
         if (type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
         long epoch = Store.CaptureDraftEpoch(owner);
+        var initialPair = Store.NewChatSync.DefaultPair;
         return Task.Run(async () =>
         {
             foreach (string source in sources)
@@ -49,7 +56,7 @@ public sealed partial class DesktopRuntime
                 token.ThrowIfCancellationRequested();
                 if (!Path.IsPathFullyQualified(source)) throw new ArgumentException("Image source must be local and absolute.");
                 using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-                await StageComposerAttachmentAsync(owner, Path.GetFileName(source), input, type == "file" ? NativeDraftMediaProcessor.FileType(source) : type, token, epoch).ConfigureAwait(false);
+                await StageComposerAttachmentAsync(owner, Path.GetFileName(source), input, type == "file" ? NativeDraftMediaProcessor.FileType(source) : type, token, epoch, initialPair).ConfigureAwait(false);
             }
         },token);
     }
@@ -60,9 +67,10 @@ public sealed partial class DesktopRuntime
         return StageComposerAttachmentAsync(owner, Path.GetFileName(fileName), content, "image", token);
     }
 
-    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type, CancellationToken token, long? epoch = null)
+    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type, CancellationToken token, long? epoch = null, string? initialPair = null)
     {
         epoch ??= Store.CaptureDraftEpoch(owner);
+        initialPair ??= Store.NewChatSync.DefaultPair;
         if (type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
         string id = Guid.NewGuid().ToString("N");
         string directory = Path.Combine(Paths.Root, "media", "drafts", id); Directory.CreateDirectory(directory);
@@ -83,7 +91,7 @@ public sealed partial class DesktopRuntime
             token.ThrowIfCancellationRequested();
             var item = new DraftAttachment(id, fileName, staged, null, "processing", Type: type);
             if (Store.TryUpdateComposerDraft(owner, epoch.Value,
-                current => current with { Attachments = current.Attachments.Append(item).ToArray() }) is null)
+                current => current with { Attachments = current.Attachments.Append(item).ToArray() }, initialPair) is null)
                 throw new InvalidOperationException("The draft was deleted during upload.");
             NotifyDraft(owner); StartDraftImage(owner, item);
             return id;
@@ -166,7 +174,7 @@ public sealed partial class DesktopRuntime
     public FrozenComposerInput FreezeComposerInput(string owner)
     {
         var draft = ReadComposerDraft(owner);
-        return new(owner,draft.TextRevision,draft.Text,Array.AsReadOnly(draft.Attachments.ToArray()));
+        return new(owner,draft.TextRevision,draft.Text,Array.AsReadOnly(draft.Attachments.ToArray()), draft.SyncPair);
     }
     public async Task<SendReceipt> SendComposerInputAsync(FrozenComposerInput frozen,string conversationId,OpenAiChatConfiguration configuration,
         CancellationToken token = default, Action? submitting = null)
@@ -203,7 +211,7 @@ public sealed partial class DesktopRuntime
         var input = new JsonObjectPayload(new JsonObject { ["text"] = frozen.Text, ["images"] = images,
             ["attachmentMeta"] = new JsonObject { ["items"] = metadata }.ToJsonString() }.ToJsonString());
         UserInputPayload.Validate(input);
-        var consume = new DraftConsumption(frozen.Owner,frozen.TextRevision,frozen.Text,frozen.Attachments.Select(item=>item.Id).ToArray());
+        var consume = new DraftConsumption(frozen.Owner,frozen.TextRevision,frozen.Text,frozen.Attachments.Select(item=>item.Id).ToArray(), frozen.SyncPair);
         token.ThrowIfCancellationRequested(); submitting?.Invoke();
         var receipt = await SendChatInputAsync(conversationId, input, configuration, consume, CancellationToken.None).ConfigureAwait(false);
         if (receipt.Queued) Store.ConsumeComposerDraft(consume);

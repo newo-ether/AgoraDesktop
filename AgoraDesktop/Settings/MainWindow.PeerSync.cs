@@ -87,6 +87,7 @@ public partial class MainWindow
     {
         if (_windowClosed || _closingRuntime) return;
         UpdateDrawerSyncLabels();
+        RefreshNewChatScope();
         if (_peer is not { } service || _settingsDestination != "sync" || _settingsPage is not { } page) return;
         if (_peerStage != (service.Paired, service.Enabled, service.Invitation, service.Comparison))
             RenderPeerSync(page);
@@ -233,7 +234,19 @@ public partial class MainWindow
             page.Body.Children.Add(Page.Group("Security", Page.Row("PeerRecovery", Get("Save Recovery Key"),
                 Get("Keep this key offline. Never send it to another device."), RoundedIcons.Key,
                 async () => await SaveRecoveryAsync(recovery))));
-        if (service.Paired) RenderPeerChatList(page, service, version);
+        if (service.Paired)
+        {
+            page.Body.Children.Add(Page.Group("Preferences",
+                Page.SwitchAsync("PeerSyncNewChats", "Sync New Chats",
+                    "Automatically sync new chats created on this device", SettingsSymbols.SyncDesktop,
+                    () => service.SyncNewChats, async () =>
+                    {
+                        if (version != _peerPageVersion) return;
+                        try { await service.SetSyncNewChatsAsync(!service.SyncNewChats); }
+                        catch (Exception) { Notice(Get("Storage unavailable")); }
+                    })));
+            RenderPeerChatList(page, service, version);
+        }
     }
 
     private static Control InvitationQr(string data)
@@ -330,8 +343,19 @@ public partial class MainWindow
                 {
                     string name = "PeerShare" + index;
                     string subtitle = PeerSubtitle(service, chat.Id, scope);
+                    Button? details = null;
+                    if (scope == PeerScope.Full)
+                    {
+                        details = MaterialControls.IconButton(name + "Details", Get("Sync Details"),
+                            SettingsControls.Glyph(RoundedIcons.Info), 44);
+                        details.Click += async (_, e) =>
+                        {
+                            e.Handled = true;
+                            await ShowPeerDetailsAsync(service, chat.Id, title);
+                        };
+                    }
                     var action = Page.SwitchAsync(name, title, subtitle, SettingsSymbols.Message,
-                            () => shared.Contains(chat.Id), ToggleShare, translate: false);
+                            () => shared.Contains(chat.Id), ToggleShare, translate: false, action: details);
                     action.Tag = chat.Id;
                     action.CornerRadius = corners;
                     if (action.Content is Control content)

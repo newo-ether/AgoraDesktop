@@ -41,6 +41,27 @@ for a production release. The [product contract](crdt-sync.md) and
    sides before enrolling a replacement. Firewall configuration is left to
    the operator. A changed listener address requires a new pairing.
 
+## New chats and delivery
+
+**Device Sync → Preferences → Sync New Chats** is off by default on each
+installation. It applies only to ordinary chats created here, including
+the local WebUI. It never enrolls earlier chats, Tasks, imports or forks.
+The New Chat menu overrides this draft. The welcome page shows the
+audience. Once composition starts, changing the default leaves the draft
+alone. Only the first accepted send records a shared root. A failed
+admission leaves the draft in place. No draft content goes to the peer.
+
+An offline device retains its choices. A deliberate pause makes fresh chats
+local. A pending shared draft needs review after a pause or replacement
+pairing. Switch it to local and, if desired, select the current peer again.
+The automatic preference applies again to fresh chats when resumed.
+
+Right-click a chat in the Windows drawer or long-press on Android to change
+sharing. Open **Sync Details** for delivery state, the last confirmation
+seen in this session and available failure information. **Retry** requests
+another attempt. On Windows this waits for the next phone connection.
+A receipt applies to a committed version. Later writes require a new receipt.
+
 ## Supported scope and limits
 
 - One Windows administrator and one Android member. No account, official
@@ -60,7 +81,7 @@ for a production release. The [product contract](crdt-sync.md) and
   Pairing and history use different ALPN values and fresh connections. History
   requires both pinned certificates, matching roster IDs and fresh signed
   session proofs. A missing ALPN result is a hard failure.
-- A pair can have 128 active shared roots. Each shared tree allows 4,096
+- A pair can have more than 128 active roots. Each shared tree allows 4,096
   terminal runs, 8,192 messages and 12 MiB of UTF-8 text and detail. Titles
   and model labels each allow 4,096 UTF-8 bytes. Android additionally checks
   the materialized row size and the persisted segment budget.
@@ -72,16 +93,17 @@ for a production release. The [product contract](crdt-sync.md) and
   subagent conversations, automation ownership and active workers remain local.
   Some recognizable paths and secrets in tool fields are filtered. Text and
   attachments can contain private data. Review the content before sharing.
-- Additions only. The initial title is copied on creation. Changing the title
+- The initial title is copied on creation. Changing the title
   locally does not arbitrate a shared rename. Existing branch selection,
   credentials, drafts, prompts, attachment paths, provider continuation data, model
   configuration and execution state stay local. All selected text, including
   sensitive material pasted into messages, is shared with the approved peer.
-- Deleting a shared conversation locally retires its binding. Deleting or
-  rewriting a previously shared message can pause that root. Stop sharing
-  and explicitly share again to start a fresh incarnation. Old remote copies
-  remain independent. Shared Trash, purge, field conflicts and causal
-  reissuance remain later work.
+- Deleting a conversation retires its local binding. With full history,
+  editing a published generation gives it and its dependents fresh portable
+  identities. The peer keeps the old branch alongside the revision.
+  Locally removed branches and their late descendants stay hidden on replay.
+  Other branches can continue syncing. Shared Trash, purge and metadata
+  conflict resolution remain later work.
 
 ## Prototype exchange
 
@@ -91,6 +113,20 @@ Each side signs its own two-reader scope assertion for that root. There is
 no scope change, ancestry reconciliation or forwarding in this profile.
 These assertions cannot be used as a multi-device grant chain. The Android
 sender goes first. A roster inventory with the agreed head ends each batch.
+
+Each direction sends one page of at most 128 distinct pending roots per
+authenticated connection. Order roots by unsigned ID, starting strictly
+after the last attempt and wrapping at the end. Advance before reading the
+snapshot so an unavailable file or a connection cut cannot indefinitely
+starve later roots. Refresh the pending set on the next exchange. Omitted
+roots are still pending and no receipt is inferred from a page boundary.
+Receiver limits and framing remain unchanged. A peer with the earlier
+128-grant storage limit can reject an extra root without acknowledging it.
+
+The cursor is local to a worker and can be lost safely. A restart checks
+all grants again. Cache only one received digest per active grant plus
+the current page, prune retired roots between exchanges and recheck the
+individual binding before acknowledging a cached digest or serving data.
 
 Each root advertises a scope object ID and an edit object ID. The receiver
 requests both or returns a cached applied receipt for an unchanged digest

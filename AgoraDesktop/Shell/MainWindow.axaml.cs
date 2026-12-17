@@ -75,7 +75,14 @@ public partial class MainWindow : Window
         DraftInput.TextChanging += (_, _) =>
         {
             if (!_loadingDraft && !_windowClosed && !_closingRuntime)
+            {
                 _runtime.DraftWriter.Queue(_draftOwner, DraftInput.Text ?? "", _draftEpoch);
+                if (_draftOwner == "new-chat")
+                {
+                    _composerDraft = _runtime.DraftWriter.WithPendingText(_draftOwner, _draftEpoch, _composerDraft);
+                    RefreshNewChatScope();
+                }
+            }
             UpdateCommands();
         };
         SizeChanged += (_, _) => UpdateDrawer();

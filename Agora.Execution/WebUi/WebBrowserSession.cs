@@ -21,6 +21,28 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
     private string? conversationId;
     private string newId = Guid.NewGuid().ToString("N");
     private string? newModel;
+    private string? displayedPair;
+
+    private object? BrowserSyncChoice(ComposerDraft draft)
+    {
+        var policy = runtime.Store.NewChatSync;
+        displayedPair = conversationId == null ? policy.DraftKey : null;
+        if (conversationId != null) return null;
+        var choice = policy.Choice(draft);
+        if (choice.Length == 0 && policy.Pair == null) return null;
+        return new { enabled = choice.Length != 0, available = policy.Enabled, device = policy.Device ?? "",
+            review = !policy.Allows(choice) };
+    }
+
+    private string BrowserRecipient(JsonElement command, string field)
+    {
+        var policy = runtime.Store.NewChatSync;
+        if (displayedPair == null || policy.DraftKey != displayedPair || policy.Device != Text(command, field))
+            throw new SyncScopeChangedException();
+        return displayedPair;
+    }
+
+    private void SyncPolicyChanged() => Invalidate(Invalidation.Draft);
     private long seq = -1, actionId, editRevision, acceptedVersion;
     private int dirty, listLimit = 50;
     private readonly HashSet<string> watched = [];
@@ -98,6 +120,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         var receive = ReceiveAsync();
         var searches = Task.WhenAll(RunSearchAsync(localSearch), RunSearchAsync(globalSearch));
         runtime.Store.Changed += Changed;
+        runtime.Store.NewChatPolicyChanged += SyncPolicyChanged;
         runtime.ComposerDraftChanged += DraftChanged;
         runtime.AppearanceChanged += AppearanceChanged;
         runtime.AgentActivityChanged += Changed;
@@ -121,7 +144,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 try { await DispatchAsync(command); }
                 catch (Exception e) when (e is not (WebSocketException or OperationCanceledException))
                 {
-                    await EmitAsync(new { type = "snackbar", message = e is CompactCapacityException ? e.Message : "Could not complete this action." });
+                    await EmitAsync(new { type = "snackbar", message = e is CompactCapacityException or SyncScopeChangedException ? e.Message : "Could not complete this action." });
                     await SettleAsync(command, false);
                     if (seq >= 0) await RefreshAsync();
                 }
@@ -130,6 +153,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         finally
         {
             runtime.Store.Changed -= Changed;
+            runtime.Store.NewChatPolicyChanged -= SyncPolicyChanged;
             runtime.ComposerDraftChanged -= DraftChanged;
             runtime.AppearanceChanged -= AppearanceChanged;
             runtime.AgentActivityChanged -= Changed;
@@ -244,10 +268,12 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             if (conversationId != null) localSearch.Schedule(command, conversationId, seq, token);
             return;
         }
+        string Scope() => conversationId == null && Value(command, "syncEnabled").ValueKind == JsonValueKind.True
+            ? BrowserRecipient(command, "syncDevice") : "";
         if (type == "draft")
         {
             if (Number(command, "revision") <= editRevision) return;
-            if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch) == null)
+            if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch, Scope()) == null)
             {
                 await EmitAsync(new { type = "deleted", conversationId, seq });
                 await OpenAsync(null);
@@ -262,11 +288,20 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         OpenAiChatConfiguration Config() => models.Configuration ?? throw new InvalidOperationException();
         switch (type)
         {
+            case "new_chat_sync":
+                if (conversationId != null || current == null ||
+                    Value(command, "enabled").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new InvalidOperationException();
+                runtime.ChooseNewChatSync(Owner, Flag(command, "enabled")
+                    ? BrowserRecipient(command, "device") : "");
+                break;
             case "send":
                 var config = Config();
-                if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch) == null)
+                if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch, Scope()) == null)
                     throw new InvalidOperationException();
                 var frozen = runtime.FreezeComposerInput(Owner);
+                if (conversationId == null && (frozen.SyncPair ?? "") != Scope())
+                    throw new SyncScopeChangedException();
                 if (frozen.Text != text || frozen.Attachments.Any(item => item.State is "failed" or "selecting"))
                     throw new InvalidOperationException();
                 var receipt = await runtime.SendComposerInputAsync(frozen, Target, config, token);
