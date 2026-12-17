@@ -9,14 +9,12 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed class MaterialSelectionPill : Button
+internal sealed class MaterialSelectionPill : MaterialButton
 {
-    protected override Type StyleKeyOverride => typeof(Button);
     private readonly CheckMark mark;
 
     public MaterialSelectionPill(string label, bool reduced)
     {
-        Classes.Add("preview");
         AutomationProperties.SetName(this, label);
         CornerRadius = new CornerRadius(22);
         BorderThickness = new Thickness(1);

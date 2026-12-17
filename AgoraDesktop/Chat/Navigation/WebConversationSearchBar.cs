@@ -10,7 +10,7 @@ namespace AgoraDesktop;
 
 public sealed class WebConversationSearchBar : Border
 {
-    public TextBox Field { get; } = new() { Name = "ThreadSearchField", Classes = { "preview" }, Padding = default,
+    public TextBox Field { get; } = new MaterialPlainTextField() { Name = "ThreadSearchField", Padding = default,
         FontSize = 16, LineHeight = 23, LetterSpacing = .5, PlaceholderText = "Search\u2026", VerticalAlignment = VerticalAlignment.Center };
     public TextBlock Count { get; } = new() { Name = "ThreadSearchCount", Text = "0/0", FontSize = 11, LineHeight = 15,
         FontWeight = FontWeight.Medium, LetterSpacing = .5, Margin = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -49,8 +49,7 @@ public sealed class WebConversationSearchBar : Border
     }
     private static Button Button(string name, string label, string geometry, int size)
     {
-        var button = new Button { Name = name, Width = size, Height = size, Classes = { "preview" },
-            Content = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(geometry) } };
+        var button = new MaterialButton { Name = name, Width = size, Height = size, Content = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(geometry) } };
         AutomationProperties.SetName(button, label); return button;
     }
 }

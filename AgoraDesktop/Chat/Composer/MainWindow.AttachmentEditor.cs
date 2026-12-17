@@ -44,8 +44,8 @@ public partial class MainWindow
         }
         var error = Label("", "AttachmentEditorError"); error.IsVisible = false;
         error.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
-        var cancel = PageDialogAction("Cancel", "CancelAttachmentEditor");
-        var apply = PageDialogAction("", "ApplyAttachmentEditor");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelAttachmentEditor");
+        var apply = MaterialControls.DialogAction("", "ApplyAttachmentEditor");
         apply.Bind(BackgroundProperty, this.GetResourceObservable("Primary"));
         apply.Bind(ForegroundProperty, this.GetResourceObservable("OnPrimary"));
         var selected = Enumerable.Range(0, Math.Min(5, item.PageCount ?? 0)).ToHashSet();
@@ -56,7 +56,7 @@ public partial class MainWindow
             body.Children.Add(Label($"{item.PageCount} pages"));
             var summary = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             var count = Label("", "SelectedPdfPageCount"); count.VerticalAlignment = VerticalAlignment.Center;
-            var toggleAll = PageDialogAction("Select All", "ToggleAllPdfPages");
+            var toggleAll = MaterialControls.DialogAction("Select All", "ToggleAllPdfPages");
             summary.Children.Add(count); Grid.SetColumn(toggleAll, 1); summary.Children.Add(toggleAll); body.Children.Add(summary);
             var pages = new UniformGrid { Name = "PdfPageGrid", Columns = 3 };
             var checks = new List<CheckBox>();
@@ -72,8 +72,8 @@ public partial class MainWindow
             {
                 int page = index;
                 var content = new Grid();
-                var preview = new Button { Name = "PreviewPdfPage", Tag = page, Padding = new Thickness(0), MinHeight = 0,
-                    CornerRadius = new CornerRadius(0), Classes = { "preview", "attachmentThumbnail" },
+                var preview = new MaterialButton { Name = "PreviewPdfPage", Tag = page, Padding = new Thickness(0), MinHeight = 0,
+                    CornerRadius = new CornerRadius(0), Classes = { "attachmentThumbnail" },
                     Content = new WebAttachmentImage(item.Previews![page], System.IO.Path.Combine(_runtime.Paths.Root, "media"), false, ReducedMotion) };
                 AutomationProperties.SetName(preview, "Page " + (page + 1));
                 preview.Click += async (_, _) => await OpenAttachmentViewerAsync(item.Previews!.Select(path => new MessageAttachment(path, item.FileName, "image", false)).ToArray(),
@@ -83,8 +83,8 @@ public partial class MainWindow
                     HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Child = Label((page + 1).ToString(CultureInfo.InvariantCulture)) };
                 number.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer")); content.Children.Add(number);
                 var border = new Border { Name = "PdfPage", CornerRadius = new CornerRadius(6), ClipToBounds = true, Margin = new Thickness(2), Child = content };
-                var check = new CheckBox { Name = "SelectPdfPage", Tag = page, Width = 20, Height = 20, MinWidth = 20, MinHeight = 20,
-                    Padding = new Thickness(0), Classes = { "interactionChoice", "pdfPageChoice" }, Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                var check = new MaterialCheckBox { Name = "SelectPdfPage", Tag = page, Width = 20, Height = 20, MinWidth = 20, MinHeight = 20,
+                    Padding = new Thickness(0), Classes = { "pdfPageChoice" }, Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                     IsChecked = selected.Contains(page) };
                 AutomationProperties.SetName(check, "Page " + (page + 1));
                 void Paint() { border.BorderThickness = new Thickness(check.IsChecked == true ? 2 : 1); border.Bind(Border.BorderBrushProperty,
@@ -105,12 +105,12 @@ public partial class MainWindow
             body.Children.Add(new Border { Height = 120, CornerRadius = new CornerRadius(8), ClipToBounds = true,
                 Child = new WebVideoPlayer(item.StagedPath, System.IO.Path.Combine(_runtime.Paths.Root, "media"), ReducedMotion, preview: true), Name = "VideoEditPreview" });
             var modes = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*"), Margin = new Thickness(0, 12) };
-            var byCount = PageDialogAction("By Frame Count", "VideoCountMode");
-            var byInterval = PageDialogAction("By Interval", "VideoIntervalMode");
+            var byCount = MaterialControls.DialogAction("By Frame Count", "VideoCountMode");
+            var byInterval = MaterialControls.DialogAction("By Interval", "VideoIntervalMode");
             byCount.HorizontalAlignment = byInterval.HorizontalAlignment = HorizontalAlignment.Stretch;
             modes.Children.Add(byCount); Grid.SetColumn(byInterval, 2); modes.Children.Add(byInterval); body.Children.Add(modes);
-            var countInput = new TextBox { Name = "VideoFrameCount", Text = frames.ToString(CultureInfo.InvariantCulture),
-                Classes = { "materialField" }, Padding = new Thickness(12), FontSize = 13 };
+            var countInput = new MaterialTextField { Name = "VideoFrameCount", Text = frames.ToString(CultureInfo.InvariantCulture),
+                Padding = new Thickness(12), FontSize = 13 };
             AutomationProperties.SetName(countInput, "Frame count");
             var slider = new WebRangeSlider(true, ReducedMotion) { Name = "VideoFrameInterval", Minimum = 1, Maximum = Math.Max(1, Math.Min(seconds, 30)),
                 Value = Math.Max(1, seconds / frames) };

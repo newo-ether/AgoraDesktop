@@ -21,7 +21,7 @@ public partial class MainWindow
         if (_settingsNavigation is null || _settingsDestination != "tasks") return;
         string id = original?.Id ?? Guid.NewGuid().ToString("N");
         string title = Get(original is null ? "New Task" : "Edit Task");
-        var name = ManagementInput("TaskName", original?.Name);
+        var name = MaterialControls.TextField("TaskName", original?.Name);
         name.PlaceholderText = Get("Untitled task");
         name.FontSize = 13;
         name.LineHeight = 19;
@@ -80,12 +80,12 @@ public partial class MainWindow
         }
         var promptRow = EditRow("TaskPrompt", "Prompt", RoundedIcons.EditNote, PromptLabel, async () =>
         {
-            var input = ManagementInput("TaskPromptText", prompt, true);
+            var input = MaterialControls.TextField("TaskPromptText", prompt, true);
             input.PlaceholderText = Get("What should this task do each run?");
             input.FontSize = 13; input.LineHeight = 19; input.LetterSpacing = .25;
             input.MinLines = 4; input.MaxLines = 12;
             input.MaxHeight = Math.Min(262, Math.Max(110, ClientSize.Height - 250));
-            if (await TaskFieldDialogAsync("Prompt", input, () => !string.IsNullOrWhiteSpace(input.Text), "Save"))
+            if (await ShowFieldDialogAsync("Prompt", input, () => !string.IsNullOrWhiteSpace(input.Text), "Save"))
                 prompt = input.Text!;
         });
         var modelRow = EditRow("TaskModel", "Model", RoundedIcons.Layers, ModelLabel, async () =>
@@ -166,7 +166,7 @@ public partial class MainWindow
         _managementParent = "tasks";
         _settingsDestination = "management-editor";
         _settingsPage = page;
-        _settingsNavigation.Navigate(page, true, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
     }
 
     private Button TaskHistoryRow(AutomationHistory entry, StoredConversation? conversation, string? preview, Func<Task<bool>> discard)

@@ -145,13 +145,12 @@ public partial class MainWindow
     private async Task RenameConversationAsync(StoredConversation conversation)
     {
         var dialog = new WebPageDialog("Rename Chat", ReducedMotion);
-        var field = new TextBox { Name = "ConversationRenameText", Classes = { "materialField" },
-            Text = conversation.Title, Height = 49, MinHeight = 0, Padding = new Thickness(16, 12), FontSize = 16, LineHeight = 23 };
+        var field = new MaterialTextField { Name = "ConversationRenameText", Text = conversation.Title, Height = 49, MinHeight = 0, Padding = new Thickness(16, 12), FontSize = 16, LineHeight = 23 };
         bool edited = false;
         field.TextChanging += (_, _) => edited = true;
         dialog.Section.Children.Add(field);
-        var cancel = PageDialogAction("Cancel", "CancelConversationRename");
-        var save = PageDialogAction("Save", "SaveConversationRename");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelConversationRename");
+        var save = MaterialControls.DialogAction("Save", "SaveConversationRename");
         cancel.Click += (_, _) => dialog.Dismiss();
         save.Click += (_, _) => dialog.Dismiss(edited ? field.Text ?? "" : null);
         field.AddHandler(KeyDownEvent, (_, e) =>
@@ -174,8 +173,8 @@ public partial class MainWindow
         var failure = new TextBlock { Text = "Failed", FontSize = 13, LineHeight = 19, IsVisible = false, Margin = new Thickness(0, 16, 0, 0) };
         failure.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         dialog.Section.Children.Add(body); dialog.Section.Children.Add(failure);
-        var cancel = PageDialogAction("Cancel", "CancelConversationDelete");
-        var confirm = PageDialogAction("Delete", "ConfirmConversationDelete");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelConversationDelete");
+        var confirm = MaterialControls.DialogAction("Delete", "ConfirmConversationDelete");
         confirm.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += async (_, _) =>

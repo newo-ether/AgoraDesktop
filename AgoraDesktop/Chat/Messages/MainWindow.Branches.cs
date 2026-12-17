@@ -105,8 +105,8 @@ public partial class MainWindow
             LetterSpacing = .25, IsVisible = false, Margin = new Thickness(0, 16, 0, 0) };
         failure.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         dialog.Section.Children.Add(body); dialog.Section.Children.Add(failure);
-        var cancel = PageDialogAction("Cancel", "CancelDeleteBranch");
-        var confirm = PageDialogAction("Delete", "ConfirmDeleteBranch");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelDeleteBranch");
+        var confirm = MaterialControls.DialogAction("Delete", "ConfirmDeleteBranch");
         confirm.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += async (_, _) =>

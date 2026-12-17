@@ -73,7 +73,7 @@ public partial class MainWindow
                 _detailsExpanded = true; AnimateDetails(.94); e.Handled = true;
             }
         }, RoutingStrategies.Bubble, true);
-        Closed += (_, _) => { _detailTimer.Stop(); _detailPageTimer?.Stop(); };
+        Closed += (_, _) => { _detailTimer.Stop(); _detailPageFade?.Finish(); };
     }
 
     private void AnimateDetails(double target)
@@ -94,17 +94,8 @@ public partial class MainWindow
         long now = Stopwatch.GetTimestamp();
         double elapsed = Math.Clamp((double)(now - _detailLastTick) / Stopwatch.Frequency, 0, .05);
         _detailLastTick = now;
-        int steps = Math.Max(1, (int)Math.Ceiling(elapsed / .004));
-        double dt = elapsed / steps;
-        for (int i = 0; i < steps; i++)
-        {
-            _detailVelocity += (350 * (_detailTarget - _detailFraction) - 2 * .9 * Math.Sqrt(350) * _detailVelocity) * dt;
-            _detailFraction += _detailVelocity * dt;
-        }
-        if (Math.Abs(_detailTarget - _detailFraction) < .001 && Math.Abs(_detailVelocity) < .001)
-        {
-            _detailFraction = _detailTarget; _detailVelocity = 0; _detailTimer!.Stop();
-        }
+        if (MaterialSheetMotion.Advance(ref _detailFraction, ref _detailVelocity, _detailTarget, elapsed))
+            _detailTimer!.Stop();
         DrawDetails();
         if (_detailClosing && !_detailTimer!.IsEnabled) FinishDetailsClose();
     }

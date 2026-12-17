@@ -53,8 +53,8 @@ public partial class MainWindow
                     }, menu);
                 row.Tag = prompt.Id;
                 var grid = (Grid)row.Content!; grid.Children.RemoveAt(0);
-                var radio = new RadioButton { Name = "SettingsPromptChoice", Tag = prompt.Id, IsChecked = prompt.Id == active,
-                    Classes = { "interactionChoice" }, Width = 24, Height = 24, MinWidth = 24, MinHeight = 24,
+                var radio = new MaterialRadioButton { Name = "SettingsPromptChoice", Tag = prompt.Id, IsChecked = prompt.Id == active,
+                    Width = 24, Height = 24, MinWidth = 24, MinHeight = 24,
                     Padding = new Thickness(0), IsHitTestVisible = false, Focusable = false };
                 grid.Children.Add(radio);
                 var summary = ((StackPanel)grid.Children[0]).Children.OfType<TextBlock>().Last();
@@ -85,7 +85,7 @@ public partial class MainWindow
         if (_pageDialog is not null) return;
         var dialog = new WebPageDialog("Delete System Instruction?", ReducedMotion);
         var text = new TextBlock { Text = "Are you sure you want to delete '" + expected.Element.GetProperty("title").GetString() + "'? This action cannot be undone.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
-        var cancel = PageDialogAction("Cancel", "CancelPromptDelete"); var delete = PageDialogAction("Delete", "ConfirmPromptDelete");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelPromptDelete"); var delete = MaterialControls.DialogAction("Delete", "ConfirmPromptDelete");
         delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         delete.Click += (_, _) =>
@@ -114,7 +114,7 @@ public partial class MainWindow
             }, (anchor, actions) => OpenMessageMenu(anchor, actions));
         _promptEditor = editor; _settingsDestination = "prompt-editor"; _settingsPage = editor.Page;
         AddDocumentation(editor.Page, "system-prompts");
-        _settingsNavigation.Navigate(editor.Page, true);
+        _settingsNavigation.Navigate(editor.Page);
     }
 
     private DesktopPromptEditor? _promptEditor;
@@ -126,7 +126,7 @@ public partial class MainWindow
         {
             var dialog = new WebPageDialog("Discard Changes?", ReducedMotion);
             dialog.Section.Children.Add(new TextBlock { Text = "Your changes have not been saved.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-            var cancel = PageDialogAction("Cancel", "CancelPromptDiscard"); var discard = PageDialogAction("Discard", "ConfirmPromptDiscard");
+            var cancel = MaterialControls.DialogAction("Cancel", "CancelPromptDiscard"); var discard = MaterialControls.DialogAction("Discard", "ConfirmPromptDiscard");
             discard.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
             cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");
             dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(discard); dialog.Section.Children.Add(dialog.Footer);

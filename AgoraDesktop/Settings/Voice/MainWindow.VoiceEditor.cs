@@ -8,7 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Fields = AgoraDesktop.RemoteSettingsFields;
+using Fields = AgoraDesktop.MaterialFields;
 using Page = AgoraDesktop.DesktopSettingsPage;
 using static AgoraDesktop.UiText;
 
@@ -43,9 +43,9 @@ public partial class MainWindow
 
     private void OpenVoiceEditor(bool output, bool fromCall, VoiceProfile original, bool create)
     {
-        void Back() => OpenVoiceEngines(output, fromCall, false);
+        void Back() => OpenVoiceEngines(output, fromCall);
         string title = output ? create ? "Add Synthesizer" : "Edit Synthesizer" : create ? "Add Recognizer" : "Edit Recognizer";
-        var page = VoiceSection("editor", title, () => { if (!GuardVoiceNavigation(Back)) Back(); }, true);
+        var page = VoiceSection("editor", title, () => { if (!GuardVoiceNavigation(Back)) Back(); });
         var save = SettingsControls.Action(RoundedIcons.Save, Get("Save"));
         save.Name = "VoiceSave";
         page.HeaderActions.Children.Add(save);

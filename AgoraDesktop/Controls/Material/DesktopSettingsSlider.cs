@@ -32,7 +32,7 @@ internal sealed class DesktopSettingsSlider : Border
         Button? resetButton = null;
         if (reset is not null)
         {
-            resetButton = new Button { Name = name + "Reset", Classes = { "preview", "textAction" }, Padding = new Thickness(0),
+            resetButton = new MaterialButton { Name = name + "Reset", Classes = { "textAction" }, Padding = new Thickness(0),
                 MinHeight = 0, VerticalAlignment = VerticalAlignment.Center,
                 Content = new TextBlock { Text = "Reset", FontSize = 12, LineHeight = 20 } };
             resetButton.Bind(Button.ForegroundProperty, this.GetResourceObservable("CardInk"));

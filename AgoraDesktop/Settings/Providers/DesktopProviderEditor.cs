@@ -90,8 +90,7 @@ internal sealed class DesktopProviderEditor
         // General (custom only): the provider name, an McpLabeledField caption above an outlined field.
         if (!builtIn)
         {
-            var nameBox = new TextBox { Name = "ProviderEditorName", Text = name, Classes = { "materialField" },
-                PlaceholderText = "Provider name" };
+            var nameBox = new MaterialTextField { Name = "ProviderEditorName", Text = name, PlaceholderText = "Provider name" };
             nameBox.TextChanging += (_, _) => { name = nameBox.Text ?? ""; if (!creating) UpdateTitle(); HideError(); };
             body.Children.Add(DesktopSettingsPage.Group("General",
                 DesktopSettingsPage.IconFieldRow("ProviderEditorGeneralName", LabelIcon, "Provider Name", nameBox)));
@@ -104,8 +103,7 @@ internal sealed class DesktopProviderEditor
         bool ShowResponses() => builtIn ? providerName == "OpenAI" :
             protocol is ProviderProtocol.OpenAiChat or ProviderProtocol.OpenAiResponses;
         var connection = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        var urlBox = new TextBox { Name = "ProviderEditorBaseUrl", Text = baseUrl, Classes = { "materialField" },
-            FontSize = 14, FontWeight = FontWeight.Normal, Height = 56, Padding = new Thickness(15, 0),
+        var urlBox = new MaterialTextField { Name = "ProviderEditorBaseUrl", Text = baseUrl, FontSize = 14, FontWeight = FontWeight.Normal, Height = 56, Padding = new Thickness(15, 0),
             VerticalContentAlignment = VerticalAlignment.Center, PlaceholderText = "https://..." };
         urlBox.TextChanging += (_, _) => { baseUrl = urlBox.Text ?? ""; HideError(); };
         var connectionRows = new List<Control> { DesktopSettingsPage.IconFieldRow("ProviderEditorConnectionUrl", LinkIcon, "Base URL", urlBox) };
@@ -198,7 +196,7 @@ internal sealed class DesktopProviderEditor
     private Button BuildKeyRow(DesktopProviderKeyDraft key, int index)
     {
         bool active = string.Equals(key.Id, activeKeyId, StringComparison.Ordinal);
-        var radio = new RadioButton { Name = "ProviderKeyChoice", IsChecked = active, Classes = { "interactionChoice" }, Width = 24, Height = 24,
+        var radio = new MaterialRadioButton { Name = "ProviderKeyChoice", IsChecked = active, Width = 24, Height = 24,
             MinWidth = 24, MinHeight = 24, Padding = new Thickness(0), IsHitTestVisible = false, Focusable = false,
             VerticalAlignment = VerticalAlignment.Center };
         var labels = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
@@ -217,9 +215,9 @@ internal sealed class DesktopProviderEditor
         grid.Children.Add(radio);
         Grid.SetColumn(labels, 2); grid.Children.Add(labels);
         Grid.SetColumn(more, 3); grid.Children.Add(more);
-        var row = new Button { Name = "ProviderEditorKey" + index, Content = grid, Padding = new Thickness(16),
+        var row = new MaterialButton { Name = "ProviderEditorKey" + index, Content = grid, Padding = new Thickness(16),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Center, Classes = { "preview" } };
+            VerticalContentAlignment = VerticalAlignment.Center };
         row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
         AutomationProperties.SetName(row, key.Name);
         row.Click += (_, _) => { if (!active) { activeKeyId = key.Id; RenderKeys(); } };
@@ -230,13 +228,13 @@ internal sealed class DesktopProviderEditor
     {
         bool isEdit = existing is not null;
         var dialog = new WebPageDialog(isEdit ? "Edit API Key" : "Add API Key", reduced) { PreferredWidth = 560 };
-        var nameBox = new TextBox { Name = "ProviderKeyName", Classes = { "materialField" }, Text = existing?.Name ?? "",
+        var nameBox = new MaterialTextField { Name = "ProviderKeyName", Text = existing?.Name ?? "",
             FontSize = 16, Padding = new Thickness(15), MinHeight = 56, VerticalContentAlignment = VerticalAlignment.Center };
-        var keyBox = new TextBox { Name = "ProviderKeySecret", Classes = { "materialField" }, Text = existing?.Key ?? "",
+        var keyBox = new MaterialTextField { Name = "ProviderKeySecret", Text = existing?.Key ?? "",
             FontSize = 16, Padding = new Thickness(15), MinHeight = 56, PasswordChar = '\u2022',
             VerticalContentAlignment = VerticalAlignment.Center };
         var eye = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(SecretEyeIcon) };
-        var toggle = new Button { Content = eye, Width = 40, Height = 40, Classes = { "preview", "icon" },
+        var toggle = new MaterialButton { Content = eye, Width = 40, Height = 40, Classes = { "icon" },
             VerticalAlignment = VerticalAlignment.Center };
         bool visible = false;
         AutomationProperties.SetName(toggle, "Show API key");
@@ -255,8 +253,8 @@ internal sealed class DesktopProviderEditor
         fields.Children.Add(new WebOutlinedField(KeyDisplayName() + " API Key", keyGrid, floating: true));
         dialog.Section.Children.Add(fields);
         dialog.Footer.MinHeight = 48;
-        var cancel = MainWindow.PageDialogAction("Cancel", "CancelProviderKey");
-        var confirm = MainWindow.PageDialogAction(isEdit ? "Save" : "Add", "ConfirmProviderKey");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderKey");
+        var confirm = MaterialControls.DialogAction(isEdit ? "Save" : "Add", "ConfirmProviderKey");
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>
         {
@@ -286,8 +284,8 @@ internal sealed class DesktopProviderEditor
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
         dialog.Section.Children.Add(text);
-        var cancel = MainWindow.PageDialogAction("Cancel", "CancelProviderKeyDelete");
-        var confirm = MainWindow.PageDialogAction("Delete", "ConfirmProviderKeyDelete");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderKeyDelete");
+        var confirm = MaterialControls.DialogAction("Delete", "ConfirmProviderKeyDelete");
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>

@@ -20,9 +20,9 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private void OpenVoiceCallSettings(bool forward = true)
+    private void OpenVoiceCallSettings()
     {
-        var page = VoiceSection("call", "Voice Chat", VoiceOverview, forward);
+        var page = VoiceSection("call", "Voice Chat", VoiceOverview);
         void Render()
         {
             if (_settingsPage != page) return;
@@ -100,7 +100,7 @@ public partial class MainWindow
             .Replace("%1$d", (cached == 0 ? lines.Length : cached).ToString()).Replace("%2$d", lines.Length.ToString());
         CancellationTokenSource? operation = null;
         Button item = null!;
-        var play = ready ? SettingsControls.Action(RoundedIcons.PlayArrow, Get("Preview")) : PageDialogAction("Generate");
+        var play = ready ? SettingsControls.Action(RoundedIcons.PlayArrow, Get("Preview")) : MaterialControls.DialogAction("Generate");
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { play } };
         if (ready)
         {

@@ -28,7 +28,7 @@ public partial class MainWindow
         {
             if (_settingsPage != guide || _settingsNavigation is null) return;
             _settingsPage = editor;
-            _settingsNavigation.Navigate(editor, false, RestoreSettingsFocus);
+            _settingsNavigation.Navigate(editor, RestoreSettingsFocus);
         }, () => ReducedMotion);
 
         var terminal = new TextBlock { FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
@@ -53,7 +53,7 @@ public partial class MainWindow
             Text = Get("Add the device with the service address and API key shown by the installer.") };
         finish.Bind(TextBlock.ForegroundProperty, finish.GetResourceObservable("Muted"));
         guide.Body.Children.Add(Page.Group("Installation",
-            RemoteSettingsFields.Row("ConchPlatform", ShellDeviceIcons.Devices, "Target System", platforms, 12),
+            MaterialFields.Row("ConchPlatform", ShellDeviceIcons.Devices, "Target System", platforms, 12),
             Step(1, "Open the Terminal", terminal),
             Step(2, "Copy and Run the Command", code),
             Step(3, "Connect in Agora", finish)));
@@ -65,12 +65,12 @@ public partial class MainWindow
                 catch (Exception) { Notice(source); }
             }, SettingsControls.Glyph(RoundedIcons.OpenInNew))));
         _settingsPage = guide;
-        _settingsNavigation!.Navigate(guide, true, RestoreSettingsFocus);
+        _settingsNavigation!.Navigate(guide, RestoreSettingsFocus);
         return guide;
 
         static Control Step(int index, string title, Control content)
         {
-            var row = (Border)RemoteSettingsFields.Row("ConchStep" + index, RoundedIcons.Info, title, content, 0);
+            var row = (Border)MaterialFields.Row("ConchStep" + index, RoundedIcons.Info, title, content, 0);
             var number = new TextBlock { Text = index.ToString(), TextAlignment = TextAlignment.Center,
                 FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
             number.Bind(TextBlock.ForegroundProperty, number.GetResourceObservable("Primary"));

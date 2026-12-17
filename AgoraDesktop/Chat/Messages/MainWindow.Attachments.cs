@@ -42,9 +42,9 @@ public partial class MainWindow
             int index = !item.Unavailable && item.Type != "file" ? mediaIndex++ : -1;
             bool captioned = item.Type is "file" or "pdf" || item.Unavailable;
             double width = captioned ? 64 : 120, height = captioned ? 64 : 90;
-            var thumbnail = new Button { Name = "UserAttachment", Tag = item, Width = width, Height = height,
+            var thumbnail = new MaterialButton { Name = "UserAttachment", Tag = item, Width = width, Height = height,
                 MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(15),
-                Classes = { "preview", "attachmentThumbnail" }, IsEnabled = !item.Unavailable && (index >= 0 || item.Type == "file" && item.Text is not null),
+                Classes = { "attachmentThumbnail" }, IsEnabled = !item.Unavailable && (index >= 0 || item.Type == "file" && item.Text is not null),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
             thumbnail.Bind(ForegroundProperty, this.GetResourceObservable("OnPrimaryContainer"));
             AutomationProperties.SetName(thumbnail, item.Name.Length == 0 ? "Attachments" : item.Name);

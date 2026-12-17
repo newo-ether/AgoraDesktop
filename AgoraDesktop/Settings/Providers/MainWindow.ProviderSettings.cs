@@ -119,23 +119,8 @@ public partial class MainWindow
         void Rebuild()
         {
             page.Body.Children.Clear();
-            var input = new TextBox { Name = "SettingsAddSearch", Text = query, PlaceholderText = "Search Providers",
-                FontSize = 14, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0),
-                MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center };
-            var searchIcon = new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(SearchIcon), VerticalAlignment = VerticalAlignment.Center };
-            searchIcon.Bind(WebIcon.ForegroundProperty, searchIcon.GetResourceObservable("Muted"));
-            var searchGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,16,*,Auto") };
-            searchGrid.Children.Add(searchIcon); Grid.SetColumn(input, 2); searchGrid.Children.Add(input);
-            if (query.Length > 0)
-            {
-                var clear = SettingsControls.Action(ClearIcon, "Clear Model Search");
-                clear.Width = clear.Height = 32;
-                clear.VerticalAlignment = VerticalAlignment.Center;
-                clear.Click += (_, e) => { e.Handled = true; input.Text = ""; };
-                Grid.SetColumn(clear, 3); searchGrid.Children.Add(clear);
-            }
-            var searchCard = new Border { Padding = new Thickness(16, 10), CornerRadius = new CornerRadius(24), Child = searchGrid };
-            searchCard.Bind(Border.BackgroundProperty, searchCard.GetResourceObservable("Tonal1"));
+            var searchCard = new MaterialSearchField("SettingsAddSearch", query, "Search Providers");
+            var input = searchCard.Input;
             searchInput = input;
             input.TextChanged += (_, _) =>
             {
@@ -175,9 +160,9 @@ public partial class MainWindow
             {
                 var heading = new TextBlock { Text = "No matching Providers", FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium };
                 heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("Muted"));
-                var noMatch = new Button { Name = "SettingsAddNoMatch", Content = heading, Padding = new Thickness(16, 12, 16, 12),
+                var noMatch = new MaterialButton { Name = "SettingsAddNoMatch", Content = heading, Padding = new Thickness(16, 12, 16, 12),
                     MinHeight = 64, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                    VerticalContentAlignment = VerticalAlignment.Center, Classes = { "preview" }, IsHitTestVisible = false, Focusable = false };
+                    VerticalContentAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Focusable = false };
                 noMatch.Bind(Button.BackgroundProperty, noMatch.GetResourceObservable("Tonal1"));
                 builtInRows.Add(noMatch);
             }
@@ -186,7 +171,7 @@ public partial class MainWindow
         Rebuild();
         _settingsDestination = "provider-add";
         _settingsPage = page;
-        _settingsNavigation.Navigate(page, true);
+        _settingsNavigation.Navigate(page);
     }
 
     /// <summary>Returns keyboard focus to a rebuilt input (search fields re-render on every keystroke).</summary>
@@ -225,7 +210,7 @@ public partial class MainWindow
         _settingsDestination = "provider-editor";
         _settingsPage = editor.Page;
         AddDocumentation(editor.Page, "provider");
-        _settingsNavigation.Navigate(editor.Page, true);
+        _settingsNavigation.Navigate(editor.Page);
     }
 
     private string? SaveProviderDraft(DesktopProviderInfo? source, DesktopProviderDraft draft)
@@ -254,7 +239,7 @@ public partial class MainWindow
         {
             var dialog = new WebPageDialog("Discard Changes?", ReducedMotion);
             dialog.Section.Children.Add(new TextBlock { Text = "Your changes have not been saved.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-            var cancel = PageDialogAction("Cancel", "CancelProviderDiscard"); var discard = PageDialogAction("Discard", "ConfirmProviderDiscard");
+            var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDiscard"); var discard = MaterialControls.DialogAction("Discard", "ConfirmProviderDiscard");
             discard.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
             cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");
             dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(discard); dialog.Section.Children.Add(dialog.Footer);
@@ -269,7 +254,7 @@ public partial class MainWindow
         }
         _settingsDestination = "provider-add";
         _settingsPage = picker;
-        _settingsNavigation.Navigate(picker, false, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(picker, RestoreSettingsFocus);
     }
 
     private async Task DeleteProviderAsync(DesktopProviderInfo provider)
@@ -280,8 +265,8 @@ public partial class MainWindow
         var text = new TextBlock { Text = "Remove '" + provider.Name + "'? Its stored API key is deleted and its models stop working. This cannot be undone.",
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
-        var cancel = PageDialogAction("Cancel", "CancelProviderDelete");
-        var confirm = PageDialogAction(builtIn ? "Remove" : "Delete", "ConfirmProviderDelete");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDelete");
+        var confirm = MaterialControls.DialogAction(builtIn ? "Remove" : "Delete", "ConfirmProviderDelete");
         confirm.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>
@@ -307,7 +292,7 @@ public partial class MainWindow
     {
         if (_settingsPage is null || _settingsDestination != "models") return;
         var body = _settingsPage.Body;
-        var previous = body.GetVisualDescendants().OfType<DesktopModelSyncButton>().FirstOrDefault()?.Progress;
+        var previous = body.GetVisualDescendants().OfType<MaterialSyncButton>().FirstOrDefault()?.Progress;
         body.Children.Clear();
         var providers = _runtime.ReadProviders();
         var enabled = _runtime.ReadEnabledModels();
@@ -342,7 +327,8 @@ public partial class MainWindow
         customRows.Add(DesktopSettingsPage.Add("SettingsAddCustomModel", "Add Custom Model", () => _ = OpenCustomModelDialogAsync()));
         body.Children.Add(DesktopSettingsPage.Group("Custom Models", customRows.ToArray()));
 
-        var sync = new DesktopModelSyncButton(_syncingModels, ReducedMotion, previous);
+        var sync = new MaterialSyncButton("SettingsModelsSync", "Sync from All Providers", "Syncing...",
+            "Fetch the latest model list for all configured APIs", "ModelSyncSpinner", _syncingModels, ReducedMotion, previous);
         sync.Click += (_, _) => _ = SyncAllModelsAsync(sync);
         var fetchedRows = new List<Control> { sync, BuildModelSearchField() };
         string query = _modelSearchQuery.Trim();
@@ -365,7 +351,7 @@ public partial class MainWindow
         body.Children.Add(DesktopSettingsPage.Group("Fetched Models", fetchedRows.ToArray()));
     }
 
-    private async Task SyncAllModelsAsync(DesktopModelSyncButton button)
+    private async Task SyncAllModelsAsync(MaterialSyncButton button)
     {
         if (_syncingModels || _pageDialog is not null) return;
         var targets = _runtime.ReadProviders().Where(p => _runtime.ProviderStatus(p).Configured).Select(p => p.Name).ToList();
@@ -398,23 +384,8 @@ public partial class MainWindow
 
     private Control BuildModelSearchField()
     {
-        var input = new TextBox { Name = "SettingsModelSearch", Text = _modelSearchQuery, PlaceholderText = "Search models…",
-            FontSize = 14, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0),
-            MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center };
-        var icon = new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(SearchIcon), VerticalAlignment = VerticalAlignment.Center };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Muted"));
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,16,*,Auto") };
-        grid.Children.Add(icon); Grid.SetColumn(input, 2); grid.Children.Add(input);
-        if (_modelSearchQuery.Length > 0)
-        {
-            var clear = SettingsControls.Action(ClearIcon, "Clear Model Search");
-            clear.Width = clear.Height = 32;
-            clear.VerticalAlignment = VerticalAlignment.Center;
-            clear.Click += (_, e) => { e.Handled = true; input.Text = ""; };
-            Grid.SetColumn(clear, 3); grid.Children.Add(clear);
-        }
-        var border = new Border { Padding = new Thickness(16, 10), Child = grid };
-        border.Bind(Border.BackgroundProperty, border.GetResourceObservable("Tonal1"));
+        var border = new MaterialSearchField("SettingsModelSearch", _modelSearchQuery, "Search models…");
+        var input = border.Input;
         _modelSearchInput = input;
         input.TextChanged += (_, _) =>
         {
@@ -482,7 +453,7 @@ public partial class MainWindow
         edit.Click += (_, e) => { e.Handled = true;
             if (namePrefix == "Custom") _ = OpenCustomModelDialogAsync(reference);
             else _ = OpenRenameModelDialogAsync(provider, model); };
-        var check = new CheckBox { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
+        var check = new MaterialCheckBox(compact: false) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(check, (on ? "Disable " : "Enable ") + provider.Name + " " + model);
         check.IsCheckedChanged += (_, _) => ToggleEnabledModel(provider, model, check.IsChecked == true);
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -534,15 +505,15 @@ public partial class MainWindow
             var supporting = new TextBlock { Text = reference.Provider, FontSize = 13, LineHeight = 18 };
             supporting.Bind(TextBlock.ForegroundProperty, supporting.GetResourceObservable("Muted"));
             labels.Children.Add(title); labels.Children.Add(supporting);
-            var radio = new RadioButton { Name = "DefaultModelChoice" + SafeName(reference.Prefixed), GroupName = "default-model",
+            var radio = new MaterialRadioButton { Name = "DefaultModelChoice" + SafeName(reference.Prefixed), GroupName = "default-model",
                 IsChecked = selected,
-                Classes = { "interactionChoice" }, Content = labels, Padding = new Thickness(0, 8) };
+                Content = labels, Padding = new Thickness(0, 8) };
             radio.IsCheckedChanged += (_, _) => { if (radio.IsChecked == true) { picked = reference; dialog.Dismiss("picked"); } };
             options.Children.Add(radio);
         }
         dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, ClientSize.Height - 240),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        var close = PageDialogAction("Close", "CloseDefaultModel"); close.Click += (_, _) => dialog.Dismiss();
+        var close = MaterialControls.DialogAction("Close", "CloseDefaultModel"); close.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(close); dialog.Section.Children.Add(dialog.Footer);
         if (await OpenPageDialogAsync(dialog, options.Children.OfType<RadioButton>().FirstOrDefault(item => item.IsChecked == true)) == "picked"
             && picked is { } choice && _runtime.GetProvider(choice.Provider) is { } provider)
@@ -559,8 +530,8 @@ public partial class MainWindow
         var text = new TextBlock { Text = UiText.Get("Remove %1$s from custom models?").Replace("%1$s", label),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
-        var cancel = PageDialogAction("Cancel", "CancelModelRemove");
-        var confirm = PageDialogAction("Delete", "ConfirmModelRemove");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelModelRemove");
+        var confirm = MaterialControls.DialogAction("Delete", "ConfirmModelRemove");
         confirm.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>

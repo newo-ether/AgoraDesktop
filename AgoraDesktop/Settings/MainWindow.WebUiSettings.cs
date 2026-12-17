@@ -8,7 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Fields = AgoraDesktop.RemoteSettingsFields;
+using Fields = AgoraDesktop.MaterialFields;
 using Page = AgoraDesktop.DesktopSettingsPage;
 using static AgoraDesktop.UiText;
 
@@ -111,8 +111,8 @@ public partial class MainWindow
             security.Add(Page.Row("WebUiRegenerate", Get(title), Get(message), RoundedIcons.Refresh, async () =>
             {
                 var dialog = new WebPageDialog(Get(title), ReducedMotion, scaleFromCenter: true);
-                var cancel = PageDialogAction("Cancel", "CancelWebUiRegenerate");
-                var confirm = PageDialogAction("Regenerate", "ConfirmWebUiRegenerate");
+                var cancel = MaterialControls.DialogAction("Cancel", "CancelWebUiRegenerate");
+                var confirm = MaterialControls.DialogAction("Regenerate", "ConfirmWebUiRegenerate");
                 cancel.Click += (_, _) => dialog.Dismiss();
                 confirm.Click += (_, _) => dialog.Dismiss("ok");
                 dialog.Section.Children.Add(WebUiDescription(message));
@@ -150,8 +150,8 @@ public partial class MainWindow
         second.Margin = new Thickness(0, 8, 0, 0);
         var length = WebUiDescription(Get("Use at least %1$d characters.").Replace("%1$d", "8"), true);
         var mismatch = WebUiDescription("The passwords do not match.", true);
-        var cancel = PageDialogAction("Cancel", "CancelWebUiPassword");
-        var save = PageDialogAction("Save", "SaveWebUiPassword");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelWebUiPassword");
+        var save = MaterialControls.DialogAction("Save", "SaveWebUiPassword");
         cancel.Click += (_, _) => dialog.Dismiss();
         save.Click += (_, _) => dialog.Dismiss("save");
         void Validate()

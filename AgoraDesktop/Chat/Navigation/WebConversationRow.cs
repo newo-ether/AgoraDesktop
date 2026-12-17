@@ -39,7 +39,7 @@ public sealed class WebConversationRow : Grid
         Indicator = new Border { Width = 18, Height = 18, Margin = new Thickness(8, 0, 0, 0) };
         _body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         _body.Children.Add(Title); Grid.SetColumn(Indicator, 1); _body.Children.Add(Indicator);
-        Row = new Button { Name = "ConversationRow", Content = _body, Classes = { "preview" }, Height = 40,
+        Row = new MaterialButton { Name = "ConversationRow", Content = _body, Height = 40,
             Margin = new Thickness(0, 2), Padding = new Thickness(16, 0), CornerRadius = new CornerRadius(20),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Tag = id };

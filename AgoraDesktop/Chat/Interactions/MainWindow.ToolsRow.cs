@@ -161,7 +161,7 @@ internal sealed class WebToolCapsule : Border
         icon.VerticalAlignment = VerticalAlignment.Center;
         content.Children.Add(icon); content.Children.Add(text);
         _layers.Children.Add(content);
-        _button = new Button { Name = name, Content = _layers, Classes = { "preview" }, CornerRadius = CornerRadius,
+        _button = new MaterialButton { Name = name, Content = _layers, CornerRadius = CornerRadius,
             Height = 48, Padding = new Thickness(16, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(_button, title);
         _button.Click += (_, e) => { e.Handled = true; _click(); };

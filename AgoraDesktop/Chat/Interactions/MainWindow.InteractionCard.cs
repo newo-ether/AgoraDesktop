@@ -27,7 +27,7 @@ public partial class MainWindow
         var counter = new TextBlock { Text = position, FontSize = 12, LineHeight = 16, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
         counter.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         Grid.SetColumn(counter, 5); header.Children.Add(counter);
-        var minimize = new Button { Name = "CollapseInteraction", Classes = { "preview" }, Width = 48, Height = 48,
+        var minimize = new MaterialButton { Name = "CollapseInteraction", Width = 48, Height = 48,
             Content = ChatIcon(CollapseGeometry, 20), IsEnabled = !busy };
         minimize.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         Avalonia.Automation.AutomationProperties.SetName(minimize, "Collapse interaction");
@@ -44,7 +44,7 @@ public partial class MainWindow
         expand.Margin = new Thickness(2, 0, 0, 0);
         expand.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         capsuleBody.Children.Add(expand);
-        var capsule = new Button { Name = "ExpandInteraction", Classes = { "preview" }, Content = capsuleBody,
+        var capsule = new MaterialButton { Name = "ExpandInteraction", Content = capsuleBody,
             Height = 48, Padding = new Thickness(16, 0), IsEnabled = !busy };
         Avalonia.Automation.AutomationProperties.SetName(capsule, "Expand interaction");
         var card = new WebInteractionCard(full, capsule, minimize, folded, ReducedMotion);
@@ -63,9 +63,9 @@ public partial class MainWindow
 
     private static Button InteractionAction(string label, string name, bool filled = false)
     {
-        var button = new Button { Name = name, Content = new TextBlock { Text = UiText.Get(label), FontSize = 14,
+        var button = new MaterialButton { Name = name, Content = new TextBlock { Text = UiText.Get(label), FontSize = 14,
             LineHeight = 20, FontWeight = FontWeight.Medium, LetterSpacing = .1 },
-            Classes = { "preview", "textAction", "interactionAction" } };
+            Classes = { "textAction", "interactionAction" } };
         if (filled) button.Classes.Add("filledAction");
         return button;
     }

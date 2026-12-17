@@ -45,14 +45,14 @@ public partial class MainWindow
         _settingsPage = new Page(Get("Voice"), BackFromSettingsCategory, () => ReducedMotion)
             { TwoPane = _settingsShell?.IsWide == true, ScrollKey = "voice" };
         RenderVoiceSettings(_settingsPage);
-        _settingsNavigation.Navigate(_settingsPage, false, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(_settingsPage, RestoreSettingsFocus);
     }
 
-    private Page VoiceSection(string key, string title, Action back, bool forward)
+    private Page VoiceSection(string key, string title, Action back)
     {
         _settingsDestination = "voice-" + key;
         _settingsPage = new Page(Get(title), back, () => ReducedMotion) { ScrollKey = _settingsDestination };
-        _settingsNavigation!.Navigate(_settingsPage, forward, RestoreSettingsFocus);
+        _settingsNavigation!.Navigate(_settingsPage, RestoreSettingsFocus);
         return _settingsPage;
     }
 
@@ -81,12 +81,12 @@ public partial class MainWindow
         catch (Exception error) { Notice(error.Message); }
     }
 
-    private void OpenVoiceEngines(bool output, bool fromCall = false, bool forward = true)
+    private void OpenVoiceEngines(bool output, bool fromCall = false)
     {
         var page = VoiceSection(output ? "tts" : "stt", VoiceTitle(output), () =>
         {
-            if (fromCall) OpenVoiceCallSettings(false); else VoiceOverview();
-        }, forward);
+            if (fromCall) OpenVoiceCallSettings(); else VoiceOverview();
+        });
         string key = output ? "textToSpeechEnabled" : "speechRecognitionEnabled";
         string label = output ? "Read Aloud" : "Voice Input";
         string subtitle = output ? "Show a speaker button below assistant messages" : "Show a microphone button next to Send";
@@ -119,8 +119,8 @@ public partial class MainWindow
                     : Get(output ? "System Synthesizer" : profile.PreferOffline ? "System Recognizer · On-Device" : "System Recognizer");
                 if (!profile.Cloud && output && !string.IsNullOrEmpty(profile.Language))
                     description += " · " + (VoiceLanguages().FirstOrDefault(l => l.Id == profile.Language).Label ?? profile.Language);
-                var choice = new RadioButton { Name = "VoiceActive", IsChecked = settings.Active?.Id == profile.Id,
-                    GroupName = "VoiceProfile", Classes = { "interactionChoice" }, IsHitTestVisible = false, Focusable = false,
+                var choice = new MaterialRadioButton { Name = "VoiceActive", IsChecked = settings.Active?.Id == profile.Id,
+                    GroupName = "VoiceProfile", IsHitTestVisible = false, Focusable = false,
                     Width = 48, Height = 48, Padding = new Thickness(12, 0) };
                 var menu = MaterialControls.IconButton("VoiceProfileOptions", Get("Options"), ChatIcon(RoundedIcons.MoreVert, 24), 48);
                 menu.Click += (_, e) =>
@@ -165,24 +165,9 @@ public partial class MainWindow
 
     private async Task<string?> ChooseVoiceTypeAsync(bool output)
     {
-        var dialog = new WebPageDialog(Get(output ? "Choose Synthesizer Type" : "Choose Recognizer Type"), ReducedMotion) { PreferredWidth = 640 };
-        dialog.Surface.VerticalAlignment = VerticalAlignment.Bottom;
-        dialog.Surface.CornerRadius = new CornerRadius(28, 28, 0, 0);
-        dialog.Section.Margin = new Thickness(0, 0, 0, 24);
-        var heading = (TextBlock)dialog.Section.Children[0];
-        heading.FontSize = 22; heading.LineHeight = 28; heading.Margin = new Thickness(24, 8, 24, 16);
-        var handle = new Border { CornerRadius = new CornerRadius(2), Width = 32, Height = 4,
-            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22) };
-        handle.Bind(Border.BackgroundProperty, this.GetResourceObservable("Muted"));
-        dialog.Section.Children.Insert(0, handle);
-        void Option(string type, string title, string hint, string icon)
-        {
-            var option = Page.Row("VoiceType" + type, Get(title), Get(hint), icon, () => dialog.Dismiss(type), tonal: false);
-            option.Margin = new Thickness(8, 0);
-            option.Padding = new Thickness(8, 16);
-            option.CornerRadius = new CornerRadius(24);
-            dialog.Section.Children.Add(option);
-        }
+        var dialog = new MaterialBottomSheet(output ? "Choose Synthesizer Type" : "Choose Recognizer Type", ReducedMotion);
+        void Option(string type, string title, string hint, string icon) =>
+            dialog.AddOption("VoiceType" + type, title, hint, icon, type);
         Option("CLOUD", "Remote", output ? "Synthesize speech with a cloud text-to-speech API" : "Upload the recording to a speech-to-text API", RoundedIcons.Api);
         Option("SYSTEM", output ? "System Synthesizer" : "System Recognizer", output
             ? "Use the text-to-speech engine installed on this device" : "Use the speech service installed on this device", VoiceIcons.PhoneAndroid);

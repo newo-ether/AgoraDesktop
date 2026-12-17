@@ -61,7 +61,7 @@ public partial class MainWindow
         var values = (options["imageGenSize"]?.GetValue<string>() ?? "").Split(['x', 'X'], 2, StringSplitOptions.TrimEntries);
         TextBox SizeInput(string name, int index)
         {
-            var field = new TextBox { Name = name, Classes = { "materialField" }, PlaceholderText = "1024",
+            var field = new MaterialTextField { Name = name, PlaceholderText = "1024",
                 Text = values.ElementAtOrDefault(index) is { Length: > 0 } size ? size : "1024",
                 CornerRadius = new CornerRadius(16), FontSize = 14, LineHeight = 20, MinHeight = 56, Padding = new Thickness(16),
                 VerticalContentAlignment = VerticalAlignment.Center };

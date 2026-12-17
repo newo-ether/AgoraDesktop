@@ -96,9 +96,9 @@ public partial class MainWindow
             var snippet = (start > 0 ? "…" : "") + hit.Text[start..end] + (end < hit.Text.Length ? "…" : "");
             labels.Children.Add(Label(snippet, false, UiText.Get(hit.Role == StoredMessageRole.User ? "User" : "Model")));
         }
-        var row = new Button { Name = "DrawerHistoryResult", Content = labels, Background = Brushes.Transparent, Padding = new Thickness(12, 8),
+        var row = new MaterialButton { Name = "DrawerHistoryResult", Content = labels, Background = Brushes.Transparent, Padding = new Thickness(12, 8),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 2), Classes = { "preview" } };
+            CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 2) };
         row.Click += (_, _) =>
         {
             if (ConversationSearch.Text?.Trim() != query || _conversations.FirstOrDefault(c => c.Id == item.Id) is not { } current) return;

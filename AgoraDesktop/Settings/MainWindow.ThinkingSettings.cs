@@ -63,7 +63,7 @@ public partial class MainWindow
         var advancedContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         advancedContent.Children.Add(advancedLabel);
         advancedContent.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse("M8.12 9.29 L12 13.17 L15.88 9.29 C16.27 8.9 16.9 8.9 17.29 9.29 C17.68 9.68 17.68 10.31 17.29 10.7 L12.7 15.29 C12.31 15.68 11.68 15.68 11.29 15.29 L6.7 10.7 C6.31 10.31 6.31 9.68 6.7 9.29 C7.09 8.91 7.73 8.9 8.12 9.29 z"), RenderTransform = arrowRotation, RenderTransformOrigin = RelativePoint.Center });
-        var advanced = new Button { Name = "SettingsThinkingAdvanced", Classes = { "preview", "textAction" }, Content = advancedContent, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(20), Height = 48, Padding = new Thickness(12, 0), Margin = new Thickness(16, 0, 16, 0) };
+        var advanced = new MaterialButton { Name = "SettingsThinkingAdvanced", Classes = { "textAction" }, Content = advancedContent, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(20), Height = 48, Padding = new Thickness(12, 0), Margin = new Thickness(16, 0, 16, 0) };
         advanced.Bind(Button.ForegroundProperty, this.GetResourceObservable("Primary"));
         advanced.Click += (_, _) => { advancedOpen = !advancedOpen; advancedLabel.Text = UiText.Get(advancedOpen ? "Hide advanced" : "Advanced"); arrowRotation.Angle = advancedOpen ? 180 : 0; advancedReveal.SetExpanded(advancedOpen); };
         thinking = DesktopSettingsPage.Switch("SettingsThinkingEnabled", "Thinking", ThinkingLabel(), ThinkingSettingsIcon, () => options.Enabled, () =>

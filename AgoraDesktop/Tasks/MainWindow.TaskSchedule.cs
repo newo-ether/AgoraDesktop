@@ -73,7 +73,7 @@ public partial class MainWindow
                     }
                     else
                     {
-                        if (await TaskDatePickerAsync(draft.Date, draft.Mode == Repeat.Yearly) is not { } date) return;
+                        if (await PickDateAsync(draft.Date, draft.Mode == Repeat.Yearly) is not { } date) return;
                         draft.Date = date;
                     }
                     Build();
@@ -81,7 +81,7 @@ public partial class MainWindow
             }
             if (draft.Mode == Repeat.Custom)
             {
-                var field = cronInput = ManagementInput("TaskCron", draft.Expression);
+                var field = cronInput = MaterialControls.TextField("TaskCron", draft.Expression);
                 field.FontSize = 13;
                 field.PlaceholderText = Get("min hour day month weekday");
                 field.TextChanging += (_, _) => { draft.Expression = field.Text ?? ""; Validate(); };
@@ -92,7 +92,7 @@ public partial class MainWindow
             {
                 rows.Add(Page.Row("TaskAt", Get("At"), draft.Time.ToString("HH:mm"), RoundedIcons.Schedule, async () =>
                 {
-                    if (await TaskTimePickerAsync(draft.Time) is not { } time) return;
+                    if (await PickTimeAsync(draft.Time) is not { } time) return;
                     draft.Time = time;
                     draft.Select(draft.Mode);
                     Build();

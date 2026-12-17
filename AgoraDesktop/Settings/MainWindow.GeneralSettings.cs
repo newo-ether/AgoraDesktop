@@ -37,10 +37,10 @@ public partial class MainWindow
         foreach (var (code, name) in Languages)
         {
             string title = code == "system" ? Get(name) : name;
-            var radio = new RadioButton
+            var radio = new MaterialRadioButton
             {
                 Name = "LanguageChoice_" + code, IsChecked = Selection == code,
-                Classes = { "interactionChoice" }, HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 72, Padding = new Thickness(28, 12, 16, 12),
                 Content = new TextBlock { Text = title, FontSize = 16, FontWeight = Selection == code ? FontWeight.Bold : FontWeight.Normal },
                 GroupName = "AppLanguage"
@@ -93,7 +93,7 @@ public partial class MainWindow
                 if (!automatic) Notice(Get("You're up to date."));
                 return;
             }
-            if (await ShellConfirmAsync(Get("Update available: v%1$s").Replace("%1$s", latest.ToString()),
+            if (await ConfirmDestructiveActionAsync(Get("Update available: v%1$s").Replace("%1$s", latest.ToString()),
                 "newo-ether/AgoraDesktop", "Open", "Cancel"))
                 await Launcher.LaunchUriAsync(new Uri("https://github.com/newo-ether/AgoraDesktop/releases/latest"));
         }

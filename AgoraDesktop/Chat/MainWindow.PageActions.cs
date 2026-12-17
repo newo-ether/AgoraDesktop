@@ -41,8 +41,8 @@ public partial class MainWindow
         var body = new TextBlock { Text = "Create a copy of this conversation. The current conversation stays unchanged.", FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         body.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         dialog.Section.Children.Add(body);
-        var cancel = PageDialogAction("Cancel", "CancelFork");
-        var fork = PageDialogAction("Fork", "ConfirmFork");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelFork");
+        var fork = MaterialControls.DialogAction("Fork", "ConfirmFork");
         Agora.Storage.StoredConversation? created = null;
         cancel.Click += (_, _) => dialog.Dismiss();
         fork.Click += async (_, _) =>
@@ -72,7 +72,7 @@ public partial class MainWindow
     {
         string source = _conversationId;
         var dialog = new WebPageDialog("Share", ReducedMotion);
-        var output = new TextBox { Name = "ShareOutput", Classes = { "preview" }, IsReadOnly = true, AcceptsReturn = true,
+        var output = new MaterialPlainTextField { Name = "ShareOutput", IsReadOnly = true, AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 20, Padding = new Thickness(2),
             VerticalContentAlignment = VerticalAlignment.Top,
             MinHeight = 240, MaxHeight = ClientSize.Height * .5, Margin = new Thickness(0, 12, 0, 0), Background = Brushes.Transparent };
@@ -81,9 +81,9 @@ public partial class MainWindow
         // The browser textarea is inline-level and retains its 7px baseline descent below the box.
         var content = new Grid { Margin = new Thickness(0, 0, 0, 7) }; content.Children.Add(loading);
         dialog.Section.Children.Add(content);
-        var close = PageDialogAction("Close", "CloseShare");
-        var copy = PageDialogAction("Copy", "CopyShare");
-        var download = PageDialogAction("Download", "DownloadShare");
+        var close = MaterialControls.DialogAction("Close", "CloseShare");
+        var copy = MaterialControls.DialogAction("Copy", "CopyShare");
+        var download = MaterialControls.DialogAction("Download", "DownloadShare");
         copy.IsVisible = download.IsVisible = false;
         close.Click += (_, _) => dialog.Dismiss();
         copy.Click += async (_, _) =>

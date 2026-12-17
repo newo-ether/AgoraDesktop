@@ -183,7 +183,7 @@ public partial class MainWindow
             }
             TextBox Field(string fieldName, string? text, string label, bool multiline = false)
             {
-                var input = new TextBox { Name = fieldName, Text = text ?? "", Classes = { "preview" }, FontSize = multiline ? 12 : 16, LineHeight = multiline ? 16 : 24,
+                var input = new MaterialPlainTextField { Name = fieldName, Text = text ?? "", FontSize = multiline ? 12 : 16, LineHeight = multiline ? 16 : 24,
                     FontFamily = multiline ? FontFamily.Parse("Consolas") : FontFamily, Padding = new Thickness(16), MinHeight = multiline ? name is null ? 150 : 200 : 56,
                     MaxHeight = multiline && name is not null ? 400 : double.PositiveInfinity, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                     VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center };
@@ -212,8 +212,8 @@ public partial class MainWindow
             var viewport = new ScrollViewer { Content = fields, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
             void Resize() => viewport.MaxHeight = Math.Max(0, ClientSize.Height - 230);
             Resize(); EventHandler<SizeChangedEventArgs> resized = (_, _) => Resize(); SizeChanged += resized;
-            var cancel = PageDialogAction("Cancel", "CancelInstructionEditor");
-            var save = PageDialogAction(name is null ? "Create" : "Save", "SaveInstructionEditor");
+            var cancel = MaterialControls.DialogAction("Cancel", "CancelInstructionEditor");
+            var save = MaterialControls.DialogAction(name is null ? "Create" : "Save", "SaveInstructionEditor");
             save.IsEnabled = active || !string.IsNullOrWhiteSpace(fileName?.Text);
             if (fileName is not null) fileName.TextChanging += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(fileName.Text);
             cancel.Click += (_, _) => dialog.Dismiss();
@@ -253,8 +253,8 @@ public partial class MainWindow
         {
             var dialog = new WebPageDialog(UiText.Get(skills ? "Delete Skill?" : "Delete Memory?"), ReducedMotion, scaleFromCenter: true);
             var message = new TextBlock { Text = UiText.Get("Are you sure you want to delete '%1$s'? This cannot be undone.").Replace("%1$s", name), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
-            var cancel = PageDialogAction("Cancel", "CancelInstructionDelete");
-            var delete = PageDialogAction("Delete", "ConfirmInstructionDelete"); delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
+            var cancel = MaterialControls.DialogAction("Cancel", "CancelInstructionDelete");
+            var delete = MaterialControls.DialogAction("Delete", "ConfirmInstructionDelete"); delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
             cancel.Click += (_, _) => dialog.Dismiss();
             delete.Click += async (_, _) =>
             {

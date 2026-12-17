@@ -47,7 +47,7 @@ public partial class MainWindow
                     {
                         if (!Current() || !exists()) return;
                         string message = UiText.Get("Are you sure you want to delete \"%1$s\"?").Replace("%1$s", name);
-                        if (!await ShellConfirmAsync("Delete Shell Device?", message, "Delete", "Cancel") ||
+                        if (!await ConfirmDestructiveActionAsync("Delete Shell Device?", message, "Delete", "Cancel") ||
                             !Current() || !exists()) return;
                         try
                         {
@@ -84,20 +84,5 @@ public partial class MainWindow
             heading.Children.Add(title);
             return row;
         }
-    }
-
-    private async Task<bool> ShellConfirmAsync(string title, string message, string action, string cancelText)
-    {
-        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
-        dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-        var cancel = PageDialogAction(UiText.Get(cancelText), "CancelShellDialog");
-        var accept = PageDialogAction(UiText.Get(action), "ConfirmShellDialog");
-        accept.Bind(Button.ForegroundProperty, accept.GetResourceObservable("Error"));
-        cancel.Click += (_, _) => dialog.Dismiss();
-        accept.Click += (_, _) => dialog.Dismiss("confirm");
-        dialog.Footer.Children.Add(cancel);
-        dialog.Footer.Children.Add(accept);
-        dialog.Section.Children.Add(dialog.Footer);
-        return await OpenPageDialogAsync(dialog, cancel) == "confirm";
     }
 }

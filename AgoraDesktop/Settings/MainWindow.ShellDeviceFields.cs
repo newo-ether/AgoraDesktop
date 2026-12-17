@@ -12,7 +12,7 @@ using Avalonia.Platform.Storage;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using static AgoraDesktop.UiText;
-using static AgoraDesktop.RemoteSettingsFields;
+using static AgoraDesktop.MaterialFields;
 
 namespace AgoraDesktop;
 
@@ -94,8 +94,8 @@ public partial class MainWindow
             Margin = new Thickness(0, 12, 0, 0) };
         chip.Bind(Border.BackgroundProperty, chip.GetResourceObservable("SurfaceVariant"));
         dialog.Section.Children.Add(chip);
-        var cancel = PageDialogAction(Get("Cancel"), "CancelFingerprint");
-        var confirm = PageDialogAction(Get("Trust & Pin"), "ConfirmFingerprint");
+        var cancel = MaterialControls.DialogAction(Get("Cancel"), "CancelFingerprint");
+        var confirm = MaterialControls.DialogAction(Get("Trust & Pin"), "ConfirmFingerprint");
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) => dialog.Dismiss("pin");
         dialog.Footer.Children.Add(cancel);

@@ -87,8 +87,8 @@ public partial class MainWindow
         bool restoring = false;
         void Add(string? id)
         {
-            var choice = new RadioButton { Name = id is null ? "CompactSettingCurrentModel" : "CompactSettingModel", Tag = id, GroupName = "compact-setting-model",
-                Classes = { "interactionChoice", "promptChoice" }, IsChecked = selected == id,
+            var choice = new MaterialRadioButton { Name = id is null ? "CompactSettingCurrentModel" : "CompactSettingModel", Tag = id, GroupName = "compact-setting-model",
+                Classes = { "promptChoice" }, IsChecked = selected == id,
                 Content = new TextBlock { Text = id is null ? "Use Current Model" : names.Label(id), FontSize = 16, LineHeight = 24, TextWrapping = TextWrapping.Wrap } };
             choice.IsCheckedChanged += (_, _) =>
             {
@@ -107,7 +107,7 @@ public partial class MainWindow
             options.Children.Add(choice);
         }
         Add(null); foreach (string id in models.Order(StringComparer.Ordinal)) Add(id);
-        var cancel = PageDialogAction("Cancel", "CancelCompactSettingModel"); cancel.Click += (_, _) => dialog.Dismiss();
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelCompactSettingModel"); cancel.Click += (_, _) => dialog.Dismiss();
         dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, ClientSize.Height - 240) });
         dialog.Footer.Children.Add(cancel); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, dialog);

@@ -60,8 +60,8 @@ public partial class MainWindow
         var failure = new TextBlock { Text = "Failed", FontSize = 13, LineHeight = 19, LetterSpacing = .25, IsVisible = false };
         failure.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         dialog.Section.Children.Add(body); dialog.Section.Children.Add(failure);
-        var cancel = PageDialogAction("Cancel", "CancelDeleteCompact");
-        var confirm = PageDialogAction("Delete", "ConfirmDelete");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelDeleteCompact");
+        var confirm = MaterialControls.DialogAction("Delete", "ConfirmDelete");
         confirm.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += async (_, _) =>
@@ -125,8 +125,7 @@ public partial class MainWindow
                 new("DeleteCompactMenu", "Delete", DeleteGeometry, async () => await DeleteCompactAsync(row), idle, true)
             ]);
         };
-        var pill = new Button { Name = "CompactPill", Content = header, Classes = { "preview" },
-            CornerRadius = new CornerRadius(100), Padding = new Thickness(7, 0), MinHeight = 42,
+        var pill = new MaterialButton { Name = "CompactPill", Content = header, CornerRadius = new CornerRadius(100), Padding = new Thickness(7, 0), MinHeight = 42,
             Margin = new Thickness(0, 8), HorizontalAlignment = HorizontalAlignment.Center };
         if (row.Status == StoredMessageStatus.Error) pill.Classes.Add("compactError");
         pill.Bind(BackgroundProperty, this.GetResourceObservable(row.Status == StoredMessageStatus.Error ? "CompactErrorFill" : "Selection"));

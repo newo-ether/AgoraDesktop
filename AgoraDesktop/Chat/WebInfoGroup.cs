@@ -56,7 +56,7 @@ public sealed class WebInfoGroup : Panel
         UpdateActivity(title, loading, liveBase);
         var headerContent = new Grid { ColumnDefinitions = new ColumnDefinitions("18,8,*"), Children = { _iconSlot } };
         Grid.SetColumn(_titleStack, 2); headerContent.Children.Add(_titleStack);
-        var header = new Button { Name = "ThinkingGroup", Classes = { "preview" }, Content = headerContent,
+        var header = new MaterialButton { Name = "ThinkingGroup", Content = headerContent,
             Padding = new Thickness(12, 10, 34, 10), MinHeight = 38, CornerRadius = new CornerRadius(18),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         header.Bind(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty, this.GetResourceObservable("CardInk"));

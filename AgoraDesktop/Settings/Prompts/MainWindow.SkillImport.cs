@@ -18,29 +18,9 @@ public partial class MainWindow
         string? choice = null;
         try
         {
-            var dialog = new WebPageDialog(UiText.Get("Add Skill"), ReducedMotion) { PreferredWidth = 640 };
-            dialog.Surface.VerticalAlignment = VerticalAlignment.Bottom;
-            dialog.Surface.CornerRadius = new CornerRadius(28, 28, 0, 0);
-            dialog.Section.Margin = new Thickness(0, 0, 0, 24);
-            var heading = (TextBlock)dialog.Section.Children[0];
-            heading.FontSize = 22;
-            heading.LineHeight = 28;
-            heading.Margin = new Thickness(24, 8, 24, 16);
-            var handle = new Border { CornerRadius = new CornerRadius(2),
-                Width = 32, Height = 4, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22) };
-            handle.Bind(Border.BackgroundProperty, this.GetResourceObservable("Muted"));
-            dialog.Section.Children.Insert(0, handle);
-            void Option(string name, string title, string description, string icon, string result)
-            {
-                var row = DesktopSettingsPage.Row(name, UiText.Get(title), UiText.Get(description), icon,
-                    () => dialog.Dismiss(result), tonal: false);
-                row.Margin = new Thickness(8, 0);
-                row.Padding = new Thickness(8, 16);
-                row.CornerRadius = new CornerRadius(24);
-                dialog.Section.Children.Add(row);
-            }
-            Option("ImportSkillMarkdown", "From Markdown File", "Import an existing Markdown skill file.", RoundedIcons.Description, "import");
-            Option("CreateSkillManually", "Create Manually", "Create a skill with a name, description, and instructions.", RoundedIcons.Edit, "create");
+            var dialog = new MaterialBottomSheet("Add Skill", ReducedMotion);
+            dialog.AddOption("ImportSkillMarkdown", "From Markdown File", "Import an existing Markdown skill file.", RoundedIcons.Description, "import");
+            dialog.AddOption("CreateSkillManually", "Create Manually", "Create a skill with a name, description, and instructions.", RoundedIcons.Edit, "create");
             choice = await OpenPageDialogAsync(dialog, dialog);
             if (!InstructionPageCurrent(page, true, epoch)) return;
             if (choice == "import")

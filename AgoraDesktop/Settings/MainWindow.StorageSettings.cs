@@ -8,8 +8,10 @@ using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using static AgoraDesktop.UiText;
+using static AgoraDesktop.MaterialStats;
 using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
@@ -39,8 +41,8 @@ public partial class MainWindow
             preview.Section.Children.Add(ArchiveText(Get("Messages") + "   " + history.Messages));
             if (history.Skipped > 0)
                 preview.Section.Children.Add(ArchiveText(Get("Skipped items or unsupported attachments") + "   " + history.Skipped));
-            var cancel = PageDialogAction(Get("Cancel"), "CancelHistoryImport");
-            var import = PageDialogAction(Get("Import"), "ConfirmHistoryImport");
+            var cancel = MaterialControls.DialogAction(Get("Cancel"), "CancelHistoryImport");
+            var import = MaterialControls.DialogAction(Get("Import"), "ConfirmHistoryImport");
             cancel.Click += (_, _) => preview.Dismiss();
             import.Click += (_, _) => preview.Dismiss("import");
             preview.Footer.Children.Add(cancel); preview.Footer.Children.Add(import);
@@ -95,16 +97,16 @@ public partial class MainWindow
         remove.IsVisible = false;
         IReadOnlyList<ConversationFootprint> rows = [];
         (string Name, long Size)[] sizes = [];
-        var expanded = new HashSet<string>();
-        Page? page = null;
+        var items = new Dictionary<string, MaterialExpandableRow>();
         void Back()
         {
-            if (selected.Count > 0) { selected.Clear(); Render(); }
+            if (selected.Count > 0) { selected.Clear(); UpdateSelection(); }
             else NavigateSettings("data");
         }
+        Page page = null!;
         page = new Page(Get("Storage"), Back, () => ReducedMotion);
         _settingsDestination = "storage"; _settingsPage = page;
-        _settingsNavigation.Navigate(page, true, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
         page.HeaderActions.Children.Add(remove);
         async Task Load()
         {
@@ -115,7 +117,7 @@ public partial class MainWindow
         {
             var pending = rows.Where(r => selected.Contains(r.Chat.Id)).ToArray();
             if (pending.Length == 0 || _backupPicking) return;
-            if (!await ShellConfirmAsync(Get("Delete %1$d Conversations?").Replace("%1$d", pending.Length.ToString()),
+            if (!await ConfirmDestructiveActionAsync(Get("Delete %1$d Conversations?").Replace("%1$d", pending.Length.ToString()),
                 Get("This permanently deletes the selected conversations and their subagents."), "Delete", "Cancel") ||
                 !ReferenceEquals(page, _settingsPage)) return;
             _backupPicking = true;
@@ -138,71 +140,77 @@ public partial class MainWindow
                 catch (Exception error) { Notice(error.Message); }
             }
         };
-        void Render()
+        void UpdateSelection()
         {
-            if (page is null) return;
             remove.IsVisible = selected.Count > 0;
             page.Heading.Text = selected.Count > 0 ? Get("%1$d Selected").Replace("%1$d", selected.Count.ToString()) : Get("Storage");
+            foreach (var (id, item) in items) item.SetSelection(selected.Count > 0, selected.Contains(id));
+        }
+        static Control BreakdownBytes((string Name, long Size)[] parts, double gap) =>
+            Breakdown(parts.Select(x => (Get(x.Name), x.Size, StorageBytes(x.Size))).ToArray(), gap);
+
+        void Render()
+        {
             page.Body.Children.Clear();
-            var total = sizes.Sum(s => s.Size);
-            var summary = new StackPanel { Spacing = 6 };
-            summary.Children.Add(StatText(StorageBytes(total), 28, bold: true));
-            var track = new Grid { Height = 12, ColumnSpacing = 2, Margin = new Thickness(0, 6) };
-            summary.Children.Add(track);
-            foreach (var (name, bytes) in sizes)
-            {
-                double opacity = 1 - .16 * Array.FindIndex(sizes, f => f.Name == name);
-                if (bytes > 0)
-                {
-                    var segment = StatCard(new Grid(), "Primary", 0); segment.Opacity = opacity;
-                    Grid.SetColumn(segment, track.ColumnDefinitions.Count);
-                    track.ColumnDefinitions.Add(new ColumnDefinition(bytes / (double)total, GridUnitType.Star));
-                    track.Children.Add(segment);
-                }
-                var line = new DockPanel();
-                var dot = StatCard(new Grid(), "Primary", 0);
-                dot.Width = dot.Height = 9; dot.Opacity = opacity; dot.Margin = new Thickness(0, 0, 8, 0);
-                var size = StatText(StorageBytes(bytes), 12, "Muted");
-                DockPanel.SetDock(size, Dock.Right);
-                line.Children.Add(dot); line.Children.Add(size); line.Children.Add(StatText(Get(name)));
-                summary.Children.Add(line);
-            }
+            items.Clear();
+            var summary = new StackPanel { Spacing = 16 };
+            summary.Children.Add(StatText(StorageBytes(sizes.Sum(x => x.Size)), 28, bold: true));
+            summary.Children.Add(BreakdownBytes(sizes, 16));
             page.Body.Children.Add(Page.Group("Total", StatCard(summary)));
-            var controls = new List<Control>();
-            if (rows.Count == 0) controls.Add(StatCard(StatText(Get("No conversations"), 16, "Muted")));
-            else
+            UpdateSelection();
+            if (rows.Count == 0)
             {
-                var order = Page.Row("StorageSort", Get("Sort by"), "", null, () => { bySize = !bySize; Render(); },
-                    StatText(Get(bySize ? "Size" : "Messages"), 14, "Primary"));
-                controls.Add(order);
+                page.Body.Children.Add(Page.Group("Conversations", StatCard(StatText(Get("No conversations"), 16, "Muted"))));
+                return;
             }
-            foreach (var row in rows.OrderByDescending(r => bySize ? r.Bytes : r.Messages).ThenByDescending(r => r.Chat.LastUpdated))
+            foreach (var row in rows)
             {
-                string id = row.Chat.Id;
-                var check = new CheckBox { IsChecked = selected.Contains(id), Classes = { "interactionChoice" }, MinWidth = 32 };
-                check.IsCheckedChanged += (_, _) =>
-                {
-                    if (check.IsChecked == true) selected.Add(id); else selected.Remove(id);
-                    remove.IsVisible = selected.Count > 0;
-                    page.Heading.Text = selected.Count == 0 ? Get("Storage") : Get("%1$d Selected").Replace("%1$d", selected.Count.ToString());
-                };
-                var label = new StackPanel { Spacing = 4 };
+                var id = row.Chat.Id;
+                var label = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 12, 0) };
                 label.Children.Add(StatText(string.IsNullOrWhiteSpace(row.Chat.Title) ? Get("Untitled") : row.Chat.Title, 16));
-                label.Children.Add(StatText($"{row.Messages} {Get("Messages")} · {StorageBytes(row.Bytes)}", 13, "Muted"));
-                if (expanded.Contains(id))
-                    foreach (var (name, amount) in new[] { ("Text", row.Text), ("Tool Calls", row.Tools), ("Metadata", row.Metadata) })
-                        label.Children.Add(StatText(Get(name) + "   " + StorageBytes(amount), 13, "Muted"));
-                var detail = new Button { Content = label, Classes = { "preview" }, Padding = new Thickness(8, 4),
-                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-                detail.Click += (_, _) =>
-                {
-                    if (selected.Count > 0) check.IsChecked = !check.IsChecked;
-                    else { if (!expanded.Add(id)) expanded.Remove(id); Render(); }
-                };
-                var group = new DockPanel(); group.Children.Add(check); group.Children.Add(detail);
-                controls.Add(StatCard(group, padding: 12));
+                var count = StatText(Get("%1$d messages").Replace("%1$d", row.Messages.ToString()), 13, "Muted");
+                count.FontWeight = FontWeight.Normal;
+                label.Children.Add(count);
+                var size = StatText(StorageBytes(row.Bytes), 13, "Primary");
+                size.VerticalAlignment = VerticalAlignment.Center;
+                items[id] = new MaterialExpandableRow("StorageConversation", label, size,
+                    () => new Border { Padding = new Thickness(16, 0, 16, 16), Child = BreakdownBytes([
+                        ("Text", row.Text), ("Tool Calls", row.Tools), ("Attachments", row.Attachments),
+                        ("Embeddings", row.Embeddings), ("Metadata", row.Metadata)], 12) },
+                    ReducedMotion, () =>
+                    {
+                        if (!selected.Add(id)) selected.Remove(id);
+                        UpdateSelection();
+                    });
             }
-            page.Body.Children.Add(Page.Group("Conversations", controls.ToArray()));
+            StackPanel? group = null;
+            DesktopPillTabs? tabs = null;
+            tabs = new DesktopPillTabs([Get("Size"), Get("Messages")], "StorageSort", ReducedMotion, i =>
+            {
+                bySize = i == 0;
+                tabs!.Select(i);
+                Sort();
+            }, height: 40);
+            tabs.Select(bySize ? 0 : 1, false);
+            var sort = Page.IconFieldRow("StorageSort", SettingsSymbols.Sort, "Sort by", tabs, gap: 6);
+            group = Page.Group("Conversations", [sort, .. OrderedItems()]);
+            page.Body.Children.Add(group);
+            UpdateSelection();
+
+            IEnumerable<MaterialExpandableRow> OrderedItems() => rows
+                .OrderByDescending(r => bySize ? r.Bytes : r.Messages).ThenByDescending(r => r.Chat.LastUpdated)
+                .Select(r => items[r.Chat.Id]);
+
+            void Sort()
+            {
+                // Leave the section heading and tabs attached so the pill spring keeps running.
+                const int firstRow = 2;
+                var ordered = OrderedItems().ToArray();
+                for (int i = 0; i < ordered.Length; ++i)
+                    ordered[i].CornerRadius = Page.GroupCorners(i + 1, ordered.Length + 1);
+                group!.Children.RemoveRange(firstRow, group.Children.Count - firstRow);
+                group.Children.AddRange(ordered);
+            }
         }
         try { await Load(); }
         catch (Exception error) { if (page == _settingsPage) Notice(error.Message); }

@@ -14,10 +14,10 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private static Button PickerCell(string text, double size) => new()
+    private static Button PickerCell(string text, double size) => new MaterialButton()
     {
         Content = text, Width = size, Height = size, MinHeight = 0, MinWidth = 0,
-        Padding = default, FontSize = 14, Classes = { "preview" }, CornerRadius = new CornerRadius(size / 2),
+        Padding = default, FontSize = 14, CornerRadius = new CornerRadius(size / 2),
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
 
@@ -30,11 +30,11 @@ public partial class MainWindow
         };
     }
 
-    private async Task<DateOnly?> TaskDatePickerAsync(DateOnly date, bool yearly)
+    private async Task<DateOnly?> PickDateAsync(DateOnly date, bool yearly)
     {
         bool reduced = ReducedMotion;
         var panel = new StackPanel { Spacing = 12 };
-        var pages = new TaskPickerPages(reduced) { Name = "TaskCalendarPages" };
+        var pages = new MaterialPickerPages(reduced) { Name = "TaskCalendarPages" };
         var format = CultureInfo.CurrentCulture.DateTimeFormat;
         var title = new TextBlock { FontSize = 18, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
         if (yearly) date = new DateOnly(2000, date.Month, date.Day);
@@ -44,16 +44,15 @@ public partial class MainWindow
 
         if (yearly)
         {
-            var choose = new Button { Name = "TaskPickMonth", Classes = { "preview" }, HorizontalAlignment = HorizontalAlignment.Center,
+            var choose = new MaterialButton { Name = "TaskPickMonth", HorizontalAlignment = HorizontalAlignment.Center,
                 Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { title, ChatIcon(DownGeometry, 24) } } };
             choose.Click += (_, _) => OpenMessageMenu(choose, Enumerable.Range(1, 12).Select(month =>
                 new WebMenuItem("TaskMonth" + month, format.GetMonthName(month), "", () =>
                 {
-                    int direction = Math.Sign(month - first.Month);
-                    if (direction == 0) return;
+                    if (month == first.Month) return;
                     first = new DateOnly(2000, month, 1);
                     date = new DateOnly(2000, month, Math.Min(date.Day, DateTime.DaysInMonth(2000, month)));
-                    ShowMonth(direction);
+                    ShowMonth();
                 }, Selected: first.Month == month)));
             panel.Children.Add(choose);
         }
@@ -63,13 +62,13 @@ public partial class MainWindow
             var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,40,40"), Children = { title, prev, next } };
             Grid.SetColumn(prev, 1);
             Grid.SetColumn(next, 2);
-            prev.Click += (_, _) => { first = first.AddMonths(-1); ShowMonth(-1); };
-            next.Click += (_, _) => { first = first.AddMonths(1); ShowMonth(1); };
+            prev.Click += (_, _) => { first = first.AddMonths(-1); ShowMonth(); };
+            next.Click += (_, _) => { first = first.AddMonths(1); ShowMonth(); };
             panel.Children.Add(header);
         }
         panel.Children.Add(pages);
 
-        void ShowMonth(int direction)
+        void ShowMonth()
         {
             title.Text = yearly ? format.GetMonthName(first.Month) : first.ToString("Y");
             prev.IsEnabled = first > DateOnly.MinValue;
@@ -107,9 +106,9 @@ public partial class MainWindow
                 };
                 days.Children.Add(cell);
             }
-            pages.Show(days, direction);
+            pages.Show(days);
         }
-        ShowMonth(0);
-        return await TaskFieldDialogAsync(yearly ? "Select Month and Day" : "On", panel, picker: true) ? date : null;
+        ShowMonth();
+        return await ShowFieldDialogAsync(yearly ? "Select Month and Day" : "On", panel, picker: true) ? date : null;
     }
 }

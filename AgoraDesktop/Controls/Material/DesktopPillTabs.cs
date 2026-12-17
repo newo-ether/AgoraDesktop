@@ -12,6 +12,7 @@ namespace AgoraDesktop;
 internal sealed class DesktopPillTabs : Grid
 {
     private readonly bool reduced;
+    private readonly double radius;
     private readonly Button[] buttons;
     private readonly double[,] positions, velocities, targets;
     private readonly FrameTimer clock;
@@ -19,9 +20,10 @@ internal sealed class DesktopPillTabs : Grid
     private bool initialized;
     public bool IsTransitioning => clock.IsEnabled;
 
-    public DesktopPillTabs(string[] titles, string namePrefix, bool reduced, Action<int> selected)
+    public DesktopPillTabs(string[] titles, string namePrefix, bool reduced, Action<int> selected, double height = 44)
     {
         this.reduced = reduced;
+        radius = height / 2;
         ColumnSpacing = 6;
         buttons = new Button[titles.Length];
         positions = new double[titles.Length, 3]; velocities = new double[titles.Length, 3]; targets = new double[titles.Length, 3];
@@ -30,10 +32,10 @@ internal sealed class DesktopPillTabs : Grid
         {
             int tab = index;
             ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-            var button = new Button { Name = namePrefix + titles[index], Content = new TextBlock { Text = titles[index], FontSize = 14,
+            var button = new MaterialButton { Name = namePrefix + titles[index], Content = new TextBlock { Text = titles[index], FontSize = 14,
                 LineHeight = 20, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis }, Height = 44, MinHeight = 44, Padding = new Thickness(12, 0),
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "preview" } };
+                TextTrimming = TextTrimming.CharacterEllipsis }, Height = height, MinHeight = height, Padding = new Thickness(12, 0),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
             if (!reduced) button.Transitions = new Transitions
             {
                 new BrushTransition { Property = Button.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(220) },
@@ -52,8 +54,8 @@ internal sealed class DesktopPillTabs : Grid
         {
             bool active = tab == index; var button = buttons[tab];
             targets[tab, 0] = active ? 1.13 : 1;
-            targets[tab, 1] = active || tab == 0 ? 22 : 8;
-            targets[tab, 2] = active || tab == buttons.Length - 1 ? 22 : 8;
+            targets[tab, 1] = active || tab == 0 ? radius : 8;
+            targets[tab, 2] = active || tab == buttons.Length - 1 ? radius : 8;
             button.Bind(Button.BackgroundProperty, this.GetResourceObservable(active ? "Primary" : "SurfaceHigh"));
             button.Bind(Button.ForegroundProperty, this.GetResourceObservable(active ? "OnPrimary" : "Muted"));
             ((TextBlock)button.Content!).FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal;

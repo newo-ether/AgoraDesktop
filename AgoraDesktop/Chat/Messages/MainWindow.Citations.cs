@@ -38,9 +38,9 @@ public partial class MainWindow
 
     internal static Button SourceButton(string label, Control content)
     {
-        var button = new Button
+        var button = new MaterialButton
         {
-            Classes = { "preview" }, Content = content, CornerRadius = new CornerRadius(32), ClipToBounds = true,
+            Content = content, CornerRadius = new CornerRadius(32), ClipToBounds = true,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center,
             MinWidth = 0, MinHeight = 0
         };
@@ -104,9 +104,9 @@ public partial class MainWindow
             host.Bind(TextBlock.ForegroundProperty, host.GetResourceObservable("Muted"));
             var labels = new StackPanel { Children = { title, host } };
             Grid.SetColumn(labels, 1);
-            var button = new Button
+            var button = new MaterialButton
             {
-                Name = "CitationSource", Classes = { "preview" }, Padding = new Thickness(14, 10),
+                Name = "CitationSource", Padding = new Thickness(14, 10),
                 CornerRadius = new CornerRadius(32), ClipToBounds = true, Background = Brushes.Transparent,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Content = new Grid { ColumnDefinitions = new ColumnDefinitions("28,*"), ColumnSpacing = 12, Children = { badge, labels } }

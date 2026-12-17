@@ -132,7 +132,7 @@ public partial class MainWindow
         if (_settingsShell is null || _backupPicking || _instructionOperation) return;
         _settingsDestination = "overview";
         _settingsPage = _settingsShell.Overview;
-        _settingsShell.Navigation.Navigate(_settingsPage, false);
+        _settingsShell.Navigation.Navigate(_settingsPage);
     }
 
     private void BackFromSettingsCategory()
@@ -170,10 +170,7 @@ public partial class MainWindow
     {
         if (_settingsNavigation is null || _backupPicking || _instructionOperation || destination == _settingsDestination) return;
         if (GuardVoiceNavigation(() => NavigateSettings(destination)) || GuardMcpNavigation(() => NavigateSettings(destination)) || GuardShellNavigation(() => NavigateSettings(destination))) return;
-        bool forward = _settingsDestination is not ("management-editor" or "storage") &&
-            !((_settingsDestination == "prompt-editor" && destination == "prompts")
-                || (_settingsDestination == "provider-editor" && destination == "provider")
-                || (_settingsDestination == "provider-add" && destination == "provider"));
+        bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
         _providerEditor = null;
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
@@ -189,7 +186,7 @@ public partial class MainWindow
         else if (destination == "titlegen") RenderTitleSettings();
         else if (destination == "automation") RenderAutomationSettings();
         else if (destination == "tasks") RenderTasks();
-        else if (destination == "mcp") OpenMcpSettings(_settingsPage, forward || _managementParent != "mcp");
+        else if (destination == "mcp") OpenMcpSettings(_settingsPage, !returningToMcp);
         else if (destination == "appearance") RenderAppearanceSettings();
         else if (destination == "language") RenderLanguageSettings(_settingsPage);
         else if (destination == "about") RenderAboutSettings(_settingsPage);
@@ -210,7 +207,7 @@ public partial class MainWindow
             "data" => "import-export", "titlegen" => "title-generation", "imagegen" => "image-generation",
             "websearch" => "web-search", _ => null
         });
-        _settingsNavigation.Navigate(_settingsPage, forward, RestoreSettingsFocus, crossfade: _settingsShell?.IsWide == true && _settingsPage.TwoPane);
+        _settingsNavigation.Navigate(_settingsPage, RestoreSettingsFocus);
     }
 
     private void CloseSettings()
@@ -356,9 +353,9 @@ public partial class MainWindow
         var dialog = new WebPageDialog("Choose Backup Content", ReducedMotion);
         string[] names = ["Conversations", "Memories and Skills", "System Prompts", "Settings"];
         bool[] values = [original.Conversations, original.Memories, original.SystemPrompts, original.Settings];
-        var choices = names.Select((name, index) => new CheckBox { Name = "BackupCategory" + index, Content = name, IsChecked = values[index], Classes = { "interactionChoice" } }).ToArray();
-        var cancel = PageDialogAction("Cancel", "CancelBackupContent");
-        var accept = PageDialogAction("OK", "AcceptBackupContent");
+        var choices = names.Select((name, index) => new MaterialCheckBox { Name = "BackupCategory" + index, Content = name, IsChecked = values[index] }).ToArray();
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelBackupContent");
+        var accept = MaterialControls.DialogAction("OK", "AcceptBackupContent");
         foreach (var choice in choices)
         {
             dialog.Section.Children.Add(choice);

@@ -10,9 +10,8 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-public sealed class WebInfoItem : Button
+public sealed class WebInfoItem : MaterialButton
 {
-    protected override Type StyleKeyOverride => typeof(Button);
 
     private readonly TextBlock _title = new() { FontSize = 12, LineHeight = 17,
         FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -43,7 +42,7 @@ public sealed class WebInfoItem : Button
         _arrow.Bind(ForegroundProperty, this.GetResourceObservable("DisclosureInk"));
         Content = _layout;
         _icon.IsVisible = _arrow.IsVisible = false;
-        Classes.Add("preview"); Padding = new Thickness(10, 8); CornerRadius = new CornerRadius(18);
+        Padding = new Thickness(10, 8); CornerRadius = new CornerRadius(18);
         HorizontalAlignment = HorizontalAlignment.Stretch;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         MinHeight = 0;

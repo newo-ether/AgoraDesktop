@@ -127,8 +127,7 @@ public partial class MainWindow
         }
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,8,Auto"), Children = { icon, labels, actions } };
         Grid.SetColumn(labels, 2); Grid.SetColumn(actions, 4);
-        var row = new Button { Name = "SettingsTask", Tag = task.Id, Content = grid, Classes = { "preview" },
-            Padding = new Thickness(18, 14, 6, 14), HorizontalAlignment = HorizontalAlignment.Stretch,
+        var row = new MaterialButton { Name = "SettingsTask", Tag = task.Id, Content = grid, Padding = new Thickness(18, 14, 6, 14), HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
         row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
         Avalonia.Automation.AutomationProperties.SetName(row, task.Name);
@@ -165,8 +164,8 @@ public partial class MainWindow
     {
         var dialog = new WebPageDialog(Get(title), ReducedMotion);
         dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-        var cancel = PageDialogAction(cancelText, "CancelTaskAction");
-        var confirm = PageDialogAction(action, "ConfirmTaskAction");
+        var cancel = MaterialControls.DialogAction(cancelText, "CancelTaskAction");
+        var confirm = MaterialControls.DialogAction(action, "ConfirmTaskAction");
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) => dialog.Dismiss("confirmed");

@@ -16,7 +16,7 @@ public partial class MainWindow
     private JsonElement[]? _detailGroup;
     private string _detailGroupTitle = "";
     private bool _detailListFirst;
-    private FrameTimer? _detailPageTimer;
+    private MaterialPageFade? _detailPageFade;
 
     private void ShowGroupDetails(StoredMessage row, JsonElement selected)
     {
@@ -68,7 +68,7 @@ public partial class MainWindow
         if (_detailGroup is null) return;
         DetailBack.IsVisible = false;
         DetailTitle.Text = _detailGroupTitle;
-        DetailContent.Children.Clear();
+        BeginDetailPageChange(animate);
         DetailScroll.Margin = new Thickness(20, 8, 20, 24);
         DetailScroll.Offset = default;
         for (int index = 0; index < _detailGroup.Length; index++)
@@ -94,8 +94,7 @@ public partial class MainWindow
             Grid.SetColumn(arrow, 4); layout.Children.Add(arrow);
             var corners = _detailGroup.Length == 1 ? new CornerRadius(24) : index == 0 ? new CornerRadius(24, 24, 5, 5)
                 : index == _detailGroup.Length - 1 ? new CornerRadius(5, 5, 24, 24) : new CornerRadius(5);
-            var button = new Button { Name = "DetailListItem", Content = layout, Classes = { "preview" },
-                CornerRadius = corners, Padding = new Thickness(10), Margin = new Thickness(0, index == 0 ? 0 : 2, 0, 0),
+            var button = new MaterialButton { Name = "DetailListItem", Content = layout, CornerRadius = corners, Padding = new Thickness(10), Margin = new Thickness(0, index == 0 ? 0 : 2, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             button.Bind(BackgroundProperty, this.GetResourceObservable("DetailRowFill"));
             button.Click += (_, e) =>
@@ -103,41 +102,37 @@ public partial class MainWindow
                 e.Handled = true;
                 DetailBack.IsVisible = true;
                 DetailTitle.Text = SegmentTitle(segment);
-                DetailContent.Children.Clear();
+                BeginDetailPageChange(true);
                 DetailScroll.Margin = new Thickness(24, 4, 24, 32);
                 DetailScroll.Offset = default;
                 RenderSegmentDetails(segment);
-                AnimateDetailPage(false);
                 CloseDetails.Focus();
             };
             DetailContent.Children.Add(button);
         }
-        if (animate) AnimateDetailPage(true);
         CloseDetails.Focus();
     }
 
-    private void AnimateDetailPage(bool list)
+    private void BeginDetailPageChange(bool animate)
     {
-        _detailPageTimer?.Stop();
-        if (ReducedMotion)
+        _detailPageFade?.Finish();
+        if (!animate || ReducedMotion || DetailContent.Children.Count == 0)
         {
-            DetailContent.Opacity = 1; DetailContent.RenderTransform = null; return;
+            DetailContent.Children.Clear();
+            return;
         }
-        var transform = new TranslateTransform();
-        DetailContent.RenderTransform = transform;
-        DetailContent.Opacity = 0;
-        double from = Math.Max(0, DetailScroll.Bounds.Width) * (list ? -.33 : 1);
-        var started = DateTime.UtcNow;
-        var ease = MotionClock.Bezier(0, 0, .58, 1);
-        _detailPageTimer = new FrameTimer(this, () =>
-        {
-            double elapsed = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / 240);
-            double progress = ease.Ease(elapsed);
-            DetailContent.Opacity = progress;
-            transform.X = from * (1 - progress);
-            if (elapsed >= 1) _detailPageTimer?.Stop();
-        });
-        transform.X = from;
-        _detailPageTimer.Start();
+
+        // Keep the outgoing viewport at its own scroll position while the next page starts at the top.
+        var previous = new StackPanel { Spacing = DetailContent.Spacing, Width = DetailContent.Bounds.Width };
+        var rows = DetailContent.Children.ToArray();
+        DetailContent.Children.Clear();
+        previous.Children.AddRange(rows);
+        var layer = new Canvas { ClipToBounds = true, Margin = DetailScroll.Margin, Children = { previous } };
+        Canvas.SetTop(previous, -DetailScroll.Offset.Y);
+        var host = (Grid)DetailScroll.Parent!;
+        Grid.SetRow(layer, Grid.GetRow(DetailScroll));
+        host.Children.Insert(host.Children.IndexOf(DetailScroll), layer);
+        _detailPageFade ??= new MaterialPageFade(this);
+        _detailPageFade.Start(layer, DetailContent, () => host.Children.Remove(layer));
     }
 }

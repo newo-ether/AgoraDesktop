@@ -5,7 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using static AgoraDesktop.RemoteSettingsFields;
+using static AgoraDesktop.MaterialFields;
 using static AgoraDesktop.UiText;
 using Page = AgoraDesktop.DesktopSettingsPage;
 

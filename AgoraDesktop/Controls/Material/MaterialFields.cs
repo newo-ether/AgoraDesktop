@@ -7,8 +7,7 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-// Shared network settings fields for Shell, Proxy, Web Search and MCP.
-internal static class RemoteSettingsFields
+internal static class MaterialFields
 {
     internal static TextBlock FieldHeading(string label) => new()
     {
@@ -16,10 +15,10 @@ internal static class RemoteSettingsFields
         TextWrapping = TextWrapping.Wrap
     };
 
-    internal static Border FieldGroup(string name, string icon, Control content)
+    internal static Border FieldGroup(string name, string icon, Control content, double iconTop = 0)
     {
         var leading = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(icon),
-            VerticalAlignment = VerticalAlignment.Top };
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, iconTop, 0, 0) };
         leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
         Grid.SetColumn(content, 2);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*"), Children = { leading, content } };
@@ -37,10 +36,9 @@ internal static class RemoteSettingsFields
 
     internal static TextBox Input(string name, string? initial = null, string? hint = null)
     {
-        var box = new TextBox
+        var box = new MaterialTextField
         {
-            Name = name, Text = initial ?? "", PlaceholderText = hint, Classes = { "materialField" },
-            MinHeight = 56, MaxHeight = 56, Padding = new Thickness(15, 0), FontSize = 13, LetterSpacing = .25,
+            Name = name, Text = initial ?? "", PlaceholderText = hint, MinHeight = 56, MaxHeight = 56, Padding = new Thickness(15, 0), FontSize = 13, LetterSpacing = .25,
             TextWrapping = TextWrapping.NoWrap, VerticalContentAlignment = VerticalAlignment.Center
         };
         box.Bind(TextBox.ForegroundProperty, box.GetResourceObservable("Muted"));
@@ -76,8 +74,7 @@ internal static class RemoteSettingsFields
 
     internal static Control Row(string name, string icon, string label, Control content, double gap = 8)
     {
-        var row = DesktopSettingsPage.IconFieldRow(name, icon, Get(label), content);
-        content.Margin = new Thickness(0, gap, 0, 0);
+        var row = DesktopSettingsPage.IconFieldRow(name, icon, label, content, gap);
         if (content is WebOutlinedField field && field.Children[0] is TextBox input)
             AutomationProperties.SetName(input, Get(label));
         return row;

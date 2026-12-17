@@ -30,8 +30,8 @@ internal static class SettingsControls
         grid.Children.Add(Glyph(path));
         Grid.SetColumn(label, 1); grid.Children.Add(label);
         if (trailing is not null) { Grid.SetColumn(trailing, 2); grid.Children.Add(trailing); }
-        return new Button { Content = grid, MinHeight = 72, Padding = new Thickness(16, 12),
+        return new MaterialButton { Content = grid, MinHeight = 72, Padding = new Thickness(16, 12),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Classes = { "preview", "settingsRow" } };
+            Classes = { "settingsRow" } };
     }
 }

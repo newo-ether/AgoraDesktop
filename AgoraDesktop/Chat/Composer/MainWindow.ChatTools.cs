@@ -220,7 +220,7 @@ public partial class MainWindow
             var caption = new TextBlock { Text = advanced ? "Hide advanced" : "Advanced", FontSize = 13,
                 LineHeight = 18, FontWeight = FontWeight.Medium };
             var arrow = ChatIcon(advanced ? ChevronUpIcon : ChevronDownIcon, 18);
-            var button = new Button { Name = "ThinkingAdvanced", Classes = { "preview" }, HorizontalAlignment = HorizontalAlignment.Left,
+            var button = new MaterialButton { Name = "ThinkingAdvanced", HorizontalAlignment = HorizontalAlignment.Left,
                 Height = 48, CornerRadius = new CornerRadius(20), Padding = new Thickness(12, 0), Content = new StackPanel { Orientation = Orientation.Horizontal,
                     Spacing = 4, Children = { caption, arrow } } };
             button.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
@@ -311,8 +311,7 @@ public partial class MainWindow
                     TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2,
                     IsVisible = !string.IsNullOrWhiteSpace(tool.Description) };
                 description.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-                var row = new Button { Name = "Tool_" + tool.Name, Classes = { "preview" },
-                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                var row = new MaterialButton { Name = "Tool_" + tool.Name, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Padding = new Thickness(12, 8), Content = new StackPanel { Spacing = 2, Children = { heading, description } } };
                 row.Click += (_, _) => description.MaxLines = description.MaxLines == 2 ? 0 : 2;
                 tools.Children.Add(row);

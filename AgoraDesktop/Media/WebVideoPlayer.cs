@@ -52,7 +52,7 @@ internal sealed class WebVideoPlayer : Grid
         _muteIcon = new WebIcon { Width = 20, Height = 20 };
         Button Command(string name, WebIcon icon)
         {
-            var button = new Button { Name = name, Classes = { "preview" }, Width = 40, Height = 40, CornerRadius = new CornerRadius(20),
+            var button = new MaterialButton { Name = name, Width = 40, Height = 40, CornerRadius = new CornerRadius(20),
                 Foreground = Brushes.White, Content = icon, VerticalAlignment = VerticalAlignment.Center, IsEnabled = false };
             return button;
         }

@@ -8,7 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Fields = AgoraDesktop.RemoteSettingsFields;
+using Fields = AgoraDesktop.MaterialFields;
 using Page = AgoraDesktop.DesktopSettingsPage;
 using static AgoraDesktop.UiText;
 
@@ -168,17 +168,17 @@ public partial class MainWindow
                 FontWeight = provider == current ? FontWeight.Bold : FontWeight.Normal };
             var summary = new TextBlock { Text = Get(description), FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
             summary.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-            var item = new RadioButton
+            var item = new MaterialRadioButton
             {
                 Name = "WebProvider_" + provider, IsChecked = current == provider, GroupName = "SearchProviders",
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Classes = { "interactionChoice" }, MinHeight = 80, Padding = new Thickness(28, 16, 16, 16),
+                MinHeight = 80, Padding = new Thickness(28, 16, 16, 16),
                 Content = new StackPanel { Margin = new Thickness(16, 0, 0, 0), Spacing = 3, Children = { title, summary } }
             };
             item.Click += (_, _) => dialog.Dismiss(provider);
             options.Children.Add(item);
         }
-        var cancel = PageDialogAction("Cancel", "CancelWebProvider");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelWebProvider");
         cancel.Click += (_, _) => dialog.Dismiss();
         var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(ClientSize.Height - 240, 112, 480) };
         SmoothScroll.Attach(scroll, () => ReducedMotion);

@@ -9,12 +9,11 @@ using Avalonia.Media;
 namespace AgoraDesktop;
 
 // SettingsModelsPage.kt crossfades just the headline and leading icon together.
-internal sealed class DesktopModelSyncButton : Button
+internal sealed class MaterialSyncButton : MaterialButton
 {
-    protected override Type StyleKeyOverride => typeof(Button);
 
-    private readonly TextBlock idle = Headline("Sync from All Providers");
-    private readonly TextBlock busy = Headline("Syncing...");
+    private readonly TextBlock idle;
+    private readonly TextBlock busy;
     private readonly WebIcon refresh = new() { Width = 24, Height = 24, Data = StreamGeometry.Parse(SettingsControls.RefreshIcon) };
     private readonly WebCircularProgress spinner;
     private readonly FrameTimer clock;
@@ -22,22 +21,24 @@ internal sealed class DesktopModelSyncButton : Button
     private double from, target;
     private long started;
 
-    public DesktopModelSyncButton(bool syncing, bool reduced, double? previous = null)
+    public MaterialSyncButton(string name, string title, string busyTitle, string summary, string spinnerName,
+        bool syncing, bool reduced, double? previous = null)
     {
-        Name = "SettingsModelsSync";
-        Classes.Add("preview");
+        Name = name;
+        idle = Headline(title);
+        busy = Headline(busyTitle);
         Padding = new Thickness(16);
         HorizontalAlignment = HorizontalAlignment.Stretch;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         this.Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));
 
-        spinner = new WebCircularProgress(24, 2.5, reduced) { Name = "ModelSyncSpinner" };
+        spinner = new WebCircularProgress(24, 2.5, reduced) { Name = spinnerName };
         spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         refresh.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
         var leading = new Grid { Width = 24, Height = 24, Children = { refresh, spinner } };
         var description = new TextBlock
         {
-            Text = UiText.Get("Fetch the latest model list for all configured APIs"),
+            Text = UiText.Get(summary),
             FontSize = 14, LineHeight = 16, TextWrapping = TextWrapping.Wrap
         };
         description.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));

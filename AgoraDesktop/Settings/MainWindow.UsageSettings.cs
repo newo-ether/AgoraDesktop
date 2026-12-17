@@ -13,45 +13,13 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using static AgoraDesktop.UiText;
+using static AgoraDesktop.MaterialStats;
 using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private static TextBlock StatText(string label, int size = 13, string color = "OnSurface", bool bold = false)
-    {
-        var text = new TextBlock { Text = label, FontSize = size, LineHeight = size * 1.3,
-            FontWeight = bold ? FontWeight.Bold : FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis };
-        text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable(color));
-        return text;
-    }
-
-    private static Border StatCard(Control child, string color = "Tonal1", int padding = 16)
-    {
-        var card = new Border { Child = child, Padding = new Thickness(padding), CornerRadius = new CornerRadius(24) };
-        card.Bind(Border.BackgroundProperty, card.GetResourceObservable(color));
-        return card;
-    }
-
-    private static Control StatGrid(params (string Icon, string Label, string Count)[] stats)
-    {
-        var panel = new Grid { ColumnDefinitions = new("*,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 2, RowSpacing = 2 };
-        for (int i = 0; i < stats.Length; i++)
-        {
-            var stat = stats[i];
-            var icon = new WebIcon { Data = StreamGeometry.Parse(stat.Icon), Width = 20, Height = 20,
-                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
-            icon.Bind(WebIcon.ForegroundProperty, panel.GetResourceObservable("Primary"));
-            var card = StatCard(new StackPanel { Children = { icon, StatText(stat.Count, 24, bold: true), StatText(Get(stat.Label), 13, "Muted") } });
-            card.CornerRadius = new(i == 0 ? 24 : 5, i == 1 ? 24 : 5, i == 3 ? 24 : 5, i == 2 ? 24 : 5);
-            Grid.SetRow(card, i / 2);
-            Grid.SetColumn(card, i % 2);
-            panel.Children.Add(card);
-        }
-        return panel;
-    }
-
     private static string StatCount(long n) => n switch
     {
         >= 1_000_000_000 => $"{n / 1e9:0.#}B", >= 1_000_000 => $"{n / 1e6:0.#}M", >= 1000 => $"{n / 1e3:0.#}K", _ => n.ToString()
@@ -104,26 +72,10 @@ public partial class MainWindow
             shares.Children.Add(StatText(Get("Total Tokens") + "   " + StatCount(sum), 16, bold: true));
             var shown = stats.Models.Length > 6 ? stats.Models.Take(5).Append(new UsageModel(Get("Other"),
                 stats.Models.Skip(5).Sum(m => m.Tokens), stats.Models.Skip(5).Sum(m => m.Requests))) : stats.Models;
-            var track = new Grid { Height = 16, ColumnSpacing = 2 };
-            shares.Children.Add(track);
-            int i = 0;
             var names = _runtime.ReadModelNames();
-            foreach (var m in shown)
-            {
-                var portion = sum > 0 ? m.Tokens / (double)sum : 0;
-                var opacity = 1 - .14 * i;
-                track.ColumnDefinitions.Add(new ColumnDefinition(portion, GridUnitType.Star));
-                var bar = StatCard(new Grid(), "Primary", 0); bar.Opacity = opacity;
-                Grid.SetColumn(bar, i++); track.Children.Add(bar);
-                var row = new Grid { ColumnDefinitions = new("12,*,Auto"), ColumnSpacing = 10 };
-                var dot = StatCard(new Grid(), "Primary", 0); dot.Opacity = opacity; dot.Height = 12;
-                row.Children.Add(dot);
-                var label = StatText(m.Model == Get("Other") ? m.Model : names.Label(m.Model), 14);
-                Grid.SetColumn(label, 1); row.Children.Add(label);
-                var amount = StatText($"{StatCount(m.Tokens)}   {portion * 100:F1}%");
-                Grid.SetColumn(amount, 2); row.Children.Add(amount);
-                shares.Children.Add(row);
-            }
+            shares.Children.Add(Breakdown(shown.Select(m =>
+                (m.Model == Get("Other") ? m.Model : names.Label(m.Model), m.Tokens,
+                 $"{StatCount(m.Tokens)}   {(sum > 0 ? m.Tokens * 100d / sum : 0):F1}%")).ToArray()));
             models.Content = shares;
         }
 

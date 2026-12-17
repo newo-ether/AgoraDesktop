@@ -75,8 +75,8 @@ public partial class MainWindow
         slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Commit(), RoutingStrategies.Bubble, handledEventsToo: true);
         slider.KeyUp += (_, _) => Commit();
         slider.LostFocus += (_, _) => Commit();
-        return RemoteSettingsFields.FieldGroup(key + "Row", CompareTextPath, new StackPanel
-            { Children = { RemoteSettingsFields.FieldHeading(title), label, slider } });
+        return MaterialFields.FieldGroup(key + "Row", CompareTextPath, new StackPanel
+            { Children = { MaterialFields.FieldHeading(title), label, slider } });
     }
 
     // Compose ModelSearchIcon layers, its circular cutout, and the shifted lens.

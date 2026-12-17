@@ -34,7 +34,7 @@ public sealed class DesktopSettingsShell : Grid
         Name = "SettingsShell";
         this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
 
-        Navigation = new DesktopSettingsNavigation(reduced);
+        Navigation = new DesktopSettingsNavigation();
         Grid.SetColumn(Navigation, 1);
         Children.Add(Navigation);
         pane = new Border
@@ -142,7 +142,7 @@ public sealed class DesktopSettingsShell : Grid
             Children = { label, summary } };
         Grid.SetColumn(labels, 2);
         var content = new Grid { ColumnDefinitions = new ColumnDefinitions("22,12,*"), Children = { icon, labels } };
-        var button = new Button
+        var button = new MaterialButton
         {
             Name = "SettingsNav" + category.Key,
             Content = content,
@@ -151,7 +151,7 @@ public sealed class DesktopSettingsShell : Grid
             CornerRadius = new CornerRadius(24),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Classes = { "preview", "settingsNav" }
+            Classes = { "settingsNav" }
         };
         AutomationProperties.SetName(button, category.Title);
         button.Click += (_, _) => category.Select();

@@ -75,7 +75,7 @@ public partial class MainWindow
         _detailFocusReturn = FocusManager?.GetFocusedElement();
         _detailGroup = null; _detailListFirst = false;
         DetailBack.IsVisible = false;
-        _detailPageTimer?.Stop();
+        _detailPageFade?.Finish();
         DetailContent.Opacity = 1; DetailContent.RenderTransform = null;
         DetailScroll.Margin = new Thickness(24, 4, 24, 32);
         _detailsExpanded = false; _detailClosing = false;
@@ -103,7 +103,7 @@ public partial class MainWindow
     private void HideDetails()
     {
         if (!DetailLayer.IsVisible || _detailClosing) return;
-        _detailPageTimer?.Stop();
+        _detailPageFade?.Finish();
         _detailClosing = true; DetailSurface.IsHitTestVisible = false;
         DetailHandle.Focus();
         AnimateDetails(0);

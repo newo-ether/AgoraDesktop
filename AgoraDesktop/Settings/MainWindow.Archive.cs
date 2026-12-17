@@ -64,8 +64,8 @@ public partial class MainWindow
                     : category == "settings" ? "Replace resets portable settings only. Imported tools and connections are not enabled." : "Replace removes existing System Prompts."));
             }
             NativeImportStrategy Strategy(string category) => decisions.TryGetValue(category, out var read) ? read() : NativeImportStrategy.Skip;
-            var cancel = PageDialogAction("Cancel", "CancelArchiveImport");
-            var import = PageDialogAction("Import", "ConfirmArchiveImport");
+            var cancel = MaterialControls.DialogAction("Cancel", "CancelArchiveImport");
+            var import = MaterialControls.DialogAction("Import", "ConfirmArchiveImport");
             import.IsEnabled = decisions.Count > 0;
             cancel.Click += (_, _) => dialog.Dismiss(); import.Click += (_, _) => dialog.Dismiss("import");
             dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(import); dialog.Section.Children.Add(dialog.Footer);
@@ -87,9 +87,9 @@ public partial class MainWindow
         var strategies = new StackPanel { Spacing = 4, Margin = new Thickness(0, 16, 0, 0) };
         var heading = ArchiveText(label); heading.Margin = default; strategies.Children.Add(heading);
         string group = prefix == "Archive" ? "archive-strategy" : prefix + "-strategy";
-        var skip = new RadioButton { Name = prefix + "Skip", Content = "Skip", GroupName = group, Classes = { "interactionChoice" } };
-        var merge = new RadioButton { Name = prefix + "Merge", Content = "Merge", GroupName = group, Classes = { "interactionChoice" }, IsChecked = true };
-        var replace = new RadioButton { Name = prefix + "Replace", Content = "Replace", GroupName = group, Classes = { "interactionChoice" } };
+        var skip = new MaterialRadioButton { Name = prefix + "Skip", Content = "Skip", GroupName = group };
+        var merge = new MaterialRadioButton { Name = prefix + "Merge", Content = "Merge", GroupName = group, IsChecked = true };
+        var replace = new MaterialRadioButton { Name = prefix + "Replace", Content = "Replace", GroupName = group };
         strategies.Children.Add(skip); strategies.Children.Add(merge); strategies.Children.Add(replace); dialog.Section.Children.Add(strategies);
         var warning = ArchiveText(warningText); warning.IsVisible = false;
         warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Error"));
@@ -121,12 +121,12 @@ public partial class MainWindow
     private async Task<NativeExportSelection?> ExportArchiveCategoriesAsync()
     {
         var dialog = new WebPageDialog("Export .agora", ReducedMotion);
-        var conversations = new CheckBox { Name = "ExportConversations", Content = "Conversations", IsChecked = true, Classes = { "interactionChoice" } };
-        var memories = new CheckBox { Name = "ExportMemories", Content = "Memories and Skills", IsChecked = true, Classes = { "interactionChoice" } };
-        var prompts = new CheckBox { Name = "ExportPrompts", Content = "System Prompts", IsChecked = true, Classes = { "interactionChoice" } };
-        var settings = new CheckBox { Name = "ExportSettings", Content = "Settings", IsChecked = true, Classes = { "interactionChoice" } };
+        var conversations = new MaterialCheckBox { Name = "ExportConversations", Content = "Conversations", IsChecked = true };
+        var memories = new MaterialCheckBox { Name = "ExportMemories", Content = "Memories and Skills", IsChecked = true };
+        var prompts = new MaterialCheckBox { Name = "ExportPrompts", Content = "System Prompts", IsChecked = true };
+        var settings = new MaterialCheckBox { Name = "ExportSettings", Content = "Settings", IsChecked = true };
         dialog.Section.Children.Add(conversations); dialog.Section.Children.Add(memories); dialog.Section.Children.Add(prompts); dialog.Section.Children.Add(settings);
-        var cancel = PageDialogAction("Cancel", "CancelArchiveExport"); var next = PageDialogAction("Export", "ConfirmArchiveExport");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelArchiveExport"); var next = MaterialControls.DialogAction("Export", "ConfirmArchiveExport");
         void Update() => next.IsEnabled = conversations.IsChecked == true || memories.IsChecked == true || prompts.IsChecked == true || settings.IsChecked == true;
         conversations.IsCheckedChanged += (_, _) => Update(); memories.IsCheckedChanged += (_, _) => Update(); prompts.IsCheckedChanged += (_, _) => Update(); settings.IsCheckedChanged += (_, _) => Update();
         cancel.Click += (_, _) => dialog.Dismiss(); next.Click += (_, _) => dialog.Dismiss("export");
@@ -153,7 +153,7 @@ public partial class MainWindow
         if (result.SystemPrompts != 0) dialog.Section.Children.Add(ArchiveText("System Prompts: " + result.SystemPrompts));
         if (result.Settings != 0) dialog.Section.Children.Add(ArchiveText("Settings: " + result.Settings));
         foreach (string warning in result.Warnings) dialog.Section.Children.Add(ArchiveText(warning));
-        var close = PageDialogAction("Close", "CloseArchiveResult"); close.Click += (_, _) => dialog.Dismiss();
+        var close = MaterialControls.DialogAction("Close", "CloseArchiveResult"); close.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(close); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, dialog);
     }

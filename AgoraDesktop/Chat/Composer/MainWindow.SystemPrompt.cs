@@ -24,8 +24,8 @@ public partial class MainWindow
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         void Add(string? id, string title)
         {
-            var choice = new RadioButton { Name = id is null ? "GlobalPromptOption" : null, GroupName = "conversation-system-prompt",
-                Classes = { "interactionChoice", "promptChoice" }, IsChecked = selected == id,
+            var choice = new MaterialRadioButton { Name = id is null ? "GlobalPromptOption" : null, GroupName = "conversation-system-prompt",
+                Classes = { "promptChoice" }, IsChecked = selected == id,
                 Content = new TextBlock { Text = title, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap } };
             AutomationProperties.SetName(choice, title);
             choice.IsCheckedChanged += (_, _) => { if (choice.IsChecked == true) selected = id; };
@@ -34,8 +34,8 @@ public partial class MainWindow
         Add(null, "Global Default (" + (prompts.FirstOrDefault(item => item.Id == active)?.Title ?? "No system prompt") + ")");
         foreach (var item in prompts) Add(item.Id, item.Title);
         dialog.Section.Children.Add(viewport);
-        var cancel = PageDialogAction("Cancel", "CancelSystemPrompt");
-        var save = PageDialogAction("Save", "SaveSystemPrompt");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelSystemPrompt");
+        var save = MaterialControls.DialogAction("Save", "SaveSystemPrompt");
         cancel.Click += (_, _) => dialog.Dismiss();
         save.Click += async (_, _) =>
         {

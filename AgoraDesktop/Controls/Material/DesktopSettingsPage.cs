@@ -107,23 +107,16 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     /// <summary>One SettingsIconContent row: a primary leading icon beside a caption and the field below it.</summary>
-    public static Control IconFieldRow(string name, string icon, string caption, Control field)
+    public static Control IconFieldRow(string name, string icon, string caption, Control field, double gap = 4)
     {
-        var leading = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(icon),
-            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
-        leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
-        var labels = new StackPanel();
-        var heading = new TextBlock { Text = UiText.Get(caption), FontSize = 16, LineHeight = 20, LetterSpacing = .5, FontWeight = FontWeight.Medium };
+        var heading = MaterialFields.FieldHeading(caption);
         heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("OnSurface"));
-        labels.Children.Add(heading);
-        field.Margin = new Thickness(0, 4, 0, 0);
-        labels.Children.Add(field);
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*") };
-        grid.Children.Add(leading); Grid.SetColumn(labels, 2); grid.Children.Add(labels);
-        var row = new Border { Name = name, Child = grid, Padding = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Stretch };
-        row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
-        return row;
+        field.Margin = new Thickness(0, gap, 0, 0);
+        return MaterialFields.FieldGroup(name, icon, new StackPanel { Children = { heading, field } }, 2);
     }
+
+    internal static CornerRadius GroupCorners(int i, int length) =>
+        new CornerRadius(i == 0 ? 24 : 5, i == 0 ? 24 : 5, i == length - 1 ? 24 : 5, i == length - 1 ? 24 : 5);
 
     public static StackPanel Group(string? title, params Control[] rows)
     {
@@ -137,7 +130,7 @@ public sealed class DesktopSettingsPage : Grid
         }
         for (int i = 0; i < rows.Length; i++)
         {
-            var corners = new CornerRadius(i == 0 ? 24 : 5, i == 0 ? 24 : 5, i == rows.Length - 1 ? 24 : 5, i == rows.Length - 1 ? 24 : 5);
+            var corners = GroupCorners(i, rows.Length);
             if (rows[i] is Button button) button.CornerRadius = corners;
             else if (rows[i] is Border border) border.CornerRadius = corners;
             else if (rows[i] is DesktopModelGroup models) models.SetCorners(corners);
@@ -171,7 +164,7 @@ public sealed class DesktopSettingsPage : Grid
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         content.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(SettingsControls.AddIcon), VerticalAlignment = VerticalAlignment.Center });
         content.Children.Add(new TextBlock { Text = label, FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center });
-        var button = new Button { Name = name, MinHeight = 56, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "preview" } };
+        var button = new MaterialButton { Name = name, MinHeight = 56, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch };
         button.Bind(Button.ForegroundProperty, button.GetResourceObservable("Primary"));
         button.Bind(Button.BackgroundProperty, button.GetResourceObservable("Tonal1"));
         button.Click += (_, _) => action();
@@ -207,7 +200,7 @@ public sealed class DesktopSettingsPage : Grid
             FontSize = 12, FontWeight = FontWeight.Normal, LineHeight = 16, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis, Opacity = .72 };
         preview.Bind(TextBlock.ForegroundProperty, preview.GetResourceObservable("Muted"));
-        var row = new Button();
+        var row = new MaterialButton();
         ConfigureRow(row, name, UiText.Get(title), UiText.Get(description), RoundedIcons.Psychology, null, true, preview);
         row.Click += (_, _) => edit();
         return row;
@@ -216,7 +209,7 @@ public sealed class DesktopSettingsPage : Grid
     public static Button Row(string name, string title, string summary, string? path, Action action, Control? trailing = null,
         bool tonal = true, bool compactLabels = false)
     {
-        var row = new Button();
+        var row = new MaterialButton();
         ConfigureRow(row, name, title, summary, path, trailing, tonal, compactLabels: compactLabels);
         row.Click += (_, _) => action();
         return row;
@@ -253,7 +246,7 @@ public sealed class DesktopSettingsPage : Grid
         row.Name = name; row.Content = content;
         row.Padding = path is null ? new Thickness(32, vertical, 16, vertical) : new Thickness(16, vertical, 16, vertical);
         row.HorizontalAlignment = HorizontalAlignment.Stretch; row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        row.Classes.Add("preview");
+        if (row is ToggleButton) row.Classes.Add("preview");
         if (tonal) row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
         AutomationProperties.SetName(row, title);
     }

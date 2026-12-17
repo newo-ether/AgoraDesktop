@@ -29,8 +29,8 @@ public partial class MainWindow
         var panel = new StackPanel { Spacing = 0 };
         panel.Children.Add(new TextBlock { Text = question.Question, FontSize = 14, LineHeight = 20,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
-        var text = new TextBox { Name = "QuestionAnswer", Text = answer.Text ?? "", PlaceholderText = UiText.Get("Your answer..."),
-            Classes = { "materialField", "interactionAnswer" }, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        var text = new MaterialTextField { Name = "QuestionAnswer", Text = answer.Text ?? "", PlaceholderText = UiText.Get("Your answer..."),
+            Classes = { "interactionAnswer" }, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             IsVisible = draft.Own[page], MaxHeight = 114, Margin = new Thickness(0, 10, 0, 0) };
         var optionControls = new List<ToggleButton>();
         var send = InteractionAction("Send", "SendAnswers", true);
@@ -46,8 +46,7 @@ public partial class MainWindow
         }
         ToggleButton Choice(string label, bool chosen)
         {
-            ToggleButton control = question.AllowMultiple ? new CheckBox() : new RadioButton();
-            control.Classes.Add("interactionChoice");
+            ToggleButton control = question.AllowMultiple ? new MaterialCheckBox() : new MaterialRadioButton();
             control.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20 };
             control.IsChecked = chosen;
             panel.Children.Add(control);

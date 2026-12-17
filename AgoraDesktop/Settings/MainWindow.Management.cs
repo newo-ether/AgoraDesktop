@@ -14,13 +14,6 @@ public partial class MainWindow
 {
     private string _managementParent = "";
 
-    private static TextBox ManagementInput(string name, string? value = null, bool multi = false, bool secret = false)
-        => new() { Name = name, Text = value ?? "", Classes = { "materialField" },
-            PasswordChar = secret ? '●' : '\0', AcceptsReturn = multi,
-            TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            MinHeight = multi ? 104 : 56, MaxHeight = multi ? 240 : 56, FontSize = 16,
-            VerticalContentAlignment = multi ? VerticalAlignment.Top : VerticalAlignment.Center };
-
     private static Control Field(string label, string icon, TextBox input)
         => Page.IconFieldRow(input.Name + "Field", icon, label, input);
 
@@ -41,8 +34,8 @@ public partial class MainWindow
                 if (remove)
                 {
                     var confirm = new WebPageDialog("Delete " + title + "?", ReducedMotion);
-                    var cancel = PageDialogAction("Cancel", "CancelDelete");
-                    var accept = PageDialogAction("Delete", "ConfirmDelete");
+                    var cancel = MaterialControls.DialogAction("Cancel", "CancelDelete");
+                    var accept = MaterialControls.DialogAction("Delete", "ConfirmDelete");
                     cancel.Click += (_, _) => confirm.Dismiss();
                     accept.Click += (_, _) => confirm.Dismiss("delete");
                     confirm.Footer.Children.Add(cancel); confirm.Footer.Children.Add(accept);
@@ -75,7 +68,7 @@ public partial class MainWindow
         _managementParent = parent;
         _settingsDestination = "management-editor";
         _settingsPage = page;
-        _settingsNavigation.Navigate(page, true, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
     }
 
     private async Task PickSettingsModelAsync(string title, string? selected, bool current, Action<string?> apply)
@@ -84,15 +77,15 @@ public partial class MainWindow
         var list = new StackPanel();
         void Choice(string? id, string label)
         {
-            var item = new RadioButton { Name = "SettingsModelChoice", Content = label, Tag = id, IsChecked = id == selected,
-                Classes = { "interactionChoice" }, MinHeight = 48, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var item = new MaterialRadioButton { Name = "SettingsModelChoice", Content = label, Tag = id, IsChecked = id == selected,
+                MinHeight = 48, HorizontalAlignment = HorizontalAlignment.Stretch };
             item.Click += (_, _) => dialog.Dismiss(id ?? "");
             list.Children.Add(item);
         }
         if (current) Choice(null, "Use Current Model");
         foreach (var choice in _runtime.ReadChatModels(null).Choices) Choice(choice.Reference.Prefixed, choice.Label);
         if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = "Enable a model in Models first." });
-        var cancel = PageDialogAction("Cancel", "CancelModelChoice");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelModelChoice");
         cancel.Click += (_, _) => dialog.Dismiss();
         dialog.Section.Children.Add(new ScrollViewer { Content = list, MaxHeight = Math.Max(100, ClientSize.Height - 280) });
         dialog.Footer.Children.Add(cancel); dialog.Section.Children.Add(dialog.Footer);
@@ -147,11 +140,11 @@ public partial class MainWindow
     private async Task EditSettingPromptAsync(string name, string title, string initial, Action<string> apply, bool required = false)
     {
         var dialog = new WebPageDialog(title, ReducedMotion);
-        var input = new TextBox { Name = name, Text = initial, FontSize = 16, LineHeight = 24, VerticalContentAlignment = VerticalAlignment.Top,
+        var input = new MaterialPlainTextField { Name = name, Text = initial, FontSize = 16, LineHeight = 24, VerticalContentAlignment = VerticalAlignment.Top,
             MinHeight = 180, MaxHeight = Math.Clamp(ClientSize.Height - 260, 180, 320),
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(16), Classes = { "preview" } };
-        var save = PageDialogAction("Save", "Save" + name);
-        var cancel = PageDialogAction("Cancel", "Cancel" + name);
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(16) };
+        var save = MaterialControls.DialogAction("Save", "Save" + name);
+        var cancel = MaterialControls.DialogAction("Cancel", "Cancel" + name);
         if (required)
         {
             save.IsEnabled = !string.IsNullOrWhiteSpace(input.Text);

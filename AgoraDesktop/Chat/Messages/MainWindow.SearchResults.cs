@@ -89,9 +89,9 @@ public partial class MainWindow
                 Line(url, 12, 16, "Primary");
                 if (Agora.Execution.AnswerCitations.SafeUrl(url) is { } uri)
                 {
-                    var link = new Button
+                    var link = new MaterialButton
                     {
-                        Name = "SearchResult", Content = labels, Classes = { "preview" }, Padding = new Thickness(8, 12),
+                        Name = "SearchResult", Content = labels, Padding = new Thickness(8, 12),
                         CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = Brushes.Transparent,
                         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
                     };

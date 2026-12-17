@@ -10,19 +10,20 @@ using Avalonia.Media;
 namespace AgoraDesktop;
 
 // Centered WebUI dialog: retained modal ownership includes its 150ms exit.
-public sealed class WebPageDialog : Grid
+public class WebPageDialog : Grid
 {
+    protected TextBlock Heading { get; }
     public Border Surface { get; }
     public StackPanel Section { get; } = new() { Margin = new Thickness(24) };
     public StackPanel Footer { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         Margin = new Thickness(0, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
-    private readonly Border _scrim = new() { Background = new SolidColorBrush(Color.FromArgb(82, 0, 0, 0)) };
+    protected readonly Border _scrim = new() { Background = new SolidColorBrush(Color.FromArgb(82, 0, 0, 0)) };
     private readonly TranslateTransform _translation = new();
     private readonly ScaleTransform? _scale;
-    private readonly bool _reduced;
+    protected readonly bool _reduced;
     private readonly TaskCompletionSource<string?> _completion = new();
     private FrameTimer? _motion;
-    private bool _closing;
+    protected bool IsClosing { get; private set; }
     public Task<string?> Completion => _completion.Task;
     public bool CanDismiss { get; set; } = true;
     private double _preferredWidth = 480;
@@ -39,9 +40,9 @@ public sealed class WebPageDialog : Grid
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         _reduced = reduced;
         if (scaleFromCenter && !reduced) _scale = new ScaleTransform(.9, .9);
-        var heading = new TextBlock { Name = "PageDialogTitle", Text = title, FontSize = 23, LineHeight = 29,
+        Heading = new TextBlock { Name = "PageDialogTitle", Text = title, FontSize = 23, LineHeight = 29,
             FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 16) };
-        Section.Children.Add(heading);
+        Section.Children.Add(Heading);
         Surface = new Border { Name = "PageDialogSurface", CornerRadius = new CornerRadius(28), ClipToBounds = true,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Child = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
@@ -56,7 +57,7 @@ public sealed class WebPageDialog : Grid
         DetachedFromVisualTree += (_, _) => _motion?.Stop();
     }
 
-    private void Resize()
+    protected virtual void Resize()
     {
         Surface.Width = Math.Min(PreferredWidth, Math.Max(0, Bounds.Width - 32));
         Surface.MaxHeight = Math.Max(0, Bounds.Height - 48);
@@ -64,14 +65,14 @@ public sealed class WebPageDialog : Grid
 
     public void Dismiss(string? result = null)
     {
-        if (_closing || !CanDismiss) return;
-        _closing = true;
+        if (IsClosing || !CanDismiss) return;
+        IsClosing = true;
         Section.IsHitTestVisible = false;
         Focus();
         Animate(true, () => _completion.TrySetResult(result));
     }
 
-    private void Animate(bool closing, Action? finish = null)
+    protected virtual void Animate(bool closing, Action? finish = null)
     {
         _motion?.Stop();
         if (_reduced) { Surface.Opacity = _scrim.Opacity = closing ? 0 : 1; _translation.Y = 0; finish?.Invoke(); return; }

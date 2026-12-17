@@ -192,8 +192,8 @@ public partial class MainWindow
         var dialog = new WebPageDialog(title, ReducedMotion, scaleFromCenter: true);
         var message = new TextBlock { Text = body, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("Muted"));
-        var cancel = PageDialogAction(cancelText, "CancelMcp" + confirmText);
-        var confirm = PageDialogAction(confirmText, "ConfirmMcp" + confirmText);
+        var cancel = MaterialControls.DialogAction(cancelText, "CancelMcp" + confirmText);
+        var confirm = MaterialControls.DialogAction(confirmText, "ConfirmMcp" + confirmText);
         confirm.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) => dialog.Dismiss("yes");

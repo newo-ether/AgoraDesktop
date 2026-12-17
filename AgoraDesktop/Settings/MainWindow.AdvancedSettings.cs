@@ -52,7 +52,7 @@ public partial class MainWindow
             var label = new TextBlock { Text = labels[index], FontSize = 11, LineHeight = 15, FontWeight = FontWeight.Medium,
                 VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             var valueLabel = new TextBlock { Name = "AdvancedValue_" + key, FontSize = 11, LineHeight = 15, VerticalAlignment = VerticalAlignment.Center };
-            var reset = new Button { Name = "AdvancedReset_" + key, Classes = { "preview", "textAction" }, Padding = new Thickness(0), MinHeight = 0,
+            var reset = new MaterialButton { Name = "AdvancedReset_" + key, Classes = { "textAction" }, Padding = new Thickness(0), MinHeight = 0,
                 CornerRadius = new CornerRadius(0), Content = new TextBlock { Text = "Reset", FontSize = 11, LineHeight = 15, FontWeight = FontWeight.Medium } };
             reset.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
             AutomationProperties.SetName(reset, "Reset " + labels[index]);
@@ -80,9 +80,9 @@ public partial class MainWindow
             reset.Click += (_, _) => { Write(field, null); refresh[field](); error.IsVisible = false; };
             row.Children.Add(header); row.Children.Add(slider); fields.Children.Add(row); refresh[index]();
         }
-        var resetAll = PageDialogAction("Reset", "AdvancedResetAll");
-        var cancel = PageDialogAction("Cancel", "CancelAdvanced");
-        var save = PageDialogAction("Save", "SaveAdvanced");
+        var resetAll = MaterialControls.DialogAction("Reset", "AdvancedResetAll");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelAdvanced");
+        var save = MaterialControls.DialogAction("Save", "SaveAdvanced");
         resetAll.Click += (_, _) => { draft = new(); foreach (var update in refresh) update(); error.IsVisible = false; };
         cancel.Click += (_, _) => dialog.Dismiss();
         save.Click += async (_, _) =>

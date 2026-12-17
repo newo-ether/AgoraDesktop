@@ -18,7 +18,7 @@ public partial class MainWindow
     private readonly Dictionary<long, bool> _shellTrust = new();
     private WebInteractionPages? _interactionPageBody;
     private string? _interactionBodyOwner;
-    private int _interactionPageDirection;
+    private bool _interactionPageChanged;
     private WebInteractionAppearance? _interactionAppearance;
 
     private void ShellInteractionChanged() => Dispatcher.UIThread.Post(() =>
@@ -53,7 +53,7 @@ public partial class MainWindow
             _foldedInteractions.Remove(_conversationId);
             _interactionPageBody = null;
             _interactionBodyOwner = null;
-            _interactionPageDirection = 0;
+            _interactionPageChanged = false;
             return;
         }
         InteractionHost.IsVisible = true;
@@ -71,7 +71,7 @@ public partial class MainWindow
         Grid.SetColumn(navigation, 2); actions.Children.Add(navigation);
         void Move(int delta)
         {
-            _interactionPageDirection = delta;
+            _interactionPageChanged = true;
             _interactionPages[_conversationId] = pages[page + delta].Key;
             RenderShellInteraction();
         }
@@ -104,9 +104,9 @@ public partial class MainWindow
             };
             code.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
             stack.Children.Add(code);
-            var trust = new CheckBox { Name = "TrustShellServer", Content = new TextBlock {
+            var trust = new MaterialCheckBox { Name = "TrustShellServer", Content = new TextBlock {
                 Text = UiText.Get("Always allow this server"), TextWrapping = TextWrapping.Wrap },
-                Classes = { "interactionChoice" }, IsChecked = _shellTrust.GetValueOrDefault(shell.Id) };
+                IsChecked = _shellTrust.GetValueOrDefault(shell.Id) };
             trust.IsCheckedChanged += (_, _) => _shellTrust[shell.Id] = trust.IsChecked == true;
             stack.Children.Add(trust);
             body = stack;
@@ -132,8 +132,8 @@ public partial class MainWindow
             _interactionPageBody = new WebInteractionPages();
         }
         if (_interactionPageBody!.Parent is Panel previous) previous.Children.Remove(_interactionPageBody);
-        _interactionPageBody.Show(body, _interactionPageDirection, ReducedMotion || _foldedInteractions.Contains(_conversationId));
-        _interactionPageDirection = 0;
+        _interactionPageBody.Show(body, _interactionPageChanged && !_foldedInteractions.Contains(_conversationId), ReducedMotion);
+        _interactionPageChanged = false;
         _interactionAppearance.Show(InteractionCard(UiText.Get(current.Shell is null ? "Ask User" : "Approval"),
             current.Shell is null ? HelpGeometry : TerminalGeometry, current.Shell?.Server,
             pages.Count > 1 ? $"{page + 1} / {pages.Count}" : "", _interactionPageBody, actions, busy));

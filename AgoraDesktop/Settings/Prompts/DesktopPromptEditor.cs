@@ -52,7 +52,7 @@ internal sealed class DesktopPromptEditor
         Page = new DesktopSettingsPage(edit ? "Edit System Prompt" : "Add System Prompt", back, () => reduced);
         var body = Page.Body;
         body.Spacing = 0;
-        title = new TextBox { Name = "PromptTitle", Text = originalTitle, Classes = { "preview" }, FontSize = 16,
+        title = new MaterialPlainTextField { Name = "PromptTitle", Text = originalTitle, FontSize = 16,
             LineHeight = 24, Padding = new Thickness(15), MinHeight = 56, VerticalContentAlignment = VerticalAlignment.Center };
         title.TextChanging += (_, _) => error.IsVisible = false;
         body.Children.Add(new WebOutlinedField("Title (e.g. Translator)", title, floating: true));
@@ -66,7 +66,7 @@ internal sealed class DesktopPromptEditor
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             row.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(icon), VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(new TextBlock { Text = text, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium });
-            var button = new Button { Name = name, Classes = { "preview" }, Content = row, Height = 44, MinHeight = 0,
+            var button = new MaterialButton { Name = name, Content = row, Height = 44, MinHeight = 0,
                 Margin = new Thickness(0,0,6,6), CornerRadius = new CornerRadius(22), Padding = new Thickness(10,0) };
             AutomationProperties.SetName(button,text);
             actions.Children.Add(button);
@@ -186,7 +186,7 @@ internal sealed class DesktopPromptEditor
     private void BuildField()
     {
         editorHost.Children.Clear();
-        input = new TextBox { Name = "PromptDocument", Classes = { "materialField" }, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        input = new MaterialTextField { Name = "PromptDocument", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             FontSize = 14, LineHeight = 20, Padding = new Thickness(15), MinHeight = 160, MaxHeight = 420, VerticalContentAlignment = VerticalAlignment.Top };
         AutomationProperties.SetName(input, Descriptions[selected]);
         chips = new PromptChipLayer(input, Document);

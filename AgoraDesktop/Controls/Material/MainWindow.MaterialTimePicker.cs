@@ -13,20 +13,19 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private async Task<TimeOnly?> TaskTimePickerAsync(TimeOnly initial)
+    private async Task<TimeOnly?> PickTimeAsync(TimeOnly initial)
     {
         const double center = 126, outer = 104, inner = 65;
         int hour = initial.Hour, minute = initial.Minute;
         bool hours = true, reduced = ReducedMotion;
         var panel = new StackPanel { Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center };
-        var hourPart = new Button { Name = "TaskTimeHour" };
-        var minutePart = new Button { Name = "TaskTimeMinute" };
+        var hourPart = new MaterialButton { Name = "TaskTimeHour" };
+        var minutePart = new MaterialButton { Name = "TaskTimeMinute" };
         foreach (var part in new[] { hourPart, minutePart })
         {
             part.Width = 88;
             part.Height = 66;
             part.FontSize = 40;
-            part.Classes.Add("preview");
             part.CornerRadius = new CornerRadius(12);
         }
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center,
@@ -49,7 +48,7 @@ public partial class MainWindow
         Canvas.SetLeft(pivot, center - 4);
         Canvas.SetTop(pivot, center - 4);
         var marker = Dot(36);
-        var pages = new TaskPickerPages(reduced) { Width = 252, Height = 252 };
+        var pages = new MaterialPickerPages(reduced) { Width = 252, Height = 252 };
         dial.Children.Add(pages);
         var cells = new Dictionary<int, Button>();
         IBrush Brush(string role) => (IBrush)this.FindResource(role)!;
@@ -110,7 +109,7 @@ public partial class MainWindow
                 cell.Click += (_, _) => { Select(value); SwitchUnit(false); };
                 numbers.Children.Add(cell);
             }
-            pages.Show(numbers, 0, t => DrawHand(from.Angle + t * arc, from.Radius + t * (to.Radius - from.Radius)));
+            pages.Show(numbers, t => DrawHand(from.Angle + t * arc, from.Radius + t * (to.Radius - from.Radius)));
         }
         hourPart.Content = hour.ToString("00");
         minutePart.Content = minute.ToString("00");
@@ -149,6 +148,6 @@ public partial class MainWindow
             e.Pointer.Capture(null);
             SwitchUnit(false);
         };
-        return await TaskFieldDialogAsync("At", panel, picker: true) ? new TimeOnly(hour, minute) : null;
+        return await ShowFieldDialogAsync("At", panel, picker: true) ? new TimeOnly(hour, minute) : null;
     }
 }

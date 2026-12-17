@@ -44,7 +44,7 @@ public partial class MainWindow
         duplicate.Text = UiText.Get("This model already exists");
         var error = ProviderDialogError();
         var visibility = ProviderNameSwitch(ShowName, () => showName = !ShowName());
-        var save = PageDialogAction(creating ? "Add" : "Save", creating ? "ConfirmCustomModel" : "ConfirmCustomModelEdit");
+        var save = MaterialControls.DialogAction(creating ? "Add" : "Save", creating ? "ConfirmCustomModel" : "ConfirmCustomModelEdit");
         bool ShowName() => showName ?? (ModelId().Length > 0 && !chosen.BuiltIn);
         string ModelId() => model.Text?.Trim() ?? "";
         void Validate()
@@ -74,12 +74,12 @@ public partial class MainWindow
         var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 24, 0, 0) };
         if (!creating)
         {
-            var delete = PageDialogAction("Delete", "DeleteCustomModel");
+            var delete = MaterialControls.DialogAction("Delete", "DeleteCustomModel");
             delete.Bind(Button.ForegroundProperty, delete.GetResourceObservable("Error"));
             delete.Click += (_, _) => dialog.Dismiss("delete");
             actions.Children.Add(delete);
         }
-        var cancel = PageDialogAction("Cancel", creating ? "CancelCustomModel" : "CancelCustomModelEdit");
+        var cancel = MaterialControls.DialogAction("Cancel", creating ? "CancelCustomModel" : "CancelCustomModelEdit");
         cancel.Click += (_, _) => dialog.Dismiss();
         model.TextChanging += (_, _) => Validate();
         save.Click += (_, _) =>
@@ -121,9 +121,9 @@ public partial class MainWindow
         content.Children.Add(icon);
         content.Children.Add(value);
         content.Children.Add(arrow);
-        var button = new Button
+        var button = new MaterialButton
         {
-            Name = "CustomModelProvider", Classes = { "preview" }, Content = content, Height = 56,
+            Name = "CustomModelProvider", Content = content, Height = 56,
             Padding = new Thickness(12, 0), CornerRadius = new CornerRadius(16),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
@@ -155,9 +155,9 @@ public partial class MainWindow
         return field;
     }
 
-    private static TextBox ModelInput(string name, string value) => new()
+    private static TextBox ModelInput(string name, string value) => new MaterialTextField
     {
-        Name = name, Classes = { "materialField" }, Text = value, FontSize = 16,
+        Name = name, Text = value, FontSize = 16,
         MinHeight = 56, Padding = new Thickness(15, 0), VerticalContentAlignment = VerticalAlignment.Center
     };
 
@@ -218,9 +218,9 @@ public partial class MainWindow
         dialog.Section.Children.Add(new WebOutlinedField(UiText.Get("Alias"), alias, floating: true));
         dialog.Section.Children.Add(visibility);
         dialog.Section.Children.Add(error);
-        var cancel = PageDialogAction("Cancel", "CancelRenameModel");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelRenameModel");
         cancel.Click += (_, _) => dialog.Dismiss();
-        var save = PageDialogAction("Save", "ConfirmRenameModel");
+        var save = MaterialControls.DialogAction("Save", "ConfirmRenameModel");
         save.Click += (_, _) =>
         {
             try

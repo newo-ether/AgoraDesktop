@@ -11,7 +11,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Fields = AgoraDesktop.RemoteSettingsFields;
+using Fields = AgoraDesktop.MaterialFields;
 using Page = AgoraDesktop.DesktopSettingsPage;
 using static AgoraDesktop.UiText;
 
@@ -190,7 +190,7 @@ public partial class MainWindow
         _managementParent = "mcp";
         _settingsDestination = "management-editor";
         _settingsPage = page;
-        _settingsNavigation.Navigate(page, true, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
     }
 
     private void AttachMcpStatus(Page page, McpServerConfiguration server, HashSet<string> disabled)

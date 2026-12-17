@@ -36,7 +36,7 @@ public partial class MainWindow
         arrow.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         var modelBody = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,24") };
         modelBody.Children.Add(modelText); Grid.SetColumn(arrow, 2); modelBody.Children.Add(arrow);
-        var modelButton = new Button { Name = "CompactModel", Content = modelBody, Classes = { "preview" }, MinHeight = 56,
+        var modelButton = new MaterialButton { Name = "CompactModel", Content = modelBody, MinHeight = 56,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(16, 0, 12, 0), CornerRadius = new CornerRadius(16) };
         WebMoreMenu? modelMenu = null;
         WebOutlinedField? modelField = null;
@@ -62,7 +62,7 @@ public partial class MainWindow
             modelButton.IsEnabled = false;
             fields.Children.Add(ArchiveText(UiText.Get("Uses the conversation model while Preserve Context is on")));
         }
-        var prompt = new TextBox { Name = "CompactPrompt", Classes = { "preview" }, Text = Read("contextCompactPrompt", "Summarize the older conversation accurately for later continuation."),
+        var prompt = new MaterialPlainTextField { Name = "CompactPrompt", Text = Read("contextCompactPrompt", "Summarize the older conversation accurately for later continuation."),
             FontSize = 13, FontWeight = FontWeight.Normal, LineHeight = 19, LetterSpacing = .25, Padding = new Thickness(16), AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, MinHeight = 91, MaxHeight = 167, VerticalContentAlignment = VerticalAlignment.Top };
         void MeasureDialogWidth()
@@ -75,7 +75,7 @@ public partial class MainWindow
         MeasureDialogWidth();
         prompt.TextChanging += (_, _) => MeasureDialogWidth();
         fields.Children.Add(new WebOutlinedField("Compact Prompt", prompt));
-        var retain = new TextBox { Name = "CompactRetain", Classes = { "preview" }, FontSize = 13, LineHeight = 19, LetterSpacing = .25,
+        var retain = new MaterialPlainTextField { Name = "CompactRetain", FontSize = 13, LineHeight = 19, LetterSpacing = .25,
             Padding = new Thickness(16), MinHeight = 56,
             Text = (settings.TryGetProperty("contextCompactRetainCount", out var count) ? count.GetInt32() : 8).ToString(CultureInfo.InvariantCulture) };
         retain.TextChanging += (_, _) =>
@@ -89,8 +89,8 @@ public partial class MainWindow
         error.Bind(ForegroundProperty, this.GetResourceObservable("Error")); fields.Children.Add(error);
         prompt.TextChanging += (_, _) => error.IsVisible = false;
         retain.TextChanging += (_, _) => error.IsVisible = false;
-        var cancel = PageDialogAction("Cancel", "CancelCompact");
-        var compact = PageDialogAction("Compact", "StartCompact");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelCompact");
+        var compact = MaterialControls.DialogAction("Compact", "StartCompact");
         cancel.Click += (_, _) => dialog.Dismiss();
         CompactOptions? result = null;
         compact.Click += (_, _) =>
@@ -111,67 +111,5 @@ public partial class MainWindow
         dialog.Section.Children.Add(viewport); dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(compact); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, cancel);
         return result;
-    }
-}
-
-// The label is painted over the outline, so focus changes never move the text or resize the field.
-internal sealed class WebOutlinedField : Grid
-{
-    private readonly Border outline;
-    private readonly TextBlock caption;
-    private readonly Control field;
-    private bool expanded;
-    private bool invalid;
-
-    public WebOutlinedField(string label, Control field, bool floating = false, double labelInset = 12)
-    {
-        this.field = field;
-        Margin = new Thickness(0, 8, 0, 0);
-        AutomationProperties.SetName(field, label);
-        outline = new Border { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), IsHitTestVisible = false };
-        MinHeight = field.MinHeight;
-        if (field is not Button)
-        {
-            field.MinHeight = Math.Max(0, field.MinHeight - 2);
-            if (double.IsFinite(field.MaxHeight)) field.MaxHeight = Math.Max(field.MinHeight, field.MaxHeight - 2);
-            field.Margin = new Thickness(1);
-        }
-        caption = new TextBlock { Text = label, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Padding = new Thickness(4, 0) };
-        var notch = new Border { IsVisible = label.Length != 0, Child = caption, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(12, -8, 0, 0), IsHitTestVisible = false, ZIndex = 1 };
-        notch.Bind(BackgroundProperty, this.GetResourceObservable(field.Name == "PromptTitle" ? "Surface" : "SurfaceContainer"));
-        Children.Add(field); Children.Add(outline); Children.Add(notch);
-        var box = field as TextBox ?? (field as Grid)?.Children.OfType<TextBox>().FirstOrDefault();
-        if (box is not null) box.BorderThickness = default;
-        if (floating && box is not null)
-        {
-            void UpdateLabel()
-            {
-                bool up = box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Text);
-                notch.VerticalAlignment = up ? VerticalAlignment.Top : VerticalAlignment.Center;
-                notch.Margin = new Thickness(up ? 12 : labelInset, up ? -8 : 0, 0, 0);
-                caption.FontSize = up ? 12 : 16;
-                caption.LineHeight = up ? 16 : 24;
-            }
-            box.TextChanging += (_, _) => UpdateLabel();
-            box.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) UpdateLabel(); };
-            UpdateLabel();
-        }
-        field.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) Refresh(); };
-        Refresh();
-    }
-    public void SetError(bool value)
-    {
-        if (invalid == value) return;
-        invalid = value;
-        Refresh();
-    }
-    public void SetExpanded(bool value) { expanded = value; Refresh(); }
-    private void Refresh()
-    {
-        bool focused = expanded || field.IsKeyboardFocusWithin;
-        outline.BorderThickness = new Thickness(focused ? 2 : 1);
-        outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(invalid ? "Error" : focused ? "Primary" : "Outline"));
-        caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(invalid ? "Error" : focused ? "Primary" : "Muted"));
     }
 }

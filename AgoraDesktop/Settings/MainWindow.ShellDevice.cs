@@ -9,7 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using static AgoraDesktop.UiText;
-using static AgoraDesktop.RemoteSettingsFields;
+using static AgoraDesktop.MaterialFields;
 using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
@@ -67,7 +67,7 @@ public partial class MainWindow
             asking = true;
             try
             {
-                if (await ShellConfirmAsync("Unsaved changes", Get("You have unsaved changes. Discard them?"), "Discard", "Keep editing")
+                if (await ConfirmDestructiveActionAsync("Unsaved changes", Get("You have unsaved changes. Discard them?"), "Discard", "Keep editing")
                     && _settingsPage == current && !saving)
                 {
                     Release();
@@ -134,9 +134,9 @@ public partial class MainWindow
         var verifyError = ShellError();
         verifyError.Margin = new Thickness(16, 0);
         var verifyIcon = DeviceActionIcon(ShellDeviceIcons.Shield, 18, "Primary");
-        var verify = new Button { Name = "VerifySshKey", Height = 40, CornerRadius = new CornerRadius(20),
+        var verify = new MaterialButton { Name = "VerifySshKey", Height = 40, CornerRadius = new CornerRadius(20),
             HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(16, 12), BorderThickness = new Thickness(1),
-            Classes = { "preview" }, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
                 Children = { verifyIcon.Content, new TextBlock { Text = Get("Verify & Pin Host Key"), FontSize = 14,
                     FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center } } } };
         verify.Bind(Button.ForegroundProperty, verify.GetResourceObservable("Primary"));
@@ -413,6 +413,6 @@ public partial class MainWindow
         _settingsPage = editor;
         ChangeProtocol();
         AddDocumentation(editor, "shell");
-        _settingsNavigation.Navigate(editor, true, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(editor, RestoreSettingsFocus);
     }
 }

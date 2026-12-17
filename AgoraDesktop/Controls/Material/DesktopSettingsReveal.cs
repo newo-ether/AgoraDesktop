@@ -4,7 +4,7 @@ using Avalonia.Controls;
 
 namespace AgoraDesktop;
 
-// Thinking's two Settings expansions share Android's 400ms top-anchored height and opacity tween.
+// Settings disclosures use Android's 400ms top-anchored height and opacity tween.
 internal sealed class DesktopSettingsReveal : Decorator
 {
     private readonly bool reduced, vertical;

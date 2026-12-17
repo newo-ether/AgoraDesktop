@@ -78,12 +78,12 @@ public partial class MainWindow
             ToggleButton choice;
             if (add is null)
             {
-                choice = new RadioButton { GroupName = "ImageModelOptions", IsChecked = active };
+                choice = new MaterialRadioButton { GroupName = "ImageModelOptions", IsChecked = active };
                 choice.Click += (_, _) => { picked = id; dialog.Dismiss("selected"); };
             }
             else
             {
-                choice = new CheckBox { IsChecked = pending.Contains(id) };
+                choice = new MaterialCheckBox { IsChecked = pending.Contains(id) };
                 choice.Click += (_, _) =>
                 {
                     if (choice.IsChecked == true) pending.Add(id);
@@ -92,7 +92,6 @@ public partial class MainWindow
             }
             choice.Name = "ImageModelChoice";
             choice.Tag = id;
-            choice.Classes.Add("interactionChoice");
             choice.Content = labels;
             choice.Padding = new Thickness(28, model is null ? 12 : 16, 16, model is null ? 12 : 16);
             choice.MinHeight = model is null ? 72 : 80;
@@ -116,8 +115,8 @@ public partial class MainWindow
                 ImageModelTerms.Any(term => model.Prefixed.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
             if (likely.Length > 0)
             {
-                var showAll = new CheckBox { Name = "ImageShowAll", Content = UiText.Get("Show All Models"),
-                    IsChecked = _showAllImageModels, Classes = { "interactionChoice" }, MinHeight = 48,
+                var showAll = new MaterialCheckBox { Name = "ImageShowAll", Content = UiText.Get("Show All Models"),
+                    IsChecked = _showAllImageModels, MinHeight = 48,
                     HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 0) };
                 showAll.Click += (_, _) =>
                 {
@@ -144,12 +143,12 @@ public partial class MainWindow
         EventHandler<SizeChangedEventArgs> resized = (_, _) => Resize();
         SizeChanged += resized;
         dialog.Section.Children.Add(viewport);
-        var cancel = PageDialogAction("Cancel", "CancelImageModel");
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelImageModel");
         cancel.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(cancel);
         if (add is not null)
         {
-            var accept = PageDialogAction("Add", "AddImageModels");
+            var accept = MaterialControls.DialogAction("Add", "AddImageModels");
             accept.Click += (_, _) => dialog.Dismiss("add");
             dialog.Footer.Children.Add(accept);
         }

@@ -13,8 +13,8 @@ internal static class MaterialControls
 {
     public static Button IconButton(string? name, string label, Control icon, double size)
     {
-        var button = new Button { Name = name, Width = size, Height = size, MinWidth = 0, MinHeight = 0,
-            Padding = default, CornerRadius = new CornerRadius(size / 2), Content = icon, Classes = { "preview" } };
+        var button = new MaterialButton { Name = name, Width = size, Height = size, MinWidth = 0, MinHeight = 0,
+            Padding = default, CornerRadius = new CornerRadius(size / 2), Content = icon };
         AutomationProperties.SetName(button, label);
         return button;
     }
@@ -58,4 +58,21 @@ internal static class MaterialControls
         });
         return button;
     }
+
+    internal static Button DialogAction(string text, string? name = null)
+    {
+        text = UiText.Get(text);
+        var button = new MaterialButton { Name = name, Classes = { "textAction", "pageDialogAction" },
+            Content = new TextBlock { Text = text, FontSize = 13, LineHeight = 18,
+                FontWeight = FontWeight.Medium, LetterSpacing = .1 } };
+        AutomationProperties.SetName(button, text);
+        return button;
+    }
+
+    internal static TextBox TextField(string name, string? value = null, bool multi = false, bool secret = false)
+        => new MaterialTextField { Name = name, Text = value ?? "",
+            PasswordChar = secret ? '●' : '\0', AcceptsReturn = multi,
+            TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            MinHeight = multi ? 104 : 56, MaxHeight = multi ? 240 : 56, FontSize = 16,
+            VerticalContentAlignment = multi ? VerticalAlignment.Top : VerticalAlignment.Center };
 }
