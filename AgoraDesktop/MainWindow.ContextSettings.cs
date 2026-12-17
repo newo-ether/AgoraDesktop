@@ -48,7 +48,7 @@ public partial class MainWindow
                 value => value.Visualize, current => current with { Visualize = !current.Visualize })));
         var rows = new List<Control>
         {
-            DesktopSettingsPage.Row("SettingsCompactModel", "Compact Model", options.Model ?? "Use Current Model", ModelIcon, async () => await PickCompactSettingModelAsync()),
+            DesktopSettingsPage.Row("SettingsCompactModel", "Compact Model", options.Model is { } id ? _runtime.ReadModelNames().Label(id) : "Use Current Model", ModelIcon, async () => await PickCompactSettingModelAsync()),
             Toggle("SettingsAutomaticCompact", "Automatic Compact", "Summarize older context before overflow", CompactSettingsIcon,
                 value => value.CompactEnabled, current => current with { CompactEnabled = !current.CompactEnabled }, rerender: true)
         };
@@ -81,13 +81,14 @@ public partial class MainWindow
         if (settings.TryGetProperty("portableSettings", out var portable) && portable.TryGetProperty("enabledModels", out var enabled))
             foreach (var value in enabled.EnumerateArray()) if (!string.IsNullOrWhiteSpace(value.GetString())) models.Add(value.GetString()!);
         var options = new StackPanel();
+        var names = _runtime.ReadModelNames();
         string? selected = _runtime.ReadContextOptions().Model;
         bool restoring = false;
         void Add(string? id)
         {
             var choice = new RadioButton { Name = id is null ? "CompactSettingCurrentModel" : "CompactSettingModel", Tag = id, GroupName = "compact-setting-model",
                 Classes = { "interactionChoice", "promptChoice" }, IsChecked = selected == id,
-                Content = new TextBlock { Text = id ?? "Use Current Model", FontSize = 16, LineHeight = 24, TextWrapping = TextWrapping.Wrap } };
+                Content = new TextBlock { Text = id is null ? "Use Current Model" : names.Label(id), FontSize = 16, LineHeight = 24, TextWrapping = TextWrapping.Wrap } };
             choice.IsCheckedChanged += (_, _) =>
             {
                 if (restoring || choice.IsChecked != true) return;

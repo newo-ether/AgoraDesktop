@@ -79,7 +79,7 @@ public partial class MainWindow
             var modelHost = new ContentControl();
             void RefreshModel()
             {
-                string label = model is null ? "Select Model" : _runtime.ReadChatModels(model).Selected?.Label ?? model;
+                string label = model is null ? "Select Model" : _runtime.ReadModelNames().Label(model);
                 modelHost.Content = Page.Row("TaskModel", "Model", label, RoundedIcons.Layers, async () =>
                     await PickSettingsModelAsync("Select Model", model, false, value => { model = value; RefreshModel(); }));
             }

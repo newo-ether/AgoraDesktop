@@ -73,7 +73,7 @@ public partial class MainWindow
             string Count(string key) => payload.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
                 value.TryGetInt64(out long count) && count >= 0 ? count.ToString(CultureInfo.InvariantCulture) : "\u2014";
             string input = Count("inputTokenCount"), cached = Count("cachedInputTokenCount"), output = Count("outputTokenCount");
-            Line("Model: " + (string.IsNullOrEmpty(row.ModelName) ? "Unknown" : row.ModelName));
+            Line("Model: " + (string.IsNullOrEmpty(row.ModelName) ? "Unknown" : _runtime.ReadModelNames().Label(row.ModelName)));
             Line("Input: " + (input == "\u2014" ? input : input + " tokens" + (cached == "\u2014" ? "" : " (" + cached + " cached)")));
             Line("Output: " + (output == "\u2014" ? output : output + " tokens"));
             if (payload.TryGetProperty("tokensPerSecond", out var speed) && speed.ValueKind == JsonValueKind.Number &&

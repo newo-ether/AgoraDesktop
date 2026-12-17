@@ -23,11 +23,12 @@ public partial class MainWindow
         string Read(string key, string fallback) => settings.TryGetProperty(key, out var value) ? value.GetString() ?? fallback : fallback;
         string model = Read("contextCompactModel", configuration.Model);
         string[] models = [configuration.Model];
+        var names = _runtime.ReadModelNames();
         var dialog = new WebPageDialog("Compact context", ReducedMotion);
         var fields = new StackPanel { Spacing = 12 };
         var viewport = new ScrollViewer { Content = fields, MaxHeight = Math.Max(0, ClientSize.Height - 230),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var modelText = new TextBlock { Text = model, FontSize = 13, LineHeight = 19, LetterSpacing = .25,
+        var modelText = new TextBlock { Text = names.Label(model), FontSize = 13, LineHeight = 19, LetterSpacing = .25,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Normal };
         var arrow = ChatIcon("M7 10l5 5 5-5z", 24);
         arrow.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
@@ -42,7 +43,7 @@ public partial class MainWindow
             if (modelMenu is not null) { modelMenu.Close(); return; }
             dialog.CanDismiss = false; modelField!.SetExpanded(true);
             arrow.RenderTransform = new RotateTransform(180);
-            modelMenu = new WebMoreMenu(modelButton, models.Select(id => new WebMenuItem("CompactModelChoice", id, "", () => { model = id; modelText.Text = id; })),
+            modelMenu = new WebMoreMenu(modelButton, models.Select(id => new WebMenuItem("CompactModelChoice", names.Label(id), "", () => { model = id; modelText.Text = names.Label(id); })),
                 ReducedMotion, action =>
                 {
                     if (modelMenu is not null) Shell.Children.Remove(modelMenu);
@@ -113,7 +114,9 @@ internal sealed class WebOutlinedField : Grid
     private readonly TextBlock caption;
     private readonly Control field;
     private bool expanded;
-    public WebOutlinedField(string label, Control field, bool floating = false)
+    private bool invalid;
+
+    public WebOutlinedField(string label, Control field, bool floating = false, double labelInset = 12)
     {
         this.field = field;
         Margin = new Thickness(0, 8, 0, 0);
@@ -129,7 +132,7 @@ internal sealed class WebOutlinedField : Grid
         caption = new TextBlock { Text = label, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Padding = new Thickness(4, 0) };
         var notch = new Border { Child = caption, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(12, -8, 0, 0), IsHitTestVisible = false, ZIndex = 1 };
-        notch.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
+        notch.Bind(BackgroundProperty, this.GetResourceObservable(field.Name == "PromptTitle" ? "Surface" : "SurfaceContainer"));
         Children.Add(field); Children.Add(outline); Children.Add(notch);
         var box = field as TextBox ?? (field as Grid)?.Children.OfType<TextBox>().FirstOrDefault();
         if (box is not null) box.BorderThickness = default;
@@ -139,10 +142,9 @@ internal sealed class WebOutlinedField : Grid
             {
                 bool up = box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Text);
                 notch.VerticalAlignment = up ? VerticalAlignment.Top : VerticalAlignment.Center;
-                notch.Margin = new Thickness(12, up ? -8 : 0, 0, 0);
+                notch.Margin = new Thickness(up ? 12 : labelInset, up ? -8 : 0, 0, 0);
                 caption.FontSize = up ? 12 : 16;
                 caption.LineHeight = up ? 16 : 24;
-                notch.Bind(BackgroundProperty, this.GetResourceObservable(box.Name == "PromptTitle" ? "Surface" : "SurfaceContainer"));
             }
             box.TextChanging += (_, _) => UpdateLabel();
             box.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) UpdateLabel(); };
@@ -151,12 +153,18 @@ internal sealed class WebOutlinedField : Grid
         field.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) Refresh(); };
         Refresh();
     }
+    public void SetError(bool value)
+    {
+        if (invalid == value) return;
+        invalid = value;
+        Refresh();
+    }
     public void SetExpanded(bool value) { expanded = value; Refresh(); }
     private void Refresh()
     {
         bool focused = expanded || field.IsKeyboardFocusWithin;
-        outline.BorderThickness = new Thickness(expanded ? 2 : 1);
-        outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(expanded ? "Primary" : "Outline"));
-        caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(focused ? "Primary" : "Muted"));
+        outline.BorderThickness = new Thickness(focused ? 2 : 1);
+        outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(invalid ? "Error" : focused ? "Primary" : "Outline"));
+        caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(invalid ? "Error" : focused ? "Primary" : "Muted"));
     }
 }

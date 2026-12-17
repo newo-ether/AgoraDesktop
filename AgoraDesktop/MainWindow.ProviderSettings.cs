@@ -300,7 +300,7 @@ public partial class MainWindow
         var enabled = _runtime.ReadEnabledModels();
         var enabledKeys = enabled.Select(reference => reference.Prefixed).ToHashSet(StringComparer.Ordinal);
         var fetched = _runtime.ReadFetchedModels();
-        var aliases = _runtime.ReadModelAliases();
+        var names = _runtime.ReadModelNames();
         var (activeProvider, activeModel) = ReadActiveSelection();
 
         var defaultRows = new List<Control>();
@@ -311,7 +311,7 @@ public partial class MainWindow
             var chosen = enabled.FirstOrDefault(reference => string.Equals(reference.Provider, activeProvider, StringComparison.Ordinal)
                 && string.Equals(reference.Model, activeModel, StringComparison.Ordinal));
             defaultRows.Add(DesktopSettingsPage.Row("SettingsModelDefault",
-                chosen is null ? "Select Default Model" : ModelDisplayName(aliases, chosen.Provider, chosen.Model),
+                chosen is null ? "Select Default Model" : names.Alias(chosen),
                 chosen?.Provider ?? "", chosen is null ? ModelIcon : ProviderIcons.For(chosen.Provider),
                 () => _ = OpenDefaultModelPickerAsync()));
         }
@@ -322,7 +322,7 @@ public partial class MainWindow
         foreach (var provider in customGroups)
         {
             string key = "manual:" + provider.Name;
-            AddModelGroup(customRows, key, provider, provider.Models, enabledKeys, false, aliases, "Custom");
+            AddModelGroup(customRows, key, provider, provider.Models.Order(StringComparer.OrdinalIgnoreCase).ToArray(), enabledKeys, false, names, "Custom");
         }
         if (customGroups.Count == 0)
             customRows.Insert(0, DesktopSettingsPage.Empty("SettingsModelsManualEmpty", "No custom models added", "", ModelIcon));
@@ -337,23 +337,20 @@ public partial class MainWindow
         bool any = false;
         foreach (var provider in providers.Where(provider => fetched.TryGetValue(provider.Name, out _)))
         {
-            var models = fetched[provider.Name].Where(model => !searchActive
-                || model.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            var models = fetched[provider.Name].Except(provider.Models, StringComparer.Ordinal)
+                .Where(model => !searchActive || names.Matches(new(provider.Name, model), query)).ToList();
             if (models.Count == 0) continue;
             any = true;
             string key = "auto:" + provider.Name;
             // A provider that first appears while a search is active joins expanded, like the phone.
             if (!_modelGroupExpanded.ContainsKey(key)) _modelGroupExpanded[key] = searchActive;
-            AddModelGroup(fetchedRows, key, provider, models, enabledKeys, searchActive, aliases, "Fetched");
+            AddModelGroup(fetchedRows, key, provider, models, enabledKeys, searchActive, names, "Fetched");
         }
         if (!any)
             fetchedRows.Add(DesktopSettingsPage.Empty("SettingsModelsFetchedEmpty",
                 searchActive ? "No matching models" : "No fetched models", "", SearchIcon));
         body.Children.Add(DesktopSettingsPage.Group("Fetched Models", fetchedRows.ToArray()));
     }
-
-    private static string ModelDisplayName(IReadOnlyDictionary<string, string> aliases, string provider, string model) =>
-        aliases.TryGetValue(provider + ":" + model, out var alias) && alias.Length > 0 ? alias : model;
 
     private async Task SyncAllModelsAsync(DesktopModelSyncButton button)
     {
@@ -427,7 +424,7 @@ public partial class MainWindow
     /// <summary>The collapsible provider header above a group's model rows: name, the enabled/total
     /// count, the leading provider icon and a chevron, mirroring the phone's SettingsModelProviderGroups.</summary>
     private void AddModelGroup(List<Control> rows, string key, DesktopProviderInfo provider, IReadOnlyList<string> models,
-        HashSet<string> enabledKeys, bool searchActive, IReadOnlyDictionary<string, string> aliases, string prefix)
+        HashSet<string> enabledKeys, bool searchActive, DesktopModelNames names, string prefix)
     {
         bool expanded = _modelGroupExpanded.GetValueOrDefault(key);
         int enabledCount = models.Count(model => enabledKeys.Contains(provider.Name + ":" + model));
@@ -445,7 +442,7 @@ public partial class MainWindow
         {
             var block = new StackPanel();
             foreach (var model in models)
-                block.Children.Add(BuildModelRow(provider, model, enabledKeys, aliases, prefix));
+                block.Children.Add(BuildModelRow(provider, model, enabledKeys, names, prefix));
             return block;
         }, ReducedMotion);
         rows.Add(group);
@@ -459,7 +456,7 @@ public partial class MainWindow
     }
 
     private Control BuildModelRow(DesktopProviderInfo provider, string model, HashSet<string> enabledKeys,
-        IReadOnlyDictionary<string, string> aliases, string namePrefix)
+        DesktopModelNames names, string namePrefix)
     {
         var reference = new DesktopModelReference(provider.Name, model);
         bool on = enabledKeys.Contains(reference.Prefixed);
@@ -467,21 +464,18 @@ public partial class MainWindow
         // Custom models edit their ID and alias; fetched models only rename (alias).
         var editGlyph = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.Edit), Width = 20, Height = 20 };
         editGlyph.Bind(WebIcon.ForegroundProperty, editGlyph.GetResourceObservable("Primary"));
-        var edit = MaterialControls.IconButton(null, (namePrefix == "Custom" ? "Edit " : "Rename ") + model, editGlyph, 40);
+        var edit = MaterialControls.IconButton(namePrefix + "Edit" + SafeName(reference.Prefixed), (namePrefix == "Custom" ? "Edit " : "Rename ") + model, editGlyph, 40);
         edit.Margin = new Thickness(4, 0);
         edit.Click += (_, e) => { e.Handled = true;
-            if (namePrefix == "Custom") _ = OpenEditCustomModelDialogAsync(provider, model);
+            if (namePrefix == "Custom") _ = OpenCustomModelDialogAsync(reference);
             else _ = OpenRenameModelDialogAsync(provider, model); };
         var check = new CheckBox { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(check, (on ? "Disable " : "Enable ") + provider.Name + " " + model);
         check.IsCheckedChanged += (_, _) => ToggleEnabledModel(provider, model, check.IsChecked == true);
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         trailing.Children.Add(edit); trailing.Children.Add(check);
-        // The phone's supporting line is the API model name, kept distinct from the headline by its
-        // alias inference; the desktop shows the provider name there instead so a model without an
-        // alias never renders the same string twice.
         var row = DesktopSettingsPage.Row(namePrefix + "Model" + SafeName(provider.Name + model),
-            ModelDisplayName(aliases, provider.Name, model), provider.Name, null, () => { }, trailing);
+            names.Alias(reference), names.ApiName(model), null, () => { }, trailing);
         row.CornerRadius = default;
         return row;
     }
@@ -512,7 +506,7 @@ public partial class MainWindow
         var enabled = _runtime.ReadEnabledModels();
         if (enabled.Count == 0) return;
         var (activeProvider, activeModel) = ReadActiveSelection();
-        var aliases = _runtime.ReadModelAliases();
+        var names = _runtime.ReadModelNames();
         var dialog = new WebPageDialog("Select Default Model", ReducedMotion);
         var options = new StackPanel { Name = "DefaultModelOptions" };
         DesktopModelReference? picked = null;
@@ -521,7 +515,7 @@ public partial class MainWindow
             bool selected = string.Equals(reference.Provider, activeProvider, StringComparison.Ordinal)
                 && string.Equals(reference.Model, activeModel, StringComparison.Ordinal);
             var labels = new StackPanel { Spacing = 3 };
-            var title = new TextBlock { Text = ModelDisplayName(aliases, reference.Provider, reference.Model), FontSize = 15, LineHeight = 22,
+            var title = new TextBlock { Text = names.Alias(reference), FontSize = 15, LineHeight = 22,
                 FontWeight = selected ? FontWeight.Bold : FontWeight.Medium };
             title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("OnSurface"));
             var supporting = new TextBlock { Text = reference.Provider, FontSize = 13, LineHeight = 18 };
@@ -545,169 +539,23 @@ public partial class MainWindow
         }
     }
 
-    private async Task OpenCustomModelDialogAsync()
+    private async Task RemoveModelAsync(DesktopModelReference original, string label)
     {
         if (_pageDialog is not null) return;
-        var providers = _runtime.ReadProviders();
-        if (providers.Count == 0) { Notice("Add a provider before adding a custom model."); return; }
-        var dialog = new WebPageDialog("Add Custom Model", ReducedMotion);
-        var heading = new TextBlock { Text = "Provider", FontSize = 13, LineHeight = 18 };
-        heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("Muted"));
-        var options = new StackPanel { Name = "CustomModelProviders" };
-        DesktopProviderInfo chosen = providers[0];
-        foreach (var provider in providers)
-        {
-            var radio = new RadioButton { Name = "CustomModelProvider" + SafeName(provider.Name), GroupName = "custom-model-provider",
-                IsChecked = ReferenceEquals(provider, providers[0]), Classes = { "interactionChoice" },
-                Content = new TextBlock { Text = provider.Name, FontSize = 14, LineHeight = 20 } };
-            radio.IsCheckedChanged += (_, _) => { if (radio.IsChecked == true) chosen = provider; };
-            options.Children.Add(radio);
-        }
-        var modelInput = new TextBox { Name = "CustomModelId", Classes = { "materialField" }, PlaceholderText = "Model ID, for example gpt-4o",
-            FontSize = 14, Padding = new Thickness(16), MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Center };
-        var aliasInput = new TextBox { Name = "CustomModelAlias", Classes = { "materialField" }, PlaceholderText = "Optional display name",
-            FontSize = 14, Padding = new Thickness(16), MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Center };
-        var error = ProviderDialogError();
-        var fields = new StackPanel { Spacing = 16 };
-        fields.Children.Add(heading);
-        fields.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(96, ClientSize.Height - 420),
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        fields.Children.Add(new WebOutlinedField("Model ID", modelInput));
-        fields.Children.Add(new WebOutlinedField("Alias", aliasInput));
-        fields.Children.Add(error);
-        dialog.Section.Children.Add(fields);
-        var cancel = PageDialogAction("Cancel", "CancelCustomModel"); cancel.Click += (_, _) => dialog.Dismiss();
-        var add = PageDialogAction("Add", "ConfirmCustomModel");
-        void Validate() => add.IsEnabled = !string.IsNullOrWhiteSpace(modelInput.Text);
-        modelInput.TextChanging += (_, _) => Validate();
-        add.Click += (_, _) =>
-        {
-            string model = (modelInput.Text ?? "").Trim();
-            if (_runtime.GetProvider(chosen.Name) is not { } provider) { error.Text = "This provider no longer exists."; error.IsVisible = true; return; }
-            if (provider.Models.Any(existing => string.Equals(existing, model, StringComparison.Ordinal)))
-            { error.Text = "This model is already listed."; error.IsVisible = true; return; }
-            _runtime.SetProviderModels(provider.Name, [.. provider.Models, model]);
-            RefreshProviderControls();
-            _runtime.SetModelAlias(new DesktopModelReference(provider.Name, model), aliasInput.Text);
-            dialog.Dismiss("added");
-        };
-        Validate();
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(add); dialog.Section.Children.Add(dialog.Footer);
-        if (await OpenPageDialogAsync(dialog, modelInput) == "added") RenderModelsSettings();
-    }
-
-    /// <summary>Edits a custom model's ID and alias, mirroring the phone's edit dialog; its footer
-    /// also carries the Delete action that closes this dialog and hands over to the remove prompt.</summary>
-    private async Task OpenEditCustomModelDialogAsync(DesktopProviderInfo provider, string model)
-    {
-        if (_pageDialog is not null) return;
-        var current = _runtime.GetProvider(provider.Name);
-        if (current is null) return;
-        var reference = new DesktopModelReference(provider.Name, model);
-        var aliases = _runtime.ReadModelAliases();
-        string existingAlias = aliases.TryGetValue(reference.Prefixed, out var alias) ? alias : "";
-        var dialog = new WebPageDialog("Edit Custom Model", ReducedMotion);
-        var owner = new TextBlock { Text = provider.Name, FontSize = 13, LineHeight = 18 };
-        owner.Bind(TextBlock.ForegroundProperty, owner.GetResourceObservable("Muted"));
-        var modelInput = new TextBox { Name = "CustomModelEditId", Classes = { "materialField" }, Text = model,
-            FontSize = 14, Padding = new Thickness(16), MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Center };
-        var aliasInput = new TextBox { Name = "CustomModelEditAlias", Classes = { "materialField" }, Text = existingAlias, PlaceholderText = model,
-            FontSize = 14, Padding = new Thickness(16), MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Center };
-        var error = ProviderDialogError();
-        var fields = new StackPanel { Spacing = 16 };
-        fields.Children.Add(owner);
-        fields.Children.Add(new WebOutlinedField("Model ID", modelInput));
-        fields.Children.Add(new WebOutlinedField("Alias", aliasInput));
-        fields.Children.Add(error);
-        dialog.Section.Children.Add(fields);
-        var delete = PageDialogAction("Delete", "DeleteCustomModel");
-        delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
-        delete.Click += (_, _) => dialog.Dismiss("delete");
-        var cancel = PageDialogAction("Cancel", "CancelCustomModelEdit"); cancel.Click += (_, _) => dialog.Dismiss();
-        var save = PageDialogAction("Save", "ConfirmCustomModelEdit");
-        void Validate() => save.IsEnabled = !string.IsNullOrWhiteSpace(modelInput.Text);
-        modelInput.TextChanging += (_, _) => Validate();
-        save.Click += (_, _) =>
-        {
-            string newModel = (modelInput.Text ?? "").Trim();
-            if (newModel.Length == 0) { error.Text = "Model ID is required."; error.IsVisible = true; return; }
-            if (!string.Equals(newModel, model, StringComparison.Ordinal)
-                && current.Models.Any(existing => string.Equals(existing, newModel, StringComparison.Ordinal)))
-            { error.Text = "This model already exists"; error.IsVisible = true; return; }
-            try
-            {
-                if (!string.Equals(newModel, model, StringComparison.Ordinal))
-                {
-                    var (activeProvider, activeModel) = ReadActiveSelection();
-                    bool wasEnabled = _runtime.ReadEnabledModels().Any(existing => existing.Prefixed == reference.Prefixed);
-                    // SetProviderModels prunes enabled entries that left the list, so re-add under the new ID.
-                    _runtime.SetProviderModels(provider.Name,
-                        [.. current.Models.Select(existing => string.Equals(existing, model, StringComparison.Ordinal) ? newModel : existing)]);
-                    if (wasEnabled)
-                    {
-                        var enabled = _runtime.ReadEnabledModels().ToList();
-                        enabled.Add(new DesktopModelReference(provider.Name, newModel));
-                        _runtime.SetEnabledModels(enabled);
-                    }
-                    RefreshProviderControls();
-                    if (string.Equals(activeProvider, provider.Name, StringComparison.Ordinal)
-                        && string.Equals(activeModel, model, StringComparison.Ordinal))
-                        ApplyProviderModel(current, newModel);
-                    _runtime.SetModelAlias(reference, "");
-                }
-                _runtime.SetModelAlias(new DesktopModelReference(provider.Name, newModel), aliasInput.Text);
-                RefreshProviderControls();
-                dialog.Dismiss("saved");
-            }
-            catch (Exception failure) { error.Text = failure.Message; error.IsVisible = true; }
-        };
-        Validate();
-        dialog.Footer.Children.Add(delete); dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save);
-        dialog.Section.Children.Add(dialog.Footer);
-        var outcome = await OpenPageDialogAsync(dialog, modelInput);
-        if (outcome == "saved") RenderModelsSettings();
-        else if (outcome == "delete") await RemoveModelAsync(provider, model);
-    }
-
-    /// <summary>Renames a fetched model's display alias, like the phone's Rename Model dialog.</summary>
-    private async Task OpenRenameModelDialogAsync(DesktopProviderInfo provider, string model)
-    {
-        if (_pageDialog is not null) return;
-        var reference = new DesktopModelReference(provider.Name, model);
-        var aliases = _runtime.ReadModelAliases();
-        var dialog = new WebPageDialog("Rename Model", ReducedMotion);
-        var current = new TextBlock { Text = "Current ID: " + model, FontSize = 12, LineHeight = 16 };
-        current.Bind(TextBlock.ForegroundProperty, current.GetResourceObservable("Muted"));
-        var aliasInput = new TextBox { Name = "RenameModelAlias", Classes = { "materialField" },
-            Text = aliases.TryGetValue(reference.Prefixed, out var alias) ? alias : "", PlaceholderText = model,
-            FontSize = 14, Padding = new Thickness(16), MinHeight = 48, VerticalContentAlignment = VerticalAlignment.Center };
-        dialog.Section.Children.Add(current);
-        dialog.Section.Children.Add(new WebOutlinedField("Alias", aliasInput));
-        var cancel = PageDialogAction("Cancel", "CancelRenameModel"); cancel.Click += (_, _) => dialog.Dismiss();
-        var save = PageDialogAction("Save", "ConfirmRenameModel");
-        save.Click += (_, _) => { _runtime.SetModelAlias(reference, aliasInput.Text); RefreshProviderControls(); dialog.Dismiss("saved"); };
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save); dialog.Section.Children.Add(dialog.Footer);
-        if (await OpenPageDialogAsync(dialog, aliasInput) == "saved") RenderModelsSettings();
-    }
-
-    private async Task RemoveModelAsync(DesktopProviderInfo provider, string model)
-    {
-        if (_pageDialog is not null) return;
-        var dialog = new WebPageDialog("Remove Custom Model?", ReducedMotion);
-        var text = new TextBlock { Text = "Remove '" + model + "' from " + provider.Name + "? This cannot be undone.",
+        var dialog = new WebPageDialog(UiText.Get("Delete Custom Model?"), ReducedMotion);
+        var text = new TextBlock { Text = UiText.Get("Remove %1$s from custom models?").Replace("%1$s", label),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
         var cancel = PageDialogAction("Cancel", "CancelModelRemove");
-        var confirm = PageDialogAction("Remove", "ConfirmModelRemove");
+        var confirm = PageDialogAction("Delete", "ConfirmModelRemove");
         confirm.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>
         {
             try
             {
-                if (_runtime.GetProvider(provider.Name) is { } current)
-                    _runtime.SetProviderModels(provider.Name,
-                        [.. current.Models.Where(existing => !string.Equals(existing, model, StringComparison.Ordinal))]);
+                _runtime.SaveCustomModel(original, null);
+                if (_newChatModel == original.Prefixed) _newChatModel = null;
                 RefreshProviderControls();
                 dialog.Dismiss("removed");
             }
@@ -739,9 +587,10 @@ public partial class MainWindow
     {
         try
         {
-            _runtime.SelectProviderModel(new(provider.Name, model));
+            var reference = new DesktopModelReference(provider.Name, model);
+            _runtime.SelectProviderModel(reference);
             RefreshProviderControls();
-            Notice("Using " + model);
+            Notice("Using " + _runtime.ReadModelNames().Label(reference));
         }
         catch (Exception error) { Notice("Could not use this model: " + error.Message); }
     }

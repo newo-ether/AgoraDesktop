@@ -578,6 +578,19 @@
     "ar": "المظهر واللغة",
     "vi": "Giao diện & Ngôn ngữ"
   },
+  "Append the Provider name to the model name.": {
+    "zh": "在模型名称后附加服务商名称。",
+    "zh-Hant": "在模型名稱後附加服務供應商名稱。",
+    "es": "Añadir el nombre del proveedor al nombre del modelo.",
+    "fr": "Ajouter le nom du fournisseur après le nom du modèle.",
+    "de": "Den Anbieternamen an den Modellnamen anhängen.",
+    "ru": "Добавлять имя провайдера после имени модели.",
+    "pt-BR": "Adicionar o nome do provedor após o nome do modelo.",
+    "ja": "モデル名の後にプロバイダー名を追加します。",
+    "ko": "모델 이름 뒤에 제공업체 이름을 추가합니다.",
+    "ar": "إضافة اسم المزوّد بعد اسم النموذج.",
+    "vi": "Thêm tên nhà cung cấp sau tên mô hình."
+  },
   "Archive": {
     "zh": "归档",
     "zh-Hant": "封存",
@@ -1588,6 +1601,19 @@
     "ar": "أنشئ شخصيات وتعليمات مخصصة",
     "vi": "Tạo tính cách và hướng dẫn tùy chỉnh"
   },
+  "Current ID: %1$s": {
+    "zh": "当前 ID：%1$s",
+    "zh-Hant": "目前 ID：%1$s",
+    "es": "ID actual: %1$s",
+    "fr": "ID actuel : %1$s",
+    "de": "Aktuelle ID: %1$s",
+    "ru": "Текущий ID: %1$s",
+    "pt-BR": "ID atual: %1$s",
+    "ja": "現在の ID: %1$s",
+    "ko": "현재 ID: %1$s",
+    "ar": "المعرّف الحالي: %1$s",
+    "vi": "ID hiện tại: %1$s"
+  },
   "Custom": {
     "zh": "自定义",
     "zh-Hant": "自訂",
@@ -1859,6 +1885,19 @@
     "ko": "대화를 삭제할까요?",
     "ar": "حذف المحادثة؟",
     "vi": "Xóa cuộc trò chuyện?"
+  },
+  "Delete Custom Model?": {
+    "zh": "删除自定义模型？",
+    "zh-Hant": "刪除自訂模型？",
+    "es": "¿Eliminar modelo personalizado?",
+    "fr": "Supprimer le modèle personnalisé ?",
+    "de": "Benutzerdefiniertes Modell löschen?",
+    "ru": "Удалить пользовательскую модель?",
+    "pt-BR": "Excluir modelo personalizado?",
+    "ja": "カスタムモデルを削除しますか？",
+    "ko": "사용자 지정 모델을 삭제할까요?",
+    "ar": "حذف النموذج المخصص؟",
+    "vi": "Xóa mô hình tùy chỉnh?"
   },
   "Delete Memory?": {
     "zh": "删除记忆？",
@@ -3749,17 +3788,17 @@
     "vi": "Lời nhắc không được để trống"
   },
   "Provider": {
-    "zh": "服务商",
+    "zh": "提供商",
     "zh-Hant": "服務商",
     "es": "Proveedor",
     "fr": "Fournisseur",
     "de": "Anbieter",
     "ru": "Провайдер",
     "pt-BR": "Provedor",
-    "ja": "プロバイダ",
+    "ja": "プロバイダー",
     "ko": "제공자",
     "ar": "المزوّد",
-    "vi": "Nhà Cung Cấp"
+    "vi": "Nhà cung cấp"
   },
   "Provider Name": {
     "zh": "提供商名称",
@@ -3877,6 +3916,19 @@
     "ko": "제거",
     "ar": "إزالة",
     "vi": "Xóa bỏ"
+  },
+  "Remove %1$s from custom models?": {
+    "zh": "从自定义模型中删除 %1$s？",
+    "zh-Hant": "從自訂模型中刪除 %1$s？",
+    "es": "¿Quitar %1$s de los modelos personalizados?",
+    "fr": "Supprimer %1$s des modèles personnalisés ?",
+    "de": "%1$s aus den benutzerdefinierten Modellen entfernen?",
+    "ru": "Удалить %1$s из пользовательских моделей?",
+    "pt-BR": "Remover %1$s dos modelos personalizados?",
+    "ja": "カスタムモデルから %1$s を削除しますか？",
+    "ko": "사용자 지정 모델에서 %1$s을(를) 삭제할까요?",
+    "ar": "هل تريد إزالة %1$s من النماذج المخصصة؟",
+    "vi": "Xóa %1$s khỏi các mô hình tùy chỉnh?"
   },
   "Rename": {
     "zh": "重命名",
@@ -4396,6 +4448,19 @@
     "ko": "원격 셸 명령 실행",
     "ar": "تنفيذ أوامر الصدفة عن بُعد",
     "vi": "Thực thi lệnh shell từ xa"
+  },
+  "Show Provider name": {
+    "zh": "显示 Provider 名称",
+    "zh-Hant": "顯示 Provider 名稱",
+    "es": "Mostrar nombre del proveedor",
+    "fr": "Afficher le nom du fournisseur",
+    "de": "Anbieternamen anzeigen",
+    "ru": "Показывать имя провайдера",
+    "pt-BR": "Mostrar nome do provedor",
+    "ja": "プロバイダー名を表示",
+    "ko": "제공업체 이름 표시",
+    "ar": "إظهار اسم المزوّد",
+    "vi": "Hiện tên nhà cung cấp"
   },
   "Show Title Generation Notifications": {
     "zh": "显示标题生成提示",

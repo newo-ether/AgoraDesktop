@@ -120,7 +120,7 @@ public partial class MainWindow
         if (_runtime.AutoGenerateTitle)
         {
             var selected = _runtime.TitleModel;
-            string label = selected is null ? "Use Current Model" : _runtime.ReadChatModels(selected).Selected?.Label ?? selected;
+            string label = selected is null ? "Use Current Model" : _runtime.ReadModelNames().Label(selected);
             rows.Add(Page.Row("SettingsTitleModel", "Title Model", label, RoundedIcons.Layers,
                 async () => await PickSettingsModelAsync("Select Title Model", selected, true, value =>
                 {

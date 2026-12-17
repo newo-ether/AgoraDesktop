@@ -118,6 +118,21 @@
     <Setter Property="BorderThickness" Value="{Binding $parent[TextBox].BorderThickness}" />
     <Setter Property="Background" Value="{Binding $parent[TextBox].Background}" />
   </Style>
+  <!-- Only the layer that draws the resting outline should draw the focus ring. -->
+  <Style Selector="TextBox:not(TextBox[BorderThickness=0]):pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource OnSurface}" />
+  </Style>
+  <Style Selector="TextBox:not(TextBox[BorderThickness=0]):focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="TextBox.materialField /template/ Border#PART_BorderElement">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
   <Style Selector="TextBox:disabled">
     <Setter Property="Opacity" Value="0.38" />
   </Style>

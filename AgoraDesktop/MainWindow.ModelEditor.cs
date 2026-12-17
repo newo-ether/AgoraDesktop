@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace AgoraDesktop;
+
+public partial class MainWindow
+{
+    private string? _lastModelProvider;
+
+    private async Task OpenCustomModelDialogAsync(DesktopModelReference? original = null)
+    {
+        if (_pageDialog is not null) return;
+        var providers = _runtime.ReadProviders();
+        if (providers.Count == 0) { Notice("Add a provider before adding a custom model."); return; }
+        bool creating = original is null;
+        var chosen = providers.FirstOrDefault(p => p.Name == (original?.Provider ?? _lastModelProvider)) ?? providers[0];
+        _lastModelProvider = chosen.Name;
+        var names = _runtime.ReadModelNames();
+        string rawAlias = original is null ? "" : names.RawAlias(original);
+        string initialAlias = original is null ? "" : names.Alias(original);
+        bool? showName = original is null ? null : _runtime.ModelProviderNameOverride(original);
+        var dialog = new WebPageDialog(UiText.Get(creating ? "Add Custom Model" : "Edit Custom Model"), ReducedMotion);
+        var model = ModelInput(creating ? "CustomModelId" : "CustomModelEditId", original?.Model ?? "");
+        var alias = ModelInput(creating ? "CustomModelAlias" : "CustomModelEditAlias", initialAlias);
+        var tag = SettingsControls.Glyph(RoundedIcons.Tag);
+        tag.Margin = new Thickness(12, 0, 0, 0);
+        tag.HorizontalAlignment = HorizontalAlignment.Left;
+        tag.IsHitTestVisible = false;
+        model.MinHeight = 0;
+        model.Padding = new Thickness(50, 0, 14, 0);
+        var idField = new WebOutlinedField(UiText.Get("Model ID"),
+            new Grid { Height = 56, Children = { model, tag } }, floating: true, labelInset: 46);
+        var duplicate = ProviderDialogError();
+        duplicate.Margin = new Thickness(16, 4, 16, 0);
+        duplicate.Text = UiText.Get("This model already exists");
+        var error = ProviderDialogError();
+        var visibility = ProviderNameSwitch(ShowName, () => showName = !ShowName());
+        var save = PageDialogAction(creating ? "Add" : "Save", creating ? "ConfirmCustomModel" : "ConfirmCustomModelEdit");
+        bool ShowName() => showName ?? (ModelId().Length > 0 && !chosen.BuiltIn);
+        string ModelId() => model.Text?.Trim() ?? "";
+        void Validate()
+        {
+            var pending = new DesktopModelReference(chosen.Name, ModelId());
+            bool exists = pending != original && chosen.Models.Contains(pending.Model, StringComparer.Ordinal);
+            idField.SetError(exists);
+            duplicate.IsVisible = exists;
+            save.IsEnabled = pending.Model.Length > 0 && !exists;
+            visibility.IsChecked = ShowName();
+            error.IsVisible = false;
+        }
+
+        var fields = new StackPanel { Spacing = 12 };
+        fields.Children.Add(ProviderPicker(dialog, providers, chosen, provider =>
+        {
+            chosen = provider;
+            _lastModelProvider = provider.Name;
+            Validate();
+        }));
+        fields.Children.Add(new StackPanel { Children = { idField, duplicate } });
+        fields.Children.Add(new WebOutlinedField(UiText.Get("Alias"), alias, floating: true));
+        dialog.Section.Children.Add(fields);
+        dialog.Section.Children.Add(visibility);
+        dialog.Section.Children.Add(error);
+
+        var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 24, 0, 0) };
+        if (!creating)
+        {
+            var delete = PageDialogAction("Delete", "DeleteCustomModel");
+            delete.Bind(Button.ForegroundProperty, delete.GetResourceObservable("Error"));
+            delete.Click += (_, _) => dialog.Dismiss("delete");
+            actions.Children.Add(delete);
+        }
+        var cancel = PageDialogAction("Cancel", creating ? "CancelCustomModel" : "CancelCustomModelEdit");
+        cancel.Click += (_, _) => dialog.Dismiss();
+        model.TextChanging += (_, _) => Validate();
+        save.Click += (_, _) =>
+        {
+            Validate();
+            if (!save.IsEnabled) return;
+            var target = new DesktopModelReference(chosen.Name, ModelId());
+            try
+            {
+                _runtime.SaveCustomModel(original, target, EditedAlias(alias, initialAlias, rawAlias), ShowName());
+                if (original is not null && _newChatModel == original.Prefixed) _newChatModel = target.Prefixed;
+                RefreshProviderControls();
+                dialog.Dismiss("saved");
+            }
+            catch (Exception failure) { ShowProviderDialogError(error, failure); }
+        };
+        Validate();
+        dialog.Footer.Margin = default;
+        dialog.Footer.Children.Add(cancel);
+        dialog.Footer.Children.Add(save);
+        Grid.SetColumn(dialog.Footer, 1);
+        actions.Children.Add(dialog.Footer);
+        dialog.Section.Children.Add(actions);
+        var outcome = await OpenPageDialogAsync(dialog, dialog);
+        if (outcome == "saved") RenderModelsSettings();
+        else if (outcome == "delete" && original is not null) await RemoveModelAsync(original, initialAlias);
+    }
+
+    private WebOutlinedField ProviderPicker(WebPageDialog dialog, IReadOnlyList<DesktopProviderInfo> providers,
+        DesktopProviderInfo selected, Action<DesktopProviderInfo> change)
+    {
+        var icon = new WebIcon { VerticalAlignment = VerticalAlignment.Center };
+        var arrow = ChatIcon("M7 10l5 5 5-5z", 24);
+        var value = new TextBlock { FontSize = 16, FontWeight = FontWeight.Normal, LineHeight = 24,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), ColumnSpacing = 14 };
+        Grid.SetColumn(value, 1);
+        Grid.SetColumn(arrow, 2);
+        content.Children.Add(icon);
+        content.Children.Add(value);
+        content.Children.Add(arrow);
+        var button = new Button
+        {
+            Name = "CustomModelProvider", Classes = { "preview" }, Content = content, Height = 56,
+            Padding = new Thickness(12, 0), CornerRadius = new CornerRadius(16),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        var field = new WebOutlinedField(UiText.Get("Provider"), button);
+        static string Glyph(DesktopProviderInfo provider) => provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api;
+        void Present(DesktopProviderInfo provider)
+        {
+            value.Text = provider.Name;
+            icon.Data = StreamGeometry.Parse(Glyph(provider));
+            icon.Width = icon.Height = provider.BuiltIn ? 20 : 24;
+            AutomationProperties.SetName(button, UiText.Get("Provider") + " " + provider.Name);
+        }
+        Present(selected);
+        button.Click += (_, _) =>
+        {
+            if (_moreMenu is not null) return;
+            dialog.CanDismiss = false;
+            field.SetExpanded(true);
+            arrow.RenderTransform = new RotateTransform(180);
+            var entries = providers.Select(provider => new WebMenuItem("CustomModelProvider" + SafeName(provider.Name),
+                provider.Name, Glyph(provider), () => { Present(provider); change(provider); }, IconSize: provider.BuiltIn ? 20 : 24));
+            OpenMessageMenu(button, entries, onClosed: () =>
+            {
+                dialog.CanDismiss = true;
+                field.SetExpanded(false);
+                arrow.RenderTransform = null;
+            });
+        };
+        return field;
+    }
+
+    private static TextBox ModelInput(string name, string value) => new()
+    {
+        Name = name, Classes = { "materialField" }, Text = value, FontSize = 16,
+        MinHeight = 56, Padding = new Thickness(15, 0), VerticalContentAlignment = VerticalAlignment.Center
+    };
+
+    private static string EditedAlias(TextBox input, string initial, string raw)
+    {
+        string edited = input.Text?.Trim() ?? "";
+        return edited == initial.Trim() ? raw : edited;
+    }
+
+    private static ToggleButton ProviderNameSwitch(Func<bool> read, Action toggle)
+    {
+        string title = UiText.Get("Show Provider name");
+        var summary = new TextBlock { Text = UiText.Get("Append the Provider name to the model name."),
+            FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap };
+        summary.Bind(TextBlock.ForegroundProperty, summary.GetResourceObservable("Muted"));
+        var labels = new StackPanel { Margin = new Thickness(8, 0, 12, 0),
+            Children = { new TextBlock { Text = title, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Normal,
+                TextWrapping = TextWrapping.Wrap }, summary } };
+        var mark = new MaterialSwitch { VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(mark, 1);
+        var row = new ToggleButton
+        {
+            Name = "ModelShowProviderName", Classes = { "desktopSettingsSwitch" },
+            Content = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { labels, mark } },
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            CornerRadius = new CornerRadius(16), Padding = new Thickness(8, 12), Margin = new Thickness(-8, 8, -8, 0),
+            Background = Brushes.Transparent
+        };
+        AutomationProperties.SetName(row, title);
+        MaterialControls.BindSwitch(row, read, () => { toggle(); return Task.CompletedTask; });
+        return row;
+    }
+
+    private async Task OpenRenameModelDialogAsync(DesktopProviderInfo provider, string model)
+    {
+        if (_pageDialog is not null) return;
+        var reference = new DesktopModelReference(provider.Name, model);
+        var names = _runtime.ReadModelNames();
+        string raw = names.RawAlias(reference);
+        string initial = names.Alias(reference);
+        string apiName = names.ApiName(model);
+        bool show = _runtime.ModelProviderNameOverride(reference) ?? !provider.BuiltIn;
+        var dialog = new WebPageDialog(UiText.Get("Rename Model"), ReducedMotion);
+        var current = new TextBlock
+        {
+            Name = "RenameModelCurrentId", Text = UiText.Get("Current ID: %1$s").Replace("%1$s", apiName),
+            FontSize = 11, LineHeight = 16, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        current.Bind(TextBlock.ForegroundProperty, current.GetResourceObservable("Muted"));
+        var alias = ModelInput("RenameModelAlias", initial);
+        alias.GotFocus += (_, _) => alias.PlaceholderText = apiName;
+        alias.LostFocus += (_, _) => alias.PlaceholderText = null;
+        var visibility = ProviderNameSwitch(() => show, () => show = !show);
+        visibility.IsChecked = show;
+        var error = ProviderDialogError();
+        dialog.Section.Children.Add(current);
+        dialog.Section.Children.Add(new WebOutlinedField(UiText.Get("Alias"), alias, floating: true));
+        dialog.Section.Children.Add(visibility);
+        dialog.Section.Children.Add(error);
+        var cancel = PageDialogAction("Cancel", "CancelRenameModel");
+        cancel.Click += (_, _) => dialog.Dismiss();
+        var save = PageDialogAction("Save", "ConfirmRenameModel");
+        save.Click += (_, _) =>
+        {
+            try
+            {
+                _runtime.SetModelAlias(reference, EditedAlias(alias, initial, raw), show);
+                RefreshProviderControls();
+                dialog.Dismiss("saved");
+            }
+            catch (Exception failure) { ShowProviderDialogError(error, failure); }
+        };
+        dialog.Footer.Children.Add(cancel);
+        dialog.Footer.Children.Add(save);
+        dialog.Section.Children.Add(dialog.Footer);
+        if (await OpenPageDialogAsync(dialog, dialog) == "saved") RenderModelsSettings();
+    }
+}
