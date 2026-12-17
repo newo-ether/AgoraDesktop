@@ -24,7 +24,12 @@
 **/.cursor/
 **/.local/
 AGENTS.md
+agents.md
 CLAUDE.md
+claude.md
+AGENTS.override.md
+CLAUDE.local.md
+**/.agents/
 /development/
 **/TestResults/
 **/artifacts/
