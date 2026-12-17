@@ -58,10 +58,7 @@ public sealed partial class WebUiService
 
 internal sealed partial class WebBrowserSession
 {
-    private static bool IsDetail(JsonElement item) => Text(item, "type") is
-        "thinking" or "thought" or "tool" or "hosted_tool" or "reasoning" or "transcription";
-
-    private static IEnumerable<JsonElement> Details(StoredMessage row) => Segments(row).Where(IsDetail);
+    private static IEnumerable<JsonElement> Details(StoredMessage row) => ToolCards.Parts(row).Where(ToolCards.IsDetail);
 
     private static IEnumerable<JsonElement> Items(JsonElement value, string key) =>
         Value(value, key) is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray() : [];
@@ -75,7 +72,12 @@ internal sealed partial class WebBrowserSession
         }
         if (parts.Length == 7 && parts[2] == "tool-images" && row.Role == StoredMessageRole.Model &&
             int.TryParse(parts[5], out int position) && position >= 0)
-            return Text(Items(Details(row).ElementAtOrDefault(position), "toolImages").ElementAtOrDefault(index), "path");
+        {
+            var detail = Details(row).ElementAtOrDefault(position);
+            if (!ToolCards.IsTool(detail) || index < 0) return null;
+            var image = Items(detail, "toolImages").ElementAtOrDefault(index);
+            return Value(image, "unavailable").ValueKind == JsonValueKind.True ? null : Text(image, "path");
+        }
         return null;
     }
 
@@ -111,20 +113,5 @@ internal sealed partial class WebBrowserSession
                 unavailable = text == null, text });
         }
         return entries.ToArray();
-    }
-
-    private object ToolDetail(JsonElement item, string content)
-    {
-        var images = Items(item, "toolImages").Select((image, index) => new
-        {
-            index, width = Number(image, "width"), height = Number(image, "height"),
-            unavailable = !WebUiService.ValidMediaPath(runtime.Paths.Root, Text(image, "path"), out _)
-        });
-        return new
-        {
-            kind = "GENERIC", argumentsLabel = "Arguments", resultLabel = "Result", imageLabel = "Image",
-            imageFailedLabel = "Image unavailable", images, arguments = new { text = Text(item, "toolArgs") ?? "" },
-            body = new { type = "documents", values = new[] { new { text = content } } }
-        };
     }
 }

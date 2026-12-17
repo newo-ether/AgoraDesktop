@@ -10,8 +10,6 @@ internal sealed partial class WebBrowserSession
     private readonly Dictionary<string, (int Hash, StoredMessageStatus State)> lastPayloads = [];
     private string? lastStream;
 
-    private static IEnumerable<JsonElement> Segments(StoredMessage row) =>
-        Value(row.Payload.Element, "segments") is { ValueKind: JsonValueKind.Array } nodes ? nodes.EnumerateArray() : [];
     private static bool IsVisible(StoredMessage row) => DesktopRuntime.IsVisibleMessage(row);
     private static bool Live(StoredMessage row) => row.Status is not
         (StoredMessageStatus.Stopped or StoredMessageStatus.Success or StoredMessageStatus.Error);

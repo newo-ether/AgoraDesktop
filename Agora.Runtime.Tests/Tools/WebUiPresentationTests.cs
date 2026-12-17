@@ -52,7 +52,11 @@ public sealed class WebUiPresentationTests
         Assert.Equal("thought", thought.GetProperty("type").GetString());
         Assert.Equal("reason", thought.GetProperty("content").GetProperty("markdown").GetString());
         Assert.Equal(1, tool.GetProperty("detailIndex").GetInt32());
-        Assert.Equal("output", tool.GetProperty("content").GetProperty("markdown").GetString());
+        // Android WebUI keeps segment content separate from the structured tool result.
+        Assert.Equal("", tool.GetProperty("content").GetProperty("markdown").GetString());
+        var body = tool.GetProperty("toolDetail").GetProperty("body");
+        Assert.Equal("documents", body.GetProperty("type").GetString());
+        Assert.Equal("output", body.GetProperty("values")[0].GetProperty("text").GetString());
     }
 
     [Fact]
