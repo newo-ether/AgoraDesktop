@@ -118,6 +118,11 @@ public partial class MainWindow
 
     private void FinishDetailsClose()
     {
+        if (_segmentSheet != null)
+        {
+            _segmentSheet = null;
+            DetailContent.Children.Clear();
+        }
         _detailTimer!.Stop(); DetailLayer.IsVisible = false; _detailClosing = false;
         DetailSurface.IsHitTestVisible = true; UpdateDrawer();
         if (_detailFocusReturn is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } control) control.Focus();

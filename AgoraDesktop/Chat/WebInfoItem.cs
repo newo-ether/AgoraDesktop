@@ -28,17 +28,17 @@ public sealed class WebInfoItem : MaterialButton
     private StoredMessage _row = null!;
     private readonly Action<StoredMessage, JsonElement> _open;
 
-    public WebInfoItem(Action<StoredMessage, JsonElement> open)
+    public WebInfoItem(Action<StoredMessage, JsonElement> open, bool sheet = false)
     {
         _open = open;
         _fade = new WebSummaryFade(_summary.Current);
         _title.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-        _summary.Current.Bind(ForegroundProperty, this.GetResourceObservable("ActionInk"));
+        _summary.Current.Bind(ForegroundProperty, this.GetResourceObservable(sheet ? "Muted" : "ActionInk"));
         _layout = new Grid { ColumnDefinitions = new ColumnDefinitions("0,0,*,0,0"),
             Children = { _icon, _arrow } };
         var labels = new StackPanel { Children = { _title, _summary } };
         Grid.SetColumn(labels, 2); Grid.SetColumn(_arrow, 4); _layout.Children.Add(labels);
-        _icon.Bind(ForegroundProperty, this.GetResourceObservable("CardInk"));
+        _icon.Bind(ForegroundProperty, this.GetResourceObservable(sheet ? "Primary" : "CardInk"));
         _arrow.Bind(ForegroundProperty, this.GetResourceObservable("DisclosureInk"));
         Content = _layout;
         _icon.IsVisible = _arrow.IsVisible = false;

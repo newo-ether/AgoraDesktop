@@ -12,10 +12,19 @@ namespace AgoraDesktop;
 public partial class MainWindow
 {
     private bool _detailsExpanded;
-    private void RenderSegmentDetails(JsonElement segment)
+
+    private void RenderSegmentDetails(JsonElement segment, bool streaming)
     {
         bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";
-        if (!tool) { var markdown = new MarkdownView(true); markdown.Update(StringValue(segment, "content")); DetailContent.Children.Add(markdown); return; }
+        if (!tool)
+        {
+            if (DetailContent.Children.Count == 0)
+                DetailContent.Children.Add(new MarkdownView(true));
+            ((MarkdownView)DetailContent.Children[0]).Update(StringValue(segment, "content"), streaming);
+            return;
+        }
+        // Replace the tool projection in a single layout pass without resetting the scroll viewer.
+        DetailContent.Children.Clear();
         string state = StringValue(segment, "toolState");
         if (state is "failed" or "stopped")
         {
@@ -64,7 +73,7 @@ public partial class MainWindow
         DetailHandleMark.Bind(BackgroundProperty, this.GetResourceObservable(settings ? "Muted" : "HandleInk"));
         DetailContent.Margin = default;
         _detailFocusReturn = FocusManager?.GetFocusedElement();
-        _detailGroup = null; _detailListFirst = false;
+        _segmentSheet = null;
         DetailBack.IsVisible = false;
         _detailPageFade?.Finish();
         DetailContent.Opacity = 1; DetailContent.RenderTransform = null;

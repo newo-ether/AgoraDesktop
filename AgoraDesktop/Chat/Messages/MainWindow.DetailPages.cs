@@ -1,41 +1,72 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
 
 namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private JsonElement[]? _detailGroup;
-    private string _detailGroupTitle = "";
-    private bool _detailListFirst;
+    // The ordinal is the same one used by the inline presenters. Content is mutable and
+    // two adjacent thoughts can have identical text, so it cannot serve as an identifier.
+    private sealed class SegmentSheet(StoredMessage row, JsonElement[] items, string title)
+    {
+        public StoredMessage Row = row;
+        public JsonElement[] Items = items;
+        public string Title = title;
+        public int? Selected;
+        public Vector ListOffset;
+        public bool Live => Row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Thinking
+            or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
+    }
+
+    private SegmentSheet? _segmentSheet;
     private MaterialPageFade? _detailPageFade;
 
-    private void ShowGroupDetails(StoredMessage row, JsonElement selected)
+    private void ShowGroupDetails(StoredMessage row, JsonElement selected, int index)
     {
         BeginDetails(SegmentTitle(selected));
-        var group = new List<JsonElement>();
-        if (row.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)
+        var sheet = new SegmentSheet(row, AssistantBlocks(row).Where(IsInfoSegment).ToArray(), "") { Selected = index };
+        _segmentSheet = sheet;
+        RenderSegmentDetails(selected, sheet.Live);
+    }
+
+    private void RefreshSegmentDetails(StoredMessage[] path)
+    {
+        if (_segmentSheet is not { } sheet || !DetailLayer.IsVisible || _detailClosing) return;
+        var current = path.FirstOrDefault(item => item.Id == sheet.Row.Id);
+        if (current == sheet.Row) return;
+        if (current == null || current.RunId != sheet.Row.RunId) { HideDetails(); return; }
+
+        var blocks = AssistantBlocks(current);
+        var items = blocks.Where(IsInfoSegment).ToArray();
+        if (items.Length == 0) { HideDetails(); return; }
+        var previous = sheet.Items;
+        bool wasLive = sheet.Live;
+        sheet.Row = current;
+        sheet.Items = items;
+        bool lastIsDetail = IsInfoSegment(blocks.Last(block => IsInfoSegment(block) ||
+            StringValue(block, "type") == "answer" && !string.IsNullOrWhiteSpace(StringValue(block, "content"))));
+        sheet.Title = GroupTitle(current, items, sheet.Live && lastIsDetail).Title;
+        if (sheet.Selected is not { } index)
         {
-            foreach (var segment in segments.EnumerateArray())
-            {
-                if (StringValue(segment, "type") is "thought" or "tool" or "hosted_tool" or "transcription") group.Add(segment);
-                else if (group.Any(item => item.GetRawText() == selected.GetRawText())) break;
-                else group.Clear();
-            }
+            UpdateDetailList(sheet);
+            return;
         }
-        _detailGroup = group.Any(item => item.GetRawText() == selected.GetRawText()) ? group.ToArray() : [selected];
-        _detailGroupTitle = GroupTitle(row, _detailGroup, false).Title;
-        _detailListFirst = false;
-        DetailBack.IsVisible = false;
-        RenderSegmentDetails(selected);
+
+        if (index >= items.Length || index >= previous.Length ||
+            StringValue(items[index], "type") != StringValue(previous[index], "type") ||
+            StringValue(previous[index], "streamKey") is { Length: > 0 } key && StringValue(items[index], "streamKey") != key ||
+            StringValue(previous[index], "toolCallId") is { Length: > 0 } id && StringValue(items[index], "toolCallId") != id)
+        {
+            if (!BackDetails()) HideDetails();
+            return;
+        }
+        if (wasLive == sheet.Live && JsonElement.DeepEquals(items[index], previous[index])) return;
+        DetailTitle.Text = SegmentTitle(items[index]);
+        RenderSegmentDetails(items[index], sheet.Live);
     }
 
     private string SegmentTitle(JsonElement segment) => StringValue(segment, "type") switch
@@ -47,70 +78,80 @@ public partial class MainWindow
 
     private void DetailBackClick(object? sender, RoutedEventArgs e) { e.Handled = true; BackDetails(); }
 
-    private void ShowGroupList(string title, JsonElement[] segments)
+    private void ShowGroupList(string title, StoredMessage row, JsonElement[] segments)
     {
         BeginDetails(title);
-        _detailGroup = segments;
-        _detailGroupTitle = title;
-        _detailListFirst = true;
-        RenderDetailList(false);
+        var sheet = new SegmentSheet(row, segments, title);
+        _segmentSheet = sheet;
+        RenderDetailList(sheet, false);
     }
 
     private bool BackDetails()
     {
-        if (_detailGroup is null || !_detailListFirst || !DetailBack.IsVisible || _detailClosing) return false;
-        RenderDetailList(true);
+        if (_segmentSheet is not { } sheet || !DetailBack.IsVisible || _detailClosing) return false;
+        RenderDetailList(sheet, true);
         return true;
     }
 
-    private void RenderDetailList(bool animate)
+    private void RenderDetailList(SegmentSheet sheet, bool animate)
     {
-        if (_detailGroup is null) return;
+        sheet.Selected = null;
         DetailBack.IsVisible = false;
-        DetailTitle.Text = _detailGroupTitle;
         BeginDetailPageChange(animate);
         DetailScroll.Margin = new Thickness(20, 8, 20, 24);
+        UpdateDetailList(sheet);
         DetailScroll.Offset = default;
-        for (int index = 0; index < _detailGroup.Length; index++)
+        if (sheet.ListOffset != default)
         {
-            var segment = _detailGroup[index];
-            bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";
-            var labels = new StackPanel();
-            foreach (var (text, bold) in new[] { (SegmentTitle(segment), true),
-                (tool ? ToolSummary(segment) : StringValue(segment, "content").Replace('\n', ' '), false) })
+            // The previous page can have a smaller extent. Restore only after the list is measured.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (text.Length == 0) continue;
-                var label = new TextBlock { Text = text, FontSize = 12, LineHeight = 17,
-                    FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal, TextTrimming = TextTrimming.CharacterEllipsis };
-                label.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-                labels.Children.Add(label);
-            }
-            var icon = ChatIcon(tool ? BuildGeometry : ThoughtGeometry, 16, tool ? 24 : 960);
-            icon.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
-            var arrow = ChatIcon(RightGeometry, 16);
-            arrow.Bind(ForegroundProperty, this.GetResourceObservable("DisclosureInk"));
-            var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("16,8,*,8,16"), Children = { icon } };
-            Grid.SetColumn(labels, 2); layout.Children.Add(labels);
-            Grid.SetColumn(arrow, 4); layout.Children.Add(arrow);
-            var corners = _detailGroup.Length == 1 ? new CornerRadius(24) : index == 0 ? new CornerRadius(24, 24, 5, 5)
-                : index == _detailGroup.Length - 1 ? new CornerRadius(5, 5, 24, 24) : new CornerRadius(5);
-            var button = new MaterialButton { Name = "DetailListItem", Content = layout, CornerRadius = corners, Padding = new Thickness(10), Margin = new Thickness(0, index == 0 ? 0 : 2, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            button.Bind(BackgroundProperty, this.GetResourceObservable("DetailRowFill"));
-            button.Click += (_, e) =>
-            {
-                e.Handled = true;
-                DetailBack.IsVisible = true;
-                DetailTitle.Text = SegmentTitle(segment);
-                BeginDetailPageChange(true);
-                DetailScroll.Margin = new Thickness(24, 4, 24, 32);
-                DetailScroll.Offset = default;
-                RenderSegmentDetails(segment);
-                CloseDetails.Focus();
-            };
-            DetailContent.Children.Add(button);
+                if (_segmentSheet == sheet && !_detailClosing && sheet.Selected == null)
+                    DetailScroll.Offset = sheet.ListOffset;
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
         }
         CloseDetails.Focus();
+    }
+
+    private void OpenDetailItem(SegmentSheet sheet, int index)
+    {
+        if (_segmentSheet != sheet || sheet.Selected != null || _detailClosing || index >= sheet.Items.Length) return;
+        sheet.Selected = index;
+        sheet.ListOffset = DetailScroll.Offset;
+        DetailBack.IsVisible = true;
+        DetailTitle.Text = SegmentTitle(sheet.Items[index]);
+        BeginDetailPageChange(true);
+        DetailScroll.Margin = new Thickness(24, 4, 24, 32);
+        DetailScroll.Offset = default;
+        RenderSegmentDetails(sheet.Items[index], sheet.Live);
+        CloseDetails.Focus();
+    }
+
+    private void UpdateDetailList(SegmentSheet sheet)
+    {
+        DetailTitle.Text = sheet.Title;
+        var rows = DetailContent.Children;
+        while (rows.Count > sheet.Items.Length) rows.RemoveAt(rows.Count - 1);
+        bool reduced = ReducedMotion;
+        for (int index = 0; index < sheet.Items.Length; index++)
+        {
+            if (index == rows.Count)
+            {
+                int captured = index;
+                var item = new WebInfoItem((_, _) => OpenDetailItem(sheet, captured), sheet: true)
+                {
+                    Name = "DetailListItem", Margin = new Thickness(0, index == 0 ? 0 : 2, 0, 0)
+                };
+                item.Bind(BackgroundProperty, this.GetResourceObservable("DetailRowFill"));
+                rows.Add(item);
+            }
+            var button = (WebInfoItem)rows[index];
+            var segment = sheet.Items[index];
+            bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";
+            button.SetCompact(false, DesktopSettingsPage.GroupCorners(index, sheet.Items.Length));
+            button.Update(sheet.Row, segment, SegmentTitle(segment),
+                tool ? ToolSummary(segment) : StringValue(segment, "content"), tool, false, reduced);
+        }
     }
 
     private void BeginDetailPageChange(bool animate)

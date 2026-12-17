@@ -104,6 +104,7 @@ public partial class MainWindow
         }
         var pathRows = _graph is null ? [] : DesktopRuntime.SelectedMessages(_graph).ToArray();
         RefreshCompactDetails(pathRows);
+        RefreshSegmentDetails(pathRows);
         var rows = SelectMessagePage(pathRows).Where(row =>
             !(row.Role == StoredMessageRole.User && row.Payload.Element.TryGetProperty("segments", out var segments) &&
             segments.EnumerateArray().Any(segment => segment.TryGetProperty("toolResult", out _)))).ToArray();

@@ -31,6 +31,16 @@ public partial class MainWindow
             content.Children.Add(MessageActionHost(row));
             return content;
         }
+        var blocks = AssistantBlocks(row);
+        RenderAssistantBlocks(content, row, blocks);
+        if (ToolAttachments(blocks) is { } media) content.Children.Add(media);
+        AddGenerationActivity(content, row, blocks);
+        content.Children.Add(MessageActionHost(row));
+        return content;
+    }
+
+    private static List<JsonElement> AssistantBlocks(StoredMessage row)
+    {
         var payload = row.Payload.Element;
         var blocks = new List<JsonElement>();
         if (payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)
@@ -39,12 +49,9 @@ public partial class MainWindow
         bool hasThought = blocks.Any(segment => StringValue(segment, "type") == "thought");
         if (!hasThought && StringValue(payload, "thoughts") is { Length: > 0 } thought)
             blocks.Insert(0, JsonSerializer.SerializeToElement(new { type = "thought", content = thought }));
+        string text = StringValue(payload, "text");
         if (!hasAnswer && text.Length != 0) blocks.Add(JsonSerializer.SerializeToElement(new { type = "answer", content = text }));
-        RenderAssistantBlocks(content, row, blocks);
-        if (ToolAttachments(blocks) is { } media) content.Children.Add(media);
-        AddGenerationActivity(content, row, blocks);
-        content.Children.Add(MessageActionHost(row));
-        return content;
+        return blocks;
     }
 
     private Control UserMessage(StoredMessage row, string text)
@@ -115,7 +122,7 @@ public partial class MainWindow
         var items = segments.Select((segment, segmentIndex) => SegmentOption(row, segment, index + segmentIndex,
             live && current && segmentIndex == segments.Length - 1)).ToArray();
         foreach (var item in items) ((WebInfoItem)((WebSegmentAppearance)item).Child!).SetCompact(true, new CornerRadius(18));
-        Action<string>? open = sheet ? text => ShowGroupList(text, segments) : null;
+        Action<string>? open = sheet ? text => ShowGroupList(text, row, segments) : null;
         var cacheKey = (row.Id, index);
         if (!_infoGroups.TryGetValue(cacheKey, out var view))
         {
@@ -143,7 +150,7 @@ public partial class MainWindow
         var key = (row.Id, index);
         if (!_infoItems.TryGetValue(key, out var option))
         {
-            var item = new WebInfoItem(ShowGroupDetails);
+            var item = new WebInfoItem((message, selected) => ShowGroupDetails(message, selected, index));
             bool entering = _auxiliaryAppearances.Add("segment:" + row.Id + ":" + index) &&
                 row.Status is StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
             option = (item, new WebSegmentAppearance(item, entering, tool, ReducedMotion));
