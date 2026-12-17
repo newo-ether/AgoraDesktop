@@ -6,6 +6,9 @@ owns the decisions and I01–I13. [Transport v1](e2e-transport.md), its schema a
 vectors own the security boundary. Resolve disagreements there before changing a
 client. This plan owns delivery order, integration points and exit evidence.
 
+The [two-device text prototype](sync-text-prototype.md) documents the first
+integrated S6 demonstration, wire subset, limits and reproducible checks.
+
 ## 1. Branches and reproducible integration
 
 - Branch points are AgoraDesktop `a3dfca6` and Agora Android `17abae94`.

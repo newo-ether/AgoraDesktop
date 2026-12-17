@@ -1,0 +1,179 @@
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Agora.Runtime.Sync;
+using static Agora.Execution.Sync.Wire;
+
+namespace Agora.Execution.Sync;
+
+internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, CancellationToken token)
+{
+    private readonly byte[] local = identity.Id;
+    private readonly byte[] remote = identity.RemoteId!;
+    private readonly byte[] roster = identity.RosterId;
+    private readonly byte[] owner = identity.Profile.Owner;
+
+    internal static async Task<SslStream> Authenticate(Stream connection, PeerIdentity identity, bool pairing,
+        CancellationToken ct)
+    {
+        var alpn = new SslApplicationProtocol(pairing ? "agora-pair/1" : "agora-peer/1");
+        var tls = new SslStream(connection, false, (_, cert, _, _) => pairing
+            ? cert is null
+            : cert is X509Certificate2 leaf && ValidPeer(leaf, Bytes(identity.Remote![2])));
+        try
+        {
+            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = identity.Certificate,
+                ClientCertificateRequired = !pairing,
+                EnabledSslProtocols = SslProtocols.Tls13,
+                ApplicationProtocols = [alpn],
+                AllowRenegotiation = false,
+                AllowTlsResume = false,
+                CertificateChainPolicy = new X509ChainPolicy
+                {
+                    RevocationMode = X509RevocationMode.NoCheck,
+                    DisableCertificateDownloads = true
+                }
+            }, ct);
+            Check(tls.SslProtocol == SslProtocols.Tls13 && tls.NegotiatedApplicationProtocol == alpn &&
+                (pairing || tls.IsMutuallyAuthenticated));
+            return tls;
+        }
+        catch
+        {
+            tls.Dispose();
+            throw;
+        }
+    }
+
+    private static bool ValidPeer(X509Certificate2 leaf, byte[] pin)
+    {
+        using var key = leaf.GetECDsaPublicKey();
+        if (key is null || key.KeySize != 256 || !Same(Hash(key.ExportSubjectPublicKeyInfo()), pin) ||
+            leaf.NotBefore.ToUniversalTime() > DateTime.UtcNow || leaf.NotAfter.ToUniversalTime() < DateTime.UtcNow ||
+            leaf.SignatureAlgorithm.Value != "1.2.840.10045.4.3.2" ||
+            !leaf.Extensions.OfType<X509BasicConstraintsExtension>().Any(c => !c.CertificateAuthority) ||
+            !leaf.Extensions.OfType<X509KeyUsageExtension>().Any(c => c.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature)) ||
+            !leaf.Extensions.OfType<X509EnhancedKeyUsageExtension>().Any(c =>
+                c.EnhancedKeyUsages.OfType<Oid>().Any(o => o.Value == "1.3.6.1.5.5.7.3.2"))) return false;
+        var cert = new Org.BouncyCastle.X509.X509CertificateParser().ReadCertificate(leaf.RawData);
+        cert.Verify(cert.GetPublicKey());
+        return true;
+    }
+
+    private Task Send(params object?[] fields) => Write(stream, fields, token);
+    private Task<object?[]> Next() => Read(stream, token);
+
+    internal async Task AuthenticateSession()
+    {
+        var hello = ArrayOf(await Next(), 7);
+        Expect(hello, new object[] { 1, 1, 0, owner, remote, Bytes(hello[5]), roster });
+        object[] reply = [1, 1, 1, owner, local, PeerIdentity.Random(), roster];
+        await Send(reply);
+        var session = Hash(Domain("session", hello, reply));
+        var proof = ArrayOf(await Next(), 2);
+        Expect(proof[0], 2);
+        PeerIdentity.Verify(Bytes(identity.Remote![0]), Domain("proof", session, 0), Bytes(proof[1], 64));
+        await Send(2, identity.Sign(Domain("proof", session, 1)));
+    }
+
+    private object[] Audience => new[] { local, remote }.OrderBy(Hex, StringComparer.Ordinal).Cast<object>().ToArray();
+    private object[] Scope(byte[] root) => [2, root, roster, Array.Empty<object>(), Audience, false, Array.Empty<object>(), null!];
+    private object[] End => [5, 0, null!, new object[] { roster }];
+    private static object[] Want(byte[] a, byte[] b) =>
+        [6, new[] { a, b }.OrderBy(Hex, StringComparer.Ordinal).Cast<object>().ToArray()];
+
+    // One inventory per explicitly shared root. A repeated digest can use the cached durable receipt.
+    internal async Task<bool> SendChats(IReadOnlyList<SyncChat> chats, Func<string, bool> allowed)
+    {
+        bool complete = true;
+        foreach (var chat in chats)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!allowed(chat.Root)) { complete = false; continue; }
+            byte[] payload;
+            try { payload = TextPayload.Serialize(chat); }
+            catch (InvalidDataException) { complete = false; continue; }
+            var root = Convert.FromHexString(chat.Root);
+            var scope = identity.Record(Scope(root));
+            var scopeId = Hash(Pack(scope));
+            var edit = identity.Record(3, root, scopeId, Array.Empty<object>(), 1, payload);
+            var editId = Hash(Pack(edit));
+            await Send(5, 1, root, new object[] { scopeId });
+            await Send(5, 2, root, new object[] { editId });
+            var response = await Next();
+            if (response.Length == 2 && Number(response[0]) == 6)
+            {
+                Expect(response, Want(scopeId, editId));
+                Check(allowed(chat.Root));
+                await Send(7, scope);
+                await Send(7, edit);
+                response = await Next();
+            }
+            if (Number(response[0]) == 9)
+            {
+                Expect(response, new object[] { 9, 1, editId });
+                complete = false;
+                continue;
+            }
+            Expect(ArrayOf(response, 2)[0], 7);
+            Expect(identity.Verified(ArrayOf(response[1], 2)), new object[] { 5, local, editId, 1 });
+        }
+        await Send(End);
+        return complete;
+    }
+
+    private async Task<object?[]> Transfer(byte[] id)
+    {
+        var packet = ArrayOf(await Next(), 2);
+        Expect(packet[0], 7);
+        var record = ArrayOf(packet[1], 2);
+        Expect(Hash(Pack(record)), id);
+        return identity.Verified(record);
+    }
+
+    internal async Task<bool> ReceiveChats(Func<SyncChat, bool> apply, IDictionary<string, string> applied,
+        Func<string, bool> stillShared)
+    {
+        bool complete = true;
+        var seen = new HashSet<string>();
+        while (true)
+        {
+            var header = ArrayOf(await Next(), 4);
+            if (header[2] is null) { Expect(header, End); return complete; }
+            var root = Bytes(header[2]);
+            var key = Hex(root);
+            Check(seen.Count < 128 && seen.Add(key));
+            var scopeId = Bytes(ArrayOf(header[3], 1)[0]);
+            Expect(header, new object[] { 5, 1, root, new object[] { scopeId } });
+            var offer = ArrayOf(await Next(), 4);
+            var id = Bytes(ArrayOf(offer[3], 1)[0]);
+            Expect(offer, new object[] { 5, 2, root, new object[] { id } });
+            if (!applied.TryGetValue(key, out var previous) || previous != Hex(id) || !stillShared(key))
+            {
+                await Send(Want(scopeId, id));
+                Expect(await Transfer(scopeId), Scope(root));
+                var edit = ArrayOf(await Transfer(id), 6);
+                var body = Bytes(edit[5], -1);
+                Expect(edit, new object[] { 3, root, scopeId, Array.Empty<object>(), 1, body });
+                bool accepted;
+                try { accepted = apply(TextPayload.Parse(body, root)); }
+                catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or ArgumentException)
+                {
+                    accepted = false;
+                }
+                if (!accepted)
+                {
+                    await Send(9, 1, id);
+                    complete = false;
+                    continue;
+                }
+                if (applied.Count >= 128) applied.Clear();
+                applied[key] = Hex(id);
+            }
+            await Send(7, identity.Record(5, remote, id, 1));
+        }
+    }
+}

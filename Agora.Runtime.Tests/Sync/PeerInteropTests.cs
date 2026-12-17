@@ -1,0 +1,77 @@
+using Agora.Execution.Sync;
+using Xunit;
+
+namespace Agora.Runtime.Tests.Sync;
+
+public sealed class PeerInteropTests
+{
+    private static string? DirectoryName => Environment.GetEnvironmentVariable("AGORA_SYNC_LAB_DIR");
+    public static bool Enabled => OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(DirectoryName);
+
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Requires paired Android JVM test")]
+    public async Task PairForkRestartAndReplay()
+    {
+        string lab = DirectoryName!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var ct = timeout.Token;
+        async Task Wait(Func<bool> ready)
+        {
+            while (!ready()) await Task.Delay(50, ct);
+        }
+        void Send(string key, string data)
+        {
+            var path = Path.Combine(lab, key);
+            File.WriteAllText(path + ".tmp", data);
+            File.Move(path + ".tmp", path);
+        }
+        string Read(string key) => File.ReadAllText(Path.Combine(lab, key));
+        Task Await(string key) => Wait(() => File.Exists(Path.Combine(lab, key)));
+        using var f = new StoreFixture(lab);
+        string pair;
+        using (var sync = new PeerSyncService(f.Store, lab))
+        {
+            await sync.InviteAsync("127.0.0.1");
+            await Wait(() => sync.Invitation != null || !sync.Enabled);
+            Assert.NotNull(sync.Invitation);
+            Send("invitation", sync.Invitation);
+            await Await("comparison");
+            await Wait(() => sync.Comparison != null || !sync.Enabled);
+            Assert.Equal(sync.Comparison, Read("comparison"));
+            sync.Confirm(true);
+            await Await("pair");
+            pair = Read("pair");
+            Assert.True(sync.Paired);
+            Assert.Empty(sync.Shared());
+            string root = f.Seed(pair);
+            Send("root", root);
+            await Await("offline");
+            sync.Stop();
+            f.Branch(pair);
+            f.Check(pair, 2, 4, "desktop branch");
+        }
+        using var resumed = new PeerSyncService(f.Store, lab);
+        Assert.True(resumed.Paired);
+        Assert.False(resumed.Enabled);
+        await resumed.ResumeAsync();
+        await Wait(() => resumed.Status == "Waiting for phone" || !resumed.Enabled);
+        Assert.True(resumed.Enabled);
+        Send("reconnect", "ready");
+        await Await("digest");
+        f.Check(pair, 3, 6, "desktop branch");
+        var snapshot = f.Snapshot(pair);
+        Assert.Equal(Read("digest"), Wire.Hex(Wire.Hash(TextPayload.Serialize(snapshot))));
+        Assert.Equal(2, snapshot.Messages.Count(m => m.Text == "same input"));
+        Assert.Contains(snapshot.Messages, m => m.Text == "phone branch");
+        await Await("replayed");
+        f.Check(pair, 3, 6, "desktop branch");
+        Send("reverse", "ready");
+        await Await("phone-root");
+        var reverse = f.Store.ExportSync(pair).Single(c => c.Root == Read("phone-root"));
+        Assert.Equal(2, reverse.Messages.Count);
+        Assert.Contains(reverse.Messages, m => m.Text == "手机发起的会话");
+        resumed.Forget();
+        Assert.False(resumed.Paired);
+        Assert.Empty(f.Store.SharedSync(pair));
+        Send("done", "ok");
+    }
+}
