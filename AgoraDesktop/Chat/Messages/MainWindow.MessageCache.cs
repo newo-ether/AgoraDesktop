@@ -142,7 +142,8 @@ public partial class MainWindow
                 bool entering = unseen && !_loadingConversation && (row.Role == StoredMessageRole.User
                     ? row.Id == newestUser?.Id && (generating || sent)
                     : row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
-                        sent && row.ParentId == newestUser?.Id);
+                        sent && row.ParentId == newestUser?.Id ||
+                        _branchVisual?.TargetUser is { } target && row.ParentId == target);
                 cached = (row, new WebMessageEntrance(MessageRow(row), entering, opaque) { Tag = row.Id });
                 _messageRows[row.Id] = cached;
             }

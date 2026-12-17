@@ -74,7 +74,14 @@ public sealed partial class MarkdownView : StackPanel
         _source = source;
         _streaming = streaming;
         foreach (var text in _text) text.IsHitTestVisible = !streaming;
-        if (!changed) return;
+        if (!changed)
+        {
+            // Settlement may arrive before the final streaming parse publishes.
+            // Existing masks keep their own timestamps for the rest of the fade.
+            if (!streaming && !_parsing) _births = [];
+            return;
+        }
+        _pendingStream = streaming;
         _revision++;
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }

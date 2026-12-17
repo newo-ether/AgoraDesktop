@@ -1,69 +1,72 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Diagnostics;
 using System.Text;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
-using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-// fadeStreamingText's 42-codepoint/six-band summary paint, with retained birth identities.
+// detail-sheet.js gives only the last 42 code points a six-band gradient.
 public sealed class WebSummaryFade
 {
     private readonly TextBlock _text;
-    private readonly Dictionary<int, DateTime> _births = new();
-    private readonly List<(Run Run, int Index, double Spatial)> _runs = new();
-    private FrameTimer? _clock;
-    private IBrush? _ink;
+    private readonly Dictionary<int, long> _births = new();
+    private readonly StreamingTextFade _fade = new();
+    private readonly FrameTimer _clock;
 
-    public WebSummaryFade(TextBlock text) => _text = text;
+    public WebSummaryFade(TextBlock text)
+    {
+        _text = text;
+        _clock = new FrameTimer(text, Paint);
+    }
 
-    public void Stop() => _clock?.Stop();
+    public void Stop()
+    {
+        _clock.Stop();
+        _text.LayoutUpdated -= FirstPaint;
+        _text.OpacityMask = null;
+        _fade.Clear();
+        _births.Clear();
+    }
 
     public void Update(string value, bool streaming, bool reduced, int sourceStart = 0)
     {
-        _clock?.Stop();
-        if (!streaming || reduced)
+        _text.Text = value;
+        if (!streaming || reduced) { Stop(); return; }
+
+        _fade.Clear();
+        int count = 0;
+        foreach (var _ in value.EnumerateRunes()) count++;
+        int faded = Math.Min(42, count), prefix = count - faded, bands = Math.Min(6, faded);
+        long now = Stopwatch.GetTimestamp();
+        int index = 0, offset = 0;
+        foreach (var rune in value.EnumerateRunes())
         {
-            _text.Inlines = null; _text.Text = value; return;
+            int key = sourceStart + index;
+            if (!_births.TryGetValue(key, out var born)) _births[key] = born = now;
+            if (index >= prefix)
+            {
+                double initial = 1 - (Math.Floor((double)(index - prefix) * bands / faded) + 1) / bands * .62;
+                if (initial + StreamingTextFade.Progress(born, now) < 1)
+                    _fade.Add(offset, rune.Utf16SequenceLength, born, initial);
+            }
+            index++;
+            offset += rune.Utf16SequenceLength;
         }
-        _ink = _text.Foreground;
-        var glyphs = value.EnumerateRunes().ToArray();
-        var now = DateTime.UtcNow;
-        var inlines = new InlineCollection();
-        _runs.Clear();
-        int faded = Math.Min(42, glyphs.Length), prefix = glyphs.Length - faded, bands = Math.Min(6, faded);
-        for (int i = 0; i < glyphs.Length; i++)
-        {
-            int key = sourceStart + i;
-            _births.TryAdd(key, now);
-            var run = new Run(glyphs[i].ToString());
-            inlines.Add(run);
-            if (i < prefix || (now - _births[key]).TotalMilliseconds >= 500) continue;
-            double spatial = 1 - (Math.Floor((double)(i - prefix) * bands / faded) + 1) / bands * .62;
-            _runs.Add((run, key, spatial));
-        }
-        _text.Text = null; _text.Inlines = inlines;
-        if (!Paint()) return;
-        _clock = new FrameTimer(_text, () =>
-        {
-            if (!Paint()) _clock?.Stop();
-        });
-        _clock.Start();
+        _text.LayoutUpdated -= FirstPaint;
+        if (_text.IsArrangeValid) Paint();
+        else _text.LayoutUpdated += FirstPaint;
     }
 
-    private bool Paint()
+    private void FirstPaint(object? sender, EventArgs args)
     {
-        _ink = _text.Foreground;
-        var color = (_ink as ISolidColorBrush)?.Color ?? Colors.Black;
-        bool active = false;
-        foreach (var (run, index, spatial) in _runs)
-        {
-            double alpha = Math.Clamp(spatial + (DateTime.UtcNow - _births[index]).TotalMilliseconds / 500, 0, 1);
-            run.Foreground = alpha >= 1 ? _ink : new SolidColorBrush(Color.FromArgb((byte)Math.Round(color.A * alpha), color.R, color.G, color.B));
-            active |= alpha < 1;
-        }
-        return active;
+        _text.LayoutUpdated -= FirstPaint;
+        Paint();
+    }
+
+    private void Paint()
+    {
+        if (_fade.Paint(_text, Stopwatch.GetTimestamp())) _clock.Start();
+        else _clock.Stop();
     }
 }
