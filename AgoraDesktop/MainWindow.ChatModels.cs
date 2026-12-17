@@ -3,7 +3,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
-using Avalonia.Controls;
 using Avalonia.Interactivity;
 
 namespace AgoraDesktop;
@@ -17,7 +16,7 @@ public partial class MainWindow
     private void RefreshChatModel(string? id)
     {
         _presentedModel = id;
-        try { _chatModels = _runtime.ReadChatModels(id); }
+        try { _chatModels = _runtime.ReadChatModels(id, webSelector: true); }
         catch (Exception error)
         {
             _chatModels = new([], null, null);
@@ -32,11 +31,11 @@ public partial class MainWindow
         var owner = _graph?.Conversation;
         long epoch = _selectionEpoch;
         RefreshChatModel(owner?.ModelId ?? _newChatModel);
-        var entries = _chatModels.Choices.Select((choice, index) => new WebMenuItem(
-            "ChatModel" + index, choice.Label, ProviderIcons.For(choice.Reference.Provider),
-            async () => await SelectChatModelAsync(epoch, owner, choice.Reference),
-            Trailing: choice == _chatModels.Selected ? ChatIcon(WebChatIcons.Check, 20) : new Border { Width = 20 })).ToList();
-        if (entries.Count == 0) entries.Add(new("NoChatModels", "No models added", "", () => { }, false));
+        var entries = _chatModels.Choices
+            .Select((choice, index) => new WebMenuItem("ChatModel" + index, choice.Label, "",
+                async () => await SelectChatModelAsync(epoch, owner, choice.Reference),
+                Selected: choice == _chatModels.Selected)).ToList();
+        if (entries.Count == 0) entries.Add(new("NoChatModels", UiText.Get("No models added"), "", () => { }, false));
         OpenMessageMenu(ModelButton, entries, above: true);
     }
 

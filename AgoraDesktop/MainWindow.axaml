@@ -132,7 +132,8 @@
                           AutomationProperties.Name="Attach File">
                     <local:WebIcon Data="{StaticResource AddIcon}" Width="18" Height="18" />
                   </Button>
-                  <Button x:Name="ModelButton" Grid.Column="1" Classes="preview" Height="38" MinHeight="0" Padding="8,0"
+                  <Button x:Name="ModelButton" Grid.Column="1" Classes="preview" Height="38" MinHeight="0" MinWidth="64"
+                          CornerRadius="19" Padding="8,0" HorizontalContentAlignment="Left"
                           Click="ShowChatModels" AutomationProperties.Name="Select Model">
                     <local:WebModelSlot x:Name="ModelSlot" ClipToBounds="True">
                       <TextBlock x:Name="ModelLabel" Text="No model selected" FontSize="13" LineHeight="15" LetterSpacing="0.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" />

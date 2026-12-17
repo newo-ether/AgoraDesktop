@@ -32,7 +32,7 @@ public sealed class DesktopModelNames
         }
     }
 
-    private string ProviderName(string key) => ProviderId.Replace(providerNames.GetValueOrDefault(key, key), "Custom");
+    internal string ProviderName(string key) => ProviderId.Replace(providerNames.GetValueOrDefault(key, key), "Custom");
 
     private string ReplaceIds(string text) => text.Contains("custom-provider-", StringComparison.OrdinalIgnoreCase)
         ? ProviderId.Replace(text, match => ProviderName(match.Value)) : text;
@@ -47,9 +47,11 @@ public sealed class DesktopModelNames
         return string.IsNullOrWhiteSpace(alias) ? Infer(ApiName(model.Model)) : ReplaceIds(alias);
     }
 
-    public string Label(DesktopModelReference model)
+    public string Label(DesktopModelReference model) => Label(model, false);
+
+    internal string Label(DesktopModelReference model, bool webSelector)
     {
-        bool show = visibility?[model.Prefixed]?.GetValue<bool>() ?? !providersByName.GetValueOrDefault(model.Provider);
+        bool show = visibility?[model.Prefixed]?.GetValue<bool>() ?? (webSelector || !providersByName.GetValueOrDefault(model.Provider));
         var alias = Alias(model);
         return show ? $"{alias} ({ProviderName(model.Provider)})" : alias;
     }

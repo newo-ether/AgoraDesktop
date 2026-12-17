@@ -45,9 +45,9 @@ public sealed class WebMoreMenu : Panel
         bool hasLeadingColumn = _entries.Any(entry => entry.Selected.HasValue || entry.Geometry.Length > 0);
         foreach (var entry in _entries)
         {
-            string geometry = entry.Selected == true ? RoundedIcons.Check : entry.Geometry;
+            string geometry = entry.Selected == true ? (above ? WebChatIcons.Check : RoundedIcons.Check) : entry.Geometry;
             string ink = entry.Destructive ? entry.Enabled ? "Error" : "DisabledErrorInk"
-                : !entry.Enabled ? "DisabledMenuIcon" : entry.Selected == true ? "Primary" : "Muted";
+                : !entry.Enabled ? "DisabledMenuIcon" : entry.Selected == true && !above ? "Primary" : "Muted";
             var icon = new WebIcon { Data = StreamGeometry.Parse(geometry), Width = entry.IconSize, Height = entry.IconSize };
             icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable(ink));
             var label = new TextBlock { Text = entry.Label, FontSize = 13, LineHeight = 18, FontWeight = FontWeight.Medium,
@@ -100,6 +100,11 @@ public sealed class WebMoreMenu : Panel
                     {
                         ((ToggleButton)button).IsChecked = entry.ReadChecked();
                     }
+                }
+                else if (above && entry.Selected.HasValue)
+                {
+                    Close();
+                    entry.Execute();
                 }
                 else Close(entry.Execute);
             };

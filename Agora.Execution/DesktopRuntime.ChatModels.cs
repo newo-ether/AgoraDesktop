@@ -17,7 +17,7 @@ public sealed partial class DesktopRuntime
         return new DesktopModelNames(root, Providers(root));
     }
 
-    public ChatModelState ReadChatModels(string? modelId)
+    public ChatModelState ReadChatModels(string? modelId, bool webSelector = false)
     {
         lock (automationGate)
         {
@@ -36,9 +36,13 @@ public sealed partial class DesktopRuntime
                 foreach (var model in models)
                 {
                     var reference = new DesktopModelReference(provider.Name, model);
-                    choices.Add(new(reference, names.Label(reference)));
+                    choices.Add(new(reference, names.Label(reference, webSelector)));
                 }
             }
+            // WebUiChatSession sorts by provider and API name, independently of aliases.
+            if (webSelector)
+                choices = choices.OrderBy(choice => names.ProviderName(choice.Reference.Provider), StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(choice => names.ApiName(choice.Reference.Model), StringComparer.OrdinalIgnoreCase).ToList();
             if (string.IsNullOrEmpty(modelId))
                 modelId = Text(root, "activeProvider") + ":" + Text(root, "activeModel");
             var selected = choices.FirstOrDefault(c => c.Reference.Prefixed == modelId);
