@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -46,28 +47,92 @@ internal static class MaterialStats
     private static readonly string[] SegmentRoles =
         ["Primary", "Secondary", "Tertiary", "Outline", "InversePrimary", "OnSelection", "OnTertiaryContainer"];
 
-    internal static StackPanel Breakdown((string Label, long Size, string Value)[] parts, double gap = 12)
+    internal static Border EmptyTrack(bool reduced)
+    {
+        var track = new Border { Name = "EmptyUsageTrack", Height = 12, CornerRadius = new(6), ClipToBounds = true };
+        track.Bind(Border.BackgroundProperty, track.GetResourceObservable("SurfaceHighest"));
+        if (reduced) return track;
+        var band = new Border { Opacity = .09, HorizontalAlignment = HorizontalAlignment.Left, OpacityMask = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, .5, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, .5, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.White, .5), new GradientStop(Colors.Transparent, 1) }
+        } };
+        band.Bind(Border.BackgroundProperty, band.GetResourceObservable("OnSurface"));
+        var offset = new TranslateTransform();
+        band.RenderTransform = offset;
+        track.Child = band;
+        long start = Stopwatch.GetTimestamp();
+        var timer = new FrameTimer(track, () =>
+        {
+            var phase = Stopwatch.GetElapsedTime(start).TotalMilliseconds % 1100 / 1100;
+            offset.X = (phase * 1.56 - .56) * track.Bounds.Width;
+        });
+        track.SizeChanged += (_, _) => band.Width = .56 * track.Bounds.Width;
+        track.AttachedToVisualTree += (_, _) => timer.Start();
+        track.DetachedFromVisualTree += (_, _) => timer.Stop();
+        return track;
+    }
+
+    // Measure fractions against the full track, then leave a gap between neighboring segments.
+    private sealed class SegmentTrack : Panel
+    {
+        private readonly double[] sizes;
+
+        internal SegmentTrack(double[] target, double[]? previous)
+        {
+            sizes = target;
+            if (previous == null || previous.SequenceEqual(target)) return;
+            sizes = (double[])target.Clone();
+            Array.Copy(previous, sizes, Math.Min(previous.Length, sizes.Length));
+            var ease = MotionClock.Standard;
+            long start = 0;
+            FrameTimer? clock = null;
+            clock = new FrameTimer(this, () =>
+            {
+                double t = Math.Min(1, Stopwatch.GetElapsedTime(start).TotalMilliseconds / 400);
+                double p = ease.Ease(t);
+                for (int i = 0; i < Math.Min(sizes.Length, previous.Length); i++)
+                    sizes[i] = previous[i] + p * (target[i] - previous[i]);
+                InvalidateArrange();
+                if (t >= 1) clock!.Stop();
+            });
+            AttachedToVisualTree += (_, _) => { start = Stopwatch.GetTimestamp(); clock.Start(); };
+            DetachedFromVisualTree += (_, _) => clock.Stop();
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            double x = 0;
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                double width = sizes[i] > 0 ? Math.Clamp(size.Width * sizes[i], Math.Min(4, size.Width), size.Width) : 0;
+                width = Math.Clamp(width, 0, Math.Max(0, size.Width - x));
+                Children[i].Arrange(new Rect(x, 0, width, size.Height));
+                if (width > 0) x += width + 2;
+            }
+            return size;
+        }
+    }
+
+    internal static StackPanel Breakdown((string Label, long Size, string Value)[] parts, double gap = 12,
+        bool lastIsOther = false, double[]? previous = null)
     {
         var chart = new StackPanel { Spacing = gap };
-        var track = new Grid { ColumnSpacing = 2 };
+        long total = Math.Max(1, parts.Sum(x => x.Size));
+        var track = new SegmentTrack(parts.Select(p => (double)p.Size / total).ToArray(), previous);
         var frame = new Border { Child = track, Height = 12, CornerRadius = new(6), ClipToBounds = true };
         frame.Bind(Border.BackgroundProperty, frame.GetResourceObservable("SurfaceVariant"));
         var legend = new StackPanel { Spacing = 6 };
         chart.Children.Add(frame);
         chart.Children.Add(legend);
-        var total = parts.Sum(x => x.Size);
         for (int i = 0; i < parts.Length; ++i)
         {
-            var (label, size, value) = parts[i];
-            var role = SegmentRoles[i % SegmentRoles.Length];
-            if (size > 0)
-            {
-                var segment = new Border();
-                segment.Bind(Border.BackgroundProperty, segment.GetResourceObservable(role));
-                Grid.SetColumn(segment, track.ColumnDefinitions.Count);
-                track.ColumnDefinitions.Add(new ColumnDefinition((double)size / total, GridUnitType.Star));
-                track.Children.Add(segment);
-            }
+            var (label, _, value) = parts[i];
+            var role = lastIsOther && i == parts.Length - 1 ? "OutlineVariant" : SegmentRoles[i % SegmentRoles.Length];
+            var segment = new Border();
+            segment.Bind(Border.BackgroundProperty, segment.GetResourceObservable(role));
+            track.Children.Add(segment);
             var row = new Grid { ColumnDefinitions = new("10,8,*,12,Auto") };
             var dot = new Border { Width = 10, Height = 10, CornerRadius = new(5), VerticalAlignment = VerticalAlignment.Center };
             dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(role));

@@ -42,6 +42,7 @@ public partial class MainWindow
         var totals = new ContentControl();
         var chart = Crossfade(200);
         var models = new ContentControl();
+        double[]? previousShares = null;
         DesktopPillTabs? metrics = null, range = null;
         metrics = new DesktopPillTabs([Get("Tokens"), Get("Requests")], "UsageMetric", ReducedMotion, i =>
         {
@@ -66,21 +67,38 @@ public partial class MainWindow
             totals.Content = StatGrid((ExportIcon, "Input", StatCount(stats.Input)), (ImportIcon, "Output", StatCount(stats.Output)),
                 (SettingsSymbols.Cached, "Cached Input", StatCount(stats.Cached)),
                 (SettingsSymbols.Percent, "Cache Hit Rate", stats.HitRate is { } hit ? $"{hit * 100:F1}%" : "—"));
-            chart.Content = UsageBars(stats.Days);
-            var shares = new StackPanel { Spacing = 10 };
+            chart.Content = UsageBars(stats.Days, ReducedMotion);
+            var shares = new StackPanel { Spacing = 16, Name = "UsageModelShares" };
             var sum = stats.Models.Sum(m => m.Tokens);
-            shares.Children.Add(StatText(Get("Total Tokens") + "   " + StatCount(sum), 16, bold: true));
-            var shown = stats.Models.Length > 6 ? stats.Models.Take(5).Append(new UsageModel(Get("Other"),
-                stats.Models.Skip(5).Sum(m => m.Tokens), stats.Models.Skip(5).Sum(m => m.Requests))) : stats.Models;
+            var totalLabel = StatText(Get("Total Tokens"), 11, "Muted");
+            totalLabel.FontWeight = FontWeight.Normal;
+            totalLabel.LetterSpacing = .4;
+            shares.Children.Add(new StackPanel { Spacing = 2, Children =
+                { totalLabel, StatText(StatCount(sum), 28, bold: true) } });
+            long Weight(UsageModel model) => sum > 0 ? model.Tokens : model.Requests;
+            var denominator = Math.Max(1, stats.Models.Sum(Weight));
             var names = _runtime.ReadModelNames();
-            shares.Children.Add(Breakdown(shown.Select(m =>
-                (m.Model == Get("Other") ? m.Model : names.Label(m.Model), m.Tokens,
-                 $"{StatCount(m.Tokens)}   {(sum > 0 ? m.Tokens * 100d / sum : 0):F1}%")).ToArray()));
+            bool more = stats.Models.Length > 6;
+            var items = stats.Models.Take(more ? 5 : 6).Select(m => (Label: names.Label(m.Model), Size: Weight(m))).ToList();
+            if (more) items.Add((Get("Other"), stats.Models.Skip(5).Sum(Weight)));
+            if (items.Count == 0) shares.Children.Add(EmptyTrack(ReducedMotion));
+            else shares.Children.Add(Breakdown(items.Select(part =>
+                (part.Label, part.Size, $"{StatCount(part.Size)} · {(part.Size * 100d / denominator).ToString("F1", UsageCulture())}%"))
+                .ToArray(), 16, more, previousShares));
+            previousShares = ReducedMotion ? null : items.Select(part => (double)part.Size / denominator).ToArray();
             models.Content = shares;
         }
 
         int revision = 0;
-        void Changed() => Dispatcher.UIThread.Post(Refresh);
+        // Ledger writes arrive in bursts. Do not replace the chart under a pointer on each row.
+        var debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        debounce.Tick += (_, _) => { debounce.Stop(); Refresh(); };
+        void Changed() => Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_settingsPage, page)) return;
+            debounce.Stop();
+            debounce.Start();
+        });
         async void Refresh()
         {
             if (!ReferenceEquals(_settingsPage, page)) return;
@@ -102,7 +120,7 @@ public partial class MainWindow
             catch (Exception error) { if (ReferenceEquals(_settingsPage, page)) Notice(error.Message); }
         }
         page.AttachedToVisualTree += (_, _) => { _runtime.Usage.Changed += Changed; Refresh(); };
-        page.DetachedFromVisualTree += (_, _) => { _runtime.Usage.Changed -= Changed; revision++; };
+        page.DetachedFromVisualTree += (_, _) => { _runtime.Usage.Changed -= Changed; debounce.Stop(); revision++; };
     }
 
     private static Control UsageHeatmap(UsageStats stats, DateOnly today, DateOnly selected, bool tokens, Action<DateOnly> choose)
@@ -186,25 +204,4 @@ public partial class MainWindow
         return scroll;
     }
 
-    private static Control UsageBars(UsageDay[] days)
-    {
-        var plot = new UniformGrid { Rows = 1, MinWidth = days.Length * 24, Height = 152 };
-        long max = Math.Max(1, days.Max(d => d.Tokens));
-        var caption = StatText("", 13, "Muted");
-        void Select(UsageDay d) => caption.Text = $"{d.Date.ToString("d", UsageCulture())} · {d.Tokens:N0} {Get("Tokens")}";
-        Select(days[^1]);
-        foreach (var day in days)
-        {
-            var bar = StatCard(new Grid(), "Primary", 0);
-            bar.Height = Math.Max(2, day.Tokens * 128d / max); bar.MaxWidth = 44; bar.Margin = new Thickness(2, 0);
-            bar.VerticalAlignment = VerticalAlignment.Bottom;
-            var key = StatText(day.Date.ToString(days.Length <= 7 ? "ddd" : "dd", UsageCulture()), 11, "Muted");
-            key.TextAlignment = TextAlignment.Center;
-            var column = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 6, Background = Brushes.Transparent };
-            column.Children.Add(bar); Grid.SetRow(key, 1); column.Children.Add(key);
-            column.PointerPressed += (_, _) => Select(day);
-            plot.Children.Add(column);
-        }
-        return new StackPanel { Spacing = 10, Children = { ChartScroll(plot), caption } };
-    }
 }
