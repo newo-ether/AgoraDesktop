@@ -4,8 +4,11 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 public sealed record DesktopContextOptions(int Window = 262144, bool Visualize = false, bool CompactEnabled = false,
-    int ThresholdPercent = 90, int RetainCount = 8, bool PreserveSystemPrompt = true, string? Model = null,
-    string Prompt = "Summarize the older conversation accurately for later continuation.");
+    int ThresholdPercent = 90, int RetainCount = DesktopContextOptions.DefaultRetainCount, bool PreserveSystemPrompt = true, string? Model = null,
+    string Prompt = "Summarize the older conversation accurately for later continuation.")
+{
+    public const int DefaultRetainCount = 0;
+}
 
 public sealed partial class DesktopRuntime
 {
@@ -15,7 +18,7 @@ public sealed partial class DesktopRuntime
         string? Text(string key) => settings.TryGetProperty(key, out var value) ? value.GetString() : null;
         return new(ReadGenerationDefaults().ContextWindow ?? 262144, ReadSwitch("visualizeContextRollout", false),
             ReadSwitch("contextCompactEnabled", false), SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100),
-            SettingInt(settings, "contextCompactRetainCount", 8, 0, int.MaxValue), ReadSwitch("contextCompactPreserveSystemPrompt", true),
+            SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue), ReadSwitch("contextCompactPreserveSystemPrompt", true),
             Text("contextCompactModel"), Text("contextCompactPrompt") ?? new DesktopContextOptions().Prompt);
     }
 

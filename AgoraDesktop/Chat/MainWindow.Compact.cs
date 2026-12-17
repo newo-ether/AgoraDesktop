@@ -26,7 +26,12 @@ public partial class MainWindow
         {
             var run = await Task.Run(() => _runtime.CompactAsync(id, options.Configuration, options.Retain, options.Prompt,
                 options.Preserve, replaceMessageId: replace));
-            if (run is null) { Notice("There is no older context to compact, or this conversation is busy."); return; }
+            if (run is null)
+            {
+                var hasHistory = await Task.Run(() => _runtime.Store.ReadSnapshot(id)?.Messages.Count > 0);
+                Notice(UiText.Get(hasHistory ? "This conversation is busy." : "There is no conversation to compact."));
+                return;
+            }
             await ReloadAsync();
             var result = await run.Completion;
             if (!result.Persisted) Notice("Compact could not be saved. Recovery is required.");
@@ -38,17 +43,14 @@ public partial class MainWindow
     private async Task RecompactAsync(StoredMessage row)
     {
         if (_configuration is not { } configuration) return;
-        var settings = _runtime.Settings.Read().Element;
-        string Read(string key, string fallback) => settings.TryGetProperty(key, out var value) ? value.GetString() ?? fallback : fallback;
-        var model = Read("contextCompactModel", configuration.Model);
-        bool preserve = _runtime.ReadContextOptions().PreserveSystemPrompt;
+        var options = _runtime.ReadContextOptions();
+        var model = options.Model ?? configuration.Model;
+        bool preserve = options.PreserveSystemPrompt;
         OpenAiChatConfiguration selected;
         try { selected = _runtime.CompactConfiguration(configuration, model, preserve); }
         catch (InvalidOperationException error) { Notice(UiText.Get(error.Message)); return; }
-        await RunCompactAsync(row.ConversationId, new CompactOptions(selected,
-            settings.TryGetProperty("contextCompactRetainCount", out var retain) ? retain.GetInt32() : 8,
-            Read("contextCompactPrompt", "Summarize the older conversation accurately for later continuation."),
-            preserve), row.Id);
+        await RunCompactAsync(row.ConversationId, new CompactOptions(selected, options.RetainCount,
+            options.Prompt, preserve), row.Id);
     }
 
     private async Task DeleteCompactAsync(StoredMessage row)

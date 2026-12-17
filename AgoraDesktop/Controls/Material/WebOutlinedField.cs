@@ -51,7 +51,7 @@ internal sealed class WebOutlinedField : Grid
             box.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) UpdateLabel(); };
             UpdateLabel();
         }
-        field.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) Refresh(); };
+        field.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty || args.Property == IsEnabledProperty) Refresh(); };
         Refresh();
     }
     public void SetError(bool value)
@@ -63,9 +63,10 @@ internal sealed class WebOutlinedField : Grid
     public void SetExpanded(bool value) { expanded = value; Refresh(); }
     private void Refresh()
     {
-        bool focused = expanded || field.IsKeyboardFocusWithin;
+        bool disabled = !field.IsEnabled;
+        bool focused = !disabled && (expanded || field.IsKeyboardFocusWithin);
         outline.BorderThickness = new Thickness(focused ? 2 : 1);
-        outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(invalid ? "Error" : focused ? "Primary" : "Outline"));
-        caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(invalid ? "Error" : focused ? "Primary" : "Muted"));
+        outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(disabled ? "DisabledFill" : invalid ? "Error" : focused ? "Primary" : "Outline"));
+        caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(disabled ? "DisabledInk" : invalid ? "Error" : focused ? "Primary" : "Muted"));
     }
 }

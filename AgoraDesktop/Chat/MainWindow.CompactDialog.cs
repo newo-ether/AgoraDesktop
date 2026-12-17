@@ -19,21 +19,20 @@ public partial class MainWindow
 {
     private async Task<CompactOptions?> CompactDialogAsync(OpenAiChatConfiguration configuration)
     {
-        var settings = _runtime.Settings.Read().Element;
-        string Read(string key, string fallback) => settings.TryGetProperty(key, out var value) ? value.GetString() ?? fallback : fallback;
-        bool preserve = _runtime.ReadContextOptions().PreserveSystemPrompt;
-        string model = preserve ? configuration.Model : Read("contextCompactModel", configuration.Model);
+        var options = _runtime.ReadContextOptions();
+        bool preserve = options.PreserveSystemPrompt;
+        string model = preserve ? configuration.Model : options.Model ?? configuration.Model;
         var models = _runtime.ReadChatModels(null).Choices.Select(m => m.Reference.Prefixed)
             .Prepend(configuration.Model).Distinct(StringComparer.Ordinal).ToArray();
         var names = _runtime.ReadModelNames();
-        var dialog = new WebPageDialog("Compact context", ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get("Compact context"), ReducedMotion);
         var fields = new StackPanel { Spacing = 12 };
         var viewport = new ScrollViewer { Content = fields, MaxHeight = Math.Max(0, ClientSize.Height - 230),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var modelText = new TextBlock { Text = names.Label(model), FontSize = 13, LineHeight = 19, LetterSpacing = .25,
+        var modelText = new TextBlock { Text = names.Label(model), FontSize = 16, LineHeight = 23, LetterSpacing = .5,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Normal };
         var arrow = ChatIcon("M7 10l5 5 5-5z", 24);
-        arrow.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
+        arrow.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable(preserve ? "OnSurface" : "Muted"));
         var modelBody = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,24") };
         modelBody.Children.Add(modelText); Grid.SetColumn(arrow, 2); modelBody.Children.Add(arrow);
         var modelButton = new MaterialButton { Name = "CompactModel", Content = modelBody, MinHeight = 56,
@@ -55,35 +54,40 @@ public partial class MainWindow
             Grid.SetRow(modelMenu, 1);
             Shell.Children.Add(modelMenu);
         };
-        modelField = new WebOutlinedField("Compact Model", modelButton);
-        fields.Children.Add(modelField);
+        modelField = new WebOutlinedField(UiText.Get("Compact Model"), modelButton);
+        var modelSection = new StackPanel { Spacing = 4, Children = { modelField } };
+        fields.Children.Add(modelSection);
         if (preserve)
         {
             modelButton.IsEnabled = false;
-            fields.Children.Add(ArchiveText(UiText.Get("Uses the conversation model while Preserve Context is on")));
+            var hint = new TextBlock { Text = UiText.Get("Uses the conversation model while Preserve Context is on"),
+                FontSize = 11, LineHeight = 16, LetterSpacing = .4, Margin = new Thickness(16, 0),
+                TextWrapping = TextWrapping.Wrap };
+            hint.Bind(TextBlock.ForegroundProperty, hint.GetResourceObservable("DisabledInk"));
+            modelSection.Children.Add(hint);
         }
-        var prompt = new MaterialPlainTextField { Name = "CompactPrompt", Text = Read("contextCompactPrompt", "Summarize the older conversation accurately for later continuation."),
-            FontSize = 13, FontWeight = FontWeight.Normal, LineHeight = 19, LetterSpacing = .25, Padding = new Thickness(16), AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap, MinHeight = 91, MaxHeight = 167, VerticalContentAlignment = VerticalAlignment.Top };
+        var prompt = new MaterialPlainTextField { Name = "CompactPrompt", Text = options.Prompt,
+            FontSize = 16, FontWeight = FontWeight.Normal, LineHeight = 23, LetterSpacing = .5, Padding = new Thickness(16), AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap, MinHeight = 103, MaxHeight = 195, VerticalContentAlignment = VerticalAlignment.Top };
         void MeasureDialogWidth()
         {
-            var intrinsic = new TextBlock { Text = prompt.Text, FontFamily = FontFamily, FontSize = 13,
-                FontWeight = FontWeight.Normal, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.NoWrap };
+            var intrinsic = new TextBlock { Text = prompt.Text, FontFamily = FontFamily, FontSize = 16,
+                FontWeight = FontWeight.Normal, LineHeight = 23, LetterSpacing = .5, TextWrapping = TextWrapping.NoWrap };
             intrinsic.Measure(Size.Infinity);
             dialog.PreferredWidth = Math.Clamp(intrinsic.TextLayout.Width + 34 + 48, 480, 560);
         }
         MeasureDialogWidth();
         prompt.TextChanging += (_, _) => MeasureDialogWidth();
-        fields.Children.Add(new WebOutlinedField("Compact Prompt", prompt));
-        var retain = new MaterialPlainTextField { Name = "CompactRetain", FontSize = 13, LineHeight = 19, LetterSpacing = .25,
+        fields.Children.Add(new WebOutlinedField(UiText.Get("Compact Prompt"), prompt));
+        var retain = new MaterialPlainTextField { Name = "CompactRetain", FontSize = 16, LineHeight = 23, LetterSpacing = .5,
             Padding = new Thickness(16), MinHeight = 56,
-            Text = (settings.TryGetProperty("contextCompactRetainCount", out var count) ? count.GetInt32() : 8).ToString(CultureInfo.InvariantCulture) };
+            Text = options.RetainCount.ToString(CultureInfo.InvariantCulture) };
         retain.TextChanging += (_, _) =>
         {
             string digits = new((retain.Text ?? "").Where(character => character is >= '0' and <= '9').ToArray());
             if (retain.Text != digits) retain.Text = digits;
         };
-        fields.Children.Add(new WebOutlinedField("Recent Messages to Keep", retain));
+        fields.Children.Add(new WebOutlinedField(UiText.Get("Recent Messages to Keep"), retain));
         var error = new TextBlock { Name = "CompactError", FontSize = 13, LineHeight = 19, LetterSpacing = .25,
             TextWrapping = TextWrapping.Wrap, IsVisible = false };
         error.Bind(ForegroundProperty, this.GetResourceObservable("Error")); fields.Children.Add(error);

@@ -15,7 +15,7 @@ public sealed partial class DesktopRuntime
         var settings = Settings.Read().Element;
         int budget = ContextBudgetFor(conversationId);
         int threshold = SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100);
-        int retain = SettingInt(settings, "contextCompactRetainCount", 8, 0, int.MaxValue);
+        int retain = SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue);
         var messages = await OpenAiChatContext.CompileMessagesAsync(graph, selected[^1].Id, ResolveInstructions(configuration, conversationId), CancellationToken.None).ConfigureAwait(false);
         if (ContextTokenEstimate.CountRequest(JsonSerializer.SerializeToElement(new { messages }), JsonSerializer.SerializeToElement(Tools(conversationId, configuration).Definitions())) <
             (budget * (long)threshold + 99) / 100) return null;

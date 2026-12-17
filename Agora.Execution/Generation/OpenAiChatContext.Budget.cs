@@ -8,7 +8,7 @@ public static partial class OpenAiChatContext
     // Drop only an old prefix, never half a tool round. The newest legal user-anchored unit always survives.
     private static int TrimRequestMessages(JsonArray messages, OpenAiChatConfiguration configuration, JsonElement? tools)
     {
-        if (configuration.RequestTokenBudget is not { } budget || configuration.ContextMessageIds is not null) return 0;
+        if (configuration.RequestTokenBudget is not { } budget || configuration.OutputTextProjection is not null) return 0;
         int initial = configuration.InitialUserPrompt is null ? 0 : 1;
         var anchors = new List<int>();
         var pendingTools = new HashSet<string>(StringComparer.Ordinal);

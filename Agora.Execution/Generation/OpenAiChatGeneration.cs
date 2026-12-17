@@ -20,7 +20,7 @@ public sealed partial class OpenAiChatConfiguration
     {
         if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Media root must be absolute.");
         return new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { MediaRoot = Path.GetFullPath(root), ContextMessageIds = ContextMessageIds, InitialUserPrompt = InitialUserPrompt,
+        { MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
             ToolsDisabled = ToolsDisabled, OutputTextProjection = OutputTextProjection, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
     }
 

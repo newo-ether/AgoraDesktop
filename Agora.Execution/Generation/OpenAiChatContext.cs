@@ -39,7 +39,6 @@ public static partial class OpenAiChatContext
             if (IsCompact(row) && row.Status == StoredMessageStatus.Success) break;
             next = row.ParentId;
         }
-        if (configuration.ContextMessageIds is not null) path.RemoveAll(row => !configuration.ContextMessageIds.Contains(row.Id));
         path.Reverse();
         configuration.PassTranscription?.Restore(path);
         var messages = new JsonArray();

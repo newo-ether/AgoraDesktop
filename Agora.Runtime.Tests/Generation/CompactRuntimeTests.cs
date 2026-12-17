@@ -37,6 +37,7 @@ public sealed class CompactRuntimeTests
         compactMode = true;
         var run = await runtime.CompactAsync("c", configuration, retainCount: 0, token: token);
         await server.NextRequestAsync(token);
+        Assert.Null(await runtime.CompactAsync("c", configuration, token: token));
         var session = runtime.Host.OpenConversation("c");
         var receipt = await runtime.SendOrQueueAsync("c", "pending after compact", configuration, token);
         Assert.True(receipt.Queued);
@@ -57,6 +58,32 @@ public sealed class CompactRuntimeTests
         var retained = await runtime.RetainedContextMessageIdsAsync("c", configuration, token);
         Assert.All(graph.Messages.Where(row => row.Id != capsule.Id), row => Assert.Contains(row.Id, retained));
         Assert.DoesNotContain(capsule.Id, retained);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public async Task ManualCompactWorksOnOneTurnEvenWhenEverythingIsRetained(int keep)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = new LoopbackProviderServer(async (stream, cancellation) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, cancellation);
+            await LoopbackProviderServer.WriteAsync(stream,
+                "data: {\"choices\":[{\"delta\":{\"content\":\"reply\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", cancellation);
+        });
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        Assert.Equal(0, runtime.ReadContextOptions().RetainCount);
+        var config = new OpenAiChatConfiguration(server.Endpoint, "model");
+        await (await runtime.SendAsync("c", "short input", config, token: token))!.Completion.WaitAsync(token);
+        await server.NextRequestAsync(token);
+        Assert.Null(await runtime.CompactAsync("c", config, retainCount: 8, token: token, automatic: true));
+        var run = await runtime.CompactAsync("c", config, retainCount: keep, token: token);
+        Assert.NotNull(run);
+        Assert.Equal(RunStatus.Completed, (await run.Completion.WaitAsync(token)).Status);
+        Assert.Contains("short input", (await server.NextRequestAsync(token)).Body);
+        var row = Assert.Single(runtime.Store.ReadSnapshot("c")!.Messages, m => m.Id.StartsWith("compact_", StringComparison.Ordinal));
+        Assert.Equal(keep > 0, row.Payload.Element.GetProperty("text").GetString()!.Contains("short input"));
     }
 
     [Fact]
@@ -95,7 +122,7 @@ public sealed class CompactRuntimeTests
         Assert.Contains("recent question", capsule.Payload.Element.GetProperty("text").GetString());
         Assert.DoesNotContain("<context_summary>", capsule.Payload.Element.GetProperty("text").GetString());
         using var wire = JsonDocument.Parse((await server.NextRequestAsync(TestContext.Current.CancellationToken)).Body);
-        Assert.DoesNotContain("recent question", wire.RootElement.GetRawText());
+        Assert.Contains("recent question", wire.RootElement.GetRawText());
         Assert.Contains("old question", wire.RootElement.GetRawText());
         Assert.False(wire.RootElement.TryGetProperty("tools", out _));
         Assert.Equal("user", wire.RootElement.GetProperty("messages").EnumerateArray().Last().GetProperty("role").GetString());

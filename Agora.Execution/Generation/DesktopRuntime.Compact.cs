@@ -7,7 +7,7 @@ namespace Agora.Execution;
 public sealed partial class DesktopRuntime
 {
     public async Task<ExecutionRun?> CompactAsync(string conversationId, OpenAiChatConfiguration configuration,
-        int retainCount = 8, string compactPrompt = "Summarize the older conversation accurately for later continuation.",
+        int retainCount = DesktopContextOptions.DefaultRetainCount, string compactPrompt = "Summarize the older conversation accurately for later continuation.",
         bool preserveSystemPrompt = true, CancellationToken token = default, string? replaceMessageId = null,
         bool automatic = false)
     {
@@ -35,29 +35,26 @@ public sealed partial class DesktopRuntime
         var selected = Ancestors(graph, boundary.Id);
         int nearest = selected.FindLastIndex(message => message.Id.StartsWith("compact_", StringComparison.Ordinal) &&
             message.Status == StoredMessageStatus.Success);
-        var active = selected.Skip(nearest + 1).Where(m => !m.Id.StartsWith("compact_", StringComparison.Ordinal)).ToArray();
-        // Canonical same-role groups have one weight. Tool rounds stay attached to their continuation.
-        var normal = active.Select((message, index) => (message, index)).Where(pair => IsNormalMessage(pair.message) &&
-            !string.IsNullOrWhiteSpace(MessageText(pair.message))).ToArray();
-        var groups = new List<List<int>>();
-        StoredMessageRole? previous = null;
-        foreach (var (message, index) in normal)
-        {
-            if (groups.Count == 0 || previous != message.Role) groups.Add([]);
-            groups[^1].Add(index);
-            previous = message.Role;
-        }
-        if (groups.Count <= retainCount) return null;
-        int cut = retainCount == 0 ? active.Length : groups[groups.Count - retainCount][0];
-        while (cut > 0 && !IsNormalMessage(active[cut - 1])) cut--;
-        if (cut == 0) return null;
-        var prefix = selected.Take(nearest + 1).Concat(active.Take(cut)).ToArray();
-        var retainedText = RetainedText(ExpandToolResults(graph, active.Skip(cut)));
+        // Compose keeps physical messages, including each tool result. Never split a tool
+        // request from its results when the requested retention boundary falls inside a round.
+        var active = ExpandToolResults(graph, selected.Skip(nearest + 1)
+            .Where(m => !m.Id.StartsWith("compact_", StringComparison.Ordinal)))
+            .Where(m => !IsNormalMessage(m) || !string.IsNullOrWhiteSpace(MessageText(m)) ||
+                m.Payload.Element.TryGetProperty("images", out var images) && images is { ValueKind: JsonValueKind.Array } &&
+                images.GetArrayLength() > 0).ToArray();
+        int cut = Math.Max(0, active.Length - retainCount);
+        while (cut > 0 && cut < active.Length && active[cut].Role == StoredMessageRole.User &&
+               !IsNormalMessage(active[cut]) && active[cut - 1].RunId == active[cut].RunId &&
+               !IsNormalMessage(active[cut - 1])) cut--;
+        // Only automatic compaction requires a non-empty prefix. Manual compaction sends
+        // the selected context even if all recent rows will be copied into the result.
+        if (automatic && cut == 0) return null;
+        var retainedText = RetainedText(active.Skip(cut));
         var resolved = ResolveInstructions(configuration, conversationId);
         var originalPrompt = preserveSystemPrompt ? await resolved.ResolveSystemPromptAsync(token).ConfigureAwait(false) : compactPrompt;
         const string invocation = "Produce the requested context summary now.";
         var output = resolved.WithSystemPrompt(_ => ValueTask.FromResult(originalPrompt))
-            .ForCompact(prefix.Select(message => message.Id).ToHashSet(StringComparer.Ordinal),
+            .ForCompact(
                 preserveSystemPrompt ? compactPrompt + "\n\n" + invocation : invocation,
                 text => CompactText(text, retainedText));
         var id = target?.Id ?? "compact_" + Guid.NewGuid().ToString("N");
