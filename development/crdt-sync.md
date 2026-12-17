@@ -43,10 +43,23 @@ or a successful transfer cannot determine membership or execution authority.
 ### Personal identity and enrollment
 
 The first release connects devices belonging to one person. Generate a local
-key-based identity without a hosted account, offer a recovery key and use QR
+key-based identity without a hosted account, offer one recovery key and use QR
 pairing to authorize a new installation. Give each installation its own identity
 so that one device can be revoked separately. Keep identity and device distinct
 for future collaboration. Multi-user sharing is outside this release.
+
+**Manage devices** is a per-device privilege. Start with the first device as
+an administrator. New devices are ordinary members unless the user explicitly
+enables that privilege. Any administrator can pair or remove devices and
+change roles after local confirmation. Keep at least one administrator.
+No recovery key is required for these everyday actions. Losing one phone
+should usually mean revoking it on another administrator and pairing a replacement.
+
+An administrator receives no extra conversation access, backup decryption
+key or Dispatch permissions by virtue of this role. Members can continue to
+sync authorized chats while all administrators are offline. If administrators
+make incompatible changes offline, pause sensitive operations and present
+one device list for review. Never automatically combine grants.
 
 For an ordinary **shared** root, preselect all currently trusted devices.
 The owner can exclude individual devices per conversation. Show that audience
@@ -155,6 +168,26 @@ independent copy must not depend on continued access to the original.
 **Sync and backup are independent.** Sync propagates changes including deletions.
 It never enables automatic export or selects a backup folder. Existing desktop
 backup defaults remain unchanged.
+
+### One recovery key
+
+Ask the user to save one recovery key at setup. Never ask for a second backup
+password or for the recovery key during ordinary sync, pairing or revocation.
+Explain that anyone with the key and a copy of an eligible encrypted backup
+can recover its contents. Keep the key separate from that backup.
+
+| Situation | User experience |
+| --- | --- |
+| Another administrator is available | Use **Link device** and select history. No recovery ceremony. |
+| All administrators are lost | **Recover with key** restores the owner's identity and establishes a fresh administrator. Review and re-pair surviving devices. |
+| A complete matching encrypted backup is also available | The same key opens the backup. Preview its date and contents, then restore selected history locally. No old grants, running tasks or automatic uploads. |
+| Only the key or relay cache survives | Explain exactly what can be recovered. A key recovers identity. Only a surviving replica or backup can supply history. |
+| The key is lost but an authorized device survives | Existing local access and sync continue. Offer an export of accessible data. No provider reset or promise of access to old encrypted backups. |
+
+Show the date and coverage of the last verified encrypted backup separately
+from sync progress. A relay receipt cannot turn into a backup success indicator.
+This recovery promise applies to backups created for this identity under the
+encrypted backup profile. Ordinary exports keep their existing behavior.
 
 ## 4. What crosses the boundary
 
@@ -386,6 +419,8 @@ delivery, duplicated records, interruptions, clock skew and a third stale replic
 | T17 | Allow direct user requests, deny agent requests and require Shell approval. Then permit one L3 request and attempt onward delegation. | The target enforces each grant independently. No implicit Shell access or L4/L5 authority. | I07, I08, I10 |
 | T18 | Sync a thumbnail, a small file and a large video. Disconnect the only holder of the original. | Text and small files remain usable. The missing video stays visibly pending when requested. No request silently omits a required file. | I11, I12 |
 | T19 | Block all vendor domains, disable reporting, pair on LAN, sync through a user mailbox and run a direct Dispatch. Remove every route. | No official endpoint is attempted, even during failures. Authorized direct operations work when reachable. Offline edits wait and an unreachable target cannot accept work. | I07, I12, I13 |
+| T20 | Pair a member, attempt self-promotion, promote from an administrator, revoke the first device and try removing the last administrator. | Only the authorized changes succeed. No recovery prompt, implicit history grant or remote execution grant. | I01, I10, I13 |
+| T21 | Lose every device. Restore with one key and a matching complete encrypted backup. Repeat with another owner's backup and with only a relay cache. | The first restores identity and selected history. The others never claim history recovery. No inbox, device grants or jobs come back. | I06, I07, I10, I12 |
 
 ## 9. Decisions still open
 
@@ -394,7 +429,7 @@ ships. The defaults above permit design and testing without presuming consent.
 
 | Decision | Constraint already settled |
 | --- | --- |
-| Membership and recovery review | Validate the transport profile's pairing, offline owner key custody, partition behavior and recovery UX before rollout. Preserve per-root exclusions. |
+| Membership and recovery review | Validate administrator conflicts, one-key disaster recovery and encrypted backup completeness. Preserve per-root exclusions. |
 | Deletion and compaction | Define how devices agree on the 30-day deadline under clock skew, protect late local additions, retire replicas and collect encrypted storage safely. |
 | Peer reachability and resources | Review user-operated NAT traversal options, deployment quotas, background lifetimes, mobile data limits and the configurable small-file threshold. |
 | Delivery extensions | Decide whether to add expiring offline commands or temporary result-only handoff. The first edition requires online acceptance and stops at L3. |

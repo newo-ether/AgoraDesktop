@@ -12,8 +12,9 @@ keys = [signing: b32, receiving: b32, tls-spki-hash: b32]
 record = [statement-bytes: bstr, signature: sig]
 statement = [1, owner: b32, signer: b32, content]
 content = roster / scope / edit / chunk / delivery / command / receipt
-entry = [keys, enrollment: b16, history: 0..2]
-roster = [1, generation: u, parents: ids, active: [1* entry], retired: ids]
+entry = [keys, enrollment: b16, history: 0..2, role: 0..1]
+roster = [1, generation: u, parents: ids, active: [1* entry], retired: ids,
+          backup-public: b32]
 scope = [2, root: b32, roster-id: b32, previous: ids, readers: ids,
          restricted: bool, cut: ids, enrollment: b16 / null]
 edit = [3, root: b32, scope-id: b32, parents: ids, format: u, payload: bstr]

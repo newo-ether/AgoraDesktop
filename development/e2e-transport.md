@@ -1,6 +1,6 @@
 # Agora end-to-end transport v1
 
-**Protocol candidate 1 · 2026-12-17 · Android and desktop**
+**Protocol candidate 2 · 2026-12-17 · Android and desktop**
 
 This is a public wire specification for [conversation sync and Dispatch](crdt-sync.md).
 It describes a design for review. No client support or security audit is implied.
@@ -34,6 +34,21 @@ it is allowed to read, make claims under its keys or suppress updates. A relay
 can observe endpoints, mailbox linkage, sizes, timing and expiry. No protocol
 can guarantee availability, immediate offline revocation, deletion of a past
 recipient's copies or detection of every fork without later contact.
+
+### What the defenses buy
+
+Keep ordinary operation automatic. Require an explicit user decision for a
+new grant, a change of trust or a recovery. Add a control only when its threat,
+user cost and failure behavior are understood.
+
+| Threat | Default defense | Residual exposure |
+| --- | --- | --- |
+| Hostile network or relay | Pin the peer, authenticate records and encrypt offline parcels per recipient. | Timing, size, availability and delayed delivery. |
+| Lost ordinary device | Revoke its installation from an administrator. Grant no roster authority by default. | Already readable content and parcels sealed before revocation. |
+| Compromised administrator | Require local confirmation for management and expose the device list. Keep recovery secrets off administrators. | A compromised administrator can change membership and grant privileges it controls. Honest devices need to learn of revocation. |
+| Stolen backup | Encrypt to the owner's public backup key. Keep the recovery credential elsewhere. | Possession of both the credential and backup defeats this protection. |
+| Replay or injected command | Admit only live, authenticated, locally authorized requests with durable deduplication. | A compromised sender can assert intent. Local tool policy still applies. |
+| Later compromise of an offline receive key | Separate per-installation keys and remove compromised installations. | Previously captured parcels may be readable. See section 6. |
 
 ## 2. Fixed profile and notation
 
@@ -80,21 +95,29 @@ ordinary archives, logs, telemetry, command lines and shared clipboards.
 
 ## 3. Owner, devices and pairing
 
-The owner identity O is a raw Ed25519 public key. The recovery credential is
-its independently generated 32-byte private seed. Offer offline backup as
-`agora-owner-v1.` followed by unpadded base64url of C([1, seed, O]).
-Recompute O and check against the known identity. Treat the whole string as
-a secret. It must never be scanned as a public pairing invitation. The owner
-signer authorizes device enrollment and retirement locally. Keep it offline
-or behind an explicit local unlock for these operations. It never serves
-ordinary sync requests. Loss of that key blocks new owner signatures. It
-does not decrypt old mailboxes or recreate missing data.
+### One recovery credential
 
-The owner key authorizes changes to the device list. No device is a permanent
-leader. Any trusted installation with the owner's local approval and access
-to the signer can perform enrollment. A relay never needs that signer.
-An owner-signed repair is the only exception to device signing for scope
-records. In all other non-roster records the signer is a device ID.
+Generate one random 32-byte secret R at setup. Never accept a user-chosen
+password in its place. Derive two keys internally with [HKDF-SHA256](https://www.rfc-editor.org/rfc/rfc5869.html).
+Use R as IKM, 32 zero bytes as salt and 32 output bytes for each derivation.
+The info strings below are literal UTF-8 bytes with no terminator.
+
+- `agora/1/owner` yields the Ed25519 owner signing seed. O is its public key.
+- `agora/1/backup` yields the X25519 backup private input. P is its public key.
+
+Offer one offline recovery file or QR containing `agora-recovery-v1.` and
+unpadded base64url of C([1, R, O]). Recompute O and compare with the stored
+value and expected owner. This detects mistakes, not malicious substitution
+of the entire recovery kit. Never accept it in the pairing scanner. Neither
+R nor either derived private key belongs in the roster, device credentials,
+mailboxes, archives or ongoing sync. Discard them after setup or recovery.
+Compromise of R compromises both functions. A new owner identity and fresh
+pairing are necessary after disclosure.
+
+The owner signs the first device list. Administrators use their own device
+signatures for everyday changes. No administrator needs R. A trusted device
+can create an encrypted backup using P without the ability to open previous
+backups. Device sync keys remain independent of R.
 
 An installation generates separate Ed25519 record, X25519 receive and TLS
 keys. Its descriptor K is [signing public key, receiving public key, TLS pin].
@@ -105,57 +128,86 @@ may replace a pin. Never accept an unexpected key on first network contact.
 
 ### Owner roster
 
-An owner-signed record of kind 1 has owner = signer = O. The first roster
-has generation 0, no parents, one active entry and no retirements. Enrollment
-IDs are unique 16-byte values. History choices 0, 1 and 2 mean future only,
-selected and all eligible. These values limit initial distribution. An explicit
-per-root grant is still required. They never broaden a previous exclusion.
+A roster is a kind 1 record. Genesis is owner-signed (owner = signer = O)
+with generation 0, no parents, one administrator, no retirements and the
+backup public key P. Every successor preserves O and P. A roster entry holds
+a device descriptor, unique 16-byte enrollment ID, history choice and role.
+History 0, 1 and 2 mean future only, selected and all eligible. They bound
+initial distribution. A per-root grant is still required. Role 0 is member,
+1 administrator. Neither role confers a right to another root or to Dispatch.
 
-Each successor lists the preceding roster ID, advances generation by one and
-contains the complete active list and cumulative retired device IDs. Existing
-entries are immutable. Every removed identity becomes permanently retired.
-Reject overlap, reused credentials, silent replacement, excess membership
-(maximum 64 active installations) and missing ancestry. Persist the trusted
-head and signed chain across restarts. Incomparable owner-signed heads freeze
-new grants, sensitive transfers and execution. Repair by explicit owner review
-and a signed successor referencing all heads, generation max + 1, union of
-retirements and reviewed survivors only. A lower watermark cannot downgrade
-an installation.
+For a normal successor, require exactly one verified parent, generation + 1
+and a device signature from an administrator **in that parent**. Never trust
+a role claimed in the proposed list. Require explicit local user confirmation
+for each addition, role change or removal. A new device defaults to member.
+Only the role of a retained entry may change. Keep at least one administrator,
+at most 64 active devices, and the cumulative set of retired IDs. Permanently
+retire every removed identity. Reject overlap, key reuse, silent replacement
+and missing ancestry. A member cannot promote itself or authorize a peer.
+
+Persist the verified chain and head. Incomparable heads freeze new grants,
+sensitive transfers and execution. Present a single reconciled list. Require
+a reviewed successor signed by an administrator common to all parent heads
+or the recovered owner. Use generation max + 1, all heads, the union of
+retirements and reviewed survivors only. Never combine new privileges
+automatically. The owner may also replace lost administrators during explicit
+recovery. Ordinary stale records cannot downgrade the trusted head.
 
 ### Pairing sequence
 
-1. An unlocked enrolled device shows a single-use invitation for at most
+1. An unlocked administrator shows a single-use invitation for at most
    120 seconds. Encode `agora-pair-v1.` plus unpadded base64url of C(invitation).
    Include O, inviter K, invitation ID, expiry and up to four explicit address
    hints. No recovery material or bearer access. Reject noncanonical input,
    arbitrary URLs, userinfo and redirections. Show where the connection goes.
 2. The candidate generates fresh K and opens a dedicated TLS server-authenticated
-   connection with ALPN `agora-pair/1`, pinned to the inviter in the QR. Only
-   Join, Grant and failure packets are allowed. The candidate sends Join signed
+   connection with ALPN `agora-pair/1`, pinned to the inviter in the QR. Allow
+   Join, Grant, failure and only the roster transfers needed for verification. The candidate sends Join signed
    by its new signing key over D("join", H(C(invitation)), K, nonce).
-3. Both screens display the first 16 bytes of H(D("compare", H(C(invitation)),
-   H(C(join)))) as 32 hexadecimal digits grouped in fours. Require comparison
-   of the complete value, either by a return QR scanned locally or by the user.
+3. Compare the first 16 bytes of H(D("compare", H(C(invitation)), H(C(join)))).
+   Prefer a return QR and automatic local comparison of all 16 bytes. Only
+   offer manual comparison of the same value in groups of four hex digits
+   as a fallback. Never ask the user to type a cryptographic fingerprint.
    A device name or a scanned invitation alone is insufficient. Bind one
    candidate per invitation. A mismatch, expiry or denial burns the invitation.
-4. The owner reviews the candidate and chooses historical access. Persist the
-   signed successor roster and burn the invitation atomically before sending
-   Grant. Bind the Grant to the invitation ID and H(C(join)). The new entry's
-   enrollment ID is the first 16 bytes of that join hash. Validate O, the roster
-   signature, exact candidate and inviter descriptors, choice and enrollment ID.
-   Use this roster as the candidate's initial authenticated checkpoint.
+4. The administrator reviews the candidate, history choice and role. Persist
+   the device-signed successor and burn the invitation atomically. Send the
+   roster chain from genesis through the parent in order using packet 7,
+   then Grant with the invitation ID, H(C(join)) and signed successor.
+   The new entry's enrollment ID is the first 16 bytes of the join hash.
+   Verify the chain from O, the inviter's administrator status in the parent,
+   its signature, one matching addition, selected role and history choice.
+   Reject any other roster mutation in this grant. Pin the approved head.
 5. Close the pairing channel. Open a fresh mutually authenticated peer session
    before transferring history. An interrupted enrollment is reconciled against
    the same signed roster. Do not silently issue a second identity or grant.
    A device missing the roster can obtain the signed chain via an already
    trusted peer, an offline transfer or its own encrypted mailbox.
 
-A seeded recovery on new hardware needs the most recent verified roster and
-an authorized replica or independent backup for content. Verify the known head
-out of band when no trusted local state survives. With no reliable checkpoint,
-start a separate identity and explicitly import available history. Never assume
-a relay has shown the latest state. Loss of the owner seed to an adversary
-requires a new trust domain and explicit re-pairing. No vendor reset exists.
+### Recovery after device loss
+
+Prefer linking from a surviving administrator. Otherwise use R locally to
+restore O and P, enroll a fresh administrator and retire lost installations
+against a verified head. Without a trustworthy head, start a **new genesis**
+for O with fresh device keys. Treat the genesis ID as the trust boundary.
+Never merge unrelated genesis chains, even with the same O. Re-pair surviving
+devices explicitly. An isolated old network cannot be remotely disabled by
+a reset on a new device.
+
+An eligible encrypted backup wraps a fresh 32-byte archive key using the
+section 2 HPKE suite and P. Use info = D("backup", O), AAD =
+D("archive", O, backupID, manifestHash), a fresh random 32-byte backupID
+and the SHA-256 of the authenticated archive manifest. Keep the resulting
+enc and ciphertext with the archive. On restore recompute P, verify the
+owner binding and open the wrapper. Verify archive integrity, origin and
+completeness before importing history locally. HPKE Base alone cannot
+authenticate the backup writer. Archive layout, writer proof and streaming
+verification belong to the encrypted backup profile. Never label an ordinary
+export or a relay queue as such a backup.
+
+Restoration never re-enables grants, schedules, uploads or pending commands.
+The key cannot replace missing bytes, reconstruct device private keys or
+decrypt arbitrary mailbox parcels. No vendor reset exists.
 
 ## 4. Routes and authenticated sessions
 
@@ -195,8 +247,7 @@ intended destination to the authenticated device.
 2. Compute S = H(D("session", clientHello, serverHello)). Each sends Proof,
    an Ed25519 signature over D("proof", S, ownRole) using its record key.
    The client sends its proof first. Require both proofs on this exact TLS
-   connection. A proof can never
-   substitute for TLS client authentication.
+   connection. A proof can never substitute for TLS client authentication.
 3. A roster mismatch permits only roster inventory, retrieval, verification
    and errors. Resolve ancestry, close, then reconnect with fresh nonces.
    Require matching authorized heads before any history or execution. A
@@ -314,9 +365,9 @@ work signs its own delivery while preserving the original signed record.
    mailbox. Generate a new random parcel ID. Build header = [1, mailbox,
    parcel, expiry]. Default expiry is seven days, maximum thirty days after
    sealing. Mailbox retention is independent of Trash.
-2. With sender A, current roster ID R and signed record X, compute
-   L = D("letter", header, O, A, B, R, H(C(X))). Sign L with A's Ed25519
-   device key. Plaintext = C([1, O, A, B, R, X, signature]).
+2. With sender A, current roster ID rosterID and signed record X, compute
+   L = D("letter", header, O, A, B, rosterID, H(C(X))). Sign L with A's Ed25519
+   device key. Plaintext = C([1, O, A, B, rosterID, X, signature]).
 3. Use RFC 9180 single-shot Base Seal with info = D("parcel", O, B),
    aad = C(header) and that plaintext. Generate a fresh ephemeral key for
    each seal. Output envelope = [header, enc, ciphertext]. The 32-byte enc
@@ -335,8 +386,8 @@ Open with the exact info and AAD above. Release no plaintext before AEAD
 verification. Check canonical encoding, O, intended B, roster ancestry,
 registered sender A, letter signature, object signature, record class,
 historical authority, current access and replay state in that order. Stage
-unknown dependencies under strict bounds. A roster update may carry a new R
-only after independent owner signature and ancestry validation. Refuse
+unknown dependencies under strict bounds. A roster update may carry a new rosterID
+only after independent roster signature, role and ancestry validation. Refuse
 unresolved authority for all data and execution.
 
 HPKE Base does not authenticate the sender. Anyone with a public key could
@@ -501,15 +552,17 @@ erase deduplication data from wall time.
 The [public fixtures](e2e-vectors.json) contain hexadecimal bytes, with no
 production keys. Use a simulated Unix time of 1799999900. Private test seeds
 are a single byte repeated 32 times, 0x01 and 0x03 for sender and recipient
-Ed25519, 0x02 and 0x04 for their X25519 keys, 0x05 for the owner Ed25519 key.
+Ed25519, 0x02 and 0x04 for their X25519 keys, 0x05 for R.
 The two synthetic P-256 TLS private scalars are 1 and 3. Never install these
 keys. The fixture uses synthetic enrollment IDs for an already paired roster.
 
-1. Recompute the two descriptors, device IDs, owner signature on genesis and
-   its successor, roster hash, both Hello frames' bodies, S and the client
+1. Recompute O and P from R, the two descriptors, device IDs, owner signature on genesis,
+   administrator signature on its successor, roster hash, both Hello frames' bodies, S and the client
    Proof. Verify the scope and edit signatures and object hashes. The edit
    contains format 0 test bytes. The frame includes its four-byte length.
-2. Open the supplied envelope with the recipient key. Check info, header AAD,
+2. Unwrap the test archive key (32 ASCII k bytes) using backupID and
+   manifestHash. Reject altered AAD and a different recovery key.
+   Open the supplied envelope with the recipient key. Check info, header AAD,
    plaintext, delivery signature and contained signed edit byte for byte.
    Use the fixed received enc value for Open. Fresh Seal results are randomized.
 3. Flip a bit in the key, encapsulation, recipient binding, header or ciphertext.
