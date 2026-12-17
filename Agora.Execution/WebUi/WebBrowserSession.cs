@@ -11,7 +11,7 @@ namespace Agora.Execution;
 // are serialized so a late projection never overwrites a newer Open.
 internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocket socket, string session)
 {
-    private readonly Channel<JsonElement> commands = Channel.CreateBounded<JsonElement>(new BoundedChannelOptions(64)
+    private readonly Channel<Inbox> commands = Channel.CreateBounded<Inbox>(new BoundedChannelOptions(64)
     {
         SingleReader = true, AllowSynchronousContinuations = false
     });
@@ -40,9 +40,55 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         await socket.SendAsync(bytes.AsMemory(), WebSocketMessageType.Text, true, token).ConfigureAwait(false);
     }
 
-    private void Changed(string _)
+    [Flags]
+    private enum Invalidation { Catalog = 1, Chat = 2, Draft = 4, Interactions = 8, Appearance = 16 }
+
+    private void Changed(string id)
     {
-        if (Interlocked.Exchange(ref dirty, 1) == 0 && !commands.Writer.TryWrite(default)) Interlocked.Exchange(ref dirty, 0);
+        var target = Volatile.Read(ref current);
+        bool active = id.Length == 0 || target?.Chat == id || Volatile.Read(ref activeChildren).Contains(id);
+        Invalidate(Invalidation.Catalog | (active ? Invalidation.Chat : 0));
+    }
+
+    private void AppearanceChanged() => Invalidate(Invalidation.Appearance | Invalidation.Chat);
+
+    private void DraftChanged(string owner)
+    {
+        if (Volatile.Read(ref current)?.Owner == owner) Invalidate(Invalidation.Draft);
+    }
+
+    private void Invalidate(Invalidation scope)
+    {
+        if (Interlocked.Or(ref dirty, (int)scope) == 0) _ = EnqueueRefreshAsync();
+    }
+
+    private async Task EnqueueRefreshAsync()
+    {
+        try
+        {
+            // Coalesce checkpoint bursts without blocking the command reader or losing
+            // the invalidation when the socket mailbox is full.
+            await Task.Delay(35, token);
+            await commands.Writer.WriteAsync(default, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (ChannelClosedException) { }
+    }
+
+    private async Task RefreshInvalidatedAsync()
+    {
+        var scope = (Invalidation)Interlocked.Exchange(ref dirty, 0);
+        if (scope.HasFlag(Invalidation.Catalog)) await CatalogAsync();
+        if (scope.HasFlag(Invalidation.Appearance))
+        {
+            lastPayloads.Clear();
+            await DisplayAsync();
+        }
+        if (seq < 0) return;
+        if (scope.HasFlag(Invalidation.Chat)) { await RefreshAsync(); return; }
+        if (scope.HasFlag(Invalidation.Draft) && emitComposer != null)
+            await emitComposer(runtime.ReadComposerDraft(Owner));
+        if (scope.HasFlag(Invalidation.Interactions)) await InteractionsAsync();
     }
 
     internal async Task ServeAsync(CancellationToken cancellation)
@@ -50,8 +96,10 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         token = linked.Token;
         var receive = ReceiveAsync();
+        var searches = Task.WhenAll(RunSearchAsync(localSearch), RunSearchAsync(globalSearch));
         runtime.Store.Changed += Changed;
-        runtime.ComposerDraftChanged += Changed;
+        runtime.ComposerDraftChanged += DraftChanged;
+        runtime.AppearanceChanged += AppearanceChanged;
         runtime.AgentActivityChanged += Changed;
         runtime.Questions.Changed += InteractionChanged;
         runtime.ShellConfirmation.Changed += InteractionChanged;
@@ -60,21 +108,20 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             await EmitAsync(new { type = "connection", connectionId = Id });
             await DisplayAsync();
             await CatalogAsync();
-            await foreach (var command in commands.Reader.ReadAllAsync(token))
+            await foreach (var envelope in commands.Reader.ReadAllAsync(token))
             {
+                if (envelope.Result is { } result) { await PublishSearchAsync(result); continue; }
+                var command = envelope.Command;
                 if (command.ValueKind == JsonValueKind.Undefined)
                 {
-                    await Task.Delay(35, token);
-                    Interlocked.Exchange(ref dirty, 0);
-                    await CatalogAsync();
-                    if (seq >= 0) await RefreshAsync();
+                    await RefreshInvalidatedAsync();
                     continue;
                 }
                 if (command.ValueKind != JsonValueKind.Object || Text(command, "connectionId") is { } key && key != Id) continue;
                 try { await DispatchAsync(command); }
                 catch (Exception e) when (e is not (WebSocketException or OperationCanceledException))
                 {
-                    await EmitAsync(new { type = "snackbar", message = "Could not complete this action." });
+                    await EmitAsync(new { type = "snackbar", message = e is CompactCapacityException ? e.Message : "Could not complete this action." });
                     await SettleAsync(command, false);
                     if (seq >= 0) await RefreshAsync();
                 }
@@ -83,11 +130,15 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         finally
         {
             runtime.Store.Changed -= Changed;
-            runtime.ComposerDraftChanged -= Changed;
+            runtime.ComposerDraftChanged -= DraftChanged;
+            runtime.AppearanceChanged -= AppearanceChanged;
             runtime.AgentActivityChanged -= Changed;
             runtime.Questions.Changed -= InteractionChanged;
             runtime.ShellConfirmation.Changed -= InteractionChanged;
             linked.Cancel();
+            await searches;
+            globalSearch.Reset();
+            localSearch.Reset();
             try { await receive; } catch (OperationCanceledException) { }
             if (socket.State == WebSocketState.CloseReceived)
                 await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
@@ -111,7 +162,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                     if (result.EndOfMessage) break;
                 }
                 using var json = JsonDocument.Parse(buffer.AsMemory(0, offset), new JsonDocumentOptions { MaxDepth = 24 });
-                await commands.Writer.WriteAsync(json.RootElement.Clone(), token);
+                await commands.Writer.WriteAsync(new(json.RootElement.Clone()), token);
             }
         }
         catch (JsonException) { }
@@ -121,17 +172,23 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
 
     private async Task OpenAsync(string? id)
     {
-        if (id != null && runtime.Store.ReadSnapshot(id) is null)
+        var owner = draftPrefix + (id ?? "draft");
+        long epoch = runtime.Store.CaptureDraftEpoch(owner);
+        if (id != null && runtime.Store.ReadChatHeader(id) is null)
         {
             await EmitAsync(new { type = "deleted", conversationId = id, seq });
             id = null;
+            owner = draftPrefix + "draft";
+            epoch = runtime.Store.CaptureDraftEpoch(owner);
         }
+        emitComposer = null;
+        localSearch.Reset();
         conversationId = id;
         watched.Clear();
         lastPayloads.Clear();
         lastStream = null;
         editRevision = 0;
-        Volatile.Write(ref current, new TargetSnapshot(seq, Owner));
+        Volatile.Write(ref current, new TargetSnapshot(seq, owner, epoch, id));
         runtime.OpenComposerDraft(Owner);
         await EmitAsync(new { type = "opened", conversationId, seq });
         await RefreshAsync();
@@ -152,7 +209,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 listLimit = Math.Min(100000, listLimit + 50);
                 await CatalogAsync();
                 return;
-            case "search": await SearchAsync(command); return;
+            case "search": globalSearch.Schedule(command, null, seq, token); return;
             case "pin": case "conversation_title": case "conversation_rename": case "conversation_delete":
                 var chat = id is null ? null : runtime.Store.ReadSnapshot(id)?.Conversation;
                 if (chat is null) { await SettleAsync(command, false); return; }
@@ -182,22 +239,33 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             if (action <= actionId) return;
             actionId = action;
         }
-        var snapshot = conversationId == null ? null : runtime.Store.ReadSnapshot(conversationId);
-        if (conversationId != null && snapshot == null) { await OpenAsync(null); return; }
+        if (type == "conversation_search")
+        {
+            if (conversationId != null) localSearch.Schedule(command, conversationId, seq, token);
+            return;
+        }
         if (type == "draft")
         {
             if (Number(command, "revision") <= editRevision) return;
+            if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch) == null)
+            {
+                await EmitAsync(new { type = "deleted", conversationId, seq });
+                await OpenAsync(null);
+                return;
+            }
             editRevision = Number(command, "revision");
-            runtime.WriteComposerText(Owner, text);
             return;
         }
+        var snapshot = conversationId == null ? null : runtime.Store.ReadSnapshot(conversationId);
+        if (conversationId != null && snapshot == null) { await OpenAsync(null); return; }
         var models = runtime.ReadChatModels(snapshot?.Conversation.ModelId ?? newModel, true);
         OpenAiChatConfiguration Config() => models.Configuration ?? throw new InvalidOperationException();
         switch (type)
         {
             case "send":
                 var config = Config();
-                runtime.WriteComposerText(Owner, text);
+                if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch) == null)
+                    throw new InvalidOperationException();
                 var frozen = runtime.FreezeComposerInput(Owner);
                 if (frozen.Text != text || frozen.Attachments.Any(item => item.State is "failed" or "selecting"))
                     throw new InvalidOperationException();
@@ -248,7 +316,6 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                     await runtime.SetChatLevelAsync(Target, setting, Text(command, "value") ?? Number(command, "tokens").ToString());
                 else await runtime.SetChatSwitchAsync(Target, setting, Flag(command, "enabled"));
                 break;
-            case "conversation_search": await SearchAsync(command); return;
             case "edit": case "regenerate": case "branch": case "delete": case "fork": case "share":
                 await RowAsync(command, snapshot!, models); break;
             case "attachment_retry": case "attachment_remove": case "attachment_pdf": case "attachment_video":

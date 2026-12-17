@@ -40,7 +40,7 @@ internal sealed partial class WebBrowserSession
         items = runtime.ReadSystemPrompts().Select(prompt => new { prompt.Id, prompt.Title })
     };
 
-    private void InteractionChanged() => Changed("");
+    private void InteractionChanged() => Invalidate(Invalidation.Interactions);
 
     private sealed record Approval(long RequestId, long Sequence, string Challenge);
     private Approval? approval;
@@ -121,48 +121,5 @@ internal sealed partial class WebBrowserSession
                 break;
             default: throw new InvalidOperationException();
         }
-    }
-
-    private async Task SearchAsync(JsonElement command)
-    {
-        string query = Text(command, "text") ?? "";
-        long revision = Number(command, "revision");
-        bool local = Text(command, "type") == "conversation_search";
-        List<object> results = [];
-        if (query.Length is > 0 and <= 4096)
-        {
-            IEnumerable<string> ids = local ? [Target] : runtime.Store.ReadConversations().Select(row => row.Id);
-            foreach (string id in ids)
-            {
-                token.ThrowIfCancellationRequested();
-                if (results.Count >= (local ? 10000 : 100)) break;
-                if (runtime.Store.ReadSnapshot(id) is not { } graph) continue;
-                var snippets = new List<object>();
-                foreach (var row in DesktopRuntime.SelectedMessages(graph).Where(IsVisible))
-                {
-                    string body = Text(row.Payload.Element, "text") ?? "";
-                    int cursor = 0, occurrence = 0;
-                    while (body.IndexOf(query, cursor, StringComparison.OrdinalIgnoreCase) is >= 0 and var start)
-                    {
-                        int endExclusive = start + query.Length;
-                        if (!local)
-                        {
-                            snippets.Add(new { text = body[Math.Max(0, start - 20)..Math.Min(body.Length, endExclusive + 20)] });
-                            break;
-                        }
-                        results.Add(new { messageId = row.Id, start, endExclusive, occurrence, key = row.Id + ":" + occurrence++ });
-                        cursor = endExclusive;
-                        if (results.Count >= 10000) break;
-                    }
-                    if (snippets.Count >= 2 || results.Count >= 10000) break;
-                }
-                if (!local && (snippets.Count != 0 || graph.Conversation.Title.Contains(query, StringComparison.OrdinalIgnoreCase)))
-                    results.Add(new { id, graph.Conversation.Title, score = snippets.Count, snippets });
-            }
-        }
-        if (local)
-            await EmitAsync(new { type = "conversation_search", connectionId = Id, conversationId, seq, revision, query, searching = false, matches = results });
-        else
-            await EmitAsync(new { type = "search", connectionId = Id, revision, query, searching = false, items = results });
     }
 }

@@ -35,6 +35,9 @@ internal sealed partial class WebBrowserSession
         });
     }
 
+    private HashSet<string> activeChildren = [];
+    private Func<ComposerDraft, Task>? emitComposer;
+
     private async Task RefreshAsync()
     {
         var graph = conversationId == null ? null : runtime.Store.ReadSnapshot(conversationId);
@@ -48,16 +51,24 @@ internal sealed partial class WebBrowserSession
         bool generating = running.Contains(Target);
         var models = runtime.ReadChatModels(graph?.Conversation.ModelId ?? newModel, true);
         var config = models.Configuration;
-        var draft = runtime.ReadComposerDraft(Owner);
         var queue = graph == null ? [] : await runtime.Host.OpenConversation(Target).ReadQueueAsync();
-        await EmitAsync(new
+        bool stopping = graph?.Runs.Any(run => run.StopRequestedAt != null && run.EndedAt == null) == true;
+        bool modelValid = config != null;
+        var modelId = models.Selected?.Reference.Prefixed ?? "";
+        var choices = models.Choices.ToDictionary(choice => choice.Reference.Prefixed, choice => choice.Label);
+        var controls = Controls(config);
+        var advanced = Advanced();
+        var compact = Compact(models, graph);
+        var systemPrompt = SystemPrompt(graph);
+        // A draft revision changes neither graph nor controls. Reuse the last projected
+        // state and only read this browser owner's draft when updating the composer.
+        emitComposer = draft => EmitAsync(new
         {
             type = "composer", conversationId, seq, phase = "IDLE", acceptedVersion, draft.Text, editRevision, actionId,
-            modelValid = config != null, generating, stopping = graph?.Runs.Any(run => run.StopRequestedAt != null && run.EndedAt == null) == true,
-            modelId = models.Selected?.Reference.Prefixed ?? "", models = models.Choices.ToDictionary(choice => choice.Reference.Prefixed, choice => choice.Label),
-            queue, attachments = draft.Attachments.Select(Attachment), controls = Controls(config),
-            advanced = Advanced(), compact = Compact(models, graph), systemPrompt = SystemPrompt(graph), sandboxAttachments = false
+            modelValid, generating, stopping, modelId, models = choices, queue, attachments = draft.Attachments.Select(Attachment),
+            controls, advanced, compact, systemPrompt, sandboxAttachments = false
         });
+        await emitComposer(runtime.ReadComposerDraft(Owner));
         if (graph != null)
         {
             await EmitAsync(new { type = "path", conversationId, seq, generating, messages = PathEntries(graph) });
@@ -66,11 +77,13 @@ internal sealed partial class WebBrowserSession
         }
         var plan = DesktopRuntime.ReadPlan(graph?.Conversation);
         await EmitAsync(new { type = "todo", conversationId, seq, items = plan.Todos, plan.Goal });
+        var agents = graph == null ? [] : runtime.Store.ReadAgents(Target);
+        Volatile.Write(ref activeChildren, agents.Select(agent => agent.Id).ToHashSet(StringComparer.Ordinal));
         await EmitAsync(new
         {
             type = "subagents", conversationId, seq,
             parentConversationId = graph == null ? null : SqliteConversationStore.AgentParent(graph.Conversation),
-            items = graph == null ? [] : DesktopRuntime.AgentSummaries(Target, runtime.Store.ReadAgents(Target), running)
+            items = graph == null ? [] : DesktopRuntime.AgentSummaries(Target, agents, running)
         });
         await InteractionsAsync();
         if (!generating || contextTarget != Target) await ContextAsync(config);

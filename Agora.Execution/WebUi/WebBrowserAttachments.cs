@@ -7,13 +7,13 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
-    internal Task<string> UploadWebUiAsync(string owner, string name, Stream input, bool asFile, CancellationToken token) =>
-        StageComposerAttachmentAsync(owner, name, input, asFile ? "file" : NativeDraftMediaProcessor.FileType(name), token);
+    internal Task<string> UploadWebUiAsync(string owner, string name, Stream input, bool asFile, CancellationToken token, long epoch) =>
+        StageComposerAttachmentAsync(owner, name, input, asFile ? "file" : NativeDraftMediaProcessor.FileType(name), token, epoch);
 }
 
 internal sealed partial class WebBrowserSession
 {
-    private sealed record TargetSnapshot(long Sequence, string Owner);
+    private sealed record TargetSnapshot(long Sequence, string Owner, long Epoch, string? Chat);
     private TargetSnapshot? current;
     private readonly ConcurrentDictionary<string, string> uploadedIds = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim uploads = new(1, 1);
@@ -50,10 +50,11 @@ internal sealed partial class WebBrowserSession
             await uploads.WaitAsync(cancellation);
             try
             {
+                if (!ReferenceEquals(owner, Volatile.Read(ref current))) { response.StatusCode = 409; return; }
                 if (runtime.ReadComposerDraft(owner.Owner).Attachments.Count >= 32) { response.StatusCode = 413; return; }
-                string id = await runtime.UploadWebUiAsync(owner.Owner, name, request.Body, request.Query["type"] == "file", cancellation);
+                string id = await runtime.UploadWebUiAsync(owner.Owner, name, request.Body, request.Query["type"] == "file", cancellation, owner.Epoch);
                 uploadedIds[id] = $"web-{Id}-{number}";
-                Changed(owner.Owner);
+                DraftChanged(owner.Owner);
                 response.StatusCode = 204;
             }
             catch (InvalidDataException) { response.StatusCode = 413; }

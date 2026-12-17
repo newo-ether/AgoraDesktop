@@ -26,6 +26,8 @@ public sealed partial class DesktopRuntime
             Choice("thinkingSegmentDisplayMode", "card", "card", "bottom_sheet"), Flag("autoExpandActiveGroup", true), Flag("parseInlineDollarMath", false));
     }
 
+    internal event Action? AppearanceChanged;
+
     public void ConfigureAppearance(DesktopAppearanceOptions value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -42,5 +44,6 @@ public sealed partial class DesktopRuntime
             settings["autoExpandActiveGroup"] = value.AutoExpand;
             settings["parseInlineDollarMath"] = value.ParseInlineDollarMath;
         });
+        AppearanceChanged?.Invoke();
     }
 }
