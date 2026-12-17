@@ -12,6 +12,9 @@ using Avalonia.Media;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Animation;
+using Avalonia.Controls.Presenters;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
@@ -30,7 +33,7 @@ internal sealed class DesktopPromptEditor
     private readonly SelectableTextBlock preview = new() { Name = "PromptPreview", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
     private readonly DesktopPillTabs tabs;
     private readonly Grid editorHost = new();
-    private readonly Button plainButton;
+    private int projectionVersion;
     private TextBox input = null!;
     private PromptChipLayer chips = null!;
     private bool plain, updating;
@@ -83,8 +86,12 @@ internal sealed class DesktopPromptEditor
                 RefreshField(); input.Focus();
             })).ToArray());
         };
-        plainButton = Pill("PromptPlain", "Plain Text", Circle);
-        plainButton.Click += (_, _) => { RememberSelection(); plain = !plain; BuildField(); };
+        var plainButton = new MaterialSelectionPill("Plain Text", reduced)
+        {
+            Name = "PromptPlain", Margin = new Thickness(0, 0, 6, 6)
+        };
+        plainButton.Click += (_, _) => TogglePlain(plainButton);
+        actions.Children.Add(plainButton);
         body.Children.Add(actions);
         body.Children.Add(editorHost);
         error.Bind(TextBlock.ForegroundProperty, Page.GetResourceObservable("Error"));
@@ -109,7 +116,6 @@ internal sealed class DesktopPromptEditor
         SelectTab(0);
     }
 
-    private const string Circle = "F0 M9 1a8 8 0 1 0 0 16a8 8 0 1 0 0-16 M9 2.6a6.4 6.4 0 1 0 0 12.8a6.4 6.4 0 1 0 0-12.8";
     private void ShowError(string message) { error.Text = message; error.IsVisible = true; error.BringIntoView(); }
 
     private void RememberSelection()
@@ -148,16 +154,37 @@ internal sealed class DesktopPromptEditor
         };
     }
 
+    private void TogglePlain(MaterialSelectionPill button)
+    {
+        RememberSelection();
+        var scroll = input.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var presenter = input.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        var pageOffset = Page.Viewport.Offset;
+        var offset = scroll?.Offset ?? default;
+        // Anchor the first visible line to the source, even if labels wrap differently.
+        int index = presenter?.TextLayout.HitTestPoint(new Point(0, offset.Y)).TextPosition ?? 0;
+        int anchor = Document.Map(index, true, false);
+        double inset = offset.Y - (presenter?.TextLayout.HitTestTextPosition(index).Y ?? 0);
+        plain = !plain;
+        button.SetSelected(plain);
+        RefreshField();
+        int version = projectionVersion;
+        // TextBox queues a caret reveal when its text changes. Restore after layout.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != projectionVersion) return;
+            if (scroll != null && presenter != null)
+            {
+                int start = Document.Map(anchor, false, false);
+                double y = presenter.TextLayout.HitTestTextPosition(start).Y;
+                scroll.Offset = new Vector(offset.X, y + inset);
+            }
+            Page.Viewport.Offset = pageOffset;
+        }, DispatcherPriority.Loaded);
+    }
+
     private void BuildField()
     {
-        plainButton.BorderThickness = new Thickness(plain ? 0 : 1);
-        plainButton.Bind(Button.BorderBrushProperty, Page.GetResourceObservable("Outline"));
-        plainButton.Bind(Button.ForegroundProperty, Page.GetResourceObservable(plain ? "OnSelection" : "Muted"));
-        if (plain) plainButton.Bind(Button.BackgroundProperty, Page.GetResourceObservable("Selection"));
-        else plainButton.Background = Brushes.Transparent;
-        var symbol = (WebIcon)((StackPanel)plainButton.Content!).Children[0];
-        symbol.Viewport = plain ? 24 : 18;
-        symbol.Data = StreamGeometry.Parse(plain ? WebChatIcons.Check : Circle);
         editorHost.Children.Clear();
         input = new TextBox { Name = "PromptDocument", Classes = { "materialField" }, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             FontSize = 14, LineHeight = 20, Padding = new Thickness(15), MinHeight = 160, MaxHeight = 420, VerticalContentAlignment = VerticalAlignment.Top };
@@ -171,6 +198,7 @@ internal sealed class DesktopPromptEditor
         {
             if (updating || sender != input) return;
             string text = input.Text ?? "";
+            projectionVersion++;
             Document.Edit(text,plain);
             if (text != Document.Project(plain)) RefreshField();
             else UpdatePreview();
@@ -202,6 +230,7 @@ internal sealed class DesktopPromptEditor
 
     private void RefreshField()
     {
+        projectionVersion++;
         updating = true;
         try
         {
