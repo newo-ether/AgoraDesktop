@@ -13,23 +13,27 @@ public sealed class DesktopFormula : Control
     public IBrush? Foreground { get => GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
     private readonly MathPainter painter;
     private readonly float baseline;
+    internal double Baseline => baseline;
     private readonly Size size;
     public string OriginalSource { get; }
     public bool Display { get; }
     public bool HasError { get; }
 
-    public DesktopFormula(string formula, string original, bool display)
+    public DesktopFormula(string formula, string original, bool display, double textSize = 16)
     {
         OriginalSource = original; Display = display; Name = "MarkdownFormula";
         IsHitTestVisible = false;
-        painter = new MathPainter { FontSize = 20, LineStyle = display ? CSharpMath.Atom.LineStyle.Display : CSharpMath.Atom.LineStyle.Text,
+        // KaTeX uses 1.21em. MathPainter takes points and converts them to 96-DPI units.
+        float points = (float)(textSize * 1.21 * 72 / 96);
+        painter = new MathPainter { FontSize = points, LineStyle = display ? CSharpMath.Atom.LineStyle.Display : CSharpMath.Atom.LineStyle.Text,
             DisplayErrorInline = false, LaTeX = formula };
         try
         {
             var bounds = painter.Measure();
             HasError = painter.ErrorMessage is not null || bounds.Width <= 0 || bounds.Height <= 0;
-            baseline = -bounds.Top + 2;
-            size = new Size(Math.Ceiling(bounds.Width) + 4, Math.Ceiling(bounds.Height) + 4);
+            baseline = -bounds.Top;
+            TextBlock.SetBaselineOffset(this, baseline);
+            size = new Size(Math.Ceiling(bounds.Width), Math.Ceiling(bounds.Height));
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or IndexOutOfRangeException or NotSupportedException)
         { HasError = true; }
@@ -44,6 +48,6 @@ public sealed class DesktopFormula : Control
     {
         if (HasError) return;
         painter.TextColor = Foreground is ISolidColorBrush color ? color.Color : Colors.Black;
-        painter.Draw(new AvaloniaCanvas(context, Bounds.Size), 2, baseline);
+        painter.Draw(new AvaloniaCanvas(context, Bounds.Size), 0, baseline);
     }
 }

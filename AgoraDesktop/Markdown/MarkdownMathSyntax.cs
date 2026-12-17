@@ -55,7 +55,19 @@ internal sealed class MarkdownMathExtension(bool dollar) : IMarkdownExtension
             int end = input.IndexOf(close, start + width, StringComparison.Ordinal);
             if (width == 1)
                 while (end >= 0 && input[end - 1] == '\\') end = input.IndexOf(close, end + 1, StringComparison.Ordinal);
-            if (end < 0 || end + width - 1 > slice.End || width == 1 && input.AsSpan(start, end - start).Contains('\n')) return false;
+            if (end < 0 || end + width - 1 > slice.End)
+            {
+                // Preserve an explicit opener while waiting for the next chunk.
+                // Only consume the delimiter so subsequent Markdown still parses.
+                if (slice.CurrentChar != '\\') return false;
+                processor.Inline = new LiteralInline(input.Substring(start, width))
+                {
+                    Span = new SourceSpan(processor.GetSourcePosition(start), processor.GetSourcePosition(start + width - 1))
+                };
+                slice.Start += width;
+                return true;
+            }
+            if (width == 1 && input.AsSpan(start, end - start).Contains('\n')) return false;
             string formula = input[(start + width)..end].Trim();
             if (formula.Length == 0 || !UnicodeAllowed(formula) || width == 1 && !LikelyMath(formula)) return false;
             int sourceStart = processor.GetSourcePosition(start, out int line, out int column);

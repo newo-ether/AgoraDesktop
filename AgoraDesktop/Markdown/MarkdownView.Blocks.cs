@@ -18,12 +18,13 @@ public sealed partial class MarkdownView
     {
         string value = code.Lines.ToString();
         string language = code is FencedCodeBlock fenced ? (fenced.Info ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "" : "";
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,24"), Margin = new Thickness(8, 4) };
-        var label = new TextBlock { Text = language.ToUpperInvariant(), FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"), FontSize = 10,
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,40"), Margin = new Thickness(8, 0) };
+        var label = new TextBlock { Text = language, FontSize = 12, LineHeight = 16, FontWeight = FontWeight.Medium, LetterSpacing = .5,
+            Margin = new Thickness(8, 0, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center };
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ActionInk")); header.Children.Add(label);
-        var copy = new Button { Name = "CopyCode", Classes = { "preview" }, Width = 24, Height = 24,
-            Content = new WebIcon { Width = 14, Height = 14, Data = StreamGeometry.Parse("M15 20 H5 V7 C5 6.45 4.55 6 4 6 H4 C3.45 6 3 6.45 3 7 V20 C3 21.1 3.9 22 5 22 H15 C15.55 22 16 21.55 16 21 V21 C16 20.45 15.55 20 15 20 z M20 16 V4 C20 2.9 19.1 2 18 2 H9 C7.9 2 7 2.9 7 4 V16 C7 17.1 7.9 18 9 18 H18 C19.1 18 20 17.1 20 16 z M18 16 H9 V4 H18 V16 z") } };
+        var copy = new Button { Name = "CopyCode", Classes = { "preview" }, Width = 40, Height = 40, Padding = default, CornerRadius = new CornerRadius(20),
+            Content = new WebIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse("M15 20 H5 V7 C5 6.45 4.55 6 4 6 H4 C3.45 6 3 6.45 3 7 V20 C3 21.1 3.9 22 5 22 H15 C15.55 22 16 21.55 16 21 V21 C16 20.45 15.55 20 15 20 z M20 16 V4 C20 2.9 19.1 2 18 2 H9 C7.9 2 7 2.9 7 4 V16 C7 17.1 7.9 18 9 18 H18 C19.1 18 20 17.1 20 16 z M18 16 H9 V4 H18 V16 z") } };
         Avalonia.Automation.AutomationProperties.SetName(copy, "Copy code");
         copy.Click += async (_, e) =>
         {
@@ -33,13 +34,24 @@ public sealed partial class MarkdownView
         };
         Grid.SetColumn(copy, 1); header.Children.Add(copy);
         var body = PlainText(value);
+        // Indentation and fences are absent from the displayed code.
+        var positions = new int[value.Length];
+        int at = 0;
+        for (int i = 0; i < code.Lines.Count; i++)
+        {
+            var slice = code.Lines.Lines[i].Slice;
+            for (int j = 0; j < slice.Length && at < value.Length; j++) positions[at++] = slice.Start + j;
+            if (at < value.Length && value[at] == '\r') positions[at++] = slice.End + 1;
+            if (at < value.Length && value[at] == '\n') positions[at++] = slice.End + 1;
+        }
+        body.SetSourcePositions(positions);
         body.Name = "MarkdownCode"; body.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono");
         body.FontSize = _thought ? 12 : 14; body.LineHeight = _thought ? 18.7 : 22;
         body.TextWrapping = _wrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap;
         var scroll = new ScrollViewer { Content = body, Padding = new Thickness(8),
             HorizontalScrollBarVisibility = _wrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var stack = new StackPanel { Children = { header, scroll } };
-        var surface = new Border { Name = "MarkdownCodeBlock", CornerRadius = new CornerRadius(8), Child = stack,
+        var surface = new Border { Name = "MarkdownCodeBlock", CornerRadius = new CornerRadius(24), Child = stack,
             Margin = new Thickness(0, 8) };
         surface.Bind(BackgroundProperty, this.GetResourceObservable("CodeSurface"));
         return surface;

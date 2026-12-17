@@ -14,17 +14,36 @@ public sealed partial class MarkdownView
     private Control MathParagraph(ContainerInline? inline, string source)
     {
         if (inline is null || !inline.OfType<MarkdownMathInline>().Any(math => math.Display)) return InlineText(inline, source);
-        var panel = new StackPanel { Spacing = _thought ? 5 : 8 };
+        double gap = _thought ? 5 : 8;
+        var panel = new StackPanel { Spacing = gap };
         var pending = new List<Markdig.Syntax.Inlines.Inline>();
         foreach (var item in inline)
         {
-            if (item is not MarkdownMathInline { Display: true } math) { pending.Add(item); continue; }
+            if (item is not MarkdownMathInline { Display: true } math)
+            {
+                if (item is LineBreakInline && pending.Count == 0 && panel.Children.LastOrDefault() is ScrollViewer previous)
+                {
+                    previous.Margin += new Thickness(0, 0, 0, gap);
+                    continue;
+                }
+                pending.Add(item);
+                continue;
+            }
+            // WebUI inserts two line breaks on both sides of display math.
+            // An adjacent source break adds one spacer, never an empty text row.
+            double before = 2 * gap;
+            if (pending.LastOrDefault() is LineBreakInline)
+            {
+                pending.RemoveAt(pending.Count - 1);
+                before += gap;
+            }
             Flush();
             var text = InlineText([math], source);
             text.Name = "MarkdownDisplayFormula";
             text.TextWrapping = Avalonia.Media.TextWrapping.NoWrap;
-            text.HorizontalAlignment = HorizontalAlignment.Left;
+            text.HorizontalAlignment = HorizontalAlignment.Center;
             panel.Children.Add(new ScrollViewer { Name = "MarkdownMathViewport", Content = text,
+                Margin = new Thickness(0, before, 0, 2 * gap), HorizontalContentAlignment = HorizontalAlignment.Center,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
         }
         Flush();
@@ -38,12 +57,13 @@ public sealed partial class MarkdownView
 
     private Control? FormulaControl(MarkdownMathInline math)
     {
-        var formula = new DesktopFormula(math.Formula, math.Original, math.Display);
+        var formula = new DesktopFormula(math.Formula, math.Original, math.Display, _thought ? 13 : 16);
         if (formula.HasError) return null;
         if (math.Display) { formula.Tag = math; return formula; }
         var viewport = new ScrollViewer { Name = "MarkdownInlineMathViewport", Content = formula, Tag = math,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 672 };
+        TextBlock.SetBaselineOffset(viewport, formula.Baseline);
         void Resize() => viewport.MaxWidth = Math.Max(1, (Bounds.Width > 0 ? Bounds.Width : 840) * .8);
         EventHandler<SizeChangedEventArgs> resize = (_, _) => Resize();
         viewport.AttachedToVisualTree += (_, _) => { SizeChanged += resize; Resize(); };

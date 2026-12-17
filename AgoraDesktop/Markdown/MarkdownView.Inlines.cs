@@ -71,7 +71,7 @@ public sealed partial class MarkdownView
                     var formula = FormulaControl(math);
                     math.Rendered = formula is not null;
                     if (formula is null) AppendRun(target, math.Original, ref position);
-                    else { target.Add(new InlineUIContainer(formula) { BaselineAlignment = BaselineAlignment.Center }); position++; }
+                    else { target.Add(new InlineUIContainer(formula) { BaselineAlignment = BaselineAlignment.Baseline }); position++; }
                     break;
                 case LiteralInline literal: AppendRun(target, literal.Content.ToString(), ref position); break;
                 case HtmlEntityInline entity: AppendRun(target, entity.Transcoded.ToString(), ref position); break;
