@@ -11,12 +11,18 @@ internal static class JsonLines
         using var reader = new StreamReader(stream, new UTF8Encoding(false), false, 2048, leaveOpen: true);
         var buffer = new char[2048];
         var line = new StringBuilder();
+        ServerSentEvent? TakeLine()
+        {
+            var text = line.ToString().TrimEnd('\r');
+            line.Clear();
+            return string.IsNullOrWhiteSpace(text) ? null : new("message", text, "");
+        }
         while (true)
         {
             int count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
             if (count == 0)
             {
-                if (line.Length > 0) yield return new("message", line.ToString().TrimEnd('\r'), "");
+                if (TakeLine() is { } tail) yield return tail;
                 yield break;
             }
             foreach (var ch in buffer.Take(count))
@@ -24,8 +30,7 @@ internal static class JsonLines
                 token.ThrowIfCancellationRequested();
                 if (ch == '\n')
                 {
-                    if (line.Length > 0) yield return new("message", line.ToString().TrimEnd('\r'), "");
-                    line.Clear();
+                    if (TakeLine() is { } item) yield return item;
                 }
                 else
                 {

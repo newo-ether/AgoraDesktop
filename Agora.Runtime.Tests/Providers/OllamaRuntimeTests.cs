@@ -10,6 +10,17 @@ namespace Agora.Runtime.Tests;
 public sealed class OllamaRuntimeTests
 {
     [Fact]
+    public async Task BlankWindowsLinesDoNotBecomeInvalidJsonEvents()
+    {
+        var input = "\r\n{\"done\":false}\r\n \t\r\n{\"done\":true}\r\n\r";
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(input));
+        var events = new List<string>();
+        await foreach (var item in JsonLines.ReadAsync(stream, TestContext.Current.CancellationToken))
+            events.Add(item.Data);
+        Assert.Equal(["{\"done\":false}", "{\"done\":true}"], events);
+    }
+
+    [Fact]
     public async Task ActualJsonLinesToolRoundUsesObjectArgumentsAndOrderedNamedResults()
     {
         int count = 0;
