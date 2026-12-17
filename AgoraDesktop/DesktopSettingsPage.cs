@@ -119,12 +119,16 @@ public sealed class DesktopSettingsPage : Grid
         return row;
     }
 
-    public static StackPanel Group(string title, params Control[] rows)
+    public static StackPanel Group(string? title, params Control[] rows)
     {
         var group = new StackPanel();
-        var label = new TextBlock { Text = UiText.Get(title), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium, Margin = new Thickness(16, 10) };
-        label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Primary"));
-        group.Children.Add(label);
+        if (title is not null)
+        {
+            var label = new TextBlock { Text = UiText.Get(title), FontSize = 14, LineHeight = 20,
+                FontWeight = FontWeight.Medium, Margin = new Thickness(16, 10) };
+            label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Primary"));
+            group.Children.Add(label);
+        }
         for (int i = 0; i < rows.Length; i++)
         {
             var corners = new CornerRadius(i == 0 ? 24 : 5, i == 0 ? 24 : 5, i == rows.Length - 1 ? 24 : 5, i == rows.Length - 1 ? 24 : 5);
@@ -140,9 +144,9 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     /// <summary>The muted "nothing here yet" row: faint icon, muted title, fainter summary.</summary>
-    public static Button Empty(string name, string title, string summary, string path, double minHeight = 64)
+    public static Button Empty(string name, string title, string summary, string path, double minHeight = 64, bool compactLabels = true)
     {
-        var row = Row(name, title, summary, path, () => { });
+        var row = Row(name, title, summary, path, () => { }, compactLabels: compactLabels);
         row.MinHeight = minHeight;
         row.VerticalContentAlignment = VerticalAlignment.Center;
         var grid = (Grid)row.Content!;

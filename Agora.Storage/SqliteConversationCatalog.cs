@@ -19,6 +19,32 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    // Task history needs a short excerpt from the last message, never the entire conversation graph.
+    public IReadOnlyDictionary<string, (StoredConversation Conversation, string Preview)> ReadTaskPreviews(IEnumerable<string> ids)
+    {
+        string filter = System.Text.Json.JsonSerializer.Serialize(ids.ToArray());
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction(deferred: true);
+            using var command = Command(transaction, """
+                SELECT c.id,c.title,c.model_id,c.last_updated,c.data_changed_at,c.unread,c.payload,
+                    (SELECT substr(json_extract(m.payload,'$.text'),1,256)
+                     FROM messages m WHERE m.conversation_id=c.id
+                     ORDER BY m.timestamp DESC,m.rowid DESC LIMIT 1)
+                FROM conversations c WHERE c.id IN (SELECT value FROM json_each($ids))
+                """, ("$ids", filter));
+            using var reader = command.ExecuteReader();
+            var result = new Dictionary<string, (StoredConversation, string)>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                var conversation = new StoredConversation(reader.GetString(0), reader.GetString(1), Text(reader, 2),
+                    reader.GetInt64(3), reader.GetInt64(4), reader.GetBoolean(5), new JsonObjectPayload(reader.GetString(6)));
+                result.Add(conversation.Id, (conversation, Text(reader, 7) ?? ""));
+            }
+            return result;
+        }
+    }
+
     // A delayed acknowledgement must not clear a newer result or reorder the drawer.
     public bool MarkGenerationRead(StoredConversation presented)
     {

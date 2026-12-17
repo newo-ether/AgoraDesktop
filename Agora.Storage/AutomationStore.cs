@@ -4,7 +4,8 @@ using Agora.Runtime;
 namespace Agora.Storage;
 
 public sealed record ScheduledAgentTask(string Id, string Name, string Prompt, string Cron, DateTimeOffset? RunAt,
-    string Model, string SystemPrompt, string TimeZone, bool Enabled = false, DateTimeOffset? NextFireAt = null, long Revision = 0, string? NativePayload = null);
+    string Model, string SystemPrompt, string TimeZone, bool Enabled = false, DateTimeOffset? NextFireAt = null, long Revision = 0, string? NativePayload = null,
+    string? SystemPromptId = null);
 public sealed record ConversationLoop(string ConversationId, int IntervalSeconds, int MaxCycles, string Prompt,
     bool Active, DateTimeOffset? NextFireAt, int CycleCount = 0, long Revision = 0);
 public sealed record AutomationHistory(string Id, string Kind, string SourceId, string ConversationId, DateTimeOffset StartedAt,
@@ -57,7 +58,10 @@ public sealed partial class AutomationStore
     public void SaveTask(ScheduledAgentTask value, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value.Id); ArgumentException.ThrowIfNullOrWhiteSpace(value.Name);
-        ArgumentException.ThrowIfNullOrWhiteSpace(value.Prompt); ArgumentException.ThrowIfNullOrWhiteSpace(value.Model);
+        ArgumentException.ThrowIfNullOrWhiteSpace(value.Prompt);
+        // An empty model follows the app default at execution time.
+        ArgumentNullException.ThrowIfNull(value.Model);
+        if (value.Model.Length != 0) ArgumentException.ThrowIfNullOrWhiteSpace(value.Model);
         var zone = TimeZoneInfo.FindSystemTimeZoneById(value.TimeZone);
         if (value.Enabled && value.RunAt is null && string.IsNullOrWhiteSpace(value.Cron)) throw new ArgumentException("An enabled task requires a schedule.");
         if (value.RunAt is not null && !string.IsNullOrWhiteSpace(value.Cron)) throw new ArgumentException("A one-shot cannot also have a recurring schedule.");
@@ -68,15 +72,33 @@ public sealed partial class AutomationStore
             var data = Data;
             var previous = data.Tasks.SingleOrDefault(item => item.Id == value.Id);
             var saved = value with { Revision = checked((previous?.Revision ?? -1) + 1), NextFireAt = value.Enabled ? next : null };
-            Commit(data with { Tasks = data.Tasks.Where(item => item.Id != value.Id).Append(saved).ToArray() });
+            Commit(data with { Tasks = previous is null ? [.. data.Tasks, saved] :
+                data.Tasks.Select(item => item.Id == value.Id ? saved : item).ToArray() });
         }
     }
+
+    public void RemoveTaskHistoryForConversation(string conversationId)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            var kept = data.History.Where(item => item.Kind != "task" || item.ConversationId != conversationId || item.Status == "claimed").ToArray();
+            if (kept.Length != data.History.Length) Commit(data with { History = kept });
+        }
+    }
+
     public void DeleteTask(string id)
     {
         lock (gate)
         {
             var data = Data;
-            Commit(data with { Tasks = data.Tasks.Where(value => value.Id != id).ToArray() });
+            if (data.History.Any(item => item.Kind == "task" && item.SourceId == id && item.Status == "claimed"))
+                throw new InvalidOperationException("This task is running.");
+            Commit(data with
+            {
+                Tasks = data.Tasks.Where(value => value.Id != id).ToArray(),
+                History = data.History.Where(item => item.Kind != "task" || item.SourceId != id).ToArray()
+            });
         }
     }
     public ConversationLoop StartLoop(string conversation, int seconds, int maximum, string? prompt, DateTimeOffset now)

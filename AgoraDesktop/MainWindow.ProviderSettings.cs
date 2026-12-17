@@ -151,7 +151,7 @@ public partial class MainWindow
             page.Body.Children.Add(DesktopSettingsPage.Group("Custom Providers",
                 DesktopSettingsPage.Row("SettingsAddCustomProvider", "Custom Provider",
                     "OpenAI, Anthropic or Google compatible endpoint", SettingsControls.AddIcon,
-                    () => OpenProviderEditor())));
+                    () => OpenProviderEditor(), compactLabels: false)));
             var builtInRows = new List<Control>();
             foreach (var option in _runtime.ReadBuiltInProviderOptions())
             {

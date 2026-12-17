@@ -107,7 +107,16 @@ public sealed partial class DesktopRuntime
         if (!Automation.ClaimTask(task, conversation, now, manual)) return null;
         accepted?.Invoke(conversation);
         OpenAiChatConfiguration? configuration;
-        lock (automationGate) automationProviders.TryGetValue(task.Model, out configuration);
+        lock (automationGate)
+        {
+            string model = task.Model;
+            if (model.Length == 0)
+            {
+                var root = ProviderRoot();
+                model = Text(root, "activeProvider") + ":" + Text(root, "activeModel");
+            }
+            automationProviders.TryGetValue(model, out configuration);
+        }
         if (configuration is null)
         {
             Automation.Finish("task", task.Id, conversation, "failed", null, "Session Provider configuration is required.", now);
@@ -117,7 +126,10 @@ public sealed partial class DesktopRuntime
         {
             var selected = configuration.WithSystemPrompt(_ => ValueTask.FromResult<string?>(task.SystemPrompt));
             var request = BuildAutomationRequest(conversation, task.Prompt, selected);
-            var run = await generation.SendAsync(Host.OpenConversation(conversation), request, ResolveInstructions(selected),
+            var instructions = task.SystemPromptId is null && task.SystemPrompt.Length > 0
+                ? ResolveInstructions(selected)
+                : ResolveInstructions(selected, conversation, task.SystemPromptId);
+            var run = await generation.SendAsync(Host.OpenConversation(conversation), request, instructions,
                 automationStop.Token, BuildTools(conversation, selected, automation: true)).ConfigureAwait(false);
             return ObserveAutomationAsync("task", task.Id, conversation, run);
         }

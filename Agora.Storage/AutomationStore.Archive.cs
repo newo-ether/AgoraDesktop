@@ -11,7 +11,9 @@ public sealed partial class AutomationStore
         {
             var row = task.NativePayload is null ? new JsonObject() : JsonNode.Parse(task.NativePayload)!.AsObject();
             row["id"] = task.Id; row["name"] = task.Name; row["prompt"] = task.Prompt; row["systemPrompt"] = task.SystemPrompt;
-            row["modelId"] = task.Model; row["cronExpr"] = task.Cron; row["runAt"] = task.RunAt?.ToUnixTimeMilliseconds();
+            if (task.SystemPromptId is not null) row["systemPromptId"] = task.SystemPromptId;
+            else row.Remove("systemPromptId");
+            row["modelId"] = task.Model.Length == 0 ? null : task.Model; row["cronExpr"] = task.Cron; row["runAt"] = task.RunAt?.ToUnixTimeMilliseconds();
             row["createdAt"] ??= 0L; row["agoraDesktopTimeZone"] = task.TimeZone;
             return JsonSerializer.SerializeToElement(row);
         }).ToArray();
@@ -40,7 +42,8 @@ public sealed partial class AutomationStore
             DateTimeOffset? runAt = row.TryGetProperty("runAt", out var once) && once.ValueKind != JsonValueKind.Null ? DateTimeOffset.FromUnixTimeMilliseconds(once.GetInt64()) : null;
             if (runAt is not null && cron.Length != 0) throw new InvalidDataException("Task has both recurring and one-shot schedules.");
             return new ScheduledAgentTask(id, NativeGraphCodec.Required(row, "name"), NativeGraphCodec.Required(row, "prompt"), cron, runAt,
-                NativeGraphCodec.Text(row, "modelId"), NativeGraphCodec.Text(row, "systemPrompt"), zone, NativePayload: row.GetRawText());
+                NativeGraphCodec.Text(row, "modelId"), NativeGraphCodec.Text(row, "systemPrompt"), zone, NativePayload: row.GetRawText(),
+                SystemPromptId: row.TryGetProperty("systemPromptId", out var promptId) ? promptId.GetString() : null);
         }).ToArray();
     }
 

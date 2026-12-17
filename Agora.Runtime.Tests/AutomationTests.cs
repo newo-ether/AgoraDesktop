@@ -160,6 +160,63 @@ public sealed class AutomationTests
         Assert.Empty(runtime.Store.ReadConversations());
     }
 
+    [Fact]
+    public async Task DefaultTaskFollowsSelectedModelAndExplicitPromptWithoutRewritingTheTask()
+    {
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            await LoopbackProviderServer.WriteAsync(stream, Answer, token);
+        });
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.RegisterAutomationProvider(new(server.Endpoint, "Relay:second"));
+        runtime.Automation.SaveTask(new("t", "Test", "question", "", null, "", "", "UTC", SystemPromptId: "chosen"), Epoch);
+        runtime.Settings.Update(root =>
+        {
+            root["activeProvider"] = "Relay";
+            root["activeModel"] = "second";
+            root["activeSystemPromptId"] = "global";
+            root["systemPrompts"] = System.Text.Json.Nodes.JsonNode.Parse(
+                """[{"id":"global","title":"Global","content":"global text"},{"id":"chosen","title":"Choice","content":"selected instruction"}]""");
+        });
+        await runtime.RunTaskNowAsync("t");
+        var request = await server.NextRequestAsync(Token);
+        Assert.Contains("selected instruction", request.Body);
+        Assert.DoesNotContain("global text", request.Body);
+        await UntilAsync(() => runtime.Automation.History.Single().Status == "completed");
+        var chatId = runtime.Automation.History.Single().ConversationId;
+        var previews = runtime.Store.ReadTaskPreviews([chatId, "missing"]);
+        Assert.Equal("answer", Assert.Single(previews).Value.Preview);
+        Assert.Equal(chatId, previews[chatId].Conversation.Id);
+        var saved = Assert.Single(AutomationStore.DecodeNativeTasks(runtime.Automation.ExportNativeTasks()));
+        Assert.Equal("", saved.Model);
+        Assert.Equal("chosen", saved.SystemPromptId);
+        runtime.Automation.SaveTask(saved with { SystemPromptId = null }, Epoch);
+        await runtime.RunTaskNowAsync("t");
+        Assert.Contains("global text", (await server.NextRequestAsync(Token)).Body);
+    }
+
+    [Fact]
+    public void EditingKeepsTaskOrderAndDeletionPrunesOnlyItsOwnFinishedHistory()
+    {
+        var store = new AutomationStore(DesktopRuntimeTests.Paths().Root);
+        foreach (var id in new[] { "first", "second" })
+        {
+            store.SaveTask(new(id, id, "prompt", "0 9 * * *", null, "", "", "UTC"), Epoch);
+            Assert.True(store.ClaimTask(store.Tasks.Last(), id + "-chat", Epoch, true));
+            store.RemoveTaskHistoryForConversation(id + "-chat");
+            Assert.Throws<InvalidOperationException>(() => store.DeleteTask(id));
+            store.Finish("task", id, id + "-chat", "completed", "run", null, Epoch);
+        }
+        store.SaveTask(store.Tasks.First() with { Enabled = true }, Epoch);
+        Assert.Equal(["first", "second"], store.Tasks.Select(task => task.Id));
+        store.DeleteTask("first");
+        Assert.Equal("second", Assert.Single(store.History).SourceId);
+        store.RemoveTaskHistoryForConversation("second-chat");
+        Assert.Empty(store.History);
+        Assert.Equal("second", Assert.Single(store.Tasks).Id);
+    }
+
     private const string Answer = "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
     private static Task UntilAsync(Func<bool> condition) => UntilAsync(() => Task.FromResult(condition()));
     private static async Task UntilAsync(Func<Task<bool>> condition)

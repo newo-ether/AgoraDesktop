@@ -539,6 +539,19 @@
     "ar": "أجب بكلماتك",
     "vi": "Trả lời bằng lời của bạn"
   },
+  "App Default": {
+    "ar": "الإعداد الافتراضي للتطبيق",
+    "de": "App-Standard",
+    "es": "Predeterminado de la aplicación",
+    "fr": "Valeur par défaut de l’application",
+    "ja": "アプリのデフォルト",
+    "ko": "앱 기본값",
+    "pt-BR": "Padrão do app",
+    "ru": "По умолчанию в приложении",
+    "vi": "Mặc định của ứng dụng",
+    "zh": "应用默认",
+    "zh-Hant": "應用程式預設"
+  },
   "App info and links": {
     "zh": "应用信息、链接和评价",
     "zh-Hant": "應用程式資訊、連結和評價",
@@ -667,6 +680,19 @@
     "ko": "어시스턴트 답변",
     "ar": "رد المساعد",
     "vi": "Phản hồi của trợ lý"
+  },
+  "At": {
+    "ar": "الوقت",
+    "de": "Um",
+    "es": "A las",
+    "fr": "À",
+    "ja": "時刻",
+    "ko": "시간",
+    "pt-BR": "Às",
+    "ru": "Время",
+    "vi": "Lúc",
+    "zh": "时间",
+    "zh-Hant": "時間"
   },
   "Attachments": {
     "zh": "附件",
@@ -1094,6 +1120,19 @@
     "ko": "템플릿 선택",
     "ar": "اختيار قالب",
     "vi": "Chọn một mẫu"
+  },
+  "Choose schedule": {
+    "ar": "اختيار جدول",
+    "de": "Zeitplan auswählen",
+    "es": "Elegir programación",
+    "fr": "Choisir un planning",
+    "ja": "スケジュールを選択",
+    "ko": "일정 선택",
+    "pt-BR": "Escolher programação",
+    "ru": "Выбрать расписание",
+    "vi": "Chọn lịch",
+    "zh": "选择计划",
+    "zh-Hant": "選擇排程"
   },
   "Choose what to back up": {
     "zh": "选择备份内容",
@@ -1627,6 +1666,19 @@
     "ar": "مخصص",
     "vi": "Tùy chỉnh"
   },
+  "Custom (cron)": {
+    "ar": "مخصص (cron)",
+    "de": "Benutzerdefiniert (cron)",
+    "es": "Personalizada (cron)",
+    "fr": "Personnalisé (cron)",
+    "ja": "カスタム（cron）",
+    "ko": "사용자 지정(cron)",
+    "pt-BR": "Personalizada (cron)",
+    "ru": "Пользовательское (cron)",
+    "vi": "Tùy chỉnh (cron)",
+    "zh": "自定义（cron）",
+    "zh-Hant": "自訂（cron）"
+  },
   "Custom Headers": {
     "zh": "自定义请求头",
     "zh-Hant": "自訂標頭",
@@ -1691,6 +1743,19 @@
     "ar": "الدورة %1$d/%2$d",
     "vi": "Chu kỳ %1$d/%2$d"
   },
+  "Daily": {
+    "ar": "يوميًا",
+    "de": "Täglich",
+    "es": "Diariamente",
+    "fr": "Tous les jours",
+    "ja": "毎日",
+    "ko": "매일",
+    "pt-BR": "Diariamente",
+    "ru": "Ежедневно",
+    "vi": "Hằng ngày",
+    "zh": "每天",
+    "zh-Hant": "每天"
+  },
   "Dark": {
     "zh": "深色",
     "zh-Hant": "深色",
@@ -1716,6 +1781,45 @@
     "ko": "데이터 관리",
     "ar": "التحكم في البيانات",
     "vi": "Kiểm soát dữ liệu"
+  },
+  "Day %1$d": {
+    "ar": "اليوم %1$d",
+    "de": "Tag %1$d",
+    "es": "Día %1$d",
+    "fr": "Jour %1$d",
+    "ja": "%1$d日",
+    "ko": "%1$d일",
+    "pt-BR": "Dia %1$d",
+    "ru": "%1$d-й день",
+    "vi": "Ngày %1$d",
+    "zh": "%1$d 日",
+    "zh-Hant": "%1$d 日"
+  },
+  "Day of Month": {
+    "ar": "يوم الشهر",
+    "de": "Tag des Monats",
+    "es": "Día del mes",
+    "fr": "Jour du mois",
+    "ja": "日",
+    "ko": "날짜",
+    "pt-BR": "Dia do mês",
+    "ru": "День месяца",
+    "vi": "Ngày trong tháng",
+    "zh": "日",
+    "zh-Hant": "日"
+  },
+  "Days of Week": {
+    "ar": "أيام الأسبوع",
+    "de": "Wochentage",
+    "es": "Días de la semana",
+    "fr": "Jours de la semaine",
+    "ja": "曜日",
+    "ko": "요일",
+    "pt-BR": "Dias da semana",
+    "ru": "Дни недели",
+    "vi": "Các ngày trong tuần",
+    "zh": "星期",
+    "zh-Hant": "星期"
   },
   "Default": {
     "zh": "默认",
@@ -1964,6 +2068,19 @@
     "ar": "حذف تعليمات النظام؟",
     "vi": "Xóa hướng dẫn hệ thống?"
   },
+  "Delete Task": {
+    "ar": "حذف المهمة",
+    "de": "Aufgabe löschen",
+    "es": "Eliminar tarea",
+    "fr": "Supprimer la tâche",
+    "ja": "タスクを削除",
+    "ko": "작업 삭제",
+    "pt-BR": "Excluir tarefa",
+    "ru": "Удалить задачу",
+    "vi": "Xóa tác vụ",
+    "zh": "删除任务",
+    "zh-Hant": "刪除任務"
+  },
   "Delete compact message?": {
     "zh": "删除压缩消息？",
     "zh-Hant": "刪除壓縮訊息？",
@@ -1976,6 +2093,19 @@
     "ko": "압축 메시지를 삭제하시겠습니까?",
     "ar": "حذف رسالة ضغط السياق؟",
     "vi": "Xóa tin nhắn thu gọn?"
+  },
+  "Delete “%1$s” and all of its execution history?": {
+    "ar": "حذف «%1$s» وكل سجل تنفيذها؟",
+    "de": "„%1$s“ und den gesamten Ausführungsverlauf löschen?",
+    "es": "¿Eliminar «%1$s» y todo su historial de ejecuciones?",
+    "fr": "Supprimer « %1$s » et tout son historique d’exécution ?",
+    "ja": "「%1$s」とその実行履歴をすべて削除しますか？",
+    "ko": "“%1$s” 및 모든 실행 기록을 삭제할까요?",
+    "pt-BR": "Excluir “%1$s” e todo o histórico de execuções?",
+    "ru": "Удалить «%1$s» и всю историю её запусков?",
+    "vi": "Xóa “%1$s” và toàn bộ lịch sử thực thi?",
+    "zh": "删除“%1$s”及其全部执行记录？",
+    "zh-Hant": "刪除「%1$s」及其所有執行記錄？"
   },
   "Deleting this message will remove the entire conversation. This action cannot be undone.": {
     "zh": "删除此消息将移除整个对话。此操作无法撤销。",
@@ -2038,7 +2168,8 @@
     "ja": "詳細",
     "ko": "세부 정보",
     "ar": "التفاصيل",
-    "vi": "Chi tiết"
+    "vi": "Chi tiết",
+    "de": "Details"
   },
   "Developer": {
     "zh": "开发者",
@@ -2560,6 +2691,19 @@
     "ar": "إضافة من ملف Markdown",
     "vi": "Từ tệp Markdown"
   },
+  "From task: %1$s": {
+    "ar": "من المهمة: %1$s",
+    "de": "Aus Aufgabe: %1$s",
+    "es": "De la tarea: %1$s",
+    "fr": "Depuis la tâche : %1$s",
+    "ja": "タスクから：%1$s",
+    "ko": "작업에서 실행: %1$s",
+    "pt-BR": "Da tarefa: %1$s",
+    "ru": "Из задачи: %1$s",
+    "vi": "Từ tác vụ: %1$s",
+    "zh": "来自任务：%1$s",
+    "zh-Hant": "來自任務：%1$s"
+  },
   "General": {
     "zh": "通用",
     "zh-Hant": "一般",
@@ -2650,6 +2794,17 @@
     "ar": "يمنح النموذج أداة لطرح سؤال عليك وانتظار اختيارك",
     "vi": "Cấp cho mô hình công cụ để hỏi bạn và chờ bạn chọn"
   },
+  "Global Default (%1$s)": {
+    "ar": "الافتراضي العام (%1$s)",
+    "de": "Globaler Standard (%1$s)",
+    "es": "Predeterminado global (%1$s)",
+    "fr": "Valeur par défaut globale (%1$s)",
+    "ja": "グローバルデフォルト（%1$s）",
+    "ko": "전역 기본값(%1$s)",
+    "pt-BR": "Padrão global (%1$s)",
+    "ru": "Глобальное значение по умолчанию (%1$s)",
+    "vi": "Mặc định toàn cục (%1$s)"
+  },
   "Google Search": {
     "zh": "Google 搜索",
     "zh-Hant": "Google 搜尋",
@@ -2688,6 +2843,19 @@
     "ko": "고급 숨기기",
     "ar": "إخفاء المتقدم",
     "vi": "Ẩn nâng cao"
+  },
+  "History": {
+    "ar": "السجل",
+    "de": "Verlauf",
+    "es": "Historial",
+    "fr": "Historique",
+    "ja": "履歴",
+    "ko": "기록",
+    "pt-BR": "Histórico",
+    "ru": "История",
+    "vi": "Lịch sử",
+    "zh": "历史",
+    "zh-Hant": "歷史記錄"
   },
   "How long to wait for a blocking question set. Unanswered questions are skipped when time runs out.": {
     "zh": "等待一组阻塞式提问的时长。超时后，未回答的问题会被跳过。",
@@ -2791,6 +2959,19 @@
     "ar": "التفاعل",
     "vi": "Tương tác"
   },
+  "Invalid cron expression": {
+    "ar": "تعبير cron غير صالح",
+    "de": "Ungültiger cron-Ausdruck",
+    "es": "Expresión cron no válida",
+    "fr": "Expression cron non valide",
+    "ja": "cron式が無効です",
+    "ko": "잘못된 cron 표현식",
+    "pt-BR": "Expressão cron inválida",
+    "ru": "Недопустимое выражение cron",
+    "vi": "Biểu thức cron không hợp lệ",
+    "zh": "cron 表达式无效",
+    "zh-Hant": "cron 運算式無效"
+  },
   "Issue Tracker": {
     "zh": "问题追踪",
     "zh-Hant": "問題追蹤",
@@ -2803,6 +2984,19 @@
     "ko": "이슈 트래커",
     "ar": "متتبّع المشكلات",
     "vi": "Theo dõi lỗi"
+  },
+  "Keep editing": {
+    "ar": "متابعة التعديل",
+    "de": "Weiter bearbeiten",
+    "es": "Seguir editando",
+    "fr": "Continuer la modification",
+    "ja": "編集を続ける",
+    "ko": "계속 편집",
+    "pt-BR": "Continuar editando",
+    "ru": "Продолжить редактирование",
+    "vi": "Tiếp tục chỉnh sửa",
+    "zh": "继续编辑",
+    "zh-Hant": "繼續編輯"
   },
   "Keep exactly one {{prompt}} in this template.": {
     "zh": "模板中需要保留一个 {{prompt}}。",
@@ -2855,6 +3049,19 @@
     "ko": "언어",
     "ar": "اللغة",
     "vi": "Ngôn ngữ"
+  },
+  "Last run %1$s": {
+    "ar": "آخر تشغيل: %1$s",
+    "de": "Letzte Ausführung: %1$s",
+    "es": "Última ejecución: %1$s",
+    "fr": "Dernière exécution : %1$s",
+    "ja": "前回の実行：%1$s",
+    "ko": "마지막 실행: %1$s",
+    "pt-BR": "Última execução: %1$s",
+    "ru": "Последний запуск: %1$s",
+    "vi": "Lần chạy gần nhất: %1$s",
+    "zh": "上次运行 %1$s",
+    "zh-Hant": "上次執行：%1$s"
   },
   "Let the assistant ask me": {
     "zh": "允许助手提问",
@@ -2944,6 +3151,19 @@
     "ko": "MCP 서버",
     "ar": "خوادم MCP",
     "vi": "Máy chủ MCP"
+  },
+  "Manual Only": {
+    "ar": "يدوي فقط",
+    "de": "Nur manuell",
+    "es": "Solo manual",
+    "fr": "Manuel uniquement",
+    "ja": "手動のみ",
+    "ko": "수동 전용",
+    "pt-BR": "Somente manual",
+    "ru": "Только вручную",
+    "vi": "Chỉ thủ công",
+    "zh": "仅手动",
+    "zh-Hant": "僅手動"
   },
   "Max Output Tokens": {
     "zh": "最大输出 Token",
@@ -3126,6 +3346,19 @@
     "ar": "النماذج",
     "vi": "Mô hình"
   },
+  "Monthly": {
+    "ar": "شهريًا",
+    "de": "Monatlich",
+    "es": "Mensualmente",
+    "fr": "Tous les mois",
+    "ja": "毎月",
+    "ko": "매월",
+    "pt-BR": "Mensalmente",
+    "ru": "Ежемесячно",
+    "vi": "Hằng tháng",
+    "zh": "每月",
+    "zh-Hant": "每月"
+  },
   "More": {
     "zh": "多",
     "zh-Hant": "多",
@@ -3162,7 +3395,8 @@
     "ja": "名前",
     "ko": "이름",
     "ar": "الاسم",
-    "vi": "Tên"
+    "vi": "Tên",
+    "de": "Name"
   },
   "Name (e.g. Workspace)": {
     "zh": "名称（例如：工作区）",
@@ -3188,6 +3422,19 @@
     "ko": "뉴트럴",
     "ar": "محايد",
     "vi": "Trung tính"
+  },
+  "Never run": {
+    "ar": "لم تُشغَّل قط",
+    "de": "Noch nie ausgeführt",
+    "es": "Nunca ejecutada",
+    "fr": "Jamais exécutée",
+    "ja": "未実行",
+    "ko": "실행된 적 없음",
+    "pt-BR": "Nunca executada",
+    "ru": "Ещё не запускалась",
+    "vi": "Chưa từng chạy",
+    "zh": "从未运行",
+    "zh-Hant": "從未執行"
   },
   "New Chat": {
     "zh": "新对话",
@@ -3253,6 +3500,19 @@
     "ko": "%1$s 후 다음 실행",
     "ar": "التالي خلال %1$s",
     "vi": "Lần tiếp theo sau %1$s"
+  },
+  "Next run: %1$s": {
+    "ar": "التشغيل التالي: %1$s",
+    "de": "Nächste Ausführung: %1$s",
+    "es": "Próxima ejecución: %1$s",
+    "fr": "Prochaine exécution : %1$s",
+    "ja": "次回の実行：%1$s",
+    "ko": "다음 실행: %1$s",
+    "pt-BR": "Próxima execução: %1$s",
+    "ru": "Следующий запуск: %1$s",
+    "vi": "Lần chạy tiếp theo: %1$s",
+    "zh": "下次运行：%1$s",
+    "zh-Hant": "下次執行：%1$s"
   },
   "No MCP servers": {
     "zh": "暂无 MCP 服务器",
@@ -3449,6 +3709,19 @@
     "ar": "لا توجد نماذج مفعّلة",
     "vi": "Không có mô hình nào được bật"
   },
+  "No runs yet": {
+    "ar": "لا توجد عمليات تشغيل بعد",
+    "de": "Noch keine Ausführungen",
+    "es": "Aún no hay ejecuciones",
+    "fr": "Aucune exécution pour le moment",
+    "ja": "実行履歴はまだありません",
+    "ko": "아직 실행 기록이 없습니다",
+    "pt-BR": "Ainda não há execuções",
+    "ru": "Запусков пока нет",
+    "vi": "Chưa có lần chạy nào",
+    "zh": "还没有运行过",
+    "zh-Hant": "尚無執行記錄"
+  },
   "No tasks": {
     "zh": "还没有任务",
     "zh-Hant": "尚無任務",
@@ -3500,6 +3773,19 @@
     "ko": "없음",
     "ar": "لا شيء",
     "vi": "Không có"
+  },
+  "Not Set": {
+    "ar": "غير مضبوط",
+    "de": "Nicht festgelegt",
+    "es": "Sin configurar",
+    "fr": "Non défini",
+    "ja": "未設定",
+    "ko": "설정 안 됨",
+    "pt-BR": "Não definida",
+    "ru": "Не задано",
+    "vi": "Chưa đặt",
+    "zh": "未设置",
+    "zh-Hant": "未設定"
   },
   "Not configured": {
     "zh": "未配置",
@@ -3560,6 +3846,32 @@
     "ko": "꺼짐",
     "ar": "متوقف",
     "vi": "Tắt"
+  },
+  "Off means the task only runs when you tap Run now.": {
+    "ar": "عند إيقافه، لا تُشغَّل المهمة إلا عند النقر على «تشغيل الآن».",
+    "de": "Wenn deaktiviert, wird die Aufgabe nur über „Jetzt ausführen“ gestartet.",
+    "es": "Si está desactivado, la tarea solo se ejecuta al tocar «Ejecutar ahora».",
+    "fr": "Si cette option est désactivée, la tâche ne s’exécute que lorsque vous appuyez sur « Exécuter maintenant ».",
+    "ja": "オフにすると、「今すぐ実行」をタップした場合にのみタスクが実行されます。",
+    "ko": "끄면 ‘지금 실행’을 누를 때만 작업이 실행됩니다.",
+    "pt-BR": "Quando desativada, a tarefa só é executada ao tocar em “Executar agora”.",
+    "ru": "Если отключено, задача запускается только после нажатия «Запустить сейчас».",
+    "vi": "Khi tắt, tác vụ chỉ chạy khi bạn nhấn “Chạy ngay”.",
+    "zh": "关闭后，仅在你点击「立即运行」时执行。",
+    "zh-Hant": "關閉後，只會在你點選「立即執行」時執行任務。"
+  },
+  "On": {
+    "ar": "في",
+    "de": "Am",
+    "es": "El",
+    "fr": "Le",
+    "ja": "日付",
+    "ko": "날짜",
+    "pt-BR": "Em",
+    "ru": "Дата",
+    "vi": "Vào",
+    "zh": "日期",
+    "zh-Hant": "日期"
   },
   "Once": {
     "zh": "仅一次",
@@ -3664,6 +3976,19 @@
     "ar": "معاقبة تكرار الرموز (-2.0 إلى 2.0)",
     "vi": "Phạt lặp lại token (-2.0 đến 2.0)"
   },
+  "Pending": {
+    "ar": "قيد الانتظار",
+    "de": "Ausstehend",
+    "es": "Pendiente",
+    "fr": "En attente",
+    "ja": "保留中",
+    "ko": "대기 중",
+    "pt-BR": "Pendente",
+    "ru": "Ожидает",
+    "vi": "Đang chờ",
+    "zh": "等待中",
+    "zh-Hant": "等待中"
+  },
   "Photos": {
     "zh": "照片",
     "zh-Hant": "照片",
@@ -3675,6 +4000,19 @@
     "ko": "사진",
     "ar": "الصور",
     "vi": "Ảnh"
+  },
+  "Pick a schedule first.": {
+    "ar": "اختر جدولًا أولًا.",
+    "de": "Wähle zuerst einen Zeitplan aus.",
+    "es": "Elige primero una programación.",
+    "fr": "Choisissez d’abord un planning.",
+    "ja": "先にスケジュールを選択してください。",
+    "ko": "먼저 일정을 선택하세요.",
+    "pt-BR": "Escolha uma programação primeiro.",
+    "ru": "Сначала выберите расписание.",
+    "vi": "Hãy chọn lịch trước.",
+    "zh": "请先选择计划。",
+    "zh-Hant": "請先選擇排程。"
   },
   "Pin": {
     "zh": "置顶",
@@ -3772,7 +4110,13 @@
     "ja": "プロンプト",
     "ko": "프롬프트",
     "ar": "الموجّه",
-    "vi": "Nội dung gợi ý"
+    "vi": "Nội dung gợi ý",
+    "de": "Prompt",
+    "es": "Prompt",
+    "fr": "Prompt",
+    "pt-BR": "Prompt",
+    "zh": "提示词",
+    "zh-Hant": "提示詞"
   },
   "Prompt cannot be empty": {
     "zh": "压缩提示词不能为空",
@@ -4073,6 +4417,32 @@
     "ar": "تشغيل الآن",
     "vi": "Chạy ngay"
   },
+  "Run on Schedule": {
+    "ar": "التشغيل وفق جدول",
+    "de": "Nach Zeitplan ausführen",
+    "es": "Ejecutar según programación",
+    "fr": "Exécuter selon le planning",
+    "ja": "スケジュールで実行",
+    "ko": "일정에 따라 실행",
+    "pt-BR": "Executar conforme a programação",
+    "ru": "Запускать по расписанию",
+    "vi": "Chạy theo lịch",
+    "zh": "按计划运行",
+    "zh-Hant": "按排程執行"
+  },
+  "Run this task to create execution history.": {
+    "ar": "شغّل هذه المهمة لإنشاء سجل تنفيذ.",
+    "de": "Führe diese Aufgabe aus, um einen Ausführungsverlauf anzulegen.",
+    "es": "Ejecuta esta tarea para crear un historial de ejecuciones.",
+    "fr": "Exécutez cette tâche pour créer un historique d’exécution.",
+    "ja": "このタスクを実行すると、実行履歴が作成されます。",
+    "ko": "이 작업을 실행하면 실행 기록이 생성됩니다.",
+    "pt-BR": "Execute esta tarefa para criar um histórico de execuções.",
+    "ru": "Запустите эту задачу, чтобы создать историю выполнений.",
+    "vi": "Chạy tác vụ này để tạo lịch sử thực thi.",
+    "zh": "运行此任务后，执行记录会显示在这里。",
+    "zh-Hant": "執行此任務後，執行記錄會顯示在這裡。"
+  },
   "Running in background": {
     "zh": "后台任务正在运行",
     "zh-Hant": "背景工作正在執行",
@@ -4085,6 +4455,19 @@
     "ko": "백그라운드 작업 실행 중",
     "ar": "مهمة الخلفية قيد التشغيل",
     "vi": "Tác vụ nền đang chạy"
+  },
+  "Running…": {
+    "ar": "قيد التشغيل…",
+    "de": "Wird ausgeführt…",
+    "es": "Ejecutando…",
+    "fr": "Exécution en cours…",
+    "ja": "実行中…",
+    "ko": "실행 중…",
+    "pt-BR": "Executando…",
+    "ru": "Выполняется…",
+    "vi": "Đang chạy…",
+    "zh": "运行中…",
+    "zh-Hant": "執行中…"
   },
   "Save": {
     "zh": "保存",
@@ -4293,6 +4676,19 @@
     "ko": "모델 선택",
     "ar": "اختيار النموذج",
     "vi": "Chọn mô hình"
+  },
+  "Select Month and Day": {
+    "ar": "اختر الشهر واليوم",
+    "de": "Monat und Tag auswählen",
+    "es": "Seleccionar mes y día",
+    "fr": "Sélectionner le mois et le jour",
+    "ja": "月と日を選択",
+    "ko": "월과 날짜 선택",
+    "pt-BR": "Selecionar mês e dia",
+    "ru": "Выбрать месяц и день",
+    "vi": "Chọn tháng và ngày",
+    "zh": "选择月份和日期",
+    "zh-Hant": "選擇月份和日期"
   },
   "Select PDF Pages": {
     "zh": "选择 PDF 页面",
@@ -4592,6 +4988,19 @@
     "ar": "متوقف",
     "vi": "Đã dừng"
   },
+  "Succeeded": {
+    "ar": "نجح",
+    "de": "Erfolgreich",
+    "es": "Correcta",
+    "fr": "Réussie",
+    "ja": "成功",
+    "ko": "성공",
+    "pt-BR": "Concluída",
+    "ru": "Успешно",
+    "vi": "Thành công",
+    "zh": "成功",
+    "zh-Hant": "成功"
+  },
   "Summarize older context before overflow": {
     "zh": "在溢出前总结较早的上下文",
     "zh-Hant": "在溢出前總結較早的內容",
@@ -4630,6 +5039,32 @@
     "ko": "요약 지침",
     "ar": "تعليمات التلخيص",
     "vi": "Hướng dẫn tóm tắt"
+  },
+  "Switch to Calendar": {
+    "ar": "التبديل إلى التقويم",
+    "de": "Zum Kalender wechseln",
+    "es": "Cambiar al calendario",
+    "fr": "Passer au calendrier",
+    "ja": "カレンダーに切り替え",
+    "ko": "달력으로 전환",
+    "pt-BR": "Alternar para calendário",
+    "ru": "Переключиться на календарь",
+    "vi": "Chuyển sang lịch",
+    "zh": "切换到日历",
+    "zh-Hant": "切換到日曆"
+  },
+  "Switch to Date Input": {
+    "ar": "التبديل إلى إدخال التاريخ",
+    "de": "Zur Datumseingabe wechseln",
+    "es": "Cambiar a entrada de fecha",
+    "fr": "Passer à la saisie de date",
+    "ja": "日付入力に切り替え",
+    "ko": "날짜 입력으로 전환",
+    "pt-BR": "Alternar para entrada de data",
+    "ru": "Переключиться на ввод даты",
+    "vi": "Chuyển sang nhập ngày",
+    "zh": "切换到日期输入",
+    "zh-Hant": "切換到日期輸入"
   },
   "Sync from All Providers": {
     "zh": "从所有提供商同步",
@@ -4772,6 +5207,19 @@
     "ko": "온도",
     "ar": "درجة الحرارة",
     "vi": "Nhiệt độ (Temperature)"
+  },
+  "That time has already passed.": {
+    "ar": "لقد انقضى هذا الوقت بالفعل.",
+    "de": "Dieser Zeitpunkt liegt bereits in der Vergangenheit.",
+    "es": "Esa hora ya ha pasado.",
+    "fr": "Cette heure est déjà passée.",
+    "ja": "その時刻はすでに過ぎています。",
+    "ko": "해당 시간이 이미 지났습니다.",
+    "pt-BR": "Esse horário já passou.",
+    "ru": "Это время уже прошло.",
+    "vi": "Thời điểm đó đã qua.",
+    "zh": "该时间已过。",
+    "zh-Hant": "該時間已經過去。"
   },
   "Theme & Color": {
     "zh": "主题与颜色",
@@ -5109,6 +5557,32 @@
     "ar": "إلغاء التثبيت",
     "vi": "Bỏ ghim"
   },
+  "Unsaved changes": {
+    "ar": "تغييرات غير محفوظة",
+    "de": "Ungespeicherte Änderungen",
+    "es": "Cambios sin guardar",
+    "fr": "Modifications non enregistrées",
+    "ja": "未保存の変更",
+    "ko": "저장되지 않은 변경사항",
+    "pt-BR": "Alterações não salvas",
+    "ru": "Несохранённые изменения",
+    "vi": "Thay đổi chưa lưu",
+    "zh": "未保存的更改",
+    "zh-Hant": "未儲存的變更"
+  },
+  "Untitled task": {
+    "ar": "مهمة بلا عنوان",
+    "de": "Unbenannte Aufgabe",
+    "es": "Tarea sin título",
+    "fr": "Tâche sans titre",
+    "ja": "無題のタスク",
+    "ko": "제목 없는 작업",
+    "pt-BR": "Tarefa sem título",
+    "ru": "Задача без названия",
+    "vi": "Tác vụ chưa đặt tên",
+    "zh": "未命名任务",
+    "zh-Hant": "未命名任務"
+  },
   "Updates": {
     "zh": "更新",
     "zh-Hant": "更新",
@@ -5286,6 +5760,19 @@
     "ar": "الموقع الإلكتروني",
     "vi": "Trang web"
   },
+  "Weekly": {
+    "ar": "أسبوعيًا",
+    "de": "Wöchentlich",
+    "es": "Semanalmente",
+    "fr": "Toutes les semaines",
+    "ja": "毎週",
+    "ko": "매주",
+    "pt-BR": "Semanalmente",
+    "ru": "Еженедельно",
+    "vi": "Hằng tuần",
+    "zh": "每周",
+    "zh-Hant": "每週"
+  },
   "Welcome to Agora.": {
     "zh": "欢迎使用 Agora。",
     "zh-Hant": "歡迎使用 Agora。",
@@ -5298,6 +5785,19 @@
     "ko": "Agora에 오신 것을 환영합니다.",
     "ar": "مرحبًا بك في Agora.",
     "vi": "Chào mừng đến với Agora."
+  },
+  "What should this task do each run?": {
+    "ar": "ما الذي ينبغي لهذه المهمة فعله في كل تشغيل؟",
+    "de": "Was soll diese Aufgabe bei jeder Ausführung tun?",
+    "es": "¿Qué debe hacer esta tarea en cada ejecución?",
+    "fr": "Que doit faire cette tâche à chaque exécution ?",
+    "ja": "実行するたびに、このタスクで何を行いますか？",
+    "ko": "이 작업이 실행될 때마다 무엇을 해야 하나요?",
+    "pt-BR": "O que esta tarefa deve fazer em cada execução?",
+    "ru": "Что должна делать эта задача при каждом запуске?",
+    "vi": "Tác vụ này cần làm gì trong mỗi lần chạy?",
+    "zh": "每次运行让它做什么？",
+    "zh-Hant": "每次執行時要讓這項任務做什麼？"
   },
   "When disabled, single-dollar expressions such as $ x $ remain ordinary text. Other math delimiters are unchanged.": {
     "zh": "关闭后，$ x $ 这类单美元符号表达式将按普通文本显示，其他数学公式分隔符不受影响。",
@@ -5324,6 +5824,45 @@
     "ko": "코드 블록의 긴 줄은 가로 스크롤 대신 자동 줄바꿈으로 표시됩니다.",
     "ar": "لف الأسطر الطويلة داخل كتل التعليمات البرمجية بدلاً من تمريرها أفقياً.",
     "vi": "Dòng dài trong khối mã sẽ xuống dòng thay vì cuộn ngang."
+  },
+  "Yearly": {
+    "ar": "سنويًا",
+    "de": "Jährlich",
+    "es": "Anualmente",
+    "fr": "Tous les ans",
+    "ja": "毎年",
+    "ko": "매년",
+    "pt-BR": "Anualmente",
+    "ru": "Ежегодно",
+    "vi": "Hằng năm",
+    "zh": "每年",
+    "zh-Hant": "每年"
+  },
+  "You have unsaved changes. Discard them?": {
+    "ar": "لديك تغييرات غير محفوظة. هل تريد تجاهلها؟",
+    "de": "Es gibt ungespeicherte Änderungen. Verwerfen?",
+    "es": "Hay cambios sin guardar. ¿Descartarlos?",
+    "fr": "Certaines modifications ne sont pas enregistrées. Les abandonner ?",
+    "ja": "保存されていない変更があります。破棄しますか？",
+    "ko": "저장되지 않은 변경사항이 있습니다. 삭제하시겠습니까?",
+    "pt-BR": "Há alterações não salvas. Descartá-las?",
+    "ru": "Есть несохранённые изменения. Отменить их?",
+    "vi": "Có thay đổi chưa lưu. Hủy bỏ chúng?",
+    "zh": "有未保存的更改，确定要放弃吗？",
+    "zh-Hant": "有未儲存的變更，確定要捨棄嗎？"
+  },
+  "min hour day month weekday": {
+    "ar": "الدقيقة الساعة اليوم الشهر يوم الأسبوع",
+    "de": "Minute Stunde Tag Monat Wochentag",
+    "es": "minuto hora día mes día-semana",
+    "fr": "minute heure jour mois jour-semaine",
+    "ja": "分 時 日 月 曜日",
+    "ko": "분 시 일 월 요일",
+    "pt-BR": "minuto hora dia mês dia-semana",
+    "ru": "минута час день месяц день-недели",
+    "vi": "phút giờ ngày tháng thứ",
+    "zh": "分 时 日 月 周",
+    "zh-Hant": "分 時 日 月 週"
   },
   "xHigh": {
     "zh": "超高",

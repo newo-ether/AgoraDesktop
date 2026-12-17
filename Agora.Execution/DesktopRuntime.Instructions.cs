@@ -16,8 +16,8 @@ public sealed partial class DesktopRuntime
 
     public AskUserController Questions { get; } = new();
     private AgentToolRegistry Tools(string conversationId, OpenAiChatConfiguration configuration) => BuildTools(conversationId, configuration, false);
-    private OpenAiChatConfiguration ResolveInstructions(OpenAiChatConfiguration configuration, string? conversationId = null) =>
-        ResolveGenerationParameters(configuration, conversationId).WithPromptProjection(token => ResolveConversationPromptAsync(configuration, conversationId, token))
+    private OpenAiChatConfiguration ResolveInstructions(OpenAiChatConfiguration configuration, string? conversationId = null, string? promptId = null) =>
+        ResolveGenerationParameters(configuration, conversationId).WithPromptProjection(token => ResolveConversationPromptAsync(configuration, conversationId, token, promptId))
             .WithMediaRoot(Path.Combine(Paths.Root, "media"));
 
     private IReadOnlyDictionary<string, string> BuildPromptValues(string model, IEnumerable<string> referencedVariables)

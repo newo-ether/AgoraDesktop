@@ -50,7 +50,7 @@ public sealed partial class DesktopRuntime
     }.ToJsonString());
 
     private async ValueTask<CompiledPrompt> ResolveConversationPromptAsync(OpenAiChatConfiguration configuration, string? conversationId,
-        CancellationToken token)
+        CancellationToken token, string? promptId = null)
     {
         async ValueTask<CompiledPrompt> Fallback()
         {
@@ -59,7 +59,7 @@ public sealed partial class DesktopRuntime
                 BuildPromptValues(configuration.Model, PromptTemplate.LegacyVariables(text))));
         }
         if (conversationId is null) return await Fallback().ConfigureAwait(false);
-        string? selected = ReadConversationSystemPromptId(conversationId);
+        string? selected = promptId ?? ReadConversationSystemPromptId(conversationId);
         var settings = Settings.Read().Element;
         string? active = settings.TryGetProperty("activeSystemPromptId", out var activeId) && activeId.ValueKind == JsonValueKind.String ? activeId.GetString() : null;
         string? id = selected ?? active;

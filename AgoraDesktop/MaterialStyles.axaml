@@ -51,6 +51,18 @@
     <Setter Property="Opacity" Value="0.38" />
     <Setter Property="Cursor" Value="Arrow" />
   </Style>
+  <Style Selector="Button.actionFab">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+  </Style>
+  <Style Selector="Button.actionFab:disabled">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceVariant}" />
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+  </Style>
+  <Style Selector="Button.actionFab /template/ Border">
+    <Setter Property="BoxShadow" Value="0 2 4 0 #30000000,0 4 8 0 #18000000" />
+  </Style>
   <!-- Press feedback is the ripple alone; the Fluent theme's 0.98 press scale is removed. -->
   <Style Selector="Button:pressed, ToggleButton:pressed">
     <Setter Property="RenderTransform" Value="none" />
@@ -125,6 +137,9 @@
   <Style Selector="TextBox:not(TextBox[BorderThickness=0]):focus /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
     <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="TextBox.invalid /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource Error}" />
   </Style>
   <Style Selector="TextBox.materialField /template/ Border#PART_BorderElement">
     <Setter Property="Transitions">

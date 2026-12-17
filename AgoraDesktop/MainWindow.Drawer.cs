@@ -185,6 +185,8 @@ public partial class MainWindow
                         throw new InvalidOperationException("Stop the conversation Loop before deleting this chat.");
                     return _runtime.Store.DeleteConversation(conversation);
                 });
+                try { _runtime.Automation.RemoveTaskHistoryForConversation(conversation.Id); }
+                catch (Exception error) { Notice(error.Message); }
                 _drafts.Remove(conversation.Id);
                 if (_conversationId == conversation.Id) SelectConversation(null);
                 dialog.CanDismiss = true; dialog.Dismiss();
