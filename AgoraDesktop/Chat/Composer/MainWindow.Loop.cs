@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using Agora.Storage;
 using Avalonia.Media;
@@ -28,14 +29,30 @@ public partial class MainWindow
         };
         _loopCountdown.Tick += (_, _) => UpdateLoopCountdown();
         _runtime.LoopChanged += LoopChanged;
+        _runtime.AutomationFailed += ShowAutomationFailure;
         Closed += (_, _) =>
         {
             _runtime.LoopChanged -= LoopChanged;
+            _runtime.AutomationFailed -= ShowAutomationFailure;
             ++_loopRequest;
             _loopMotion?.Stop();
             _loopCountdown.Stop();
         };
     }
+
+    private AutomationFailure? _shownLoopFailure;
+
+    private void ShowAutomationFailure(AutomationFailure failure) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_windowClosed) return;
+        bool loop = failure.Key.StartsWith("loop:", StringComparison.Ordinal);
+        if (loop)
+        {
+            if (failure.Key != "loop:" + _conversationId || failure == _shownLoopFailure) return;
+            _shownLoopFailure = failure;
+        }
+        Notice(UiText.Get("Automation") + " · " + AutomationFailureLabel(failure));
+    });
 
     private void LoopChanged(string id) => Dispatcher.UIThread.Post(() =>
     {
@@ -49,6 +66,7 @@ public partial class MainWindow
         if (_loopOwner != id)
         {
             _loopOwner = id;
+            _shownLoopFailure = null;
             _loopMotion?.Stop();
             _loopCountdown.Stop();
             _activeLoop = null;
@@ -58,8 +76,9 @@ public partial class MainWindow
         long request = ++_loopRequest;
         try
         {
-            var state = await Task.Run(() => _runtime.Automation.ReadLoopStatus(id));
+            var state = await Task.Run(() => _runtime.Automation.ReadLoopOverview(id));
             if (_windowClosed || request != _loopRequest || id != _conversationId) return;
+            if (state.Failure != null) ShowAutomationFailure(state.Failure);
             bool wasActive = _activeLoop is not null;
             _activeLoop = state.Loop;
             _loopRunning = state.Running;

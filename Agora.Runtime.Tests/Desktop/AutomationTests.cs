@@ -204,9 +204,10 @@ public sealed class AutomationTests
         {
             store.SaveTask(new(id, id, "prompt", "0 9 * * *", null, "", "", "UTC"), Epoch);
             Assert.True(store.ClaimTask(store.Tasks.Last(), id + "-chat", Epoch, true));
-            store.RemoveTaskHistoryForConversation(id + "-chat");
+            if (id == "first") store.RemoveTaskHistoryForConversation(id + "-chat");
             Assert.Throws<InvalidOperationException>(() => store.DeleteTask(id));
             store.Finish("task", id, id + "-chat", "completed", "run", null, Epoch);
+            if (id == "first") Assert.Empty(store.History);
         }
         store.SaveTask(store.Tasks.First() with { Enabled = true }, Epoch);
         Assert.Equal(["first", "second"], store.Tasks.Select(task => task.Id));
@@ -215,6 +216,59 @@ public sealed class AutomationTests
         store.RemoveTaskHistoryForConversation("second-chat");
         Assert.Empty(store.History);
         Assert.Equal("second", Assert.Single(store.Tasks).Id);
+    }
+
+    [Fact]
+    public async Task SchedulerRetriesDiagnosticPersistenceAndNeverStoresSensitiveExceptionMessages()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var clock = new Clock(Epoch);
+        await using var runtime = new DesktopRuntime(paths, clock: clock);
+        runtime.Automation.SaveTask(new("bad", "Broken", "prompt", "* * * * *", null, "", "", "UTC", true), Epoch);
+        int notices = 0;
+        runtime.AutomationFailed += _ => Interlocked.Increment(ref notices);
+        using var db = SqliteStorageSchemaTests.Open(paths.Database);
+        SqliteStorageSchemaTests.Sql(db, """
+            CREATE TRIGGER prevent_claim BEFORE UPDATE ON automation_state
+            BEGIN SELECT RAISE(ABORT,'simulated_private_text'); END;
+            """);
+        clock.Now = Epoch.AddMinutes(1);
+        await runtime.TickAutomationAsync();
+        await runtime.TickAutomationAsync();
+        Assert.Equal(1, Volatile.Read(ref notices));
+        Assert.Equal("SqliteException", runtime.AutomationError);
+        SqliteStorageSchemaTests.Sql(db, "DROP TRIGGER prevent_claim");
+        await runtime.TickAutomationAsync();
+        await runtime.TickAutomationAsync();
+        var issue = Assert.Single(runtime.Automation.ReadTaskOverview().Failures);
+        Assert.Equal(new AutomationFailure("task:bad", "SqliteException", clock.Now), issue);
+        Assert.DoesNotContain("simulated_private_text", JsonSerializer.Serialize(issue));
+        Assert.Equal(issue, Assert.Single(new AutomationStore(paths.Root, runtime.Store).Failures));
+        Assert.False(runtime.Automation.RecordFailure(issue with { At = issue.At.AddSeconds(1) }));
+        runtime.Automation.DeleteTask("bad");
+        Assert.Empty(runtime.Automation.Failures);
+    }
+
+    [Fact]
+    public void DeletionOfActiveClaimIsFinalEvenAcrossRestartAndLoopIssuesStayPerConversation()
+    {
+        var root = DesktopRuntimeTests.Paths().Root;
+        var store = new AutomationStore(root);
+        store.SaveTask(new("task", "name", "prompt", "", null, "", "", "UTC"), Epoch);
+        Assert.True(store.ClaimTask(Assert.Single(store.Tasks), "removed", Epoch, true));
+        store.StartLoop("loop-chat", 60, 2, null, Epoch);
+        var failure = new AutomationFailure("loop:loop-chat", "IOException", Epoch);
+        Assert.True(store.RecordFailure(failure));
+        Assert.True(store.RecordFailure(new("scheduler", "TimeoutException", Epoch)));
+        store.RemoveTaskHistoryForConversation("removed");
+        var reopened = new AutomationStore(root);
+        reopened.ReconcileStartup(Epoch.AddDays(1));
+        Assert.Empty(reopened.History);
+        Assert.Equal(failure, reopened.ReadLoopOverview("loop-chat").Failure);
+        Assert.Null(reopened.ReadLoopOverview("other").Failure);
+        reopened.RemoveTaskHistoryForConversation("loop-chat");
+        Assert.Empty(reopened.Loops);
+        Assert.Equal("scheduler", Assert.Single(reopened.Failures).Key);
     }
 
     [Fact]

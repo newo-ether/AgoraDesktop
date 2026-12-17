@@ -14,6 +14,49 @@ public sealed partial class DesktopRuntime
     private Task automationPump = Task.CompletedTask;
     private TimeProvider automationClock = TimeProvider.System;
     public string? AutomationError { get; private set; }
+    public event Action<AutomationFailure>? AutomationFailed;
+    private readonly object failureGate = new();
+    private readonly Dictionary<string, AutomationFailure> pendingFailures = new(StringComparer.Ordinal);
+
+    private void ReportAutomationFailure(string key, Exception error)
+    {
+        if (automationStop.IsCancellationRequested && error is OperationCanceledException) return;
+        var now = automationClock.GetUtcNow();
+        var failure = new AutomationFailure(key, error.GetType().Name, now);
+        bool notify;
+        lock (failureGate)
+        {
+            AutomationError = failure.Code;
+            if (pendingFailures.TryGetValue(key, out var pending) && pending.Code == failure.Code) return;
+            try { notify = Automation.RecordFailure(failure); }
+            catch (Exception)
+            {
+                // A failed storage operation may make its own diagnostic temporarily
+                // unwritable. Retry on the next tick even if that tick has no work.
+                pendingFailures[key] = failure;
+                notify = true;
+            }
+        }
+        if (notify)
+        {
+            try { AutomationFailed?.Invoke(failure); }
+            catch (Exception) { /* A detached observer cannot interrupt scheduling. */ }
+        }
+    }
+
+    private void FlushAutomationFailures()
+    {
+        lock (failureGate)
+        {
+            if (pendingFailures.Count == 0) return;
+            foreach (var failure in pendingFailures.Values.ToArray())
+            {
+                try { Automation.RecordFailure(failure); }
+                catch (Exception) { return; }
+                pendingFailures.Remove(failure.Key);
+            }
+        }
+    }
 
     private void InitializeAutomation(TimeProvider? clock)
     {
@@ -26,8 +69,8 @@ public sealed partial class DesktopRuntime
             try
             {
                 while (await timer.WaitForNextTickAsync(automationStop.Token).ConfigureAwait(false))
-                    try { await TickAutomationAsync().ConfigureAwait(false); AutomationError = null; }
-                    catch (Exception error) { AutomationError = error.GetType().Name; }
+                    try { await TickAutomationAsync().ConfigureAwait(false); }
+                    catch (Exception error) { ReportAutomationFailure("scheduler", error); }
             }
             catch (OperationCanceledException) when (automationStop.IsCancellationRequested) { }
         });
@@ -59,6 +102,7 @@ public sealed partial class DesktopRuntime
     internal async Task TickAutomationAsync()
     {
         if (automationStop.IsCancellationRequested) return;
+        FlushAutomationFailures();
         var now = automationClock.GetUtcNow();
         foreach (var task in Automation.Tasks.Where(value => value.Enabled && value.NextFireAt <= now))
             await LaunchAutomationAsync("task:" + task.Id, () => BeginTaskAsync(task, false, now)).ConfigureAwait(false);
@@ -66,7 +110,7 @@ public sealed partial class DesktopRuntime
             await LaunchAutomationAsync("loop:" + loop.ConversationId, () => BeginLoopAsync(loop, now)).ConfigureAwait(false);
     }
 
-    private async Task LaunchAutomationAsync(string key, Func<Task<Task?>> begin)
+    private async Task LaunchAutomationAsync(string key, Func<Task<Task?>> begin, bool manual = false)
     {
         TaskCompletionSource reserved;
         lock (automationGate)
@@ -80,11 +124,17 @@ public sealed partial class DesktopRuntime
             var pending = await begin().ConfigureAwait(false);
             _ = CompleteAsync(pending);
         }
-        catch { lock (automationGate) automationRuns.Remove(key); reserved.TrySetResult(); throw; }
+        catch (Exception error)
+        {
+            lock (automationGate) automationRuns.Remove(key);
+            reserved.TrySetResult();
+            ReportAutomationFailure(key, error);
+            if (manual) throw;
+        }
         async Task CompleteAsync(Task? pending)
         {
             try { if (pending is not null) await pending.ConfigureAwait(false); }
-            catch (Exception error) { AutomationError = error.GetType().Name; }
+            catch (Exception error) { ReportAutomationFailure(key, error); }
             finally { lock (automationGate) automationRuns.Remove(key); reserved.TrySetResult(); }
         }
     }
@@ -97,7 +147,7 @@ public sealed partial class DesktopRuntime
         {
             var pending = await BeginTaskAsync(task, true, automationClock.GetUtcNow(), id => conversation = id).ConfigureAwait(false);
             return pending;
-        }).ConfigureAwait(false);
+        }, manual: true).ConfigureAwait(false);
         return conversation;
     }
 
@@ -154,11 +204,20 @@ public sealed partial class DesktopRuntime
             if (configuration is null) return null;
             var claimed = Automation.ClaimLoop(loop, now);
             if (claimed is null) return null;
-            LoopChanged?.Invoke(loop.ConversationId);
-            var request = BuildAutomationRequest(loop.ConversationId, loop.Prompt, configuration);
-            var run = session.StartAutomation(request, context => generation.ExecuteAutomationAsync(context,
-                ResolveInstructions(configuration, loop.ConversationId), BuildTools(loop.ConversationId, configuration, automation: true)), automationStop.Token);
-            return ObserveAutomationAsync("loop", loop.ConversationId, loop.ConversationId, run, claimed);
+            try
+            {
+                LoopChanged?.Invoke(loop.ConversationId);
+                var request = BuildAutomationRequest(loop.ConversationId, loop.Prompt, configuration);
+                var run = session.StartAutomation(request, context => generation.ExecuteAutomationAsync(context,
+                    ResolveInstructions(configuration, loop.ConversationId), BuildTools(loop.ConversationId, configuration, automation: true)), automationStop.Token);
+                return ObserveAutomationAsync("loop", loop.ConversationId, loop.ConversationId, run, claimed);
+            }
+            catch (Exception error)
+            {
+                Automation.Finish("loop", loop.ConversationId, loop.ConversationId, "failed", null,
+                    error.GetType().Name, automationClock.GetUtcNow(), claimed);
+                throw;
+            }
         }).ConfigureAwait(false);
     }
 
@@ -181,6 +240,7 @@ public sealed partial class DesktopRuntime
         }
         catch (Exception error)
         {
+            ReportAutomationFailure(kind + ":" + source, error);
             Automation.Finish(kind, source, conversation, "failed", run?.Identity.RunId, error.GetType().Name, automationClock.GetUtcNow(), claimed);
         }
         finally { if (kind == "loop") LoopChanged?.Invoke(conversation); }
@@ -196,6 +256,7 @@ public sealed partial class DesktopRuntime
         Task[] pending;
         lock (automationGate) pending = automationRuns.Values.ToArray();
         await Task.WhenAll(pending).ConfigureAwait(false);
+        FlushAutomationFailures();
         automationStop.Dispose();
     }
 }

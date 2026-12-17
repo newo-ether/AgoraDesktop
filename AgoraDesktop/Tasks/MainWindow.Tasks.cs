@@ -38,17 +38,41 @@ public partial class MainWindow
         owner.DetachedFromVisualTree += (_, _) => timer.Stop();
     }
 
+    private static string AutomationFailureLabel(AutomationFailure failure) =>
+        $"{Get("Failed")} · {TaskDate(failure.At)} · {failure.Code}";
+
     private void RenderTasks()
     {
         if (_settingsPage is not { } page || _settingsDestination != "tasks") return;
-        var definitions = _runtime.Automation.Tasks;
-        var history = _runtime.Automation.History;
+        (ScheduledAgentTask[] Tasks, AutomationHistory[] History, AutomationFailure[] Failures)? ReadOverview()
+        {
+            try { return _runtime.Automation.ReadTaskOverview(); }
+            catch (Exception error)
+            {
+                if (page.Body.Children.Count == 0) Notice(Get("Failed") + " · " + error.GetType().Name);
+                return null;
+            }
+        }
+        var initial = ReadOverview();
+        if (!initial.HasValue)
+        {
+            page.Body.Children.Clear();
+            var failed = Page.Empty("TaskReadFailed", Get("Failed"), Get("Automation"), RoundedIcons.Repeat);
+            page.Body.Children.Add(failed);
+            WhileVisible(failed, () =>
+            {
+                if (_settingsPage == page && ReadOverview().HasValue) RenderTasks();
+            });
+            return;
+        }
+        var (definitions, history, failures) = initial.Value;
         var cards = new List<Control>();
         var countdowns = new List<(ScheduledAgentTask Task, TextBlock Text)>();
         foreach (var task in definitions)
         {
             var last = history.LastOrDefault(h => h.Kind == "task" && h.SourceId == task.Id);
-            var card = TaskCard(task, last, out var summary);
+            var failure = failures.FirstOrDefault(f => f.Key == "task:" + task.Id);
+            var card = TaskCard(task, last, failure, out var summary);
             cards.Add(card);
             if (task.Enabled) countdowns.Add((task, summary));
         }
@@ -57,11 +81,21 @@ public partial class MainWindow
         cards.Add(Page.Add("SettingsAddTask", "New Task", () => EditTask(null)));
         var list = Page.Group(null, cards.ToArray());
         page.Body.Children.Clear();
+        if (failures.FirstOrDefault(f => f.Key == "scheduler") is { } scheduler)
+        {
+            var label = new TextBlock { Name = "SchedulerFailure", FontSize = 13, LineHeight = 19,
+                Margin = new Thickness(16, 8), TextWrapping = TextWrapping.Wrap,
+                Text = Get("Automation") + " · " + AutomationFailureLabel(scheduler) };
+            label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Error"));
+            page.Body.Children.Add(label);
+        }
         page.Body.Children.Add(list);
         WhileVisible(list, () =>
         {
             if (_settingsPage != page) return;
-            if (!definitions.SequenceEqual(_runtime.Automation.Tasks) || !history.SequenceEqual(_runtime.Automation.History))
+            if (ReadOverview() is not { } snapshot) return;
+            if (!definitions.SequenceEqual(snapshot.Tasks) || !history.SequenceEqual(snapshot.History)
+                || !failures.SequenceEqual(snapshot.Failures))
             {
                 RenderTasks();
                 return;
@@ -70,7 +104,7 @@ public partial class MainWindow
         });
     }
 
-    private Button TaskCard(ScheduledAgentTask task, AutomationHistory? last, out TextBlock summary)
+    private Button TaskCard(ScheduledAgentTask task, AutomationHistory? last, AutomationFailure? failure, out TextBlock summary)
     {
         bool running = last?.Status == "claimed";
         var icon = SettingsControls.Glyph(RoundedIcons.Repeat);
@@ -92,6 +126,7 @@ public partial class MainWindow
         summary.Opacity = task.Enabled ? 1 : .55;
         Line(running ? Get("Running…") : last is null ? Get("Never run") : TaskString("Last run %1$s", TaskDate(last.StartedAt)),
             11, 15, 3, running ? "Primary" : "Muted");
+        if (failure != null) Line(AutomationFailureLabel(failure), 11, 15, 3, "Error", 2).Name = "TaskFailure";
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         if (running)
         {

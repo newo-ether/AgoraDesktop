@@ -9,12 +9,15 @@ public sealed record ScheduledAgentTask(string Id, string Name, string Prompt, s
 public sealed record ConversationLoop(string ConversationId, int IntervalSeconds, int MaxCycles, string Prompt,
     bool Active, DateTimeOffset? NextFireAt, int CycleCount = 0, long Revision = 0);
 public sealed record AutomationHistory(string Id, string Kind, string SourceId, string ConversationId, DateTimeOffset StartedAt,
-    string Status, string? RunId = null, string? Detail = null);
+    string Status, string? RunId = null, string? Detail = null, bool RemoveOnFinish = false);
+
+public sealed record AutomationFailure(string Key, string Code, DateTimeOffset At);
 
 // Definitions and occurrence claims share one document; the runtime persists it with the graph.
 public sealed partial class AutomationStore
 {
-    private sealed record Document(int Version, ScheduledAgentTask[] Tasks, ConversationLoop[] Loops, AutomationHistory[] History);
+    private sealed record Document(int Version, ScheduledAgentTask[] Tasks, ConversationLoop[] Loops, AutomationHistory[] History,
+        AutomationFailure[]? Failures = null);
     private readonly object gate = new();
     private readonly string path;
     private readonly SqliteConversationStore? storage;
@@ -41,15 +44,52 @@ public sealed partial class AutomationStore
             throw new InvalidDataException("Unsupported or duplicated automation data.");
         return value;
     }
+    public IReadOnlyList<AutomationFailure> Failures { get { lock (gate) return Data.Failures?.ToArray() ?? []; } }
+
+    public (ScheduledAgentTask[] Tasks, AutomationHistory[] History, AutomationFailure[] Failures) ReadTaskOverview()
+    {
+        lock (gate)
+        {
+            var data = Data;
+            return ([.. data.Tasks], [.. data.History], [.. data.Failures ?? []]);
+        }
+    }
+
+    // One latest diagnostic per source. No exception messages, prompts or endpoints
+    // are stored, and a failing once-per-second tick must not rewrite the document.
+    public bool RecordFailure(AutomationFailure failure)
+    {
+        lock (gate)
+        {
+            var data = Data;
+            if (failure.Key != "scheduler" &&
+                !data.Tasks.Any(t => failure.Key == "task:" + t.Id) &&
+                !data.Loops.Any(l => failure.Key == "loop:" + l.ConversationId)) return false;
+            var failures = data.Failures ?? [];
+            var previous = failures.FirstOrDefault(f => f.Key == failure.Key);
+            if (previous != null && (previous.At > failure.At ||
+                previous.Code == failure.Code && failure.At - previous.At < TimeSpan.FromMinutes(1))) return false;
+            Commit(data with { Failures = failures.Where(f => f.Key != failure.Key).Append(failure).ToArray() });
+            return true;
+        }
+    }
+
     public IReadOnlyList<ScheduledAgentTask> Tasks { get { lock (gate) return Data.Tasks.ToArray(); } }
     public (ConversationLoop? Loop, bool Running) ReadLoopStatus(string conversationId)
+    {
+        var status = ReadLoopOverview(conversationId);
+        return (status.Loop, status.Running);
+    }
+
+    public (ConversationLoop? Loop, bool Running, AutomationFailure? Failure) ReadLoopOverview(string conversationId)
     {
         lock (gate)
         {
             var data = Data;
             var loop = data.Loops.FirstOrDefault(item => item.ConversationId == conversationId && item.Active);
             return (loop, loop is not null && data.History.LastOrDefault(item =>
-                item.Kind == "loop" && item.ConversationId == conversationId)?.Status == "claimed");
+                item.Kind == "loop" && item.ConversationId == conversationId)?.Status == "claimed",
+                data.Failures?.FirstOrDefault(f => f.Key == "loop:" + conversationId));
         }
     }
 
@@ -91,8 +131,17 @@ public sealed partial class AutomationStore
         lock (gate)
         {
             var data = Data;
-            var kept = data.History.Where(item => item.Kind != "task" || item.ConversationId != conversationId || item.Status == "claimed").ToArray();
-            if (kept.Length != data.History.Length) Commit(data with { History = kept });
+            if (!data.History.Any(item => item.ConversationId == conversationId)
+                && !data.Loops.Any(loop => loop.ConversationId == conversationId)) return;
+            // Preserve the running claim until settlement so DeleteTask still sees the
+            // task as busy. Finish and startup reconciliation discard its tombstone.
+            Commit(data with
+            {
+                History = data.History.Where(item => item.ConversationId != conversationId || item.Status == "claimed")
+                    .Select(item => item.ConversationId == conversationId ? item with { RemoveOnFinish = true } : item).ToArray(),
+                Loops = data.Loops.Where(l => l.ConversationId != conversationId).ToArray(),
+                Failures = data.Failures?.Where(f => f.Key != "loop:" + conversationId).ToArray()
+            });
         }
     }
 
@@ -106,6 +155,7 @@ public sealed partial class AutomationStore
             Commit(data with
             {
                 Tasks = data.Tasks.Where(value => value.Id != id).ToArray(),
+                Failures = data.Failures?.Where(f => f.Key != "task:" + id).ToArray(),
                 History = data.History.Where(item => item.Kind != "task" || item.SourceId != id).ToArray()
             });
         }
@@ -169,6 +219,11 @@ public sealed partial class AutomationStore
             var data = Data;
             var history = data.History.LastOrDefault(value => value.Kind == kind && value.SourceId == source && value.ConversationId == conversation && value.Status == "claimed");
             if (history is null) return;
+            if (history.RemoveOnFinish)
+            {
+                Commit(data with { History = data.History.Where(value => value.Id != history.Id).ToArray() });
+                return;
+            }
             Commit(data with { History = data.History.Select(value => value.Id == history.Id ? value with { Status = status, RunId = runId, Detail = detail } : value).ToArray(),
                 Loops = claimed is null ? data.Loops : data.Loops.Select(value => value == claimed && value.Active ? value with
                     { NextFireAt = now.AddSeconds(value.IntervalSeconds) } : value).ToArray() });
@@ -184,7 +239,7 @@ public sealed partial class AutomationStore
                 Loops = data.Loops.Select(value => value with { Active = false, NextFireAt = null, Revision = checked(value.Revision + 1) }).ToArray(),
                 Tasks = data.Tasks.Select(value => !value.Enabled ? value : value.RunAt is { } once ? value with { Enabled = once > now, NextFireAt = once > now ? once : null } :
                     value with { NextFireAt = CronExpression.Parse(value.Cron).Next(now, TimeZoneInfo.FindSystemTimeZoneById(value.TimeZone)) }).ToArray(),
-                History = data.History.Select(value => value.Status == "claimed" ? value with { Status = "interrupted", Detail = "Process ended; occurrence was not replayed." } : value).ToArray()
+                History = data.History.Where(value => !value.RemoveOnFinish).Select(value => value.Status == "claimed" ? value with { Status = "interrupted", Detail = "Process ended; occurrence was not replayed." } : value).ToArray()
             });
         }
     }

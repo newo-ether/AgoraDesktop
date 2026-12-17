@@ -88,6 +88,7 @@ public sealed partial class AutomationStore
         {
             Tasks = replace ? importedTasks : current.Tasks.Concat(importedTasks.Where(task => !current.Tasks.Any(existing => existing.Id == task.Id))).ToArray(),
             Loops = replace ? importedLoops : current.Loops.Concat(importedLoops.Where(loop => !current.Loops.Any(existing => existing.ConversationId == loop.ConversationId))).ToArray(),
+            Failures = replace ? [] : current.Failures,
             History = replace ? [] : current.History
         };
     }
