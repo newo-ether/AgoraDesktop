@@ -88,13 +88,18 @@ public partial class MainWindow
         }
         if (config is not null)
         {
-            string effort = thinking.BudgetEnabled ? $"{thinking.BudgetTokens} tokens" : TitleWords(thinking.Effort);
-            bool locked = config.ApiModel.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase)
-                && (config.Protocol == ProviderProtocol.Ollama || config.Endpoint.Host == "api.groq.com");
-            if (locked)
-                entries.Add(new("ChatThinking", "Thinking", ThinkingSettingsIcon, () => ShowThinkingPanel(id, false), ready,
-                    SupportingText: _ => thinking.Enabled ? effort : "Off"));
-            else Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, () => ShowThinkingPanel(id, false), effort);
+            var controls = config.ControlsFor(thinking);
+            thinking = config.DisplayThinking(thinking);
+            if (controls.Thinking)
+            {
+                string effort = thinking.BudgetEnabled ? $"{thinking.BudgetTokens} tokens" :
+                    controls.Efforts.Length == 0 ? UiText.Get("On") : TitleWords(thinking.Effort);
+                Action? panel = controls.Budget || controls.Efforts.Length > 0 ? () => ShowThinkingPanel(id, false) : null;
+                if (!controls.CanDisable && thinking.Enabled)
+                    entries.Add(new("ChatThinking", "Thinking", ThinkingSettingsIcon, () => ShowThinkingPanel(id, false), ready,
+                        SupportingText: _ => effort));
+                else Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, panel, effort);
+            }
             if (config.Protocol == ProviderProtocol.Gemini)
             {
                 Setting("codeExecutionEnabled", "Code Execution", TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"));
@@ -109,12 +114,11 @@ public partial class MainWindow
                         Trailing: SwitchControl("DeepSeekOff", "DeepSeek Search", false, _ => Task.CompletedTask),
                         SupportingText: _ => UiText.Get("Enable Thinking first")));
             }
-            if (config.ResponsesApi)
-            {
+            if (controls.ServiceTier)
                 Setting("openAiServiceTierEnabled", "Service Tier", ServiceTierSettingsIcon, thinking.ServiceTierEnabled,
                     () => ShowThinkingPanel(id, true), TitleWords(thinking.ServiceTier));
+            if (config.ResponsesApi)
                 Setting("openAiWebSearchEnabled", "OpenAI Search", SearchIcon, _runtime.ChatSwitch(id, "openAiWebSearchEnabled"));
-            }
         }
         if (_runtime.WebSearchEnabled) Setting("webSearchEnabled", "Web Search", RoundedIcons.Language, _runtime.ChatSwitch(id, "webSearchEnabled"));
         if (_runtime.ShellEnabled) Setting("shellEnabled", "Shell", TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));
@@ -134,11 +138,7 @@ public partial class MainWindow
         BeginDetails(title, settings: true);
         DetailScroll.Margin = default;
         DetailContent.Margin = new Thickness(16, 16, 16, 40);
-        bool advanced = !tier && _runtime.ReadChatThinking(id).BudgetEnabled;
-        bool locked = config.ApiModel.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase)
-            && (config.Protocol == ProviderProtocol.Ollama || config.Endpoint.Host == "api.groq.com");
-        bool supportsBudget = config.Protocol is ProviderProtocol.Anthropic or ProviderProtocol.Gemini ||
-            config.ApiModel.StartsWith("qwen", StringComparison.OrdinalIgnoreCase);
+        bool advanced = !tier && config.DisplayThinking(_runtime.ReadChatThinking(id)).BudgetEnabled;
         void ExpandForOptions()
         {
             _detailsExpanded = true;
@@ -148,7 +148,10 @@ public partial class MainWindow
         {
             if (id != _conversationId || !DetailLayer.IsVisible || _detailClosing || !_composerSettingsSheet) return;
             DetailContent.Children.Clear();
-            var options = _runtime.ReadChatThinking(id);
+            var selected = _runtime.ReadChatThinking(id);
+            var controls = config.ControlsFor(selected);
+            var options = config.DisplayThinking(selected);
+            bool supportsBudget = controls.Budget;
             bool budget = supportsBudget && options.BudgetEnabled;
             bool enabled = tier ? options.ServiceTierEnabled : options.Enabled;
             Control Toggle(string label, string key, string summary, bool value, bool editable)
@@ -191,23 +194,25 @@ public partial class MainWindow
                 return slider;
             }
             string summary = !enabled ? "Off" : tier ? TitleWords(options.ServiceTier) :
-                budget ? $"{options.BudgetTokens} tokens" : TitleWords(options.Effort);
+                budget ? $"{options.BudgetTokens} tokens" : controls.Efforts.Length == 0 ? UiText.Get("On") : TitleWords(options.Effort);
             DetailContent.Children.Add(Toggle(title, tier ? "openAiServiceTierEnabled" : "thinkingEnabled",
-                summary, enabled, tier || !locked || !enabled));
+                summary, enabled, tier || controls.CanDisable || !enabled));
             if (tier)
             {
                 DetailContent.Children.Add(Levels("openAiServiceTier", title, "Controls latency and processing priority for OpenAI-protocol requests.",
                     options.ServiceTier, DesktopThinkingOptions.ServiceTiers, enabled));
                 return;
             }
-            DetailContent.Children.Add(Levels("thinkingLevel", "Thinking Effort",
-                "Controls how thoroughly the model reasons before answering", options.Effort,
-                locked ? ["low", "medium", "high"] : DesktopThinkingOptions.Efforts, enabled && !budget));
+            if (controls.Efforts.Length > 0)
+                DetailContent.Children.Add(Levels("thinkingLevel", "Thinking Effort",
+                    "Controls how thoroughly the model reasons before answering", options.Effort,
+                    controls.Efforts, enabled && !budget));
+            if (!supportsBudget) return;
             var extra = new StackPanel { IsEnabled = advanced && enabled && supportsBudget,
                 Opacity = enabled && supportsBudget ? 1 : .38, Margin = new Thickness(0, 8, 0, 0) };
             extra.Children.Add(Toggle("Use Thinking Budget", "thinkingBudgetEnabled",
                 "Thinking budget uses hidden output tokens before the visible answer. Higher values can improve hard tasks but may be slower and more expensive.",
-                budget, enabled && supportsBudget));
+                budget, enabled && !controls.RequiredBudget));
             if (budget || animateBudget)
             {
                 var slider = Levels("thinkingBudgetTokens", "Budget (tokens)", null, options.BudgetTokens.ToString(),
@@ -236,7 +241,7 @@ public partial class MainWindow
             DetailContent.Children.Add(button);
             DetailContent.Children.Add(reveal);
         }
-        if (advanced && supportsBudget) ExpandForOptions();
+        if (advanced) ExpandForOptions();
         Draw();
     }
 

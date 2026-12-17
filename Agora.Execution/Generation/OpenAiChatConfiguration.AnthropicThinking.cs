@@ -7,15 +7,10 @@ public sealed partial class OpenAiChatConfiguration
     private static void ApplyAnthropicThinking(JsonObject options, DesktopThinkingOptions settings, bool configured, bool enabled, string model)
     {
         if (options.ContainsKey("thinking")) return;
-        bool noThinking = new[] { "claude-3-opus", "claude-3-sonnet", "claude-3-haiku", "claude-3-5-" }.Any(model.StartsWith);
-        bool manual = !noThinking && !(model.Contains("4-6", StringComparison.Ordinal) || model.Contains("4.6", StringComparison.Ordinal)) &&
-            new[] { "claude-3-7", "-4-0", "-4-1", "-4-5", "4.0", "4.1", "4.5", "-4-2025" }.Any(model.Contains);
-        bool adaptive = model.Contains("4-6", StringComparison.Ordinal) || model.Contains("4.6", StringComparison.Ordinal) ||
-            new[] { "sonnet-5", "opus-5", "fable-5", "mythos" }.Any(model.Contains);
+        var (noThinking, manual, adaptive) = AnthropicThinking(model);
         if (noThinking || !manual && !adaptive && !configured) return;
         string effort = NearestEffort(settings.Effort, ["low", "medium", "high", "xhigh", "max"]);
-        if (!enabled && (model.Contains("fable", StringComparison.Ordinal) || model.Contains("mythos", StringComparison.Ordinal) ||
-            model.Contains("opus-5", StringComparison.Ordinal) && effort is "xhigh" or "max"))
+        if (!enabled && AnthropicLocked(model, effort))
             throw new ArgumentException("The selected Anthropic model and effort cannot disable thinking.");
         if (!manual && !options.ContainsKey("output_config")) options["output_config"] = new JsonObject { ["effort"] = effort };
         if (!enabled)

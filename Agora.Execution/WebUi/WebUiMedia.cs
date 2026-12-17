@@ -58,8 +58,10 @@ public sealed partial class WebUiService
 
 internal sealed partial class WebBrowserSession
 {
-    private static IEnumerable<JsonElement> Details(StoredMessage row) => Segments(row).Where(item =>
-        Text(item, "type") is "thinking" or "thought" or "tool" or "hosted_tool" or "reasoning");
+    private static bool IsDetail(JsonElement item) => Text(item, "type") is
+        "thinking" or "thought" or "tool" or "hosted_tool" or "reasoning" or "transcription";
+
+    private static IEnumerable<JsonElement> Details(StoredMessage row) => Segments(row).Where(IsDetail);
 
     private static IEnumerable<JsonElement> Items(JsonElement value, string key) =>
         Value(value, key) is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray() : [];

@@ -226,6 +226,24 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             case "setting":
                 if (models.Selected?.Reference.Prefixed != Text(command, "modelId")) throw new InvalidOperationException();
                 var setting = Text(command, "setting")!;
+                var controls = Config().ControlsFor(runtime.ReadChatThinking(Target));
+                bool supported = setting switch
+                {
+                    "thinkingLevel" => controls.Efforts.Contains(Text(command, "value")),
+                    "thinkingEnabled" => controls.Thinking && (controls.CanDisable || Flag(command, "enabled")),
+                    "thinkingBudgetTokens" => controls.Budget,
+                    "thinkingBudgetEnabled" => controls.Budget && !controls.RequiredBudget,
+                    "openAiServiceTier" or "openAiServiceTierEnabled" => controls.ServiceTier,
+                    "openAiWebSearchEnabled" => Config().ResponsesApi || Config().SupportsDeepSeekSearch &&
+                        Config().DisplayThinking(runtime.ReadChatThinking(Target)).Enabled,
+                    "googleSearchEnabled" or "codeExecutionEnabled" => Config().Protocol == Agora.Providers.ProviderProtocol.Gemini,
+                    _ => true
+                };
+                if (!supported)
+                {
+                    await EmitAsync(new { type = "snackbar", message = "This setting is unavailable for the selected model." });
+                    break;
+                }
                 if (setting is "thinkingLevel" or "openAiServiceTier" or "thinkingBudgetTokens")
                     await runtime.SetChatLevelAsync(Target, setting, Text(command, "value") ?? Number(command, "tokens").ToString());
                 else await runtime.SetChatSwitchAsync(Target, setting, Flag(command, "enabled"));

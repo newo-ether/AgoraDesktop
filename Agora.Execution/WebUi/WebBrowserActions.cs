@@ -19,14 +19,19 @@ internal sealed partial class WebBrowserSession
         };
     }
 
-    private object? Compact(ChatModelState models)
+    private object? Compact(ChatModelState models, DurableGraphSnapshot? graph)
     {
         if (conversationId == null) return null;
         var options = runtime.ReadContextOptions();
         string? model = options.PreserveSystemPrompt ? models.Configuration?.Model : options.Model ?? models.Configuration?.Model;
-        return new { modelId = model, options.Prompt, options.RetainCount, compacting = false,
+        bool compacting = graph != null && IsCompacting(graph);
+        return new { modelId = model, options.Prompt, options.RetainCount, compacting,
             preserveContext = options.PreserveSystemPrompt };
     }
+
+    internal static bool IsCompacting(DurableGraphSnapshot graph) =>
+        DesktopRuntime.SelectedMessages(graph).Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal) &&
+            Live(row) && graph.Runs.Any(run => run.IsLive && run.Id == row.RunId));
 
     private object SystemPrompt(DurableGraphSnapshot? graph) => new
     {
@@ -74,8 +79,9 @@ internal sealed partial class WebBrowserSession
                 var options = runtime.ReadContextOptions();
                 var config = runtime.CompactConfiguration(models.Configuration ?? throw new InvalidOperationException(),
                     Text(command, "modelId"), options.PreserveSystemPrompt);
-                await runtime.CompactAsync(Target, config, checked((int)Number(command, "retainCount")),
-                    Text(command, "text") ?? options.Prompt, options.PreserveSystemPrompt, token);
+                if (await runtime.CompactAsync(Target, config, checked((int)Number(command, "retainCount")),
+                    Text(command, "text") ?? options.Prompt, options.PreserveSystemPrompt, token) is null)
+                    await EmitAsync(new { type = "snackbar", message = "No history to compact or conversation busy." });
                 break;
             case "recompact" when conversationId != null:
                 string row = Text(command, "messageId") ?? throw new InvalidOperationException();
@@ -85,8 +91,9 @@ internal sealed partial class WebBrowserSession
                 var defaults = runtime.ReadContextOptions();
                 var chosen = runtime.CompactConfiguration(models.Configuration ?? throw new InvalidOperationException(),
                     defaults.Model, defaults.PreserveSystemPrompt);
-                await runtime.CompactAsync(Target, chosen, defaults.RetainCount, defaults.Prompt, defaults.PreserveSystemPrompt,
-                    token, replaceMessageId: row);
+                if (await runtime.CompactAsync(Target, chosen, defaults.RetainCount, defaults.Prompt, defaults.PreserveSystemPrompt,
+                    token, replaceMessageId: row) is null)
+                    await EmitAsync(new { type = "snackbar", message = "Unable to recompact this message." });
                 break;
             case "question_submit":
                 var answers = Value(command, "answers");

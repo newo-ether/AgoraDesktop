@@ -56,7 +56,7 @@ internal sealed partial class WebBrowserSession
             modelValid = config != null, generating, stopping = graph?.Runs.Any(run => run.StopRequestedAt != null && run.EndedAt == null) == true,
             modelId = models.Selected?.Reference.Prefixed ?? "", models = models.Choices.ToDictionary(choice => choice.Reference.Prefixed, choice => choice.Label),
             queue, attachments = draft.Attachments.Select(Attachment), controls = Controls(config),
-            advanced = Advanced(), compact = Compact(models), systemPrompt = SystemPrompt(graph), sandboxAttachments = false
+            advanced = Advanced(), compact = Compact(models, graph), systemPrompt = SystemPrompt(graph), sandboxAttachments = false
         });
         if (graph != null)
         {
@@ -97,22 +97,27 @@ internal sealed partial class WebBrowserSession
 
     private object Controls(OpenAiChatConfiguration? config)
     {
-        var thinking = runtime.ReadChatThinking(Target);
-        bool openAi = config?.Protocol is ProviderProtocol.OpenAiChat or ProviderProtocol.OpenAiResponses;
+        var selected = runtime.ReadChatThinking(Target);
+        var capabilities = config?.ControlsFor(selected) ?? ModelControls.Unavailable;
+        var thinking = config?.DisplayThinking(selected) ?? new DesktopThinkingOptions(Enabled: false);
+        // The bundled browser opens the settings sheet only for non-empty effort lists.
+        // A single, disabled tick keeps the budget slider reachable on budget-only models.
+        string[] efforts = capabilities.Budget && capabilities.Efforts.Length == 0 ? [thinking.Effort] : capabilities.Efforts;
         return new
         {
-            thinkingAvailable = true, thinkingCanDisable = true, thinkingSupportsBudget = true,
+            thinkingAvailable = capabilities.Thinking, thinkingCanDisable = capabilities.CanDisable,
+            thinkingSupportsBudget = capabilities.Budget,
             displayedThinkingEnabled = thinking.Enabled, displayedThinkingLevel = thinking.Effort,
-            thinkingEfforts = DesktopThinkingOptions.Efforts, displayedThinkingBudgetEnabled = thinking.BudgetEnabled,
+            thinkingEfforts = efforts, displayedThinkingBudgetEnabled = thinking.BudgetEnabled,
             displayedThinkingBudgetTokens = thinking.BudgetTokens, thinkingBudgetPresets = DesktopThinkingOptions.BudgetPresets,
             serviceTiers = DesktopThinkingOptions.ServiceTiers, displayedServiceTier = thinking.ServiceTier,
-            openAiServiceTierAvailable = openAi, openAiServiceTierEnabled = thinking.ServiceTierEnabled,
+            openAiServiceTierAvailable = capabilities.ServiceTier, openAiServiceTierEnabled = thinking.ServiceTierEnabled,
             isGemini = config?.Protocol == ProviderProtocol.Gemini,
             googleSearchEnabled = runtime.ChatSwitch(Target, "googleSearchEnabled"),
             codeExecutionEnabled = runtime.ChatSwitch(Target, "codeExecutionEnabled"),
             webSearchEnabled = runtime.ChatSwitch(Target, "webSearchEnabled"), webSearchAvailable = runtime.WebSearchEnabled,
             openAiWebSearchEnabled = runtime.ChatSwitch(Target, "openAiWebSearchEnabled"),
-            openAiWebSearchAvailable = config?.ResponsesApi == true || config?.Endpoint.Host == "api.deepseek.com",
+            openAiWebSearchAvailable = config?.ResponsesApi == true || config?.SupportsDeepSeekSearch == true && thinking.Enabled,
             shellAvailable = runtime.ShellEnabled, shellEnabled = runtime.ChatSwitch(Target, "shellEnabled")
         };
     }

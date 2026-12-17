@@ -60,43 +60,32 @@ internal sealed partial class WebBrowserSession
         lastStream = streaming;
     }
 
-    private object Message(StoredMessage row)
+    internal object Message(StoredMessage row)
     {
         var value = row.Payload.Element;
         string raw = Text(value, "text") ?? "";
         bool user = row.Role == StoredMessageRole.User;
         var sources = user ? [] : AnswerCitations.Read(value);
         var text = WebText(raw, sources);
-        var items = Details(row)
-            .Select((item, index) =>
-            {
-                bool tool = Text(item, "type") is "tool" or "hosted_tool";
-                var call = Value(item, "toolCall");
-                string title = tool ? Text(item, "toolDisplayName") ?? Text(item, "toolName") ?? Text(call, "name") ?? "Tool" : "Thinking";
-                string content = Text(item, "toolResult") ?? Text(item, "content") ?? Text(call, "arguments") ?? "";
-                return new { detailIndex = index, type = tool ? "tool" : "thinking", title, summary = title,
-                    content = WebText(content, []), streaming = Live(row), toolState = Text(item, "toolState"), toolDetail = tool ? ToolDetail(item, content) : null };
-            }).ToArray();
+        bool compact = row.Id.StartsWith("compact_", StringComparison.Ordinal);
+        var error = row.Status == StoredMessageStatus.Error
+            ? Text(value, "statusDetail") ?? Text(value, "error") ?? "Generation failed" : null;
+        var layout = user || compact ? null : Timeline(row, raw, sources);
         var presentation = user ? null : new
         {
-            useTimeline = false, useThinkingSheet = runtime.ReadAppearanceOptions().ThinkingDisplay == "bottom_sheet",
-            blocks = Array.Empty<object>(),
-            thinkingCard = items.Length == 0 ? null : new
-            {
-                key = row.Id, title = "Thinking", liveBaseMs = Live(row) ? row.Timestamp : (long?)null, icon = "thinking",
-                autoExpansionActive = Live(row), precededByAnswer = false, imageDetailIndex = (int?)null, items
-            },
-            answer = text, inlineTerminalText = (string?)null, terminalFollowsCard = false,
-            errorBarText = row.Status == StoredMessageStatus.Error ? Text(value, "error") ?? "Generation failed" : null,
+            useTimeline = layout?.Ordered ?? false, useThinkingSheet = layout?.Sheet ?? false,
+            blocks = layout?.Blocks ?? [], thinkingCard = layout?.ThinkingCard,
+            answer = layout?.Ordered == true ? null : text, inlineTerminalText = (string?)null, terminalFollowsCard = false,
+            errorBarText = error, compactDetailErrorText = compact ? error : null,
             stoppedBar = row.Status == StoredMessageStatus.Stopped, answerTailVisible = Live(row),
-            inlineActivity = Live(row) && raw.Length == 0 ? new { kind = "thinking" } : null,
+            inlineActivity = Live(row) && raw.Length == 0 && layout?.HasDetails == false ? new { kind = "dot" } : null,
             sources = sources.Select((source, index) => new { id = (index + 1).ToString(), source.Title, url = source.Url.AbsoluteUri }),
             sourcesTitle = "Sources", sourcesLabel = "Sources", copyText = AnswerCitations.Copy(value)
         };
         return new
         {
             row.Id, row.ParentId, participant = row.Role.ToString().ToUpperInvariant(), status = Status(row), row.Timestamp,
-            row.ModelName, modelDisplay = row.ModelName, text, presentation, compact = row.Id.StartsWith("compact_", StringComparison.Ordinal),
+            row.ModelName, modelDisplay = row.ModelName, text, presentation, compact,
             attachments = HistoryAttachments(row), loadTokens = (raw.Length + 3) / 4
         };
     }
@@ -107,13 +96,13 @@ internal sealed partial class WebBrowserSession
         @"\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60[^\x60\n]*\x60|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|\$(?![\s$])[^$\n]+?(?<![\\\s])\$",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
-    private object WebText(string raw, AnswerSource[] sources)
+    private object WebText(string raw, AnswerSource[] sources, int sourceStart = 0)
     {
         var math = new List<object>();
         var sourceMap = new List<int[]>();
         var citations = new List<object>();
         var body = new StringBuilder();
-        var positions = sources.SelectMany((source, i) => source.Anchors.Select(a => (a.EndIndex, source, i)))
+        var positions = sources.SelectMany((source, i) => source.Anchors.Select(a => (EndIndex: a.EndIndex - sourceStart, source, i)))
             .Where(entry => entry.EndIndex > 0 && entry.EndIndex <= raw.Length).ToLookup(entry => entry.EndIndex);
         foreach (var batch in positions.OrderByDescending(group => group.Key))
         {

@@ -50,7 +50,7 @@ public sealed partial class OpenAiChatConfiguration
         if (Protocol == ProviderProtocol.Ollama)
         {
             if (options.ContainsKey("think")) return;
-            bool levels = model.Split('/')[^1].Split(':')[0] == "gpt-oss";
+            bool levels = OllamaLevels(model);
             if (levels && !enabled) throw new ArgumentException("Ollama GPT-OSS cannot disable thinking.");
             options["think"] = levels ? JsonValue.Create(NearestEffort(effort, ["low", "medium", "high"])) : JsonValue.Create(enabled);
             return;
@@ -63,25 +63,21 @@ public sealed partial class OpenAiChatConfiguration
             return;
         }
         string host = Endpoint.Host.ToLowerInvariant();
-        bool qwen38 = model is "qwen3.8-max" or "qwen3.8-flash" or "qwen3.8-27b" or "qwen3.8-2.4t-a95b" ||
-            model.StartsWith("qwen3.8-max-", StringComparison.Ordinal) || model.StartsWith("qwen3.8-flash-", StringComparison.Ordinal);
-        bool dashscope = host is "dashscope.aliyuncs.com" or "dashscope-intl.aliyuncs.com" or "dashscope-us.aliyuncs.com";
+        var (qwen38, dashscope, always) = QwenThinking(host, model);
         if (qwen38)
         {
             if (enabled && settings.BudgetEnabled) options["thinking_budget"] = Math.Clamp(settings.BudgetTokens, 1, 32768);
             else options["reasoning_effort"] = enabled ? NearestEffort(effort, ["low", "medium", "xhigh"]) : "none";
         }
-        else if (dashscope && (model.StartsWith("qwen", StringComparison.Ordinal) || model.StartsWith("qwq", StringComparison.Ordinal)))
+        else if (dashscope)
         {
-            bool always = model is "qwen3.7-max-preview" or "qwen3.7-max-2026-05-17" or "qwen3-next-80b-a3b-thinking" or
-                "qwen3-235b-a22b-thinking-2507" or "qwen3-30b-a3b-thinking-2507" or "qwq-plus" || model.StartsWith("qwq-plus-", StringComparison.Ordinal);
             if (always && !enabled) throw new ArgumentException("This Qwen model cannot disable thinking.");
             options["enable_thinking"] = enabled;
             if (enabled && settings.BudgetEnabled) options["thinking_budget"] = Math.Clamp(settings.BudgetTokens, 1, 32768);
         }
         else if (host == "api.groq.com")
         {
-            bool oss = model.StartsWith("openai/gpt-oss", StringComparison.Ordinal);
+            bool oss = GroqLevels(model);
             if (oss && !enabled) throw new ArgumentException("Groq GPT-OSS cannot disable thinking.");
             if (oss || model == "qwen/qwen3.8-27b") options["reasoning_effort"] = enabled ? NearestEffort(effort, ["low", "medium", "high"]) : "none";
             else if (model == "qwen/qwen3.6-27b") options["reasoning_effort"] = enabled ? "default" : "none";
