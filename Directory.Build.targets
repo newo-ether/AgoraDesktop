@@ -1,0 +1,31 @@
+<Project>
+  <UsingTask TaskName="CheckAgoraSourceSize" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        foreach (var source in Sources)
+        {
+            var path = source.GetMetadata("FullPath");
+            // ReadLines counts blank lines and recognizes CR, LF and CRLF.
+            int count = File.ReadLines(path).Count();
+            if (count > 800)
+                Log.LogError(null, "AGORA800", null, path, 801, 1, 0, 0,
+                    $"Source has {count} physical lines. Split by responsibility to stay within 800 lines.");
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="VerifySourceSize" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_MaintainedSource Include="**/*.cs;**/*.axaml"
+                         Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);**/bin/**;**/obj/**;**/generated/**;**/vendor/**;**/thirdparty/**" />
+    </ItemGroup>
+    <CheckAgoraSourceSize Sources="@(_MaintainedSource)" />
+  </Target>
+</Project>
