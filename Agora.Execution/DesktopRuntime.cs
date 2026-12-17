@@ -12,6 +12,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public DesktopSettingsStore Settings { get; }
     public SqliteConversationStore Store { get; }
     public RuntimeHost Host { get; }
+    public ComposerTextWriter DraftWriter { get; }
     public McpRegistry Mcp { get; }
     public LocalShellJobs ShellJobs { get; }
     public ShellConfirmationController ShellConfirmation { get; }
@@ -39,6 +40,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         ShellJobs = new LocalShellJobs(paths.Root);
         ShellConfirmation = new ShellConfirmationController(() => ShellConfirmEnabled);
         Store = new SqliteConversationStore(paths.Database);
+        DraftWriter = new ComposerTextWriter(Store);
         Usage = new UsageLedger(paths.Root);
         Host = new RuntimeHost(Store) { AgentSlots = new AgentCapacity(() => SubagentConcurrent) };
         ownsHttp = httpClient is null;
@@ -187,9 +189,13 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         }
         finally
         {
-            await Usage.DisposeAsync().ConfigureAwait(false);
-            if (ownsHttp) http.Dispose();
-            Store.Dispose();
+            try { await DraftWriter.CloseAsync().ConfigureAwait(false); }
+            finally
+            {
+                await Usage.DisposeAsync().ConfigureAwait(false);
+                if (ownsHttp) http.Dispose();
+                Store.Dispose();
+            }
         }
     }
 }

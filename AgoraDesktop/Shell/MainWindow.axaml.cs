@@ -16,7 +16,7 @@ namespace AgoraDesktop;
 public partial class MainWindow : Window
 {
     private readonly DesktopRuntime _runtime;
-    private readonly Dictionary<string, string> _drafts = new();
+    private long _draftEpoch;
     private IReadOnlyList<StoredConversation> _conversations = Array.Empty<StoredConversation>();
     private DurableGraphSnapshot? _graph;
     private string _conversationId = Guid.NewGuid().ToString("N");
@@ -31,6 +31,8 @@ public partial class MainWindow : Window
     public MainWindow(DesktopRuntime runtime)
     {
         _runtime = runtime;
+        _draftEpoch = runtime.Store.CaptureDraftEpoch(_draftOwner);
+        runtime.DraftWriter.Failed += DraftSaveFailed;
         runtime.InitializeDefaultSystemPrompt();
         UiText.Initialize(runtime);
         InitializeComponent();
@@ -40,6 +42,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _windowClosed = true;
+            _runtime.DraftWriter.Failed -= DraftSaveFailed;
             StopVoiceSession();
             DetachQueue();
             _titleStop.Cancel(); _titleStop.Dispose();
@@ -70,8 +73,8 @@ public partial class MainWindow : Window
         RestoreActiveProvider();
         DraftInput.TextChanging += (_, _) =>
         {
-            _drafts[_conversationId] = DraftInput.Text ?? "";
-            if (!_loadingDraft) _runtime.WriteComposerText(_draftOwner,DraftInput.Text ?? "");
+            if (!_loadingDraft && !_windowClosed && !_closingRuntime)
+                _runtime.DraftWriter.Queue(_draftOwner, DraftInput.Text ?? "", _draftEpoch);
             UpdateCommands();
         };
         SizeChanged += (_, _) => UpdateDrawer();

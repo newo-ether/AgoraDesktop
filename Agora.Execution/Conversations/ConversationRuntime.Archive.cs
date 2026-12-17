@@ -30,7 +30,7 @@ public sealed partial class ConversationRuntime
 
     internal Task EndChildDeletionAsync(bool deleted) => InvokeOwnedAsync(() =>
     {
-        graphMaintenance = false;
+        graphMaintenance = deleted;
         if (deleted)
         {
             guidance.Clear();
@@ -42,6 +42,9 @@ public sealed partial class ConversationRuntime
         else DrainGuidance();
         return true;
     });
+
+    // Called from the mailbox after a branch or agent deletion commits.
+    internal void SealDeletedGraph() => graphMaintenance = true;
 
     internal Task ReleaseGraphMaintenanceAsync() => InvokeAsync(() => { graphMaintenance = false; return true; }, internalWork: true);
 }

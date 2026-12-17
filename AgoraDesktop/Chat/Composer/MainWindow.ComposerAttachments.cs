@@ -42,12 +42,18 @@ public partial class MainWindow
         if (_windowClosed || owner != _draftOwner) return;
         RenderComposerAttachments(); UpdateCommands(); TryOpenMediaEditor();
     });
+    private void DraftSaveFailed(string owner, Exception error) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_windowClosed) Notice("Draft save failed: " + error.GetType().Name);
+    });
+
     private void RestoreComposerDraft(string owner)
     {
         _draftOwner = owner; _loadingDraft = true;
         try
         {
-            var text = _runtime.ReadComposerDraft(owner).Text;
+            _draftEpoch = _runtime.Store.CaptureDraftEpoch(owner);
+            var text = _runtime.DraftWriter.PendingText(owner, _draftEpoch) ?? _runtime.ReadComposerDraft(owner).Text;
             if (DraftInput.Text != text) DraftInput.Text = text;
         }
         finally { _loadingDraft = false; }

@@ -121,7 +121,7 @@ public partial class MainWindow
             (!EmptyComposer || _queued.Length > 0)));
         ModelButton.IsEnabled = ready && !submitting;
         // Admission owns a frozen revision. Let the user prepare the next draft while it settles.
-        DraftInput.IsReadOnly = !ready;
+        DraftInput.IsReadOnly = !ready || _closingRuntime;
         AttachButton.IsEnabled = ready && !ComposerLocked;
         UpdateComposerVisuals(submitting, waiting, stop);
         UpdateVoiceActions(ready && !submitting && !waiting);
@@ -188,7 +188,7 @@ public partial class MainWindow
 
     private async void SendOrStop(object? sender, RoutedEventArgs e)
     {
-        if (InterceptVoiceSend(sender) || !SendButton.IsEnabled) return;
+        if (_closingRuntime || InterceptVoiceSend(sender) || !SendButton.IsEnabled) return;
         if (_composerSends.TryGetValue(_draftOwner, out var pending))
         {
             if (pending.Waiting) pending.Cancel.Cancel();
@@ -217,12 +217,32 @@ public partial class MainWindow
         AttachQueue();
         var id = _conversationId;
         var epoch = _selectionEpoch;
-        var frozen = _runtime.FreezeComposerInput(_draftOwner);
+        string draftOwner = _draftOwner;
+        long draftEpoch = _draftEpoch;
+        var configuration = _configuration;
+        _submitting.Add(id);
+        UpdateCommands();
+        FrozenComposerInput frozen;
+        try
+        {
+            frozen = await _runtime.DraftWriter.FreezeAsync(draftOwner, draftEpoch);
+        }
+        catch (Exception error)
+        {
+            _submitting.Remove(id);
+            Notice("Draft save failed: " + error.GetType().Name);
+            UpdateCommands();
+            return;
+        }
+        if (_windowClosed || _closingRuntime || epoch != _selectionEpoch || draftOwner != _draftOwner)
+        {
+            _submitting.Remove(id);
+            UpdateCommands();
+            return;
+        }
         var submission = new ComposerSubmission(frozen, id);
         var cancel = submission.Cancel;
         _composerSends.Add(frozen.Owner, submission);
-        var configuration = _configuration;
-        _submitting.Add(id);
         bool pendingAdmission = true;
         _entranceSends.Add(id);
         UpdateCommands(); RenderComposerAttachments();
@@ -232,7 +252,13 @@ public partial class MainWindow
                 Dispatcher.UIThread.Post(()=> { if (_windowClosed) return; submission.Waiting=false; UpdateCommands(); RenderComposerAttachments(); }));
             if (receipt.Run is null && !receipt.Queued) { Notice("This conversation is busy."); return; }
             if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
-            if (_draftOwner == frozen.Owner)
+            // Edits typed during admission belong to the next draft. Flush them
+            // before a successful first send transfers its owner to the new chat.
+            while (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch &&
+                _draftOwner == frozen.Owner && frozen.Owner == "new-chat" &&
+                _runtime.DraftWriter.PendingText(frozen.Owner, draftEpoch) is not null)
+                await _runtime.DraftWriter.FreezeAsync(frozen.Owner, draftEpoch);
+            if (!_closingRuntime && !_windowClosed && _draftOwner == frozen.Owner && _draftEpoch == draftEpoch)
             {
                 if (frozen.Owner == "new-chat" && epoch == _selectionEpoch && id == _conversationId)
                 {
@@ -272,8 +298,10 @@ public partial class MainWindow
     internal DesktopLifetime? Lifetime { get; set; }
     internal Task ExitAsync() => Lifetime?.ExitAsync() ?? CloseRuntimeAsync();
 
+    private bool _closingRuntime;
     internal async Task CloseRuntimeAsync()
     {
+        _closingRuntime = true;
         try { await _runtime.DisposeAsync(); }
         catch (Exception error) { Notice("Exit could not settle all writes: " + error.GetType().Name); }
         _runtime.Store.Changed -= OnStoreChanged;

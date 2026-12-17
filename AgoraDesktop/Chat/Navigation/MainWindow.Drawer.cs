@@ -130,7 +130,6 @@ public partial class MainWindow
         ]);
     }
 
-    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     private async Task ChangeConversationAsync(Func<Task<bool>> change)
     {
@@ -203,11 +202,6 @@ public partial class MainWindow
     {
         if (_submitting.Contains(conversation.Id)) throw new InvalidOperationException("A message is being submitted into this chat.");
         await _runtime.DeleteConversationTreeAsync(conversation);
-        foreach (var child in _agentChats.Where(c => SqliteConversationStore.AgentParent(c) == conversation.Id))
-            _drafts.Remove(child.Id);
-        try { _runtime.Automation.RemoveTaskHistoryForConversation(conversation.Id); }
-        catch (Exception error) { Notice(error.Message); }
-        _drafts.Remove(conversation.Id);
         if ((_agentParent ?? _conversationId) == conversation.Id) SelectConversation(null);
     }
 }

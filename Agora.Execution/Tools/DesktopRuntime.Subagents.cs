@@ -24,7 +24,10 @@ public sealed partial class DesktopRuntime
         return slots.Length == 0 ? running : running.Concat(slots).ToHashSet(StringComparer.Ordinal);
     }
 
-    public async Task DeleteConversationTreeAsync(StoredConversation expected)
+    public Task DeleteConversationTreeAsync(StoredConversation expected) =>
+        DeleteTreeAsync(expected, () => Store.DeleteConversation(expected));
+
+    private async Task DeleteTreeAsync(StoredConversation expected, Func<bool> commit)
     {
         var parent = Host.OpenConversation(expected.Id);
         await parent.ReserveGraphMaintenanceAsync().ConfigureAwait(false);
@@ -46,13 +49,38 @@ public sealed partial class DesktopRuntime
             foreach (var id in children.Select(c => c.Id).Append(expected.Id))
                 if (Automation.Loops.Any(l => l.ConversationId == id && l.Active)) StopLoop(id);
             await Task.WhenAll(pending).ConfigureAwait(false);
-            deleted = Store.DeleteConversation(expected);
+            deleted = await Task.Run(commit).ConfigureAwait(false);
+            if (!deleted) throw new InvalidOperationException("Conversation already deleted.");
         }
         finally
         {
             try { await Task.WhenAll(reserved.Select(c => c.EndChildDeletionAsync(deleted))).ConfigureAwait(false); }
-            finally { await parent.ReleaseGraphMaintenanceAsync().ConfigureAwait(false); }
+            finally
+            {
+                if (deleted) await FinishDeletionAsync([.. reserved, parent]).ConfigureAwait(false);
+                else await parent.ReleaseGraphMaintenanceAsync().ConfigureAwait(false);
+            }
         }
+    }
+
+    private async Task FinishDeletionAsync(ConversationRuntime[] sessions)
+    {
+        try
+        {
+            foreach (var session in sessions)
+            {
+                string id = session.ConversationId;
+                draftGenerationParameters.TryRemove(id, out _);
+                draftControls.TryRemove(id, out _);
+                draftSystemPrompts.TryRemove(id, out _);
+            }
+            await Task.Run(() =>
+            {
+                foreach (var session in sessions)
+                    Automation.RemoveTaskHistoryForConversation(session.ConversationId);
+            }).ConfigureAwait(false);
+        }
+        finally { await Host.RetireDeletedAsync(sessions).ConfigureAwait(false); }
     }
 
     public void SetAgentLimits(int total, int concurrent)
@@ -178,7 +206,8 @@ public sealed partial class DesktopRuntime
             if (tool == "agent_delete")
             {
                 if (!SubagentDeletionEnabled) return new("Deleting subagents is disabled.", true);
-                await Host.OpenConversation(id).MutateIdleGraphAsync(() =>
+                var deletingAgent = Host.OpenConversation(id);
+                bool removed = await deletingAgent.MutateIdleGraphAsync(() =>
                 {
                     var child = Child(id);
                     if (ReadGeneratingConversations().Contains(id)) throw new InvalidOperationException("The subagent is busy.");
@@ -186,8 +215,12 @@ public sealed partial class DesktopRuntime
                         throw new InvalidOperationException("Call agent_wait to receive the result before deleting.");
                     ct.ThrowIfCancellationRequested();
                     Store.RequireAgentOwner(owner);
-                    return Store.DeleteConversation(child);
+                    if (!Store.DeleteConversation(child)) return false;
+                    deletingAgent.SealDeletedGraph();
+                    return true;
                 }, ct);
+                if (!removed) return new("The subagent no longer exists.", true);
+                await FinishDeletionAsync([deletingAgent]).ConfigureAwait(false);
                 return new("Subagent deleted");
             }
 

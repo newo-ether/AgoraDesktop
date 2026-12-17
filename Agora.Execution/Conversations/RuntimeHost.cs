@@ -30,6 +30,26 @@ public sealed partial class RuntimeHost : IAsyncDisposable
         }
     }
 
+    // All affected mailboxes remain reserved until disposal starts. A stale
+    // holder cannot admit a send into an ID reused by a subsequent import.
+    internal async Task RetireDeletedAsync(IEnumerable<ConversationRuntime> removed)
+    {
+        var retiring = removed.ToArray();
+        Task[] draining;
+        lock (gate)
+        {
+            draining = retiring.Select(session => session.DisposeAsync().AsTask()).ToArray();
+        }
+        try { await Task.WhenAll(draining).ConfigureAwait(false); }
+        finally
+        {
+            lock (gate)
+                foreach (var session in retiring)
+                    if (sessions.GetValueOrDefault(session.ConversationId) == session)
+                        sessions.Remove(session.ConversationId);
+        }
+    }
+
     public ValueTask DisposeAsync()
     {
         lock (gate)

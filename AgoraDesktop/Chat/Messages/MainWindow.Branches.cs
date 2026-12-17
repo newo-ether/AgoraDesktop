@@ -120,7 +120,6 @@ public partial class MainWindow
                 await _runtime.DeleteBranchAsync(row.ConversationId, anchor, graph.MessageSelections);
                 if (_runtime.Store.ReadSnapshot(row.ConversationId) is null)
                 {
-                    _drafts.Remove(row.ConversationId);
                     if (_conversationId == row.ConversationId) SelectConversation(null);
                 }
                 dialog.CanDismiss = true; dialog.Dismiss();

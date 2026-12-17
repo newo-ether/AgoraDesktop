@@ -29,16 +29,28 @@ public sealed partial class DesktopRuntime
         Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
             Store.SelectMessageBranch(conversationId, expected, siblingId, selections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), token);
 
-    public Task<bool> DeleteBranchAsync(string conversationId, StoredMessage expected,
-        IReadOnlyList<BranchSelection> selections, CancellationToken token = default) =>
-        Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
+    public async Task<bool> DeleteBranchAsync(string conversationId, StoredMessage expected,
+        IReadOnlyList<BranchSelection> selections, CancellationToken token = default)
+    {
+        var session = Host.OpenConversation(conversationId);
+        StoredConversation? root = null;
+        bool Commit() => Store.DeleteMessageBranch(conversationId, expected, selections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        bool removed = await session.MutateIdleGraphAsync(() =>
         {
             var graph = Store.ReadSnapshot(conversationId);
-            if (graph is not null && BranchDeletesConversation(graph, expected.Id) &&
-                Automation.Loops.Any(loop => loop.ConversationId == conversationId && loop.Active))
+            if (graph is null || !BranchDeletesConversation(graph, expected.Id)) return Commit();
+            if (Automation.Loops.Any(loop => loop.ConversationId == conversationId && loop.Active))
                 throw new InvalidOperationException("Stop the conversation Loop before deleting this chat.");
-            return Store.DeleteMessageBranch(conversationId, expected, selections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        }, token);
+            if (!graph.Messages.Contains(expected) || !graph.MessageSelections.ToHashSet().SetEquals(selections))
+                throw new InvalidOperationException("Deletion target changed.");
+            root = graph.Conversation;
+            return false;
+        }, token).ConfigureAwait(false);
+        if (root is null) return removed;
+        token.ThrowIfCancellationRequested();
+        await DeleteTreeAsync(root, Commit).ConfigureAwait(false);
+        return true;
+    }
 
     public static bool BranchDeletesConversation(DurableGraphSnapshot graph, string rootId)
     {
