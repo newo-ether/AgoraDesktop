@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+
 namespace Agora.Storage;
 
 public sealed record ConversationFootprint(StoredConversation Chat, long Messages, long Text, long Tools, long Metadata,
@@ -10,93 +13,107 @@ public sealed partial class SqliteConversationStore
 {
     // Only files in the managed media directory are eligible. A message cannot trigger a
     // filesystem lookup of an imported path, network share or external file.
-    private Dictionary<string, long> MediaSizes()
+    private Dictionary<string, long> MediaSizes(CancellationToken token)
     {
-        var root = new DirectoryInfo(Path.Combine(Path.GetDirectoryName(connection.DataSource)!, "media"));
-        var result = new Dictionary<string, long>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var root = new DirectoryInfo(MediaDirectory);
+        var result = new Dictionary<string, long>(MediaComparer);
         if (!root.Exists || root.Attributes.HasFlag(FileAttributes.ReparsePoint)) return result;
         foreach (var file in root.EnumerateFiles("*", new EnumerationOptions
         {
             RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint
         }))
+        {
+            token.ThrowIfCancellationRequested();
             if (file.Exists) result[file.FullName] = file.Length;
+        }
         return result;
     }
 
-    // Read aggregates and references on the same independent snapshot.
-    public IReadOnlyList<ConversationFootprint> ReadFootprints()
+    private sealed class MessageSize
     {
+        internal long Count, Bytes, Text, Tools, Embeddings;
+        internal HashSet<string> Files { get; } = new(MediaComparer);
+
+        private static long Size(JsonElement field) => field.ValueKind switch
+        {
+            JsonValueKind.String => Encoding.UTF8.GetByteCount(field.GetString()!),
+            JsonValueKind.Null or JsonValueKind.Undefined => 0,
+            _ => Encoding.UTF8.GetByteCount(field.GetRawText())
+        };
+
+        public void Include(string payload, bool includeMedia)
+        {
+            Count++;
+            Bytes += Encoding.UTF8.GetByteCount(payload);
+            using var json = JsonDocument.Parse(payload);
+            JsonElement row = json.RootElement;
+            if (row.TryGetProperty("text", out var text)) Text += Size(text);
+            if (row.TryGetProperty("thoughts", out var thoughts) && thoughts.ValueKind != JsonValueKind.Null)
+                Text += Size(thoughts);
+            else if (row.TryGetProperty("thinking", out var thinking)) Text += Size(thinking);
+            if (row.TryGetProperty("toolCallJson", out var calls)) Tools += Size(calls);
+            if (row.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)
+                foreach (var segment in segments.EnumerateArray())
+                    if (segment.ValueKind == JsonValueKind.Object && segment.TryGetProperty("type", out var type)
+                        && type.ValueKind == JsonValueKind.String && type.ValueEquals("tool")) Tools += Size(segment);
+            if (row.TryGetProperty("embedding", out var embedding)) Embeddings += Size(embedding);
+            if (includeMedia) ReadMessageMedia(row, Files);
+        }
+    }
+
+    public IReadOnlyList<ConversationFootprint> ReadFootprints() => ReadFootprints(out _, CancellationToken.None);
+
+    // Stream each message exactly once from the same snapshot as its conversation.
+    // No SQLite json_tree joins or per-file reads of paths from imported content.
+    public IReadOnlyList<ConversationFootprint> ReadFootprints(out long mediaBytes, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         {
             DataSource = connection.DataSource, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false
         }.ToString());
         db.Open();
-        var media = MediaSizes();
-        var attachments = new Dictionary<string, HashSet<string>>();
+        var media = MediaSizes(token);
+        mediaBytes = media.Values.Sum();
+        var sizes = new Dictionary<string, MessageSize>(StringComparer.Ordinal);
         using var snapshot = db.BeginTransaction(deferred: true);
         using var command = db.CreateCommand();
         command.Transaction = snapshot;
-        if (media.Count > 0)
+        command.CommandText = "SELECT conversation_id,payload FROM messages";
+        using (var messages = command.ExecuteReader())
         {
-            command.CommandText = """
-                SELECT m.conversation_id, ref.value
-                FROM messages m, json_tree(m.payload, '$.images') ref WHERE ref.type='text'
-                UNION ALL
-                SELECT m.conversation_id, ref.value
-                FROM messages m, json_tree(m.payload, '$.segments') ref
-                WHERE ref.type='text' AND ref.key='path' AND ref.path LIKE '%.toolImages[%'
-                UNION ALL
-                SELECT m.conversation_id, ref.value
-                FROM messages m, json_tree(CASE WHEN json_valid(json_extract(m.payload,'$.attachmentMeta'))
-                    THEN json_extract(m.payload,'$.attachmentMeta') END, '$.items') ref
-                WHERE ref.type='text' AND ref.key='originalUri'
-                """;
-            using var refs = command.ExecuteReader();
-            while (refs.Read())
+            while (messages.Read())
             {
-                var path = refs.GetString(1).Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
-                if (!media.ContainsKey(path)) continue;
-                var id = refs.GetString(0);
-                if (!attachments.TryGetValue(id, out var files)) attachments[id] = files = new(media.Comparer);
-                files.Add(path);
+                token.ThrowIfCancellationRequested();
+                string id = messages.GetString(0);
+                if (!sizes.TryGetValue(id, out var size)) sizes[id] = size = new MessageSize();
+                size.Include(messages.GetString(1), media.Count > 0);
             }
         }
         command.CommandText = """
-            WITH items AS (
-                SELECT conversation_id, count(*) AS messages, sum(length(cast(payload AS blob))) AS bytes,
-                    sum(coalesce(length(cast(json_extract(payload,'$.text') AS blob)),0)
-                        +coalesce(length(cast(coalesce(json_extract(payload,'$.thoughts'),json_extract(payload,'$.thinking')) AS blob)),0)) AS texts,
-                    sum(coalesce(length(cast(json_extract(payload,'$.toolCallJson') AS blob)),0)
-                        +coalesce((select sum(length(cast(seg.value AS blob))) from json_each(payload,'$.segments') seg
-                            where case when seg.type='object' then json_extract(seg.value,'$.type')='tool' end),0)) AS tools,
-                    sum(coalesce(length(cast(json_extract(payload,'$.embedding') AS blob)),0)) AS embeddings
-                FROM messages GROUP BY conversation_id
-            ), runsizes AS (
-                SELECT conversation_id, sum(length(cast(payload AS blob))) AS bytes FROM runs GROUP BY conversation_id
-            )
             SELECT c.id,c.title,c.model_id,c.last_updated,c.data_changed_at,c.unread,c.payload,
-                coalesce(m.messages,0),coalesce(m.texts,0),coalesce(m.tools,0),
-                length(cast(c.payload AS blob))+coalesce(m.bytes,0)+coalesce(r.bytes,0),coalesce(m.embeddings,0)
-            FROM conversations c LEFT JOIN items m ON c.id=m.conversation_id LEFT JOIN runsizes r ON c.id=r.conversation_id
+                length(cast(c.payload AS blob)) + coalesce((
+                    SELECT sum(length(cast(payload AS blob))) FROM runs WHERE conversation_id=c.id),0)
+            FROM conversations c
             """;
         using var reader = command.ExecuteReader();
         var entries = new List<ConversationFootprint>();
         while (reader.Read())
         {
+            token.ThrowIfCancellationRequested();
             var chat = new StoredConversation(reader.GetString(0), reader.GetString(1), Text(reader, 2),
                 reader.GetInt64(3), reader.GetInt64(4), reader.GetBoolean(5), new JsonObjectPayload(reader.GetString(6)));
-            var text = reader.GetInt64(8);
-            var tools = reader.GetInt64(9);
-            var embeddings = reader.GetInt64(11);
-            entries.Add(new(chat, reader.GetInt64(7), text, tools,
-                Math.Max(0, reader.GetInt64(10) - text - tools - embeddings), Embeddings: embeddings));
+            var entry = sizes.GetValueOrDefault(chat.Id) ?? new MessageSize();
+            entries.Add(new(chat, entry.Count, entry.Text, entry.Tools,
+                Math.Max(0, reader.GetInt64(7) + entry.Bytes - entry.Text - entry.Tools - entry.Embeddings), Embeddings: entry.Embeddings));
         }
         var families = entries.ToLookup(x => AgentParent(x.Chat) ?? x.Chat.Id);
         return entries.Where(x => AgentParent(x.Chat) is null).Select(root =>
         {
+            token.ThrowIfCancellationRequested();
             var family = families[root.Chat.Id];
-            var bytes = family.SelectMany(x => attachments.TryGetValue(x.Chat.Id, out var files)
-                ? (IEnumerable<string>)files : []).Distinct(media.Comparer).Sum(path => media[path]);
+            var bytes = family.SelectMany(x => sizes.TryGetValue(x.Chat.Id, out var size)
+                ? (IEnumerable<string>)size.Files : []).Distinct(media.Comparer).Sum(path => media.GetValueOrDefault(path));
             return new ConversationFootprint(root.Chat, family.Sum(x => x.Messages), family.Sum(x => x.Text),
                 family.Sum(x => x.Tools), family.Sum(x => x.Metadata), bytes, family.Sum(x => x.Embeddings));
         }).ToArray();

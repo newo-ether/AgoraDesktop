@@ -1,0 +1,224 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace Agora.Storage;
+
+public sealed partial class SqliteConversationStore
+{
+    private static readonly StringComparer MediaComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private string MediaDirectory => Path.Combine(Path.GetDirectoryName(connection.DataSource)!, "media");
+    private readonly Dictionary<string, HashSet<string>> queuedMedia = new(StringComparer.Ordinal);
+    private readonly HashSet<string> activeImports = new(MediaComparer);
+    private readonly HashSet<string> deferredImports = new(MediaComparer);
+
+    // Queue admission consumes the durable draft before the new message is persisted.
+    public void SetQueuedMedia(string conversationId, IEnumerable<JsonObjectPayload> inputs)
+    {
+        var paths = new HashSet<string>(MediaComparer);
+        foreach (var input in inputs) ReadMessageMedia(input.Element, paths);
+        lock (gate)
+        {
+            if (paths.Count == 0) queuedMedia.Remove(conversationId);
+            else queuedMedia[conversationId] = paths;
+        }
+    }
+
+    public void BeginDraftPreparation(string source)
+    {
+        lock (gate) activeImports.Add(source);
+    }
+
+    public void EndDraftPreparation(string source)
+    {
+        lock (gate)
+        {
+            activeImports.Remove(source);
+            if (deferredImports.Remove(source)) ReclaimMedia(new HashSet<string>(MediaComparer) { source });
+        }
+    }
+
+    private static void AddPath(HashSet<string> paths, string? path)
+    {
+        if (path is not null && Path.IsPathFullyQualified(path))
+            paths.Add(path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar));
+    }
+
+    private static void ReadMessageMedia(JsonElement payload, HashSet<string> paths)
+    {
+        // Only typed attachment fields establish ownership. Arbitrary tool arguments,
+        // user text and remote URLs must never become deletion candidates.
+        static void Visit(JsonElement node, HashSet<string> paths)
+        {
+            if (node.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in node.EnumerateArray()) Visit(item, paths);
+                return;
+            }
+            if (node.ValueKind != JsonValueKind.Object) return;
+            foreach (var field in node.EnumerateObject())
+            {
+                var value = field.Value;
+                switch (field.Name)
+                {
+                    case "images" or "processedFrames" or "preRenderedPaths" when value.ValueKind == JsonValueKind.Array:
+                        foreach (var image in value.EnumerateArray())
+                            if (image.ValueKind == JsonValueKind.String) AddPath(paths, image.GetString());
+                        break;
+                    case "toolImages" when value.ValueKind == JsonValueKind.Array:
+                        foreach (var image in value.EnumerateArray())
+                            if (image.ValueKind == JsonValueKind.Object && image.TryGetProperty("path", out var path)
+                                && path.ValueKind == JsonValueKind.String) AddPath(paths, path.GetString());
+                        break;
+                    case "originalUri" or "localPath" or "uri" when value.ValueKind == JsonValueKind.String:
+                        AddPath(paths, value.GetString());
+                        break;
+                    case "attachmentMeta" or "toolCallJson" or "draftAttachments" when value.ValueKind == JsonValueKind.String:
+                        try
+                        {
+                            using var embedded = JsonDocument.Parse(value.GetString()!);
+                            Visit(embedded.RootElement, paths);
+                        }
+                        catch (JsonException) { /* Legacy text without structured attachment references. */ }
+                        break;
+                    case "segments" or "attachmentMeta" or "items" or "agoraDesktopPayload":
+                        Visit(value, paths);
+                        break;
+                }
+            }
+        }
+        Visit(payload, paths);
+    }
+
+    private static void ReadDraftMedia(ComposerDraft draft, HashSet<string> paths)
+    {
+        foreach (var item in draft.Attachments)
+        {
+            AddPath(paths, item.StagedPath);
+            AddPath(paths, item.Path);
+            foreach (string path in item.Artifacts ?? []) AddPath(paths, path);
+            foreach (string path in item.Previews ?? []) AddPath(paths, path);
+        }
+    }
+
+    private static bool OwnedDraft(string owner, HashSet<string> ids)
+    {
+        if (owner == "new-chat") return false;
+        if (ids.Contains(owner)) return true;
+        // WebBrowserSession: web-{SHA256 session hex}-{conversationId or draft}.
+        return owner.Length > 69 && owner.StartsWith("web-", StringComparison.Ordinal) && owner[68] == '-'
+            && !owner.AsSpan(4, 64).ContainsAnyExcept("0123456789ABCDEF") && owner[69..] != "draft"
+            && ids.Contains(owner[69..]);
+    }
+
+    private HashSet<string> RemoveDrafts(SqliteTransaction transaction, HashSet<string> ids)
+    {
+        var owners = new List<string>();
+        using (var lookup = Command(transaction, "SELECT owner FROM composer_drafts"))
+        using (var reader = lookup.ExecuteReader())
+            while (reader.Read())
+                if (OwnedDraft(reader.GetString(0), ids)) owners.Add(reader.GetString(0));
+
+        var paths = new HashSet<string>(MediaComparer);
+        foreach (string owner in owners)
+        {
+            ReadDraftMedia(ReadComposerDraft(transaction, owner), paths);
+            Execute(transaction, "DELETE FROM composer_drafts WHERE owner=$owner", ("$owner", owner));
+        }
+        return paths;
+    }
+
+    private void CollectMedia(SqliteTransaction transaction, HashSet<string> paths, string? conversation = null)
+    {
+        foreach (string table in new[] { "messages", "conversations", "runs" })
+        {
+            string query = "SELECT payload FROM " + table;
+            if (conversation != null) query += table == "conversations" ? " WHERE id=$id" : " WHERE conversation_id=$id";
+            using var command = conversation == null ? Command(transaction, query) : Command(transaction, query, ("$id", conversation));
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                using var json = JsonDocument.Parse(reader.GetString(0));
+                ReadMessageMedia(json.RootElement, paths);
+            }
+        }
+    }
+
+    // A second immediate transaction prevents any writer from introducing a new
+    // reference between rechecking the committed graph and reclaiming a file.
+    private void ReclaimMedia(HashSet<string> candidates)
+    {
+        if (candidates.Count == 0) return;
+        try
+        {
+            using var guard = connection.BeginTransaction();
+            var retained = new HashSet<string>(MediaComparer);
+            CollectMedia(guard, retained);
+            using (var lookup = Command(guard, "SELECT payload FROM composer_drafts"))
+            using (var reader = lookup.ExecuteReader())
+                while (reader.Read()) ReadDraftMedia(JsonSerializer.Deserialize<ComposerDraft>(reader.GetString(0))!, retained);
+            foreach (var queue in queuedMedia.Values) retained.UnionWith(queue);
+            var root = MediaDirectory;
+            var files = MediaSizes(CancellationToken.None);
+            candidates.IntersectWith(files.Keys);
+            foreach (string source in activeImports)
+            {
+                if (candidates.Contains(source)) deferredImports.Add(source);
+                retained.Add(source);
+            }
+            // An app-generated draft folder also contains source and preview files
+            // that are no longer named in the sent message. Protect it as a unit.
+            string? DraftFolder(string path)
+            {
+                string prefix = Path.Combine(root, "drafts") + Path.DirectorySeparatorChar;
+                if (path.Length <= prefix.Length + 33 || !MediaComparer.Equals(prefix, path[..prefix.Length])
+                    || path[prefix.Length + 32] != Path.DirectorySeparatorChar
+                    || !Guid.TryParseExact(path.AsSpan(prefix.Length, 32), "N", out _)) return null;
+                return path[..(prefix.Length + 32)];
+            }
+            var folders = candidates.Select(DraftFolder).OfType<string>().ToHashSet(MediaComparer);
+            var protectedFolders = retained.Select(DraftFolder).OfType<string>().ToHashSet(MediaComparer);
+            foreach (var path in files.Keys)
+            {
+                if (DraftFolder(path) is not { } folder || !folders.Contains(folder)) continue;
+                if (protectedFolders.Contains(folder)) candidates.Remove(path);
+                else if (IsGeneratedDraftFile(folder, path)) candidates.Add(path);
+            }
+            foreach (string path in candidates.ToArray())
+            {
+                if (MediaComparer.Equals(Path.GetDirectoryName(path), Path.Combine(root, "tool-media"))
+                    && Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out _))
+                {
+                    var output = Path.Combine(root, "generated", Path.GetFileName(path));
+                    if (files.ContainsKey(output) && !retained.Contains(path)) candidates.Add(output);
+                }
+            }
+            candidates.ExceptWith(retained);
+            foreach (var path in candidates)
+            {
+                try { File.Delete(path); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ReportCleanupError(error); }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SqliteException or JsonException)
+        {
+            // A post-commit failure must never turn a committed deletion into a retry.
+            ReportCleanupError(error);
+        }
+    }
+
+    private static void ReportCleanupError(Exception error) =>
+        System.Diagnostics.Trace.TraceWarning("Media cleanup skipped: {0}", error.GetType().Name);
+
+    private static bool IsGeneratedDraftFile(string folder, string path)
+    {
+        string? parent = Path.GetDirectoryName(path);
+        string name = Path.GetFileNameWithoutExtension(path);
+        if (MediaComparer.Equals(parent, folder)) return name is "source" or "ready";
+        string? subfolder = Path.GetFileName(parent);
+        return subfolder != null && MediaComparer.Equals(Path.GetDirectoryName(parent), folder)
+            && subfolder.StartsWith("prepared-", StringComparison.Ordinal)
+            && Guid.TryParseExact(subfolder.AsSpan(9), "N", out _)
+            && (name.StartsWith("page-", StringComparison.Ordinal) || name.StartsWith("frame-", StringComparison.Ordinal));
+    }
+}

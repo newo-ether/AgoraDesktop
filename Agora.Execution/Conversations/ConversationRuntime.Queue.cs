@@ -38,6 +38,7 @@ public sealed partial class ConversationRuntime
     public event Action? QueueChanged;
     private void NotifyQueue()
     {
+        store.SetQueuedMedia(ConversationId, guidance.Concat(ownedRun?.ClaimedGuidance ?? []).Select(entry => entry.Input));
         try { QueueChanged?.Invoke(); }
         catch (Exception) { /* A detached view cannot interrupt admission or settlement. */ }
     }
