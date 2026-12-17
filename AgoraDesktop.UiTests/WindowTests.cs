@@ -1,0 +1,272 @@
+using System.Diagnostics;
+using Agora.Execution;
+using Agora.Storage;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+namespace AgoraDesktop.UiTests;
+
+// A real desktop lifetime without App's production data path, tray or system credential store.
+public sealed class TestApplication : Application
+{
+    [STAThread]
+    public static int Main()
+    {
+        if (!OperatingSystem.IsWindows() || !Environment.UserInteractive)
+        {
+            Console.Error.WriteLine("This test requires an interactive Windows desktop.");
+            return 2;
+        }
+        return AppBuilder.Configure<TestApplication>().UsePlatformDetect().WithInterFont()
+            .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
+    }
+
+    public override void Initialize()
+    {
+        Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
+        var source = new Uri("avares://AgoraDesktop/");
+        foreach (string file in new[] { "MaterialStyles", "PreviewStyles" })
+            Styles.Add(new StyleInclude(source) { Source = new Uri(source, $"Styles/{file}.axaml") });
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        var desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+        desktop.Startup += (_, _) => Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                await WindowTests.RunAsync(desktop, 1280);
+                await WindowTests.RunAsync(desktop, 480);
+                desktop.Shutdown(0);
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e);
+                desktop.Shutdown(1);
+            }
+        });
+        base.OnFrameworkInitializationCompleted();
+    }
+}
+
+internal sealed class WindowTests(MainWindow window, FakeProvider provider)
+{
+    internal const string Model = "GPT 6.3 Astra";
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+
+    public static async Task RunAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
+    {
+        var directory = Directory.CreateTempSubdirectory("AgoraDesktop-UiTest-");
+        try
+        {
+            using var provider = new FakeProvider();
+            using var client = new HttpClient(provider);
+            await using var runtime = new DesktopRuntime(new DesktopDataPaths(directory.FullName), client);
+            bool narrow = width == 480;
+            runtime.SetProviderKey("OpenAI", "test-only-fake-key");
+            runtime.SetFetchedModels("OpenAI", [Model]);
+            runtime.SetEnabledModels([new("OpenAI", Model)]);
+            runtime.Settings.Update(root =>
+            {
+                root["themeMode"] = narrow ? "DARK" : "LIGHT";
+                root["appLanguage"] = narrow ? "zh" : "en";
+                root["activeProvider"] = "OpenAI";
+                root["activeModel"] = Model;
+                root["thinkingEnabled"] = true;
+                root["contextCompactEnabled"] = true;
+                root["thinkingSegmentDisplayMode"] = "bottom_sheet";
+                root["titleGenerationEnabled"] = false;
+                root["desktopAutoUpdateCheck"] = false;
+            });
+            var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
+            desktop.MainWindow = window;
+            window.Show();
+            try
+            {
+                var tests = new WindowTests(window, provider);
+                await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
+                await tests.ComposerAsync();
+                await tests.ThoughtAsync();
+                await tests.CompactAsync(narrow);
+                await tests.NewChatAsync();
+                if (narrow) runtime.Settings.Update(root => root["toolCallDisplayMode"] = "timeline");
+                await tests.ToolAsync(narrow);
+                if (!narrow) await tests.AboutAsync();
+                Check(provider.Requests == 4, "only the expected model requests were made");
+            }
+            finally { window.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private T? Lookup<T>(string name) where T : Control =>
+        window.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
+
+    private T Find<T>(string name) where T : Control =>
+        Lookup<T>(name) ?? throw new InvalidOperationException($"Missing {name}");
+
+    private void Click(string name)
+    {
+        var button = Find<Button>(name);
+        if (!button.IsEffectivelyEnabled || !button.IsEffectivelyVisible)
+            throw new InvalidOperationException($"Unavailable button {name}");
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static void Check(bool passed, string label)
+    {
+        if (!passed) throw new InvalidOperationException(label);
+        Console.WriteLine("PASS " + label);
+    }
+
+    private async Task UntilAsync(Func<bool> condition, string label)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (timer.Elapsed > Limit) throw new TimeoutException($"{label} at {window.Width}px");
+            await Task.Delay(12);
+        }
+        Console.WriteLine($"PASS {window.Width}px {label}");
+    }
+
+    private async Task ComposerAsync()
+    {
+        var area = Find<Control>("ComposerTravel");
+        var expand = Find<Button>("ExpandComposer");
+        await UntilAsync(() => area.Bounds.Height > 0, "input layout");
+        await UntilAsync(() => Find<Control>("Welcome").RenderTransform is ScaleTransform { ScaleX: 1 } &&
+            Find<Control>("Welcome").Opacity == 1, "initial layout settled");
+        var initial = area.Bounds.Height;
+        Click("ExpandComposer");
+        await UntilAsync(() => area.Bounds.Height > 200 && Find<Control>("ComposerOuterSpacer").Height == 0,
+            "expanded");
+        var expanded = area.Bounds.Height;
+        Click("CollapseComposer");
+        await UntilAsync(() => area.Bounds.Height > initial && area.Bounds.Height < expanded &&
+            expand.Opacity is > 0 and < 1, "input height and icon opacity animate together");
+        await UntilAsync(() => area.Bounds.Height == initial && expand.Opacity == 1, "collapsed");
+    }
+
+    private async Task<FakeProvider.Response> SendAsync()
+    {
+        Find<TextBox>("DraftInput").Text = "Review this example.";
+        await UntilAsync(() => Find<Button>("SendButton").IsEffectivelyEnabled, "send enabled");
+        Click("SendButton");
+        return await provider.NextAsync().WaitAsync(Limit);
+    }
+
+    private StackPanel Details => Find<StackPanel>("DetailContent");
+    private async Task CloseDetailsAsync()
+    {
+        Click("CloseDetails");
+        await UntilAsync(() => !Find<Control>("DetailLayer").IsVisible, "details closed");
+    }
+
+    private async Task ThoughtAsync()
+    {
+        await using var response = await SendAsync();
+        string first = string.Join("\n\n", Enumerable.Repeat("First line.", 50));
+        await response.PushAsync(new { reasoning_content = first });
+        await UntilAsync(() => Lookup<Button>("ThinkingGroup") != null, "thinking preview");
+        Click("ThinkingGroup");
+        await UntilAsync(() => Lookup<Button>("DetailListItem") != null, "list opened");
+        Click("DetailListItem");
+        var markdown = Details.Children.OfType<MarkdownView>().Single();
+        await UntilAsync(() => markdown.IsStreaming && markdown.Source == first, "live thought");
+        var scroll = Find<ScrollViewer>("DetailScroll");
+        await UntilAsync(() => scroll.Extent.Height - scroll.Viewport.Height > 180, "thought scrollable");
+        scroll.Offset = new Vector(0, 100);
+        await response.PushAsync(new { reasoning_content = " Second line." });
+        await UntilAsync(() => markdown.IsLoaded && markdown.Source == first + " Second line.", "same thought updated");
+        await markdown.RenderCompletion.WaitAsync(Limit);
+        Check(Math.Abs(scroll.Offset.Y - 100) < 1, "thought kept scroll offset");
+        await response.FinishAsync("Example answer.");
+        await UntilAsync(() => !markdown.IsStreaming && markdown.IsLoaded, "thought settled in place");
+        Click("DetailBack");
+        await UntilAsync(() => Lookup<Button>("DetailListItem") != null, "returned to the group");
+        await CloseDetailsAsync();
+    }
+
+    private async Task CompactAsync(bool narrow)
+    {
+        Click("ToolsButton");
+        await UntilAsync(() => Lookup<Button>("ComposerCompactMenu") is { IsEffectivelyEnabled: true }, "compact available");
+        Click("ComposerCompactMenu");
+        await UntilAsync(() => Lookup<Button>("StartCompact") != null, "compact editor");
+        Check(Find<TextBox>("CompactRetain").Text == "0", "retain default");
+        if (narrow) Find<TextBox>("CompactRetain").Text = "8";
+        Click("StartCompact");
+        await using var response = await provider.NextAsync().WaitAsync(Limit);
+        await UntilAsync(() => Lookup<Button>("CompactPill") != null, "compact started");
+        Click("CompactPill");
+        var pending = Find<TextBlock>("CompactPending");
+        await UntilAsync(() => pending.Opacity > .98, "pending shown");
+        Check(Find<TextBlock>("DetailTitle").Text == (narrow ? "上下文压缩" : "Context Compact"), "localized title");
+        Check(pending.Text == (narrow ? "正在压缩上下文…" : "Context compacting…"), "localized hint");
+        await response.FinishAsync("Compact summary.");
+        await UntilAsync(() => pending.IsLoaded && pending.Opacity < .01 && Details.GetVisualDescendants()
+            .OfType<MarkdownView>().Any(view => !view.IsStreaming && view.Source.Contains("Compact summary.")), "summary replaced the hint");
+        await CloseDetailsAsync();
+    }
+
+    private async Task NewChatAsync()
+    {
+        var welcome = Find<Control>("Welcome");
+        Click("NewChatButton");
+        await UntilAsync(() => welcome.IsVisible && welcome.RenderTransform is ScaleTransform { ScaleX: > .6 and < 1 },
+            "welcome scaling");
+        await UntilAsync(() => welcome.Opacity == 1 && welcome.RenderTransform is ScaleTransform { ScaleX: 1 },
+            "welcome settled");
+        Check(Find<TextBlock>("ModelLabel").Text == Model, "built-in model label");
+    }
+
+    private async Task ToolAsync(bool timeline)
+    {
+        await using var response = await SendAsync();
+        await response.PushAsync(new
+        {
+            tool_calls = new[] { new { index = 0, id = "sample", type = "function",
+                function = new { name = "test_only", arguments = "{\"value\":" } } }
+        });
+        if (timeline)
+        {
+            await UntilAsync(() => Lookup<Button>("ToolDetail") != null, "inline tool preview");
+            Click("ToolDetail");
+        }
+        else
+        {
+            await UntilAsync(() => Lookup<Button>("ThinkingGroup") != null, "tool preview");
+            Click("ThinkingGroup");
+            await UntilAsync(() => Lookup<Button>("DetailListItem") != null, "tool group opened");
+            Click("DetailListItem");
+        }
+        bool HasText(string value) => Details.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Any(text => text.Text?.Contains(value, StringComparison.Ordinal) == true);
+        Check(HasText("value"), "partial arguments");
+        await response.PushAsync(new { tool_calls = new[] { new { index = 0, function = new { arguments = "12345}" } } } });
+        await UntilAsync(() => HasText("12345"), "tool arguments grew without reopening");
+        // An unknown test tool exercises the registry's failure response without executing an action.
+        await response.EndToolsAsync();
+        await using var followUp = await provider.NextAsync().WaitAsync(Limit);
+        await UntilAsync(() => Details.GetVisualDescendants().OfType<TextBlock>()
+            .Any(text => text.Text?.Contains("unavailable", StringComparison.OrdinalIgnoreCase) == true), "error shown in place");
+        await followUp.FinishAsync("The test tool was unavailable.");
+        await CloseDetailsAsync();
+    }
+
+    private async Task AboutAsync()
+    {
+        Click("SettingsButton");
+        await UntilAsync(() => Lookup<Button>("SettingsNavabout") is { IsEffectivelyVisible: true }, "About navigation");
+        Click("SettingsNavabout");
+        await UntilAsync(() => Lookup<Border>("AboutSponsor") is { Focusable: false }, "Sponsor has no button semantics");
+    }
+}
