@@ -50,6 +50,7 @@ public partial class MainWindow
         (string, string, string, string?, string, string, DateOnly, TimeOnly, bool) State() =>
             (name.Text?.Trim() ?? "", prompt, model, promptId, legacy, schedule.Cron, schedule.Date, schedule.Time, schedule.Enabled);
         var baseline = State();
+        var persisted = original;
         async Task<bool> Discard()
         {
             if (baseline == State()) return true;
@@ -148,7 +149,7 @@ public partial class MainWindow
                 if (start || schedule.Enabled) ResolveTaskModel(model);
                 var task = new ScheduledAgentTask(id, name.Text!.Trim(), prompt, schedule.Cron, schedule.RunAt, model, legacy,
                     schedule.Zone.Id, schedule.Enabled, NativePayload: original?.NativePayload, SystemPromptId: promptId);
-                _runtime.Automation.SaveTask(task, DateTimeOffset.UtcNow);
+                persisted = _runtime.Automation.SaveTaskEdit(persisted, task, DateTimeOffset.UtcNow);
                 baseline = State();
                 if (!start) NavigateSettings("tasks");
                 else

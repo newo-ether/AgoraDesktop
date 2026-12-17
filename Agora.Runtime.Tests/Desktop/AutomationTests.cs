@@ -217,6 +217,31 @@ public sealed class AutomationTests
         Assert.Equal("second", Assert.Single(store.Tasks).Id);
     }
 
+    [Fact]
+    public void StaleTaskEditorCannotOverwriteOrRecreateAnotherRevision()
+    {
+        var store = new AutomationStore(DesktopRuntimeTests.Paths().Root);
+        var first = store.SaveTaskEdit(null, new("t", "First", "prompt", "", null, "", "", "UTC"), Epoch);
+        var current = store.SaveTaskEdit(first, first with { Name = "Latest" }, Epoch);
+        Assert.Throws<InvalidOperationException>(() => store.SaveTaskEdit(first, first, Epoch));
+        Assert.Equal(current, Assert.Single(store.Tasks));
+        store.DeleteTask(first.Id);
+        Assert.Throws<InvalidOperationException>(() => store.SaveTaskEdit(current, current, Epoch));
+        Assert.Empty(store.Tasks);
+    }
+
+    [Fact]
+    public async Task UnreadableDefaultModelDoesNotLeaveTaskRunning()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using var runtime = new DesktopRuntime(paths);
+        runtime.Automation.SaveTask(new("t", "Default", "prompt", "", null, "", "", "UTC"), Epoch);
+        await File.WriteAllTextAsync(paths.Settings, """{"version":99}""", Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => runtime.RunTaskNowAsync("t"));
+        Assert.Equal("failed", Assert.Single(runtime.Automation.History).Status);
+        runtime.Automation.DeleteTask("t");
+    }
+
     private const string Answer = "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
     private static Task UntilAsync(Func<bool> condition) => UntilAsync(() => Task.FromResult(condition()));
     private static async Task UntilAsync(Func<Task<bool>> condition)

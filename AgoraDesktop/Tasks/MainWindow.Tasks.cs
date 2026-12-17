@@ -107,7 +107,7 @@ public partial class MainWindow
                 {
                     if (value && task.RunAt is null && task.Cron.Length == 0) throw new InvalidOperationException(Get("Pick a schedule first."));
                     if (value) ResolveTaskModel(task.Model);
-                    _runtime.Automation.SaveTask(task with { Enabled = value }, DateTimeOffset.UtcNow);
+                    _runtime.Automation.SaveTaskEdit(task, task with { Enabled = value }, DateTimeOffset.UtcNow);
                     RenderTasks();
                     return Task.FromResult(value);
                 }

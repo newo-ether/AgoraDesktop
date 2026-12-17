@@ -55,7 +55,13 @@ public sealed partial class AutomationStore
 
     public IReadOnlyList<ConversationLoop> Loops { get { lock (gate) return Data.Loops.ToArray(); } }
     public IReadOnlyList<AutomationHistory> History { get { lock (gate) return Data.History.ToArray(); } }
-    public void SaveTask(ScheduledAgentTask value, DateTimeOffset now)
+    public void SaveTask(ScheduledAgentTask value, DateTimeOffset now) => SaveTaskCore(value, now, null, false);
+
+    // Compare inside the same lock as the write. A task can be changed or deleted while its editor is open.
+    public ScheduledAgentTask SaveTaskEdit(ScheduledAgentTask? expected, ScheduledAgentTask value, DateTimeOffset now) =>
+        SaveTaskCore(value, now, expected, true);
+
+    private ScheduledAgentTask SaveTaskCore(ScheduledAgentTask value, DateTimeOffset now, ScheduledAgentTask? expected, bool editing)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value.Id); ArgumentException.ThrowIfNullOrWhiteSpace(value.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(value.Prompt);
@@ -71,9 +77,12 @@ public sealed partial class AutomationStore
         {
             var data = Data;
             var previous = data.Tasks.SingleOrDefault(item => item.Id == value.Id);
+            if (editing && previous != expected)
+                throw new InvalidOperationException("This task has changed or was deleted. Reopen Tasks before saving.");
             var saved = value with { Revision = checked((previous?.Revision ?? -1) + 1), NextFireAt = value.Enabled ? next : null };
             Commit(data with { Tasks = previous is null ? [.. data.Tasks, saved] :
                 data.Tasks.Select(item => item.Id == value.Id ? saved : item).ToArray() });
+            return saved;
         }
     }
 
