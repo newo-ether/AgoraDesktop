@@ -197,7 +197,7 @@ public sealed partial class DesktopRuntime
     }
 
     /// <summary>Display aliases keyed by the "Provider:model" wire format, mirroring the phone's
-    /// modelAliases map. A missing or blank entry means the model shows its raw API name.</summary>
+    /// modelAliases map. Missing or blank entries use the inferred display name.</summary>
     public IReadOnlyDictionary<string, string> ReadModelAliases()
     {
         var aliases = new Dictionary<string, string>(StringComparer.Ordinal);

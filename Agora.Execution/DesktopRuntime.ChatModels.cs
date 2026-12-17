@@ -11,6 +11,12 @@ public sealed partial class DesktopRuntime
 {
     private readonly Dictionary<string, string> qualifiedModels = new(StringComparer.Ordinal);
 
+    public DesktopModelNames ReadModelNames()
+    {
+        var root = ProviderRoot();
+        return new DesktopModelNames(root, Providers(root));
+    }
+
     public ChatModelState ReadChatModels(string? modelId)
     {
         lock (automationGate)
@@ -19,7 +25,9 @@ public sealed partial class DesktopRuntime
             var enabled = (root["enabledModels"] as JsonArray)?.OfType<JsonValue>()
                 .Select(item => item.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
             var choices = new List<ChatModelChoice>();
-            foreach (var provider in Providers(root))
+            var providers = Providers(root);
+            var names = new DesktopModelNames(root, providers);
+            foreach (var provider in providers)
             {
                 var ids = ModelIds(root, provider);
                 var models = ids.Where(id => enabled.Contains(provider.Name + ":" + id))
@@ -28,9 +36,7 @@ public sealed partial class DesktopRuntime
                 foreach (var model in models)
                 {
                     var reference = new DesktopModelReference(provider.Name, model);
-                    string alias = Text(root["modelAliases"] as JsonObject, reference.Prefixed) ?? model;
-                    var show = (root["modelProviderNames"] as JsonObject)?[reference.Prefixed]?.GetValue<bool>() ?? !provider.BuiltIn;
-                    choices.Add(new(reference, show ? $"{alias} ({provider.Name})" : alias));
+                    choices.Add(new(reference, names.Label(reference)));
                 }
             }
             if (string.IsNullOrEmpty(modelId))

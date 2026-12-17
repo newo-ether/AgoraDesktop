@@ -20,7 +20,7 @@ public sealed class WebChatParityTests
         runtime.SetModelAlias(new("Relay", "a"), "Fast");
         runtime.SetEnabledModels([new("Relay", "z"), new("Relay", "a"), new("Ollama", "a"), new("OpenAI", "orphan")]);
         var state = runtime.ReadChatModels("Relay:a");
-        Assert.Equal(["a", "Fast (Relay)", "z (Relay)"], state.Choices.Select(c => c.Label));
+        Assert.Equal(["A", "Fast (Relay)", "Z (Relay)"], state.Choices.Select(c => c.Label));
         Assert.Equal("Relay:a", state.Configuration?.Model);
         Assert.Equal("a", state.Configuration?.ApiModel);
         Assert.Null(runtime.ReadChatModels("a").Configuration);
