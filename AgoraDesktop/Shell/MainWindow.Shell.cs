@@ -44,7 +44,7 @@ public partial class MainWindow
         InitializeMessagePages();
         InitializeConversationCover();
         MessageScroll.ScrollChanged += (_, _) => TrackScrollBottom();
-        InteractionHost.SizeChanged += (_, _) => UpdateScrollBottom();
+        InteractionHost.LiftChanged += PositionComposerLayers;
     }
 
     private void ConfigureShellMotion()
@@ -97,7 +97,7 @@ public partial class MainWindow
         _bottomNear = !_messagePages.HasNewer && remaining <= (_bottomNear ? 96 : 48);
         SetScrollBottomVisible(!ConversationSwitching && string.IsNullOrWhiteSpace(_threadSearch?.Field.Text) && _graph is not null && _bottomHeading && !_bottomNear &&
             _messageScrollMotion?.OwnsMotion != true && !(_messageScrollMotion?.Pinned == true && _graph.Runs.Any(run => run.IsLive)));
-        ScrollBottomSlot.Margin = new Thickness(0, 0, 0, ComposerHost.Bounds.Height + (InteractionHost.IsVisible ? InteractionHost.Bounds.Height - 12 : 0) + 8);
+        ScrollBottomSlot.Margin = new Thickness(0, 0, 0, ComposerHost.Bounds.Height + InteractionHost.Lift + 8);
         UpdateMessageMask();
     }
 }

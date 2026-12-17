@@ -30,7 +30,8 @@ public partial class MainWindow
         string arguments = StringValue(segment, "toolArgs");
         string result = StringValue(segment, "toolResult", StringValue(segment, "content"));
         if (arguments.Length != 0) AddDetailBlock("Arguments", arguments);
-        if (result.Length != 0) AddDetailBlock("Result", result);
+        if (result.Length != 0 && !DisplaySearchResults(segment, result)) AddDetailBlock("Result", result);
+        if (ToolAttachments([segment], _pageDialog) is { } images) DetailContent.Children.Add(images);
     }
     private void AddDetailBlock(string label, string text)
     {
@@ -63,6 +64,7 @@ public partial class MainWindow
 
     private void BeginDetails(string title, bool settings = false)
     {
+        _pendingCitation = null;
         _composerSettingsSheet = settings;
         DetailLayout.RowDefinitions = new RowDefinitions(settings ? "48,0,*" : "28,57,*");
         DetailHeader.IsVisible = DetailRule.IsVisible = !settings;

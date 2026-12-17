@@ -28,22 +28,44 @@ public partial class MainWindow
     private void RenderShellAccess()
     {
         if (_settingsDestination != "shell" || _settingsPage is null) return;
-        Button Row(string key, string label, string description, Func<bool> read) =>
-            DesktopSettingsPage.Switch("Setting" + key, label, description, TerminalGeometry, read, () =>
+        const string shield = "M11.3 2.26L4.3 5.37A2 2 0 0 0 3.12 7.2V10c0 5.55 3.84 10.74 8.88 12 5.04-1.26 8.88-6.45 8.88-12V7.2a2 2 0 0 0-1.18-1.83l-7-3.11a1.7 1.7 0 0 0-1.4 0Z";
+        DesktopSettingsReveal? details = null;
+        DesktopSettingsReveal? approval = null;
+        Button? main = null;
+        void Show(bool enabled)
+        {
+            main!.CornerRadius = enabled ? new CornerRadius(24, 24, 5, 5) : new CornerRadius(24);
+            approval!.SetExpanded(enabled);
+            details!.SetExpanded(enabled);
+        }
+        Button Row(string key, string label, string description, Func<bool> read, string icon) =>
+            DesktopSettingsPage.Switch("Setting" + key, label, description, icon, read, () =>
             {
                 try
                 {
                     bool next = !read();
                     _runtime.Settings.Update(root => root[key] = next);
+                    if (key == "shellEnabled") Show(next);
                     RefreshContextUsage();
                 }
                 catch (Exception error) { Notice(error.Message); }
             });
-        _settingsPage.Body.Children.Clear();
-        _settingsPage.Body.Children.Add(DesktopSettingsPage.Group("Shell",
-            Row("shellEnabled", "Shell", "Allow the model to run commands as the current user", () => _runtime.ShellEnabled),
-            Row("shellConfirmEnabled", "Confirm Shell Commands", "Ask before running commands", () => _runtime.ShellConfirmEnabled)));
-        RenderDevices(_settingsPage);
+        var page = _settingsPage;
+        page.Body.Children.Clear();
+        main = Row("shellEnabled", "Enable Shell Tools", "Allow the model to use configured Shell devices", () => _runtime.ShellEnabled, TerminalGeometry);
+        var confirm = Row("shellConfirmEnabled", "Confirm Shell Actions",
+            "Ask before the assistant runs commands or writes files, including on this computer", () => _runtime.ShellConfirmEnabled, shield);
+        confirm.CornerRadius = new CornerRadius(5, 5, 24, 24);
+        approval = new DesktopSettingsReveal(confirm, _runtime.ShellEnabled, ReducedMotion);
+        page.Body.Children.Add(DesktopSettingsPage.Group("Shell", main, approval));
+        var local = Row("localShellEnabled", "Local Shell", "Run PowerShell and access local files as the current Windows user",
+            () => _runtime.LocalShellEnabled, TerminalGeometry);
+        var section = new StackPanel { Spacing = page.Body.Spacing };
+        section.Children.Add(DesktopSettingsPage.Group("Local Shell", local));
+        RenderDevices(section);
+        details = new DesktopSettingsReveal(section, _runtime.ShellEnabled, ReducedMotion);
+        page.Body.Children.Add(details);
+        Show(_runtime.ShellEnabled);
     }
 
     private void ShowTools(object? sender, RoutedEventArgs e)
@@ -74,6 +96,15 @@ public partial class MainWindow
                 Setting("codeExecutionEnabled", "Code Execution", TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"));
                 Setting("googleSearchEnabled", "Google Search", SearchIcon, _runtime.ChatSwitch(id, "googleSearchEnabled"));
             }
+            if (config.SupportsDeepSeekSearch)
+            {
+                if (thinking.Enabled && thinking.Effort != "none")
+                    Setting("openAiWebSearchEnabled", "DeepSeek Search", SearchIcon, _runtime.ChatSwitch(id, "openAiWebSearchEnabled"));
+                else
+                    entries.Add(new("Chat_DeepSeekSearch", "DeepSeek Search", SearchIcon, () => { }, false,
+                        Trailing: SwitchControl("DeepSeekOff", "DeepSeek Search", false, _ => Task.CompletedTask),
+                        SupportingText: _ => UiText.Get("Enable Thinking first")));
+            }
             if (config.ResponsesApi)
             {
                 Setting("openAiServiceTierEnabled", "Service Tier", ServiceTierSettingsIcon, thinking.ServiceTierEnabled,
@@ -81,6 +112,7 @@ public partial class MainWindow
                 Setting("openAiWebSearchEnabled", "OpenAI Search", SearchIcon, _runtime.ChatSwitch(id, "openAiWebSearchEnabled"));
             }
         }
+        if (_runtime.WebSearchEnabled) Setting("webSearchEnabled", "Web Search", RoundedIcons.Language, _runtime.ChatSwitch(id, "webSearchEnabled"));
         if (_runtime.ShellEnabled) Setting("shellEnabled", "Shell", TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));
         bool idle = ready && _graph?.Runs.Any(run => run.IsLive) != true;
         entries.Add(new("ChatTools", "Tools", BuildIcon, () => ShowSessionTools(id), ready && config is not null));
@@ -225,7 +257,9 @@ public partial class MainWindow
         {
             var icon = group.Id switch
             {
+                "todo" => ChecklistPath, "subagent" => AgentTree, "image" => WebChatIcons.Image,
                 "memory" => WebChatIcons.Description, "skills" => WebChatIcons.Extension,
+                "web" => RoundedIcons.Language,
                 "automation" => RoundedIcons.Repeat, "terminal" => WebChatIcons.Terminal,
                 "ask_user" => WebChatIcons.QuestionAnswer, "mcp" => WebChatIcons.Mcp, _ => BuildIcon
             };

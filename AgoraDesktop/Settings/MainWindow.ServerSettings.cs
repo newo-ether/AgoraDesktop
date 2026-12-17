@@ -13,43 +13,27 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private void RenderDevices(Page page)
+    private void RenderDevices(StackPanel section)
     {
         var rows = new List<Control>();
         foreach (var device in _runtime.ConchConfigurations)
         {
             bool session = _runtime.HasConchSession(device.Id);
             string state = !device.Enabled ? "Off" : session ? "Enabled" : "API key required";
-            rows.Add(Page.Row("SettingsDevice", device.Name, $"Conch · {state} · {device.Endpoint.Authority}",
+            rows.Add(Page.Row("SettingsDevice", device.Name, $"Conch · {UiText.Get(state)} · {device.Endpoint.Authority}",
                 RoundedIcons.Terminal, () => EditDevice(device)));
+        }
+        foreach (var device in _runtime.SshConfigurations)
+        {
+            bool session = _runtime.HasSshSession(device.Id);
+            string state = !device.Enabled ? "Off" : session ? "Enabled" : "Credentials required";
+            rows.Add(Page.Row("SettingsSshDevice", device.Name, $"SSH · {UiText.Get(state)} · {device.Host}:{device.Port}",
+                RoundedIcons.Terminal, () => EditDevice(null, device)));
         }
         if (rows.Count == 0)
             rows.Add(Page.Empty("SettingsNoDevices", "No devices configured", "", RoundedIcons.Terminal));
         rows.Add(Page.Add("SettingsAddDevice", "Add Device", () => EditDevice(null)));
-        page.Body.Children.Add(Page.Group("Devices", rows.ToArray()));
-    }
-
-    private void EditDevice(ConchServerConfiguration? original)
-    {
-        var name = ManagementInput("DeviceName", original?.Name);
-        var url = ManagementInput("DeviceUrl", original?.Endpoint.ToString());
-        var key = ManagementInput("DeviceKey", secret: true);
-        bool enabled = original?.Enabled == true;
-        key.PlaceholderText = original is not null && _runtime.HasConchSession(original.Id)
-            ? "Leave blank to keep the current session key" : "Current session only";
-        EditManagement("shell", original is null ? "Add Device" : "Edit Device", page =>
-        {
-            page.Body.Children.Add(Page.Group("Device",
-                Field("Name", RoundedIcons.Label, name),
-                Page.Switch("DeviceEnabled", "Enabled", "Allow Shell to use this device", RoundedIcons.Terminal,
-                    () => enabled, () => enabled = !enabled)));
-            page.Body.Children.Add(Page.Group("Conch", Field("Server URL", RoundedIcons.Link, url), Field("API Key", RoundedIcons.Key, key)));
-        }, () =>
-        {
-            _runtime.SaveConch(new(original?.Id ?? Guid.NewGuid().ToString("N"), (name.Text ?? "").Trim(),
-                new Uri((url.Text ?? "").Trim(), UriKind.Absolute), enabled), key.Text);
-            return Task.CompletedTask;
-        }, original is null ? null : () => { _runtime.RemoveConch(original.Id); return Task.CompletedTask; });
+        section.Children.Add(Page.Group("Devices", rows.ToArray()));
     }
 
     private void OpenMcpSettings(Page page, bool entering)
@@ -103,7 +87,23 @@ public partial class MainWindow
                 };
             var toggle = SwitchControl("SettingsServerEnabled", server.Name, server.Enabled,
                 next => _runtime.SaveMcpAsync(server.WithEnabled(next)), true);
-            rows.Add(Page.Row("SettingsMcpServer", server.Name, label, WebChatIcons.Mcp, () => EditMcp(server), toggle));
+            var actions = new StackPanel { Spacing = 4, Orientation = Avalonia.Layout.Orientation.Horizontal };
+            if (server.Enabled && (!server.RequiresHeaders || server.Headers.Count != 0) &&
+                (!server.RequiresEnvironment || server.Environment.Count != 0))
+            {
+                var refresh = SettingsControls.Action(RoundedIcons.Refresh, UiText.Get("Refresh"));
+                refresh.Name = "McpRefresh";
+                refresh.IsEnabled = status?.Status != "connecting";
+                refresh.Click += async (_, e) =>
+                {
+                    e.Handled = true;
+                    try { await _runtime.RefreshMcpServerAsync(server.Id); }
+                    catch (Exception failure) { Notice(failure.Message); }
+                };
+                actions.Children.Add(refresh);
+            }
+            actions.Children.Add(toggle);
+            rows.Add(Page.Row("SettingsMcpServer", server.Name, label, WebChatIcons.Mcp, () => EditMcp(server), actions));
         }
         if (rows.Count == 0)
             rows.Add(Page.Empty("SettingsNoMcp", "No MCP servers",

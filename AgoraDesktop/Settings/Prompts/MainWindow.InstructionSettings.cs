@@ -19,10 +19,32 @@ public partial class MainWindow
     private bool InstructionPageCurrent(DesktopSettingsPage page, bool skills, long epoch) =>
         ReferenceEquals(_settingsPage, page) && _settingsDestination == (skills ? "skills" : "memory") && epoch == _instructionLoadEpoch;
 
+    private DesktopSettingsPage? _observedSkillsPage;
+
+    private void ObserveSkills(DesktopSettingsPage page)
+    {
+        if (ReferenceEquals(page, _observedSkillsPage)) return;
+        _observedSkillsPage = page;
+        void Changed() => Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(page, _settingsPage) || _settingsDestination != "skills") return;
+            RefreshContextUsage();
+            // An open editor refreshes after dismissal and checks for conflicting writes on save.
+            if (!_instructionOperation) _ = RenderInstructionSettingsAsync(true);
+        });
+        _runtime.Skills.CatalogChanged += Changed;
+        page.DetachedFromVisualTree += (_, _) =>
+        {
+            _runtime.Skills.CatalogChanged -= Changed;
+            if (ReferenceEquals(page, _observedSkillsPage)) _observedSkillsPage = null;
+        };
+    }
+
     private async Task RenderInstructionSettingsAsync(bool skills)
     {
         var page = _settingsPage;
         if (page is null) return;
+        if (skills) ObserveSkills(page);
         long epoch = ++_instructionLoadEpoch;
         var progress = new WebCircularProgress(20, 2, ReducedMotion) { HorizontalAlignment = HorizontalAlignment.Center };
         page.Body.Children.Clear(); page.Body.Children.Add(progress);
@@ -40,23 +62,44 @@ public partial class MainWindow
             });
             if (!InstructionPageCurrent(page, skills, epoch)) return;
             page.Body.Children.Clear();
-            bool Read(string key) => !_runtime.Settings.Read().Element.TryGetProperty(key, out var value) || value.GetBoolean();
+            bool Read(string key) => key switch
+            {
+                "accessSkills" => _runtime.SkillReadEnabled,
+                "accessSkillsModify" => _runtime.SkillModifyPreference,
+                _ => !_runtime.Settings.Read().Element.TryGetProperty(key, out var value) || value.GetBoolean()
+            };
             Button Access(string key, string label, string summary, string icon)
             {
                 return DesktopSettingsPage.Switch("InstructionAccess_" + key, label, summary, icon, () => Read(key), () =>
                 {
                     try
                     {
-                        _runtime.Settings.Update(root => root[key] = !(root[key]?.GetValue<bool>() ?? true));
+                        var next = !Read(key);
+                        var modify = _runtime.SkillModifyPreference;
+                        _runtime.Settings.Update(root =>
+                        {
+                            if (key == "accessSkills") root["accessSkillsModify"] ??= modify;
+                            root[key] = next;
+                        });
+                        RefreshContextUsage();
                         _ = RenderInstructionSettingsAsync(skills);
                     }
                     catch (Exception error) { Notice(error.Message); }
                 });
             }
-            page.Body.Children.Add(DesktopSettingsPage.Group("Access", skills
-                ? [Access("accessSkills", "Access Saved Skills", "Allow the model to read, create, and edit skill files", SkillIcon)]
-                : [Access("accessSavedMemories", "Access Saved Memories", "Allow the model to read, create, and edit memory files", DocumentIcon),
-                   Access("accessActiveMemory", "Access Active Memory", "Allow the model to update active memory", ContextSettingsIcon)]));
+            var access = new List<Button>();
+            if (skills)
+            {
+                access.Add(Access("accessSkills", "Read Skills", "Allow the model to list and read saved skills", SkillIcon));
+                if (_runtime.SkillReadEnabled)
+                    access.Add(Access("accessSkillsModify", "Modify Skills", "Allow the model to create, edit and delete skills", RoundedIcons.Edit));
+            }
+            else
+            {
+                access.Add(Access("accessSavedMemories", "Access Saved Memories", "Allow the model to read, create, and edit memory files", DocumentIcon));
+                access.Add(Access("accessActiveMemory", "Access Active Memory", "Allow the model to update active memory", ContextSettingsIcon));
+            }
+            page.Body.Children.Add(DesktopSettingsPage.Group("Access", access.ToArray()));
             if (!skills)
             {
                 string summary = string.IsNullOrWhiteSpace(loaded.Active) ? "No active memory set. The model will remember this across all conversations."
@@ -106,6 +149,8 @@ public partial class MainWindow
     {
         if (_instructionOperation || _pageDialog is not null) return;
         _instructionOperation = true;
+        var page = _settingsPage;
+        long epoch = _instructionLoadEpoch;
         StoredInstructionFile? expected = null;
         var store = active ? _runtime.ActiveMemory : InstructionStore(skills);
         try
@@ -114,6 +159,7 @@ public partial class MainWindow
                 try { expected = await Task.Run(() => store.ReadFile(name)); }
                 catch (FileNotFoundException) when (active) { }
                 catch (DirectoryNotFoundException) when (active) { }
+            if (page is null || !InstructionPageCurrent(page, skills, epoch) || _pageDialog is not null) return;
             var dialog = new WebPageDialog(active ? "Edit Active Memory" : name is null ? skills ? "Add Skill" : "Add Memory" : skills ? "Edit Skill" : "Edit Memory", ReducedMotion);
             var fields = new StackPanel { Spacing = 12 };
             if (active)
@@ -129,7 +175,7 @@ public partial class MainWindow
                     FontFamily = multiline ? FontFamily.Parse("Consolas") : FontFamily, Padding = new Thickness(16), MinHeight = multiline ? name is null ? 150 : 200 : 56,
                     MaxHeight = multiline ? 400 : double.PositiveInfinity, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                     VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center };
-                var field = new WebOutlinedField(label, input);
+                var field = new WebOutlinedField(UiText.Get(label), input);
                 fields.Children.Add(field); return input;
             }
             var fileName = active ? null : Field("InstructionName", expected?.Name[..^3], skills ? "File name" : "Title");
@@ -180,7 +226,7 @@ public partial class MainWindow
         try
         {
             var dialog = new WebPageDialog(skills ? "Delete Skill?" : "Delete Memory?", ReducedMotion);
-            var message = new TextBlock { Text = "Are you sure you want to delete '" + name + "'? This cannot be undone.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+            var message = new TextBlock { Text = UiText.Get("Are you sure you want to delete '%1$s'? This cannot be undone.").Replace("%1$s", name), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
             var cancel = PageDialogAction("Cancel", "CancelInstructionDelete");
             var delete = PageDialogAction("Delete", "ConfirmInstructionDelete"); delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
             cancel.Click += (_, _) => dialog.Dismiss();

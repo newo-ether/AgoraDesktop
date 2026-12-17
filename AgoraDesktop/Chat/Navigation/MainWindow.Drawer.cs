@@ -68,10 +68,11 @@ public partial class MainWindow
         ConversationList.SetViewport(Math.Max(0, DrawerScroll.Offset.Y - ConversationList.Bounds.Y), DrawerScroll.Viewport.Height);
         foreach (var row in ConversationList.Children.OfType<WebConversationRow>())
             if (_conversations.FirstOrDefault(value => value.Id == (string?)row.Tag) is { } conversation)
-                row.Update(conversation.Title, conversation.Id == _conversationId,
-                    _generatingConversations.Contains(conversation.Id), conversation.HasUnreadGeneration,
-                    _runtime.ShellConfirmation.Pending?.ConversationId == conversation.Id ? "Shell confirmation" :
-                    _runtime.Questions.Requests.Any(q => q.ConversationId == conversation.Id) ? "Ask User" : null);
+                row.Update(conversation.Title, conversation.Id == (_agentParent ?? _conversationId),
+                    _generatingConversations.Contains(conversation.Id) || _agentChats.Any(child =>
+                        SqliteConversationStore.AgentParent(child) == conversation.Id && _generatingConversations.Contains(child.Id)), conversation.HasUnreadGeneration,
+                    _runtime.ShellConfirmation.Pending?.ConversationId == conversation.Id ? UiText.Get("Approval") :
+                    _runtime.Questions.Requests.Any(q => q.ConversationId == conversation.Id) ? UiText.Get("Ask User") : null);
         if (_moreMenu is { } menu && !menu.HasAttachedAnchor) menu.Close();
     }
 
@@ -178,17 +179,13 @@ public partial class MainWindow
             try
             {
                 if (_submitting.Contains(conversation.Id)) throw new InvalidOperationException("A message is being submitted into this chat.");
-                // A running automation definition must not recreate a chat after the deletion commits.
-                await _runtime.Host.OpenConversation(conversation.Id).MutateIdleGraphAsync(() =>
-                {
-                    if (_runtime.Automation.Loops.Any(value => value.ConversationId == conversation.Id && value.Active))
-                        throw new InvalidOperationException("Stop the conversation Loop before deleting this chat.");
-                    return _runtime.Store.DeleteConversation(conversation);
-                });
+                await _runtime.DeleteConversationTreeAsync(conversation);
+                foreach (var child in _agentChats.Where(c => SqliteConversationStore.AgentParent(c) == conversation.Id))
+                    _drafts.Remove(child.Id);
                 try { _runtime.Automation.RemoveTaskHistoryForConversation(conversation.Id); }
                 catch (Exception error) { Notice(error.Message); }
                 _drafts.Remove(conversation.Id);
-                if (_conversationId == conversation.Id) SelectConversation(null);
+                if ((_agentParent ?? _conversationId) == conversation.Id) SelectConversation(null);
                 dialog.CanDismiss = true; dialog.Dismiss();
                 await ReloadAsync();
             }

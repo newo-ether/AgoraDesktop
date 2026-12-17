@@ -84,6 +84,16 @@ public partial class MainWindow
             "Context management"),
         new("titlegen", "Title Generation", "Responses", RoundedIcons.Edit, () => NavigateSettings("titlegen"),
             "Auto-generate conversation titles"),
+        new("transcription", "Image Transcription", "Responses", WebChatIcons.Image, () => NavigateSettings("transcription"),
+            "Describe images for selected models"),
+        new("websearch", "Web Search", "Tools", RoundedIcons.Language, () => NavigateSettings("websearch"),
+            "Search providers and page retrieval"),
+        new("imagegen", "Image Generation", "Tools", WebChatIcons.Image, () => NavigateSettings("imagegen"),
+            "Select a model to generate images"),
+        new("plan", "Plan", "Tools", RoundedIcons.TaskAlt, () => NavigateSettings("plan"),
+            "Conversation goals and to-do lists"),
+        new("subagent", "Subagents", "Tools", RoundedIcons.Layers, () => NavigateSettings("subagent"),
+            "Delegation, models and parallel runs"),
         new("shell", "Shell", "Tools", RoundedIcons.Terminal, () => NavigateSettings("shell"),
             "Shell access and command confirmation"),
         new("mcp", "MCP", "Tools", WebChatIcons.Mcp, () => NavigateSettings("mcp"),
@@ -158,6 +168,11 @@ public partial class MainWindow
         string heading = destination == "tasks" ? "Tasks" : SettingsCategories().First(item => item.Key == destination).Title;
         _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion) { TwoPane = _settingsShell?.IsWide == true };
         if (destination is "provider" or "models") RenderProviderSettings();
+        else if (destination == "transcription") RenderTranscriptionSettings();
+        else if (destination == "websearch") RenderWebSearch(_settingsPage);
+        else if (destination == "imagegen") RenderImageGenerationSettings();
+        else if (destination == "plan") RenderPlanSettings(_settingsPage);
+        else if (destination == "subagent") RenderSubagentSettings(_settingsPage);
         else if (destination == "shell") RenderShellAccess();
         else if (destination == "titlegen") RenderTitleSettings();
         else if (destination == "automation") RenderAutomationSettings();

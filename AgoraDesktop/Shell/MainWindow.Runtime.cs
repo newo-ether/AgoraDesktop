@@ -49,17 +49,26 @@ public partial class MainWindow
         try
         {
             var data = await Task.Run(async () => (
-                Conversations: _runtime.Store.ReadConversations(),
-                Generating: _runtime.Store.ReadGeneratingConversations(),
+                Conversations: _runtime.Store.ReadConversations(creationOrder: true),
+                Generating: _runtime.ReadGeneratingConversations(),
                 Graph: recover ? await _runtime.OpenAsync(id) : _runtime.Store.ReadSnapshot(id)));
             if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return;
-            _conversations = data.Conversations;
+            _agentChats = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) != null).ToArray();
+            _conversations = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) == null)
+                .OrderByDescending(c => c.LastUpdated).ThenBy(c => c.Id, StringComparer.Ordinal).ToArray();
             _generatingConversations = data.Generating;
             _graph = data.Graph;
+            if (_graph == null && _agentParent != null && _conversations.FirstOrDefault(c => c.Id == _agentParent) is { } parent)
+            {
+                SelectConversation(parent);
+                Notice(UiText.Get("This subagent was deleted by its parent conversation."));
+                return;
+            }
             if (_graph is { } loaded)
             {
                 if (loaded.Conversation.ModelId != _presentedModel) RefreshChatModel(loaded.Conversation.ModelId);
             }
+            RefreshToolsRow();
             RenderConversations();
             RenderGraph();
             _loadingConversation = false;
@@ -266,6 +275,7 @@ public partial class MainWindow
         try { await _runtime.DisposeAsync(); }
         catch (Exception error) { Notice("Exit could not settle all writes: " + error.GetType().Name); }
         _runtime.Store.Changed -= OnStoreChanged;
+        _runtime.AgentActivityChanged -= OnStoreChanged;
         _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
         _runtime.Questions.Changed -= ShellInteractionChanged;
     }

@@ -32,7 +32,7 @@ public partial class MainWindow
 
     private void InitializeComposerAttachments()
     {
-        _runtime.ConfigureImagePreparer(DesktopImageImporter.PrepareAsync);
+        _runtime.ConfigureImagePreparer(_runtime.PrepareDraftImageAsync);
         DraftInput.PastingFromClipboard += ComposerPasting;
         _runtime.ComposerDraftChanged += OnComposerDraftChanged;
         Closed += (_, _) => _runtime.ComposerDraftChanged -= OnComposerDraftChanged;

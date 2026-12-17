@@ -60,7 +60,7 @@
         </Border>
       </Grid>
       <local:WebSnackbar x:Name="Snackbar" ZIndex="2" Margin="0,0,0,2" />
-      <StackPanel x:Name="InteractionHost" IsVisible="False" ZIndex="3" MaxWidth="816" Margin="12,0,12,8"
+      <local:WebToolsRow x:Name="InteractionHost" IsVisible="False" ZIndex="3" MaxWidth="832" Margin="4,0,4,0"
                   VerticalAlignment="Bottom" HorizontalAlignment="Stretch" />
       <Grid x:Name="ScrollBottomSlot" ZIndex="2" Width="48" Height="48" IsVisible="False"
             HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,8">

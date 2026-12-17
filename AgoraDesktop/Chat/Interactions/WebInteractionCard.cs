@@ -14,6 +14,7 @@ public sealed class WebInteractionCard : Panel
     private readonly bool _reducedMotion;
     private FrameTimer? _motion;
     private double _fold;
+    internal bool Expanded { get; private set; }
     private double _fullWidth;
 
     public WebInteractionCard(Control full, Button capsule, Button minimize, bool folded, bool reducedMotion)
@@ -21,10 +22,15 @@ public sealed class WebInteractionCard : Panel
         Name = "InteractionCard";
         HorizontalAlignment = HorizontalAlignment.Center;
         _reducedMotion = reducedMotion;
+        Expanded = !folded;
         _fold = folded ? 1 : 0;
+        // The fold clock writes opacity every frame. A second Material button
+        // transition would keep restarting and leave an empty pill after folding.
+        capsule.Transitions = [];
+        minimize.Transitions = [];
         _faces = new Faces(full, capsule, minimize);
-        _surface = new Border { Name = "InteractionSurface", CornerRadius = new CornerRadius(24), ClipToBounds = true,
-            BoxShadow = BoxShadows.Parse("0 2 8 0 #33000000"), Child = _faces };
+        _surface = new Border { Name = "InteractionSurface", CornerRadius = new CornerRadius(24), BoxShadow = BoxShadows.Parse("0 2 3 0 #4D000000, 0 6 10 4 #26000000"),
+            Child = new Border { CornerRadius = new CornerRadius(24), ClipToBounds = true, Child = _faces } };
         _surface.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceHigh"));
         Children.Add(_surface);
         Draw();
@@ -33,6 +39,7 @@ public sealed class WebInteractionCard : Panel
 
     public void SetFolded(bool folded)
     {
+        Expanded = !folded;
         _motion?.Stop();
         _faces.Full.IsHitTestVisible = _faces.Minimize.IsHitTestVisible = !folded;
         _faces.Capsule.IsHitTestVisible = folded;

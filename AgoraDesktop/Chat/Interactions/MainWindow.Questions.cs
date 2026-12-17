@@ -29,7 +29,7 @@ public partial class MainWindow
         var panel = new StackPanel { Spacing = 0 };
         panel.Children.Add(new TextBlock { Text = question.Question, FontSize = 14, LineHeight = 20,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
-        var text = new TextBox { Name = "QuestionAnswer", Text = answer.Text ?? "", PlaceholderText = "Your answer",
+        var text = new TextBox { Name = "QuestionAnswer", Text = answer.Text ?? "", PlaceholderText = UiText.Get("Your answer..."),
             Classes = { "materialField", "interactionAnswer" }, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             IsVisible = draft.Own[page], MaxHeight = 114, Margin = new Thickness(0, 10, 0, 0) };
         var optionControls = new List<ToggleButton>();
@@ -77,7 +77,7 @@ public partial class MainWindow
         }
         if (question.Options.Count != 0)
         {
-            var own = Choice("Answer in your own words", draft.Own[page]);
+            var own = Choice(UiText.Get("Answer in your own words"), draft.Own[page]);
             own.Name = "CustomAnswerChoice";
             own.IsCheckedChanged += (_, _) =>
             {

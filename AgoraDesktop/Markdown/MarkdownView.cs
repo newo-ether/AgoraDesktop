@@ -21,7 +21,7 @@ public sealed partial class MarkdownView : StackPanel
     private static readonly MarkdownPipeline DollarPipeline = CreatePipeline(true);
     private static MarkdownPipeline CreatePipeline(bool dollar)
     {
-        var builder = new MarkdownPipelineBuilder().UsePipeTables().UseEmphasisExtras().UseAutoLinks().UseTaskLists();
+        var builder = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().UseEmphasisExtras().UseAutoLinks().UseTaskLists();
         builder.Extensions.Add(new MarkdownMathExtension(dollar));
         return builder.Build();
     }
@@ -70,7 +70,8 @@ public sealed partial class MarkdownView : StackPanel
     {
         ArgumentNullException.ThrowIfNull(source);
         Dispatcher.UIThread.VerifyAccess();
-        bool changed = _source != source;
+        bool changed = _source != source || _citationsChanged;
+        _citationsChanged = false;
         _source = source;
         _streaming = streaming;
         foreach (var text in _text) text.IsHitTestVisible = !streaming;
@@ -94,7 +95,7 @@ public sealed partial class MarkdownView : StackPanel
             while (true)
             {
                 long revision = _revision;
-                string source = _source;
+                string source = _withholdWrapper && _streaming ? StreamingPrefix(_source) : _source;
                 bool wrapCode = _wrapCode;
                 var pipeline = _inlineDollar ? DollarPipeline : Pipeline;
                 var parsed = await Task.Run(() =>
@@ -122,6 +123,7 @@ public sealed partial class MarkdownView : StackPanel
 
     private void Publish((Block Block, string Signature)[] parsed, string source)
     {
+        PlanCitations(parsed.Select(p => p.Block), source);
         int previousEnd = -1;
         var next = new List<(string Signature, Control Control, int Tail)>();
         for (int index = 0; index < parsed.Length; index++)
@@ -130,7 +132,7 @@ public sealed partial class MarkdownView : StackPanel
             int newlines = CountBreaks(source, previousEnd + 1, block.Span.Start);
             int tail = index == parsed.Length - 1 ? CountBreaks(source, block.Span.End + 1, source.Length) : 0;
             double gap = _thought ? 5 : 8;
-            signature = $"{newlines}:{signature}";
+            signature = $"{_citationRevision}:{newlines}:{signature}";
             Control control;
             if (index < _blocks.Count && _blocks[index].Signature == signature)
             {

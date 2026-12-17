@@ -26,7 +26,7 @@ public partial class MainWindow
         string mode = StringValue(display, "toolCallDisplayMode");
         if (mode is not ("compact" or "timeline")) mode = "grouped_timeline";
         bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
-        bool live = row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+        bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         bool autoExpand = mode == "grouped_timeline" && !sheet &&
             (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
         var visible = blocks.Where(segment => IsInfoSegment(segment) ||
@@ -40,14 +40,15 @@ public partial class MainWindow
             if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0, live && !IsInfoSegment(visible[^1])));
             return;
         }
-        int detail = 0, answerIndex = 0;
+        int detail = 0, answerIndex = 0, answerOffset = 0;
         for (int index = 0; index < visible.Length; index++)
         {
             var segment = visible[index];
             if (!IsInfoSegment(segment))
             {
-                content.Children.Add(AnswerMarkdown(row, StringValue(segment, "content"), answerIndex++,
-                    live && index == visible.Length - 1));
+                var answer = StringValue(segment, "content");
+                content.Children.Add(AnswerMarkdown(row, answer, answerIndex++, live && index == visible.Length - 1, answerOffset));
+                answerOffset += answer.Length;
                 continue;
             }
             bool afterAnswer = index > 0 && !IsInfoSegment(visible[index - 1]);
@@ -96,7 +97,7 @@ public partial class MainWindow
             var surface = new WebTimelineSurface { HorizontalAlignment = HorizontalAlignment.Stretch };
             surface.Bind(BackgroundProperty, this.GetResourceObservable("Tonal2"));
             bool entering = _auxiliaryAppearances.Add("card:" + row.Id + ":" + index) &&
-                row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+                row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
             card = (surface, new WebSegmentAppearance(surface, entering,
                 StringValue(segment, "type") is "tool" or "hosted_tool", ReducedMotion));
             _infoCards.Add(key, card);

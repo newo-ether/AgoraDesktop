@@ -28,6 +28,7 @@ public partial class MainWindow
         var values = _runtime.ReadGenerationDefaults();
         var body = _settingsPage.Body; body.Children.Clear();
         AddGenerationControls(body);
+        AddImageQuality(body);
         string[] fields = ["temperature", "maxTokens", "topP", "frequencyPenalty", "presencePenalty"];
         string[] titles = ["Temperature", "Max Output Tokens", "Top P", "Frequency Penalty", "Presence Penalty"];
         string[] descriptions = ["Controls randomness (0.0 = deterministic, 2.0 = creative)", "Maximum tokens in response", "Nucleus sampling threshold (0.0-1.0)",

@@ -41,6 +41,7 @@ public partial class MainWindow
             blocks.Insert(0, JsonSerializer.SerializeToElement(new { type = "thought", content = thought }));
         if (!hasAnswer && text.Length != 0) blocks.Add(JsonSerializer.SerializeToElement(new { type = "answer", content = text }));
         RenderAssistantBlocks(content, row, blocks);
+        if (ToolAttachments(blocks) is { } media) content.Children.Add(media);
         AddGenerationActivity(content, row, blocks);
         content.Children.Add(MessageActionHost(row));
         return content;
@@ -107,7 +108,7 @@ public partial class MainWindow
         string key = row.Id + ":" + index;
         bool expanded = ApplyGroupExpansion(key, autoActive, autoExpand);
         var (title, liveBase, tool) = GroupTitle(row, segments, current);
-        bool live = row.Status is StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
+        bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
         var display = _runtime.Settings.Read().Element;
         bool sheet = StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet" &&
             StringValue(display, "toolCallDisplayMode") != "timeline";
@@ -165,6 +166,8 @@ public partial class MainWindow
         .Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
     private static string ToolSummary(JsonElement segment) => StringValue(segment, "toolState") switch
     {
+        "running" when segment.TryGetProperty("toolProgressPercent", out var percent) => $"{StringValue(segment, "content")} · {percent.GetInt32()}%",
+        "running" when StringValue(segment, "content").TrimEnd() is { Length: > 0 } output => output[(output.LastIndexOf('\n') + 1)..],
         "calling" or "running" => "Running\u2026", "stopped" => "Stopped", "failed" => StringValue(segment, "toolResult", "Failed"),
         "empty" => "No result returned", "background_running" => "Running in background", _ => "Completed"
     };

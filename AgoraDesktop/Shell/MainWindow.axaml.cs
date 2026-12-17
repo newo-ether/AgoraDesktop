@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -46,6 +47,7 @@ public partial class MainWindow : Window
             _modelSyncStop.Cancel();
             _modelSyncStop.Dispose();
             _runtime.Store.Changed -= OnStoreChanged;
+            _runtime.AgentActivityChanged -= OnStoreChanged;
             _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
             _runtime.Questions.Changed -= ShellInteractionChanged;
         };
@@ -75,6 +77,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => UpdateDrawer();
         KeyDown += HandleKey;
         _runtime.Store.Changed += OnStoreChanged;
+        _runtime.AgentActivityChanged += OnStoreChanged;
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
         Opened += async (_, _) => await ReloadAsync();
@@ -93,6 +96,11 @@ public partial class MainWindow : Window
 
     private void ToggleDrawer(object? sender, RoutedEventArgs e)
     {
+        if (_agentParent != null && _conversations.FirstOrDefault(c => c.Id == _agentParent) is { } parent)
+        {
+            SelectConversation(parent);
+            return;
+        }
         _drawerOpen = !_drawerOpen;
         if (ClientSize.Width > 960)
         {
@@ -201,6 +209,7 @@ public partial class MainWindow : Window
         UpdateChatTitle();
         RestoreComposerDraft(conversation?.Id ?? "new-chat");
         RenderGraph();
+        RefreshToolsRow();
         RenderShellInteraction();
         MessageScroll.Offset = default;
         RenderConversations();

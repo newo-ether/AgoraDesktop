@@ -43,11 +43,12 @@ public partial class MainWindow
         {
             _interactionAppearance?.Hide(() =>
             {
-                InteractionHost.IsVisible = false;
-                InteractionHost.Children.Clear();
+                InteractionHost.Children.Remove(_interactionAppearance!);
                 _interactionAppearance = null;
+                InteractionHost.IsVisible = InteractionHost.Children.Count > 0;
+                if (!InteractionHost.IsVisible) InteractionHost.ResetLift();
             });
-            if (_interactionAppearance is null) InteractionHost.IsVisible = false;
+            if (_interactionAppearance is null && InteractionHost.Children.Count == 0) InteractionHost.IsVisible = false;
             _interactionPages.Remove(_conversationId);
             _foldedInteractions.Remove(_conversationId);
             _interactionPageBody = null;
@@ -104,14 +105,14 @@ public partial class MainWindow
             code.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
             stack.Children.Add(code);
             var trust = new CheckBox { Name = "TrustShellServer", Content = new TextBlock {
-                Text = "Trust this server for this app session", TextWrapping = TextWrapping.Wrap },
+                Text = UiText.Get("Always allow this server"), TextWrapping = TextWrapping.Wrap },
                 Classes = { "interactionChoice" }, IsChecked = _shellTrust.GetValueOrDefault(shell.Id) };
             trust.IsCheckedChanged += (_, _) => _shellTrust[shell.Id] = trust.IsChecked == true;
             stack.Children.Add(trust);
             body = stack;
             var deny = InteractionAction("Deny", "DenyShell");
             deny.Classes.Add("denyAction");
-            var allow = InteractionAction("Allow", "AllowShell", true);
+            var allow = InteractionAction("Allow once", "AllowShell", true);
             void Resolve(bool accepted)
             {
                 if (!_runtime.ShellConfirmation.Resolve(shell.Id, accepted, trust.IsChecked == true)) return;
@@ -133,7 +134,7 @@ public partial class MainWindow
         if (_interactionPageBody!.Parent is Panel previous) previous.Children.Remove(_interactionPageBody);
         _interactionPageBody.Show(body, _interactionPageDirection, ReducedMotion || _foldedInteractions.Contains(_conversationId));
         _interactionPageDirection = 0;
-        _interactionAppearance.Show(InteractionCard(current.Shell is null ? "Ask User" : "Shell confirmation",
+        _interactionAppearance.Show(InteractionCard(UiText.Get(current.Shell is null ? "Ask User" : "Approval"),
             current.Shell is null ? HelpGeometry : TerminalGeometry, current.Shell?.Server,
             pages.Count > 1 ? $"{page + 1} / {pages.Count}" : "", _interactionPageBody, actions, busy));
     }

@@ -121,9 +121,9 @@ public partial class MainWindow
         if (expanded) ComposerHost.Margin = new Thickness(0, top, 0, 0);
         ComposerBackdrop.Margin = new Thickness(0, top, 0, 0);
         double bottom = expanded ? 8 : ComposerHost.Bounds.Height + 8;
-        MessageColumn.Margin = new Thickness(8, 140, 8, bottom);
+        MessageColumn.Margin = new Thickness(8, 140, 8, bottom + InteractionHost.Inset);
         Snackbar.Margin = new Thickness(0, 0, 0, bottom - 8 + 2);
-        InteractionHost.Margin = new Thickness(12, 0, 12, Math.Max(0, ComposerHost.Bounds.Height - 4));
+        InteractionHost.Margin = new Thickness(4, 0, 4, Math.Max(0, ComposerHost.Bounds.Height - 12));
         // ChatWelcomeContent positions the top of the headline using half the 64dp app bar.
         double welcomeTop = Math.Max(0, (Chat.Bounds.Height + 32 - ComposerHost.Bounds.Height) / 2);
         Welcome.Margin = new Thickness(24, welcomeTop, 24, 0);

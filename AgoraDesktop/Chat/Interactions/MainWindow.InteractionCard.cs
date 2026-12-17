@@ -38,7 +38,7 @@ public partial class MainWindow
         var capsuleIcon = ChatIcon(geometry, 18);
         capsuleIcon.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
         capsuleBody.Children.Add(capsuleIcon);
-        capsuleBody.Children.Add(new TextBlock { Text = server is null ? "Ask User" : "Approval required",
+        capsuleBody.Children.Add(new TextBlock { Text = title,
             FontSize = 14, LineHeight = 20, LetterSpacing = .1, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
         var expand = ChatIcon(ExpandGeometry, 18);
         expand.Margin = new Thickness(2, 0, 0, 0);
@@ -56,14 +56,14 @@ public partial class MainWindow
         capsule.Click += (_, e) =>
         {
             e.Handled = true; _foldedInteractions.Remove(_conversationId);
-            card.SetFolded(false); minimize.Focus();
+            InteractionHost.RevealEditor(); card.SetFolded(false); minimize.Focus();
         };
         return card;
     }
 
     private static Button InteractionAction(string label, string name, bool filled = false)
     {
-        var button = new Button { Name = name, Content = new TextBlock { Text = label, FontSize = 14,
+        var button = new Button { Name = name, Content = new TextBlock { Text = UiText.Get(label), FontSize = 14,
             LineHeight = 20, FontWeight = FontWeight.Medium, LetterSpacing = .1 },
             Classes = { "preview", "textAction", "interactionAction" } };
         if (filled) button.Classes.Add("filledAction");

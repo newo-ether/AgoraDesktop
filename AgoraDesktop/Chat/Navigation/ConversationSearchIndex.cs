@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 
 public static class ConversationSearchIndex
 {
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().UsePipeTables().Build();
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().Build();
 
     public static IReadOnlyList<WebSearchMatch> Find(DurableGraphSnapshot graph, string query)
     {
@@ -26,7 +26,14 @@ public static class ConversationSearchIndex
                 segments.EnumerateArray().Any(segment => segment.TryGetProperty("toolResult", out _))) continue;
             string source = row.Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";
             var hidden = new List<(int Start, int End)>();
-            if (row.Role == StoredMessageRole.Model) Visit(Markdown.Parse(source, Pipeline), source, hidden);
+            if (row.Role == StoredMessageRole.Model)
+            {
+                var document = Markdown.Parse(source, Pipeline);
+                Visit(document, source, hidden);
+                if (row.Payload.Json.Contains("citation", StringComparison.Ordinal))
+                    foreach (var run in MarkdownView.CitationRuns(document, source, AnswerCitations.Read(row.Payload.Element), 0))
+                        if (run.Start < run.End) hidden.Add((run.Start, run.End));
+            }
             int from = 0;
             while (from <= source.Length - query.Length)
             {

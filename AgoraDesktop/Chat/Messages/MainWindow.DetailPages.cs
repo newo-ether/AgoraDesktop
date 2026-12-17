@@ -40,7 +40,7 @@ public partial class MainWindow
 
     private string SegmentTitle(JsonElement segment) => StringValue(segment, "type") switch
     {
-        "tool" or "hosted_tool" => ToolDisplayName(StringValue(segment, "toolName")),
+        "tool" or "hosted_tool" => SearchOrToolTitle(segment),
         "transcription" => "Image transcription",
         _ => "Thinking"
     };

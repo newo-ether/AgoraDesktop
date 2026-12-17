@@ -18,7 +18,7 @@ public partial class MainWindow
         foreach (var (row, entrance) in _messageRows.Values)
         {
             if (entrance.Child is not { } content) continue;
-            bool live = row.Status is Agora.Storage.StoredMessageStatus.Sending or Agora.Storage.StoredMessageStatus.Thinking or Agora.Storage.StoredMessageStatus.ToolCalling;
+            bool live = row.Status is Agora.Storage.StoredMessageStatus.Transcribing or Agora.Storage.StoredMessageStatus.Sending or Agora.Storage.StoredMessageStatus.Thinking or Agora.Storage.StoredMessageStatus.ToolCalling;
             var targets = row.Role == Agora.Storage.StoredMessageRole.User && !row.Id.StartsWith("compact_", System.StringComparison.Ordinal)
                 ? content.GetLogicalDescendants().OfType<Control>().Where(control => control.Name is "UserBubble" or "MessageActionsHost")
                 : new[] { content };

@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -16,8 +18,20 @@ public partial class MainWindow
     private WebAttachmentViewer? _attachmentViewer;
 
     private Control? UserAttachments(StoredMessage row, bool hasText)
+        => AttachmentStrip(MessageAttachments.Read(row), hasText);
+
+    private Control? ToolAttachments(IEnumerable<JsonElement> blocks, WebPageDialog? parent = null)
     {
-        var attachments = MessageAttachments.Read(row);
+        var items = blocks.Where(b => b.TryGetProperty("toolImages", out var images) && images.ValueKind == JsonValueKind.Array)
+            .SelectMany(b => b.GetProperty("toolImages").EnumerateArray())
+            .Where(x => x.ValueKind == JsonValueKind.Object)
+            .Select(x => StringValue(x, "path")).Where(path => path.Length > 0)
+            .Select(path => new MessageAttachment(path, System.IO.Path.GetFileName(path), "image", false)).ToArray();
+        return AttachmentStrip(items, true, parent);
+    }
+
+    private Control? AttachmentStrip(IReadOnlyList<MessageAttachment> attachments, bool hasText, WebPageDialog? parent = null)
+    {
         if (attachments.Count == 0) return null;
         string root = System.IO.Path.Combine(_runtime.Paths.Root, "media");
         var media = attachments.Where(item => !item.Unavailable && item.Type != "file").ToArray();
@@ -50,7 +64,7 @@ public partial class MainWindow
             else frame.Child = new Grid { Children = { new WebIcon { Data = StreamGeometry.Parse(WebAttachmentImage.ImageGeometry),
                 Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } } };
             thumbnail.Content = frame;
-            thumbnail.Click += async (_, e) => { e.Handled = true; await OpenAttachmentViewerAsync(item.Type == "file" ? [item] : media, item.Type == "file" ? 0 : index, root); };
+            thumbnail.Click += async (_, e) => { e.Handled = true; await OpenAttachmentViewerAsync(item.Type == "file" ? [item] : media, item.Type == "file" ? 0 : index, root, parent); };
             if (!captioned) { strip.Children.Add(thumbnail); continue; }
             var column = new StackPanel { Name = "UserAttachmentColumn", Width = 72, HorizontalAlignment = HorizontalAlignment.Center };
             thumbnail.HorizontalAlignment = HorizontalAlignment.Center;

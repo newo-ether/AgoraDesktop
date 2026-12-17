@@ -36,8 +36,8 @@ public partial class MainWindow
     {
         if (row.Role == StoredMessageRole.Model)
         {
-            bool live = row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
-            ((WebAssistantActions)host.Children[0]).Update(live ? null : MessageActions(row), !live,
+            bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+            ((WebAssistantActions)host.Children[0]).Update(live ? null : AnswerActions(row), !live,
                 live && !row.Payload.Element.TryGetProperty("statusDetail", out _) && StringValue(row.Payload.Element, "text").Length > 0, ReducedMotion);
             host.IsVisible = row.Status != StoredMessageStatus.Error;
         }
@@ -48,7 +48,7 @@ public partial class MainWindow
         }
     }
 
-    private MarkdownView AnswerMarkdown(StoredMessage row, string answer, int segment, bool streaming)
+    private MarkdownView AnswerMarkdown(StoredMessage row, string answer, int segment, bool streaming, int sourceOffset = 0)
     {
         var key = (row.Id, segment);
         if (!_markdownBodies.TryGetValue(key, out var view))
@@ -57,6 +57,10 @@ public partial class MainWindow
             view.Rendered += PaintThreadSearch;
         }
         if (view.Parent is Panel parent) parent.Children.Remove(view);
+        bool active = row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped);
+        view.SetCitations(row.Payload.Json.Contains("citation", StringComparison.Ordinal)
+            ? AnswerCitations.Read(row.Payload.Element) : [], sourceOffset, OpenSources,
+            active && row.Payload.Json.Contains("deepSeekEndpoint", StringComparison.Ordinal));
         view.Update(answer, streaming);
         return view;
     }
@@ -72,7 +76,8 @@ public partial class MainWindow
 
         var payload = row.Payload.Element;
         var old = previous.Payload.Element;
-        if (payload.TryGetProperty("statusDetail", out _) ||
+        if (row.Status == StoredMessageStatus.Success && payload.TryGetProperty("deepSeekEndpoint", out _) ||
+            payload.TryGetProperty("statusDetail", out _) ||
             payload.TryGetProperty("retryAttempt", out var retry) && retry.TryGetInt32(out int count) && count > 0 ||
             !payload.TryGetProperty("segments", out var blocks) || blocks.ValueKind != JsonValueKind.Array ||
             !old.TryGetProperty("segments", out var prior) || prior.ValueKind != JsonValueKind.Array ||
@@ -141,7 +146,7 @@ public partial class MainWindow
                 bool unseen = _knownMessageRows.Add(row.Id);
                 bool entering = unseen && !_loadingConversation && (row.Role == StoredMessageRole.User
                     ? row.Id == newestUser?.Id && (generating || sent)
-                    : row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
+                    : row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
                         sent && row.ParentId == newestUser?.Id ||
                         _branchVisual?.TargetUser is { } target && row.ParentId == target);
                 cached = (row, new WebMessageEntrance(MessageRow(row), entering, opaque) { Tag = row.Id });

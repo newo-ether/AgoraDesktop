@@ -14,6 +14,8 @@ public sealed class WebInteractionAppearance : Decorator
     private double _progress;
     private double _height;
     private bool _visible;
+    internal double FullHeight => _height;
+    internal double Spatial => _reduced ? _visible ? 1 : 0 : _progress;
 
     public WebInteractionAppearance(bool reduced)
     {
@@ -44,7 +46,7 @@ public sealed class WebInteractionAppearance : Decorator
     {
         _motion?.Stop();
         double from = _progress;
-        if (_reduced) { _progress = target; Draw(); completed?.Invoke(); return; }
+        Draw();
         var started = DateTime.UtcNow;
         var easing = MotionClock.Standard;
         _motion = new FrameTimer(this, () =>
@@ -62,7 +64,7 @@ public sealed class WebInteractionAppearance : Decorator
     private void Draw()
     {
         if (Child is { } card) card.Opacity = _progress;
-        _scale.ScaleX = _scale.ScaleY = .9 + .1 * _progress;
+        _scale.ScaleX = _scale.ScaleY = _reduced ? 1 : .96 + .04 * _progress;
         InvalidateMeasure();
     }
 
@@ -70,7 +72,7 @@ public sealed class WebInteractionAppearance : Decorator
     {
         Child?.Measure(new Size(availableSize.Width, double.PositiveInfinity));
         _height = Child?.DesiredSize.Height ?? 0;
-        return new Size(Child?.DesiredSize.Width ?? 0, _height * _progress);
+        return new Size(Child?.DesiredSize.Width ?? 0, _height * Spatial);
     }
 
     protected override Size ArrangeOverride(Size finalSize)

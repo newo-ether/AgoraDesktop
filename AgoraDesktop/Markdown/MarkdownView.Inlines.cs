@@ -25,19 +25,22 @@ public sealed partial class MarkdownView
         text.SetSourcePositions(sourcePositions.ToArray());
         var formulaSources = new List<(int Position, string Source)>();
         int formulaPosition = 0;
+        bool hasFormula = false;
         void FormulaSources(InlineCollection collection)
         {
             foreach (var item in collection)
                 if (item is Run run) formulaPosition += run.Text?.Length ?? 0;
                 else if (item is Span span) FormulaSources(span.Inlines);
                 else if (item is InlineUIContainer { Child: Control { Tag: MarkdownMathInline math } })
-                { formulaSources.Add((formulaPosition++, math.Original)); }
+                { hasFormula = true; formulaSources.Add((formulaPosition++, math.Original)); }
+                else if (item is InlineUIContainer { Child: Control { Tag: CitationTag alt } })
+                { formulaSources.Add((formulaPosition++, alt.Text)); }
                 else formulaPosition++;
         }
         FormulaSources(text.Inlines);
         text.SetFormulaSources(formulaSources);
         // Fixed prose line heights clip embedded formulas and their shared text baseline.
-        if (formulaSources.Count > 0) text.LineHeight = double.NaN;
+        if (hasFormula) text.LineHeight = double.NaN;
         Point? pressed = null;
         text.PointerPressed += (_, e) =>
         {
@@ -73,7 +76,11 @@ public sealed partial class MarkdownView
                     if (formula is null) AppendRun(target, math.Original, ref position);
                     else { target.Add(formula); position++; }
                     break;
-                case LiteralInline literal: AppendRun(target, literal.Content.ToString(), ref position); break;
+                case LiteralInline literal:
+                    foreach (var part in LiteralParts(literal))
+                        if (part.Chip is { } chip) InsertCitation(target, chip, ref position);
+                        else AppendRun(target, part.Text, ref position);
+                    break;
                 case HtmlEntityInline entity: AppendRun(target, entity.Transcoded.ToString(), ref position); break;
                 case HtmlInline html: AppendRun(target, html.Tag, ref position); break;
                 case LineBreakInline line: AppendRun(target, line.IsHard ? "\n" : " ", ref position); break;
@@ -86,6 +93,8 @@ public sealed partial class MarkdownView
                     else if (emphasis.DelimiterCount >= 2) span.FontWeight = FontWeight.Bold;
                     else span.FontStyle = FontStyle.Italic;
                     AddInlines(emphasis, span.Inlines, source, links, ref position); target.Add(span); break;
+                case LinkInline link when _wrappers.TryGetValue(link.Span.Start, out var group):
+                    InsertCitation(target, group, ref position); break;
                 case LinkInline link:
                     int start = position;
                     var label = new Span();
@@ -128,12 +137,19 @@ public sealed partial class MarkdownView
                     if (!math.Rendered) Map(math.Original, math.Span.Start, true);
                     else positions.Add(-1);
                     break;
+                case LinkInline link when _wrappers.TryGetValue(link.Span.Start, out var group):
+                    if (group.Length > 0) positions.Add(-1);
+                    break;
                 case LinkInline { IsImage: true } image:
                     int before = positions.Count; MapInlineSource(image, positions);
                     for (int index = before; index < positions.Count; index++) positions[index] = -1;
                     break;
                 case ContainerInline nested: MapInlineSource(nested, positions); break;
-                case LiteralInline literal: Map(literal.Content.ToString(), literal.Span.Start, true); break;
+                case LiteralInline literal:
+                    foreach (var part in LiteralParts(literal))
+                        if (part.Chip is not null) positions.Add(-1);
+                        else Map(part.Text, part.Start, true);
+                    break;
                 case HtmlEntityInline entity: Map(entity.Transcoded.ToString(), entity.Span.Start, false); break;
                 case HtmlInline html: Map(html.Tag, html.Span.Start, true); break;
                 case LineBreakInline line: Map(line.IsHard ? "\n" : " ", line.Span.Start, false); break;

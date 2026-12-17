@@ -15,7 +15,7 @@ public partial class MainWindow
     private void AddGenerationActivity(StackPanel content, StoredMessage row, List<JsonElement> blocks)
     {
         var payload = row.Payload.Element;
-        bool live = row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+        bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         bool answer = blocks.Any(segment => StringValue(segment, "type") == "answer" &&
             !string.IsNullOrWhiteSpace(StringValue(segment, "content")));
         bool info = blocks.Any(segment => IsInfoSegment(segment) &&

@@ -85,7 +85,8 @@ public partial class MainWindow
     }
     private async Task CopyMessageAsync(StoredMessage row)
     {
-        try { if (Clipboard is not null) await Clipboard.SetTextAsync(StringValue(row.Payload.Element, "text")); }
+        try { if (Clipboard is not null) await Clipboard.SetTextAsync(row.Role == StoredMessageRole.Model
+            ? AnswerCitations.Copy(row.Payload.Element) : StringValue(row.Payload.Element, "text")); }
         catch (Exception error) { Notice("Could not copy text: " + error.GetType().Name); }
     }
     private async Task DeleteMessageAsync(StoredMessage row, StoredMessage anchor, DurableGraphSnapshot graph)

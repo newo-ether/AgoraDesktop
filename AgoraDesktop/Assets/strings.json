@@ -1,4 +1,30 @@
 {
+  "%1$d Running": {
+    "zh": "%1$d 个运行中",
+    "zh-Hant": "%1$d 個執行中",
+    "de": "%1$d aktiv",
+    "ru": "Выполняется %1$d",
+    "ja": "%1$d 件実行中",
+    "ko": "%1$d개 실행 중",
+    "ar": "قيد التشغيل %1$d",
+    "vi": "%1$d đang chạy",
+    "es": "%1$d en ejecución",
+    "fr": "%1$d en cours",
+    "pt-BR": "%1$d em execução"
+  },
+  "%1$d Subagents": {
+    "zh": "%1$d 个子代理",
+    "zh-Hant": "%1$d 個子代理",
+    "de": "%1$d Unteragenten",
+    "ru": "Субагенты (%1$d)",
+    "ja": "サブエージェント %1$d 件",
+    "ko": "하위 에이전트 %1$d개",
+    "ar": "الوكلاء الفرعيون (%1$d)",
+    "vi": "%1$d tác nhân phụ",
+    "es": "%1$d subagentes",
+    "fr": "%1$d sous-agents",
+    "pt-BR": "%1$d subagentes"
+  },
   "%1$d min": {
     "zh": "%1$d 分钟",
     "zh-Hant": "%1$d 分鐘",
@@ -74,6 +100,19 @@
     "ar": "5 أيام",
     "vi": "5 ngày"
   },
+  "AI-optimized search API. Built for LLM agents.": {
+    "zh": "面向 AI 优化的搜索 API。专为 LLM 代理构建。",
+    "zh-Hant": "面向 AI 優化的搜尋 API。專為 LLM 代理建置。",
+    "de": "KI-optimierte Such-API. Für LLM-Agenten entwickelt.",
+    "ru": "API поиска, оптимизированный для ИИ. Создан для LLM-агентов.",
+    "ja": "AI 最適化された検索 API。LLM エージェント向けに構築。",
+    "ko": "AI에 최적화된 검색 API. LLM 에이전트용으로 제작.",
+    "ar": "واجهة بحث محسّنة للذكاء الاصطناعي. مصممة لوكلاء LLM.",
+    "vi": "API tìm kiếm tối ưu hóa cho AI. Được xây dựng cho các tác nhân LLM.",
+    "es": "API de búsqueda optimizada para IA. Creada para agentes LLM.",
+    "fr": "API de recherche optimisée pour l'IA. Conçue pour les agents LLM.",
+    "pt-BR": "API de pesquisa otimizada para IA. Criada para agentes LLM."
+  },
   "API Key": {
     "zh": "API 密钥",
     "zh-Hant": "API 金鑰",
@@ -112,6 +151,58 @@
     "ko": "API 형식",
     "ar": "تنسيق API",
     "vi": "Định dạng API"
+  },
+  "API key from brave.com/search/api/": {
+    "zh": "来自 brave.com/search/api/ 的 API 密钥",
+    "zh-Hant": "來自 brave.com/search/api/ 的 API 金鑰",
+    "de": "API-Schlüssel von brave.com/search/api/",
+    "ru": "API-ключ с brave.com/search/api/",
+    "ja": "brave.com/search/api/ の API キー",
+    "ko": "brave.com/search/api/의 API 키",
+    "ar": "مفتاح API من brave.com/search/api/",
+    "vi": "Khóa API từ brave.com/search/api/",
+    "es": "Clave de API de brave.com/search/api/",
+    "fr": "Clé d'API depuis brave.com/search/api/",
+    "pt-BR": "Chave de API de brave.com/search/api/"
+  },
+  "API key from kagi.com/api/keys": {
+    "zh": "来自 kagi.com/api/keys 的 API 密钥",
+    "zh-Hant": "來自 kagi.com/api/keys 的 API 金鑰",
+    "de": "API-Schlüssel von kagi.com/api/keys",
+    "ru": "API-ключ с kagi.com/api/keys",
+    "ja": "kagi.com/api/keys の API キー",
+    "ko": "kagi.com/api/keys의 API 키",
+    "ar": "مفتاح API من kagi.com/api/keys",
+    "vi": "Khóa API từ kagi.com/api/keys",
+    "es": "Clave de API de kagi.com/api/keys",
+    "fr": "Clé d'API depuis kagi.com/api/keys",
+    "pt-BR": "Chave de API de kagi.com/api/keys"
+  },
+  "API key from serper.dev": {
+    "zh": "来自 serper.dev 的 API 密钥",
+    "zh-Hant": "來自 serper.dev 的 API 金鑰",
+    "de": "API-Schlüssel von serper.dev",
+    "ru": "API-ключ с serper.dev",
+    "ja": "serper.dev の API キー",
+    "ko": "serper.dev의 API 키",
+    "ar": "مفتاح API من serper.dev",
+    "vi": "Khóa API từ serper.dev",
+    "es": "Clave de API de serper.dev",
+    "fr": "Clé d'API depuis serper.dev",
+    "pt-BR": "Chave de API de serper.dev"
+  },
+  "API key from tavily.com": {
+    "zh": "来自 tavily.com 的 API 密钥",
+    "zh-Hant": "來自 tavily.com 的 API 金鑰",
+    "de": "API-Schlüssel von tavily.com",
+    "ru": "API-ключ с tavily.com",
+    "ja": "tavily.com の API キー",
+    "ko": "tavily.com의 API 키",
+    "ar": "مفتاح API من tavily.com",
+    "vi": "Khóa API từ tavily.com",
+    "es": "Clave de API de tavily.com",
+    "fr": "Clé d'API depuis tavily.com",
+    "pt-BR": "Chave de API de tavily.com"
   },
   "API keys, base URL, and provider selection": {
     "zh": "API 密钥、基础 URL 和提供商选择",
@@ -334,6 +425,19 @@
     "ar": "إضافة ذاكرة",
     "vi": "Thêm ký ức"
   },
+  "Add Model": {
+    "zh": "添加模型",
+    "zh-Hant": "新增模型",
+    "de": "Modell hinzufügen",
+    "ru": "Добавить модель",
+    "ja": "モデルを追加",
+    "ko": "모델 추가",
+    "ar": "إضافة نموذج",
+    "vi": "Thêm mô hình",
+    "es": "Añadir modelo",
+    "fr": "Ajouter un modèle",
+    "pt-BR": "Adicionar modelo"
+  },
   "Add New Key": {
     "zh": "添加新密钥",
     "zh-Hant": "新增金鑰",
@@ -425,6 +529,19 @@
     "ar": "إضافة متغير",
     "vi": "Thêm biến"
   },
+  "Add models above to enable image transcription": {
+    "zh": "请在上方添加模型以启用图像转述",
+    "zh-Hant": "請在上方新增模型以啟用圖片轉述",
+    "de": "Füge oben Modelle hinzu, um die Bildtranskription zu aktivieren",
+    "ru": "Добавьте модели выше, чтобы включить транскрипцию изображений",
+    "ja": "画像の文字起こしを有効にするには上でモデルを追加してください",
+    "ko": "이미지 전사를 활성화하려면 위에 모델을 추가하세요",
+    "ar": "أضف نماذج أعلاه لتفعيل نسخ الصور",
+    "vi": "Thêm các mô hình ở trên để bật tính năng chuyển tả hình ảnh",
+    "es": "Añade modelos arriba para activar la transcripción de imágenes",
+    "fr": "Ajoutez des modèles ci-dessus pour activer la transcription d'images",
+    "pt-BR": "Adicione modelos acima para ativar a transcrição de imagens"
+  },
   "Added": {
     "zh": "已添加",
     "zh-Hant": "已新增",
@@ -474,6 +591,136 @@
     "ar": "اسم مستعار",
     "vi": "Tên thay thế"
   },
+  "Allow Shell to use this device": {
+    "zh": "允许 Shell 使用此设备",
+    "zh-Hant": "允許 Shell 使用此裝置",
+    "de": "Shell-Zugriff auf dieses Gerät erlauben",
+    "ru": "Разрешить Shell использовать это устройство",
+    "ja": "このデバイスの使用をシェルに許可",
+    "ko": "셸에서 이 기기 사용 허용",
+    "ar": "السماح لـ Shell باستخدام هذا الجهاز",
+    "vi": "Cho phép Shell sử dụng thiết bị này",
+    "es": "Permitir que Shell use este dispositivo",
+    "fr": "Autoriser Shell à utiliser cet appareil",
+    "pt-BR": "Permitir que o Shell use este dispositivo"
+  },
+  "Allow deletion": {
+    "zh": "允许删除子代理",
+    "zh-Hant": "允許刪除子代理",
+    "de": "Löschen von Unteragenten erlauben",
+    "ru": "Разрешить удаление субагентов",
+    "ja": "サブエージェントの削除を許可",
+    "ko": "하위 에이전트 삭제 허용",
+    "ar": "السماح بحذف الوكلاء الفرعيين",
+    "vi": "Cho phép xóa tác nhân phụ",
+    "es": "Permitir eliminar subagentes",
+    "fr": "Autoriser la suppression des sous-agents",
+    "pt-BR": "Permitir excluir subagentes"
+  },
+  "Allow models to search the web via tool calling": {
+    "zh": "允许模型通过工具调用搜索网页",
+    "zh-Hant": "允許模型透過工具呼叫搜尋網頁",
+    "de": "Modellen erlauben, über Werkzeugaufrufe im Web zu suchen",
+    "ru": "Разрешить моделям искать в сети через вызовы инструментов",
+    "ja": "ツール呼び出しによりモデルがウェブを検索できるようにする",
+    "ko": "도구 호출을 통해 모델이 웹을 검색하도록 허용",
+    "ar": "السماح للنماذج بالبحث في الويب عبر استدعاء الأدوات",
+    "vi": "Cho phép mô hình tìm kiếm web thông qua gọi công cụ",
+    "es": "Permite que los modelos busquen en la web mediante llamadas a herramientas",
+    "fr": "Permettre aux modèles de rechercher sur le web via les appels d'outils",
+    "pt-BR": "Permitir que os modelos pesquisem na web por meio de chamadas de ferramentas"
+  },
+  "Allow once": {
+    "ar": "السماح مرة واحدة",
+    "de": "Einmal zulassen",
+    "es": "Permitir una vez",
+    "fr": "Autoriser une fois",
+    "ja": "1 回のみ許可",
+    "ko": "한 번 허용",
+    "pt-BR": "Permitir uma vez",
+    "ru": "Разрешить один раз",
+    "vi": "Cho phép một lần",
+    "zh": "允许一次",
+    "zh-Hant": "允許一次"
+  },
+  "Allow the model to create, edit and delete skills": {
+    "zh": "允许模型创建、编辑和删除技能",
+    "zh-Hant": "允許模型建立、編輯和刪除技能",
+    "de": "Das Modell darf Skills erstellen, bearbeiten und löschen",
+    "ru": "Разрешить модели создавать, изменять и удалять навыки",
+    "ja": "モデルにスキルの作成、編集、削除を許可",
+    "ko": "모델이 스킬을 생성, 편집 및 삭제하도록 허용",
+    "ar": "السماح للنموذج بإنشاء المهارات وتحريرها وحذفها",
+    "vi": "Cho phép mô hình tạo, sửa và xóa kỹ năng",
+    "es": "Permitir al modelo crear, editar y eliminar habilidades",
+    "fr": "Autoriser le modèle à créer, modifier et supprimer des compétences",
+    "pt-BR": "Permitir que o modelo crie, edite e exclua habilidades"
+  },
+  "Allow the model to delegate work to separate conversations": {
+    "zh": "允许模型将工作委派到独立对话。关闭后不会停止已有子代理。",
+    "zh-Hant": "允許模型將工作委派到獨立對話。關閉後不會停止現有子代理。",
+    "de": "Dem Modell erlauben, Arbeit an isolierte Unterhaltungen zu delegieren. Beim Deaktivieren werden vorhandene Unteragenten nicht gestoppt.",
+    "ru": "Разрешить модели делегировать работу в изолированные беседы. Отключение не останавливает существующих субагентов.",
+    "ja": "モデルが独立した会話に作業を委任できるようにします。オフにしても既存のサブエージェントは停止しません。",
+    "ko": "모델이 독립된 대화에 작업을 위임하도록 허용합니다. 꺼도 기존 하위 에이전트는 중지되지 않습니다.",
+    "ar": "السماح للنموذج بتفويض العمل إلى محادثات معزولة. لا يؤدي إيقاف هذا الخيار إلى إيقاف الوكلاء الفرعيين الحاليين.",
+    "vi": "Cho phép mô hình giao việc cho các cuộc trò chuyện độc lập. Tắt tùy chọn này không dừng các tác nhân phụ hiện có.",
+    "es": "Permitir que el modelo delegue trabajo en conversaciones aisladas. Desactivar esta opción no detiene los subagentes existentes.",
+    "fr": "Autoriser le modèle à déléguer du travail à des conversations isolées. La désactivation ne met pas fin aux sous-agents existants.",
+    "pt-BR": "Permitir que o modelo delegue trabalho a conversas isoladas. Desativar não interrompe os subagentes existentes."
+  },
+  "Allow the model to delete idle subagents after receiving their results": {
+    "zh": "允许父对话永久删除空闲的子代理以释放名额。运行中的子代理和未交付的结果不会被删除。",
+    "zh-Hant": "允許父對話永久刪除閒置的子代理以釋出名額。執行中的子代理和尚未交付的結果不會被刪除。",
+    "de": "Der übergeordneten Unterhaltung erlauben, inaktive Unteragenten dauerhaft zu löschen, um Plätze freizugeben. Laufende Unteragenten und nicht zugestellte Ergebnisse werden nie gelöscht.",
+    "ru": "Разрешить родительской беседе безвозвратно удалять неактивных субагентов, чтобы освободить места. Работающие субагенты и недоставленные результаты никогда не удаляются.",
+    "ja": "親の会話がアイドル状態のサブエージェントを完全に削除して枠を空けられるようにします。実行中のサブエージェントや未配信の結果は削除されません。",
+    "ko": "상위 대화가 유휴 상태의 하위 에이전트를 영구 삭제하여 자리를 확보할 수 있도록 허용합니다. 실행 중인 하위 에이전트와 전달되지 않은 결과는 삭제되지 않습니다.",
+    "ar": "السماح للمحادثة الأصلية بحذف وكلائها الفرعيين الخاملين نهائيًا لتحرير أماكن. لا يُحذف أبدًا الوكلاء الفرعيون قيد التشغيل أو النتائج التي لم تُسلَّم.",
+    "vi": "Cho phép cuộc trò chuyện cha xóa vĩnh viễn các tác nhân phụ đang rảnh để giải phóng chỗ. Tác nhân phụ đang chạy và kết quả chưa được gửi sẽ không bao giờ bị xóa.",
+    "es": "Permite que la conversación principal elimine de forma permanente sus subagentes inactivos para liberar espacio. Nunca se eliminan subagentes en ejecución ni resultados sin entregar.",
+    "fr": "Permet à la conversation parente de supprimer définitivement ses sous-agents inactifs pour libérer des places. Les sous-agents en cours et les résultats non livrés ne sont jamais supprimés.",
+    "pt-BR": "Permite que a conversa principal exclua permanentemente seus subagentes ociosos para liberar vagas. Subagentes em execução e resultados não entregues nunca são excluídos."
+  },
+  "Allow the model to list and read saved skills": {
+    "zh": "允许模型列出并读取已保存的技能",
+    "zh-Hant": "允許模型列出並讀取已儲存的技能",
+    "de": "Das Modell darf gespeicherte Skills auflisten und lesen",
+    "ru": "Разрешить модели просматривать список и читать сохранённые навыки",
+    "ja": "モデルに保存済みスキルの一覧表示と読み取りを許可",
+    "ko": "모델이 저장된 스킬 목록과 내용을 읽도록 허용",
+    "ar": "السماح للنموذج بسرد المهارات المحفوظة وقراءتها",
+    "vi": "Cho phép mô hình liệt kê và đọc các kỹ năng đã lưu",
+    "es": "Permitir al modelo enumerar y leer las habilidades guardadas",
+    "fr": "Autoriser le modèle à lister et lire les compétences enregistrées",
+    "pt-BR": "Permitir que o modelo liste e leia as habilidades salvas"
+  },
+  "Allow the model to read and update the conversation goal": {
+    "zh": "允许模型读取和更新当前会话的目标。",
+    "zh-Hant": "允許模型讀取和更新目前對話的目標。",
+    "de": "Das Modell darf das Ziel lesen und ersetzen.",
+    "ru": "Разрешить модели читать и менять цель.",
+    "ja": "モデルに目標の読み取りと更新を許可します。",
+    "ko": "모델이 대화 목표를 읽고 변경하도록 허용합니다.",
+    "ar": "السماح للنموذج بقراءة الهدف وتحديثه.",
+    "vi": "Cho phép mô hình đọc và cập nhật mục tiêu.",
+    "es": "Permitir que el modelo lea y cambie el objetivo.",
+    "fr": "Autoriser le modèle à lire et à modifier l’objectif.",
+    "pt-BR": "Permitir que o modelo leia e atualize a meta."
+  },
+  "Allow the model to read and update this conversation's to-do list": {
+    "zh": "允许模型读取和更新对话中的待办清单。关闭后保留已有清单。",
+    "zh-Hant": "允許模型讀取和更新對話中的待辦清單。關閉後保留現有清單。",
+    "de": "Dem Modell erlauben, die Aufgabenliste der Unterhaltung zu lesen und zu aktualisieren. Beim Deaktivieren bleiben vorhandene Listen erhalten.",
+    "ru": "Разрешить модели читать и обновлять список задач беседы. При отключении существующие списки сохраняются.",
+    "ja": "モデルが会話のチェックリストを読み取り、更新できるようにします。オフにしても既存のリストは保持されます。",
+    "ko": "모델이 대화 체크리스트를 읽고 수정하도록 허용합니다. 꺼도 기존 목록은 유지됩니다.",
+    "ar": "السماح للنموذج بقراءة قائمة مهام المحادثة وتحديثها. يحتفظ إيقاف هذا الخيار بالقوائم الحالية.",
+    "vi": "Cho phép mô hình đọc và cập nhật danh sách công việc của cuộc trò chuyện. Tắt tùy chọn này vẫn giữ các danh sách hiện có.",
+    "es": "Permitir que el modelo lea y actualice la lista de tareas de la conversación. Al desactivar esta opción se conservan las listas existentes.",
+    "fr": "Autoriser le modèle à lire et à mettre à jour la liste de tâches de la conversation. La désactivation conserve les listes existantes.",
+    "pt-BR": "Permitir que o modelo leia e atualize a lista de tarefas da conversa. Desativar mantém as listas existentes."
+  },
   "Allow the model to read, create, and edit memory files": {
     "zh": "允许模型读取、创建和编辑记忆文件",
     "zh-Hant": "允許模型讀取、建立和編輯記憶檔案",
@@ -513,6 +760,19 @@
     "ar": "السماح للنموذج بتحديث الذاكرة النشطة",
     "vi": "Cho phép mô hình cập nhật ký ức hoạt động"
   },
+  "Allow the model to use configured Shell devices": {
+    "zh": "允许模型使用已配置的 Shell 设备",
+    "zh-Hant": "允許模型使用已設定的 Shell 裝置",
+    "de": "Modellzugriff auf konfigurierte Shell-Geräte zulassen",
+    "ru": "Разрешить модели использовать настроенные устройства Shell",
+    "ja": "設定済みのシェルデバイスの使用をモデルに許可",
+    "ko": "모델이 설정된 셸 기기를 사용하도록 허용",
+    "ar": "السماح للنموذج باستخدام أجهزة Shell المهيأة",
+    "vi": "Cho phép mô hình sử dụng các thiết bị Shell đã cấu hình",
+    "es": "Permitir que el modelo use los dispositivos Shell configurados",
+    "fr": "Autoriser le modèle à utiliser les appareils Shell configurés",
+    "pt-BR": "Permitir que o modelo use os dispositivos Shell configurados"
+  },
   "Allow the model to use tools from external MCP servers": {
     "zh": "允许模型使用外部 MCP 服务器提供的工具",
     "zh-Hant": "允許模型使用外部 MCP 伺服器提供的工具",
@@ -525,6 +785,32 @@
     "ko": "모델이 외부 MCP 서버의 도구를 사용하도록 허용",
     "ar": "السماح للنموذج باستخدام أدوات من خوادم MCP خارجية",
     "vi": "Cho phép mô hình sử dụng công cụ từ máy chủ MCP bên ngoài"
+  },
+  "Allowed models": {
+    "zh": "允许使用的模型",
+    "zh-Hant": "允許使用的模型",
+    "de": "Zugelassene Modelle",
+    "ru": "Разрешённые модели",
+    "ja": "許可されたモデル",
+    "ko": "허용된 모델",
+    "ar": "النماذج المسموح بها",
+    "vi": "Mô hình được phép",
+    "es": "Modelos permitidos",
+    "fr": "Modèles autorisés",
+    "pt-BR": "Modelos permitidos"
+  },
+  "Always allow this server": {
+    "ar": "السماح دائمًا لهذا الخادم",
+    "de": "Diesen Server immer zulassen",
+    "es": "Permitir siempre este servidor",
+    "fr": "Toujours autoriser ce serveur",
+    "ja": "このサーバーを常に許可",
+    "ko": "이 서버 항상 허용",
+    "pt-BR": "Sempre permitir este servidor",
+    "ru": "Всегда разрешать этот сервер",
+    "vi": "Luôn cho phép máy chủ này",
+    "zh": "总是允许此服务器",
+    "zh-Hant": "總是允許此伺服器"
   },
   "Answer in your own words": {
     "zh": "用自己的话回答",
@@ -617,6 +903,19 @@
     "ar": "أرشفة",
     "vi": "Lưu trữ"
   },
+  "Are you sure you want to delete '%1$s'? This cannot be undone.": {
+    "zh": "确定要删除 '%1$s' 吗？此操作无法撤销。",
+    "zh-Hant": "確定要刪除 '%1$s' 嗎？此操作無法復原。",
+    "de": "Möchtest du '%1$s' wirklich löschen? Dies kann nicht rückgängig gemacht werden.",
+    "ru": "Вы уверены, что хотите удалить '%1$s'? Это действие нельзя отменить.",
+    "ja": "'%1$s' を削除しますか？この操作は元に戻せません。",
+    "ko": "'%1$s'을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+    "ar": "هل أنت متأكد أنك تريد حذف '%1$s'؟ لا يمكن التراجع عن هذا.",
+    "vi": "Bạn có chắc muốn xóa '%1$s' không? Hành động này không thể hoàn tác.",
+    "es": "¿Seguro que quieres eliminar '%1$s'? Esta acción no se puede deshacer.",
+    "fr": "Voulez-vous vraiment supprimer '%1$s' ? Cette action est irréversible.",
+    "pt-BR": "Tem certeza de que deseja excluir '%1$s'? Esta ação não pode ser desfeita."
+  },
   "Are you sure you want to delete this conversation? This action cannot be undone.": {
     "zh": "确定要删除此对话吗？此操作无法撤销。",
     "zh-Hant": "確定要刪除此對話嗎？此操作無法復原。",
@@ -643,8 +942,34 @@
     "ar": "اسأل Agora أي شيء...",
     "vi": "Hỏi Agora bất cứ điều gì..."
   },
+  "Approval": {
+    "ar": "موافقة",
+    "de": "Freigabe",
+    "es": "Aprobación",
+    "fr": "Approbation",
+    "ja": "承認",
+    "ko": "승인",
+    "pt-BR": "Aprovação",
+    "ru": "Подтверждение",
+    "vi": "Phê duyệt",
+    "zh": "审批",
+    "zh-Hant": "審批"
+  },
+  "Your answer...": {
+    "zh": "你的回答…",
+    "zh-Hant": "你的回答…",
+    "ar": "إجابتك…",
+    "de": "Deine Antwort…",
+    "es": "Tu respuesta…",
+    "fr": "Votre réponse…",
+    "ja": "回答…",
+    "ko": "답변…",
+    "pt-BR": "Sua resposta…",
+    "ru": "Ваш ответ…",
+    "vi": "Câu trả lời của bạn…"
+  },
   "Ask User": {
-    "zh": "询问用户",
+    "zh": "询问",
     "zh-Hant": "詢問使用者",
     "es": "Preguntar Al Usuario",
     "fr": "Interroger L’utilisateur",
@@ -655,6 +980,32 @@
     "ko": "사용자에게 질문",
     "ar": "سؤال المستخدم",
     "vi": "Hỏi Người Dùng"
+  },
+  "Ask before the assistant runs commands or writes files, including on this computer": {
+    "zh": "助手执行命令或写入文件前先询问，包括在本机上的操作",
+    "zh-Hant": "助理執行命令或寫入檔案前先詢問，包括在本機上的操作",
+    "de": "Vor Befehlen und Schreibzugriffen nachfragen, auch auf diesem Computer",
+    "ru": "Запрашивать подтверждение перед выполнением команд и записью файлов, в том числе на этом компьютере",
+    "ja": "このコンピューターを含め、アシスタントがコマンドを実行したりファイルを書き込んだりする前に確認",
+    "ko": "이 컴퓨터를 포함하여 명령을 실행하거나 파일을 쓰기 전에 확인",
+    "ar": "طلب التأكيد قبل تنفيذ الأوامر أو كتابة الملفات، بما في ذلك على هذا الكمبيوتر",
+    "vi": "Hỏi trước khi trợ lý chạy lệnh hoặc ghi tệp, kể cả trên máy này",
+    "es": "Preguntar antes de ejecutar comandos o escribir archivos, también en este equipo",
+    "fr": "Demander confirmation avant toute commande ou écriture de fichier, y compris sur cet ordinateur",
+    "pt-BR": "Pedir confirmação antes de executar comandos ou gravar arquivos, inclusive neste computador"
+  },
+  "Asks you to allow or deny a remote command while Agora is in the background": {
+    "ar": "يطلب السماح بأمر عن بُعد أو رفضه عندما يكون Agora في الخلفية",
+    "de": "Fragt an, einen Remote-Befehl zu erlauben oder abzulehnen, während Agora im Hintergrund ist",
+    "es": "Pide permitir o denegar un comando remoto mientras Agora está en segundo plano",
+    "fr": "Demande à autoriser ou refuser une commande distante pendant qu'Agora est en arrière-plan",
+    "ja": "Agora がバックグラウンドにある間に、リモートコマンドを許可または拒否するよう尋ねます",
+    "ko": "Agora가 백그라운드에 있을 때 원격 명령을 허용하거나 거부하도록 묻습니다",
+    "pt-BR": "Pede para permitir ou negar um comando remoto enquanto o Agora está em segundo plano",
+    "ru": "Запрашивает разрешение или запрет удалённой команды, пока Agora в фоновом режиме",
+    "vi": "Yêu cầu cho phép hoặc từ chối lệnh từ xa khi Agora chạy ngầm",
+    "zh": "Agora 在后台时，请求你允许或拒绝远程命令",
+    "zh-Hant": "Agora 於背景執行時，請求你允許或拒絕遠端命令"
   },
   "Assistant": {
     "zh": "助手",
@@ -706,6 +1057,32 @@
     "ko": "첨부파일",
     "ar": "المرفقات",
     "vi": "Tệp đính kèm"
+  },
+  "Authentication": {
+    "ar": "المصادقة",
+    "de": "Authentifizierung",
+    "es": "Autenticación",
+    "fr": "Authentification",
+    "ja": "認証",
+    "ko": "인증",
+    "pt-BR": "Autenticação",
+    "ru": "Аутентификация",
+    "vi": "Xác thực",
+    "zh": "身份验证",
+    "zh-Hant": "身分驗證"
+  },
+  "Authentication method": {
+    "ar": "طريقة المصادقة",
+    "de": "Authentifizierungsmethode",
+    "es": "Método de autenticación",
+    "fr": "Méthode d’authentification",
+    "ja": "認証方式",
+    "ko": "인증 방식",
+    "pt-BR": "Método de autenticação",
+    "ru": "Способ аутентификации",
+    "vi": "Phương thức xác thực",
+    "zh": "认证方式",
+    "zh-Hant": "驗證方式"
   },
   "Auto": {
     "zh": "自动",
@@ -876,6 +1253,19 @@
     "ar": "رجوع",
     "vi": "Quay lại"
   },
+  "Back to parent conversation": {
+    "zh": "返回父对话",
+    "zh-Hant": "返回上層對話",
+    "de": "Zurück zur übergeordneten Unterhaltung",
+    "ru": "К родительскому диалогу",
+    "ja": "親の会話に戻る",
+    "ko": "상위 대화로 돌아가기",
+    "ar": "العودة إلى المحادثة الأصلية",
+    "vi": "Quay lại cuộc trò chuyện gốc",
+    "es": "Volver a la conversación principal",
+    "fr": "Retour à la conversation principale",
+    "pt-BR": "Voltar à conversa principal"
+  },
   "Backup Content": {
     "zh": "备份内容",
     "zh-Hant": "備份內容",
@@ -915,6 +1305,45 @@
     "ar": "موقع النسخ الاحتياطي",
     "vi": "Vị trí sao lưu"
   },
+  "Balanced": {
+    "zh": "均衡",
+    "zh-Hant": "均衡",
+    "de": "Ausgewogen",
+    "ru": "Сбалансированный",
+    "ja": "バランス",
+    "ko": "균형",
+    "ar": "متوازن",
+    "vi": "Cân bằng",
+    "es": "Equilibrado",
+    "fr": "Équilibré",
+    "pt-BR": "Equilibrado"
+  },
+  "Base URL": {
+    "zh": "基础 URL",
+    "zh-Hant": "基礎 URL",
+    "de": "Basis-URL",
+    "ru": "Базовый URL",
+    "ja": "ベース URL",
+    "ko": "기본 URL",
+    "ar": "عنوان URL الأساسي",
+    "vi": "URL gốc",
+    "es": "URL base",
+    "fr": "URL de base",
+    "pt-BR": "URL base"
+  },
+  "Batch Size": {
+    "zh": "批次大小",
+    "zh-Hant": "批次大小",
+    "de": "Stapelgröße",
+    "ru": "Размер пакета",
+    "ja": "バッチサイズ",
+    "ko": "배치 크기",
+    "ar": "حجم الدُفعة",
+    "vi": "Kích thước lô (Batch Size)",
+    "es": "Tamaño de lote",
+    "fr": "Taille du lot",
+    "pt-BR": "Tamanho do lote"
+  },
   "Blank": {
     "zh": "空白",
     "zh-Hant": "空白",
@@ -927,6 +1356,19 @@
     "ko": "빈 항목",
     "ar": "فارغ",
     "vi": "Trống"
+  },
+  "Blocked": {
+    "zh": "受阻",
+    "zh-Hant": "受阻",
+    "de": "Blockiert",
+    "ru": "Блокировка",
+    "ja": "ブロック中",
+    "ko": "차단됨",
+    "ar": "محظور",
+    "vi": "Bị chặn",
+    "es": "Bloqueado",
+    "fr": "Bloqué",
+    "pt-BR": "Bloqueada"
   },
   "Blur Effects": {
     "zh": "模糊效果",
@@ -967,6 +1409,19 @@
     "ar": "لوحة سفلية",
     "vi": "Bảng dưới"
   },
+  "Brave Search API Key": {
+    "zh": "Brave 搜索 API 密钥",
+    "zh-Hant": "Brave 搜尋 API 金鑰",
+    "de": "Brave-Search-API-Schlüssel",
+    "ru": "API-ключ Brave Search",
+    "ja": "Brave Search API キー",
+    "ko": "Brave Search API 키",
+    "ar": "مفتاح API لـ Brave Search",
+    "vi": "Khóa API Brave Search",
+    "es": "Clave de API de Brave Search",
+    "fr": "Clé d'API Brave Search",
+    "pt-BR": "Chave de API do Brave Search"
+  },
   "Budget (tokens)": {
     "zh": "预算（tokens）",
     "zh-Hant": "預算（tokens）",
@@ -977,6 +1432,19 @@
     "ko": "예산(토큰)",
     "ar": "الميزانية (رموز)",
     "vi": "Giới hạn (token)"
+  },
+  "Build server in the office": {
+    "ar": "خادم البناء في المكتب",
+    "de": "Build-Server im Büro",
+    "es": "Servidor de compilación en la oficina",
+    "fr": "Serveur de build au bureau",
+    "ja": "オフィスのビルドサーバー",
+    "ko": "사무실의 빌드 서버",
+    "pt-BR": "Servidor de build no escritório",
+    "ru": "Сервер сборки в офисе",
+    "vi": "Máy chủ build trong văn phòng",
+    "zh": "办公室的构建服务器",
+    "zh-Hant": "辦公室的建置伺服器"
   },
   "Built-in Providers": {
     "zh": "内置提供商",
@@ -1016,6 +1484,19 @@
     "ko": "간격으로 지정",
     "ar": "حسب الفاصل الزمني",
     "vi": "Theo khoảng thời gian"
+  },
+  "Call MCP tool": {
+    "zh": "调用 MCP 工具",
+    "zh-Hant": "呼叫 MCP 工具",
+    "de": "MCP-Werkzeug aufrufen",
+    "ru": "Вызвать инструмент MCP",
+    "ja": "MCP ツールを呼び出す",
+    "ko": "MCP 도구 호출",
+    "ar": "استدعاء أداة MCP",
+    "vi": "Gọi công cụ MCP",
+    "es": "Llamar a herramienta MCP",
+    "fr": "Appeler un outil MCP",
+    "pt-BR": "Chamar ferramenta MCP"
   },
   "Cancel": {
     "zh": "取消",
@@ -1251,6 +1732,19 @@
     "ar": "نظام الألوان",
     "vi": "Bảng màu"
   },
+  "Command approval": {
+    "ar": "الموافقة على الأوامر",
+    "de": "Befehlsgenehmigung",
+    "es": "Aprobación de comandos",
+    "fr": "Approbation des commandes",
+    "ja": "コマンドの承認",
+    "ko": "명령 승인",
+    "pt-BR": "Aprovação de comandos",
+    "ru": "Подтверждение команд",
+    "vi": "Phê duyệt lệnh",
+    "zh": "命令审批",
+    "zh-Hant": "命令審批"
+  },
   "Compact Model": {
     "zh": "压缩模型",
     "zh-Hant": "壓縮模型",
@@ -1341,6 +1835,45 @@
     "ko": "완료",
     "ar": "مكتملة",
     "vi": "Đã hoàn thành"
+  },
+  "Concurrent subagents": {
+    "zh": "同时运行数量",
+    "zh-Hant": "同時執行數量",
+    "de": "Gleichzeitige Unteragenten",
+    "ru": "Одновременные субагенты",
+    "ja": "同時実行数",
+    "ko": "동시 실행 수",
+    "ar": "الوكلاء الفرعيون المتزامنون",
+    "vi": "Tác nhân con đồng thời",
+    "es": "Subagentes simultáneos",
+    "fr": "Sous-agents simultanés",
+    "pt-BR": "Subagentes simultâneos"
+  },
+  "Confirm Shell Actions": {
+    "ar": "تأكيد إجراءات Shell",
+    "de": "Shell-Aktionen bestätigen",
+    "es": "Confirmar acciones de shell",
+    "fr": "Confirmer les actions du shell",
+    "ja": "シェル操作を確認",
+    "ko": "셸 작업 확인",
+    "pt-BR": "Confirmar ações de shell",
+    "ru": "Подтверждать действия оболочки",
+    "vi": "Xác nhận các hành động shell",
+    "zh": "确认 Shell 操作",
+    "zh-Hant": "確認 Shell 操作"
+  },
+  "Confirm this fingerprint matches your server before trusting it. Pinning protects against man-in-the-middle attacks.": {
+    "ar": "تأكّد من تطابق هذه البصمة مع خادمك قبل الوثوق به. يحمي التثبيت من هجمات الوسيط.",
+    "de": "Bestätige, dass dieser Fingerabdruck mit deinem Server übereinstimmt, bevor du ihm vertraust. Das Anheften schützt vor Man-in-the-Middle-Angriffen.",
+    "es": "Confirma que esta huella coincide con la de tu servidor antes de confiar en él. Fijarla protege frente a ataques de intermediario.",
+    "fr": "Confirmez que cette empreinte correspond à votre serveur avant de lui faire confiance. L'épinglage protège contre les attaques de l'homme du milieu.",
+    "ja": "信頼する前に、このフィンガープリントがサーバーと一致することを確認してください。固定することで中間者攻撃から保護されます。",
+    "ko": "신뢰하기 전에 이 지문이 서버와 일치하는지 확인하세요. 고정하면 중간자 공격으로부터 보호됩니다.",
+    "pt-BR": "Confirme que esta impressão digital corresponde ao seu servidor antes de confiar nele. Fixá-la protege contra ataques man-in-the-middle.",
+    "ru": "Прежде чем доверять, убедитесь, что этот отпечаток совпадает с вашим сервером. Закрепление защищает от атак «человек посередине».",
+    "vi": "Xác nhận xem dấu vân tay này có khớp với máy chủ của bạn trước khi tin cậy hay không. Ghim giúp bảo vệ chống lại tấn công giả mạo (man-in-the-middle).",
+    "zh": "信任前请确认此指纹与您的服务器一致。固定主机密钥可防范中间人攻击。",
+    "zh-Hant": "信任前請確認此指紋與您的伺服器一致。固定主機金鑰可防範中間人攻擊。"
   },
   "Connect external tool servers": {
     "zh": "连接外部工具服务器",
@@ -1498,6 +2031,19 @@
     "ar": "يتحكم في العشوائية (0.0 = حتمي، 2.0 = إبداعي)",
     "vi": "Điều chỉnh độ ngẫu nhiên (0.0 = chính xác, 2.0 = sáng tạo)"
   },
+  "Conversation goals and to-do lists": {
+    "zh": "管理会话目标与待办清单",
+    "zh-Hant": "管理對話目標與待辦清單",
+    "de": "Ziel und Aufgaben der Unterhaltung",
+    "ru": "Цель и задачи диалога",
+    "ja": "会話の目標とタスクの管理",
+    "ko": "대화 목표 및 할 일 관리",
+    "ar": "هدف المحادثة والمهام",
+    "vi": "Mục tiêu và việc cần làm",
+    "es": "Objetivo y tareas de la conversación",
+    "fr": "Objectif et tâches de la conversation",
+    "pt-BR": "Meta e tarefas da conversa"
+  },
   "Conversations": {
     "zh": "对话",
     "zh-Hant": "對話",
@@ -1522,6 +2068,32 @@
     "ko": "복사",
     "ar": "نسخ",
     "vi": "Sao chép"
+  },
+  "Could not open link": {
+    "zh": "无法打开链接",
+    "zh-Hant": "無法開啟連結",
+    "de": "Link konnte nicht geöffnet werden",
+    "ru": "Не удалось открыть ссылку",
+    "ja": "リンクを開けませんでした",
+    "ko": "링크를 열 수 없습니다",
+    "ar": "تعذر فتح الرابط",
+    "vi": "Không thể mở liên kết",
+    "es": "No se pudo abrir el enlace",
+    "fr": "Impossible d’ouvrir le lien",
+    "pt-BR": "Não foi possível abrir o link"
+  },
+  "Could not read private key": {
+    "ar": "تعذرت قراءة المفتاح الخاص",
+    "de": "Privater Schlüssel konnte nicht gelesen werden",
+    "es": "No se pudo leer la clave privada",
+    "fr": "Impossible de lire la clé privée",
+    "ja": "秘密鍵を読み取れませんでした",
+    "ko": "개인 키를 읽을 수 없습니다",
+    "pt-BR": "Não foi possível ler a chave privada",
+    "ru": "Не удалось прочитать закрытый ключ",
+    "vi": "Không thể đọc khóa riêng tư",
+    "zh": "无法读取私钥",
+    "zh-Hant": "無法讀取私密金鑰"
   },
   "Create": {
     "zh": "创建",
@@ -1640,6 +2212,19 @@
     "ar": "أنشئ شخصيات وتعليمات مخصصة",
     "vi": "Tạo tính cách và hướng dẫn tùy chỉnh"
   },
+  "Credentials required": {
+    "zh": "需要凭据",
+    "zh-Hant": "需要憑證",
+    "de": "Anmeldedaten erforderlich",
+    "ru": "Требуются учётные данные",
+    "ja": "認証情報が必要です",
+    "ko": "인증 정보 필요",
+    "ar": "بيانات الاعتماد مطلوبة",
+    "vi": "Cần thông tin đăng nhập",
+    "es": "Se requieren credenciales",
+    "fr": "Identifiants requis",
+    "pt-BR": "Credenciais necessárias"
+  },
   "Current ID: %1$s": {
     "zh": "当前 ID：%1$s",
     "zh-Hant": "目前 ID：%1$s",
@@ -1652,6 +2237,19 @@
     "ko": "현재 ID: %1$s",
     "ar": "المعرّف الحالي: %1$s",
     "vi": "ID hiện tại: %1$s"
+  },
+  "Current session only": {
+    "zh": "仅限当前会话",
+    "zh-Hant": "僅限目前工作階段",
+    "de": "Nur für diese Sitzung",
+    "ru": "Только текущий сеанс",
+    "ja": "現在のセッションのみ",
+    "ko": "현재 세션만",
+    "ar": "الجلسة الحالية فقط",
+    "vi": "Chỉ phiên hiện tại",
+    "es": "Solo esta sesión",
+    "fr": "Session actuelle uniquement",
+    "pt-BR": "Apenas nesta sessão"
   },
   "Custom": {
     "zh": "自定义",
@@ -1821,6 +2419,19 @@
     "zh": "星期",
     "zh-Hant": "星期"
   },
+  "DeepSeek Search": {
+    "zh": "DeepSeek 搜索",
+    "zh-Hant": "DeepSeek 搜尋",
+    "de": "DeepSeek-Suche",
+    "ru": "Поиск DeepSeek",
+    "ja": "DeepSeek 検索",
+    "ko": "DeepSeek 검색",
+    "ar": "بحث DeepSeek",
+    "vi": "Tìm kiếm DeepSeek",
+    "es": "Búsqueda de DeepSeek",
+    "fr": "Recherche DeepSeek",
+    "pt-BR": "Pesquisa DeepSeek"
+  },
   "Default": {
     "zh": "默认",
     "zh-Hant": "預設",
@@ -1886,6 +2497,19 @@
     "ar": "مستوى الخدمة الافتراضي",
     "vi": "Cấp dịch vụ mặc định"
   },
+  "Default Size": {
+    "zh": "默认尺寸",
+    "zh-Hant": "預設尺寸",
+    "de": "Standardgröße",
+    "ru": "Размер по умолчанию",
+    "ja": "デフォルトサイズ",
+    "ko": "기본 크기",
+    "ar": "الحجم الافتراضي",
+    "vi": "Kích thước mặc định",
+    "es": "Tamaño predeterminado",
+    "fr": "Taille par défaut",
+    "pt-BR": "Tamanho padrão"
+  },
   "Default Thinking": {
     "zh": "默认思考",
     "zh-Hant": "預設思考",
@@ -1937,6 +2561,19 @@
     "ko": "모델에 전송되는 시스템 메시지를 정의합니다.",
     "ar": "تحدد رسالة النظام المرسلة إلى النموذج.",
     "vi": "Xác định thông điệp hệ thống được gửi tới mô hình."
+  },
+  "Delegation, models and parallel runs": {
+    "zh": "将工作委派到独立对话",
+    "zh-Hant": "將工作委派到獨立對話",
+    "de": "Arbeit an isolierte Unterhaltungen delegieren",
+    "ru": "Делегирование работы в изолированные беседы",
+    "ja": "独立した会話に作業を委任",
+    "ko": "독립된 대화에 작업 위임",
+    "ar": "تفويض العمل إلى محادثات معزولة",
+    "vi": "Giao việc cho các cuộc trò chuyện độc lập",
+    "es": "Delegar trabajo en conversaciones aisladas",
+    "fr": "Déléguer du travail à des conversations isolées",
+    "pt-BR": "Delegar trabalho a conversas isoladas"
   },
   "Delete": {
     "zh": "删除",
@@ -2042,6 +2679,19 @@
     "ar": "حذف المزوّد؟",
     "vi": "Xóa nhà cung cấp?"
   },
+  "Delete Shell Device?": {
+    "ar": "حذف جهاز الصدفة؟",
+    "de": "Shell-Gerät löschen?",
+    "es": "¿Eliminar dispositivo de shell?",
+    "fr": "Supprimer l'appareil shell ?",
+    "ja": "シェルデバイスを削除しますか？",
+    "ko": "셸 기기를 삭제할까요?",
+    "pt-BR": "Excluir dispositivo shell?",
+    "ru": "Удалить устройство оболочки?",
+    "vi": "Xóa thiết bị Shell?",
+    "zh": "删除终端设备？",
+    "zh-Hant": "刪除終端機裝置？"
+  },
   "Delete Skill?": {
     "zh": "删除技能？",
     "zh-Hant": "刪除技能？",
@@ -2132,6 +2782,19 @@
     "ko": "거부",
     "ar": "رفض",
     "vi": "Từ chối"
+  },
+  "Describe images for selected models": {
+    "zh": "使用视觉模型为无视觉能力的模型描述图片内容",
+    "zh-Hant": "使用視覺模型為無視覺能力的模型說明圖片內容",
+    "de": "Ein Vision-Modell verwenden, um Bilder für Modelle ohne Vision zu beschreiben",
+    "ru": "Использовать модель зрения для описания изображений моделям без зрения",
+    "ja": "ビジョンモデルを使い、非ビジョンモデル向けに画像を説明する",
+    "ko": "비전 모델을 사용하여 비비전 모델을 위해 이미지를 설명",
+    "ar": "استخدام نموذج رؤية لوصف الصور للنماذج التي لا تدعم الرؤية",
+    "vi": "Sử dụng mô hình thị giác để mô tả hình ảnh cho các mô hình không hỗ trợ thị giác",
+    "es": "Usa un modelo de visión para describir imágenes a modelos sin visión",
+    "fr": "Utiliser un modèle de vision pour décrire les images aux modèles sans vision",
+    "pt-BR": "Usar um modelo de visão para descrever imagens a modelos sem visão"
   },
   "Description": {
     "zh": "描述",
@@ -2405,6 +3068,32 @@
     "ar": "موجّه فارغ",
     "vi": "Gợi ý trống"
   },
+  "Enable Image Generation": {
+    "zh": "启用图像生成",
+    "zh-Hant": "啟用圖片生成",
+    "de": "Bildgenerierung aktivieren",
+    "ru": "Включить генерацию изображений",
+    "ja": "画像生成を有効にする",
+    "ko": "이미지 생성 사용",
+    "ar": "تفعيل توليد الصور",
+    "vi": "Bật tạo hình ảnh",
+    "es": "Activar generación de imágenes",
+    "fr": "Activer la génération d'images",
+    "pt-BR": "Ativar geração de imagens"
+  },
+  "Enable Image Transcription": {
+    "zh": "启用图像转述",
+    "zh-Hant": "啟用圖片轉述",
+    "de": "Bildtranskription aktivieren",
+    "ru": "Включить транскрипцию изображений",
+    "ja": "画像の文字起こしを有効にする",
+    "ko": "이미지 전사 사용",
+    "ar": "تمكين نسخ الصور",
+    "vi": "Bật chuyển tả hình ảnh",
+    "es": "Activar transcripción de imágenes",
+    "fr": "Activer la transcription d'images",
+    "pt-BR": "Ativar transcrição de imagens"
+  },
   "Enable MCP Tools": {
     "zh": "启用 MCP 工具",
     "zh-Hant": "啟用 MCP 工具",
@@ -2417,6 +3106,58 @@
     "ko": "MCP 도구 활성화",
     "ar": "تفعيل أدوات MCP",
     "vi": "Bật công cụ MCP"
+  },
+  "Enable Shell Tools": {
+    "ar": "تفعيل أدوات الصدفة",
+    "de": "Shell-Werkzeuge aktivieren",
+    "es": "Activar herramientas de shell",
+    "fr": "Activer les outils shell",
+    "ja": "シェルツールを有効にする",
+    "ko": "셸 도구 활성화",
+    "pt-BR": "Ativar ferramentas shell",
+    "ru": "Включить инструменты оболочки",
+    "vi": "Bật công cụ Shell",
+    "zh": "启用终端工具",
+    "zh-Hant": "啟用終端機工具"
+  },
+  "Enable Thinking first": {
+    "zh": "请先开启思考",
+    "zh-Hant": "請先開啟思考",
+    "de": "Zuerst Denken aktivieren",
+    "ru": "Сначала включите размышление",
+    "ja": "先に思考をオンにしてください",
+    "ko": "먼저 사고 모드를 켜세요",
+    "ar": "فعّل التفكير أولاً",
+    "vi": "Bật suy nghĩ trước",
+    "es": "Activa antes el razonamiento",
+    "fr": "Activer la réflexion d’abord",
+    "pt-BR": "Ative o raciocínio primeiro"
+  },
+  "Enable Web Search": {
+    "zh": "启用网页搜索",
+    "zh-Hant": "啟用網頁搜尋",
+    "de": "Websuche aktivieren",
+    "ru": "Включить веб-поиск",
+    "ja": "ウェブ検索を有効にする",
+    "ko": "웹 검색 활성화",
+    "ar": "تفعيل بحث الويب",
+    "vi": "Bật tìm kiếm Web",
+    "es": "Activar búsqueda web",
+    "fr": "Activer la recherche web",
+    "pt-BR": "Ativar pesquisa na web"
+  },
+  "Enable models to use them for subagents": {
+    "zh": "添加模型后才可启动新的子代理",
+    "zh-Hant": "新增模型後才可啟動新的子代理",
+    "de": "Füge ein Modell hinzu, um neue Unteragenten zu starten",
+    "ru": "Добавьте модель для запуска новых субагентов",
+    "ja": "新しいサブエージェントを起動するにはモデルを追加してください",
+    "ko": "새 하위 에이전트를 시작하려면 모델을 추가하세요",
+    "ar": "أضف نموذجًا لبدء وكلاء فرعيين جدد",
+    "vi": "Thêm mô hình để khởi chạy tác nhân phụ mới",
+    "es": "Añade un modelo para iniciar nuevos subagentes",
+    "fr": "Ajoutez un modèle pour démarrer de nouveaux sous-agents",
+    "pt-BR": "Adicione um modelo para iniciar novos subagentes"
   },
   "Enable, disable, and configure AI models": {
     "zh": "启用、禁用和配置 AI 模型",
@@ -2431,6 +3172,32 @@
     "ar": "تفعيل نماذج الذكاء الاصطناعي وتعطيلها وتهيئتها",
     "vi": "Bật, tắt và cấu hình mô hình AI"
   },
+  "Enabled": {
+    "zh": "已启用",
+    "zh-Hant": "已啟用",
+    "de": "Aktiviert",
+    "ru": "Включено",
+    "ja": "有効",
+    "ko": "사용 중",
+    "ar": "مفعّل",
+    "vi": "Đã bật",
+    "es": "Activado",
+    "fr": "Activé",
+    "pt-BR": "Ativado"
+  },
+  "Enabled Models": {
+    "zh": "启用的模型",
+    "zh-Hant": "已啟用的模型",
+    "de": "Aktivierte Modelle",
+    "ru": "Включённые модели",
+    "ja": "有効なモデル",
+    "ko": "활성화된 모델",
+    "ar": "النماذج المفعّلة",
+    "vi": "Mô hình được bật",
+    "es": "Modelos activados",
+    "fr": "Modèles activés",
+    "pt-BR": "Modelos ativados"
+  },
   "Encourage topic diversity (-2.0 to 2.0)": {
     "zh": "鼓励话题多样性（-2.0 至 2.0）",
     "zh-Hant": "鼓勵話題多樣性（-2.0 至 2.0）",
@@ -2443,6 +3210,19 @@
     "ko": "주제 다양성 장려(-2.0 ~ 2.0)",
     "ar": "تشجيع تنوّع المواضيع (-2.0 إلى 2.0)",
     "vi": "Khuyến khích sự đa dạng chủ đề (-2.0 đến 2.0)"
+  },
+  "Enter a valid port.": {
+    "zh": "请输入有效端口。",
+    "zh-Hant": "請輸入有效連接埠。",
+    "de": "Gültigen Port eingeben.",
+    "ru": "Введите допустимый порт.",
+    "ja": "有効なポートを入力してください。",
+    "ko": "유효한 포트를 입력하세요.",
+    "ar": "أدخل منفذًا صالحًا.",
+    "vi": "Nhập cổng hợp lệ.",
+    "es": "Introduce un puerto válido.",
+    "fr": "Saisissez un port valide.",
+    "pt-BR": "Insira uma porta válida."
   },
   "Enter a valid retained message count": {
     "zh": "请输入有效的保留消息数",
@@ -2469,6 +3249,19 @@
     "ko": "환경",
     "ar": "البيئة",
     "vi": "Môi trường"
+  },
+  "Exa API Key (optional)": {
+    "zh": "Exa API 密钥（可选）",
+    "zh-Hant": "Exa API 金鑰（選填）",
+    "de": "Exa-API-Schlüssel (optional)",
+    "ru": "Ключ API Exa (необязательно)",
+    "ja": "Exa APIキー（任意）",
+    "ko": "Exa API 키(선택 사항)",
+    "ar": "مفتاح API لـ Exa (اختياري)",
+    "vi": "Khóa API Exa (tùy chọn)",
+    "es": "Clave de API de Exa (opcional)",
+    "fr": "Clé d'API Exa (facultatif)",
+    "pt-BR": "Chave de API do Exa (opcional)"
   },
   "Expand": {
     "zh": "展开",
@@ -2547,6 +3340,19 @@
     "ko": "실패",
     "ar": "فشل",
     "vi": "Thất bại"
+  },
+  "Fast Google Search API. 2,500 free queries/month.": {
+    "zh": "快速 Google 搜索 API。每月 2,500 次免费查询。",
+    "zh-Hant": "快速 Google 搜尋 API。每月 2,500 次免費查詢。",
+    "de": "Schnelle Google-Such-API. 2.500 kostenlose Abfragen/Monat.",
+    "ru": "Быстрый API Google Search. 2 500 бесплатных запросов в месяц.",
+    "ja": "高速な Google 検索 API。月 2,500 回まで無料。",
+    "ko": "빠른 Google 검색 API. 월 2,500회 무료 쿼리.",
+    "ar": "واجهة بحث Google سريعة. 2,500 استعلام مجاني شهريًا.",
+    "vi": "API tìm kiếm Google nhanh. 2,500 truy vấn miễn phí/tháng.",
+    "es": "API rápida de Google Search. 2.500 consultas gratis al mes.",
+    "fr": "API Google Search rapide. 2 500 requêtes gratuites par mois.",
+    "pt-BR": "API rápida do Google Search. 2.500 consultas gratuitas por mês."
   },
   "Fetch the latest model list for all configured APIs": {
     "zh": "获取所有已配置 API 的最新模型列表",
@@ -2664,6 +3470,19 @@
     "ko": "여유",
     "ar": "متاح",
     "vi": "Còn trống"
+  },
+  "Free, no API key. Web scraping lite.duckduckgo.com. May be unstable and trigger anti-bot protection.": {
+    "zh": "免费，无需 API Key。抓取 lite.duckduckgo.com。可能不稳定并触发反爬保护。",
+    "zh-Hant": "免費，無需 API Key。抓取 lite.duckduckgo.com。可能不穩定並觸發反爬保護。",
+    "de": "Kostenlos, kein API-Key. Web-Scraping von lite.duckduckgo.com. Kann instabil sein und Bot-Schutz auslösen.",
+    "ru": "Бесплатно, без API-ключа. Веб-скрапинг lite.duckduckgo.com. Может быть нестабильным и вызывать защиту от ботов.",
+    "ja": "無料、APIキー不要。lite.duckduckgo.com をスクレイピング。不安定な場合があり、ボット対策が作動する可能性があります。",
+    "ko": "무료, API 키 불필요. lite.duckduckgo.com 스크래핑. 불안정할 수 있으며 봇 보호가 작동할 수 있습니다.",
+    "ar": "مجاني، بدون مفتاح API. استخراج من lite.duckduckgo.com. قد يكون غير مستقر ويُشغّل حماية ضد البوتات.",
+    "vi": "Miễn phí, no API key. Web scraping lite.duckduckgo.com. May be unstable and trigger anti-bot protection.",
+    "es": "Gratis, sin API key. Web scraping de lite.duckduckgo.com. Puede ser inestable y activar protección anti-bot.",
+    "fr": "Gratuit, sans clé API. Scraping de lite.duckduckgo.com. Peut être instable et déclencher une protection anti-bot.",
+    "pt-BR": "Grátis, sem chave API. Web scraping de lite.duckduckgo.com. Pode ser instável e acionar proteção anti-bot."
   },
   "Frequency Penalty": {
     "zh": "频率惩罚",
@@ -2805,6 +3624,19 @@
     "ru": "Глобальное значение по умолчанию (%1$s)",
     "vi": "Mặc định toàn cục (%1$s)"
   },
+  "Goal": {
+    "zh": "目标",
+    "zh-Hant": "目標",
+    "de": "Ziel",
+    "ru": "Цель",
+    "ja": "目標",
+    "ko": "목표",
+    "ar": "الهدف",
+    "vi": "Mục tiêu",
+    "es": "Objetivo",
+    "fr": "Objectif",
+    "pt-BR": "Meta"
+  },
   "Google Search": {
     "zh": "Google 搜索",
     "zh-Hant": "Google 搜尋",
@@ -2817,6 +3649,19 @@
     "ko": "Google 검색",
     "ar": "بحث Google",
     "vi": "Tìm kiếm Google"
+  },
+  "Group subagents": {
+    "zh": "合并子代理",
+    "zh-Hant": "合併子代理",
+    "de": "Unteragenten gruppieren",
+    "ru": "Группировать субагентов",
+    "ja": "サブエージェントをグループ化",
+    "ko": "하위 에이전트 그룹화",
+    "ar": "تجميع الوكلاء الفرعيين",
+    "vi": "Nhóm các tác nhân phụ",
+    "es": "Agrupar subagentes",
+    "fr": "Regrouper les sous-agents",
+    "pt-BR": "Agrupar subagentes"
   },
   "Grouped": {
     "zh": "合并显示",
@@ -2831,6 +3676,19 @@
     "ar": "مجمع",
     "vi": "Gộp chung"
   },
+  "Hide API key": {
+    "zh": "隐藏 API 密钥",
+    "zh-Hant": "隱藏 API 金鑰",
+    "de": "API-Schlüssel ausblenden",
+    "ru": "Скрыть ключ API",
+    "ja": "API キーを非表示",
+    "ko": "API 키 숨기기",
+    "ar": "إخفاء مفتاح API",
+    "vi": "Ẩn khóa API",
+    "es": "Ocultar clave de API",
+    "fr": "Masquer la clé API",
+    "pt-BR": "Ocultar chave de API"
+  },
   "Hide advanced": {
     "zh": "收起高级",
     "zh-Hant": "收合進階",
@@ -2844,6 +3702,32 @@
     "ar": "إخفاء المتقدم",
     "vi": "Ẩn nâng cao"
   },
+  "High": {
+    "zh": "高清",
+    "zh-Hant": "高畫質",
+    "de": "Hoch",
+    "ru": "Высокое",
+    "ja": "高画質",
+    "ko": "고화질",
+    "ar": "عالية",
+    "vi": "Cao",
+    "es": "Alta",
+    "fr": "Élevé",
+    "pt-BR": "Alta"
+  },
+  "Higher values retain more detail. Transparent images use PNG.": {
+    "zh": "数值越高保留的细节越多。透明图像使用 PNG。",
+    "zh-Hant": "數值越高保留的細節越多。透明影像使用 PNG。",
+    "de": "Höhere Werte erhalten mehr Details. Transparente Bilder verwenden PNG.",
+    "ru": "Высокие значения сохраняют больше деталей. Прозрачные изображения используют PNG.",
+    "ja": "値が高いほど細部が保持されます。透明画像には PNG を使用します。",
+    "ko": "값이 높을수록 세부 정보가 더 많이 유지됩니다. 투명 이미지는 PNG를 사용합니다.",
+    "ar": "تحافظ القيم الأعلى على تفاصيل أكثر. تستخدم الصور الشفافة تنسيق PNG.",
+    "vi": "Giá trị cao hơn giữ lại nhiều chi tiết hơn. Ảnh trong suốt dùng PNG.",
+    "es": "Los valores altos conservan más detalles. Las imágenes transparentes usan PNG.",
+    "fr": "Une valeur élevée conserve plus de détails. Les images transparentes utilisent PNG.",
+    "pt-BR": "Valores maiores preservam mais detalhes. Imagens transparentes usam PNG."
+  },
   "History": {
     "ar": "السجل",
     "de": "Verlauf",
@@ -2856,6 +3740,58 @@
     "vi": "Lịch sử",
     "zh": "历史",
     "zh-Hant": "歷史記錄"
+  },
+  "Host Key": {
+    "ar": "مفتاح المضيف",
+    "de": "Hostschlüssel",
+    "es": "Clave del host",
+    "fr": "Clé de l'hôte",
+    "ja": "ホストキー",
+    "ko": "호스트 키",
+    "pt-BR": "Chave do host",
+    "ru": "Ключ хоста",
+    "vi": "Khóa máy chủ",
+    "zh": "主机密钥",
+    "zh-Hant": "主機金鑰"
+  },
+  "Host key fingerprint": {
+    "zh": "主机密钥指纹",
+    "zh-Hant": "主機金鑰指紋",
+    "de": "Fingerabdruck des Hostschlüssels",
+    "ru": "Отпечаток ключа хоста",
+    "ja": "ホスト鍵のフィンガープリント",
+    "ko": "호스트 키 지문",
+    "ar": "بصمة مفتاح المضيف",
+    "vi": "Dấu vân tay khóa máy chủ",
+    "es": "Huella de la clave del servidor",
+    "fr": "Empreinte de la clé de l’hôte",
+    "pt-BR": "Impressão digital da chave do host"
+  },
+  "Host key not pinned; vulnerable to interception": {
+    "ar": "مفتاح المضيف غير مثبّت، مما يجعله عرضة للاعتراض",
+    "de": "Hostschlüssel nicht angeheftet; anfällig für Abhören",
+    "es": "Clave del host no fijada; vulnerable a interceptación",
+    "fr": "Clé d'hôte non épinglée, vulnérable à l'interception",
+    "ja": "ホストキーが未固定のため、傍受に対して脆弱です",
+    "ko": "호스트 키가 고정되지 않아 가로채기에 취약합니다",
+    "pt-BR": "Chave do host não fixada; vulnerável a interceptação",
+    "ru": "Ключ хоста не закреплён, уязвимо для перехвата",
+    "vi": "Khóa máy chủ chưa được ghim, có nguy cơ bị chặn bắt dữ liệu",
+    "zh": "未固定主机密钥，易受中间人攻击",
+    "zh-Hant": "未固定主機金鑰，易受中間人攻擊"
+  },
+  "Host key pinned": {
+    "ar": "تم تثبيت مفتاح المضيف",
+    "de": "Hostschlüssel angeheftet",
+    "es": "Clave del host fijada",
+    "fr": "Clé d'hôte épinglée",
+    "ja": "ホストキーを固定済み",
+    "ko": "호스트 키 고정됨",
+    "pt-BR": "Chave do host fixada",
+    "ru": "Ключ хоста закреплён",
+    "vi": "Khóa máy chủ đã được ghim",
+    "zh": "已固定主机密钥",
+    "zh-Hant": "已固定主機金鑰"
   },
   "How long to wait for a blocking question set. Unanswered questions are skipped when time runs out.": {
     "zh": "等待一组阻塞式提问的时长。超时后，未回答的问题会被跳过。",
@@ -2883,6 +3819,71 @@
     "ar": "خامل",
     "vi": "Chờ"
   },
+  "Image Generation": {
+    "zh": "图像生成",
+    "zh-Hant": "圖片生成",
+    "de": "Bildgenerierung",
+    "ru": "Генерация изображений",
+    "ja": "画像生成",
+    "ko": "이미지 생성",
+    "ar": "توليد الصور",
+    "vi": "Tạo hình ảnh",
+    "es": "Generación de imágenes",
+    "fr": "Génération d'images",
+    "pt-BR": "Geração de imagens"
+  },
+  "Image Model": {
+    "zh": "图像模型",
+    "zh-Hant": "圖片模型",
+    "de": "Bildmodell",
+    "ru": "Модель изображений",
+    "ja": "画像モデル",
+    "ko": "이미지 모델",
+    "ar": "نموذج الصور",
+    "vi": "Mô hình hình ảnh",
+    "es": "Modelo de imagen",
+    "fr": "Modèle d'image",
+    "pt-BR": "Modelo de imagem"
+  },
+  "Image Quality": {
+    "zh": "图像质量",
+    "zh-Hant": "影像品質",
+    "de": "Bildqualität",
+    "ru": "Качество изображений",
+    "ja": "画質",
+    "ko": "이미지 품질",
+    "ar": "جودة الصور",
+    "vi": "Chất lượng hình ảnh",
+    "es": "Calidad de imagen",
+    "fr": "Qualité des images",
+    "pt-BR": "Qualidade da imagem"
+  },
+  "Image Transcription": {
+    "zh": "图像转述",
+    "zh-Hant": "圖片轉述",
+    "de": "Bildtranskription",
+    "ru": "Транскрипция изображений",
+    "ja": "画像の文字起こし",
+    "ko": "이미지 전사",
+    "ar": "نسخ الصور",
+    "vi": "Chuyển tả hình ảnh",
+    "es": "Transcripción de imágenes",
+    "fr": "Transcription d'images",
+    "pt-BR": "Transcrição de imagens"
+  },
+  "Image transcription": {
+    "zh": "图像转述",
+    "zh-Hant": "圖片轉述",
+    "de": "Bildtranskription",
+    "ru": "Транскрипция изображений",
+    "ja": "画像の文字起こし",
+    "ko": "이미지 전사",
+    "ar": "نسخ الصور",
+    "vi": "Chuyển tả hình ảnh",
+    "es": "Transcripción de imágenes",
+    "fr": "Transcription d'images",
+    "pt-BR": "Transcrição de imagens"
+  },
   "Import": {
     "zh": "导入",
     "zh-Hant": "匯入",
@@ -2909,6 +3910,32 @@
     "ar": "استيراد البيانات",
     "vi": "Nhập dữ liệu"
   },
+  "Import Private Key": {
+    "ar": "استيراد مفتاح خاص",
+    "de": "Privaten Schlüssel importieren",
+    "es": "Importar clave privada",
+    "fr": "Importer une clé privée",
+    "ja": "秘密鍵をインポート",
+    "ko": "개인 키 가져오기",
+    "pt-BR": "Importar chave privada",
+    "ru": "Импортировать закрытый ключ",
+    "vi": "Nhập khóa riêng tư",
+    "zh": "导入私钥",
+    "zh-Hant": "匯入私密金鑰"
+  },
+  "Import an SSH private key up to 256 KiB.": {
+    "ar": "استورد مفتاح SSH خاصًا لا يتجاوز حجمه 256 KiB.",
+    "de": "Einen privaten SSH-Schlüssel mit bis zu 256 KiB importieren.",
+    "es": "Importa una clave privada SSH de hasta 256 KiB.",
+    "fr": "Importez une clé privée SSH de 256 KiB maximum.",
+    "ja": "256 KiB 以下の SSH 秘密鍵をインポートします。",
+    "ko": "256 KiB 이하의 SSH 개인 키를 가져옵니다.",
+    "pt-BR": "Importe uma chave privada SSH de até 256 KiB.",
+    "ru": "Импортируйте закрытый ключ SSH размером до 256 KiB.",
+    "vi": "Nhập khóa riêng tư SSH có kích thước tối đa 256 KiB.",
+    "zh": "导入不超过 256 KiB 的 SSH 私钥。",
+    "zh-Hant": "匯入不超過 256 KiB 的 SSH 私密金鑰。"
+  },
   "Import an existing Markdown skill file.": {
     "zh": "导入现有的 Markdown 技能文件。",
     "zh-Hant": "匯入現有的 Markdown 技能檔案。",
@@ -2922,6 +3949,32 @@
     "ar": "استيراد ملف مهارة Markdown موجود.",
     "vi": "Nhập tệp kỹ năng Markdown hiện có."
   },
+  "In progress": {
+    "zh": "进行中",
+    "zh-Hant": "進行中",
+    "de": "In Bearbeitung",
+    "ru": "В работе",
+    "ja": "進行中",
+    "ko": "진행 중",
+    "ar": "قيد التنفيذ",
+    "vi": "Đang thực hiện",
+    "es": "En curso",
+    "fr": "En cours",
+    "pt-BR": "Em andamento"
+  },
+  "Incorrect key passphrase": {
+    "ar": "عبارة مرور المفتاح غير صحيحة",
+    "de": "Falsche Schlüsselpassphrase",
+    "es": "Frase de contraseña de la clave incorrecta",
+    "fr": "Phrase secrète de la clé incorrecte",
+    "ja": "鍵のパスフレーズが正しくありません",
+    "ko": "키 암호가 올바르지 않습니다",
+    "pt-BR": "Frase secreta da chave incorreta",
+    "ru": "Неверная парольная фраза ключа",
+    "vi": "Cụm mật khẩu của khóa không đúng",
+    "zh": "私钥口令不正确",
+    "zh-Hant": "金鑰密語不正確"
+  },
   "Info": {
     "zh": "信息",
     "zh-Hant": "資訊",
@@ -2934,6 +3987,19 @@
     "ko": "정보",
     "ar": "معلومات",
     "vi": "Thông tin"
+  },
+  "Instruction sent with each image transcription request": {
+    "zh": "每次图像转述请求发送的指令",
+    "zh-Hant": "每次圖片轉述請求送出的指令",
+    "de": "Anweisung, die mit jeder Bildtranskriptionsanfrage gesendet wird",
+    "ru": "Инструкция, отправляемая с каждым запросом транскрипции изображения",
+    "ja": "各画像文字起こしリクエストで送信する指示",
+    "ko": "각 이미지 전사 요청에 함께 보내는 지침",
+    "ar": "التعليمة المرسلة مع كل طلب نسخ للصور",
+    "vi": "Hướng dẫn được gửi kèm theo mỗi yêu cầu chuyển tả hình ảnh",
+    "es": "Instrucción enviada con cada solicitud de transcripción de imágenes",
+    "fr": "Instruction envoyée avec chaque demande de transcription d’image",
+    "pt-BR": "Instrução enviada com cada solicitação de transcrição de imagem"
   },
   "Instructions": {
     "zh": "指令",
@@ -2972,6 +4038,19 @@
     "zh": "cron 表达式无效",
     "zh-Hant": "cron 運算式無效"
   },
+  "Invalid or unsupported SSH private key": {
+    "ar": "مفتاح SSH الخاص غير صالح أو غير مدعوم",
+    "de": "Ungültiger oder nicht unterstützter privater SSH-Schlüssel",
+    "es": "Clave privada SSH no válida o no compatible",
+    "fr": "Clé privée SSH invalide ou non prise en charge",
+    "ja": "SSH 秘密鍵が無効か、対応していません",
+    "ko": "SSH 개인 키가 유효하지 않거나 지원되지 않습니다",
+    "pt-BR": "Chave privada SSH inválida ou não compatível",
+    "ru": "Недействительный или неподдерживаемый закрытый ключ SSH",
+    "vi": "Khóa riêng tư SSH không hợp lệ hoặc không được hỗ trợ",
+    "zh": "SSH 私钥无效或不受支持",
+    "zh-Hant": "SSH 私密金鑰無效或不受支援"
+  },
   "Issue Tracker": {
     "zh": "问题追踪",
     "zh-Hant": "問題追蹤",
@@ -2984,6 +4063,32 @@
     "ko": "이슈 트래커",
     "ar": "متتبّع المشكلات",
     "vi": "Theo dõi lỗi"
+  },
+  "JPEG Quality": {
+    "zh": "JPEG 质量",
+    "zh-Hant": "JPEG 品質",
+    "de": "JPEG-Qualität",
+    "ru": "Качество JPEG",
+    "ja": "JPEG 品質",
+    "ko": "JPEG 품질",
+    "ar": "جودة JPEG",
+    "vi": "Chất lượng JPEG",
+    "es": "Calidad JPEG",
+    "fr": "Qualité JPEG",
+    "pt-BR": "Qualidade JPEG"
+  },
+  "Kagi Search API Key": {
+    "zh": "Kagi 搜索 API 密钥",
+    "zh-Hant": "Kagi 搜尋 API 金鑰",
+    "de": "Kagi-Search-API-Schlüssel",
+    "ru": "API-ключ Kagi Search",
+    "ja": "Kagi Search API キー",
+    "ko": "Kagi Search API 키",
+    "ar": "مفتاح API لـ Kagi Search",
+    "vi": "Khóa API Kagi Search",
+    "es": "Clave de API de Kagi Search",
+    "fr": "Clé d'API Kagi Search",
+    "pt-BR": "Chave de API do Kagi Search"
   },
   "Keep editing": {
     "ar": "متابعة التعديل",
@@ -3024,6 +4129,19 @@
     "ar": "الحفاظ على ترتيب المخطط الزمني مع دمج كتل التفكير والأدوات والصور المتتالية",
     "vi": "Giữ thứ tự dòng thời gian nhưng gộp các khối suy nghĩ, công cụ và hình ảnh liên tiếp"
   },
+  "Key passphrase": {
+    "ar": "عبارة مرور المفتاح",
+    "de": "Passphrase des Schlüssels",
+    "es": "Frase de contraseña de la clave",
+    "fr": "Phrase secrète de la clé",
+    "ja": "鍵のパスフレーズ",
+    "ko": "키 암호",
+    "pt-BR": "Frase secreta da chave",
+    "ru": "Парольная фраза ключа",
+    "vi": "Cụm mật khẩu của khóa",
+    "zh": "私钥口令",
+    "zh-Hant": "金鑰密語"
+  },
   "LLM parameters": {
     "zh": "LLM 参数",
     "zh-Hant": "LLM 參數",
@@ -3063,6 +4181,32 @@
     "zh": "上次运行 %1$s",
     "zh-Hant": "上次執行：%1$s"
   },
+  "Leave blank to keep the current session key": {
+    "zh": "留空以保留当前会话密钥",
+    "zh-Hant": "留空以保留目前工作階段金鑰",
+    "de": "Leer lassen, um den Sitzungsschlüssel zu behalten",
+    "ru": "Оставьте пустым для сохранения текущего ключа сеанса",
+    "ja": "空欄で現在のセッション鍵を維持",
+    "ko": "비워 두면 현재 세션 키 유지",
+    "ar": "اتركه فارغًا للاحتفاظ بمفتاح الجلسة الحالي",
+    "vi": "Để trống để giữ khóa phiên hiện tại",
+    "es": "Dejar en blanco para mantener la clave de sesión actual",
+    "fr": "Laisser vide pour conserver la clé actuelle de la session",
+    "pt-BR": "Deixe em branco para manter a chave da sessão atual"
+  },
+  "Leave blank to retain session credentials": {
+    "zh": "留空以保留当前会话凭据",
+    "zh-Hant": "留空以保留目前工作階段憑證",
+    "de": "Leer lassen, um die Anmeldedaten der Sitzung zu behalten",
+    "ru": "Оставьте пустым для сохранения учётных данных сеанса",
+    "ja": "空欄で現在のセッションの認証情報を維持",
+    "ko": "비워 두면 세션 인증 정보 유지",
+    "ar": "اتركه فارغًا للاحتفاظ ببيانات اعتماد الجلسة",
+    "vi": "Để trống để giữ thông tin đăng nhập phiên",
+    "es": "Dejar en blanco para conservar las credenciales de sesión",
+    "fr": "Laisser vide pour conserver les identifiants de la session",
+    "pt-BR": "Deixe em branco para manter as credenciais da sessão"
+  },
   "Let the assistant ask me": {
     "zh": "允许助手提问",
     "zh-Hant": "允許助手提問",
@@ -3088,6 +4232,19 @@
     "ko": "모델이 작업을 만들고 관리하거나 대화 루프를 시작하고 중지하도록 허용합니다.",
     "ar": "السماح للنموذج بإنشاء المهام وإدارتها أو بدء حلقات المحادثة وإيقافها.",
     "vi": "Cho phép mô hình tạo và quản lý tác vụ hoặc bắt đầu và dừng vòng lặp cuộc trò chuyện."
+  },
+  "Let the model create images via a tool call": {
+    "zh": "允许模型通过工具调用生成图像",
+    "zh-Hant": "允許模型透過工具呼叫生成圖片",
+    "de": "Modell darf Bilder per Tool-Aufruf erstellen",
+    "ru": "Разрешить модели создавать изображения через вызов инструмента",
+    "ja": "ツール呼び出しでモデルに画像を生成させる",
+    "ko": "도구 호출로 모델이 이미지를 생성하도록 허용",
+    "ar": "السماح للنموذج بإنشاء صور عبر استدعاء أداة",
+    "vi": "Cho phép mô hình tạo hình ảnh qua lệnh gọi công cụ",
+    "es": "Permite al modelo crear imágenes mediante una llamada de herramienta",
+    "fr": "Permettre au modèle de créer des images via un appel d'outil",
+    "pt-BR": "Permitir que o modelo crie imagens via chamada de ferramenta"
   },
   "License": {
     "zh": "许可证",
@@ -3115,6 +4272,19 @@
     "ar": "فاتح",
     "vi": "Sáng"
   },
+  "Limits": {
+    "zh": "数量限制",
+    "zh-Hant": "數量限制",
+    "de": "Grenzen",
+    "ru": "Ограничения",
+    "ja": "上限",
+    "ko": "제한",
+    "ar": "الحدود",
+    "vi": "Giới hạn",
+    "es": "Límites",
+    "fr": "Limites",
+    "pt-BR": "Limites"
+  },
   "Links": {
     "zh": "链接",
     "zh-Hant": "連結",
@@ -3125,6 +4295,32 @@
     "ko": "링크",
     "ar": "روابط",
     "vi": "Liên kết"
+  },
+  "List MCP servers": {
+    "zh": "列出 MCP 服务器",
+    "zh-Hant": "列出 MCP 伺服器",
+    "de": "MCP-Server auflisten",
+    "ru": "Список серверов MCP",
+    "ja": "MCP サーバーを一覧表示",
+    "ko": "MCP 서버 목록 조회",
+    "ar": "عرض قائمة خوادم MCP",
+    "vi": "Liệt kê máy chủ MCP",
+    "es": "Listar servidores MCP",
+    "fr": "Lister les serveurs MCP",
+    "pt-BR": "Listar servidores MCP"
+  },
+  "Local Shell": {
+    "zh": "本地 Shell",
+    "zh-Hant": "本機 Shell",
+    "de": "Lokale Shell",
+    "ru": "Локальная оболочка",
+    "ja": "ローカルシェル",
+    "ko": "로컬 셸",
+    "ar": "الصدفة المحلية",
+    "vi": "Shell cục bộ",
+    "es": "Shell local",
+    "fr": "Shell local",
+    "pt-BR": "Shell local"
   },
   "Loop running…": {
     "zh": "循环执行中…",
@@ -3178,6 +4374,19 @@
     "ar": "أقصى عدد رموز للإخراج",
     "vi": "Số token đầu ra tối đa"
   },
+  "Max Results": {
+    "zh": "最大结果数",
+    "zh-Hant": "最大結果數",
+    "de": "Max. Ergebnisse",
+    "ru": "Макс. результатов",
+    "ja": "最大結果数",
+    "ko": "최대 결과 수",
+    "ar": "أقصى عدد للنتائج",
+    "vi": "Kết quả tối đa",
+    "es": "Máx. resultados",
+    "fr": "Résultats max",
+    "pt-BR": "Máx. de resultados"
+  },
   "Max Tokens": {
     "zh": "最大 Token 数",
     "zh-Hant": "最大 Token 數",
@@ -3191,6 +4400,19 @@
     "ar": "أقصى عدد للرموز",
     "vi": "Số token tối đa"
   },
+  "Maximum Long Edge": {
+    "zh": "最长边上限",
+    "zh-Hant": "最長邊上限",
+    "de": "Maximale lange Kante",
+    "ru": "Максимальная длинная сторона",
+    "ja": "長辺の上限",
+    "ko": "긴 변 최대 길이",
+    "ar": "الحد الأقصى للضلع الطويل",
+    "vi": "Cạnh dài tối đa",
+    "es": "Lado largo máximo",
+    "fr": "Longueur maximale du grand côté",
+    "pt-BR": "Lado maior máximo"
+  },
   "Maximum context available to a generation": {
     "zh": "单次生成可使用的最大上下文",
     "zh-Hant": "單次生成可使用的最大上下文",
@@ -3203,6 +4425,32 @@
     "ko": "한 번의 생성에 사용할 수 있는 최대 컨텍스트",
     "ar": "الحد الأقصى للسياق المتاح لعملية التوليد",
     "vi": "Ngữ cảnh tối đa khả dụng cho một lần tạo"
+  },
+  "Maximum running at once": {
+    "zh": "同时运行的子代理数量上限",
+    "zh-Hant": "同時執行的子代理數量上限",
+    "de": "Maximal gleichzeitig aktiv",
+    "ru": "Предел одновременных запусков",
+    "ja": "同時実行数の上限",
+    "ko": "동시 실행 한도",
+    "ar": "الحد الأقصى للتشغيل المتزامن",
+    "vi": "Số lượng chạy cùng lúc tối đa",
+    "es": "Máximo en ejecución simultánea",
+    "fr": "Nombre maximal en simultané",
+    "pt-BR": "Máximo em execução simultânea"
+  },
+  "Maximum subagents": {
+    "zh": "子代理总数",
+    "zh-Hant": "子代理總數",
+    "de": "Unteragenten insgesamt",
+    "ru": "Общее число субагентов",
+    "ja": "サブエージェント総数",
+    "ko": "전체 하위 에이전트 수",
+    "ar": "إجمالي الوكلاء الفرعيين",
+    "vi": "Tổng số tác nhân con",
+    "es": "Total de subagentes",
+    "fr": "Nombre total de sous-agents",
+    "pt-BR": "Total de subagentes"
   },
   "Maximum tokens in response": {
     "zh": "响应中的最大 token 数",
@@ -3346,6 +4594,19 @@
     "ar": "النماذج",
     "vi": "Mô hình"
   },
+  "Modify Skills": {
+    "zh": "修改技能",
+    "zh-Hant": "修改技能",
+    "de": "Skills bearbeiten",
+    "ru": "Изменять навыки",
+    "ja": "スキルの変更",
+    "ko": "스킬 수정",
+    "ar": "تعديل المهارات",
+    "vi": "Sửa kỹ năng",
+    "es": "Modificar habilidades",
+    "fr": "Modifier les compétences",
+    "pt-BR": "Modificar habilidades"
+  },
   "Monthly": {
     "ar": "شهريًا",
     "de": "Monatlich",
@@ -3385,6 +4646,19 @@
     "ar": "الحركة وردود الفعل",
     "vi": "Chuyển động & phản hồi"
   },
+  "My Server": {
+    "ar": "خادمي",
+    "de": "Mein Server",
+    "es": "Mi servidor",
+    "fr": "Mon serveur",
+    "ja": "マイサーバー",
+    "ko": "내 서버",
+    "pt-BR": "Meu servidor",
+    "ru": "Мой сервер",
+    "vi": "Máy chủ của tôi",
+    "zh": "我的服务器",
+    "zh-Hant": "我的伺服器"
+  },
   "Name": {
     "zh": "名称",
     "zh-Hant": "名稱",
@@ -3410,6 +4684,19 @@
     "ko": "이름(예: 업무용)",
     "ar": "الاسم (مثل: العمل)",
     "vi": "Tên (ví dụ: Không gian làm việc)"
+  },
+  "Neural search with page highlights. Works without a key through Exa's public MCP endpoint.": {
+    "zh": "带页面摘录的神经搜索。可通过 Exa 的公共 MCP 端点免密钥使用。",
+    "zh-Hant": "帶頁面摘錄的神經搜尋。可透過 Exa 的公共 MCP 端點免金鑰使用。",
+    "de": "Neuronale Suche mit Seitenauszügen. Funktioniert ohne Schlüssel über den öffentlichen MCP-Endpunkt von Exa.",
+    "ru": "Нейронный поиск с выдержками со страниц. Работает без ключа через публичный MCP-эндпоинт Exa.",
+    "ja": "ページ抜粋付きのニューラル検索。Exaの公開MCPエンドポイントならキーなしで利用できます。",
+    "ko": "페이지 발췌문을 제공하는 신경망 검색입니다. Exa의 공개 MCP 엔드포인트는 키 없이 사용할 수 있습니다.",
+    "ar": "بحث عصبي مع مقتطفات من الصفحات. يعمل بدون مفتاح عبر نقطة نهاية MCP العامة من Exa.",
+    "vi": "Tìm kiếm nơ-ron với trích đoạn từ trang. Hoạt động không cần khóa qua điểm cuối MCP công khai của Exa.",
+    "es": "Búsqueda neuronal con extractos de páginas. Funciona sin clave mediante el endpoint MCP público de Exa.",
+    "fr": "Recherche neuronale avec extraits de pages. Fonctionne sans clé via l'endpoint MCP public d'Exa.",
+    "pt-BR": "Pesquisa neural com trechos de páginas. Funciona sem chave pelo endpoint MCP público do Exa."
   },
   "Neutral": {
     "zh": "中性",
@@ -3461,6 +4748,19 @@
     "ko": "새 작업",
     "ar": "مهمة جديدة",
     "vi": "Tác vụ mới"
+  },
+  "New images: up to %1$d px, JPEG %2$d. Existing attachments stay unchanged.": {
+    "zh": "新图像最长边 %1$d 像素，JPEG 质量 %2$d。已有附件保持不变。",
+    "zh-Hant": "新影像最長邊 %1$d 像素，JPEG 品質 %2$d。既有附件維持不變。",
+    "de": "Neue Bilder: bis zu %1$d px, JPEG %2$d. Vorhandene Anhänge bleiben unverändert.",
+    "ru": "Новые изображения: до %1$d пикс., JPEG %2$d. Существующие вложения не изменяются.",
+    "ja": "新しい画像：長辺は最大 %1$d px、JPEG 品質は %2$d。既存の添付画像は変更されません。",
+    "ko": "새 이미지: 긴 변 최대 %1$d px, JPEG 품질 %2$d. 기존 첨부 파일은 변경되지 않습니다.",
+    "ar": "الصور الجديدة: حتى %1$d بكسل، وجودة JPEG ‏%2$d. تبقى المرفقات الحالية دون تغيير.",
+    "vi": "Ảnh mới: tối đa %1$d px, JPEG %2$d. Tệp đính kèm hiện có không thay đổi.",
+    "es": "Imágenes nuevas: hasta %1$d px, JPEG %2$d. Los archivos adjuntos existentes no cambian.",
+    "fr": "Nouvelles images : jusqu’à %1$d px, JPEG %2$d. Les pièces jointes existantes restent inchangées.",
+    "pt-BR": "Novas imagens: até %1$d px, JPEG %2$d. Os anexos existentes não são alterados."
   },
   "Newo Ether · Solo developer": {
     "zh": "Newo Ether · 独立开发者",
@@ -3683,6 +4983,19 @@
     "ar": "لم يتم اختيار نموذج",
     "vi": "Chưa chọn mô hình"
   },
+  "No models": {
+    "zh": "未添加模型",
+    "zh-Hant": "未新增模型",
+    "de": "Keine Modelle hinzugefügt",
+    "ru": "Модели не добавлены",
+    "ja": "モデルが追加されていません",
+    "ko": "추가된 모델 없음",
+    "ar": "لم تتم إضافة نماذج",
+    "vi": "Chưa thêm mô hình",
+    "es": "No hay modelos añadidos",
+    "fr": "Aucun modèle ajouté",
+    "pt-BR": "Nenhum modelo adicionado"
+  },
   "No models added": {
     "zh": "未添加模型",
     "zh-Hant": "未新增模型",
@@ -3800,6 +5113,19 @@
     "ar": "غير مهيأ",
     "vi": "Chưa được cấu hình"
   },
+  "Not selected": {
+    "zh": "未选择",
+    "zh-Hant": "未選擇",
+    "de": "Nicht ausgewählt",
+    "ru": "Не выбрано",
+    "ja": "未選択",
+    "ko": "선택되지 않음",
+    "ar": "غير محدد",
+    "vi": "Chưa chọn",
+    "es": "No seleccionado",
+    "fr": "Non sélectionné",
+    "pt-BR": "Não selecionado"
+  },
   "Not specified": {
     "zh": "未指定",
     "zh-Hant": "未指定",
@@ -3825,6 +5151,19 @@
     "ko": "핵 샘플링 임계값(0.0-1.0)",
     "ar": "عتبة أخذ العينات النووية (0.0-1.0)",
     "vi": "Ngưỡng lấy mẫu hạt nhân (0.0-1.0)"
+  },
+  "Number of images per API call (1–10)": {
+    "zh": "每次 API 调用处理的图片数量（1–10）",
+    "zh-Hant": "每次 API 呼叫處理的圖片數量（1–10）",
+    "de": "Anzahl der Bilder pro API-Aufruf (1–10)",
+    "ru": "Количество изображений на вызов API (1–10)",
+    "ja": "API 呼び出しごとの画像数（1〜10）",
+    "ko": "API 호출당 이미지 수(1~10)",
+    "ar": "عدد الصور لكل استدعاء API (1–10)",
+    "vi": "Số lượng hình ảnh cho mỗi cuộc gọi API (1–10)",
+    "es": "Número de imágenes por llamada a la API (1–10)",
+    "fr": "Nombre d'images par appel d'API (1–10)",
+    "pt-BR": "Número de imagens por chamada de API (1–10)"
   },
   "OK": {
     "zh": "确定",
@@ -3925,6 +5264,32 @@
     "ar": "نقطة نهاية متوافقة مع OpenAI أو Anthropic أو Google",
     "vi": "Endpoint tương thích OpenAI, Anthropic hoặc Google"
   },
+  "Optional bearer token": {
+    "ar": "رمز bearer اختياري",
+    "de": "Optionales Bearer-Token",
+    "es": "Token bearer opcional",
+    "fr": "Jeton bearer facultatif",
+    "ja": "任意の bearer トークン",
+    "ko": "선택적 bearer 토큰",
+    "pt-BR": "Token bearer opcional",
+    "ru": "Необязательный bearer-токен",
+    "vi": "Mã thông báo mang tùy chọn (bearer token)",
+    "zh": "可选 Bearer Token",
+    "zh-Hant": "選用 Bearer Token"
+  },
+  "Optional. Leave blank to use Exa's keyless public endpoint.": {
+    "zh": "可选。留空则使用 Exa 的免密钥公共端点。",
+    "zh-Hant": "選填。留空則使用 Exa 的免金鑰公共端點。",
+    "de": "Optional. Leer lassen, um den schlüsselfreien öffentlichen Endpunkt von Exa zu nutzen.",
+    "ru": "Необязательно. Оставьте пустым, чтобы использовать публичный эндпоинт Exa без ключа.",
+    "ja": "任意。空欄のままにすると、Exa のキー不要の公開エンドポイントを使用します。",
+    "ko": "선택 사항입니다. 비워 두면 Exa의 키 없는 공개 엔드포인트를 사용합니다.",
+    "ar": "اختياري. اتركه فارغًا لاستخدام نقطة النهاية العامة بدون مفتاح من Exa.",
+    "vi": "Tùy chọn. Để trống để dùng điểm cuối công khai không cần khóa của Exa.",
+    "es": "Opcional. Déjala vacía para usar el endpoint público sin clave de Exa.",
+    "fr": "Facultatif. Laissez vide pour utiliser l'endpoint public sans clé d'Exa.",
+    "pt-BR": "Opcional. Deixe em branco para usar o endpoint público sem chave do Exa."
+  },
   "Options": {
     "zh": "选项",
     "zh-Hant": "選項",
@@ -3950,6 +5315,32 @@
     "ar": "تحليل $…$ كمعادلات مضمّنة",
     "vi": "Phân tích $…$ thành công thức nội dòng"
   },
+  "Passphrase": {
+    "zh": "私钥口令",
+    "zh-Hant": "私鑰密碼",
+    "de": "Passphrase",
+    "ru": "Кодовая фраза",
+    "ja": "パスフレーズ",
+    "ko": "암호문",
+    "ar": "عبارة المرور",
+    "vi": "Cụm mật khẩu",
+    "es": "Frase de contraseña",
+    "fr": "Phrase secrète",
+    "pt-BR": "Frase secreta"
+  },
+  "Password": {
+    "ar": "كلمة المرور",
+    "de": "Passwort",
+    "es": "Contraseña",
+    "fr": "Mot de passe",
+    "ja": "パスワード",
+    "ko": "비밀번호",
+    "pt-BR": "Senha",
+    "ru": "Пароль",
+    "vi": "Mật khẩu",
+    "zh": "密码",
+    "zh-Hant": "密碼"
+  },
   "Pause": {
     "zh": "暂停",
     "zh-Hant": "暫停",
@@ -3962,6 +5353,19 @@
     "ko": "일시정지",
     "ar": "إيقاف مؤقت",
     "vi": "Tạm dừng"
+  },
+  "Paused": {
+    "zh": "已暂停",
+    "zh-Hant": "已暫停",
+    "de": "Pausiert",
+    "ru": "Приостановлено",
+    "ja": "一時停止中",
+    "ko": "일시중지됨",
+    "ar": "متوقف مؤقتًا",
+    "vi": "Đã tạm dừng",
+    "es": "Pausada",
+    "fr": "En pause",
+    "pt-BR": "Pausada"
   },
   "Penalize token repetition (-2.0 to 2.0)": {
     "zh": "惩罚 token 重复（-2.0 至 2.0）",
@@ -3988,6 +5392,19 @@
     "vi": "Đang chờ",
     "zh": "等待中",
     "zh-Hant": "等待中"
+  },
+  "Per conversation": {
+    "zh": "每个会话的上限",
+    "zh-Hant": "每個對話的上限",
+    "de": "Pro Unterhaltung",
+    "ru": "На один диалог",
+    "ja": "会話ごとの上限",
+    "ko": "대화별 한도",
+    "ar": "لكل محادثة",
+    "vi": "Cho mỗi cuộc trò chuyện",
+    "es": "Por conversación",
+    "fr": "Par conversation",
+    "pt-BR": "Por conversa"
   },
   "Photos": {
     "zh": "照片",
@@ -4040,6 +5457,19 @@
     "ar": "المثبتة",
     "vi": "Đã ghim"
   },
+  "Pixel limit for new images, screenshots, PDF pages and video frames. Small images are not enlarged.": {
+    "zh": "新图像、截图、PDF 页面和视频帧的像素上限，不放大小图。",
+    "zh-Hant": "新影像、螢幕截圖、PDF 頁面及影片影格的像素上限，不放大小圖。",
+    "de": "Pixelgrenze für neue Bilder, Screenshots, PDF-Seiten und Videobilder. Kleine Bilder werden nicht vergrößert.",
+    "ru": "Предел в пикселях для новых изображений, снимков экрана, страниц PDF и кадров видео. Маленькие изображения не увеличиваются.",
+    "ja": "新しい画像、スクリーンショット、PDF ページ、動画フレームの画素数上限です。小さい画像は拡大しません。",
+    "ko": "새 이미지, 스크린샷, PDF 페이지 및 동영상 프레임의 픽셀 제한입니다. 작은 이미지는 확대하지 않습니다.",
+    "ar": "حد البكسل للصور الجديدة ولقطات الشاشة وصفحات PDF وإطارات الفيديو. لا يتم تكبير الصور الصغيرة.",
+    "vi": "Giới hạn pixel cho ảnh mới, ảnh chụp màn hình, trang PDF và khung hình video. Không phóng to ảnh nhỏ.",
+    "es": "Límite de píxeles para nuevas imágenes, capturas, páginas PDF y fotogramas. No se amplían las imágenes pequeñas.",
+    "fr": "Limite en pixels des nouvelles images, captures, pages PDF et images vidéo. Les petites images ne sont pas agrandies.",
+    "pt-BR": "Limite de pixels para novas imagens, capturas, páginas PDF e quadros de vídeo. Imagens pequenas não são ampliadas."
+  },
   "Plain Text": {
     "zh": "纯文本",
     "zh-Hant": "純文字",
@@ -4053,6 +5483,18 @@
     "ar": "نص عادي",
     "vi": "Văn bản thuần"
   },
+  "Plan": {
+    "zh": "套餐",
+    "zh-Hant": "方案",
+    "de": "Tarif",
+    "ru": "Тариф",
+    "ja": "プラン",
+    "ko": "요금제",
+    "ar": "الخطة",
+    "vi": "Gói",
+    "fr": "Forfait",
+    "pt-BR": "Plano"
+  },
   "Play": {
     "zh": "播放",
     "zh-Hant": "播放",
@@ -4065,6 +5507,30 @@
     "ko": "재생",
     "ar": "تشغيل",
     "vi": "Phát"
+  },
+  "Port": {
+    "ar": "المنفذ",
+    "es": "Puerto",
+    "ja": "ポート",
+    "ko": "포트",
+    "pt-BR": "Porta",
+    "ru": "Порт",
+    "vi": "Cổng",
+    "zh": "端口",
+    "zh-Hant": "連接埠"
+  },
+  "Premium search API with personalized results. Pay per use.": {
+    "zh": "支持个性化结果的高级搜索 API，按量付费。",
+    "zh-Hant": "支援個人化結果的進階搜尋 API，按量付費。",
+    "de": "Premium-Such-API mit personalisierten Ergebnissen. Nutzungsabhängige Abrechnung.",
+    "ru": "Премиальный поисковый API с персонализированными результатами. Оплата по мере использования.",
+    "ja": "パーソナライズされた結果を提供するプレミアム検索 API。従量課金。",
+    "ko": "개인화된 결과를 제공하는 프리미엄 검색 API. 사용량 기반 과금.",
+    "ar": "واجهة بحث مميزة بنتائج مخصصة. الدفع حسب الاستخدام.",
+    "vi": "API tìm kiếm cao cấp với kết quả được cá nhân hóa. Trả phí theo mức sử dụng.",
+    "es": "API de búsqueda prémium con resultados personalizados. Pago por uso.",
+    "fr": "API de recherche premium avec résultats personnalisés. Paiement à l’usage.",
+    "pt-BR": "API de busca premium com resultados personalizados. Pagamento por uso."
   },
   "Presence Penalty": {
     "zh": "存在惩罚",
@@ -4092,6 +5558,19 @@
     "ar": "استماع",
     "vi": "Nghe thử"
   },
+  "Preview truncated; the full content will be written.": {
+    "ar": "المعاينة مبتورة؛ سيتم كتابة المحتوى الكامل.",
+    "de": "Vorschau gekürzt; der vollständige Inhalt wird geschrieben.",
+    "es": "Vista previa truncada; se escribirá el contenido completo.",
+    "fr": "Aperçu tronqué ; le contenu complet sera écrit.",
+    "ja": "プレビューは省略されています。完全な内容が書き込まれます。",
+    "ko": "미리보기가 잘렸습니다. 전체 내용이 기록됩니다.",
+    "pt-BR": "Prévia truncada; o conteúdo completo será gravado.",
+    "ru": "Предпросмотр сокращён; будет записано полное содержимое.",
+    "vi": "Bản xem trước đã rút gọn; toàn bộ nội dung sẽ được ghi.",
+    "zh": "预览已截断，将写入完整内容。",
+    "zh-Hant": "預覽已截斷，將寫入完整內容。"
+  },
   "Privacy Policy": {
     "zh": "隐私政策",
     "zh-Hant": "隱私政策",
@@ -4104,6 +5583,45 @@
     "ko": "개인정보 처리방침",
     "ar": "سياسة الخصوصية",
     "vi": "Chính sách quyền riêng tư"
+  },
+  "Privacy-focused search API. Free tier available.": {
+    "zh": "注重隐私的搜索 API。提供免费套餐。",
+    "zh-Hant": "注重隱私的搜尋 API。提供免費方案。",
+    "de": "Datenschutzorientierte Such-API. Kostenlose Stufe verfügbar.",
+    "ru": "API поиска с упором на конфиденциальность. Доступен бесплатный тариф.",
+    "ja": "プライバシー重視の検索 API。無料枠あり。",
+    "ko": "개인정보 보호 중심 검색 API. 무료 등급 제공.",
+    "ar": "واجهة بحث تركّز على الخصوصية. تتوفر باقة مجانية.",
+    "vi": "API tìm kiếm tập trung vào quyền riêng tư. Có gói miễn phí.",
+    "es": "API de búsqueda centrada en la privacidad. Nivel gratuito disponible.",
+    "fr": "API de recherche axée sur la confidentialité. Offre gratuite disponible.",
+    "pt-BR": "API de pesquisa focada em privacidade. Nível gratuito disponível."
+  },
+  "Private Key": {
+    "ar": "مفتاح خاص",
+    "de": "Privater Schlüssel",
+    "es": "Clave privada",
+    "fr": "Clé privée",
+    "ja": "秘密鍵",
+    "ko": "개인 키",
+    "pt-BR": "Chave privada",
+    "ru": "Закрытый ключ",
+    "vi": "Khóa riêng tư",
+    "zh": "私钥",
+    "zh-Hant": "私鑰"
+  },
+  "Private key exceeds 256 KiB": {
+    "ar": "يتجاوز حجم المفتاح الخاص 256 KiB",
+    "de": "Privater Schlüssel ist größer als 256 KiB",
+    "es": "La clave privada supera los 256 KiB",
+    "fr": "La clé privée dépasse 256 KiB",
+    "ja": "秘密鍵が 256 KiB を超えています",
+    "ko": "개인 키가 256 KiB를 초과합니다",
+    "pt-BR": "A chave privada excede 256 KiB",
+    "ru": "Размер закрытого ключа превышает 256 KiB",
+    "vi": "Khóa riêng tư vượt quá 256 KiB",
+    "zh": "私钥超过 256 KiB",
+    "zh-Hant": "私密金鑰超過 256 KiB"
   },
   "Prompt": {
     "ru": "Промпт",
@@ -4170,6 +5688,32 @@
     "ar": "المزوّدون",
     "vi": "Nhà cung cấp"
   },
+  "Public instances are often rate-limited. Self-hosting is recommended for reliable use.": {
+    "zh": "公共实例常有频率限制，建议自行搭建以获得稳定体验。",
+    "zh-Hant": "公用執行個體常有頻率限制，建議自行架設以獲得穩定體驗。",
+    "de": "Öffentliche Instanzen sind oft ratenbegrenzt. Für zuverlässige Nutzung wird Selbst-Hosting empfohlen.",
+    "ru": "Публичные экземпляры часто имеют ограничения по частоте. Для надёжной работы рекомендуется собственный хостинг.",
+    "ja": "公開インスタンスはレート制限されることが多いです。安定した利用にはセルフホストを推奨します。",
+    "ko": "공개 인스턴스는 종종 속도 제한이 있습니다. 안정적인 사용을 위해 자체 호스팅을 권장합니다.",
+    "ar": "غالبًا ما تكون النسخ العامة محدودة المعدل. يُوصى بالاستضافة الذاتية للاستخدام الموثوق.",
+    "vi": "Các máy chủ công cộng thường bị giới hạn lượt truy cập. Khuyên dùng tự lưu trữ để sử dụng ổn định.",
+    "es": "Las instancias públicas suelen tener límites de uso. Se recomienda el autoalojamiento para un uso fiable.",
+    "fr": "Les instances publiques sont souvent limitées en débit. L'auto-hébergement est recommandé pour une utilisation fiable.",
+    "pt-BR": "Instâncias públicas costumam ter limite de taxa. Recomenda-se a auto-hospedagem para uso confiável."
+  },
+  "Quality Mode": {
+    "zh": "质量模式",
+    "zh-Hant": "品質模式",
+    "de": "Qualitätsmodus",
+    "ru": "Режим качества",
+    "ja": "画質モード",
+    "ko": "품질 모드",
+    "ar": "وضع الجودة",
+    "vi": "Chế độ chất lượng",
+    "es": "Modo de calidad",
+    "fr": "Mode de qualité",
+    "pt-BR": "Modo de qualidade"
+  },
   "Questions the assistant asks you": {
     "zh": "助手向你提问的方式",
     "zh-Hant": "助手向你提問的方式",
@@ -4183,6 +5727,19 @@
     "ar": "الأسئلة التي يطرحها المساعد عليك",
     "vi": "Những câu hỏi trợ lý gửi cho bạn"
   },
+  "Read Skills": {
+    "zh": "读取技能",
+    "zh-Hant": "讀取技能",
+    "de": "Skills lesen",
+    "ru": "Читать навыки",
+    "ja": "スキルの読み取り",
+    "ko": "스킬 읽기",
+    "ar": "قراءة المهارات",
+    "vi": "Đọc kỹ năng",
+    "es": "Leer habilidades",
+    "fr": "Lire les compétences",
+    "pt-BR": "Ler habilidades"
+  },
   "Recent Messages to Keep": {
     "zh": "要保留的最近消息",
     "zh-Hant": "要保留的最近訊息",
@@ -4195,6 +5752,19 @@
     "ko": "유지할 최근 메시지",
     "ar": "الرسائل الحديثة المطلوب الاحتفاظ بها",
     "vi": "Tin nhắn gần đây cần giữ lại"
+  },
+  "Recommended model": {
+    "zh": "推荐模型",
+    "zh-Hant": "推薦模型",
+    "de": "Empfohlenes Modell",
+    "ru": "Рекомендуемая модель",
+    "ja": "推奨モデル",
+    "ko": "추천 모델",
+    "ar": "النموذج الموصى به",
+    "vi": "Mô hình đề xuất",
+    "es": "Modelo recomendado",
+    "fr": "Modèle recommandé",
+    "pt-BR": "Modelo recomendado"
   },
   "Recompact": {
     "zh": "重新压缩",
@@ -4235,6 +5805,19 @@
     "ar": "يقلّل الحركة المستمرة والانتقالات المكانية الكبيرة مع الإبقاء على التلاشي والإيماءات المباشرة وملاحظات الحالة المفيدة.",
     "vi": "Giảm chuyển động liên tục và dịch chuyển không gian lớn, đồng thời giữ hiệu ứng mờ dần, cử chỉ trực tiếp và phản hồi trạng thái hữu ích."
   },
+  "Refresh": {
+    "zh": "刷新",
+    "zh-Hant": "重新整理",
+    "de": "Aktualisieren",
+    "ru": "Обновить",
+    "ja": "更新",
+    "ko": "새로고침",
+    "ar": "تحديث",
+    "vi": "Làm mới",
+    "es": "Actualizar",
+    "fr": "Actualiser",
+    "pt-BR": "Atualizar"
+  },
   "Regenerate": {
     "zh": "重新生成",
     "zh-Hant": "重新產生",
@@ -4247,6 +5830,19 @@
     "ko": "다시 생성",
     "ar": "إعادة الإنشاء",
     "vi": "Tạo lại"
+  },
+  "Remote shell command execution": {
+    "ar": "تنفيذ أوامر الصدفة عن بُعد",
+    "de": "Ausführung von Remote-Shell-Befehlen",
+    "es": "Ejecución remota de comandos de shell",
+    "fr": "Exécution de commandes shell à distance",
+    "ja": "リモートシェルコマンドの実行",
+    "ko": "원격 셸 명령 실행",
+    "pt-BR": "Execução remota de comandos shell",
+    "ru": "Удалённое выполнение команд оболочки",
+    "vi": "Thực thi lệnh shell từ xa",
+    "zh": "远程 Shell 命令执行",
+    "zh-Hant": "遠端 Shell 命令執行"
   },
   "Remove": {
     "zh": "移除",
@@ -4273,6 +5869,19 @@
     "ko": "사용자 지정 모델에서 %1$s을(를) 삭제할까요?",
     "ar": "هل تريد إزالة %1$s من النماذج المخصصة؟",
     "vi": "Xóa %1$s khỏi các mô hình tùy chỉnh?"
+  },
+  "Remove Pinned Key": {
+    "ar": "إزالة المفتاح المثبّت",
+    "de": "Angehefteten Schlüssel entfernen",
+    "es": "Quitar clave fijada",
+    "fr": "Retirer la clé épinglée",
+    "ja": "固定したキーを削除",
+    "ko": "고정된 키 제거",
+    "pt-BR": "Remover chave fixada",
+    "ru": "Удалить закреплённый ключ",
+    "vi": "Gỡ bỏ khóa đã ghim",
+    "zh": "移除已固定的密钥",
+    "zh-Hant": "移除已固定的金鑰"
   },
   "Rename": {
     "zh": "重命名",
@@ -4417,6 +6026,19 @@
     "ar": "تشغيل الآن",
     "vi": "Chạy ngay"
   },
+  "Run PowerShell and access local files as the current Windows user": {
+    "zh": "以当前 Windows 用户身份运行 PowerShell 并访问本地文件",
+    "zh-Hant": "以目前 Windows 使用者身分執行 PowerShell 並存取本機檔案",
+    "de": "PowerShell ausführen und als aktueller Windows-Benutzer auf lokale Dateien zugreifen",
+    "ru": "Выполнять PowerShell и работать с локальными файлами от имени текущего пользователя Windows",
+    "ja": "現在の Windows ユーザーとして PowerShell を実行しローカルファイルにアクセス",
+    "ko": "현재 Windows 사용자로 PowerShell을 실행하고 로컬 파일에 접근",
+    "ar": "تشغيل PowerShell والوصول إلى الملفات المحلية بحساب مستخدم Windows الحالي",
+    "vi": "Chạy PowerShell và truy cập tệp cục bộ với tài khoản Windows hiện tại",
+    "es": "Ejecutar PowerShell y acceder a archivos locales como el usuario actual de Windows",
+    "fr": "Exécuter PowerShell et accéder aux fichiers locaux avec le compte Windows actuel",
+    "pt-BR": "Executar o PowerShell e acessar arquivos locais como o usuário atual do Windows"
+  },
   "Run on Schedule": {
     "ar": "التشغيل وفق جدول",
     "de": "Nach Zeitplan ausführen",
@@ -4443,6 +6065,19 @@
     "zh": "运行此任务后，执行记录会显示在这里。",
     "zh-Hant": "執行此任務後，執行記錄會顯示在這裡。"
   },
+  "Running": {
+    "zh": "运行中",
+    "zh-Hant": "執行中",
+    "de": "Läuft",
+    "ru": "Выполняется",
+    "ja": "実行中",
+    "ko": "실행 중",
+    "ar": "قيد التشغيل",
+    "vi": "Đang chạy",
+    "es": "En ejecución",
+    "fr": "En cours",
+    "pt-BR": "Em execução"
+  },
   "Running in background": {
     "zh": "后台任务正在运行",
     "zh-Hant": "背景工作正在執行",
@@ -4468,6 +6103,19 @@
     "vi": "Đang chạy…",
     "zh": "运行中…",
     "zh-Hant": "執行中…"
+  },
+  "SSH Host": {
+    "ar": "مضيف SSH",
+    "de": "SSH-Host",
+    "es": "Host SSH",
+    "fr": "Hôte SSH",
+    "ja": "SSH ホスト",
+    "ko": "SSH 호스트",
+    "pt-BR": "Host SSH",
+    "ru": "SSH-хост",
+    "vi": "Host SSH",
+    "zh": "SSH 主机",
+    "zh-Hant": "SSH 主機"
   },
   "Save": {
     "zh": "保存",
@@ -4573,6 +6221,19 @@
     "ar": "التمرير إلى الأسفل",
     "vi": "Cuộn xuống dưới cùng"
   },
+  "SearXNG Base URL": {
+    "zh": "SearXNG 基础 URL",
+    "zh-Hant": "SearXNG 基礎 URL",
+    "de": "SearXNG-Basis-URL",
+    "ru": "Базовый URL SearXNG",
+    "ja": "SearXNG ベース URL",
+    "ko": "SearXNG 기본 URL",
+    "ar": "عنوان URL الأساسي لـ SearXNG",
+    "vi": "URL gốc SearXNG",
+    "es": "URL base de SearXNG",
+    "fr": "URL de base SearXNG",
+    "pt-BR": "URL base do SearXNG"
+  },
   "Search": {
     "zh": "搜索",
     "zh-Hant": "搜尋",
@@ -4585,6 +6246,32 @@
     "ko": "검색",
     "ar": "بحث",
     "vi": "Tìm kiếm"
+  },
+  "Search MCP tools": {
+    "zh": "搜索 MCP 工具",
+    "zh-Hant": "搜尋 MCP 工具",
+    "de": "MCP-Tools suchen",
+    "ru": "Поиск инструментов MCP",
+    "ja": "MCP ツールを検索",
+    "ko": "MCP 도구 검색",
+    "ar": "البحث عن أدوات MCP",
+    "vi": "Tìm công cụ MCP",
+    "es": "Buscar herramientas MCP",
+    "fr": "Rechercher des outils MCP",
+    "pt-BR": "Buscar ferramentas MCP"
+  },
+  "Search Provider": {
+    "zh": "搜索提供商",
+    "zh-Hant": "搜尋服務商",
+    "de": "Suchanbieter",
+    "ru": "Провайдер поиска",
+    "ja": "検索プロバイダー",
+    "ko": "검색 제공자",
+    "ar": "مزوّد البحث",
+    "vi": "Nhà cung cấp tìm kiếm",
+    "es": "Proveedor de búsqueda",
+    "fr": "Fournisseur de recherche",
+    "pt-BR": "Provedor de pesquisa"
   },
   "Search Providers": {
     "zh": "搜索提供商",
@@ -4625,6 +6312,19 @@
     "ar": "البحث في النماذج…",
     "vi": "Tìm kiếm mô hình…"
   },
+  "Search providers and page retrieval": {
+    "zh": "为所有提供商配置网页搜索工具",
+    "zh-Hant": "為所有服務商設定網頁搜尋工具",
+    "de": "Websuche-Werkzeug für alle Anbieter konfigurieren",
+    "ru": "Настройка инструмента веб-поиска для всех провайдеров",
+    "ja": "すべてのプロバイダーのウェブ検索ツールを設定",
+    "ko": "모든 제공자에 대한 웹 검색 도구 구성",
+    "ar": "تهيئة أداة بحث الويب لجميع المزوّدين",
+    "vi": "Cấu hình công cụ tìm kiếm web cho tất cả nhà cung cấp",
+    "es": "Configura la herramienta de búsqueda web para todos los proveedores",
+    "fr": "Configurer l'outil de recherche web pour tous les fournisseurs",
+    "pt-BR": "Configurar a ferramenta de pesquisa na web para todos os provedores"
+  },
   "Select All": {
     "zh": "全选",
     "zh-Hant": "全選",
@@ -4663,6 +6363,19 @@
     "ko": "기본 모델 선택",
     "ar": "اختيار النموذج الافتراضي",
     "vi": "Chọn mô hình mặc định"
+  },
+  "Select Image Model": {
+    "zh": "选择图像模型",
+    "zh-Hant": "選擇圖片模型",
+    "de": "Bildmodell auswählen",
+    "ru": "Выбрать модель изображений",
+    "ja": "画像モデルを選択",
+    "ko": "이미지 모델 선택",
+    "ar": "اختر نموذج الصور",
+    "vi": "Chọn mô hình hình ảnh",
+    "es": "Seleccionar modelo de imagen",
+    "fr": "Choisir le modèle d'image",
+    "pt-BR": "Selecionar modelo de imagem"
   },
   "Select Model": {
     "zh": "选择模型",
@@ -4703,6 +6416,19 @@
     "ar": "اختيار صفحات PDF",
     "vi": "Chọn các trang PDF"
   },
+  "Select Search Provider": {
+    "zh": "选择搜索提供商",
+    "zh-Hant": "選擇搜尋服務商",
+    "de": "Suchanbieter auswählen",
+    "ru": "Выбрать провайдера поиска",
+    "ja": "検索プロバイダーを選択",
+    "ko": "검색 제공자 선택",
+    "ar": "اختيار مزوّد البحث",
+    "vi": "Chọn nhà cung cấp tìm kiếm",
+    "es": "Seleccionar proveedor de búsqueda",
+    "fr": "Sélectionner un fournisseur de recherche",
+    "pt-BR": "Selecionar provedor de pesquisa"
+  },
   "Select Text": {
     "zh": "选择文本",
     "zh-Hant": "選取文字",
@@ -4729,6 +6455,32 @@
     "ar": "اختيار نموذج العناوين",
     "vi": "Chọn mô hình tiêu đề"
   },
+  "Select Transcription Model": {
+    "zh": "选择转述模型",
+    "zh-Hant": "選擇轉述模型",
+    "de": "Transkriptionsmodell auswählen",
+    "ru": "Выбрать модель транскрипции",
+    "ja": "文字起こしモデルを選択",
+    "ko": "전사 모델 선택",
+    "ar": "اختيار نموذج النسخ",
+    "vi": "Chọn mô hình chuyển tả",
+    "es": "Seleccionar modelo de transcripción",
+    "fr": "Sélectionner le modèle de transcription",
+    "pt-BR": "Selecionar modelo de transcrição"
+  },
+  "Select a model to generate images": {
+    "zh": "根据文本提示生成图像",
+    "zh-Hant": "根據文字提示生成圖片",
+    "de": "Bilder aus einem Text-Prompt erzeugen",
+    "ru": "Создание изображений по текстовому запросу",
+    "ja": "テキストプロンプトから画像を生成",
+    "ko": "텍스트 프롬프트로 이미지 생성",
+    "ar": "توليد صور من وصف نصي",
+    "vi": "Tạo hình ảnh từ mô tả văn bản",
+    "es": "Genera imágenes a partir de un texto",
+    "fr": "Générer des images à partir d'une invite textuelle",
+    "pt-BR": "Gerar imagens a partir de um texto"
+  },
   "Select an available model": {
     "zh": "请选择可用模型",
     "zh-Hant": "請選擇可用模型",
@@ -4742,6 +6494,19 @@
     "ar": "اختر نموذجًا متاحًا",
     "vi": "Chọn một mô hình khả dụng"
   },
+  "Self-hosted metasearch engine. Best used with your own instance.": {
+    "zh": "自托管元搜索引擎。建议使用自己的实例。",
+    "zh-Hant": "自行託管元搜尋引擎。建議使用自己的執行個體。",
+    "de": "Selbst gehostete Metasuchmaschine. Am besten mit eigener Instanz.",
+    "ru": "Самостоятельно размещаемый метапоисковик. Лучше использовать со своим экземпляром.",
+    "ja": "セルフホスト型のメタ検索エンジン。自分のインスタンスでの利用が最適。",
+    "ko": "자체 호스팅 메타 검색 엔진. 자체 인스턴스에서 사용하는 것이 가장 좋습니다.",
+    "ar": "محرك بحث وصفي ذاتي الاستضافة. يُفضّل استخدامه مع نسختك الخاصة.",
+    "vi": "Công cụ tìm kiếm tổng hợp tự lưu trữ. Tốt nhất nên dùng với máy chủ của riêng bạn.",
+    "es": "Motor de metabúsqueda autoalojado. Mejor con tu propia instancia.",
+    "fr": "Moteur de métarecherche auto-hébergé. À utiliser de préférence avec votre propre instance.",
+    "pt-BR": "Mecanismo de metapesquisa auto-hospedado. Melhor usado com sua própria instância."
+  },
   "Send": {
     "zh": "发送",
     "zh-Hant": "傳送",
@@ -4754,6 +6519,19 @@
     "ko": "보내기",
     "ar": "إرسال",
     "vi": "Gửi"
+  },
+  "Serper API Key": {
+    "zh": "Serper API 密钥",
+    "zh-Hant": "Serper API 金鑰",
+    "de": "Serper-API-Schlüssel",
+    "ru": "API-ключ Serper",
+    "ja": "Serper API キー",
+    "ko": "Serper API 키",
+    "ar": "مفتاح API لـ Serper",
+    "vi": "Khóa API Serper",
+    "es": "Clave de API de Serper",
+    "fr": "Clé d'API Serper",
+    "pt-BR": "Chave de API do Serper"
   },
   "Server URL": {
     "zh": "服务器地址",
@@ -4845,6 +6623,32 @@
     "ar": "تنفيذ أوامر الصدفة عن بُعد",
     "vi": "Thực thi lệnh shell từ xa"
   },
+  "Show API key": {
+    "zh": "显示 API 密钥",
+    "zh-Hant": "顯示 API 金鑰",
+    "de": "API-Schlüssel anzeigen",
+    "ru": "Показать ключ API",
+    "ja": "API キーを表示",
+    "ko": "API 키 표시",
+    "ar": "إظهار مفتاح API",
+    "vi": "Hiện khóa API",
+    "es": "Mostrar clave de API",
+    "fr": "Afficher la clé API",
+    "pt-BR": "Mostrar chave de API"
+  },
+  "Show All Models": {
+    "zh": "显示全部模型",
+    "zh-Hant": "顯示全部模型",
+    "de": "Alle Modelle anzeigen",
+    "ru": "Показать все модели",
+    "ja": "すべてのモデルを表示",
+    "ko": "모든 모델 표시",
+    "ar": "عرض كل النماذج",
+    "vi": "Hiển thị tất cả mô hình",
+    "es": "Mostrar todos los modelos",
+    "fr": "Afficher tous les modèles",
+    "pt-BR": "Mostrar todos os modelos"
+  },
   "Show Provider name": {
     "zh": "显示 Provider 名称",
     "zh-Hant": "顯示 Provider 名稱",
@@ -4870,6 +6674,19 @@
     "ko": "제목 생성 알림 표시",
     "ar": "إظهار إشعارات توليد العنوان",
     "vi": "Hiện thông báo tạo tiêu đề"
+  },
+  "Show a single capsule for all subagents": {
+    "zh": "将所有子代理合并到一个胶囊中",
+    "zh-Hant": "將所有子代理合併到一個膠囊中",
+    "de": "Alle Unteragenten in einer Kapsel anzeigen",
+    "ru": "Показывать всех субагентов в одной капсуле",
+    "ja": "すべてのサブエージェントを1つのカプセルに表示",
+    "ko": "모든 하위 에이전트를 하나의 캡슐에 표시",
+    "ar": "عرض كل الوكلاء الفرعيين في كبسولة واحدة",
+    "vi": "Hiện tất cả tác nhân phụ trong một ô",
+    "es": "Mostrar todos los subagentes en una cápsula",
+    "fr": "Afficher tous les sous-agents dans une seule capsule",
+    "pt-BR": "Mostrar todos os subagentes em uma cápsula"
   },
   "Show answer, thinking, and tool blocks in chronological order": {
     "zh": "按时间顺序显示回答、思考和工具块",
@@ -4987,6 +6804,32 @@
     "ko": "중지됨",
     "ar": "متوقف",
     "vi": "Đã dừng"
+  },
+  "Subagent": {
+    "zh": "子代理",
+    "zh-Hant": "子代理",
+    "de": "Unteragent",
+    "ru": "Субагент",
+    "ja": "サブエージェント",
+    "ko": "하위 에이전트",
+    "ar": "وكيل فرعي",
+    "vi": "Tác nhân phụ",
+    "es": "Subagente",
+    "fr": "Sous-agent",
+    "pt-BR": "Subagente"
+  },
+  "Subagents": {
+    "zh": "子代理",
+    "zh-Hant": "子代理",
+    "de": "Unteragenten",
+    "ru": "Субагенты",
+    "ja": "サブエージェント",
+    "ko": "하위 에이전트",
+    "ar": "الوكلاء الفرعيون",
+    "vi": "Tác nhân phụ",
+    "es": "Subagentes",
+    "fr": "Sous-agents",
+    "pt-BR": "Subagentes"
   },
   "Succeeded": {
     "ar": "نجح",
@@ -5194,6 +7037,19 @@
     "ko": "작업, 루프 및 일정 정밀도",
     "ar": "المهام والحلقات ودقة الجدولة",
     "vi": "Tác vụ, vòng lặp và độ chính xác của lịch"
+  },
+  "Tavily API Key": {
+    "zh": "Tavily API 密钥",
+    "zh-Hant": "Tavily API 金鑰",
+    "de": "Tavily-API-Schlüssel",
+    "ru": "API-ключ Tavily",
+    "ja": "Tavily API キー",
+    "ko": "Tavily API 키",
+    "ar": "مفتاح API لـ Tavily",
+    "vi": "Khóa API Tavily",
+    "es": "Clave de API de Tavily",
+    "fr": "Clé d'API Tavily",
+    "pt-BR": "Chave de API do Tavily"
   },
   "Temperature": {
     "zh": "温度",
@@ -5416,6 +7272,19 @@
     "ar": "مهلة الانتظار",
     "vi": "Thời gian chờ"
   },
+  "Timeout (seconds)": {
+    "ar": "المهلة (ثوانٍ)",
+    "de": "Zeitüberschreitung (Sekunden)",
+    "es": "Tiempo de espera (segundos)",
+    "fr": "Délai d'attente (secondes)",
+    "ja": "タイムアウト（秒）",
+    "ko": "시간 초과(초)",
+    "pt-BR": "Tempo limite (segundos)",
+    "ru": "Тайм-аут (секунды)",
+    "vi": "Thời gian chờ (giây)",
+    "zh": "超时（秒）",
+    "zh-Hant": "逾時（秒）"
+  },
   "Title": {
     "zh": "标题",
     "zh-Hant": "標題",
@@ -5481,6 +7350,45 @@
     "ar": "موجّه العنوان",
     "vi": "Gợi ý tiêu đề"
   },
+  "To-do list": {
+    "zh": "待办清单",
+    "zh-Hant": "待辦清單",
+    "de": "Aufgaben",
+    "ru": "Список дел",
+    "ja": "やることリスト",
+    "ko": "할 일 목록",
+    "ar": "قائمة المهام",
+    "vi": "Việc cần làm",
+    "es": "Tareas",
+    "fr": "Tâches",
+    "pt-BR": "Tarefas"
+  },
+  "This subagent was deleted by its parent conversation.": {
+    "ar": "حذفت المحادثة الأصلية هذا الوكيل الفرعي.",
+    "de": "Dieser Unteragent wurde von seiner übergeordneten Unterhaltung gelöscht.",
+    "es": "La conversación principal eliminó este subagente.",
+    "fr": "Ce sous-agent a été supprimé par sa conversation parente.",
+    "ja": "このサブエージェントは親の会話によって削除されました。",
+    "ko": "이 하위 에이전트는 상위 대화에서 삭제되었습니다.",
+    "pt-BR": "Este subagente foi excluído pela conversa principal.",
+    "ru": "Этот субагент был удалён родительской беседой.",
+    "vi": "Tác nhân phụ này đã bị cuộc trò chuyện cha xóa.",
+    "zh": "此子代理已被其父对话删除。",
+    "zh-Hant": "此子代理已被其父對話刪除。"
+  },
+  "Todo": {
+    "zh": "待办清单",
+    "zh-Hant": "待辦清單",
+    "de": "Aufgaben",
+    "ru": "Список дел",
+    "ja": "やることリスト",
+    "ko": "할 일 목록",
+    "ar": "قائمة المهام",
+    "vi": "Việc cần làm",
+    "es": "Tareas",
+    "fr": "Tâches",
+    "pt-BR": "Tarefas"
+  },
   "Tonal Spot": {
     "zh": "色调聚焦",
     "zh-Hant": "色調聚焦",
@@ -5507,6 +7415,32 @@
     "ar": "الأدوات",
     "vi": "Công cụ"
   },
+  "Transcription Model": {
+    "zh": "转述模型",
+    "zh-Hant": "轉述模型",
+    "de": "Transkriptionsmodell",
+    "ru": "Модель транскрипции",
+    "ja": "文字起こしモデル",
+    "ko": "전사 모델",
+    "ar": "نموذج النسخ",
+    "vi": "Mô hình chuyển tả",
+    "es": "Modelo de transcripción",
+    "fr": "Modèle de transcription",
+    "pt-BR": "Modelo de transcrição"
+  },
+  "Transcription Prompt": {
+    "zh": "转述 Prompt",
+    "zh-Hant": "轉述 Prompt",
+    "de": "Transkriptions-Prompt",
+    "ru": "Промпт транскрипции",
+    "ja": "文字起こしプロンプト",
+    "ko": "전사 프롬프트",
+    "ar": "موجّه النسخ",
+    "vi": "Gợi ý chuyển tả",
+    "es": "Prompt de transcripción",
+    "fr": "Prompt de transcription",
+    "pt-BR": "Prompt de transcrição"
+  },
   "Transport": {
     "zh": "传输方式",
     "zh-Hant": "傳輸方式",
@@ -5517,6 +7451,31 @@
     "ko": "전송 방식",
     "ar": "طريقة النقل",
     "vi": "Phương thức truyền"
+  },
+  "Trust & Pin": {
+    "ar": "الوثوق والتثبيت",
+    "de": "Vertrauen und anheften",
+    "es": "Confiar y fijar",
+    "fr": "Faire confiance et épingler",
+    "ja": "信頼して固定",
+    "ko": "신뢰 및 고정",
+    "pt-BR": "Confiar e fixar",
+    "ru": "Доверять и закрепить",
+    "vi": "Tin cậy & ghim",
+    "zh": "信任并固定",
+    "zh-Hant": "信任並固定"
+  },
+  "Type": {
+    "ar": "النوع",
+    "de": "Typ",
+    "es": "Tipo",
+    "ja": "種類",
+    "ko": "유형",
+    "pt-BR": "Tipo",
+    "ru": "Тип",
+    "vi": "Loại",
+    "zh": "类型",
+    "zh-Hant": "類型"
   },
   "Ultra Fast": {
     "zh": "超高速",
@@ -5647,6 +7606,19 @@
     "ar": "استخدام ميزانية التفكير",
     "vi": "Sử dụng giới hạn suy nghĩ"
   },
+  "Use a vision model to describe images for non-vision models": {
+    "zh": "使用视觉模型为无视觉能力的模型描述图片内容",
+    "zh-Hant": "使用視覺模型為無視覺能力的模型說明圖片內容",
+    "de": "Ein Vision-Modell verwenden, um Bilder für Modelle ohne Vision zu beschreiben",
+    "ru": "Использовать модель зрения для описания изображений моделям без зрения",
+    "ja": "ビジョンモデルを使い、非ビジョンモデル向けに画像を説明する",
+    "ko": "비전 모델을 사용하여 비비전 모델을 위해 이미지를 설명",
+    "ar": "استخدام نموذج رؤية لوصف الصور للنماذج التي لا تدعم الرؤية",
+    "vi": "Sử dụng mô hình thị giác để mô tả hình ảnh cho các mô hình không hỗ trợ thị giác",
+    "es": "Usa un modelo de visión para describir imágenes a modelos sin visión",
+    "fr": "Utiliser un modèle de vision pour décrire les images aux modèles sans vision",
+    "pt-BR": "Usar um modelo de visão para descrever imagens a modelos sem visão"
+  },
   "Use pure white backgrounds in light themes and pure black in dark themes": {
     "zh": "浅色主题使用纯白背景，深色主题使用纯黑背景",
     "zh-Hant": "淺色主題使用純白背景，深色主題使用純黑背景",
@@ -5699,6 +7671,45 @@
     "ar": "رسالة المستخدم",
     "vi": "Tin nhắn của người dùng"
   },
+  "Username": {
+    "ar": "اسم المستخدم",
+    "de": "Benutzername",
+    "es": "Usuario",
+    "fr": "Nom d'utilisateur",
+    "ja": "ユーザー名",
+    "ko": "사용자 이름",
+    "pt-BR": "Nome de usuário",
+    "ru": "Имя пользователя",
+    "vi": "Tên đăng nhập",
+    "zh": "用户名",
+    "zh-Hant": "使用者名稱"
+  },
+  "Verify & Pin Host Key": {
+    "ar": "التحقق من مفتاح المضيف وتثبيته",
+    "de": "Hostschlüssel prüfen und anheften",
+    "es": "Verificar y fijar la clave del host",
+    "fr": "Vérifier et épingler la clé d'hôte",
+    "ja": "ホストキーを検証して固定",
+    "ko": "호스트 키 확인 및 고정",
+    "pt-BR": "Verificar e fixar a chave do host",
+    "ru": "Проверить и закрепить ключ хоста",
+    "vi": "Xác minh & ghim khóa máy chủ",
+    "zh": "验证并固定主机密钥",
+    "zh-Hant": "驗證並固定主機金鑰"
+  },
+  "Verify SSH Host Key": {
+    "ar": "التحقق من مفتاح مضيف SSH",
+    "de": "SSH-Hostschlüssel prüfen",
+    "es": "Verificar la clave del host SSH",
+    "fr": "Vérifier la clé d'hôte SSH",
+    "ja": "SSH ホストキーを検証",
+    "ko": "SSH 호스트 키 확인",
+    "pt-BR": "Verificar a chave do host SSH",
+    "ru": "Проверить ключ хоста SSH",
+    "vi": "Xác minh khóa máy chủ SSH",
+    "zh": "验证 SSH 主机密钥",
+    "zh-Hant": "驗證 SSH 主機金鑰"
+  },
   "Version": {
     "zh": "版本",
     "zh-Hant": "版本",
@@ -5747,6 +7758,19 @@
     "ko": "컨텍스트 전개 시각화",
     "ar": "تصوّر امتداد السياق",
     "vi": "Trực quan hóa ngữ cảnh bị loại bỏ"
+  },
+  "Web Search": {
+    "zh": "网页搜索",
+    "zh-Hant": "網頁搜尋",
+    "de": "Websuche",
+    "ru": "Веб-поиск",
+    "ja": "ウェブ検索",
+    "ko": "웹 검색",
+    "ar": "بحث الويب",
+    "vi": "Tìm kiếm Web",
+    "es": "Búsqueda web",
+    "fr": "Recherche web",
+    "pt-BR": "Pesquisa na web"
   },
   "Website": {
     "zh": "官网",
