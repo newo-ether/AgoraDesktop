@@ -18,7 +18,7 @@ public sealed class DesktopBackupTests
         var paths = DesktopRuntimeTests.Paths();
         var clock = new Clock();
         await using var runtime = new DesktopRuntime(paths, clock: clock);
-        Assert.Equal(new DesktopBackupOptions(), runtime.ReadBackupOptions());
+        Assert.Equal(new DesktopBackupOptions(Enabled: false, Directory: null, PeriodHours: 24), runtime.ReadBackupOptions());
         Assert.Same(Task.CompletedTask, typeof(DesktopRuntime).GetField("backupPump", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runtime));
         Assert.Equal("disabled", (await runtime.CheckBackupAsync(Token)).State);
         Assert.Equal(0, clock.TimerCount);
