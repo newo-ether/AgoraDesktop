@@ -127,7 +127,7 @@ public sealed class AgentParityTests
         runtime.Settings.Update(s =>
         {
             foreach (string key in new[] { "accessSkills", "shellEnabled", "localShellEnabled", "subagentToolsEnabled",
-                "subagentDeleteEnabled", "mcpToolsEnabled", "imageGenEnabled", "webSearchEnabled" }) s[key] = true;
+                "subagentDeleteEnabled", "mcpToolsEnabled", "imageGenEnabled", "webSearchEnabled", "automationToolsEnabled" }) s[key] = true;
             s["subagentEnabledModels"] = new JsonArray("Relay:worker");
             s["imageGenModel"] = "Relay:worker";
         });
@@ -138,6 +138,7 @@ public sealed class AgentParityTests
             shell_exec shell_job_get shell_job_list shell_job_stop shell_job_wait shell_list
             image_generate goal_read goal_update todo_read todo_update
             agent_delete agent_list agent_send_message agent_spawn agent_stop agent_wait
+            conversation_search conversation_list conversation_read
             loop_start loop_stop task_create task_delete task_list ask_user mcp_call_tool mcp_list_servers mcp_search_tools
             """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var actual = runtime.BuildTools("root", Config, false).Entries.Select(t => t.Name).ToArray();

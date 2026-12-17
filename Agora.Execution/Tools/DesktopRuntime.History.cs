@@ -8,7 +8,7 @@ namespace Agora.Execution;
 public sealed partial class DesktopRuntime
 {
     private const string HistoryGroup = "past_conversations";
-    public bool AccessPastConversations => ReadSwitch("accessPastConversations", false);
+    public bool AccessPastConversations => ReadSwitch("accessPastConversations", true);
     public int SearchMatchLimit => SettingInt(Settings.Read().Element, "searchMatchLimit", 10, 5, 30);
     public int SearchContextWindow => SettingInt(Settings.Read().Element, "searchContextWindow", 8, 4, 32);
 

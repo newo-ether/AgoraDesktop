@@ -7,7 +7,7 @@ public sealed partial class DesktopRuntime
     private async Task<PreparedGuidance?> PrepareAutomaticCompactAsync(string conversationId, OpenAiChatConfiguration configuration,
         string? boundaryMessageId = null, bool allowLiveRun = false)
     {
-        if (!ReadSwitch("contextCompactEnabled", false)) return null;
+        if (!CompactEnabledByDefaultOrSetting) return null;
         var graph = Store.ReadSnapshot(conversationId);
         if (graph is null) return null;
         var selected = boundaryMessageId is null ? SelectedMessages(graph) : Ancestors(graph, boundaryMessageId);
@@ -20,7 +20,7 @@ public sealed partial class DesktopRuntime
         if (ContextTokenEstimate.CountRequest(JsonSerializer.SerializeToElement(new { messages }), JsonSerializer.SerializeToElement(Tools(conversationId, configuration).Definitions())) <
             (budget * (long)threshold + 99) / 100) return null;
         var prompt = settings.TryGetProperty("contextCompactPrompt", out var custom) && custom.ValueKind == JsonValueKind.String
-            ? custom.GetString()! : "Summarize the older conversation accurately for later continuation.";
+            ? custom.GetString()! : CompactDefaults.Prompt;
         var model = settings.TryGetProperty("contextCompactModel", out var compactModel) && compactModel.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(compactModel.GetString()) ? compactModel.GetString()! : configuration.Model;
         var preserve = ReadSwitch("contextCompactPreserveSystemPrompt", true);

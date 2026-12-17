@@ -110,7 +110,7 @@ public sealed class WebChatParityTests
     }
 
     [Fact]
-    public async Task AutomaticTitleHonorsOptInSelectedModelPromptAndExistingTitle()
+    public async Task AutomaticTitleHonorsOptOutSelectedModelPromptAndExistingTitle()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -128,6 +128,8 @@ public sealed class WebChatParityTests
         var first = await runtime.SendAsync("c", "question", runtime.ReadChatModels("Relay:chat").Configuration!, token: Token);
         await first!.Completion.WaitAsync(timeout.Token);
         await server.NextRequestAsync(timeout.Token);
+        Assert.True(runtime.AutoGenerateTitle);
+        runtime.Settings.Update(root => root["titleGenerationEnabled"] = false);
         Assert.False(await runtime.GenerateChatTitleAsync("c", timeout.Token, automatic: true));
         runtime.Settings.Update(root =>
         {

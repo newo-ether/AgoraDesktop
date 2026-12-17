@@ -63,14 +63,20 @@ public sealed partial class DesktopRuntime
     public DesktopThinkingOptions ReadChatThinking(string id) => ChatThinking(ChatSettings(id));
     public bool ChatSwitch(string id, string key) => key == "webSearchEnabled"
         ? WebSearchEnabled && (ChatSettings(id)[key]?.GetValue<bool>() ?? true)
-        : ChatSettings(id)[key]?.GetValue<bool>() ?? ReadSwitch(key, false);
+        : ChatSettings(id)[key]?.GetValue<bool>() ?? ReadSwitch(key, key == "shellEnabled");
 
     public Task SetChatSwitchAsync(string id, string key, bool enabled)
     {
         if (key is not ("thinkingEnabled" or "thinkingBudgetEnabled" or "openAiServiceTierEnabled"
             or "codeExecutionEnabled" or "googleSearchEnabled" or "openAiWebSearchEnabled" or "webSearchEnabled" or "shellEnabled"))
             throw new ArgumentException("Unknown chat switch.");
-        return ChangeControlAsync(id, _ => new JsonObject { [key] = enabled });
+        return ChangeControlAsync(id, current =>
+        {
+            var patch = new JsonObject { [key] = enabled };
+            if (key == "thinkingEnabled" && enabled && ChatThinking(current).Effort == "none")
+                patch["thinkingLevel"] = "medium";
+            return patch;
+        });
     }
 
     public Task SetChatLevelAsync(string id, string key, string level)
@@ -164,7 +170,7 @@ public sealed partial class DesktopRuntime
         var settings = ChatSettings(conversationId);
         var registry = new AgentToolRegistry(ToolGroups(conversationId, configuration, automation, settings)
             .Where(group => group.Enabled).SelectMany(group => group.Entries));
-        bool On(string key) => settings[key]?.GetValue<bool>() ?? ReadSwitch(key, false);
+        bool On(string key) => settings[key]?.GetValue<bool>() ?? ReadSwitch(key, key == "shellEnabled");
         if (configuration.Protocol == ProviderProtocol.Gemini)
         {
             if (On("codeExecutionEnabled")) registry.Hosted.Add(new JsonObject { ["code_execution"] = new JsonObject() });

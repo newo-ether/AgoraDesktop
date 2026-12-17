@@ -24,7 +24,7 @@ public sealed class ConversationHistoryTests
     private static DesktopRuntime Fixture(bool access = true, int count = 12)
     {
         var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        if (access) runtime.Settings.Update(settings => settings["accessPastConversations"] = true);
+        runtime.Settings.Update(settings => settings["accessPastConversations"] = access);
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder
             { DataSource = runtime.Paths.Database, ForeignKeys = true, Pooling = false }.ToString());
         db.Open();
@@ -65,7 +65,7 @@ public sealed class ConversationHistoryTests
     }
 
     [Fact]
-    public async Task PermissionIsOptInAndRevokingEitherGateStopsAnExistingRegistry()
+    public async Task ExplicitDenialAndRevokingEitherGateStopsAnExistingRegistry()
     {
         await using var runtime = Fixture(false);
         Assert.False(runtime.AccessPastConversations);

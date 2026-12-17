@@ -36,7 +36,7 @@ public sealed partial class DesktopRuntime
                 foreach (var model in models)
                 {
                     var reference = new DesktopModelReference(provider.Name, model);
-                    choices.Add(new(reference, names.Label(reference, webSelector)));
+                    choices.Add(new(reference, names.Label(reference)));
                 }
             }
             // WebUiChatSession sorts by provider and API name, independently of aliases.

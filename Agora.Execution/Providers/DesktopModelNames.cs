@@ -47,11 +47,9 @@ public sealed class DesktopModelNames
         return string.IsNullOrWhiteSpace(alias) ? Infer(ApiName(model.Model)) : ReplaceIds(alias);
     }
 
-    public string Label(DesktopModelReference model) => Label(model, false);
-
-    internal string Label(DesktopModelReference model, bool webSelector)
+    public string Label(DesktopModelReference model)
     {
-        bool show = visibility?[model.Prefixed]?.GetValue<bool>() ?? (webSelector || !providersByName.GetValueOrDefault(model.Provider));
+        bool show = visibility?[model.Prefixed]?.GetValue<bool>() ?? !providersByName.GetValueOrDefault(model.Provider);
         var alias = Alias(model);
         return show ? $"{alias} ({ProviderName(model.Provider)})" : alias;
     }

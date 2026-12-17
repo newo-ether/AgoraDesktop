@@ -49,6 +49,7 @@ public sealed class ContextBudgetRuntimeTests
             await LoopbackProviderServer.WriteAsync(stream, data, token);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.Settings.Update(settings => settings["contextCompactEnabled"] = false); // Exercise the soft trim path in isolation.
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
         await (await runtime.SendAsync("c", "discard-old:" + new string('x', 16000), config, token: Token))!.Completion.WaitAsync(Token);
         await server.NextRequestAsync(Token);

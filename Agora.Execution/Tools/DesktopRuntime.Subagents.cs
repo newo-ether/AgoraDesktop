@@ -258,7 +258,7 @@ public sealed partial class DesktopRuntime
             return generation.Prepare(BuildRequest(id, value, config, null), ResolveInstructions(config, id), Tools(id, config));
         }
         return session.QueueAgentInput(input, Prepare,
-            ReadSwitch("contextCompactEnabled", false) ? () => PrepareAutomaticCompactAsync(id, Current()) : null,
+            CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null,
             child, result);
     }
 

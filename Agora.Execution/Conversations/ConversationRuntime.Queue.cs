@@ -80,7 +80,8 @@ public sealed partial class ConversationRuntime
     }
 
     internal Task<SendReceipt> SendOrQueueBatchAsync(JsonObjectPayload input,
-        Func<JsonObjectPayload, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare, CancellationToken token)
+        Func<JsonObjectPayload, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare, CancellationToken token,
+        bool requiresExistingHistory = false)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(build);
@@ -88,7 +89,10 @@ public sealed partial class ConversationRuntime
         return InvokeAsync(() =>
         {
             blockAutomaticGuidance = false;
-            if (state is RunState.Idle && guidance.Count == 0 && prepare is null)
+            // A fresh chat has no context to compact. Admit its first turn directly
+            // so the caller can await durable acceptance before switching owners.
+            if (state is RunState.Idle && guidance.Count == 0 &&
+                (prepare is null || requiresExistingHistory && store.ReadChatHeader(ConversationId) is null))
             {
                 var (request, worker) = build(input);
                 ValidateGuidanceRequest(request);

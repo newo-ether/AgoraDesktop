@@ -82,6 +82,7 @@ public sealed class BuiltInToolNameTests
             "shell_list", "shell_exec", "shell_job_list", "shell_job_get", "shell_job_wait", "shell_job_stop",
             "file_read", "file_write", "file_edit", "file_glob", "file_grep", "file_view_image", "file_multi_edit", "file_transfer",
             "web_search", "web_fetch", "todo_read", "todo_update", "goal_read", "goal_update",
+            "conversation_search", "conversation_list", "conversation_read",
             "task_create", "task_list", "task_delete", "loop_start", "loop_stop", "ask_user"
         ];
         var published = tools.Definitions().Select(t => t!["function"]!["name"]!.GetValue<string>());

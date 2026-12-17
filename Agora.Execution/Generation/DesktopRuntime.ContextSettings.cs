@@ -3,21 +3,23 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed record DesktopContextOptions(int Window = 262144, bool Visualize = false, bool CompactEnabled = false,
+public sealed record DesktopContextOptions(int Window = 262144, bool Visualize = false, bool CompactEnabled = true,
     int ThresholdPercent = 90, int RetainCount = DesktopContextOptions.DefaultRetainCount, bool PreserveSystemPrompt = true, string? Model = null,
-    string Prompt = "Summarize the older conversation accurately for later continuation.")
+    string Prompt = CompactDefaults.Prompt)
 {
     public const int DefaultRetainCount = 0;
 }
 
 public sealed partial class DesktopRuntime
 {
+    private bool CompactEnabledByDefaultOrSetting => ReadSwitch("contextCompactEnabled", true);
+
     public DesktopContextOptions ReadContextOptions()
     {
         var settings = Settings.Read().Element;
         string? Text(string key) => settings.TryGetProperty(key, out var value) ? value.GetString() : null;
         return new(ReadGenerationDefaults().ContextWindow ?? 262144, ReadSwitch("visualizeContextRollout", false),
-            ReadSwitch("contextCompactEnabled", false), SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100),
+            CompactEnabledByDefaultOrSetting, SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100),
             SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue), ReadSwitch("contextCompactPreserveSystemPrompt", true),
             Text("contextCompactModel"), Text("contextCompactPrompt") ?? new DesktopContextOptions().Prompt);
     }

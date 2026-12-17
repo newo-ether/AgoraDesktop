@@ -7,7 +7,7 @@ namespace Agora.Execution;
 public sealed partial class DesktopRuntime
 {
     public async Task<ExecutionRun?> CompactAsync(string conversationId, OpenAiChatConfiguration configuration,
-        int retainCount = DesktopContextOptions.DefaultRetainCount, string compactPrompt = "Summarize the older conversation accurately for later continuation.",
+        int retainCount = DesktopContextOptions.DefaultRetainCount, string compactPrompt = CompactDefaults.Prompt,
         bool preserveSystemPrompt = true, CancellationToken token = default, string? replaceMessageId = null,
         bool automatic = false)
     {

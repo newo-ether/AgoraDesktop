@@ -183,11 +183,13 @@ public sealed class SettingsExtensionTests
     }
 
     [Fact]
-    public async Task UpdateCheckRequiresOptInAndRunsOnlyOncePerDay()
+    public async Task UpdateCheckHonorsOptOutAndRunsOnlyOncePerDay()
     {
         var handler = new ReleaseHandler();
         using var http = new HttpClient(handler);
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        Assert.True(runtime.DesktopAutoUpdate);
+        runtime.Settings.Update(s => s["desktopAutoUpdateCheck"] = false);
         Assert.Null(await runtime.CheckDesktopReleaseAsync(true, Token));
         Assert.Equal(0, handler.Count);
         runtime.Settings.Update(s => s["desktopAutoUpdateCheck"] = true);

@@ -67,7 +67,7 @@ public sealed partial class DesktopRuntime
         int toolCost = Math.Max(0, total - systemCost - messageCost);
         if (systemCost + (long)messageCost > total) messageCost = Math.Max(0, total - systemCost);
         return new ContextUsage(ContextBudgetFor(conversationId), systemCost, toolCost, messageCost,
-            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), ReadSwitch("contextCompactEnabled", false));
+            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting);
     }
 
     // Zero-usage projection for the not-yet-priced case (no model selected), so the
@@ -76,6 +76,6 @@ public sealed partial class DesktopRuntime
     {
         var settings = Settings.Read().Element;
         return new ContextUsage(ContextBudgetFor(null), 0, 0, 0,
-            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), ReadSwitch("contextCompactEnabled", false));
+            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting);
     }
 }

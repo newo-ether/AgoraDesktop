@@ -5,8 +5,8 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
-    // Local opt-in only. Importing phone preferences must not schedule a network request.
-    public bool DesktopAutoUpdate => ReadSwitch("desktopAutoUpdateCheck", false);
+    // Keep the desktop timestamp and explicit preference local to this installation.
+    public bool DesktopAutoUpdate => ReadSwitch("desktopAutoUpdateCheck", true);
     private int checkingRelease;
 
     public async Task<Version?> CheckDesktopReleaseAsync(bool automatic, CancellationToken token = default)

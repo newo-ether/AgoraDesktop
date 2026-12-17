@@ -87,6 +87,24 @@ public sealed class DesktopModelNamesTests
     }
 
     [Fact]
+    public async Task BuiltInNamesAreHiddenInBothSelectorsUnlessExplicitlyRequested()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var model = new DesktopModelReference("OpenAI", "gpt-6.3-astra");
+        runtime.SetProviderKey(model.Provider, "fixture");
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        foreach (bool? show in new bool?[] { null, true, false })
+        {
+            runtime.SetModelAlias(model, "GPT 6.3 Astra", show);
+            var expected = show == true ? "GPT 6.3 Astra (OpenAI)" : "GPT 6.3 Astra";
+            Assert.Equal(expected, runtime.ReadModelNames().Label(model));
+            Assert.Equal(expected, runtime.ReadChatModels(model.Prefixed, true).Selected?.Label);
+            Assert.Equal(expected, runtime.ReadChatModels(model.Prefixed).Selected?.Label);
+        }
+    }
+
+    [Fact]
     public void ProviderIdsAreResolvedForDisplayOnly()
     {
         const string id = "custom-provider-23c4f231-5ea4-47c7-b09d-621c2a3c6420";

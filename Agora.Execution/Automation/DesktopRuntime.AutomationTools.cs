@@ -5,7 +5,7 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
-    public bool AutomationToolsEnabled => ReadSwitch("automationToolsEnabled", true);
+    public bool AutomationToolsEnabled => ReadSwitch("automationToolsEnabled", false);
 
     private IEnumerable<AgentTool> AutomationTools(string conversation, OpenAiChatConfiguration configuration)
     {

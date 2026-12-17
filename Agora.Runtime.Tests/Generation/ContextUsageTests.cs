@@ -40,7 +40,7 @@ public sealed class ContextUsageTests
             await LoopbackProviderServer.WriteAsync(stream, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", token);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        foreach (var key in new[] { "todoEnabled", "goalEnabled", "webSearchEnabled", "automationToolsEnabled", "askUserEnabled", "accessSavedMemories", "accessActiveMemory", "accessSkills" })
+        foreach (var key in new[] { "todoEnabled", "goalEnabled", "webSearchEnabled", "automationToolsEnabled", "askUserEnabled", "accessSavedMemories", "accessActiveMemory", "accessSkills", "accessPastConversations" })
             runtime.Settings.Update(root => root[key] = false);
         runtime.Settings.Update(root => { root["contextTokenBudget"] = 101; root["contextCompactThresholdPercent"] = 90; root["contextCompactEnabled"] = true;
             root["systemPrompts"] = JsonNode.Parse("[{\"id\":\"p\",\"title\":\"Prompt\",\"content\":\"selected instruction\"}]"); });

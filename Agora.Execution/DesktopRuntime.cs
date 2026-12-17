@@ -15,7 +15,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public McpRegistry Mcp { get; }
     public LocalShellJobs ShellJobs { get; }
     public ShellConfirmationController ShellConfirmation { get; }
-    public bool ShellEnabled => ReadSwitch("shellEnabled", false);
+    public bool ShellEnabled => ReadSwitch("shellEnabled", true);
     public bool ShellConfirmEnabled => ReadSwitch("shellConfirmEnabled", true);
     private bool ReadSwitch(string name, bool fallback)
     {
@@ -119,7 +119,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         }
 
         return Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
-            ReadSwitch("contextCompactEnabled", false) ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token);
+            CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
+            requiresExistingHistory: true);
     }
 
     private DirectSendRequest BuildRequest(string conversationId, JsonObjectPayload input,

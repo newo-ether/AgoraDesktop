@@ -11,7 +11,7 @@ public sealed partial class DesktopRuntime
 {
     public const string DefaultTitlePrompt =
         "You are a title generator. Output only a short title in the same language as the conversation.";
-    public bool AutoGenerateTitle => ReadSwitch("titleGenerationEnabled", false);
+    public bool AutoGenerateTitle => ReadSwitch("titleGenerationEnabled", true);
     public bool TitleNotifications => ReadSwitch("titleGenerationNotificationsEnabled", false);
 
     public string? TitleModel => TitleSetting(Settings.Read().Element, "titleGenerationModel");
