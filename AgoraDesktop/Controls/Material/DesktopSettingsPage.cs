@@ -216,8 +216,39 @@ public sealed class DesktopSettingsPage : Grid
         return row;
     }
 
+    public static Border Information(string name, string title, string summary, string path)
+    {
+        var row = new Border
+        {
+            Name = name, Padding = RowPadding(path, summary),
+            Child = RowContent(name, title, summary, path, null, null, false, "Muted", 0)
+        };
+        row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        return row;
+    }
+
     private static void ConfigureRow(Button row, string name, string title, string summary, string? path, Control? trailing, bool tonal,
         Control? preview = null, bool compactLabels = false, string iconColor = "Primary", double headlinePadding = 0)
+    {
+        row.Name = name;
+        row.Content = RowContent(name, title, summary, path, trailing, preview, compactLabels, iconColor, headlinePadding);
+        row.Padding = RowPadding(path, summary);
+        row.HorizontalAlignment = HorizontalAlignment.Stretch; row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        if (row is ToggleButton) row.Classes.Add("preview");
+        if (tonal) row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        AutomationProperties.SetName(row, title);
+    }
+
+    private static Thickness RowPadding(string? path, string summary)
+    {
+        // Android's SettingsItem pads 16dp vertically around a headline+supporting pair and 12dp
+        // around a single line; the desktop keeps that rule verbatim.
+        double vertical = string.IsNullOrWhiteSpace(summary) ? 12 : 16;
+        return new Thickness(path is null ? 32 : 16, vertical, 16, vertical);
+    }
+
+    private static Grid RowContent(string name, string title, string summary, string? path, Control? trailing,
+        Control? preview, bool compactLabels, string iconColor, double headlinePadding)
     {
         // Compose trims leading above the first and below the final baseline.
         // The 16/13 sp Outfit runs occupy 20/17 dp at rest.
@@ -242,14 +273,6 @@ public sealed class DesktopSettingsPage : Grid
         }
         Grid.SetColumn(labels, labelColumn); content.Children.Add(labels);
         if (trailing is not null) { trailing.Margin = new Thickness(16, 0, 0, 0); Grid.SetColumn(trailing, path is null ? 1 : 3); content.Children.Add(trailing); }
-        // Android's SettingsItem pads 16dp vertically around a headline+supporting pair and 12dp
-        // around a single line; the desktop keeps that rule verbatim.
-        double vertical = string.IsNullOrWhiteSpace(summary) ? 12 : 16;
-        row.Name = name; row.Content = content;
-        row.Padding = path is null ? new Thickness(32, vertical, 16, vertical) : new Thickness(16, vertical, 16, vertical);
-        row.HorizontalAlignment = HorizontalAlignment.Stretch; row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        if (row is ToggleButton) row.Classes.Add("preview");
-        if (tonal) row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
-        AutomationProperties.SetName(row, title);
+        return content;
     }
 }

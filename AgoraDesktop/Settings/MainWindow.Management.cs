@@ -14,63 +14,6 @@ public partial class MainWindow
 {
     private string _managementParent = "";
 
-    private static Control Field(string label, string icon, TextBox input)
-        => Page.IconFieldRow(input.Name + "Field", icon, label, input);
-
-    private void EditManagement(string parent, string title, Action<Page> build, Func<Task> save,
-        Func<Task>? delete = null)
-    {
-        if (_settingsNavigation is null || _settingsDestination != parent) return;
-        var page = new Page(title, () => NavigateSettings(parent), () => ReducedMotion);
-        var error = new TextBlock { Name = "SettingsEditorError", IsVisible = false, TextWrapping = TextWrapping.Wrap };
-        error.Bind(TextBlock.ForegroundProperty, error.GetResourceObservable("Error"));
-        bool busy = false;
-        async Task Submit(bool remove)
-        {
-            if (busy || !ReferenceEquals(_settingsPage, page)) return;
-            busy = true;
-            try
-            {
-                if (remove)
-                {
-                    var confirm = new WebPageDialog("Delete " + title + "?", ReducedMotion);
-                    var cancel = MaterialControls.DialogAction("Cancel", "CancelDelete");
-                    var accept = MaterialControls.DialogAction("Delete", "ConfirmDelete");
-                    cancel.Click += (_, _) => confirm.Dismiss();
-                    accept.Click += (_, _) => confirm.Dismiss("delete");
-                    confirm.Footer.Children.Add(cancel); confirm.Footer.Children.Add(accept);
-                    confirm.Section.Children.Add(confirm.Footer);
-                    if (await OpenPageDialogAsync(confirm, cancel) != "delete" || !ReferenceEquals(page, _settingsPage)) return;
-                }
-                await (remove ? delete!() : save());
-                RefreshContextUsage();
-                if (ReferenceEquals(page, _settingsPage)) NavigateSettings(parent);
-            }
-            catch (Exception failure)
-            {
-                error.Text = failure is System.Text.Json.JsonException ? "Enter a JSON array of strings." : failure.Message;
-                error.IsVisible = true;
-                page.Viewport.Offset = default;
-            }
-            finally { busy = false; }
-        }
-        void Header(string label, string icon, bool remove)
-        {
-            var button = SettingsControls.Action(icon, label);
-            button.Name = "SettingsEditor" + label;
-            button.Click += async (_, _) => await Submit(remove);
-            page.HeaderActions.Children.Add(button);
-        }
-        if (delete is not null) Header("Delete", RoundedIcons.Delete, true);
-        Header("Save", RoundedIcons.Save, false);
-        page.Body.Children.Add(error);
-        build(page);
-        _managementParent = parent;
-        _settingsDestination = "management-editor";
-        _settingsPage = page;
-        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
-    }
-
     private async Task PickSettingsModelAsync(string title, string? selected, bool current, Action<string?> apply)
     {
         var dialog = new WebPageDialog(title, ReducedMotion);

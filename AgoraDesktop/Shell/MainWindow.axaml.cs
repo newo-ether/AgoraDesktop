@@ -3,11 +3,9 @@ using System.Linq;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Agora.Execution;
@@ -221,73 +219,8 @@ public partial class MainWindow : Window
         if (conversation is null) _loadingConversation = false;
     }
 
-    private Control RenderMessage(PreviewMessage message)
-    {
-        if (message.IsUser)
-        {
-            var bubble = new Border
-            {
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                MaxWidth = 560, MinWidth = 54, MinHeight = 54,
-                CornerRadius = new CornerRadius(27, 27, 6, 27),
-                Padding = new Thickness(15), Margin = new Thickness(0, 8),
-                Child = Body(message.Text)
-            };
-            bubble.Bind(BackgroundProperty, this.GetResourceObservable("Selection"));
-            bubble.Child.Bind(ForegroundProperty, this.GetResourceObservable("OnSelection"));
-            return bubble;
-        }
-
-        var content = new StackPanel { Spacing = 12, Margin = new Thickness(0, 16, 0, 12) };
-        if (message.Thought is not null)
-            content.Children.Add(Summary(message.Thought));
-        if (message.Tool is not null)
-            content.Children.Add(Summary(message.Tool));
-        if (message.Heading is not null)
-        {
-            var heading = Body(message.Heading);
-            heading.FontSize = 21;
-            heading.FontWeight = FontWeight.SemiBold;
-            content.Children.Add(heading);
-        }
-        content.Children.Add(Body(message.Text));
-        if (message.Code is not null)
-        {
-            var code = Body(message.Code);
-            code.TextWrapping = TextWrapping.NoWrap;
-            code.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono");
-            code.FontSize = 13;
-            var block = new Border
-            {
-                CornerRadius = new CornerRadius(8), Padding = new Thickness(16),
-                Child = new ScrollViewer
-                {
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    Content = code
-                }
-            };
-            block.Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));
-            content.Children.Add(block);
-        }
-        return content;
-    }
-
     private static WebSearchText Body(string text) => new()
     {
         Text = text, Classes = { "body" }
     };
-
-    private Control Summary(string text)
-    {
-        var label = new TextBlock
-        {
-            Text = text, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(12, 8)
-        };
-        label.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-        var row = new Border { CornerRadius = new CornerRadius(18), Child = label };
-        row.Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));
-        return row;
-    }
 }

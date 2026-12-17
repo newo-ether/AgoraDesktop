@@ -12,11 +12,6 @@ namespace AgoraDesktop;
 public partial class MainWindow
 {
     private bool _detailsExpanded;
-    private void ShowSegmentDetails(string title, JsonElement segment)
-    {
-        BeginDetails(title);
-        RenderSegmentDetails(segment);
-    }
     private void RenderSegmentDetails(JsonElement segment)
     {
         bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";

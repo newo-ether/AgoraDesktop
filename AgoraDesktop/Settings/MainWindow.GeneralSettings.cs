@@ -114,8 +114,8 @@ public partial class MainWindow
             }, id == "Licenses" ? null : SettingsControls.Glyph(RoundedIcons.OpenInNew, 18),
                 iconColor: "Muted", headlinePadding: text.Length == 0 ? 6 : 0);
         page.Body.Children.Add(Page.Group(Get("Info"),
-            Page.Row("AboutDeveloper", Get("Developer"), Get("Newo Ether · Solo developer"), RoundedIcons.Person, () => { }, iconColor: "Muted"),
-            Page.Row("AboutVersion", Get("Version"), "Agora Desktop " + version, RoundedIcons.Info, () => { }, iconColor: "Muted")));
+            Page.Information("AboutDeveloper", Get("Developer"), Get("Newo Ether · Solo developer"), RoundedIcons.Person),
+            Page.Information("AboutVersion", Get("Version"), "Agora Desktop " + version, RoundedIcons.Info)));
         var auto = Page.Switch("AboutAutoCheck", "Auto-Check for Updates", "Check on app launch (at most once per day)",
             SettingsSymbols.Sync, () => _runtime.DesktopAutoUpdate, () =>
             {
@@ -142,7 +142,7 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group(Get("Links"),
             Link("Website", "Website", "agora.newoether.com", RoundedIcons.Language, "https://agora.newoether.com"),
             Link("GitHub", "GitHub", "", RoundedIcons.Code, project),
-            Page.Row("AboutSponsor", Get("Sponsor"), Get("GitHub Sponsors is not available yet."), SettingsSymbols.FavoriteBorder, () => { }, iconColor: "Muted"),
+            Page.Information("AboutSponsor", Get("Sponsor"), Get("GitHub Sponsors is not available yet."), SettingsSymbols.FavoriteBorder),
             Link("Issues", "Issue Tracker", "", RoundedIcons.BugReport, project + "/issues"),
             Link("Contribute", "Contribute", "", RoundedIcons.VolunteerActivism, project + "/pulls"),
             Link("Privacy", "Privacy Policy", "", RoundedIcons.VerifiedUser, "https://github.com/newo-ether/Agora/blob/master/PRIVACY.md"),
