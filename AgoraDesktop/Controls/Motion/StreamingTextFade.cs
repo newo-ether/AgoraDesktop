@@ -62,7 +62,15 @@ internal sealed class StreamingTextFade
             }
             paint.DrawGeometry(Brushes.White, null, opaque);
         }
-        text.OpacityMask = new DrawingBrush(mask) { Stretch = Stretch.Fill };
+        // Avalonia applies the mask to the rendered content bounds. Stretching
+        // the full layout into a short line moves the fade onto earlier glyphs.
+        // Keep the same DIP coordinates as TextLayout.HitTestTextRange.
+        text.OpacityMask = new DrawingBrush(mask)
+        {
+            Stretch = Stretch.None,
+            AlignmentX = AlignmentX.Left,
+            AlignmentY = AlignmentY.Top
+        };
         return true;
     }
 
