@@ -17,6 +17,7 @@ internal sealed class TaskScheduleDraft
     public string Expression { get; set; } = "";
     public bool Enabled { get; set; }
     public TimeZoneInfo Zone { get; }
+    private readonly DateTimeOffset? originalOnce;
     public bool Configured { get; private set; }
 
     public TaskScheduleDraft(ScheduledAgentTask? task)
@@ -28,6 +29,7 @@ internal sealed class TaskScheduleDraft
         if (task?.RunAt is { } once)
         {
             var local = TimeZoneInfo.ConvertTime(once, Zone);
+            originalOnce = local;
             Date = DateOnly.FromDateTime(local.DateTime);
             Time = TimeOnly.FromDateTime(local.DateTime);
             Mode = Repeat.Once;
@@ -88,8 +90,17 @@ internal sealed class TaskScheduleDraft
         Repeat.Yearly => $"{Time.Minute} {Time.Hour} {Date.Day} {Date.Month} *",
         _ => $"{Time.Minute} {Time.Hour} * * *"
     };
-    public DateTimeOffset? RunAt => Mode == Repeat.Once
-        ? new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(Date.ToDateTime(Time), Zone)) : null;
+    public DateTimeOffset? RunAt
+    {
+        get
+        {
+            if (Mode != Repeat.Once) return null;
+            var local = Date.ToDateTime(Time);
+            // An unchanged wall time may be the first of two occurrences during a DST overlap.
+            if (originalOnce is { } original && original.DateTime == local) return original.ToUniversalTime();
+            return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, Zone));
+        }
+    }
     public DateTimeOffset? Next()
     {
         if (!Configured) return null;

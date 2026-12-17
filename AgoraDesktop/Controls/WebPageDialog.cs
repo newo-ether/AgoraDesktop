@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -17,6 +18,7 @@ public sealed class WebPageDialog : Grid
         Margin = new Thickness(0, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Border _scrim = new() { Background = new SolidColorBrush(Color.FromArgb(82, 0, 0, 0)) };
     private readonly TranslateTransform _translation = new();
+    private readonly ScaleTransform? _scale;
     private readonly bool _reduced;
     private readonly TaskCompletionSource<string?> _completion = new();
     private FrameTimer? _motion;
@@ -30,12 +32,13 @@ public sealed class WebPageDialog : Grid
         set { _preferredWidth = value; Resize(); }
     }
 
-    public WebPageDialog(string title, bool reduced)
+    public WebPageDialog(string title, bool reduced, bool scaleFromCenter = false)
     {
         Name = "PageDialogLayer";
         Focusable = true;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         _reduced = reduced;
+        if (scaleFromCenter && !reduced) _scale = new ScaleTransform(.9, .9);
         var heading = new TextBlock { Name = "PageDialogTitle", Text = title, FontSize = 23, LineHeight = 29,
             FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 16) };
         Section.Children.Add(heading);
@@ -43,7 +46,7 @@ public sealed class WebPageDialog : Grid
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Child = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = Section },
-            RenderTransform = _translation };
+            RenderTransform = _scale is null ? _translation : _scale };
         Surface.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
         Children.Add(_scrim); Children.Add(Surface);
         _scrim.PointerPressed += (_, e) => { Dismiss(); e.Handled = true; };
@@ -76,14 +79,17 @@ public sealed class WebPageDialog : Grid
         double scrimAlpha = closing ? _scrim.Opacity : 0;
         Surface.Opacity = fromAlpha; _scrim.Opacity = scrimAlpha; _translation.Y = fromY;
         var ease = closing ? MotionClock.Bezier(.3, 0, 1, 1) : MotionClock.Bezier(.2, 0, 0, 1);
-        var started = DateTime.UtcNow;
+        double fromScale = _scale?.ScaleX ?? 1;
+        long started = Stopwatch.GetTimestamp();
         _motion = new FrameTimer(this, () =>
         {
-            double elapsed = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / (closing ? 150 : 220));
+            double elapsed = Math.Min(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds / (closing ? 150 : 220));
             double progress = ease.Ease(elapsed);
             Surface.Opacity = fromAlpha + ((closing ? 0 : 1) - fromAlpha) * progress;
             _scrim.Opacity = scrimAlpha + ((closing ? 0 : 1) - scrimAlpha) * progress;
-            _translation.Y = fromY + ((closing ? -10 : 0) - fromY) * progress;
+            if (_scale is not null)
+                _scale.ScaleX = _scale.ScaleY = fromScale + ((closing ? .94 : 1) - fromScale) * progress;
+            else _translation.Y = fromY + ((closing ? -10 : 0) - fromY) * progress;
             if (elapsed < 1) return;
             _motion?.Stop(); finish?.Invoke();
         });
