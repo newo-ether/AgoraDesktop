@@ -7,7 +7,9 @@ using static Agora.Execution.Sync.Wire;
 
 namespace Agora.Execution.Sync;
 
-internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, CancellationToken token)
+internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream, CancellationToken token,
+    string? staging = null, Action<string, string>? progress = null,
+    Func<string, SyncChat?>? cached = null, Func<string, bool>? canReceiveFull = null)
 {
     private readonly byte[] local = identity.Id;
     private readonly byte[] remote = identity.RemoteId!;
@@ -86,40 +88,53 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
         [6, new[] { a, b }.OrderBy(Hex, StringComparer.Ordinal).Cast<object>().ToArray()];
 
     // One inventory per explicitly shared root. A repeated digest can use the cached durable receipt.
-    internal async Task<bool> SendChats(IReadOnlyList<SyncChat> chats, Func<string, bool> allowed)
+    internal async Task<bool> SendChats(IEnumerable<string> roots, Func<string, SyncChat?> read,
+        Func<string, bool> allowed, Func<string, string> unavailable)
     {
         bool complete = true;
-        foreach (var chat in chats)
+        foreach (var key in roots)
         {
             token.ThrowIfCancellationRequested();
+            var chat = read(key);
+            if (chat is null) { progress?.Invoke(key, unavailable(key)); complete = false; continue; }
             if (!allowed(chat.Root)) { complete = false; continue; }
             byte[] payload;
             try { payload = TextPayload.Serialize(chat); }
-            catch (InvalidDataException) { complete = false; continue; }
+            catch (InvalidDataException) { progress?.Invoke(key, "Sync blocked"); complete = false; continue; }
             var root = Convert.FromHexString(chat.Root);
             var scope = identity.Record(Scope(root));
             var scopeId = Hash(Pack(scope));
-            var edit = identity.Record(3, root, scopeId, Array.Empty<object>(), 1, payload);
+            var edit = identity.Record(3, root, scopeId, Array.Empty<object>(), chat.Full ? 2 : 1,
+                chat.Full ? Encode(Hash(payload), payload.Length) : payload);
             var editId = Hash(Pack(edit));
             await Send(5, 1, root, new object[] { scopeId });
-            await Send(5, 2, root, new object[] { editId });
+            await Send(5, chat.Full ? 3 : 2, root, new object[] { editId });
             var response = await Next();
             if (response.Length == 2 && Number(response[0]) == 6)
             {
                 Expect(response, Want(scopeId, editId));
                 Check(allowed(chat.Root));
+                progress?.Invoke(key, "Syncing");
                 await Send(7, scope);
                 await Send(7, edit);
-                response = await Next();
+                if (chat.Full)
+                {
+                    await SendTree(editId, payload, () => allowed(key));
+                    response = await ServeFiles(chat, editId, () => allowed(key));
+                }
+                else response = await Next();
             }
             if (Number(response[0]) == 9)
             {
-                Expect(response, new object[] { 9, 1, editId });
+                bool upgrade = Number(response[1]) == 2;
+                Expect(response, new object[] { 9, upgrade ? 2 : 1, editId });
+                progress?.Invoke(key, upgrade ? "Upgrade required" : "Sync blocked");
                 complete = false;
                 continue;
             }
             Expect(ArrayOf(response, 2)[0], 7);
             Expect(identity.Verified(ArrayOf(response[1], 2)), new object[] { 5, local, editId, 1 });
+            progress?.Invoke(key, "Synced");
         }
         await Send(End);
         return complete;
@@ -150,22 +165,41 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
             Expect(header, new object[] { 5, 1, root, new object[] { scopeId } });
             var offer = ArrayOf(await Next(), 4);
             var id = Bytes(ArrayOf(offer[3], 1)[0]);
-            Expect(offer, new object[] { 5, 2, root, new object[] { id } });
+            bool full = Number(offer[1]) == 3;
+            Expect(offer, new object[] { 5, full ? 3 : 2, root, new object[] { id } });
+            if (full && canReceiveFull?.Invoke(key) != true)
+            {
+                await Send(9, 2, id);
+                progress?.Invoke(key, "Upgrade required");
+                complete = false;
+                continue;
+            }
             if (!applied.TryGetValue(key, out var previous) || previous != Hex(id) || !stillShared(key))
             {
+                progress?.Invoke(key, "Syncing");
                 await Send(Want(scopeId, id));
                 Expect(await Transfer(scopeId), Scope(root));
                 var edit = ArrayOf(await Transfer(id), 6);
                 var body = Bytes(edit[5], -1);
-                Expect(edit, new object[] { 3, root, scopeId, Array.Empty<object>(), 1, body });
+                Expect(edit, new object[] { 3, root, scopeId, Array.Empty<object>(), full ? 2 : 1, body });
+                if (full) body = await ReceiveTree(id, body);
                 bool accepted;
-                try { accepted = apply(TextPayload.Parse(body, root)); }
+                try
+                {
+                    var incoming = await FetchFiles(TextPayload.Parse(body, root, full), id);
+                    try { accepted = apply(incoming); }
+                    finally
+                    {
+                        foreach (var file in incoming.Blobs ?? []) File.Delete(file.Path);
+                    }
+                }
                 catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or ArgumentException)
                 {
                     accepted = false;
                 }
                 if (!accepted)
                 {
+                    progress?.Invoke(key, "Sync blocked");
                     await Send(9, 1, id);
                     complete = false;
                     continue;
@@ -174,6 +208,7 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
                 applied[key] = Hex(id);
             }
             await Send(7, identity.Record(5, remote, id, 1));
+            progress?.Invoke(key, "Received");
         }
     }
 }

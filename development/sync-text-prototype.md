@@ -1,7 +1,7 @@
-# Two-device text sync prototype
+# Two-device conversation sync prototype
 
 This is the first user-testable slice of the [implementation plan](sync-implementation-plan.md).
-It exercises S6 with selected S2–S5 features. It does not qualify those phases
+It extends S6 with selected S7–S8 features. It does not qualify those phases
 for a production release. The [product contract](crdt-sync.md) and
 [transport profile](e2e-transport.md) remain the targets for later phases.
 
@@ -18,12 +18,18 @@ for a production release. The [product contract](crdt-sync.md) and
    invitation is required after cancellation, failure or the two-minute timeout.
    If confirmation was interrupted after Windows saved membership, forget
    that pairing before starting again.
-3. Choose an ordinary, settled text chat on either device. This shares its
-   title, committed text branches, visible model labels and subsequent
-   supported text additions. Other chats stay local. Use a test conversation
-   without private information during evaluation.
+3. Select an ordinary, settled conversation. Review the scope and confirm
+   sharing. All its branches, including tool history and eligible files, are
+   shared with the paired device. A pre-existing text grant stays text-only.
+   Upgrade it separately on each device to share the full tree in place.
+   A full tree offered to a text-only binding is declined before transfer.
+   Other conversations stay local. Use non-sensitive fixtures for evaluation.
 4. Disconnect one peer, continue on both, and reconnect. Inspect both replies
    through the ordinary branch controls. Each device keeps its selection.
+   Continue on either device without granting access again. The conversation
+   list in Device Sync and the navigation drawer show per-chat delivery state.
+   Scroll to the end of the list to refresh it. The lists render visible rows
+   on demand and preserve the reader's position across status changes.
    A received transcript cannot start a model, tool, task or agent. Select
    a local model separately when needed for a new request.
 5. Pause to keep a pairing without transferring. Stop sharing a chat to
@@ -51,14 +57,22 @@ for a production release. The [product contract](crdt-sync.md) and
   Pairing and history use different ALPN values and fresh connections. History
   requires both pinned certificates, matching roster IDs and fresh signed
   session proofs. A missing ALPN result is a hard failure.
-- Active limits per pair are 128 shared roots. Each root allows 256 terminal
-  runs, 512 messages and 384 KiB of UTF-8 text including title and model
-  labels. Titles and individual model labels are bounded to 4096 UTF-8 bytes.
-  Media, tools, live runs and automation are outside this prototype. Unsupported
-  histories may be refused or remain pending.
+- A pair can have 128 active shared roots. Legacy text grants allow 256
+  terminal runs, 512 messages and 384 KiB of text. Full grants allow 4,096
+  terminal runs, 8,192 messages and 12 MiB of UTF-8 text and detail. Titles
+  and model labels each allow 4,096 UTF-8 bytes. Android additionally checks
+  the materialized row size and the persisted segment budget.
+- The full profile carries settled messages, tool calls and results, portable
+  thought segments and compact history. It supports up to 1,024 unique managed
+  files per root, 128 MiB per file and 512 MiB in total. It automatically
+  transfers eligible files after consent. An external URI cannot authorize
+  reading an arbitrary file. Missing managed files can block a root. Separate
+  subagent conversations, automation ownership and active workers remain local.
+  Some recognizable paths and secrets in tool fields are filtered. Text and
+  attachments can contain private data. Review the content before sharing.
 - Additions only. The initial title is copied on creation. Changing the title
   locally does not arbitrate a shared rename. Existing branch selection,
-  credentials, drafts, prompts, attachment paths, reasoning payloads, model
+  credentials, drafts, prompts, attachment paths, provider continuation data, model
   configuration and execution state stay local. All selected text, including
   sensitive material pasted into messages, is shared with the approved peer.
 - Deleting a shared conversation locally retires its binding. Deleting or
@@ -106,6 +120,40 @@ restart. There is no separate incremental outbox yet. Crash-safe multipart
 delivery and signed incremental edit history must precede wider rollout.
 Do not silently reinterpret prototype payloads when extending this format.
 
+## Full-tree exchange and ongoing delivery
+
+Format 2 uses a separate inventory discriminator (3). The signed edit binds
+the pair, root, scope and a deterministic CBOR descriptor with the SHA-256
+and length of the tree. A full tree uses the format 1 row layout with a
+nullable UTF-8 detail byte string appended to each message, a leading
+version 2 and a final ordered list of file digest and size pairs. Details
+use allowlisted JSON with portable message links and media references
+of the form `agora-media:<sha256>`. File paths stay inside the local adapter.
+Rows sort by portable ID and files by digest. The serialized tree is at most
+16 MiB. Individual transport frames still have a 1 MiB maximum.
+
+This two-party prototype uses direct requests on the authenticated session.
+A receiver can request each declared file once per offer. Each signed file
+index binds the edit, a random transfer ID, digest, size and ordered hashes
+of 256 KiB chunks. The receiver verifies its partial file against the new
+index and truncates at the first incomplete or mismatched chunk. Both peers
+check positions and chunk hashes. The receiver checks the final length and
+SHA-256 before the store can adopt the bytes. A partial file belongs to the
+pair's private staging area. A different incoming tree can evict unrelated
+partial files. The store copies into locally chosen managed paths and reuses
+verified duplicates. An applied receipt covers the whole committed tree.
+The prototype does not implement a relay, separate media receipts, deferred
+downloads or the general multi-device attachment index.
+
+A local change invalidates the affected delivery watermark. Android watches
+the Room change counter and the grant, coalesces writes and wakes its
+exchange loop. Windows listens for committed store changes. Both sides
+retry pending work, periodically recheck confirmed roots and rebuild delivery
+state after restart. A receipt for a prior snapshot cannot clear a newer
+change. The UI distinguishes waiting, paused, pending, transferring,
+upgrade required, blocked and confirmed. Confirmation refers to the last
+accepted snapshot. It cannot recall copies or guarantee remote retention.
+
 ## Verification and rollback
 
 On a Windows development host with restored dependencies and Android JDK 21,
@@ -120,10 +168,12 @@ exercise a physical Android TLS provider or a camera.
 The test performs manual-code comparison using isolated files, grants the
 pair, shares a chat, disconnects, appends matching inputs under the same
 answer, reopens the databases or services, checks the shared digest and
-local selection, replays history, shares a second root in reverse and forgets
-the peer. No model credentials or production profiles are used.
+local selection, replays history and shares a second root in reverse. It also
+checks tool history, bidirectional file transfer, a damaged partial file,
+explicit upgrades on both devices and a new turn after delivery. It then
+forgets the peer. No model credentials or production profiles are used.
 
-SQLite advances to schema 4 with a pre-migration backup and Room advances to
-53. Pause sync first if a problem occurs. Preserve the upgraded stores and
+SQLite advances to schema 5 with a pre-migration backup and Room advances to
+54. Pause sync first if a problem occurs. Preserve the upgraded stores and
 repair forward. Older applications may reject the upgraded schemas. Do not
 overwrite current data with a pre-migration backup.

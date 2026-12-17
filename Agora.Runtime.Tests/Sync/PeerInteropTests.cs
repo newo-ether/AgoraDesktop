@@ -1,4 +1,5 @@
 using Agora.Execution.Sync;
+using Agora.Runtime.Sync;
 using Xunit;
 
 namespace Agora.Runtime.Tests.Sync;
@@ -69,9 +70,64 @@ public sealed class PeerInteropTests
         var reverse = f.Store.ExportSync(pair).Single(c => c.Root == Read("phone-root"));
         Assert.Equal(2, reverse.Messages.Count);
         Assert.Contains(reverse.Messages, m => m.Text == "手机发起的会话");
+        var history = RichFixture(lab);
+        Assert.True(f.Store.ApplySync(pair, history));
+        Send("tree", history.Root);
+        await Await("files");
+        string phoneRoot = Read("files");
+        var phone = f.Store.ExportSyncRoot(pair, phoneRoot)!;
+        var file = Assert.Single(phone.Blobs!);
+        Assert.Equal(Wire.Hex(Wire.Hash(File.ReadAllBytes(file.Path))), file.Hash);
+        Assert.Equal(800031, file.Size);
+        Assert.Contains(phone.Messages, m => m.Detail?.Contains("toolResult") == true);
+        var updated = f.Store.ExportSyncRoot(pair, history.Root)!;
+        Assert.Contains(updated.Messages, m => m.Text == "after first delivery");
+        Assert.Equal(2, updated.Runs.Count);
+        Assert.Equal(6, updated.Messages.Count);
+        Assert.Equal(history.Blobs!.Single().Hash, Assert.Single(updated.Blobs!).Hash);
+        Send("verified", "ok");
+        await Await("repeat-tree");
+        Assert.Equal(6, f.Store.ExportSyncRoot(pair, history.Root)!.Messages.Count);
+        Assert.Equal(file.Path, Assert.Single(f.Store.ExportSyncRoot(pair, phoneRoot)!.Blobs!).Path);
+        Send("upgrade", "ready");
+        await Await("blocked");
+        string initial = Read("root");
+        var original = f.Store.SharedSync(pair).Single(e => e.Value == initial).Key;
+        Assert.DoesNotContain(original, resumed.FullShared().Keys);
+        Assert.Equal("Upgrade required", resumed.ChatStatus(original));
+        await resumed.ShareAsync(original);
+        Assert.Equal(initial, resumed.FullShared()[original]);
+        Send("approved", "ok");
+        await Await("upgraded");
+        await Wait(() => resumed.ChatStatus(original) == "Synced");
+        f.Branch(pair, "continuous test", "automatic response", "desktop branch", original);
+        await Wait(() => resumed.ChatStatus(original) == "Some chats pending");
+        Send("added", "ok");
+        await Await("continuous");
+        await Wait(() => resumed.ChatStatus(original) == "Synced");
         resumed.Forget();
         Assert.False(resumed.Paired);
         Assert.Empty(f.Store.SharedSync(pair));
         Send("done", "ok");
+    }
+
+    private static SyncChat RichFixture(string lab)
+    {
+        static string Id() => Wire.Hex(PeerIdentity.Random());
+        string run = Id(), input = Id(), tool = Id(), result = Id();
+        string file = Path.Combine(lab, "test-media.bin");
+        var data = Enumerable.Range(0, 833311).Select(i => (byte)(i % 251)).ToArray();
+        File.WriteAllBytes(file, data);
+        string hash = Wire.Hex(Wire.Hash(data));
+        var detail = $$"""{"images":["agora-media:{{hash}}"]}""";
+        var call = """{"kind":"tool","segments":[{"type":"tool","toolName":"demo","toolCallId":"c1","toolArgs":"{}","toolResult":"done","toolState":"succeeded"}]}""";
+        var response = """{"kind":"result","segments":[{"type":"tool","toolCallId":"c1","toolResult":"done"}]}""";
+        var answer = $$"""{"thoughts":"Thinking","segments":[{"type":"tool","toolCallId":"c1","toolRoundId":"{{tool}}"}]}""";
+        return new SyncChat(Id(), "Full tree", [new(run, null, 2, 1, 6)],
+            [new(input, null, run, 0, 0, 4, 1, "test", null, detail),
+             new(tool, input, run, 1, 1, 4, 2, "", null, call),
+             new(result, tool, run, 2, 0, 4, 3, "done", null, response),
+             new(Id(), result, run, 3, 1, 4, 4, "answer", "GPT 6.3 Astra", answer)],
+            true, [new(hash, data.Length, file)]);
     }
 }

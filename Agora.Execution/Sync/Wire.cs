@@ -18,10 +18,12 @@ internal static class Wire
         Encode(new object?[] { "agora/1/" + name }.Concat(fields).ToArray());
 
     internal static byte[] Encode(params object?[] fields) => Pack(fields);
-    internal static byte[] Pack(object? value)
+    internal const int TreeLimit = 16 * 1024 * 1024;
+    internal static byte[] Pack(object? value, bool tree = false)
     {
         using var output = new MemoryStream();
-        int remaining = 8192;
+        int remaining = tree ? 128000 : 8192;
+        int limit = tree ? TreeLimit : Limit;
         void Head(int type, long n)
         {
             Check(n >= 0);
@@ -40,7 +42,7 @@ internal static class Wire
                 case int n: Head(0, n); break;
                 case long n: Head(0, n); break;
                 case byte[] data:
-                    Check(data.Length <= Limit);
+                    Check(data.Length <= limit);
                     Head(2, data.Length);
                     output.Write(data);
                     break;
@@ -52,22 +54,22 @@ internal static class Wire
                     output.Write(bytes);
                     break;
                 case object?[] array:
-                    Check(array.Length <= 1024);
+                    Check(array.Length <= (tree ? 8192 : 1024));
                     Head(4, array.Length);
                     foreach (var element in array) Put(element, depth + 1);
                     break;
                 default: throw Bad();
             }
-            Check(output.Length <= Limit);
+            Check(output.Length <= limit);
         }
         Put(value, 0);
         return output.ToArray();
     }
 
-    internal static object?[] Decode(byte[] data)
+    internal static object?[] Decode(byte[] data, bool tree = false)
     {
-        Check(data.Length is > 0 and <= Limit);
-        int offset = 0, remaining = 8192;
+        Check(data.Length > 0 && data.Length <= (tree ? TreeLimit : Limit));
+        int offset = 0, remaining = tree ? 128000 : 8192;
         int Next() => offset < data.Length ? data[offset++] : throw Bad();
         object? Item(int depth)
         {
@@ -90,7 +92,7 @@ internal static class Wire
             int count = (int)n;
             if (type == 4)
             {
-                Check(count <= 1024);
+                Check(count <= (tree ? 8192 : 1024));
                 var array = new object?[count];
                 for (int i = 0; i < count; i++) array[i] = Item(depth + 1);
                 return array;

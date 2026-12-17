@@ -7,8 +7,8 @@ using static Agora.Execution.Sync.Wire;
 
 namespace Agora.Execution.Sync;
 
-/// <summary>Explicit two-device text synchronization. No access to generation or tool execution.</summary>
-public sealed class PeerSyncService : IDisposable
+/// <summary>Explicit two-device conversation synchronization. No access to generation or tool execution.</summary>
+public sealed partial class PeerSyncService : IDisposable
 {
     private readonly object gate = new();
     private readonly SqliteConversationStore store;
@@ -32,7 +32,11 @@ public sealed class PeerSyncService : IDisposable
     {
         this.store = store;
         path = Path.Combine(directory, "device.v1");
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path))
+        {
+            store.Changed += OnHistoryWritten;
+            return;
+        }
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var data = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
         try
@@ -42,6 +46,9 @@ public sealed class PeerSyncService : IDisposable
             Status = Enabled ? "Waiting for phone" : "Paused";
         }
         finally { CryptographicOperations.ZeroMemory(data); }
+        RefreshGrants(Hex(Hash(profile!.Roster!)));
+        NotifyChanged();
+        store.Changed += OnHistoryWritten;
     }
 
     private void Save(PeerProfile value)
@@ -69,6 +76,12 @@ public sealed class PeerSyncService : IDisposable
             return profile?.Roster is { } roster ? store.SharedSync(Hex(Hash(roster))) : new Dictionary<string, string>();
     }
 
+    public IReadOnlyDictionary<string, string> FullShared()
+    {
+        lock (gate)
+            return profile?.Roster is { } roster ? store.FullSync(Hex(Hash(roster))) : new Dictionary<string, string>();
+    }
+
     public Task ShareAsync(string conversationId) => UpdateShare(conversationId, true);
     public Task UnshareAsync(string conversationId) => UpdateShare(conversationId, false);
 
@@ -81,11 +94,13 @@ public sealed class PeerSyncService : IDisposable
             {
                 Check(!disposed && profile?.Roster == requested);
                 string pair = Hex(Hash(requested));
-                if (share) store.ShareSync(pair, id);
+                if (share) store.ShareSync(pair, id, full: true);
                 else store.UnshareSync(pair, id);
+                RefreshGrants(pair);
+                if (share) MarkDirty(id);
                 if (Enabled) Status = "Some chats pending";
             }
-            Changed?.Invoke();
+            NotifyChanged();
         });
     }
 
@@ -99,7 +114,7 @@ public sealed class PeerSyncService : IDisposable
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
             {
                 Status = "TLS 1.3 required";
-                Changed?.Invoke();
+                NotifyChanged();
                 return Task.CompletedTask;
             }
             if (address is null)
@@ -120,7 +135,7 @@ public sealed class PeerSyncService : IDisposable
             Status = "Connecting";
             _ = Task.Run(() => Listen(address ?? current!.Address, current, token));
         }
-        Changed?.Invoke();
+        NotifyChanged();
         return Task.CompletedTask;
     }
 
@@ -135,8 +150,10 @@ public sealed class PeerSyncService : IDisposable
         {
             if (token.IsCancellationRequested || status == Status) return;
             Status = status;
+            if (status is "Connection failed" or "Waiting for phone")
+                foreach (var item in chatStates.Values) item.Dirty();
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     private async Task Listen(string host, PeerProfile? current, CancellationToken token)
@@ -162,11 +179,11 @@ public sealed class PeerSyncService : IDisposable
             while (!token.IsCancellationRequested)
             {
                 var incoming = server.AcceptTcpClientAsync(token).AsTask();
-                if (Status == "Synced" && await Task.WhenAny(incoming, Task.Delay(TimeSpan.FromSeconds(23), token)) != incoming)
+                if (Status is "Synced" or "Some chats pending" && await Task.WhenAny(incoming, Task.Delay(TimeSpan.FromSeconds(23), token)) != incoming)
                     Publish(token, "Waiting for phone");
                 using var client = await incoming;
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-                deadline.CancelAfter(TimeSpan.FromSeconds(45));
+                deadline.CancelAfter(TimeSpan.FromSeconds(120));
                 try
                 {
                     await Exchange(client, identity, receipts, deadline.Token);
@@ -192,7 +209,7 @@ public sealed class PeerSyncService : IDisposable
                     catch (Exception) { Status = "Storage unavailable"; }
                 }
             }
-            Changed?.Invoke();
+            NotifyChanged();
         }
     }
 
@@ -229,7 +246,7 @@ public sealed class PeerSyncService : IDisposable
             Comparison = Recovery = null;
             decision = null;
         }
-        Changed?.Invoke();
+        NotifyChanged();
         await Write(tls, [7, Decode(created.Genesis)], token);
         await Write(tls, enrollment.Grant, token);
         return enrollment.Profile;
@@ -240,8 +257,11 @@ public sealed class PeerSyncService : IDisposable
     {
         client.NoDelay = true;
         using var tls = await PeerProtocol.Authenticate(client.GetStream(), identity, false, token);
-        var protocol = new PeerProtocol(identity, tls, token);
         string pair = identity.Pair;
+        var staging = Path.Combine(Path.GetDirectoryName(path)!, "incoming", pair);
+        var exchange = new ExchangeState(this, token);
+        var protocol = new PeerProtocol(identity, tls, token, staging, exchange.Report,
+            root => store.ExportSyncRoot(pair, root), root => store.CanReceiveFull(pair, root));
         await protocol.AuthenticateSession();
         bool Allowed(string root) => !token.IsCancellationRequested && store.SharedSync(pair).Values.Contains(root);
         bool received = await protocol.ReceiveChats(chat =>
@@ -256,13 +276,27 @@ public sealed class PeerSyncService : IDisposable
             return true;
         }, applied, Allowed);
         token.ThrowIfCancellationRequested();
-        var outgoing = store.ExportSync(pair);
-        bool sent = await protocol.SendChats(outgoing, Allowed);
-        Publish(token, received && sent && outgoing.Count == store.SharedSync(pair).Count ? "Synced" : "Some chats pending");
+        string[] outgoing;
+        lock (gate)
+        {
+            token.ThrowIfCancellationRequested();
+            RefreshGrants(pair);
+            outgoing = exchange.Pending();
+        }
+        bool sent = await protocol.SendChats(outgoing, root => store.ExportSyncRoot(pair, root), Allowed,
+            root =>
+            {
+                var id = store.SharedSync(pair).FirstOrDefault(x => x.Value == root).Key;
+                if (id is null || store.ReadGeneratingConversations().Contains(id)) return "Some chats pending";
+                return store.FullSync(pair).ContainsKey(id) ? "Sync blocked" : "Upgrade required";
+            });
+        exchange.Finish(received && sent);
+        NotifyChanged();
     }
 
     private void CancelLocked()
     {
+        foreach (var item in chatStates.Values) item.Dirty();
         worker?.Cancel();
         worker?.Dispose();
         worker = null;
@@ -279,7 +313,7 @@ public sealed class PeerSyncService : IDisposable
             if (profile != null) Save(profile with { Enabled = false });
             Status = Paired ? "Paused" : "Off";
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     public void Forget()
@@ -287,18 +321,25 @@ public sealed class PeerSyncService : IDisposable
         lock (gate)
         {
             CancelLocked();
-            if (profile?.Roster is { } roster) store.ForgetSync(Hex(Hash(roster)));
+            if (profile?.Roster is { } roster)
+            {
+                string pair = Hex(Hash(roster));
+                store.ForgetSync(pair);
+                PeerProtocol.PruneIncoming(Path.Combine(Path.GetDirectoryName(path)!, "incoming", pair));
+            }
             File.Delete(path);
             profile = null;
+            chatStates.Clear();
             Status = "Off";
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     public void Dispose()
     {
         lock (gate)
         {
+            store.Changed -= OnHistoryWritten;
             disposed = true;
             CancelLocked();
         }

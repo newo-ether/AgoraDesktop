@@ -1,0 +1,121 @@
+using static Agora.Execution.Sync.Wire;
+
+namespace Agora.Execution.Sync;
+
+public sealed partial class PeerSyncService
+{
+    private sealed class Grant(string root)
+    {
+        public string Root { get; } = root;
+        public string State = "Some chats pending";
+        public long Version;
+        public long Confirmed;
+        public void Dirty()
+        {
+            Version++;
+            State = "Some chats pending";
+            Confirmed = 0;
+        }
+    }
+
+    private readonly Dictionary<string, Grant> chatStates = new();
+
+    // Drawer virtualization must never wait on an in-progress database or file operation.
+    private volatile Dictionary<string, string> visible = new();
+    public string ChatStatus(string conversationId) => visible.GetValueOrDefault(conversationId, "");
+
+    private void NotifyChanged()
+    {
+        lock (gate)
+        {
+            bool offline = Status is "Waiting for phone" or "Connection failed" or "Connecting";
+            visible = chatStates.ToDictionary(x => x.Key, x => !Enabled ? "Paused" :
+                offline && x.Value.State is not ("Transferring attachments" or "Syncing")
+                    ? "Waiting for phone" : x.Value.State);
+        }
+        Changed?.Invoke();
+    }
+
+    private void RefreshGrants(string pair)
+    {
+        var active = store.SharedSync(pair);
+        foreach (string key in chatStates.Keys.Except(active.Keys).ToArray()) chatStates.Remove(key);
+        foreach (var (id, root) in active)
+            if (!chatStates.TryGetValue(id, out var old) || old.Root != root) chatStates[id] = new Grant(root);
+    }
+
+    private void MarkDirty(string id)
+    {
+        if (id.Length == 0)
+            foreach (var grant in chatStates.Values) grant.Dirty();
+        else if (chatStates.TryGetValue(id, out var found)) found.Dirty();
+    }
+
+    private void OnHistoryWritten(string id)
+    {
+        lock (gate)
+        {
+            if (disposed || profile?.Roster is not { } roster ||
+                (id.Length != 0 && !chatStates.ContainsKey(id))) return;
+            RefreshGrants(Hex(Hash(roster)));
+            MarkDirty(id);
+            if (Status == "Synced") Status = "Some chats pending";
+        }
+        NotifyChanged();
+    }
+
+    // Do not let a late receipt mark a newer local edit as delivered.
+    private sealed class ExchangeState(PeerSyncService service, CancellationToken token)
+    {
+        private readonly Dictionary<string, long> versions = new();
+        private readonly HashSet<string> rejected = new();
+
+        public string[] Pending()
+        {
+            foreach (var item in service.chatStates.Values)
+                if (item.Confirmed == 0 || Environment.TickCount64 - item.Confirmed > 300000)
+                    versions[item.Root] = item.Version;
+            return versions.Keys.ToArray();
+        }
+
+        public void Report(string root, string status)
+        {
+            lock (service.gate)
+            {
+                token.ThrowIfCancellationRequested();
+                var item = service.chatStates.Values.FirstOrDefault(x => x.Root == root);
+                if (item == null) return;
+                if (status is "Sync blocked" or "Upgrade required")
+                {
+                    rejected.Add(root);
+                    item.Confirmed = 0;
+                }
+                else if (rejected.Contains(root)) return;
+                if (status == "Received")
+                {
+                    if (item.State is "Transferring attachments" or "Syncing")
+                        item.State = item.Confirmed == 0 ? "Some chats pending" : "Synced";
+                    else return;
+                }
+                else if (status == "Synced")
+                {
+                    if (!versions.TryGetValue(root, out long version) || item.Version != version) return;
+                    item.Confirmed = Environment.TickCount64;
+                    item.State = status;
+                }
+                else item.State = status;
+            }
+            service.NotifyChanged();
+        }
+
+        public void Finish(bool success)
+        {
+            lock (service.gate)
+            {
+                token.ThrowIfCancellationRequested();
+                service.Status = success && service.chatStates.Values.All(x => x.State == "Synced")
+                    ? "Synced" : "Some chats pending";
+            }
+        }
+    }
+}

@@ -31,9 +31,9 @@ public sealed class StoreFixture : IDisposable
 
     // By default, fork from the first assistant message, even after another branch has arrived.
     public void Branch(string pair, string input = "same input", string reply = "desktop branch",
-        string? parentText = null)
+        string? parentText = null, string? conversationId = null)
     {
-        var local = Local(pair);
+        var local = conversationId == null ? Local(pair) : Store.ReadSnapshot(conversationId)!;
         var parent = local.Messages.Single(m => m.Role == StoredMessageRole.Model &&
             (parentText == null
                 ? local.Messages.Any(p => m.ParentId == p.Id && p.ParentId == null)
