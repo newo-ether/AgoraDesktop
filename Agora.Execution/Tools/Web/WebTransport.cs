@@ -28,30 +28,27 @@ internal static class WebTransport
             !(b[0] == 192 && (b[1] == 168 || b[1] == 0 && b[2] == 0)) && !(b[0] == 198 && b[1] is 18 or 19);
     }
 
-    internal static HttpClient NewClient(bool publicOnly)
+    internal static async Task<IPAddress[]> PublicAddressesAsync(string host, CancellationToken token)
     {
-        var handler = new SocketsHttpHandler
+        var addresses = await Dns.GetHostAddressesAsync(host, token).ConfigureAwait(false);
+        var allowed = addresses.Where(Public).ToArray();
+        if (allowed.Length == 0) throw new InvalidDataException("Web addresses must be public.");
+        return allowed;
+    }
+
+    // Only a user-configured SearXNG endpoint may be private. Resolve and dial the
+    // same address, including after redirects, so model-supplied URLs cannot rebind.
+    internal static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext ctx, CancellationToken token)
+    {
+        var endpoint = ctx.DnsEndPoint;
+        var allowed = await PublicAddressesAsync(endpoint.Host, token).ConfigureAwait(false);
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
         {
-            AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
-            AutomaticDecompression = DecompressionMethods.All
-        };
-        // Only a user-configured SearXNG endpoint may be private. Resolve and dial the
-        // same address, including after redirects, so model-supplied URLs cannot rebind.
-        if (publicOnly) handler.ConnectCallback = async (ctx, token) =>
-        {
-            var endpoint = ctx.DnsEndPoint;
-            var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, token).ConfigureAwait(false);
-            var allowed = addresses.Where(Public).ToArray();
-            if (allowed.Length == 0) throw new InvalidDataException("Web addresses must be public.");
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
-            {
-                await socket.ConnectAsync(allowed, endpoint.Port, token).ConfigureAwait(false);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch { socket.Dispose(); throw; }
-        };
-        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+            await socket.ConnectAsync(allowed, endpoint.Port, token).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch { socket.Dispose(); throw; }
     }
 
     internal static async Task<string> ReadAsync(HttpClient client, Func<HttpRequestMessage> create,

@@ -17,13 +17,39 @@ public sealed class ToolBoundaryTests
         finish_reason = "tool_calls"
     } } }) + "\n\ndata: [DONE]\n\n";
 
+    [Fact]
+    public async Task PreservedCompactAdvertisesLocalToolsButCannotExecuteThem()
+    {
+        var compacting = false;
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            await LoopbackProviderServer.WriteAsync(stream, compacting ? ToolReply : Answer, token);
+        });
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var config = new OpenAiChatConfiguration(server.Endpoint, "model");
+        Assert.Same(config, runtime.CompactConfiguration(config, "other:unconfigured", true));
+        Assert.Throws<InvalidOperationException>(() => runtime.CompactConfiguration(config, "other:unconfigured", false));
+        var original = await runtime.SendAsync("c", "input", config, token: Token);
+        await original!.Completion.WaitAsync(Token);
+        await server.NextRequestAsync(Token);
+        compacting = true;
+        var compact = await runtime.CompactAsync("c", config, 0, preserveSystemPrompt: true, token: Token);
+        var result = await compact!.Completion.WaitAsync(Token);
+        Assert.Contains("memory_create", (await server.NextRequestAsync(Token)).Body);
+        Assert.Equal(RunStatus.Failed, result.Status);
+        Assert.Empty(runtime.Memories.List());
+        Assert.Equal(2, server.RequestCount);
+    }
+
     [Theory]
-    [InlineData("success", true)]
-    [InlineData("success", false)]
-    [InlineData("failure", true)]
-    [InlineData("stop", true)]
-    [InlineData("launch", true)]
-    public async Task ExactCompactSettlementControlsFifoAndNoInputContinuation(string outcome, bool queue)
+    [InlineData("success", true, false)]
+    [InlineData("success", true, true)]
+    [InlineData("success", false, true)]
+    [InlineData("failure", true, true)]
+    [InlineData("stop", true, true)]
+    [InlineData("launch", true, true)]
+    public async Task ExactCompactSettlementControlsFifoAndNoInputContinuation(string outcome, bool queue, bool preserve)
     {
         int mode = 0;
         var toolReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -68,6 +94,7 @@ public sealed class ToolBoundaryTests
         runtime.Settings.Update(root =>
         {
             root["contextCompactEnabled"] = true;
+            root["contextCompactPreserveSystemPrompt"] = preserve;
             root["contextTokenBudget"] = 4096;
             root["contextCompactRetainCount"] = 2;
         });
@@ -79,7 +106,8 @@ public sealed class ToolBoundaryTests
             await compactReady.Task.WaitAsync(Token);
             var compactWire = (await server.NextRequestAsync(Token)).Body;
             Assert.DoesNotContain("FIFO input", compactWire);
-            Assert.DoesNotContain("\"tools\"", compactWire);
+            if (preserve) Assert.Contains("\"memory_create\"", compactWire);
+            else Assert.DoesNotContain("\"tools\"", compactWire);
             if (queue) Assert.Equal(1, await session.PendingGuidanceCountAsync());
             if (outcome == "stop") await session.StopAsync(Token);
             else compactRelease.TrySetResult();

@@ -11,6 +11,9 @@
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="AngleSharp" Version="1.11.1" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="WebUi/Assets/**/*" LogicalName="WebUi/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../AgoraDesktop/Assets/Fonts/*.ttf" LogicalName="WebUi/Fonts/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Agora.Runtime.Tests" />
   </ItemGroup>
 </Project>

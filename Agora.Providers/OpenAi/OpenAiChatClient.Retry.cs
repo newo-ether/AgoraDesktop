@@ -6,7 +6,16 @@ public sealed partial class OpenAiChatClient
 {
     internal Func<TimeSpan, CancellationToken, Task> RetryWait { get; set; } = Task.Delay;
 
-    public async IAsyncEnumerable<ProviderStreamEvent> StreamWithRetryAsync(
+    public IAsyncEnumerable<ProviderStreamEvent> StreamWithRetryAsync(
+        Func<CancellationToken, Task<OpenAiChatRequest>> compile, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(compile);
+        OpenAiChatRequest? current = null;
+        return ObserveAsync(RetryAttemptsAsync(async ct => current = await compile(ct).ConfigureAwait(false), token),
+            () => current, token);
+    }
+
+    private async IAsyncEnumerable<ProviderStreamEvent> RetryAttemptsAsync(
         Func<CancellationToken, Task<OpenAiChatRequest>> compile,
         [EnumeratorCancellation] CancellationToken token = default)
     {
@@ -17,7 +26,7 @@ public sealed partial class OpenAiChatClient
             var request = await compile(token).ConfigureAwait(false);
             bool hasOutput = false;
             ProviderFailure? retryable = null;
-            await foreach (var item in StreamAsync(request, token).ConfigureAwait(false))
+            await foreach (var item in StreamAttemptAsync(request, token).ConfigureAwait(false))
             {
                 hasOutput |= item switch
                 {

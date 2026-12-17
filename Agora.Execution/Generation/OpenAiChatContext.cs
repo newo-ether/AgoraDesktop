@@ -160,6 +160,9 @@ public static partial class OpenAiChatContext
             messages.Add(new JsonObject { ["role"] = "user", ["content"] = configuration.InitialUserPrompt });
         else if (path.Count > 0 && IsCompact(path[0]) && !path.Skip(1).Any(m => m.Role == StoredMessageRole.User && !IsCompact(m)))
             AddOrdinary(messages, "user", "Please continue.");
+        if (configuration.ReplayReasoning && configuration.Protocol == ProviderProtocol.OpenAiChat)
+            foreach (var message in messages.OfType<JsonObject>())
+                if (message["role"]?.GetValue<string>() == "assistant") message["reasoning_content"] ??= "";
         return messages;
     }
 
@@ -174,6 +177,8 @@ public static partial class OpenAiChatContext
             _ => ("", "", "", "")
         };
         var payload = row.Payload.Element;
+        if (configuration.ReplayReasoning && configuration.Protocol == ProviderProtocol.OpenAiChat)
+            message["reasoning_content"] = Text(payload, "thoughts");
         if (configuration.SupportsDeepSeekSearch && Text(payload, "deepSeekEndpoint") == configuration.Endpoint.AbsoluteUri &&
             Text(payload, "deepSeekModel") == configuration.ApiModel)
         {

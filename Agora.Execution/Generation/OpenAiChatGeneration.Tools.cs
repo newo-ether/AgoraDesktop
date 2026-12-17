@@ -27,8 +27,8 @@ public sealed partial class OpenAiChatGeneration
                 var graph = store.ReadSnapshot(identity.ConversationId) ?? throw new InvalidDataException("Generation graph is missing.");
                 var model = graph.Messages.Single(m => m.Id == context.ModelMessageId);
                 var request = await OpenAiChatContext.CompileAsync(graph, model.ParentId!, imagePass, token,
-                    tools is null || configuration.ToolsDisabled ? null : System.Text.Json.JsonSerializer.SerializeToElement(tools.Definitions())).ConfigureAwait(false);
-                if (tools is null || configuration.ToolsDisabled) return request;
+                    tools is null ? null : System.Text.Json.JsonSerializer.SerializeToElement(tools.Definitions())).ConfigureAwait(false);
+                if (tools is null) return request;
                 var payload = JsonNode.Parse(request.Payload.GetRawText())!.AsObject();
                 var definitions = !tools.Entries.Any() ? new JsonArray() : configuration.Protocol switch
                 {
@@ -39,6 +39,7 @@ public sealed partial class OpenAiChatGeneration
                 };
                 foreach (var hosted in tools.Hosted)
                 {
+                    if (configuration.ToolsDisabled) break; // Hosted tools could execute at the provider.
                     if (hosted?["type"]?.GetValue<string>() == "deepseek_web_search" && definitions.Count != 0 &&
                         (payload["thinking"] as JsonObject)?["type"]?.GetValue<string>() != "enabled") continue;
                     definitions.Add(hosted?.DeepClone());

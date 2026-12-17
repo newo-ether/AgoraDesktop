@@ -64,8 +64,13 @@ public sealed partial class DesktopRuntime
         var request = new DirectSendRequest(conversationId, JsonObjectPayload.Empty, configuration.Model, boundary.Id,
             boundary.RunId, expectedSelections: graph.MessageSelections, outputMessageId: id,
             persistInput: false, touchConversation: !automatic, replaceOutput: target);
+        output.ReplayReasoning = preserveSystemPrompt && resolved.ReplayReasoning;
         output.CompactPlanJson = resolved.Plan?.Capture(ReadPlan(graph.Conversation));
-        return generation.Prepare(request, ConfigureImages(output));
+        // Preserve the same tool definitions for a same-model compact. Execution remains prohibited
+        // by ToolsDisabled, including when a provider ignores the summary instruction.
+        var definitions = preserveSystemPrompt && graph.Conversation.ModelId == configuration.Model
+            ? Tools(conversationId, configuration) : null;
+        return generation.Prepare(request, ConfigureImages(output), definitions);
     }
 
     public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default) =>

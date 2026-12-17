@@ -91,7 +91,7 @@ public sealed partial class DesktopRuntime
         var request = new OpenAiChatRequest(config.Endpoint, config.CompilePayload(JsonSerializer.SerializeToElement(body)),
             config.BearerToken, config.Headers, protocol: config.Protocol);
         var output = new ProviderOutputAccumulator();
-        await foreach (var item in new OpenAiChatClient(http).StreamAsync(request, token).ConfigureAwait(false)) output.Accept(item);
+        await foreach (var item in MeteredClient().StreamAsync(request, token).ConfigureAwait(false)) output.Accept(item);
         if (!output.Completed || output.Failure is not null || output.HasTools)
             throw new InvalidOperationException("Title generation failed.");
         string title = output.Snapshot().Element.GetProperty("text").GetString() ?? "";

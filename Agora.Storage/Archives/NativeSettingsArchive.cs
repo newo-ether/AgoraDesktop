@@ -10,8 +10,8 @@ public static class NativeSettingsArchive
 {
     private static readonly HashSet<string> Booleans = Words("""
         visualizeContextRollout contextCompactEnabled contextCompactPreserveSystemPrompt codeExecutionEnabled googleSearchEnabled
-        thinkingEnabled thinkingBudgetEnabled openAiServiceTierEnabled openAiResponsesApiEnabled anthropicCacheEnabled
-        titleGenerationEnabled titleGenerationNotificationsEnabled accessPastConversations accessSavedMemories accessActiveMemory
+        thinkingEnabled replayReasoningInHistory thinkingBudgetEnabled openAiServiceTierEnabled openAiResponsesApiEnabled anthropicCacheEnabled
+        speechRecognitionEnabled textToSpeechEnabled titleGenerationEnabled titleGenerationNotificationsEnabled accessPastConversations accessSavedMemories accessActiveMemory
         accessSkills accessSkillsModify todoEnabled goalEnabled planAfterCompact subagentToolsEnabled subagentDeleteEnabled ragSearchEnabled webSearchEnabled imageGenEnabled autoCacheEnabled showUncachedNotification autoUpdateCheck
         imageTranscriptionEnabled shellEnabled shellConfirmEnabled askUserEnabled automationToolsEnabled exactExecutionEnabled
         automationWakeLockEnabled proxyEnabled showDocumentationFab amoledEnabled dynamicColor blurEffectsEnabled reduceMotion
@@ -20,11 +20,11 @@ public static class NativeSettingsArchive
     private static readonly HashSet<string> Strings = Words("""
         selectedModel contextCompactPrompt thinkingLevel openAiServiceTier anthropicCacheTtl titleGenerationPrompt
         modelSearchMethod manualSearchMethod appLanguage webSearchProvider webSearchBaseUrl imageGenSize imageTranscriptionPrompt
-        proxyType proxyHost proxyPort proxyUsername proxyBypass themeMode colorScheme toolCallDisplayMode
+        speechRecognitionInputDevice proxyType proxyHost proxyPort proxyUsername proxyBypass themeMode colorScheme toolCallDisplayMode
         imageQualityMode subagentCapsuleDisplayMode thinkingSegmentDisplayMode schemeStyle fontPreference customFontName
         """);
     private static readonly HashSet<string> NullableStrings = Words("""
-        subagentRecommendedModel contextCompactModel titleGenerationModel activeRemoteEmbeddingModelId imageGenModel imageTranscriptionModel activeSystemPromptId
+        textToSpeechActiveId speechRecognitionActiveId subagentRecommendedModel contextCompactModel titleGenerationModel activeRemoteEmbeddingModelId imageGenModel imageTranscriptionModel activeSystemPromptId
         """);
     private static readonly HashSet<string> Integers = Words("""
         contextTokenBudget contextCompactRetainCount contextCompactThresholdPercent thinkingBudgetTokens webSearchNumResults
@@ -39,9 +39,15 @@ public static class NativeSettingsArchive
         ["customProviders"] = Words("name protocol id legacyNames responsesApiEnabled anthropicCacheEnabled anthropicCacheTtl"),
         ["shellDevices"] = Words("id name description type serverUrl conchPublicKey sshHost sshPort sshUser sshHostKey"),
         ["mcpServers"] = Words("id name url transport enabled disabledTools"),
+        ["speechRecognitionConfigs"] = Words("id name type protocol presetId baseUrl model language vocabulary preferOffline"),
+        ["textToSpeechConfigs"] = Words("id name type protocol presetId baseUrl model language voice speed"),
         ["remoteEmbeddingModels"] = Words("id name type remoteModelName remoteBaseUrl batchSize")
     };
     private static readonly HashSet<string> Applied = Words("""
+        proxyEnabled proxyType proxyHost proxyPort proxyUsername proxyBypass
+        accessPastConversations searchMatchLimit searchContextWindow
+        speechRecognitionEnabled speechRecognitionConfigs speechRecognitionActiveId speechRecognitionInputDevice
+        textToSpeechEnabled textToSpeechConfigs textToSpeechActiveId
         contextTokenBudget contextCompactEnabled contextCompactModel contextCompactPrompt
         contextCompactRetainCount contextCompactPreserveSystemPrompt contextCompactThresholdPercent
         imageQualityMode imageQualityMaxLongEdge imageQualityJpegQuality imageGenModel imageGenSize imageGenEnabled
@@ -53,9 +59,9 @@ public static class NativeSettingsArchive
         visualizeContextRollout blurEffectsEnabled reduceMotion toolCallDisplayMode thinkingSegmentDisplayMode autoExpandActiveGroup activeSystemPromptId
         themeMode showDocumentationFab amoledEnabled colorScheme schemeStyle stickToBottom autoWrapCodeBlocks parseInlineDollarMath
         defaultTemperature defaultMaxTokens defaultTopP defaultFrequencyPenalty defaultPresencePenalty
-        thinkingEnabled thinkingLevel thinkingBudgetEnabled thinkingBudgetTokens openAiServiceTierEnabled openAiServiceTier
+        thinkingEnabled replayReasoningInHistory thinkingLevel thinkingBudgetEnabled thinkingBudgetTokens openAiServiceTierEnabled openAiServiceTier
         """);
-    private static readonly HashSet<string> ExecutionSwitches = Words("shellEnabled automationToolsEnabled subagentToolsEnabled subagentDeleteEnabled imageTranscriptionEnabled imageGenEnabled");
+    private static readonly HashSet<string> ExecutionSwitches = Words("replayReasoningInHistory proxyEnabled accessPastConversations speechRecognitionEnabled textToSpeechEnabled shellEnabled automationToolsEnabled subagentToolsEnabled subagentDeleteEnabled imageTranscriptionEnabled imageGenEnabled");
     private static readonly HashSet<string> All = new(Booleans.Concat(Strings).Concat(NullableStrings).Concat(Integers)
         .Concat(Numbers).Concat(NullableNumbers).Concat(Sets).Concat(Maps).Concat(Records.Keys), StringComparer.Ordinal);
 
@@ -75,6 +81,12 @@ public static class NativeSettingsArchive
                 foreach (var item in field.Value.EnumerateArray())
                 {
                     if (item.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid Settings record: " + name);
+                    if (name is "speechRecognitionConfigs" or "textToSpeechConfigs" &&
+                        (!item.TryGetProperty("type", out var kind) || kind.GetString() is not ("SYSTEM" or "CLOUD")))
+                    {
+                        warnings.Add("Excluded non-portable voice profile: " + name);
+                        continue;
+                    }
                     var record = new JsonObject();
                     foreach (var property in item.EnumerateObject())
                     {
@@ -129,6 +141,12 @@ public static class NativeSettingsArchive
                 merged[entry.Key] = MergeRecords(oldRecords, entry.Value!.AsArray());
             else merged[entry.Key] = entry.Value?.DeepClone();
         }
+        // Replacing a configured endpoint must not silently redirect active audio or network traffic.
+        if (imported.Values.Any(p => p.Key.StartsWith("proxy", StringComparison.Ordinal))) settings["proxyEnabled"] = false;
+        if (imported.Values.ContainsKey("speechRecognitionConfigs") || imported.Values.ContainsKey("speechRecognitionActiveId"))
+            settings["speechRecognitionEnabled"] = false;
+        if (imported.Values.ContainsKey("textToSpeechConfigs") || imported.Values.ContainsKey("textToSpeechActiveId"))
+            settings["textToSpeechEnabled"] = false;
         if (imported.Values.ContainsKey("activeSystemPromptId"))
             merged["activeSystemPromptId"] = resolvePrompt(Text(incoming, "activeSystemPromptId"));
         if (replace)
@@ -246,7 +264,8 @@ public static class NativeSettingsArchive
     private static void ValidateRecordField(string name, JsonElement value)
     {
         bool valid = name is "legacyNames" or "disabledTools" ? value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String)
-            : name is "enabled" or "responsesApiEnabled" or "anthropicCacheEnabled" ? value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            : name is "speed" ? value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var speed) && double.IsFinite(speed)
+            : name is "preferOffline" or "enabled" or "responsesApiEnabled" or "anthropicCacheEnabled" ? value.ValueKind is JsonValueKind.True or JsonValueKind.False
             : name is "sshPort" or "batchSize" ? value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _)
             : value.ValueKind == JsonValueKind.String;
         if (!valid) throw new InvalidDataException("Invalid portable Settings record field: " + name);

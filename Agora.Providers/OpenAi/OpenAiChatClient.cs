@@ -7,7 +7,43 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
 {
     private readonly HttpClient client = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
 
-    public async IAsyncEnumerable<ProviderStreamEvent> StreamAsync(OpenAiChatRequest compiledRequest,
+    public Action<string, System.Text.Json.JsonElement?>? RecordUsage { get; init; }
+
+    public IAsyncEnumerable<ProviderStreamEvent> StreamAsync(OpenAiChatRequest compiledRequest,
+        CancellationToken cancellationToken = default) =>
+        ObserveAsync(StreamAttemptAsync(compiledRequest, cancellationToken), () => compiledRequest, cancellationToken);
+
+    // Observe the logical request once. Intermediate retry attempts and transport failures do not count.
+    private async IAsyncEnumerable<ProviderStreamEvent> ObserveAsync(IAsyncEnumerable<ProviderStreamEvent> events,
+        Func<OpenAiChatRequest?> current, [EnumeratorCancellation] CancellationToken token)
+    {
+        System.Text.Json.JsonElement? usage = null;
+        bool answered = false;
+        try
+        {
+            await foreach (var item in events.WithCancellation(token).ConfigureAwait(false))
+            {
+                if (item is ProviderStreamEvent.Retrying) { answered = false; usage = null; }
+                else if (item is not ProviderStreamEvent.Failed { Failure.Kind: ProviderFailureKind.Network }) answered = true;
+                if (item is ProviderStreamEvent.Usage update) usage = update.Data;
+                yield return item;
+            }
+        }
+        finally
+        {
+            if (answered && RecordUsage is not null && current() is { } request)
+            {
+                try
+                {
+                    var model = request.Payload.TryGetProperty("model", out var name) ? name.GetString() : null;
+                    RecordUsage(model ?? request.Protocol.ToString(), usage);
+                }
+                catch (Exception) { /* Accounting must never replace the outcome of a provider request. */ }
+            }
+        }
+    }
+
+    private async IAsyncEnumerable<ProviderStreamEvent> StreamAttemptAsync(OpenAiChatRequest compiledRequest,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(compiledRequest);

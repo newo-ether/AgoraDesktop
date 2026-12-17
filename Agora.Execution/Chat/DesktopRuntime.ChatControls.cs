@@ -110,6 +110,9 @@ public sealed partial class DesktopRuntime
         yield return new("memory", "Memory", !disabled.Contains("memory"), [.. memory]);
         yield return new("skills", "Skills", !disabled.Contains("skills"),
             [.. InstructionTools.Saved(Skills, "skill", () => SkillReadEnabled, () => SkillModifyEnabled)]);
+        if (!Store.IsAgent(id))
+            yield return new(HistoryGroup, "Conversation Search", !disabled.Contains(HistoryGroup),
+                AccessPastConversations ? [.. HistoryTools(id)] : []);
         yield return new("web", "Web Search", WebSearchEnabled && (settings["webSearchEnabled"]?.GetValue<bool>() ?? true),
             WebSearchEnabled ? [.. WebTools(id)] : []);
         yield return new("terminal", "Shell", settings["shellEnabled"]?.GetValue<bool>() ?? true,

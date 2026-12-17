@@ -24,6 +24,7 @@ public sealed partial class OpenAiChatConfiguration
             ToolsDisabled = ToolsDisabled, OutputTextProjection = OutputTextProjection, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
     }
 
+    internal bool ReplayReasoning { get; set; }
     public bool ResponsesApi => Protocol == ProviderProtocol.OpenAiResponses;
     private readonly Func<CancellationToken, ValueTask<string?>> systemPrompt;
     internal Func<CancellationToken, ValueTask<CompiledPrompt>>? PromptProjection { get; private init; }

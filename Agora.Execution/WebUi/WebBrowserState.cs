@@ -1,0 +1,137 @@
+using System.Text.Json;
+using Agora.Providers;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+internal sealed partial class WebBrowserSession
+{
+    private Task DisplayAsync()
+    {
+        var appearance = runtime.ReadAppearanceOptions();
+        return EmitAsync(new
+        {
+            type = "display", toolCallDisplayMode = appearance.ToolDisplay,
+            thinkingSegmentDisplayMode = appearance.ThinkingDisplay, autoExpandActiveGroup = appearance.AutoExpand,
+            appearance.AutoWrapCodeBlocks, blurEffectsEnabled = appearance.Blur, appearance.ReduceMotion,
+            appearance.StickToBottom, subagentCapsuleDisplayMode = runtime.GroupSubagents ? "grouped" : "individual",
+            liveThinking = new { seconds = "Thinking for %1$d s…", minutes = "Thinking for %1$d min %2$d s…",
+                hours = "Thinking for %1$d h %2$d min %3$d s…" }
+        });
+    }
+
+    private Task CatalogAsync()
+    {
+        var rows = runtime.Store.ReadConversations();
+        var running = runtime.ReadGeneratingConversations();
+        return EmitAsync(new
+        {
+            type = "conversations", limit = listLimit, hasMore = rows.Count > listLimit,
+            items = rows.Take(listLimit).Select(row => new
+            {
+                row.Id, row.Title, generating = running.Contains(row.Id), unread = row.HasUnreadGeneration,
+                isPinned = Value(row.Payload.Element, "isPinned").ValueKind == JsonValueKind.True
+            })
+        });
+    }
+
+    private async Task RefreshAsync()
+    {
+        var graph = conversationId == null ? null : runtime.Store.ReadSnapshot(conversationId);
+        if (graph == null && conversationId != null)
+        {
+            await EmitAsync(new { type = "deleted", conversationId, seq });
+            await OpenAsync(null);
+            return;
+        }
+        var running = runtime.ReadGeneratingConversations();
+        bool generating = running.Contains(Target);
+        var models = runtime.ReadChatModels(graph?.Conversation.ModelId ?? newModel, true);
+        var config = models.Configuration;
+        var draft = runtime.ReadComposerDraft(Owner);
+        var queue = graph == null ? [] : await runtime.Host.OpenConversation(Target).ReadQueueAsync();
+        await EmitAsync(new
+        {
+            type = "composer", conversationId, seq, phase = "IDLE", acceptedVersion, draft.Text, editRevision, actionId,
+            modelValid = config != null, generating, stopping = graph?.Runs.Any(run => run.StopRequestedAt != null && run.EndedAt == null) == true,
+            modelId = models.Selected?.Reference.Prefixed ?? "", models = models.Choices.ToDictionary(choice => choice.Reference.Prefixed, choice => choice.Label),
+            queue, attachments = draft.Attachments.Select(Attachment), controls = Controls(config),
+            advanced = Advanced(), compact = Compact(models), systemPrompt = SystemPrompt(graph), sandboxAttachments = false
+        });
+        if (graph != null)
+        {
+            await EmitAsync(new { type = "path", conversationId, seq, generating, messages = PathEntries(graph) });
+            await BodiesAsync(graph);
+            if (!generating && graph.Conversation.HasUnreadGeneration) runtime.Store.MarkGenerationRead(graph.Conversation);
+        }
+        var plan = DesktopRuntime.ReadPlan(graph?.Conversation);
+        await EmitAsync(new { type = "todo", conversationId, seq, items = plan.Todos, plan.Goal });
+        await EmitAsync(new
+        {
+            type = "subagents", conversationId, seq,
+            parentConversationId = graph == null ? null : SqliteConversationStore.AgentParent(graph.Conversation),
+            items = graph == null ? [] : DesktopRuntime.AgentSummaries(Target, runtime.Store.ReadAgents(Target), running)
+        });
+        await InteractionsAsync();
+        if (!generating || contextTarget != Target) await ContextAsync(config);
+    }
+
+    private string? contextTarget;
+    private async Task ContextAsync(OpenAiChatConfiguration? config)
+    {
+        contextTarget = Target;
+        var usage = runtime.EmptyContextUsage();
+        bool failed = false;
+        try
+        {
+            if (config != null && conversationId != null) usage = await runtime.EstimateContextAsync(Target, config, token);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { failed = true; }
+        await EmitAsync(new
+        {
+            type = "context", conversationId, seq, usage.TokenBudget, budgetLabel = ContextUsage.CompactLabel(usage.TokenBudget),
+            usage.EstimatedTokens, estimatedLabel = ContextUsage.CompactLabel(usage.EstimatedTokens), usage.Parts,
+            usage.CompactThresholdPercent, usage.CompactEnabled, usage.OverCompactThreshold, failed
+        });
+    }
+
+    private object Controls(OpenAiChatConfiguration? config)
+    {
+        var thinking = runtime.ReadChatThinking(Target);
+        bool openAi = config?.Protocol is ProviderProtocol.OpenAiChat or ProviderProtocol.OpenAiResponses;
+        return new
+        {
+            thinkingAvailable = true, thinkingCanDisable = true, thinkingSupportsBudget = true,
+            displayedThinkingEnabled = thinking.Enabled, displayedThinkingLevel = thinking.Effort,
+            thinkingEfforts = DesktopThinkingOptions.Efforts, displayedThinkingBudgetEnabled = thinking.BudgetEnabled,
+            displayedThinkingBudgetTokens = thinking.BudgetTokens, thinkingBudgetPresets = DesktopThinkingOptions.BudgetPresets,
+            serviceTiers = DesktopThinkingOptions.ServiceTiers, displayedServiceTier = thinking.ServiceTier,
+            openAiServiceTierAvailable = openAi, openAiServiceTierEnabled = thinking.ServiceTierEnabled,
+            isGemini = config?.Protocol == ProviderProtocol.Gemini,
+            googleSearchEnabled = runtime.ChatSwitch(Target, "googleSearchEnabled"),
+            codeExecutionEnabled = runtime.ChatSwitch(Target, "codeExecutionEnabled"),
+            webSearchEnabled = runtime.ChatSwitch(Target, "webSearchEnabled"), webSearchAvailable = runtime.WebSearchEnabled,
+            openAiWebSearchEnabled = runtime.ChatSwitch(Target, "openAiWebSearchEnabled"),
+            openAiWebSearchAvailable = config?.ResponsesApi == true || config?.Endpoint.Host == "api.deepseek.com",
+            shellAvailable = runtime.ShellEnabled, shellEnabled = runtime.ChatSwitch(Target, "shellEnabled")
+        };
+    }
+
+    private async Task SessionToolsAsync(JsonElement command, OpenAiChatConfiguration config)
+    {
+        var groups = runtime.ChatTools(Target, config);
+        if (Text(command, "type") == "session_tool_toggle")
+        {
+            var group = groups.Single(g => g.Id == Text(command, "toolGroup"));
+            await runtime.SetChatToolGroupAsync(Target, group.Id, Flag(command, "enabled"));
+            groups = runtime.ChatTools(Target, config);
+        }
+        await EmitAsync(new
+        {
+            type = "session_tools", connectionId = Id, conversationId, seq, revision = Number(command, "revision"),
+            groups = groups.Select(g => new { g.Id, tokens = g.Tools.Sum(t => t.Tokens), g.Tools }),
+            enabledGroups = groups.Where(g => g.Enabled).Select(g => g.Id),
+            toolSetTokens = groups.Where(g => g.Enabled).SelectMany(g => g.Tools).Sum(t => t.Tokens)
+        });
+    }
+}

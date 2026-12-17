@@ -19,6 +19,13 @@ public sealed partial class DesktopRuntime
             Text("contextCompactModel"), Text("contextCompactPrompt") ?? new DesktopContextOptions().Prompt);
     }
 
+    public OpenAiChatConfiguration CompactConfiguration(OpenAiChatConfiguration conversation, string? model, bool preserve)
+    {
+        if (preserve || string.IsNullOrWhiteSpace(model) || model == conversation.Model) return conversation;
+        // A model selected from another provider must use that provider's endpoint and credentials.
+        return ReadChatModels(model).Configuration ?? throw new InvalidOperationException("Select an available model");
+    }
+
     public void ConfigureContext(DesktopContextOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

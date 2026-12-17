@@ -1,0 +1,234 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Agora.Execution;
+using Xunit;
+
+namespace Agora.Runtime.Tests;
+
+public sealed class WebUiTests
+{
+    private const string Password = "fixture-only-123";
+    private const string SampleKey = "sk-local-not-a-real-key";
+    private sealed class FakeProvider : HttpMessageHandler
+    {
+        public int Count;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Count);
+            const string body = """{"choices":[{"delta":{"content":"Synthetic **answer**: \\(x+1\\)"},"finish_reason":"stop"}]}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent("data: " + body + "\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream") });
+        }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static async Task<string> StartAsync(WebUiService service, bool https = false)
+    {
+        await service.SetPasswordAsync(Password);
+        await service.SetPortAsync(FreePort());
+        await service.SetHttpsAsync(https);
+        await service.SetEnabledAsync(true);
+        Assert.True(service.Enabled);
+        var url = Assert.Single(service.Addresses);
+        Assert.StartsWith(https ? "https://127.0.0.1:" : "http://127.0.0.1:", url);
+        return url;
+    }
+
+    private static HttpClient Browser(string url, CookieContainer cookies) =>
+        new(new HttpClientHandler { UseProxy = false, CookieContainer = cookies }) { BaseAddress = new Uri(url) };
+
+    [Fact]
+    public async Task WebUiIsExplicitLocalAndUsesThePresentedCertificate()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        using var provider = new HttpClient(new FakeProvider());
+        string fingerprint;
+        await using (var runtime = new DesktopRuntime(paths, provider))
+        {
+            var service = runtime.WebUi;
+            Assert.False(service.Enabled);
+            Assert.True(service.Https);
+            Assert.False(service.HasPassword);
+            Assert.Equal(8686, service.Port);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetEnabledAsync(true));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.SetPortAsync(443));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.SetPasswordAsync("tiny"));
+            var url = await StartAsync(service, https: true);
+            using var client = new HttpClient(new HttpClientHandler
+            {
+                UseProxy = false,
+                ServerCertificateCustomValidationCallback = (_, cert, _, _) =>
+                    cert?.GetCertHashString(HashAlgorithmName.SHA256) == service.Fingerprint?.Replace(":", "")
+            });
+            string html = await client.GetStringAsync(url, TestContext.Current.CancellationToken);
+            Assert.Contains("/assets/main.js", html);
+            var response = await client.PostAsJsonAsync(url + "api/login", new { password = Password }, TestContext.Current.CancellationToken);
+            Assert.True(response.IsSuccessStatusCode);
+            string cookie = Assert.Single(response.Headers.GetValues("Set-Cookie")).ToLowerInvariant();
+            Assert.Contains("secure", cookie);
+            Assert.Contains("httponly", cookie);
+            Assert.Contains("samesite=strict", cookie);
+            string first = service.Fingerprint!;
+            await service.RegenerateCertificateAsync();
+            fingerprint = service.Fingerprint!;
+            Assert.NotEqual(first, fingerprint);
+            Assert.Contains("/assets/main.js", await client.GetStringAsync(url, TestContext.Current.CancellationToken));
+        }
+        await using var reopened = new DesktopRuntime(paths, provider);
+        Assert.False(reopened.WebUi.Enabled);
+        Assert.True(reopened.WebUi.HasPassword);
+        await reopened.WebUi.LoadCertificateAsync();
+        Assert.Equal(fingerprint, reopened.WebUi.Fingerprint);
+    }
+
+    [Fact]
+    public async Task WebUiEnforcesHostOriginSessionsAndPasswordRevocation()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        using var provider = new HttpClient(new FakeProvider());
+        await using var runtime = new DesktopRuntime(paths, provider);
+        var service = runtime.WebUi;
+        var cookies = new CookieContainer();
+        var url = await StartAsync(service);
+        using var browser = Browser(url, cookies);
+        Assert.Contains("import", await browser.GetStringAsync("assets/main.js", TestContext.Current.CancellationToken));
+        Assert.Contains("KaTeX", await browser.GetStringAsync("assets/vendor/katex/katex.min.js", TestContext.Current.CancellationToken));
+        Assert.NotEmpty(await browser.GetByteArrayAsync("fonts/app", TestContext.Current.CancellationToken));
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.GetAsync("api/sync", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("local.json", TestContext.Current.CancellationToken)).StatusCode);
+        using var offSite = new HttpRequestMessage(HttpMethod.Get, "api/session");
+        offSite.Headers.Add("Origin", "https://example.invalid");
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.SendAsync(offSite, TestContext.Current.CancellationToken)).StatusCode);
+        using var rebinding = new HttpRequestMessage(HttpMethod.Get, "api/session");
+        rebinding.Headers.Host = "example.invalid:" + service.Port;
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.SendAsync(rebinding, TestContext.Current.CancellationToken)).StatusCode);
+        var wrong = await browser.PostAsJsonAsync("api/login", new { password = "wrong" }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        Assert.Equal(9, (await wrong.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("attemptsLeft").GetInt32());
+        (await browser.PostAsJsonAsync("api/login", new { password = Password }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        string session = Assert.Single(cookies.GetAllCookies().Cast<Cookie>()).Value;
+        string stored = await File.ReadAllTextAsync(Path.Combine(paths.Root, "webui", "local.json"), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(session, stored);
+        Assert.DoesNotContain(Password, stored);
+        Assert.True((await browser.GetFromJsonAsync<JsonElement>("api/session", TestContext.Current.CancellationToken)).GetProperty("signedIn").GetBoolean());
+        await service.SetPasswordAsync("different-fixture");
+        Assert.False((await browser.GetFromJsonAsync<JsonElement>("api/session", TestContext.Current.CancellationToken)).GetProperty("signedIn").GetBoolean());
+        (await browser.PostAsJsonAsync("api/login", new { password = "different-fixture" }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        (await browser.PostAsJsonAsync("api/logout", new { }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        Assert.False((await browser.GetFromJsonAsync<JsonElement>("api/session", TestContext.Current.CancellationToken)).GetProperty("signedIn").GetBoolean());
+        await service.SetEnabledAsync(false);
+        Assert.Empty(service.Addresses);
+    }
+
+    [Fact]
+    public async Task WebUiAuthenticatedChatUsesDesktopModelsAndScopesBrowserAttachments()
+    {
+        var handler = new FakeProvider();
+        using var provider = new HttpClient(handler);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), provider);
+        runtime.SetProviderKey("OpenAI", SampleKey);
+        runtime.SetFetchedModels("OpenAI", ["qwendemo"]);
+        runtime.SetEnabledModels([new("OpenAI", "qwendemo")]);
+        runtime.Settings.Update(root => { root["activeProvider"] = "OpenAI"; root["activeModel"] = "qwendemo"; });
+        var cookies = new CookieContainer();
+        var url = await StartAsync(runtime.WebUi);
+        using var browser = Browser(url, cookies);
+        (await browser.PostAsJsonAsync("api/login", new { password = Password }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var socket = new ClientWebSocket();
+        socket.Options.Cookies = cookies;
+        socket.Options.Proxy = null;
+        socket.Options.SetRequestHeader("Origin", url.TrimEnd('/'));
+        await socket.ConnectAsync(new Uri(url.Replace("http:", "ws:") + "api/sync"), timeout.Token);
+        Task Send(object value) => socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(value).AsMemory(),
+            WebSocketMessageType.Text, true, timeout.Token).AsTask();
+        async Task<JsonElement> Read(string type, Func<JsonElement, bool>? matches = null)
+        {
+            var data = new byte[512 * 1024];
+            while (true)
+            {
+                int offset = 0;
+                while (true)
+                {
+                    var result = await socket.ReceiveAsync(data.AsMemory(offset), timeout.Token);
+                    Assert.Equal(WebSocketMessageType.Text, result.MessageType);
+                    offset += result.Count;
+                    if (result.EndOfMessage) break;
+                }
+                string json = Encoding.UTF8.GetString(data, 0, offset);
+                Assert.DoesNotContain(SampleKey, json);
+                Assert.DoesNotContain(runtime.Paths.Root, json);
+                var frame = JsonSerializer.Deserialize<JsonElement>(json);
+                string? kind = frame.GetProperty("type").GetString();
+                Assert.NotEqual("snackbar", kind);
+                if (type == kind && (matches == null || matches(frame))) return frame;
+            }
+        }
+        var connection = (await Read("connection")).GetProperty("connectionId").GetString();
+        await Send(new { type = "open", seq = 0 });
+        var composer = await Read("composer");
+        Assert.Equal("OpenAI:qwendemo", composer.GetProperty("modelId").GetString());
+        Assert.True(composer.GetProperty("modelValid").GetBoolean());
+        var attachment = new ByteArrayContent("fixture text"u8.ToArray());
+        attachment.Headers.ContentType = new("application/octet-stream");
+        string path = $"api/attachments/{connection}?seq=0&uploadId=42&name=fixture.txt";
+        using var other = Browser(url, new CookieContainer());
+        (await other.PostAsJsonAsync("api/login", new { password = Password }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync(path, attachment, TestContext.Current.CancellationToken)).StatusCode);
+        (await browser.PostAsync(path, attachment, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        var ready = await Read("composer", frame => frame.GetProperty("attachments").EnumerateArray().Any(item =>
+            item.GetProperty("state").GetString() == "READY"));
+        var item = ready.GetProperty("attachments")[0];
+        Assert.Equal($"web-{connection}-42", item.GetProperty("id").GetString());
+        Assert.Equal("fixture text", item.GetProperty("text").GetString());
+        await Send(new { type = "draft", text = "synthetic", revision = 1, seq = 0 });
+        await Send(new { type = "send", text = "synthetic", seq = 0, actionId = 1 });
+        var opened = await Read("opened", frame => frame.GetProperty("conversationId").ValueKind == JsonValueKind.String);
+        var id = opened.GetProperty("conversationId").GetString()!;
+        var answer = await Read("path", frame => frame.GetProperty("messages").EnumerateArray()
+            .Any(row => row.GetProperty("participant").GetString() == "MODEL" && row.GetProperty("status").GetString() == "SUCCESS"));
+        string? rowId = answer.GetProperty("messages")[1].GetProperty("id").GetString();
+        await Send(new { type = "watch", messageIds = new[] { rowId } });
+        var payload = (await Read("payload")).GetProperty("message");
+        Assert.Contains("Synthetic **answer**", payload.GetProperty("text").GetProperty("markdown").GetString());
+        Assert.Equal("x+1", payload.GetProperty("text").GetProperty("math")[0].GetProperty("tex").GetString());
+        Assert.NotNull(runtime.Store.ReadSnapshot(id));
+        // No command is executed. Exercise only the desktop approval controller:
+        // a guessed ID and an old challenge must never approve a later prompt.
+        var gated = runtime.ShellConfirmation.ConfirmAsync(id, "Local Windows", "Synthetic prompt", timeout.Token);
+        var interaction = await Read("interactions", frame => frame.GetProperty("items").GetArrayLength() == 1);
+        string challenge = interaction.GetProperty("items")[0].GetProperty("id").GetString()!;
+        Task Decide(long actionId, string requestId, bool enabled) => Send(new { type = "shell_decision", connectionId = connection,
+            conversationId = id, seq = 0, actionId, requestId, enabled, alwaysAllow = true });
+        await Decide(2, "1", true);
+        await Read("interactions", frame => frame.GetProperty("actionId").GetInt64() == 2);
+        Assert.False(gated.IsCompleted);
+        await Decide(3, challenge, true);
+        Assert.True(await gated);
+        var second = runtime.ShellConfirmation.ConfirmAsync(id, "Local Windows", "Next prompt", timeout.Token);
+        Assert.False(second.IsCompleted);
+        await Decide(4, challenge, true);
+        var next = await Read("interactions", frame => frame.GetProperty("actionId").GetInt64() == 4);
+        Assert.False(second.IsCompleted);
+        await Decide(5, next.GetProperty("items")[0].GetProperty("id").GetString()!, false);
+        Assert.False(await second);
+        await Send(new { type = "open", seq = 2 });
+        await Send(new { type = "send", text = "stale", seq = 0, actionId = 6 });
+        await Send(new { type = "search", revision = 1, text = "Synthetic", connectionId = connection });
+        Assert.Equal(id, (await Read("search")).GetProperty("items")[0].GetProperty("id").GetString());
+        Assert.Equal(1, handler.Count);
+        Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync(path, attachment, TestContext.Current.CancellationToken)).StatusCode);
+        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
+    }
+}

@@ -64,7 +64,7 @@ public sealed partial class DesktopRuntime
                     return WebSearch.Failure(envelope, "no_api_key");
                 try
                 {
-                    using var client = ownsHttp ? WebTransport.NewClient(publicOnly: provider != "searxng") : null;
+                    using var client = ownsHttp ? CreateNetworkClient(web: true, publicOnly: provider != "searxng") : null;
                     return await WebSearch.SearchAsync(client ?? http, provider, key, WebSearchBaseUrl, query, count, envelope, token)
                         .ConfigureAwait(false);
                 }
@@ -82,7 +82,7 @@ public sealed partial class DesktopRuntime
                 int limit = args.TryGetProperty("maxChars", out var v) && int.TryParse(v.ToString(), out int n) ? Math.Clamp(n, 1, 100000) : 8000;
                 try
                 {
-                    using var client = ownsHttp ? WebTransport.NewClient(publicOnly: true) : null;
+                    using var client = ownsHttp ? CreateNetworkClient(web: true, publicOnly: true) : null;
                     var uri = WebTransport.Validate(url, true);
                     string html = await WebTransport.ReadAsync(client ?? http,
                         () => new HttpRequestMessage(HttpMethod.Get, uri), token, followRedirects: true).ConfigureAwait(false);

@@ -39,14 +39,14 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         ShellJobs = new LocalShellJobs(paths.Root);
         ShellConfirmation = new ShellConfirmationController(() => ShellConfirmEnabled);
         Store = new SqliteConversationStore(paths.Database);
+        Usage = new UsageLedger(paths.Root);
         Host = new RuntimeHost(Store) { AgentSlots = new AgentCapacity(() => SubagentConcurrent) };
         ownsHttp = httpClient is null;
-        http = httpClient ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
-            { Timeout = Timeout.InfiniteTimeSpan };
+        http = httpClient ?? CreateNetworkClient();
         Mcp = new McpRegistry(http);
         InitializeMcpSettings();
         InitializeConchSettings();
-        generation = new OpenAiChatGeneration(Store, new OpenAiChatClient(http));
+        generation = new OpenAiChatGeneration(Store, MeteredClient());
         generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
         InitializeAutomation(clock);
         InitializeBackup(clock);
@@ -169,6 +169,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         Interlocked.Exchange(ref exiting, 1);
         try
         {
+            await StopWebUiAsync().ConfigureAwait(false);
             await StopBackupAsync().ConfigureAwait(false);
             await StopComposerImportsAsync().ConfigureAwait(false);
             await StopAutomationPumpAsync().ConfigureAwait(false);
@@ -185,6 +186,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         }
         finally
         {
+            await Usage.DisposeAsync().ConfigureAwait(false);
             if (ownsHttp) http.Dispose();
             Store.Dispose();
         }

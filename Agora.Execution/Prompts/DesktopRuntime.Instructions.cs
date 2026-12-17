@@ -20,10 +20,16 @@ public sealed partial class DesktopRuntime
 
     public AskUserController Questions { get; } = new();
     private AgentToolRegistry Tools(string conversationId, OpenAiChatConfiguration configuration) => BuildTools(conversationId, configuration, false);
-    private OpenAiChatConfiguration ResolveInstructions(OpenAiChatConfiguration configuration, string? conversationId = null, string? promptId = null) =>
-        ConfigurePlan(ConfigureImages(ResolveGenerationParameters(configuration, conversationId).WithPromptProjection(token =>
-            ResolveConversationPromptAsync(configuration, conversationId, token, promptId))
+    public bool ReplayReasoning => ReadSwitch("replayReasoningInHistory", false);
+
+    private OpenAiChatConfiguration ResolveInstructions(OpenAiChatConfiguration configuration, string? conversationId = null, string? promptId = null)
+    {
+        var result = ConfigurePlan(ConfigureImages(ResolveGenerationParameters(configuration, conversationId).WithPromptProjection(token =>
+            ResolveVoicePromptAsync(configuration, conversationId, token, promptId))
             .WithMediaRoot(Path.Combine(Paths.Root, "media"))), conversationId);
+        result.ReplayReasoning = ReplayReasoning;
+        return result;
+    }
 
     private IReadOnlyDictionary<string, string> BuildPromptValues(string model, IEnumerable<string> referencedVariables)
     {

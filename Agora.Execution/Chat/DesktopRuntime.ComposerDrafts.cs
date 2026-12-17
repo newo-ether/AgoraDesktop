@@ -53,7 +53,7 @@ public sealed partial class DesktopRuntime
         return StageComposerAttachmentAsync(owner, Path.GetFileName(fileName), content, "image", token);
     }
 
-    private async Task StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type, CancellationToken token)
+    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type, CancellationToken token)
     {
         if (type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
         string id = Guid.NewGuid().ToString("N");
@@ -76,6 +76,7 @@ public sealed partial class DesktopRuntime
             var item = new DraftAttachment(id, fileName, staged, null, "processing", Type: type);
             Store.UpdateComposerDraft(owner, current => current with { Attachments = current.Attachments.Append(item).ToArray() });
             NotifyDraft(owner); StartDraftImage(owner, item);
+            return id;
         }
         catch { if (Directory.Exists(directory)) Directory.Delete(directory, true); throw; }
     }

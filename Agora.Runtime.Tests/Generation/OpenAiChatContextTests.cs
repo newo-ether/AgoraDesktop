@@ -169,6 +169,25 @@ public sealed class OpenAiChatContextTests
         Assert.DoesNotContain("sibling", retained);
     }
 
+    [Fact]
+    public async Task ReasoningReplayIsOptInAndProvidesEmptyValuesWhenAbsent()
+    {
+        var answer = new StoredMessage("a", "c", "u", "r", 1, StoredMessageRole.Model, StoredMessageStatus.Success, 1,
+            payload: new JsonObjectPayload("""{"text":"answer","thoughts":"previous reasoning"}"""));
+        var graph = Graph(Row("u", null, StoredMessageRole.User, "first"), answer,
+            Row("u2", "a", StoredMessageRole.User, "next"), Row("a2", "u2", StoredMessageRole.Model, "second"),
+            Row("end", "a2", StoredMessageRole.User, "end"));
+        var config = Configuration();
+        var normal = await OpenAiChatContext.CompileAsync(graph, "end", config, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("previous reasoning", normal.Payload.GetRawText());
+        config.ReplayReasoning = true;
+        var replay = await OpenAiChatContext.CompileAsync(graph, "end", config, TestContext.Current.CancellationToken);
+        var rows = replay.Payload.GetProperty("messages");
+        Assert.Equal("previous reasoning", rows[1].GetProperty("reasoning_content").GetString());
+        Assert.Equal("", rows[3].GetProperty("reasoning_content").GetString());
+        Assert.False(rows[0].TryGetProperty("reasoning_content", out _));
+    }
+
     private static OpenAiChatConfiguration Configuration(Func<CancellationToken, ValueTask<string?>>? systemPrompt = null) =>
         new(new Uri("http://127.0.0.1:1/chat"), "model", options: new JsonObjectPayload("{\"temperature\":0.4}"), systemPrompt: systemPrompt);
     private static DurableGraphSnapshot Graph(params StoredMessage[] messages) =>

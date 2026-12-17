@@ -1,0 +1,166 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Agora.Execution;
+
+// Voice keys are scoped to one profile, direction, protocol and origin. Neither a portable
+// profile nor changing its server can transfer a credential to the destination server.
+public sealed record VoiceProfile(string Id, string Name, string Type, string Protocol = "openai",
+    string PresetId = "", string BaseUrl = "", string Model = "", string Language = "", string Vocabulary = "",
+    bool PreferOffline = false, string Voice = "", double Speed = 1)
+{
+    public bool Cloud => Type == "CLOUD";
+    public string PrimaryLanguage => Language.Split('-', '_')[0].ToLowerInvariant();
+    public int MaxSeconds => Protocol == "deepseek" ? 120 : 300;
+    internal string Target(bool output)
+    {
+        var scope = JsonSerializer.Serialize(new[] { Id, Type, Protocol, BaseUrl.Trim().TrimEnd('/') });
+        return "voice-" + (output ? "tts-" : "stt-") + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
+    }
+
+    internal JsonObject ToJson(bool output)
+    {
+        var item = new JsonObject
+        {
+            ["id"] = Id, ["name"] = Name, ["type"] = Type, ["protocol"] = Protocol, ["presetId"] = PresetId,
+            ["baseUrl"] = BaseUrl.Trim().TrimEnd('/'), ["model"] = Model.Trim(), ["language"] = Language.Trim()
+        };
+        if (output) { item["voice"] = Voice.Trim(); item["speed"] = Math.Clamp(Speed, .5, 2); }
+        else { item["vocabulary"] = Vocabulary; item["preferOffline"] = PreferOffline; }
+        return item;
+    }
+
+    internal static VoiceProfile? From(JsonObject item)
+    {
+        string Get(string key) => item[key] is JsonValue node && node.TryGetValue<string>(out var text) ? text : "";
+        if (Get("type") is not ("SYSTEM" or "CLOUD") || string.IsNullOrWhiteSpace(Get("id"))) return null;
+        var url = Get("baseUrl").Trim().TrimEnd('/');
+        if (Get("presetId") == "qwen" && url == "https://dashscope.aliyuncs.com/compatible-mode/v1")
+            url = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
+        return new(Get("id"), Get("name"), Get("type"), Get("protocol") is "" ? "openai" : Get("protocol"),
+            Get("presetId"), url, Get("model").Trim(), Get("language").Trim(), Get("vocabulary"),
+            item["preferOffline"] is JsonValue offline && offline.TryGetValue<bool>(out var prefer) && prefer,
+            Get("voice"), item["speed"] is JsonValue value && value.TryGetValue<double>(out var speed) ? Math.Clamp(speed, .5, 2) : 1);
+    }
+}
+
+public sealed record VoicePreferences(bool Enabled, VoiceProfile[] Profiles, string ActiveId, string InputDevice)
+{
+    public VoiceProfile? Active => Profiles.FirstOrDefault(p => p.Id == ActiveId) ?? Profiles.FirstOrDefault();
+    public bool Usable => Enabled && Active is not null;
+}
+
+public sealed record VoiceCallPreferences(bool BargeIn, string Sensitivity, string EndOfTurn, string ThinkingSound,
+    int DelayMs, string Language)
+{
+    public int MarginDb => Sensitivity switch { "LOW" => 13, "HIGH" => 7, _ => 10 };
+    public int SilenceMs => EndOfTurn switch { "FAST" => 1100, "PATIENT" => 2400, _ => 1600 };
+}
+
+public sealed partial class DesktopRuntime
+{
+    private readonly object voiceGate = new();
+    private volatile Tuple<string, string?>? voiceCall;
+
+    public void SetVoiceCall(string? conversationId, string? cut = null) =>
+        voiceCall = conversationId is null ? null : Tuple.Create(conversationId, cut);
+
+    private async ValueTask<CompiledPrompt> ResolveVoicePromptAsync(OpenAiChatConfiguration config, string? conversationId,
+        CancellationToken token, string? promptId)
+    {
+        var prompt = await ResolveConversationPromptAsync(config, conversationId, token, promptId).ConfigureAwait(false);
+        if (voiceCall is not { } call || conversationId != call.Item1) return prompt;
+        const string note = "You are in a live voice call with the user. Reply concisely in natural spoken language, " +
+            "avoiding Markdown tables, bullet lists, and long code blocks unless specifically requested.";
+        var cut = call.Item2 is { Length: > 0 } ? "\n[Your previous spoken reply was interrupted. Continue naturally without repeating already-spoken content.]" : "";
+        return prompt with { System = string.IsNullOrWhiteSpace(prompt.System) ? note + cut : prompt.System + "\n\n" + note + cut };
+    }
+    private static string VoicePrefix(bool output) => output ? "textToSpeech" : "speechRecognition";
+    private static VoicePreferences VoiceState(JsonObject root, bool output)
+    {
+        var prefix = VoicePrefix(output);
+        var profiles = (root[prefix + "Configs"] as JsonArray ?? []).OfType<JsonObject>()
+            .Select(VoiceProfile.From).OfType<VoiceProfile>().DistinctBy(p => p.Id).ToArray();
+        return new(root[prefix + "Enabled"]?.GetValue<bool>() == true, profiles,
+            root[prefix + "ActiveId"]?.GetValue<string>() ?? "", root["speechRecognitionInputDevice"]?.GetValue<string>() ?? "auto");
+    }
+
+    public VoicePreferences ReadVoice(bool output) => VoiceState(JsonNode.Parse(Settings.Read().Json)!.AsObject(), output);
+
+    public VoiceCallPreferences ReadVoiceCall()
+    {
+        var root = JsonNode.Parse(Settings.Read().Json)!.AsObject();
+        string Choice(string key, params string[] choices) => root["voiceCall" + key]?.GetValue<string>() is { } value &&
+            choices.Contains(value) ? value : choices[0];
+        return new(root["voiceCallBargeInEnabled"]?.GetValue<bool>() != false,
+            Choice("BargeInSensitivity", "MEDIUM", "LOW", "HIGH"), Choice("EndOfTurnDelay", "BALANCED", "FAST", "PATIENT"),
+            Choice("ThinkingSound", "SENTENCE", "CHIME", "OFF"), Math.Clamp(root["voiceCallThinkingSoundDelayMs"]?.GetValue<int>() ?? 1500, 200, 2000),
+            Choice("ThinkingSoundLanguage", "AUTO", "CHINESE", "ENGLISH"));
+    }
+
+    public void SelectVoice(bool output, string id) => Settings.Update(root =>
+    {
+        if (VoiceState(root, output).Profiles.All(profile => profile.Id != id)) throw new InvalidOperationException("Voice profile is missing.");
+        root[VoicePrefix(output) + "ActiveId"] = id;
+    });
+
+    public bool HasVoiceKey(bool output, VoiceProfile profile) => profile.Cloud && !string.IsNullOrEmpty(vault.Get(profile.Target(output)));
+
+    public void SaveVoice(bool output, VoiceProfile profile, string? credential)
+    {
+        if (string.IsNullOrWhiteSpace(profile.Id) || string.IsNullOrWhiteSpace(profile.Name) || profile.Type is not ("SYSTEM" or "CLOUD"))
+            throw new ArgumentException("Invalid voice profile.");
+        if (profile.Cloud) VoiceTransport.Validate(profile);
+        ChangeVoice(output, profile.Id, profile, credential?.Trim());
+    }
+
+    public void DeleteVoice(bool output, string id) => ChangeVoice(output, id, null, null);
+
+    private void ChangeVoice(bool output, string id, VoiceProfile? profile, string? credential)
+    {
+        lock (voiceGate)
+        {
+            var old = ReadVoice(output).Profiles.FirstOrDefault(p => p.Id == id);
+            var previous = old?.Cloud == true ? old.Target(output) : null;
+            var next = profile?.Cloud == true ? profile.Target(output) : null;
+            var before = new Dictionary<string, string?>();
+            void Write(string target, string? secret)
+            {
+                before[target] = vault.Get(target);
+                if (string.IsNullOrWhiteSpace(secret)) vault.Delete(target); else vault.Set(target, secret);
+            }
+            try
+            {
+                if (next != null && (next != previous || credential != null)) Write(next, credential);
+                if (previous != null && previous != next) Write(previous, null);
+                Settings.Update(root =>
+                {
+                    var settings = VoiceState(root, output);
+                    var items = settings.Profiles.ToList();
+                    int i = items.FindIndex(p => p.Id == id);
+                    if (profile is null) { if (i >= 0) items.RemoveAt(i); }
+                    else if (i >= 0) items[i] = profile;
+                    else items.Add(profile);
+                    var prefix = VoicePrefix(output);
+                    root[prefix + "Configs"] = new JsonArray(items.Select(p => (JsonNode?)p.ToJson(output)).ToArray());
+                    if (items.All(p => p.Id != settings.ActiveId))
+                        root[prefix + "ActiveId"] = profile?.Id ?? items.FirstOrDefault()?.Id ?? "";
+                });
+            }
+            catch
+            {
+                foreach (var (target, value) in before)
+                    if (value is null) vault.Delete(target); else vault.Set(target, value);
+                throw;
+            }
+        }
+    }
+
+    public Task<string> TranscribeSpeechAsync(VoiceProfile profile, byte[] wav, CancellationToken token, string? previewKey = null) =>
+        VoiceTransport.TranscribeAsync(http, profile, previewKey ?? vault.Get(profile.Target(false)), wav, token);
+
+    public IAsyncEnumerable<byte[]> SynthesizeSpeechAsync(VoiceProfile profile, string text, CancellationToken token, string? previewKey = null) =>
+        VoiceTransport.SynthesizeAsync(http, profile, previewKey ?? vault.Get(profile.Target(true)), text, token);
+}

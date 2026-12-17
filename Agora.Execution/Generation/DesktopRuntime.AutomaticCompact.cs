@@ -23,9 +23,10 @@ public sealed partial class DesktopRuntime
             ? custom.GetString()! : "Summarize the older conversation accurately for later continuation.";
         var model = settings.TryGetProperty("contextCompactModel", out var compactModel) && compactModel.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(compactModel.GetString()) ? compactModel.GetString()! : configuration.Model;
-        var compact = configuration.WithConnection(configuration.Endpoint, model, null, configuration.ResolveSystemPromptAsync);
+        var preserve = ReadSwitch("contextCompactPreserveSystemPrompt", true);
+        var compact = CompactConfiguration(configuration, model, preserve);
         return await PrepareCompactAsync(conversationId, compact, retain, prompt,
-            ReadSwitch("contextCompactPreserveSystemPrompt", true), CancellationToken.None, automatic: true,
+            preserve, CancellationToken.None, automatic: true,
             boundaryMessageId: boundaryMessageId, allowLiveRun: allowLiveRun).ConfigureAwait(false);
     }
 

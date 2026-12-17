@@ -38,7 +38,7 @@ public sealed partial class DesktopRuntime
                     selected.BearerToken == live.BearerToken) return selected;
                 return null;
             }
-        }, new OpenAiChatClient(http), prompt, batchSize);
+        }, MeteredClient(), prompt, batchSize);
         return config;
     }
 }
