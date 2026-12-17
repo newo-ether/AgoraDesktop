@@ -8,6 +8,9 @@
     <ProjectReference Include="../Agora.Runtime/Agora.Runtime.csproj" />
     <ProjectReference Include="../Agora.Storage/Agora.Storage.csproj" />
     <ProjectReference Include="../Agora.Providers/Agora.Providers.csproj" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <InternalsVisibleTo Include="Agora.Runtime.Tests" />
   </ItemGroup>
 </Project>
