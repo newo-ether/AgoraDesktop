@@ -117,7 +117,7 @@ public partial class MainWindow
         _pageConversation=_conversationId;
         _pageKey=key; _pageDirection=0; ++_pageRevision; _changingMessagePage=false;
         _pageAnchorRoom.Height=0;
-        if (!sameConversation || _loadingConversation || ConversationSwitching) { _pagePaint?.Dispose(); return null; }
+        if (!sameConversation || _loadingConversation || ConversationSwitching || _branchVisual is not null) { _pagePaint?.Dispose(); return null; }
         var kept=rows.Select(row=>row.Id).ToHashSet(StringComparer.Ordinal);
         var controls=MessageColumn.Children.OfType<WebMessageEntrance>().ToArray();
         var anchor=controls.FirstOrDefault(row=>kept.Contains(row.Tag as string ?? "") &&
@@ -145,7 +145,11 @@ public partial class MainWindow
             if (revision!=_pageRevision || !_messageRows.TryGetValue(kept.Id,out var row) || row.Control.TranslatePoint(default,MessageScroll) is not { } point) return;
             double target=Math.Max(0,MessageScroll.Offset.Y+point.Y-kept.Offset);
             double missing=target-Math.Max(0,MessageScroll.Extent.Height-MessageScroll.Viewport.Height);
-            if (missing>0) { _pageAnchorRoom.Height=missing; await NextBranchLayoutAsync(); }
+            if (missing > 0)
+            {
+                _pageAnchorRoom.Height = missing + Math.Max(0, MessageColumn.Bounds.Height - _pageAnchorRoom.Bounds.Top);
+                await NextBranchLayoutAsync();
+            }
             if (revision==_pageRevision) MessageScroll.Offset=new Vector(MessageScroll.Offset.X,target);
         }
         finally { if (revision==_pageRevision) _changingMessagePage=false; }

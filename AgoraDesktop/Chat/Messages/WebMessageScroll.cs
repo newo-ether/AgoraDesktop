@@ -20,7 +20,7 @@ public sealed class WebMessageScroll
     private readonly Action _changed;
     private readonly FrameTimer _clock;
     private readonly SplineEasing _startup = MotionClock.Standard;
-    public Border TailMinimum { get; } = new() { Height = 0, IsHitTestVisible = false };
+    private bool _hasNewerPage;
     public bool OwnsMotion => _opening || _mode != Motion.None;
     public bool Pinned { get; private set; } = true;
     private Control? _anchor;
@@ -112,8 +112,9 @@ public sealed class WebMessageScroll
         viewport.DetachedFromVisualTree += (_, _) => { _clock.Stop(); _scrollIdle.Stop(); };
     }
 
-    public void Synchronize(string conversation, Control? anchor, bool hasRows, bool opening, bool branch = false)
+    public void Synchronize(string conversation, Control? anchor, bool hasRows, bool opening, bool branch = false, bool hasNewerPage = false)
     {
+        _hasNewerPage = hasNewerPage;
         bool live = _generating();
         bool settled = _wasLive && !live && _conversation == conversation;
         _wasLive = live;
@@ -131,13 +132,14 @@ public sealed class WebMessageScroll
         {
             _searchTarget = null;
             _branchCompletion?.TrySetResult(false); _branchCompletion = null; _branchTarget = null;
-            _anchor = null; _anchorId = null; TailMinimum.Height = 0;
+            _anchor = null; _anchorId = null; _column.MinHeight = 0;
             _mode = Motion.None; _opening = false; _clock.Stop();
             return;
         }
         string? next = anchor?.Tag as string;
         bool first = _anchorId is null, newTurn = _anchorId != next;
         _anchor = anchor; _anchorId = next;
+        UpdateMinimumHeight();
         if (_mode is Motion.Branch or Motion.Search) return;
         if (branch)
         {
@@ -163,15 +165,19 @@ public sealed class WebMessageScroll
         }
     }
 
+    private void UpdateMinimumHeight()
+    {
+        // Reserve a viewport from the last turn, independent of reply height.
+        // A spacer measured AFTER removing the old answer lets ScrollViewer
+        // clamp the offset for one frame, especially when the next reply is short.
+        double height = _hasNewerPage || _anchor is null || _anchor.Parent != _column ? 0 :
+            _anchor.Bounds.Top + Math.Max(0, _viewport.Viewport.Height - _column.Margin.Top - _column.Margin.Bottom);
+        if (Math.Abs(_column.MinHeight - height) > .01) _column.MinHeight = height;
+    }
+
     private void LayoutChanged()
     {
-        if (_anchor is not null && ReferenceEquals(TailMinimum.Parent, _column))
-        {
-            double minimum = Math.Max(0, _viewport.Viewport.Height - _column.Margin.Top - _column.Margin.Bottom);
-            double tail = TailMinimum.Bounds.Top - _anchor.Bounds.Top;
-            double height = Math.Max(0, Math.Round(minimum - tail, MidpointRounding.AwayFromZero));
-            if (Math.Abs(TailMinimum.Height - height) > .01) TailMinimum.Height = height;
-        }
+        UpdateMinimumHeight();
         double extent = _viewport.Extent.Height, heightNow = _viewport.Viewport.Height;
         if (_lastExtent == extent && _lastHeight == heightNow) return;
         _lastExtent = extent; _lastHeight = heightNow;

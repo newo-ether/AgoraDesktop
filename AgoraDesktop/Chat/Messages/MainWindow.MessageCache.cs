@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Agora.Execution;
 using Agora.Storage;
 using Avalonia.Controls;
@@ -36,7 +37,7 @@ public partial class MainWindow
         if (row.Role == StoredMessageRole.Model)
         {
             bool live = row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
-            ((WebAssistantActions)host.Children[0]).Update(MessageActions(row), !live,
+            ((WebAssistantActions)host.Children[0]).Update(live ? null : MessageActions(row), !live,
                 live && !row.Payload.Element.TryGetProperty("statusDetail", out _) && StringValue(row.Payload.Element, "text").Length > 0, ReducedMotion);
             host.IsVisible = row.Status != StoredMessageStatus.Error;
         }
@@ -58,6 +59,35 @@ public partial class MainWindow
         if (view.Parent is Panel parent) parent.Children.Remove(view);
         view.Update(answer, streaming);
         return view;
+    }
+
+    // An answer delta must leave the live text, math, and thinking cards in the
+    // visual tree. Rebuild only when the structure before the answer changes.
+    private static bool UpdateAnswerTail(WebMessageEntrance entrance, StoredMessage previous, StoredMessage row)
+    {
+        if (row.Role != StoredMessageRole.Model || row.Status is StoredMessageStatus.Stopped or StoredMessageStatus.Error ||
+            previous.Status is not (StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling) ||
+            entrance.Child is not StackPanel panel || panel.Children.Count < 2 ||
+            panel.Children[^2] is not MarkdownView view || panel.Children[^1].Name != "MessageActionsHost") return false;
+
+        var payload = row.Payload.Element;
+        var old = previous.Payload.Element;
+        if (payload.TryGetProperty("statusDetail", out _) ||
+            payload.TryGetProperty("retryAttempt", out var retry) && retry.TryGetInt32(out int count) && count > 0 ||
+            !payload.TryGetProperty("segments", out var blocks) || blocks.ValueKind != JsonValueKind.Array ||
+            !old.TryGetProperty("segments", out var prior) || prior.ValueKind != JsonValueKind.Array ||
+            blocks.GetArrayLength() != prior.GetArrayLength() || blocks.GetArrayLength() == 0) return false;
+        int last = blocks.GetArrayLength() - 1;
+        if (StringValue(blocks[last], "type") != "answer" || StringValue(prior[last], "type") != "answer") return false;
+        for (int i = 0; i < last; i++)
+            if (!JsonElement.DeepEquals(prior[i], blocks[i])) return false;
+        string answer = StringValue(blocks[last], "content");
+        string before = StringValue(prior[last], "content");
+        if (string.IsNullOrWhiteSpace(before) || string.IsNullOrWhiteSpace(answer) ||
+            !view.Source.EndsWith(before, StringComparison.Ordinal)) return false;
+        // Compact mode merges earlier answer segments in the same presenter.
+        view.Update(view.Source[..^before.Length] + answer, row.Status != StoredMessageStatus.Success);
+        return true;
     }
 
     private void ReconcileMessageRows()
@@ -118,9 +148,12 @@ public partial class MainWindow
             }
             else if (cached.Row != row)
             {
-                cached.Control.Child = null;
-                cached.Control.SetForceOpaque(opaque);
-                cached.Control.Child = MessageRow(row);
+                if (!UpdateAnswerTail(cached.Control, cached.Row, row))
+                {
+                    cached.Control.Child = null;
+                    cached.Control.SetForceOpaque(opaque);
+                    cached.Control.Child = MessageRow(row);
+                }
                 cached = (row, cached.Control);
                 _messageRows[row.Id] = cached;
             }
@@ -136,16 +169,23 @@ public partial class MainWindow
             foreach (var edit in cached.Control.GetLogicalDescendants().OfType<Button>().Where(control => control.Name == "EditMessage"))
                 edit.IsEnabled = MessageCommandsEnabled(row);
         }
-        while (MessageColumn.Children.Count > rows.Length) MessageColumn.Children.RemoveAt(MessageColumn.Children.Count - 1);
+        // Leave retained rows attached across deltas. Removing and reattaching
+        // the outgoing suffix restarts child visuals and invalidates its layout.
+        var retainedRows = _branchVisual?.Outgoing;
+        for (int i = MessageColumn.Children.Count - 1; i >= rows.Length; i--)
+        {
+            var child = MessageColumn.Children[i];
+            if (child is WebMessageEntrance old && retainedRows?.Contains(old) == true) continue;
+            if (child == _pageAnchorRoom) continue;
+            MessageColumn.Children.RemoveAt(i);
+        }
         if (_messageScrollMotion is { } scroll)
         {
-            if (_branchVisual is { } visual)
-                foreach (var outgoing in visual.Outgoing.Where(control => !MessageColumn.Children.Contains(control)))
-                    MessageColumn.Children.Add(outgoing);
-            if (!_messagePages.HasNewer) MessageColumn.Children.Add(scroll.TailMinimum);
-            MessageColumn.Children.Add(_pageAnchorRoom);
+            if (_pageAnchorRoom.Parent is null) MessageColumn.Children.Add(_pageAnchorRoom);
             var anchor = rows.LastOrDefault(row => row.Role == StoredMessageRole.User || row.Id.StartsWith("compact_", StringComparison.Ordinal));
-            scroll.Synchronize(_conversationId, anchor is null ? null : _messageRows[anchor.Id].Control, rows.Length > 0, _loadingConversation, _branchVisual is not null || _messagePages.HasNewer || _changingMessagePage || pageAnchor is not null || ConversationSwitching && !_loadingConversation);
+            scroll.Synchronize(_conversationId, anchor is null ? null : _messageRows[anchor.Id].Control, rows.Length > 0, _loadingConversation,
+                _branchVisual is not null || _messagePages.HasNewer || _changingMessagePage || pageAnchor is not null || ConversationSwitching && !_loadingConversation,
+                _messagePages.HasNewer);
         }
         ApplyContextRollout(_retainedContextIds);
         RestorePageAnchor(pageAnchor);
