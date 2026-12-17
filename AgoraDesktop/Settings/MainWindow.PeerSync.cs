@@ -165,7 +165,7 @@ public partial class MainWindow
         {
             controls.Add(Page.Information("PeerLocal", Environment.MachineName,
                 Get("On this device") + " · " + service.Address, SettingsSymbols.SyncDesktop));
-            var forget = MaterialControls.IconButton("PeerForget", Get("Forget Device"), SettingsControls.Glyph(RoundedIcons.Delete), 48);
+            var forget = MaterialControls.IconButton("PeerForget", Get("Forget Device"), SettingsControls.Glyph(SettingsSymbols.LinkOff), 48);
             forget.Click += async (_, e) =>
             {
                 e.Handled = true;
@@ -330,7 +330,7 @@ public partial class MainWindow
                 {
                     string name = "PeerShare" + index;
                     string subtitle = PeerSubtitle(service, chat.Id, scope);
-                    var action = Page.SwitchAsync(name, title, subtitle, RoundedIcons.QuestionAnswer,
+                    var action = Page.SwitchAsync(name, title, subtitle, SettingsSymbols.Message,
                             () => shared.Contains(chat.Id), ToggleShare, translate: false);
                     action.Tag = chat.Id;
                     action.CornerRadius = corners;
@@ -346,7 +346,7 @@ public partial class MainWindow
             if (rows.Count == 0)
                 rows.Add(new WebDrawerEntry("empty", 74, () =>
                 {
-                    var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"), RoundedIcons.QuestionAnswer);
+                    var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"), SettingsSymbols.Message);
                     empty.CornerRadius = Page.GroupCorners(1, 2);
                     return empty;
                 }));
