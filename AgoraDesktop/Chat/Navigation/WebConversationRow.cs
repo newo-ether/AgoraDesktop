@@ -16,6 +16,12 @@ public sealed class WebConversationRow : Grid
     public Button More { get; }
     public TextBlock Title { get; }
     public Border Indicator { get; }
+    private readonly TextBlock _sync = new()
+    {
+        Name = "ConversationSyncStatus", FontSize = 11, LineHeight = 16, MaxWidth = 88,
+        FontWeight = FontWeight.Medium, Margin = new Thickness(6, 0, 0, 0),
+        VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
+    };
     private bool _reduced;
     private readonly FrameTimer _clock;
     private readonly SplineEasing _paddingEase = MotionClock.Standard;
@@ -37,8 +43,10 @@ public sealed class WebConversationRow : Grid
         _unread = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4) };
         _unread.Bind(BackgroundProperty, this.GetResourceObservable("Primary"));
         Indicator = new Border { Width = 18, Height = 18, Margin = new Thickness(8, 0, 0, 0) };
-        _body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        _body.Children.Add(Title); Grid.SetColumn(Indicator, 1); _body.Children.Add(Indicator);
+        _body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+        _body.Children.Add(Title);
+        Grid.SetColumn(_sync, 1); _body.Children.Add(_sync);
+        Grid.SetColumn(Indicator, 2); _body.Children.Add(Indicator);
         Row = new MaterialButton { Name = "ConversationRow", Content = _body, Height = 40,
             Margin = new Thickness(0, 2), Padding = new Thickness(16, 0), CornerRadius = new CornerRadius(20),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -68,7 +76,8 @@ public sealed class WebConversationRow : Grid
     {
         title = title.ReplaceLineEndings(" ").Trim();
         if (title.Length == 0) title = "New Chat";
-        Title.Text = title; AutomationProperties.SetName(Row, title);
+        Title.Text = title;
+        SetPeerStatus(_sync.Text ?? "");
         if (_selected != selected)
         {
             _selected = selected; _selectionFrom = _selectionValue; _selectionTo = selected ? 1 : 0;
@@ -78,6 +87,13 @@ public sealed class WebConversationRow : Grid
         Indicator.Child = interaction is not null ? _question : generating ? _spinner : _unread;
         AutomationProperties.SetName(Indicator, interaction ?? (generating ? "Generating" : "Unread response"));
         Paint();
+    }
+
+    public void SetPeerStatus(string label)
+    {
+        _sync.IsVisible = !string.IsNullOrWhiteSpace(label);
+        _sync.Text = label;
+        AutomationProperties.SetName(Row, _sync.IsVisible ? $"{Title.Text}, {label}" : Title.Text);
     }
 
     public void SetReducedMotion(bool reduced)
@@ -118,7 +134,7 @@ public sealed class WebConversationRow : Grid
             var foreground = new SolidColorBrush(Mix(normalBrush.Color, selectedBrush.Color));
             Title.Foreground = foreground;
             if (this.TryFindResource("Primary", ActualThemeVariant, out var primary) && primary is ISolidColorBrush accent)
-                _spinner.Foreground = _question.Foreground = new SolidColorBrush(Mix(accent.Color, selectedBrush.Color));
+                _sync.Foreground = _spinner.Foreground = _question.Foreground = new SolidColorBrush(Mix(accent.Color, selectedBrush.Color));
             Row.Foreground = foreground; More.Foreground = foreground;
         }
         if (hover >= 1 && selection >= 1) _clock.Stop();

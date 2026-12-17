@@ -1,0 +1,104 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Agora.Execution;
+using Agora.Storage;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Microsoft.Data.Sqlite;
+
+namespace AgoraDesktop.UiTests;
+
+internal sealed partial class WindowTests
+{
+    public static async Task RunPeerListAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
+    {
+        var directory = Directory.CreateTempSubdirectory("AgoraDesktop-PeerUiTest-");
+        try
+        {
+            using var provider = new FakeProvider();
+            using var client = new HttpClient(provider);
+            var paths = new DesktopDataPaths(directory.FullName);
+            await using var runtime = new DesktopRuntime(paths, client);
+            bool narrow = width == 480;
+            runtime.Settings.Update(root =>
+            {
+                root["appLanguage"] = narrow ? "zh" : "en";
+                root["desktopAutoUpdateCheck"] = false;
+            });
+            SeedPausedPeer(paths);
+            var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
+            desktop.MainWindow = window;
+            window.Show();
+            try { await new WindowTests(window, provider).VerifyPeerListAsync(narrow); }
+            finally { window.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    // No listener, model requests or real key material. Seed this test's new, private database only.
+    private static void SeedPausedPeer(DesktopDataPaths paths)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        byte[] roster = [1, 2, 3];
+        var profile = new { Address = "127.0.0.1", Roster = roster, PhoneKeys = new byte[3], Enabled = false };
+        var data = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(profile), null, DataProtectionScope.CurrentUser);
+        var folder = Directory.CreateDirectory(Path.Combine(paths.Root, "peer-sync"));
+        File.WriteAllBytes(Path.Combine(folder.FullName, "device.v1"), data);
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = paths.Database, Pooling = false }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            WITH RECURSIVE ids(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM ids WHERE i<240)
+            INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
+            SELECT 'test-'||i,(CASE WHEN i%2=0 THEN 'Result ' ELSE 'Other ' END)||i,241-i,241-i,0,'{}' FROM ids;
+            INSERT INTO sync_roots(root,pair,conversation_id) VALUES($root,$pair,'test-240');
+            INSERT INTO sync_full(root) VALUES($root);
+            """;
+        command.Parameters.AddWithValue("$pair", Convert.ToHexStringLower(SHA256.HashData(roster)));
+        command.Parameters.AddWithValue("$root", new string('a', 64));
+        command.ExecuteNonQuery();
+    }
+
+    private async Task VerifyPeerListAsync(bool narrow)
+    {
+        Find<Button>("SettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var nav = narrow ? "SettingsHomesync" : "SettingsNavsync";
+        await UntilAsync(() => Lookup<Button>(nav) is { IsEffectivelyVisible: true }, "Device Sync navigation");
+        Click(nav);
+        await UntilAsync(() => Lookup<Button>("PeerShare0") is { IsLoaded: true }, "Sync list available");
+        var list = Find<WebDrawerList>("PeerChatList");
+        var viewport = list.GetVisualAncestors().OfType<ScrollViewer>().First();
+        Check(list.Children.Count < 40, "Only rows near the viewport are mounted");
+        Click("PeerShare0");
+        await UntilAsync(() => Lookup<Button>("ConfirmPeerShare") != null, "Full share needs confirmation");
+        Click("CancelPeerShare");
+        await UntilAsync(() => Lookup<Button>("CancelPeerShare") == null, "Share cancelled");
+        await ReachEnd(240);
+        viewport.ScrollToHome();
+        await UntilAsync(() => Lookup<Button>("PeerShare0") != null, "First row remounted");
+        var filter = Find<TextBox>("PeerFilter");
+        filter.Text = "result";
+        await UntilAsync(() => list.TotalHeight == 121 * 74 && list.Bounds.Height == list.TotalHeight, "All matching chats indexed");
+        await ReachEnd(120);
+        var before = viewport.Offset;
+        Click("PeerShare120");
+        await UntilAsync(() => Lookup<Button>("StopPeerShare") != null, "Stop sharing confirmation");
+        Click("StopPeerShare");
+        await UntilAsync(() => Lookup<TextBlock>("PeerShare120Description")?.Text ==
+            (narrow ? "仅在本机" : "On this device"), "Live share status changed");
+        Check(before == viewport.Offset && filter.Text == "result", "Status change preserves scroll and query");
+        Check(provider.Requests == 0, "Sync list made no model requests");
+
+        async Task ReachEnd(int index)
+        {
+            viewport.ScrollToEnd();
+            await UntilAsync(() => Lookup<Button>("PeerShare" + index)?.Tag as string == "test-240",
+                "Last chat reachable");
+            await UntilAsync(() => Lookup<TextBlock>($"PeerShare{index}Description")?.Text?.Contains(
+                narrow ? "已暂停" : "Paused") == true, "Last chat shows paused status");
+        }
+    }
+}

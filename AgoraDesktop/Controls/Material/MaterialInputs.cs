@@ -47,14 +47,15 @@ internal sealed class MaterialSearchField : Border
 {
     public TextBox Input { get; }
 
-    public MaterialSearchField(string name, string text, string hint, bool fullSize = false)
+    public MaterialSearchField(string name, string text, string hint, bool fullSize = false,
+        string clearLabel = "Clear Model Search")
     {
         Input = new TextBox { Name = name, Text = text, PlaceholderText = UiText.Get(hint),
             FontSize = fullSize ? 16 : 14, LetterSpacing = fullSize ? .5 : 0, BorderThickness = default,
             Background = Brushes.Transparent, Padding = default, MinHeight = fullSize ? 56 : 32, VerticalContentAlignment = VerticalAlignment.Center };
         Input.Bind(TextBox.PlaceholderForegroundProperty, Input.GetResourceObservable("Muted"));
         var icon = SettingsControls.Glyph(RoundedIcons.Search, fullSize ? 24 : 20);
-        var clear = MaterialControls.IconButton(null, UiText.Get("Clear Model Search"), SettingsControls.Glyph(RoundedIcons.Clear), fullSize ? 48 : 32);
+        var clear = MaterialControls.IconButton(null, UiText.Get(clearLabel), SettingsControls.Glyph(RoundedIcons.Clear), fullSize ? 48 : 32);
         clear.VerticalAlignment = VerticalAlignment.Center;
         clear.IsVisible = text.Length > 0;
         clear.Click += (_, e) => { e.Handled = true; Input.Text = ""; };

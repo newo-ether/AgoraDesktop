@@ -44,6 +44,8 @@ public sealed class TestApplication : Application
             {
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
+                await WindowTests.RunPeerListAsync(desktop, 1280);
+                await WindowTests.RunPeerListAsync(desktop, 480);
                 desktop.Shutdown(0);
             }
             catch (Exception e)
@@ -56,7 +58,7 @@ public sealed class TestApplication : Application
     }
 }
 
-internal sealed class WindowTests(MainWindow window, FakeProvider provider)
+internal sealed partial class WindowTests(MainWindow window, FakeProvider provider)
 {
     internal const string Model = "GPT 6.3 Astra";
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);

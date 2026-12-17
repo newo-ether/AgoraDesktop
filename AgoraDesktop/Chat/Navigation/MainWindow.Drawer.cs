@@ -79,6 +79,7 @@ public partial class MainWindow
                         SqliteConversationStore.AgentParent(child) == conversation.Id && _generatingConversations.Contains(child.Id)), conversation.HasUnreadGeneration,
                     _runtime.ShellConfirmation.Pending?.ConversationId == conversation.Id ? UiText.Get("Approval") :
                     _runtime.Questions.Requests.Any(q => q.ConversationId == conversation.Id) ? UiText.Get("Ask User") : null);
+        UpdateDrawerSyncLabels();
         if (_moreMenu is { } menu && !menu.HasAttachedAnchor) menu.Close();
     }
 
