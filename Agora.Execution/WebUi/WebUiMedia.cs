@@ -14,8 +14,8 @@ public sealed partial class WebUiService
             parts[3].Length is 0 or > 256 || parts[4].Length is 0 or > 256 ||
             runtime.Store.ReadSnapshot(parts[3]) is not { } graph) return;
         var row = DesktopRuntime.SelectedMessages(graph).FirstOrDefault(message => message.Id == parts[4]);
-        if (row == null) return;
-        string? file = WebBrowserSession.MediaReference(row, parts, index);
+        if (row == null || !DesktopRuntime.IsVisibleMessage(row)) return;
+        string? file = WebBrowserSession.MediaReference(DesktopRuntime.ResolveDisplayMessage(graph, row), parts, index);
         if (!ValidMediaPath(runtime.Paths.Root, file, out string? mime)) return;
         await using var stream = new FileStream(file!, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
         if (stream.Length > 20 * 1024 * 1024) return;

@@ -39,9 +39,9 @@ public partial class MainWindow
         return content;
     }
 
-    private static List<JsonElement> AssistantBlocks(StoredMessage row)
+    private List<JsonElement> AssistantBlocks(StoredMessage row)
     {
-        var payload = row.Payload.Element;
+        var payload = (_graph == null ? row : Agora.Execution.DesktopRuntime.ResolveDisplayMessage(_graph, row)).Payload.Element;
         var blocks = new List<JsonElement>();
         if (payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)
             blocks.AddRange(segments.EnumerateArray());

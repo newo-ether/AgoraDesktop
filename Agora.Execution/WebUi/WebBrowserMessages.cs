@@ -12,8 +12,7 @@ internal sealed partial class WebBrowserSession
 
     private static IEnumerable<JsonElement> Segments(StoredMessage row) =>
         Value(row.Payload.Element, "segments") is { ValueKind: JsonValueKind.Array } nodes ? nodes.EnumerateArray() : [];
-    private static bool IsVisible(StoredMessage row) => row.Role != StoredMessageRole.User ||
-        !Segments(row).Any(item => Value(item, "toolResult").ValueKind != JsonValueKind.Undefined);
+    private static bool IsVisible(StoredMessage row) => DesktopRuntime.IsVisibleMessage(row);
     private static bool Live(StoredMessage row) => row.Status is not
         (StoredMessageStatus.Stopped or StoredMessageStatus.Success or StoredMessageStatus.Error);
     private static string Status(StoredMessage row) =>
@@ -50,10 +49,11 @@ internal sealed partial class WebBrowserSession
             bool live = Live(row);
             if (live) streaming = row.Id;
             if (!live && !watched.Contains(row.Id) && row.Id != lastStream) continue;
-            var fingerprint = (row.Payload.Json.GetHashCode(StringComparison.Ordinal), row.Status);
+            var display = DesktopRuntime.ResolveDisplayMessage(graph, row);
+            var fingerprint = (display.Payload.Json.GetHashCode(StringComparison.Ordinal), row.Status);
             if (lastPayloads.TryGetValue(row.Id, out var prior) && prior == fingerprint) continue;
             lastPayloads[row.Id] = fingerprint;
-            await EmitAsync(new { type = live ? "streaming" : "payload", conversationId, seq, message = Message(row) });
+            await EmitAsync(new { type = live ? "streaming" : "payload", conversationId, seq, message = Message(display) });
         }
         if (lastStream != null && streaming == null)
             await EmitAsync(new { type = "streaming", conversationId, seq, message = (object?)null });

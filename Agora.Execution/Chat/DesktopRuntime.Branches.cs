@@ -8,18 +8,19 @@ public sealed partial class DesktopRuntime
 {
     public static IReadOnlyList<StoredMessage> MessageBranches(DurableGraphSnapshot graph, StoredMessage target) =>
         graph.Messages.Where(row => row.ParentId == target.ParentId && row.Role == target.Role &&
-            (row.Role == StoredMessageRole.Model || IsNormalMessage(row)) &&
+            IsVisibleMessage(row) && (row.Role == StoredMessageRole.Model || IsNormalMessage(row)) &&
             !row.Id.StartsWith("compact_", StringComparison.Ordinal))
             .OrderBy(row => row.Timestamp).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
 
     public static StoredMessage? MessageActionAnchor(DurableGraphSnapshot graph, StoredMessage target)
     {
-        if (target.Id.StartsWith("compact_", StringComparison.Ordinal) || !IsNormalMessage(target)) return null;
+        if (target.Id.StartsWith("compact_", StringComparison.Ordinal) || !IsVisibleMessage(target) ||
+            (!IsNormalMessage(target) && !HasRoundReferences(target))) return null;
         if (target.Role == StoredMessageRole.User) return target;
-        var selected = SelectedMessages(graph);
+        var selected = SelectedMessages(graph).Where(IsVisibleMessage).ToArray();
         int index = selected.ToList().FindIndex(row => row.Id == target.Id);
         if (index < 0 || selected.Skip(index + 1).TakeWhile(row => row.RunId == target.RunId)
-            .Any(row => row.Role == StoredMessageRole.Model && IsNormalMessage(row))) return null;
+            .Any(row => row.Role == StoredMessageRole.Model && (IsNormalMessage(row) || HasRoundReferences(row)))) return null;
         return selected.Take(index + 1).Reverse().TakeWhile(row => row.RunId == target.RunId)
             .Where(row => row.Role == StoredMessageRole.Model).LastOrDefault();
     }
@@ -88,9 +89,9 @@ public sealed partial class DesktopRuntime
         return session.MutateIdleGraphAsync(() =>
         {
             var graph = RequireActionTarget(conversationId, expected);
-            var selected = SelectedMessages(graph);
+            var selected = SelectedMessages(graph).Where(IsVisibleMessage).ToArray();
             int index = selected.ToList().FindIndex(row => row.Id == expected.Id);
-            if (expected.Role != StoredMessageRole.Model || !IsNormalMessage(expected) || expected.Id.StartsWith("compact_", StringComparison.Ordinal) ||
+            if (expected.Role != StoredMessageRole.Model || (!IsNormalMessage(expected) && !HasRoundReferences(expected)) || expected.Id.StartsWith("compact_", StringComparison.Ordinal) ||
                 selected.Skip(index + 1).TakeWhile(row => row.RunId == expected.RunId).Any(row => row.Role == StoredMessageRole.Model))
                 throw new ArgumentException("Regenerate requires the terminal ordinary assistant of one generation.");
             var first = selected.Take(index + 1).Reverse().TakeWhile(row => row.RunId == expected.RunId).Last();

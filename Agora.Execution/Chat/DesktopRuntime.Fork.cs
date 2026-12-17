@@ -52,11 +52,13 @@ public sealed partial class DesktopRuntime
                 run.LastCheckpointAt, run.StopRequestedAt, run.EndedAt, run.EndReason, run.Payload)).ToArray();
             var clonedMessages = messages.Values.Select(row => new StoredMessage(messageIds[row.Id], id,
                 row.ParentId is { } parent ? messageIds[parent] : null, runIds[row.RunId], row.RunSequence, row.Role,
-                row.Status, row.Timestamp, row.ModelName, row.ConsumedAtPass, row.Payload)).ToArray();
+                row.Status, row.Timestamp, row.ModelName, row.ConsumedAtPass, RemapRoundReferences(row, messageIds))).ToArray();
             var selections = path.Select(row => new BranchSelection(row.ParentId is { } parent ? messageIds[parent] : null, messageIds[row.Id])).ToArray();
             var runSelections = clonedRuns.Select(run => new BranchSelection(run.ParentRunId, run.Id)).ToArray();
             var fork = new DurableGraphSnapshot(conversation, clonedRuns, clonedMessages, selections, runSelections);
-            if (!SelectedMessages(fork).Select(row => row.Id).SequenceEqual(path.Select(row => messageIds[row.Id])))
+            var selected = SelectedMessages(fork).ToArray();
+            if (!selected.Take(path.Length).Select(row => row.Id).SequenceEqual(path.Select(row => messageIds[row.Id])) ||
+                selected.Skip(path.Length).Any(row => !ProtocolRow(row) || row.RunId != runIds[path[^1].RunId]))
                 throw new InvalidDataException("Fork validation found a truncated selected path.");
             return Store.CreateForkGraphWithMedia(source, fork, Path.Combine(Paths.Root, "media"), token);
         }, token);

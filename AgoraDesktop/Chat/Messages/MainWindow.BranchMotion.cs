@@ -31,14 +31,13 @@ public partial class MainWindow
     private async Task RunBranchReplacementAsync(StoredMessage source, bool editing, Func<Task<ExecutionRun?>> start)
     {
         if (_branchVisual is not null || _graph is not { } graph || !MessageCommandsEnabled(source)) return;
-        var path = DesktopRuntime.SelectedMessages(graph).ToList();
+        var path = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToList();
         int sourceIndex = path.FindIndex(row => row.Id == source.Id);
         if (sourceIndex < 0) return;
         // A regeneration can replace several assistant/tool rows in one turn.
         // Keep the real user message as the anchor and fade everything after it.
         int anchor = editing || sourceIndex == 0 ? -1 : path.FindLastIndex(sourceIndex - 1, row =>
-            row.Role == StoredMessageRole.User && !(row.Payload.Element.TryGetProperty("segments", out var segments) &&
-                segments.EnumerateArray().Any(segment => segment.TryGetProperty("toolResult", out _))));
+            row.Role == StoredMessageRole.User);
         string? target = anchor >= 0 ? path[anchor].Id : null;
         int outgoingIndex = editing ? sourceIndex + 1 : anchor >= 0 ? anchor + 1 : sourceIndex;
         var outgoingIds = path.Skip(outgoingIndex).Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
