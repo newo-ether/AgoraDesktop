@@ -135,6 +135,24 @@ passed its gates. A test build may exercise an isolated incomplete path.
    Freeze disputed audiences. Recheck grants on send, fetch, receipt and apply.
    Exercise old history through the authorized cut and quarantine later edits.
 
+#### Platform checks to preserve in client tests
+
+An isolated Windows and JDK 21 loopback probe on 2026-12-17 established the
+following baseline. Use fresh synthetic keys for each run, bind only to
+loopback and keep pin validation local to the connection. Repeat with the
+actual Android provider and application key stores before accepting S3.
+
+| Probe | Observed result | Remaining client gate |
+| --- | --- | --- |
+| Published HPKE envelope with Bouncy Castle JVM 1.86 | Exact plaintext. Altered receiver key, encapsulation, recipient binding, header and ciphertext rejected | Android runtime and .NET opening the same inputs, then verifying inner signatures |
+| Newly created P-256 certificate passed directly to SslStream on Windows | Credential acquisition failed with 0x8009030D | Exercise the intended non-exportable key store across process restart |
+| Same test certificate loaded from a transient PKCS#12 in memory | Both connection directions negotiated mutual TLS 1.3 and agora-peer/1 and exchanged test bytes | Bind real Hello and Proof to the active roster and reject stale sessions |
+| Wrong .NET pin, wrong JVM pin or mismatched ALPN | All six cases failed across the two connection directions | Add expired leaves, wrong purposes, early data and resumption cases |
+
+The test certificate loading workaround must stay out of production key
+management. A successful JDK handshake covers neither Android lifecycle
+restrictions nor application-level authorization.
+
 ### S4 and S6 · Connect the two durable stores
 
 1. Recheck current schemas before assigning migrations. Baselines are desktop
