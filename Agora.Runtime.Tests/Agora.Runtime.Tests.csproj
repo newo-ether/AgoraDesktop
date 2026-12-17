@@ -8,6 +8,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../development/sync-graph-v1.json" LogicalName="sync-graph-v1.json" />
     <ProjectReference Include="../Agora.Runtime/Agora.Runtime.csproj" />
     <ProjectReference Include="../Agora.Storage/Agora.Storage.csproj" />
     <ProjectReference Include="../Agora.Execution/Agora.Execution.csproj" />
