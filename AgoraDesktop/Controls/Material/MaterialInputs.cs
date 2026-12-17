@@ -47,20 +47,21 @@ internal sealed class MaterialSearchField : Border
 {
     public TextBox Input { get; }
 
-    public MaterialSearchField(string name, string text, string hint)
+    public MaterialSearchField(string name, string text, string hint, bool fullSize = false)
     {
         Input = new TextBox { Name = name, Text = text, PlaceholderText = UiText.Get(hint),
-            FontSize = 14, BorderThickness = default, Background = Brushes.Transparent, Padding = default,
-            MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center };
-        var icon = SettingsControls.Glyph(RoundedIcons.Search, 20);
-        var clear = MaterialControls.IconButton(null, UiText.Get("Clear Model Search"), SettingsControls.Glyph(RoundedIcons.Clear), 32);
+            FontSize = fullSize ? 16 : 14, LetterSpacing = fullSize ? .5 : 0, BorderThickness = default,
+            Background = Brushes.Transparent, Padding = default, MinHeight = fullSize ? 56 : 32, VerticalContentAlignment = VerticalAlignment.Center };
+        Input.Bind(TextBox.PlaceholderForegroundProperty, Input.GetResourceObservable("Muted"));
+        var icon = SettingsControls.Glyph(RoundedIcons.Search, fullSize ? 24 : 20);
+        var clear = MaterialControls.IconButton(null, UiText.Get("Clear Model Search"), SettingsControls.Glyph(RoundedIcons.Clear), fullSize ? 48 : 32);
         clear.VerticalAlignment = VerticalAlignment.Center;
         clear.IsVisible = text.Length > 0;
         clear.Click += (_, e) => { e.Handled = true; Input.Text = ""; };
         Input.TextChanged += (_, _) => clear.IsVisible = Input.Text?.Length > 0;
         Grid.SetColumn(Input, 2);
         Grid.SetColumn(clear, 3);
-        Child = new Grid { ColumnDefinitions = new("20,16,*,Auto"), Children = { icon, Input, clear } };
+        Child = new Grid { ColumnDefinitions = new(fullSize ? "48,4,*,Auto" : "20,16,*,Auto"), Children = { icon, Input, clear } };
         Padding = new Thickness(16, 10);
         CornerRadius = new(24);
         Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));

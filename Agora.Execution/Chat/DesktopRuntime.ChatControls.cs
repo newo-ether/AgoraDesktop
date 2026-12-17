@@ -5,7 +5,7 @@ using Agora.Providers;
 namespace Agora.Execution;
 
 public sealed record ChatTool(string Name, string Description, int Tokens);
-public sealed record ChatToolGroup(string Id, string Label, bool Enabled, IReadOnlyList<ChatTool> Tools);
+public sealed record ChatToolGroup(string Id, string Label, bool Enabled, IReadOnlyList<ChatTool> Tools, bool FeatureOff = false);
 
 public sealed partial class DesktopRuntime
 {
@@ -119,8 +119,8 @@ public sealed partial class DesktopRuntime
             ShellEnabled ? [.. ShellTools(id).Entries] : []);
         yield return new("image", "Image Generation", !disabled.Contains("image"), [.. ImageGenerationTools(id)]);
         yield return new("todo", "Plan", !disabled.Contains("todo"), [.. PlanTools(id)]);
-        if (!automation && SubagentsEnabled && !Store.IsAgent(id))
-            yield return new("subagent", "Subagents", !disabled.Contains("subagent"), [.. SubagentTools(id)]);
+        if (!automation && !Store.IsAgent(id))
+            yield return new("subagent", "Subagents", !disabled.Contains("subagent"), SubagentsEnabled ? [.. SubagentTools(id)] : []);
         if (!automation && !Store.IsAgent(id))
             yield return new("automation", "Automation", !disabled.Contains("automation"),
                 AutomationToolsEnabled ? [.. AutomationTools(id, config)] : []);
@@ -133,11 +133,31 @@ public sealed partial class DesktopRuntime
         yield return new("mcp", "MCP", !disabled.Contains("mcp"), [.. McpDirectoryTools(id)]);
     }
 
-    public ChatToolGroup[] ChatTools(string id, OpenAiChatConfiguration config) =>
-        ToolGroups(id, config, false, ChatSettings(id)).Select(group => new ChatToolGroup(group.Id, group.Label,
-            group.Enabled, group.Entries.Select(t => new ChatTool(t.Name,
+    public ChatToolGroup[] ChatTools(string id, OpenAiChatConfiguration config)
+    {
+        // A disabled feature has no switch in the sheet. An available group that was
+        // turned off just for this chat keeps its switch so it can be turned back on.
+        bool FeatureOff(string key) => key switch
+        {
+            "memory" => !ReadSwitch("accessSavedMemories", true) && !ReadSwitch("accessActiveMemory", true),
+            "skills" => !SkillReadEnabled && !SkillModifyEnabled,
+            HistoryGroup => !AccessPastConversations,
+            "web" => !WebSearchEnabled,
+            "terminal" => !ShellEnabled,
+            "image" => !ReadSwitch("imageGenEnabled", false),
+            "todo" => !TodoEnabled && !GoalEnabled,
+            "subagent" => !SubagentsEnabled,
+            "automation" => !AutomationToolsEnabled,
+            "ask_user" => !ReadSwitch("askUserEnabled", true),
+            "mcp" => !McpToolsEnabled,
+            _ => false
+        };
+        return ToolGroups(id, config, false, ChatSettings(id)).Select(group => new ChatToolGroup(group.Id, group.Label,
+            group.Enabled && group.Entries.Length > 0, group.Entries.Select(t => new ChatTool(t.Name,
                 t.Definition.Element.GetProperty("function").GetProperty("description").GetString() ?? "",
-                16 + ContextTokenEstimate.CountText(t.Definition.Json))).ToArray())).ToArray();
+                16 + ContextTokenEstimate.CountText(t.Definition.Json))).ToArray(),
+            group.Entries.Length == 0 && FeatureOff(group.Id))).ToArray();
+    }
 
     internal AgentToolRegistry BuildTools(string conversationId, OpenAiChatConfiguration configuration, bool automation)
     {

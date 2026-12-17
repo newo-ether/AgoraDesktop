@@ -46,6 +46,28 @@ public sealed class BuiltInToolNameTests
     }
 
     [Fact]
+    public async Task ToolsSheetSeparatesDisabledFeaturesAndUnconfiguredToolsFromChatToggles()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.Settings.Update(root =>
+        {
+            root["subagentToolsEnabled"] = false;
+            root["imageGenEnabled"] = true;
+            root["accessSkills"] = false;
+            root["webSearchEnabled"] = true;
+        });
+        var config = new OpenAiChatConfiguration(new Uri("https://example.invalid/v1/chat/completions"), "model");
+        var groups = runtime.ChatTools("chat", config).ToDictionary(group => group.Id);
+        Assert.True(groups["subagent"].FeatureOff);
+        Assert.Empty(groups["subagent"].Tools);
+        Assert.True(groups["skills"].FeatureOff);
+        Assert.Empty(groups["image"].Tools);
+        Assert.False(groups["image"].FeatureOff);
+        Assert.False(groups["web"].FeatureOff);
+        Assert.All(groups.Values.Where(group => group.Tools.Count == 0), group => Assert.False(group.Enabled));
+    }
+
+    [Fact]
     public async Task SessionPublishesAndroidNamesAndNeverExposesAliases()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());

@@ -94,14 +94,14 @@ public partial class MainWindow
         prompt.TextChanging += (_, _) => error.IsVisible = false;
         retain.TextChanging += (_, _) => error.IsVisible = false;
         var cancel = MaterialControls.DialogAction("Cancel", "CancelCompact");
-        var compact = MaterialControls.DialogAction("Compact", "StartCompact");
+        var compact = MaterialControls.DialogAction("Context Compact", "StartCompact");
         cancel.Click += (_, _) => dialog.Dismiss();
         CompactOptions? result = null;
         compact.Click += (_, _) =>
         {
             string? failure = !models.Contains(model) ? "Select an available model" : string.IsNullOrWhiteSpace(prompt.Text)
                 ? "Prompt cannot be empty" : !int.TryParse(retain.Text, NumberStyles.None, CultureInfo.InvariantCulture, out _) ? "Enter a valid retained message count" : null;
-            if (failure is not null) { error.Text = failure; error.IsVisible = true; return; }
+            if (failure is not null) { error.Text = UiText.Get(failure); error.IsVisible = true; return; }
             try
             {
                 var selected = _runtime.CompactConfiguration(configuration, model, preserve);

@@ -29,7 +29,7 @@ public partial class MainWindow
             if (run is null)
             {
                 var hasHistory = await Task.Run(() => _runtime.Store.ReadSnapshot(id)?.Messages.Count > 0);
-                Notice(UiText.Get(hasHistory ? "This conversation is busy." : "There is no conversation to compact."));
+                Notice(UiText.Get(hasHistory ? "Wait for the current generation to finish" : "Open a conversation first"));
                 return;
             }
             await ReloadAsync();

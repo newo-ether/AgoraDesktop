@@ -73,9 +73,10 @@ public partial class MainWindow
     private async Task AddPromptAsync()
     {
         if (_pageDialog is not null) return;
-        var dialog = new WebPageDialog("Choose a Template", ReducedMotion);
-        dialog.Section.Children.Add(DesktopSettingsPage.Row("PromptTemplateBlank", "Blank", "Start with an empty editable system prompt.", SettingsControls.AddIcon, () => dialog.Dismiss("blank")));
-        dialog.Section.Children.Add(DesktopSettingsPage.Row("PromptTemplateDefault", "Default", "Use Agora's default response rules, tool guidance, skill catalog, and active memory.", PromptGeometry, () => dialog.Dismiss("default")));
+        var dialog = new MaterialBottomSheet("Choose a Template", ReducedMotion);
+        dialog.AddOption("PromptTemplateBlank", "Blank", "Start with an empty editable system prompt.", RoundedIcons.Add, "blank");
+        dialog.AddOption("PromptTemplateDefault", "Default",
+            "Use Agora's default response rules, tool guidance, skill catalog, and active memory.", RoundedIcons.Psychology, "default");
         var choice = await OpenPageDialogAsync(dialog, dialog);
         if (choice is not null && _settingsDestination == "prompts") OpenPromptEditor(builtIn: choice == "default");
     }

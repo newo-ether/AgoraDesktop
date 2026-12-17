@@ -243,7 +243,7 @@ public partial class MainWindow
     private void ShowSessionTools(string id)
     {
         if (_conversationId != id || _configuration is not { } config) return;
-        BeginDetails("Tools");
+        BeginDetails(UiText.Get("Tools"));
         DetailScroll.Margin = new Thickness(0);
         DetailContent.Margin = new Thickness(12, 4, 12, 24);
         DetailStats.FontWeight = FontWeight.Medium;
@@ -254,9 +254,11 @@ public partial class MainWindow
         void Count()
         {
             var selected = groups.Where(g => on.Contains(g.Id)).SelectMany(g => g.Tools).ToArray();
-            DetailStats.Text = $"{selected.Length} / {groups.Sum(g => g.Tools.Count)} ({selected.Sum(t => t.Tokens)} tokens)";
+            DetailStats.Text = UiText.Get("%1$d / %2$d (%3$d tokens)").Replace("%1$d", selected.Length.ToString())
+                .Replace("%2$d", groups.Sum(g => g.Tools.Count).ToString()).Replace("%3$d", selected.Sum(t => t.Tokens).ToString());
         }
         Count();
+        bool divider = groups.Any(g => g.Tools.Count != 0);
         foreach (var group in groups.OrderBy(g => g.Tools.Count == 0))
         {
             var icon = group.Id switch
@@ -269,7 +271,25 @@ public partial class MainWindow
             };
             if (group.Tools.Count == 0)
             {
-                DetailContent.Children.Add(DesktopSettingsPage.Empty("Unavailable_" + group.Id, group.Label, "No tools available", icon));
+                if (divider)
+                {
+                    divider = false;
+                    var line = new Border { Height = 1, Margin = new Thickness(12, 8), Opacity = .3 };
+                    line.Bind(Border.BackgroundProperty, line.GetResourceObservable("OutlineVariant"));
+                    DetailContent.Children.Add(line);
+                }
+                var title = new TextBlock { Text = UiText.Get(group.Label), FontSize = 16, LineHeight = 24,
+                    FontWeight = FontWeight.Medium, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+                title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("OnSurface"));
+                var reason = new TextBlock { Text = UiText.Get(group.FeatureOff ? "Off for this session" : "No tools available"),
+                    FontSize = 11, LineHeight = 15, LetterSpacing = .5, FontWeight = FontWeight.Medium,
+                    MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+                reason.Bind(TextBlock.ForegroundProperty, reason.GetResourceObservable("Muted"));
+                var info = new StackPanel { Spacing = 2, Children = { title, reason } };
+                Grid.SetColumn(info, 2);
+                DetailContent.Children.Add(new Grid { Name = "Unavailable_" + group.Id, Opacity = .6,
+                    ColumnDefinitions = new("24,16,*"), Margin = new Thickness(12), IsHitTestVisible = false,
+                    Children = { SettingsControls.Glyph(icon), info } });
                 continue;
             }
             var tools = new StackPanel { Margin = new Thickness(40, 0, 0, 4), IsEnabled = false };
@@ -284,8 +304,9 @@ public partial class MainWindow
                 Count();
             }, fullSize: true);
             actions.Children.Add(toggle); actions.Children.Add(chevron);
-            var header = DesktopSettingsPage.Row("Expand_" + group.Id, group.Label,
-                $"{group.Tools.Count} tools ({group.Tools.Sum(t => t.Tokens)} tokens)", icon, () =>
+            var header = DesktopSettingsPage.Row("Expand_" + group.Id, UiText.Get(group.Label),
+                UiText.Get("%1$d tools (%2$d tokens)").Replace("%1$d", group.Tools.Count.ToString())
+                    .Replace("%2$d", group.Tools.Sum(t => t.Tokens).ToString()), icon, () =>
                 {
                     tools.IsEnabled = !tools.IsEnabled;
                     reveal.SetExpanded(tools.IsEnabled);
@@ -296,11 +317,11 @@ public partial class MainWindow
             var labels = ((Grid)header.Content!).Children.OfType<StackPanel>().First();
             labels.Spacing = 2;
             var meta = (TextBlock)labels.Children[1];
-            meta.FontSize = 12; meta.LineHeight = 16; meta.LetterSpacing = .5; meta.FontWeight = FontWeight.Medium;
+            meta.FontSize = 11; meta.LineHeight = 15; meta.LetterSpacing = .5; meta.FontWeight = FontWeight.Medium;
             DetailContent.Children.Add(header);
             foreach (var tool in group.Tools)
             {
-                var tokens = new TextBlock { Text = $"{tool.Tokens} tokens", FontSize = 11, LineHeight = 16,
+                var tokens = new TextBlock { Text = UiText.Get("%1$d tokens").Replace("%1$d", tool.Tokens.ToString()), FontSize = 11, LineHeight = 16,
                     LetterSpacing = .5, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
                 tokens.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
                 var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,Auto") };

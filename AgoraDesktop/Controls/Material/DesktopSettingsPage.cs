@@ -207,21 +207,23 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     public static Button Row(string name, string title, string summary, string? path, Action action, Control? trailing = null,
-        bool tonal = true, bool compactLabels = false)
+        bool tonal = true, bool compactLabels = false, string iconColor = "Primary", double headlinePadding = 0)
     {
         var row = new MaterialButton();
-        ConfigureRow(row, name, title, summary, path, trailing, tonal, compactLabels: compactLabels);
+        ConfigureRow(row, name, title, summary, path, trailing, tonal, compactLabels: compactLabels,
+            iconColor: iconColor, headlinePadding: headlinePadding);
         row.Click += (_, _) => action();
         return row;
     }
 
     private static void ConfigureRow(Button row, string name, string title, string summary, string? path, Control? trailing, bool tonal,
-        Control? preview = null, bool compactLabels = false)
+        Control? preview = null, bool compactLabels = false, string iconColor = "Primary", double headlinePadding = 0)
     {
         // Compose trims leading above the first and below the final baseline.
         // The 16/13 sp Outfit runs occupy 20/17 dp at rest.
         var labels = new StackPanel { Spacing = compactLabels ? 0 : 3, VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(new TextBlock { Text = title, FontSize = 16, LineHeight = compactLabels ? 24 : 20,
+            Padding = new Thickness(0, headlinePadding),
             LetterSpacing = compactLabels ? 0 : .5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap });
         var description = new TextBlock { Name = name + "Description", Text = summary, FontSize = compactLabels ? 14 : 13,
             LineHeight = compactLabels ? 16 : 17, LetterSpacing = compactLabels ? 0 : .25, FontWeight = FontWeight.Normal, TextWrapping = TextWrapping.Wrap,
@@ -235,7 +237,7 @@ public sealed class DesktopSettingsPage : Grid
         if (path is not null)
         {
             var icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(path), VerticalAlignment = VerticalAlignment.Center };
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(iconColor));
             content.Children.Add(icon); labelColumn = 2;
         }
         Grid.SetColumn(labels, labelColumn); content.Children.Add(labels);

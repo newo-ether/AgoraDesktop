@@ -384,7 +384,7 @@ public partial class MainWindow
 
     private Control BuildModelSearchField()
     {
-        var border = new MaterialSearchField("SettingsModelSearch", _modelSearchQuery, "Search models…");
+        var border = new MaterialSearchField("SettingsModelSearch", _modelSearchQuery, "Search models…", fullSize: true);
         var input = border.Input;
         _modelSearchInput = input;
         input.TextChanged += (_, _) =>

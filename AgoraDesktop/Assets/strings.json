@@ -12,6 +12,19 @@
     "ar": "%1$d",
     "vi": "%1$d"
   },
+  "%1$d / %2$d (%3$d tokens)": {
+    "zh": "%1$d / %2$d（%3$d tokens）",
+    "zh-Hant": "%1$d / %2$d（%3$d tokens）",
+    "es": "%1$d / %2$d (%3$d tokens)",
+    "fr": "%1$d / %2$d (%3$d tokens)",
+    "de": "%1$d / %2$d (%3$d Tokens)",
+    "ru": "%1$d / %2$d (токенов: %3$d)",
+    "pt-BR": "%1$d / %2$d (%3$d tokens)",
+    "ja": "%1$d / %2$d（%3$d トークン）",
+    "ko": "%1$d / %2$d (%3$d 토큰)",
+    "ar": "%1$d / %2$d (الرموز: %3$d)",
+    "vi": "%1$d / %2$d (%3$d token)"
+  },
   "%1$d / %2$d deleted": {
     "zh": "已删除 %1$d / %2$d",
     "zh-Hant": "已刪除 %1$d / %2$d",
@@ -139,6 +152,32 @@
     "ar": "%1$d بكسل",
     "vi": "%1$d px"
   },
+  "%1$d tools (%2$d tokens)": {
+    "zh": "%1$d 个工具（%2$d tokens）",
+    "zh-Hant": "%1$d 個工具（%2$d tokens）",
+    "es": "%1$d herramientas (%2$d tokens)",
+    "fr": "%1$d outils (%2$d tokens)",
+    "de": "%1$d Werkzeuge (%2$d Tokens)",
+    "ru": "инструментов: %1$d (токенов: %2$d)",
+    "pt-BR": "%1$d ferramentas (%2$d tokens)",
+    "ja": "%1$d 個のツール（%2$d トークン）",
+    "ko": "도구 %1$d개 (%2$d 토큰)",
+    "ar": "الأدوات: %1$d (الرموز: %2$d)",
+    "vi": "%1$d công cụ (%2$d token)"
+  },
+  "%1$d tokens": {
+    "zh": "%1$d tokens",
+    "zh-Hant": "%1$d tokens",
+    "es": "%1$d tokens",
+    "fr": "%1$d tokens",
+    "de": "%1$d Tokens",
+    "ru": "токенов: %1$d",
+    "pt-BR": "%1$d tokens",
+    "ja": "%1$d トークン",
+    "ko": "%1$d 토큰",
+    "ar": "الرموز: %1$d",
+    "vi": "%1$d token"
+  },
   "%1$d tools enabled": {
     "zh": "已启用 %1$d 个工具",
     "zh-Hant": "已啟用 %1$d 個工具",
@@ -177,6 +216,32 @@
     "ko": "이 기기에서 %1$s 사용",
     "ar": "%1$s على هذا الجهاز",
     "vi": "%1$s trên thiết bị này"
+  },
+  "%1$s · %2$s tokens": {
+    "zh": "%1$s · %2$s tokens",
+    "zh-Hant": "%1$s · %2$s tokens",
+    "es": "%1$s · %2$s tokens",
+    "fr": "%1$s · %2$s tokens",
+    "de": "%1$s · %2$s Tokens",
+    "ru": "%1$s · токенов: %2$s",
+    "pt-BR": "%1$s · %2$s tokens",
+    "ja": "%1$s · %2$s トークン",
+    "ko": "%1$s · 토큰 %2$s개",
+    "ar": "%1$s · %2$s رمز",
+    "vi": "%1$s · %2$s token"
+  },
+  "%1$s · %2$s token": {
+    "zh": "%1$s · %2$s tokens",
+    "zh-Hant": "%1$s · %2$s tokens",
+    "es": "%1$s · %2$s token",
+    "fr": "%1$s · %2$s token",
+    "de": "%1$s · %2$s Token",
+    "ru": "%1$s · токен: %2$s",
+    "pt-BR": "%1$s · %2$s token",
+    "ja": "%1$s · %2$s トークン",
+    "ko": "%1$s · 토큰 %2$s개",
+    "ar": "%1$s · %2$s رمز",
+    "vi": "%1$s · %2$s token"
   },
   "%1$s, stored on this device": {
     "zh": "%1$s，保存在本机",
@@ -8246,6 +8311,19 @@
     "ko": "꺼짐",
     "ar": "متوقف",
     "vi": "Tắt"
+  },
+  "Off for this session": {
+    "zh": "本会话未开启",
+    "zh-Hant": "本會話未開啟",
+    "es": "Desactivado en esta sesión",
+    "fr": "Désactivé pour cette session",
+    "de": "In dieser Sitzung aus",
+    "ru": "Отключено в этом сеансе",
+    "pt-BR": "Desativado nesta sessão",
+    "ja": "このセッションではオフ",
+    "ko": "이 세션에서 꺼짐",
+    "ar": "متوقف لهذه الجلسة",
+    "vi": "Tắt trong phiên này"
   },
   "Off means the task only runs when you tap Run now.": {
     "ar": "عند إيقافه، لا تُشغَّل المهمة إلا عند النقر على «تشغيل الآن».",
