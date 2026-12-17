@@ -55,7 +55,7 @@
           <SolidColorBrush x:Key="DisabledErrorInk">#61BA1A1A</SolidColorBrush>
           <SolidColorBrush x:Key="Error">#BA1A1A</SolidColorBrush>
           <SolidColorBrush x:Key="TableSurface">#05181D17</SolidColorBrush>
-          <SolidColorBrush x:Key="CodeSurface">#E1E5DB</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceContainerLow">#F1F5EB</SolidColorBrush>
           <SolidColorBrush x:Key="Hover">#14424940</SolidColorBrush>
           <SolidColorBrush x:Key="PlaceholderInk">#99424940</SolidColorBrush>
           <SolidColorBrush x:Key="EmptyIconInk">#66424940</SolidColorBrush>
@@ -113,7 +113,7 @@
           <SolidColorBrush x:Key="DisabledErrorInk">#61FFB4AB</SolidColorBrush>
           <SolidColorBrush x:Key="Error">#FFB4AB</SolidColorBrush>
           <SolidColorBrush x:Key="TableSurface">#05E0E4DB</SolidColorBrush>
-          <SolidColorBrush x:Key="CodeSurface">#252923</SolidColorBrush>
+          <SolidColorBrush x:Key="SurfaceContainerLow">#191D17</SolidColorBrush>
           <SolidColorBrush x:Key="Hover">#14C2C9BD</SolidColorBrush>
           <SolidColorBrush x:Key="PlaceholderInk">#99C2C9BD</SolidColorBrush>
           <SolidColorBrush x:Key="EmptyIconInk">#66C2C9BD</SolidColorBrush>

@@ -94,8 +94,15 @@ public partial class MainWindow
             var command = Body(shell.Summary);
             command.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"); command.FontSize = 13; command.LineHeight = 20;
             command.TextWrapping = TextWrapping.NoWrap;
-            stack.Children.Add(new ScrollViewer { MaxHeight = 200, Padding = new Thickness(12), Content = command,
-                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
+            command.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+            var code = new Border
+            {
+                CornerRadius = new CornerRadius(24), ClipToBounds = true,
+                Child = new ScrollViewer { MaxHeight = 200, Padding = new Thickness(12), Content = command,
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }
+            };
+            code.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
+            stack.Children.Add(code);
             var trust = new CheckBox { Name = "TrustShellServer", Content = new TextBlock {
                 Text = "Trust this server for this app session", TextWrapping = TextWrapping.Wrap },
                 Classes = { "interactionChoice" }, IsChecked = _shellTrust.GetValueOrDefault(shell.Id) };

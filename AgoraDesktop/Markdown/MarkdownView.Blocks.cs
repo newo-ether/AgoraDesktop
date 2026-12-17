@@ -17,14 +17,17 @@ public sealed partial class MarkdownView
     private Control CodeControl(CodeBlock code)
     {
         string value = code.Lines.ToString();
-        string language = code is FencedCodeBlock fenced ? (fenced.Info ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "" : "";
+        string language = code is FencedCodeBlock fenced
+            ? fenced.Info?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.ToUpperInvariant() ?? "CODE"
+            : "CODE";
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,40"), Margin = new Thickness(8, 0) };
         var label = new TextBlock { Text = language, FontSize = 12, LineHeight = 16, FontWeight = FontWeight.Medium, LetterSpacing = .5,
             Margin = new Thickness(8, 0, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center };
-        label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ActionInk")); header.Children.Add(label);
+        label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted")); header.Children.Add(label);
         var copy = new Button { Name = "CopyCode", Classes = { "preview" }, Width = 40, Height = 40, Padding = default, CornerRadius = new CornerRadius(20),
             Content = new WebIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse("M15 20 H5 V7 C5 6.45 4.55 6 4 6 H4 C3.45 6 3 6.45 3 7 V20 C3 21.1 3.9 22 5 22 H15 C15.55 22 16 21.55 16 21 V21 C16 20.45 15.55 20 15 20 z M20 16 V4 C20 2.9 19.1 2 18 2 H9 C7.9 2 7 2.9 7 4 V16 C7 17.1 7.9 18 9 18 H18 C19.1 18 20 17.1 20 16 z M18 16 H9 V4 H18 V16 z") } };
+        copy.Bind(Button.ForegroundProperty, this.GetResourceObservable("Muted"));
         Avalonia.Automation.AutomationProperties.SetName(copy, "Copy code");
         copy.Click += async (_, e) =>
         {
@@ -34,6 +37,7 @@ public sealed partial class MarkdownView
         };
         Grid.SetColumn(copy, 1); header.Children.Add(copy);
         var body = PlainText(value);
+        body.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
         // Indentation and fences are absent from the displayed code.
         var positions = new int[value.Length];
         int at = 0;
@@ -53,7 +57,7 @@ public sealed partial class MarkdownView
         var stack = new StackPanel { Children = { header, scroll } };
         var surface = new Border { Name = "MarkdownCodeBlock", CornerRadius = new CornerRadius(24), Child = stack,
             Margin = new Thickness(0, 8) };
-        surface.Bind(BackgroundProperty, this.GetResourceObservable("CodeSurface"));
+        surface.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
         return surface;
     }
 
