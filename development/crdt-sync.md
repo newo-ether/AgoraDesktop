@@ -40,6 +40,27 @@ or a successful transfer cannot determine membership or execution authority.
 
 ## 2. First use and New Chat
 
+### Personal identity and enrollment
+
+The first release connects devices belonging to one person. Generate a local
+key-based identity without a hosted account, offer a recovery key and use QR
+pairing to authorize a new installation. Give each installation its own identity
+so that one device can be revoked separately. Keep identity and device distinct
+for future collaboration. Multi-user sharing is outside this release.
+
+For an ordinary **shared** root, preselect all currently trusted devices.
+The owner can exclude individual devices per conversation. Show that audience
+before sharing. Explicit exclusions survive reconnects, relay changes and bulk
+enrollment. Trust alone never turns a local conversation into a shared one.
+
+During pairing, offer **All eligible history**, **Selected conversations** or
+**Future conversations only**. Require a deliberate choice before granting
+historical access. Only eligible shared roots can be included. An explicit
+restriction, including a Dispatch restricted to two devices, takes precedence.
+Future-only enrollment excludes later replies to old roots too. A late upload
+of a root created offline before enrollment must preserve its original audience.
+Do not infer enrollment from arrival time or a device's clock.
+
 ### Defaults
 
 | Control or action | Initial behavior | Effect of a later change |
@@ -105,8 +126,22 @@ on Android. Keep the unread marker reserved for unread generation results.
 | **Pause sync** on this device | Keep history, local changes and membership. Mark pending edits. | Other devices continue. No deletion or revocation is sent. |
 | **Save a local copy** | Create an independent local root with new identities and its own media references. Leave the shared original intact. | No change to the original. Future edits to the copy stay local. |
 | **Remove from this device** | Evict this copy and remember the exclusion across restart. Offer to reopen it explicitly. | Keep the shared history and membership. This is not a security revocation. |
-| **Revoke device access** | Change authorization through the membership service. | Prevent future access after the change takes effect. Previously received plaintext cannot be recalled. |
-| **Delete for all devices** | Identify the audience and require explicit confirmation. Immediately hide the root here and record its deletion. | Close this incarnation on replicas as they receive the deletion. Show pending delivery while offline. |
+| **Revoke device access** | Record an authorized membership change. | Prevent future access after the change takes effect. Previously received plaintext cannot be recalled. |
+| **Move to Trash** | Default shared deletion. Show the affected devices, confirm and move the root out of the Drawer. | Replicate the deletion to all members. Show pending delivery while offline. |
+
+### Shared Trash
+
+Keep a deleted shared conversation in Trash for **30 days**. Allow early
+permanent deletion with separate confirmation. A device that learns of the
+deletion late must honor the original deadline. Restore creates a new identity
+within the authorized audience. No stale replica can reopen the old identity.
+
+Keep concurrent offline additions in a separate recovery record. Let the user
+inspect and save them as a new conversation. They never undo deletion or
+automatically republish the old transcript. After permanent deletion, block
+old content from re-entering shared storage. Preserve previously unseen local
+work for local review without retrieving purged history. Retain enough deletion
+metadata to reject stale changes even after content leaves Trash.
 
 A local-only chat keeps the existing local Delete action. For shared chats,
 show the scope in the destructive action itself. Do not attach remote deletion
@@ -128,7 +163,7 @@ backup defaults remain unchanged.
 | Conversation and message graph | Replicate stable identities, parent edges, authorship, candidate groups, settled run records, terminal outcomes and portable source metadata. Include branches that are not currently selected. |
 | Title, pin, model and instructions | Sync portable values and references within the authorized scope. Record the versions used for each run. Resolve account and model mappings locally before a new request. |
 | Todo, Goal, plan and Compact | Sync conversation state and immutable historical snapshots. Keep each summary bound to its exact source path and covered inputs. |
-| Attachments and tool results | Sync permitted content and references. Separate text availability from media availability. Never substitute a device-local path for transferable content. |
+| Attachments and tool results | Automatically sync text, permitted thumbnails and small attachments. Fetch large originals on demand. Let the user configure download policy. A preview never proves the original is available. Never send a device-local path as a transferable attachment. |
 | Open branch, scroll, unread, drafts, local indexes and embeddings | Device-local. An explicit handoff can point at a path without changing another device's current view. |
 | Credentials, device paths, execution grants, Shell confirmation, pending tool calls, task triggers and live workers | Stay with their owner. Historical descriptions and outcomes cannot restore authority. |
 | Presence, streaming previews and progress | Transient, read-only and replaceable. Discard stale previews after terminal history arrives. |
@@ -163,6 +198,7 @@ and message arrival order never decide whose unseen work to discard.
 | I10 · Access | Pairing, reading, writing, running and using tools are separate grants. A stale or unknown authorization cannot widen access or authorize a new command. |
 | I11 · Media safety | Never reclaim the last required copy of a referenced attachment. Check branches, linked agents, independent copies, drafts, queues and pending transfers. |
 | I12 · Honest status | Differentiate saved locally, relayed, received, applied, media available and execution complete. Only show a claim supported by the corresponding acknowledgement. |
+| I13 · Peer independence | Reachable authorized peers can exchange changes directly without a fixed host. Hosting or forwarding data grants no additional membership, merge authority or execution permission. |
 
 ### Concurrent actions on the same conversation
 
@@ -179,7 +215,7 @@ and message arrival order never decide whose unseen work to discard.
 | Compact or Recompact versus continued chat | Preserve the original messages. Apply only a summary whose recorded inputs match the selected path. Never count overlapping summaries twice. Removing a summary removes only that boundary. |
 | Delete branch versus reply below it | Hide the deleted subtree. Preserve unseen concurrent additions for explicit recovery outside the active path. Never reattach them to a different parent. |
 | Delete the last visible branch versus an unseen sibling | Record branch deletion only. The chat may disappear locally while empty. The new sibling is still valid when it arrives. |
-| Delete for all versus offline edits | The deletion wins for the old incarnation. Keep recoverable concurrent work separate under the applicable retention policy. Never recreate the root in the Drawer automatically. |
+| Move to Trash versus offline edits | The deletion wins for the old incarnation. Keep concurrent work separately recoverable as specified in section 3. Never recreate the root in the Drawer automatically. |
 | Delete source versus independent Fork | A committed Fork remains usable with its own references. A pending copy cannot be presented as complete. |
 
 **Worked example.** The phone and PC both know answer M. The phone goes
@@ -191,8 +227,24 @@ storage would produce identical empty tables in both cases.
 
 ## 6. Dispatch and live generation
 
-**Sync controls who receives history. Dispatch controls who can run a request.** The two can share paired device identities and transport.
+**Sync controls who receives history. Dispatch controls who can run a request.**
+The two can share paired device identities and transport.
 They have different authorization, delivery and recovery rules.
+
+### Capability ceiling and consent
+
+Support levels through **L3**. A user may start a remote chat (L1) or continue
+an authorized branch remotely (L2). An agent may invoke a restricted tool to
+submit a task to a named device (L3). This does not grant general remote
+session management (L4) or recursive agent delegation (L5). Limit status,
+cancellation and stop operations to authorized requests and their exact runs.
+
+The target sets **Allow**, **Ask** or **Deny** per requesting device and
+capability. Distinguish direct user requests from agent requests. Authorize
+generation, local files, Shell and MCP separately. Default to **Ask** for a
+new request and withhold tool access until granted. No confirmation means no
+approval. A denial or stricter local policy always wins. A remote agent cannot
+claim user origin, bypass local confirmation or delegate onward.
 
 ### A phone asks a PC to start a new conversation
 
@@ -200,9 +252,9 @@ They have different authorization, delivery and recovery rules.
    one request ID with the immutable input, target installation, scope and
    attachment references. Show one pending item. Do not start a local run.
 2. The PC checks the authenticated sender, current permissions, audience,
-   expiry, input, model and dependencies. Require target confirmation by
-   default. First-edition requests are user initiated and require an online
-   target at acceptance. No unattended offline queue or automatic rerouting.
+   expiry, input, model and dependencies. Apply the target's consent rules.
+   Acceptance requires the intended target online. No unattended offline
+   queue or automatic rerouting.
 3. The target durably binds the request to the root, input and run before
    starting work. A repeat of the same request returns its existing receipt.
    A different payload with that ID is rejected. Admission and cancellation
@@ -235,12 +287,40 @@ They have different authorization, delivery and recovery rules.
   attempts to stop affected work and suppresses further unauthorized delivery.
   Report any uncertainty about work already performed. Preserve deduplication
   evidence for as long as an old request can be accepted.
-- A future **Continue on another device** must bind to the exact selected path
+- **Continue on another device** must bind to the exact selected path
   and input versions. If the target lacks access, is busy or cannot reconstruct
   the context, report why. Never silently share the entire source, change models,
   append to another head, create a Fork or choose a different target.
 
 ## 7. Offline operation, privacy and recovery
+
+### Peer-to-peer sync and optional availability
+
+Direct exchange is the baseline. A reachable pair can synchronize without a
+designated primary, an official server or an elected always-on device. Local
+writes never wait for a particular host. Devices independently verify and
+merge the same changes regardless of the path they took.
+
+| Role | What it can do | What it cannot infer from this role |
+| --- | --- | --- |
+| Ordinary peer | Read and exchange its authorized conversation replicas when reachable. | Access to other roots or permission to run a task. |
+| Always-on peer | Any capable device can opt in to stay available and forward authorized changes between non-overlapping sessions. | Extra access, priority in conflicts, automatic Dispatch authority or a promise of uninterrupted availability. |
+| Optional self-hosted relay | Store and forward encrypted, recipient-bound data without joining the conversation. | Content keys, a vote on history, permission to run commands or proof of recipient delivery. |
+
+**Example.** A phone sends an edit to a trusted desktop and disconnects.
+Later a laptop receives it from that desktop. If the desktop goes offline,
+the phone and laptop can still exchange changes whenever directly reachable.
+If the desktop was excluded from this chat, it cannot fetch the chat as a
+replica. Its owner could separately host a relay that forwards only ciphertext.
+Running both roles on one computer never combines their permissions.
+
+With no direct path or available intermediary holding the missing changes,
+show pending sync and retry later. A peer can supply only data it retained.
+An always-on peer with a thumbnail cannot serve an absent original. A relay
+receipt never means a peer applied the edit or accepted a Dispatch request.
+Disabling always-on operation does not unpair the device or remove history.
+
+### Durability and recovery
 
 - Reads and ordinary local edits work offline. On reconnect, validate current
   access before sending queued changes. If authorization was lost, preserve
@@ -288,6 +368,12 @@ delivery, duplicated records, interruptions, clock skew and a third stale replic
 | T10 | Cancel before delivery, send Stop after completion and interrupt a target during a tool call. | No cancelled admission, no later run stopped and no blind tool retry. | I07, I08 |
 | T11 | Revoke a device while it is offline. Reconnect with stale grants and a restored archive. | No automatic new authorization, replayed command or upload to a broader audience. | I06, I10 |
 | T12 | Interrupt local commit, receipt persistence and media download at each boundary. | No acknowledged edit lost, premature applied status or use of an unverified attachment. | I09, I11, I12 |
+| T13 | Pair a new device under each history option. Exclude it from one root and deliver a delayed edit to that root. | Only selected eligible history arrives. The future-only device sees no later replies to earlier roots. No exclusion is bypassed. | I01, I10 |
+| T14 | Send an edit from phone to desktop. Disconnect the phone and connect the laptop. Then switch off the desktop and reconnect the other two peers directly. | The edit reaches the laptop. Direct sync continues without the desktop. Repeating the same change through the relay creates no duplicate. | I02, I03, I13 |
+| T15 | Exclude the always-on device from a chat. Run a separate relay on that host and disconnect all other peers in turn. | Only the relay can hold the excluded chat's ciphertext there. No content keys, visible replica or execution privilege are granted. With no path, edits stay pending. | I10, I12, I13 |
+| T16 | Delete while a replica edits offline. Reconnect during the 30-day window, then repeat after early permanent deletion. | Trash and the separate recovery record never resurrect the original. A stale delivery cannot reset the deadline or republish purged data. | I06, I11 |
+| T17 | Allow direct user requests, deny agent requests and require Shell approval. Then permit one L3 request and attempt onward delegation. | The target enforces each grant independently. No implicit Shell access or L4/L5 authority. | I07, I08, I10 |
+| T18 | Sync a thumbnail, a small file and a large video. Disconnect the only holder of the original. | Text and small files remain usable. The missing video stays visibly pending when requested. No request silently omits a required file. | I11, I12 |
 
 ## 9. Decisions still open
 
@@ -296,9 +382,8 @@ ships. The defaults above permit design and testing without presuming consent.
 
 | Decision | Constraint already settled |
 | --- | --- |
-| Audience picker for ordinary shared chats | A trusted group, explicit per-chat devices or a group with exceptions remain options. Pairing alone cannot disclose history. A change in recipients must be visible and authorized. |
-| Device enrollment, key recovery and revocation | Define identity verification, key rotation, offline authorization freshness and whether a new device may receive earlier history. No automatic recovery of execution grants. |
-| Deletion recovery and retention | Decide recovery window, permanent purge UX and replica retirement. Preserve the no-resurrection rule independently of physical retention. |
-| Network and cost | Decide relay hosting, direct peer transport, mobile background behavior and transfer limits. Do not claim real-time delivery without evidence. |
-| Dispatch extensions | Decide queued offline requests, explicit continuation, temporary result-only handoff and agent-initiated commands separately. None is implicitly enabled. |
+| Membership and recovery protocol | Define device verification, revocation during partitions, key rotation, recovery-key handling and the causal boundary for enrollment. Preserve per-root exclusions. |
+| Deletion and compaction | Define how devices agree on the 30-day deadline under clock skew, protect late local additions, retire replicas and collect encrypted storage safely. |
+| Peer reachability and resources | Specify discovery, NAT traversal, relay quotas, background lifetimes, mobile data limits and the configurable small-file threshold. |
+| Delivery extensions | Decide whether to add expiring offline commands or temporary result-only handoff. The first edition requires online acceptance and stops at L3. |
 | Interoperability | Choose the CRDT representation, canonical encoding, version negotiation, stable tie-breakers and shared Kotlin/C# test vectors before implementing the wire protocol. |
