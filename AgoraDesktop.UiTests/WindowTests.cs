@@ -87,6 +87,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 root["titleGenerationEnabled"] = false;
                 root["desktopAutoUpdateCheck"] = false;
             });
+            SeedImageTool(runtime.Paths);
             var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
             desktop.MainWindow = window;
             window.Show();
@@ -100,6 +101,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 await tests.NewChatAsync();
                 if (narrow) runtime.Settings.Update(root => root["toolCallDisplayMode"] = "timeline");
                 await tests.ToolAsync(narrow);
+                await tests.ImageToolAsync(narrow);
                 if (!narrow) await tests.AboutAsync();
                 Check(provider.Requests == 4, "only the expected model requests were made");
             }
@@ -252,14 +254,19 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         }
         bool HasText(string value) => Details.GetVisualDescendants().OfType<SelectableTextBlock>()
             .Any(text => text.Text?.Contains(value, StringComparison.Ordinal) == true);
+        var panel = Find<StackPanel>("ToolDetailPanel");
         Check(HasText("value"), "partial arguments");
         await response.PushAsync(new { tool_calls = new[] { new { index = 0, function = new { arguments = "12345}" } } } });
         await UntilAsync(() => HasText("12345"), "tool arguments grew without reopening");
+        var argument = Details.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == "12345");
+        argument.SelectionStart = 1;
+        argument.SelectionEnd = 3;
         // An unknown test tool exercises the registry's failure response without executing an action.
         await response.EndToolsAsync();
         await using var followUp = await provider.NextAsync().WaitAsync(Limit);
         await UntilAsync(() => Details.GetVisualDescendants().OfType<TextBlock>()
             .Any(text => text.Text?.Contains("unavailable", StringComparison.OrdinalIgnoreCase) == true), "error shown in place");
+        Check(panel.IsLoaded && argument.IsLoaded && argument.SelectedText == "23", "selection survives a tool result");
         await followUp.FinishAsync("The test tool was unavailable.");
         await CloseDetailsAsync();
     }

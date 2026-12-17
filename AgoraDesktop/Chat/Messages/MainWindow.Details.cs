@@ -23,35 +23,12 @@ public partial class MainWindow
             ((MarkdownView)DetailContent.Children[0]).Update(StringValue(segment, "content"), streaming);
             return;
         }
-        // Replace the tool projection in a single layout pass without resetting the scroll viewer.
-        DetailContent.Children.Clear();
-        string state = StringValue(segment, "toolState");
-        if (state is "failed" or "stopped")
-        {
-            var terminal = AnswerText(state == "stopped" ? "Stopped" : StringValue(segment, "toolResult", "Tool failed"));
-            terminal.Bind(ForegroundProperty, this.GetResourceObservable("FaintInk")); DetailContent.Children.Add(terminal); return;
-        }
-        string arguments = StringValue(segment, "toolArgs");
-        string result = StringValue(segment, "toolResult", StringValue(segment, "content"));
-        if (arguments.Length != 0) AddDetailBlock("Arguments", arguments);
-        if (result.Length != 0 && !DisplaySearchResults(segment, result)) AddDetailBlock("Result", result);
-        if (ToolAttachments([segment], _pageDialog) is { } images) DetailContent.Children.Add(images);
+        if (DetailContent.Children.Count == 0)
+            DetailContent.Children.Add(new ToolDetailPanel(this) { Name = "ToolDetailPanel" });
+        var panel = (ToolDetailPanel)DetailContent.Children[0];
+        panel.Update(segment, Agora.Execution.ToolDetails.Project(segment, UiText.Language));
     }
-    private void AddDetailBlock(string label, string text)
-    {
-        var section = new StackPanel { Spacing = label == "Result" ? 6 : 5,
-            Margin = new Thickness(0, 0, 0, label == "Arguments" ? 18 : 0) };
-        var heading = new TextBlock { Text = label, FontSize = 12, LineHeight = 17, FontWeight = FontWeight.SemiBold };
-        heading.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-        section.Children.Add(heading);
-        string display = text;
-        try { using var json = JsonDocument.Parse(text); display = JsonSerializer.Serialize(json.RootElement, new JsonSerializerOptions { WriteIndented = true }); }
-        catch (JsonException) { }
-        var body = ThoughtText(display); body.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono");
-        body.LineHeight = 19;
-        section.Children.Add(body);
-        DetailContent.Children.Add(section);
-    }
+
     private void ShowSelectableText(string text)
     {
         BeginDetails(UiText.Get("Select Text"));

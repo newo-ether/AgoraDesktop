@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Text.Json;
 using Agora.Storage;
+using Agora.Execution;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -11,8 +12,10 @@ public partial class MainWindow
 {
     // The ordinal is the same one used by the inline presenters. Content is mutable and
     // two adjacent thoughts can have identical text, so it cannot serve as an identifier.
-    private sealed class SegmentSheet(StoredMessage row, JsonElement[] items, string title)
+    private sealed class SegmentSheet(StoredMessage row, JsonElement[] items, string title, int start = 0, bool grouped = false)
     {
+        public int Start { get; } = start;
+        public bool Grouped { get; } = grouped;
         public StoredMessage Row = row;
         public JsonElement[] Items = items;
         public string Title = title;
@@ -27,8 +30,8 @@ public partial class MainWindow
 
     private void ShowGroupDetails(StoredMessage row, JsonElement selected, int index)
     {
-        BeginDetails(SegmentTitle(selected));
         var sheet = new SegmentSheet(row, AssistantBlocks(row).Where(IsInfoSegment).ToArray(), "") { Selected = index };
+        BeginDetails(ToolCards.Title(selected, UiText.Language, sheet.Items, index));
         _segmentSheet = sheet;
         RenderSegmentDetails(selected, sheet.Live);
     }
@@ -41,7 +44,7 @@ public partial class MainWindow
         if (current == null || current.RunId != sheet.Row.RunId) { HideDetails(); return; }
 
         var blocks = AssistantBlocks(current);
-        var items = blocks.Where(IsInfoSegment).ToArray();
+        var items = sheet.Grouped ? ToolCards.SheetGroup(blocks, sheet.Start) : blocks.Where(IsInfoSegment).ToArray();
         if (items.Length == 0) { HideDetails(); return; }
         var previous = sheet.Items;
         bool wasLive = sheet.Live;
@@ -49,7 +52,8 @@ public partial class MainWindow
         sheet.Items = items;
         bool lastIsDetail = IsInfoSegment(blocks.Last(block => IsInfoSegment(block) ||
             StringValue(block, "type") == "answer" && !string.IsNullOrWhiteSpace(StringValue(block, "content"))));
-        sheet.Title = GroupTitle(current, items, sheet.Live && lastIsDetail).Title;
+        sheet.Title = ToolCards.Group(current, items, sheet.Live && lastIsDetail &&
+            sheet.Start + items.Length == blocks.Count(IsInfoSegment), UiText.Language).Title;
         if (sheet.Selected is not { } index)
         {
             UpdateDetailList(sheet);
@@ -65,23 +69,16 @@ public partial class MainWindow
             return;
         }
         if (wasLive == sheet.Live && JsonElement.DeepEquals(items[index], previous[index])) return;
-        DetailTitle.Text = SegmentTitle(items[index]);
+        DetailTitle.Text = ToolCards.Title(items[index], UiText.Language, items, index);
         RenderSegmentDetails(items[index], sheet.Live);
     }
 
-    private string SegmentTitle(JsonElement segment) => StringValue(segment, "type") switch
-    {
-        "tool" or "hosted_tool" => SearchOrToolTitle(segment),
-        "transcription" => "Image transcription",
-        _ => "Thinking"
-    };
-
     private void DetailBackClick(object? sender, RoutedEventArgs e) { e.Handled = true; BackDetails(); }
 
-    private void ShowGroupList(string title, StoredMessage row, JsonElement[] segments)
+    private void ShowGroupList(string title, StoredMessage row, JsonElement[] segments, int start)
     {
         BeginDetails(title);
-        var sheet = new SegmentSheet(row, segments, title);
+        var sheet = new SegmentSheet(row, segments, title, start, grouped: true);
         _segmentSheet = sheet;
         RenderDetailList(sheet, false);
     }
@@ -119,7 +116,7 @@ public partial class MainWindow
         sheet.Selected = index;
         sheet.ListOffset = DetailScroll.Offset;
         DetailBack.IsVisible = true;
-        DetailTitle.Text = SegmentTitle(sheet.Items[index]);
+        DetailTitle.Text = ToolCards.Title(sheet.Items[index], UiText.Language, sheet.Items, index);
         BeginDetailPageChange(true);
         DetailScroll.Margin = new Thickness(24, 4, 24, 32);
         DetailScroll.Offset = default;
@@ -149,8 +146,8 @@ public partial class MainWindow
             var segment = sheet.Items[index];
             bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";
             button.SetCompact(false, DesktopSettingsPage.GroupCorners(index, sheet.Items.Length));
-            button.Update(sheet.Row, segment, SegmentTitle(segment),
-                tool ? ToolSummary(segment) : StringValue(segment, "content"), tool, false, reduced);
+            button.Update(sheet.Row, segment, ToolCards.Title(segment, UiText.Language, sheet.Items, index),
+                tool ? ToolLabels.Summary(segment, UiText.Language) : StringValue(segment, "content"), tool, sheet.Live && index == sheet.Items.Length - 1, reduced);
         }
     }
 

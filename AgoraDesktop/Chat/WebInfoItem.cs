@@ -13,6 +13,16 @@ namespace AgoraDesktop;
 public sealed class WebInfoItem : MaterialButton
 {
 
+    internal const string ImageGeometry = "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2M8.9 13.98l2.1 2.53l3.1-3.99c.2-.26.6-.26.8.01l3.51 4.68a.5.5 0 0 1-.4.8H6.02c-.42 0-.65-.48-.39-.81L8.12 14c.19-.26.57-.27.78-.02";
+
+    private static string ToolGeometry(JsonElement segment) => Agora.Execution.ToolLabels.Kind(segment) switch
+    {
+        "TODO_READ" or "TODO_UPDATE" => "M22 8c0-.55-.45-1-1-1h-7c-.55 0-1 .45-1 1s.45 1 1 1h7c.55 0 1-.45 1-1m-9 8c0 .55.45 1 1 1h7c.55 0 1-.45 1-1s-.45-1-1-1h-7c-.55 0-1 .45-1 1M10.47 4.63c.39.39.39 1.02 0 1.41l-4.23 4.25c-.39.39-1.02.39-1.42 0L2.7 8.16a.996.996 0 1 1 1.41-1.41l1.42 1.42l3.54-3.54c.38-.38 1.02-.38 1.4 0m.01 8.01c.39.39.39 1.02 0 1.41L6.25 18.3c-.39.39-1.02.39-1.42 0L2.7 16.16a.996.996 0 1 1 1.41-1.41l1.42 1.42l3.54-3.54c.38-.38 1.02-.38 1.41.01",
+        "PHONE" => "M6 20V4V6v7v7ZM15.93 23Q15.28 23 14.7 22.74T13.7 22L8.65 15.95L9.78 14.8q.45-.45 1.1-.56q.65-.11 1.23.19L15 15.88V7h2q1.65 0 2.83 1.17T21 11v8q0 1.65-1.17 2.82T17 23H15.93ZM6 22Q5.18 22 4.59 21.41T4 20V4Q4 3.17 4.59 2.59T6 2h9q.83 0 1.41.59T17 4V7H15V4H6V20h6.03l1.68 2H6ZM11.21 6.71Q11.5 6.43 11.5 6T11.21 5.29T10.5 5Q10.08 5 9.79 5.29T9.5 6T9.79 6.71T10.5 7T11.21 6.71ZM15.93 21H17q.82 0 1.41-.57T19 19V11Q19 10.17 18.41 9.59T17 9V19.13L11.7 16.45l3.45 4.2q.15.18.35.26T15.93 21Z",
+        var name when name.StartsWith("SUBAGENT_", StringComparison.Ordinal) => "M17 11h3a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3a2 2 0 0 0-2 2v1H9.01V5a2 2 0 0 0-2-2H4c-1.1 0-2 .9-2 2v4a2 2 0 0 0 2 2h3a2 2 0 0 0 2-2V8h2v7.01c0 1.65 1.34 2.99 2.99 2.99H15v1a2 2 0 0 0 2 2h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2h-3a2 2 0 0 0-2 2v1h-1.01c-.54 0-.99-.45-.99-.99V8h2v1c0 1.1.9 2 2 2",
+        _ => MainWindow.BuildGeometry
+    };
+
     private readonly TextBlock _title = new() { FontSize = 12, LineHeight = 17,
         FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly WebCrossfadeText _summary = new("", 12, 17, FontWeight.Normal);
@@ -65,12 +75,12 @@ public sealed class WebInfoItem : MaterialButton
         _title.Text = title;
         bool transcription = segment.TryGetProperty("type", out var type) && type.GetString() == "transcription";
         _icon.Viewport = tool || transcription ? 24 : 960;
-        _icon.Data = StreamGeometry.Parse(tool ?
-            "M12.09 2.91 C10.08 0.9 7.07 0.49 4.65 1.67 L8.28 5.3 C8.67 5.69 8.67 6.32 8.28 6.71 L6.69 8.3 C6.3 8.7 5.67 8.7 5.28 8.3 L1.65 4.67 C0.48 7.1 0.89 10.09 2.9 12.1 C4.76 13.96 7.48 14.45 9.79 13.58 L17.75 21.54 C18.78 22.57 20.44 22.57 21.46 21.54 C22.49 20.51 22.49 18.85 21.46 17.83 L13.54 9.9 C14.46 7.56 13.98 4.8 12.09 2.91 z" : transcription ?
-            "M21 19 V5 C21 3.9 20.1 3 19 3 H5 C3.9 3 3 3.9 3 5 V19 C3 20.1 3.9 21 5 21 H19 C20.1 21 21 20.1 21 19 z M8.9 13.98 L11 16.51 L14.1 12.52 C14.3 12.26 14.7 12.26 14.9 12.53 L18.41 17.21 C18.66 17.54 18.42 18.01 18.01 18.01 H6.02 C5.6 18.01 5.37 17.53 5.63 17.2 L8.12 14 C8.31 13.74 8.69 13.73 8.9 13.98 z" : MainWindow.ThoughtGeometry);
+        _icon.Data = StreamGeometry.Parse(tool ? ToolGeometry(segment) :
+            transcription ? ImageGeometry : MainWindow.ThoughtGeometry);
         string state = segment.TryGetProperty("toolState", out var property) ? property.GetString() ?? "" : "";
         bool crossfade = tool && _state is not null && _state != state;
         string flat = summary.Replace('\n', ' ');
+        if (transcription && flat.Length == 0) flat = "Image transcription is empty.";
         if (!tool && !transcription && streaming)
         {
             var points = flat.EnumerateRunes().ToArray();

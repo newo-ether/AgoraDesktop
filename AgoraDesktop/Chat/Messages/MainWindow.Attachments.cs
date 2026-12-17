@@ -20,16 +20,6 @@ public partial class MainWindow
     private Control? UserAttachments(StoredMessage row, bool hasText)
         => AttachmentStrip(MessageAttachments.Read(row), hasText);
 
-    private Control? ToolAttachments(IEnumerable<JsonElement> blocks, WebPageDialog? parent = null)
-    {
-        var items = blocks.Where(b => b.TryGetProperty("toolImages", out var images) && images.ValueKind == JsonValueKind.Array)
-            .SelectMany(b => b.GetProperty("toolImages").EnumerateArray())
-            .Where(x => x.ValueKind == JsonValueKind.Object)
-            .Select(x => StringValue(x, "path")).Where(path => path.Length > 0)
-            .Select(path => new MessageAttachment(path, System.IO.Path.GetFileName(path), "image", false)).ToArray();
-        return AttachmentStrip(items, true, parent);
-    }
-
     private Control? AttachmentStrip(IReadOnlyList<MessageAttachment> attachments, bool hasText, WebPageDialog? parent = null)
     {
         if (attachments.Count == 0) return null;

@@ -92,14 +92,6 @@ public sealed class WebInfoGroup : Panel
         DetachedFromVisualTree += (_, _) => { _motion.Stop(); _titleTimer?.Stop(); };
     }
 
-    internal static string DurationTitle(long ms, bool live)
-    {
-        long seconds = ms / 1000;
-        var duration = seconds >= 3600 ? $"{seconds / 3600}h {seconds / 60 % 60}m {seconds % 60}s"
-            : seconds >= 60 ? $"{seconds / 60}m {seconds % 60}s" : $"{seconds}s";
-        return live ? $"Thinking for {duration}..." : $"Thought for {duration}";
-    }
-
     private void UpdateActivity(string title, bool loading, long? liveBase)
     {
         _iconSlot.Child = loading ? _loading ??= new WebCircularProgress(16, 2, _reducedMotion) : _icon;
@@ -127,7 +119,7 @@ public sealed class WebInfoGroup : Panel
     {
         if (_liveBase is not long baseline) return;
         long elapsed = baseline + (long)Stopwatch.GetElapsedTime(_sampledAt).TotalMilliseconds;
-        _titleStack.Update(DurationTitle(elapsed, true));
+        _titleStack.Update(Agora.Execution.ToolCards.Duration(elapsed, true, UiText.Language));
         if (VisualRoot is null) return;
         // The row is reattached on every stream update. Schedule the next
         // second boundary, not a fresh second from the latest token.

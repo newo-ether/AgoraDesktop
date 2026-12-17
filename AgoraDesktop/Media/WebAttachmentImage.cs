@@ -12,7 +12,7 @@ namespace AgoraDesktop;
 internal sealed class WebAttachmentImage : Grid
 {
     private readonly string _path, _root;
-    private readonly bool _full, _managed;
+    private readonly bool _full, _managed, _toolPreview;
     private readonly Image _image;
     private readonly Control _status;
     private Bitmap? _bitmap;
@@ -23,15 +23,18 @@ internal sealed class WebAttachmentImage : Grid
     internal const string ImageGeometry = "M21 19 V5 C21 3.9 20.1 3 19 3 H5 C3.9 3 3 3.9 3 5 V19 C3 20.1 3.9 21 5 21 H19 C20.1 21 21 20.1 21 19 z M8.9 13.98 L11 16.51 L14.1 12.52 C14.3 12.26 14.7 12.26 14.9 12.53 L18.41 17.21 C18.66 17.54 18.42 18.01 18.01 18.01 H6.02 C5.6 18.01 5.37 17.53 5.63 17.2 L8.12 14 C8.31 13.74 8.69 13.73 8.9 13.98 z";
     private const string BrokenGeometry = "M21 5 V11.59 L18.71 9.29 C18.32 8.9 17.68 8.9 17.29 9.29 L14 12.59 L10.71 9.3 C10.32 8.91 9.69 8.91 9.3 9.3 L6 12.59 L3 9.58 L3 5 C3 3.9 3.9 3 5 3 H19 C20.1 3 21 3.9 21 5 z M18 11.42 L21 14.43 L21 19 C21 20.1 20.1 21 19 21 L5 21 C3.9 21 3 20.1 3 19 V12.42 L5.29 14.71 C5.68 15.1 6.31 15.1 6.7 14.71 L10 11.41 L13.29 14.7 C13.68 15.09 14.31 15.09 14.7 14.7 L18 11.42 z";
 
-    public WebAttachmentImage(string path, string root, bool full, bool reduced = false, bool managedPresentation = false)
+    public WebAttachmentImage(string path, string root, bool full, bool reduced = false, bool managedPresentation = false,
+        bool toolPreview = false, bool squareCrop = false)
     {
-        _path = path; _root = root; _full = full; _managed = managedPresentation;
+        _path = path; _root = root; _full = full; _managed = managedPresentation; _toolPreview = toolPreview;
         ClipToBounds = true;
-        _image = new Image { Name = full ? "AttachmentFullImage" : "AttachmentThumbnailImage", Stretch = full ? Stretch.Uniform : Stretch.UniformToFill, Opacity = 0 };
+        _image = new Image { Name = full ? "AttachmentFullImage" : "AttachmentThumbnailImage", Stretch = full || (toolPreview && !squareCrop) ? Stretch.Uniform : Stretch.UniformToFill, Opacity = 0 };
         if (!reduced && !_managed) _image.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }];
         Children.Add(_image);
         _status = full ? new WebCircularProgress(18, 3, reduced) { Foreground = Brushes.White } :
+            toolPreview ? new WebCircularProgress(28, 3, reduced) :
             new WebIcon { Data = StreamGeometry.Parse(ImageGeometry), Width = 24, Height = 24 };
+        if (toolPreview) _status.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         _status.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
         _status.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
         Children.Add(_status);
@@ -49,7 +52,7 @@ internal sealed class WebAttachmentImage : Grid
             var bitmap = await Task.Run(() =>
             {
                 using var stream = MessageAttachments.OpenOwned(_path, _root);
-                return Bitmap.DecodeToWidth(stream, _full ? 2560 : 240);
+                return Bitmap.DecodeToWidth(stream, _full ? 2560 : _toolPreview ? 960 : 240);
             });
             if (request != _request) { bitmap.Dispose(); return; }
             _bitmap = bitmap; _image.Source = bitmap; _image.Opacity = 1; _status.IsVisible = false;
@@ -60,10 +63,11 @@ internal sealed class WebAttachmentImage : Grid
             if (request != _request) return;
             IsImageLoaded = false; Failed = true; _status.IsVisible = false;
             if (_managed) { Completed?.Invoke(false); return; }
-            var icon = new WebIcon { Name = "AttachmentFailedIcon", Data = StreamGeometry.Parse(_full ? BrokenGeometry : ImageGeometry),
-                Width = _full ? 32 : 24, Height = _full ? 32 : 24,
+            var icon = new WebIcon { Name = "AttachmentFailedIcon", Data = StreamGeometry.Parse(_full || _toolPreview ? BrokenGeometry : ImageGeometry),
+                Width = _full || _toolPreview ? 32 : 24, Height = _full || _toolPreview ? 32 : 24,
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
             if (_full) icon.Foreground = Brushes.White;
+            if (_toolPreview) icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Error"));
             Children.Add(icon); Completed?.Invoke(false);
         }
     }

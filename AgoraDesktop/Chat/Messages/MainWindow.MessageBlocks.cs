@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Agora.Storage;
+using Agora.Execution;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -14,11 +15,7 @@ public partial class MainWindow
     private readonly Dictionary<string, bool> _autoGroupStates = new();
     private readonly Dictionary<(string Row, int Segment), (WebTimelineSurface Surface, WebSegmentAppearance Appearance)> _infoCards = new();
 
-    private static bool IsInfoSegment(JsonElement segment) => StringValue(segment, "type") switch
-    {
-        "thought" or "tool" or "hosted_tool" or "transcription" => true,
-        _ => false
-    };
+    private static bool IsInfoSegment(JsonElement segment) => ToolCards.IsDetail(segment);
 
     private void RenderAssistantBlocks(StackPanel content, StoredMessage row, List<JsonElement> blocks)
     {
@@ -31,7 +28,7 @@ public partial class MainWindow
             (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
         var visible = blocks.Where(segment => IsInfoSegment(segment) ||
             StringValue(segment, "type") == "answer" && !string.IsNullOrWhiteSpace(StringValue(segment, "content"))).ToArray();
-        if (mode == "compact" || sheet)
+        if ((mode == "compact" || sheet) && !visible.Any(ToolCards.IsImage))
         {
             var details = visible.Where(IsInfoSegment).ToArray();
             if (details.Length > 0) content.Children.Add(ThinkingGroup(row, details, 0, live && IsInfoSegment(visible[^1]), false, false, false));
@@ -40,6 +37,7 @@ public partial class MainWindow
             if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0, live && !IsInfoSegment(visible[^1])));
             return;
         }
+        var timelineItems = mode == "timeline" ? visible.Where(IsInfoSegment).ToArray() : [];
         int detail = 0, answerIndex = 0, answerOffset = 0;
         for (int index = 0; index < visible.Length; index++)
         {
@@ -54,14 +52,14 @@ public partial class MainWindow
             bool afterAnswer = index > 0 && !IsInfoSegment(visible[index - 1]);
             if (mode == "timeline")
             {
-                bool previous = index > 0 && IsInfoSegment(visible[index - 1]);
-                bool next = index + 1 < visible.Length && IsInfoSegment(visible[index + 1]);
-                content.Children.Add(TimelineCard(row, segment, detail++, previous, next, afterAnswer,
+                bool previous = index > 0 && IsInfoSegment(visible[index - 1]) && !ToolCards.IsImage(visible[index - 1]);
+                bool next = index + 1 < visible.Length && IsInfoSegment(visible[index + 1]) && !ToolCards.IsImage(segment);
+                content.Children.Add(TimelineCard(row, timelineItems, detail++, previous, next, afterAnswer,
                     live && index == visible.Length - 1));
                 continue;
             }
             int end = index;
-            while (end < visible.Length && IsInfoSegment(visible[end])) end++;
+            do { end++; } while (end < visible.Length && IsInfoSegment(visible[end]) && !ToolCards.IsImage(visible[end - 1]));
             int startDetail = detail;
             detail += end - index;
             content.Children.Add(ThinkingGroup(row, visible[index..end], startDetail, live && end == visible.Length,
@@ -88,9 +86,10 @@ public partial class MainWindow
         return expanded;
     }
 
-    private Control TimelineCard(StoredMessage row, JsonElement segment, int index, bool previous, bool next,
+    private Control TimelineCard(StoredMessage row, JsonElement[] details, int index, bool previous, bool next,
         bool afterAnswer, bool streaming)
     {
+        var segment = details[index];
         var key = (row.Id, index);
         if (!_infoCards.TryGetValue(key, out var card))
         {
@@ -102,7 +101,7 @@ public partial class MainWindow
                 StringValue(segment, "type") is "tool" or "hosted_tool", ReducedMotion));
             _infoCards.Add(key, card);
         }
-        var item = SegmentOption(row, segment, index, streaming);
+        var item = SegmentOption(row, segment, index, streaming, details, index);
         if (item.Parent is Panel itemParent) itemParent.Children.Remove(item);
         else if (item.Parent is Decorator owner) owner.Child = null;
         ((WebSegmentAppearance)item).Child = null;
