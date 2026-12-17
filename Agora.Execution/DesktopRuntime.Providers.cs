@@ -143,22 +143,35 @@ public sealed partial class DesktopRuntime
             if (name is null) ClearSelection(root);
             else root["activeProvider"] = name;
         }
-        if (root["enabledModels"] is JsonArray enabled)
-            for (int i = enabled.Count - 1; i >= 0; i--)
+        foreach (var key in new[] { "enabledModels", "customModels", "imageTranscriptionEnabledModels", "subagentEnabledModels" })
+        {
+            if (root[key] is not JsonArray modelsList) continue;
+            for (int i = modelsList.Count - 1; i >= 0; i--)
             {
-                var text = enabled[i]?.GetValue<string>();
+                var text = modelsList[i]?.GetValue<string>();
                 if (text is null || !text.StartsWith(oldName + ":", StringComparison.Ordinal)) continue;
-                if (name is null) enabled.RemoveAt(i);
-                else enabled[i] = name + text[oldName.Length..];
+                if (name is null) modelsList.RemoveAt(i);
+                else modelsList[i] = name + text[oldName.Length..];
             }
+        }
+        foreach (var key in ModelReferenceKeys)
+        {
+            var text = Text(root, key);
+            if (text is null || !text.StartsWith(oldName + ":", StringComparison.Ordinal)) continue;
+            if (name is null) root.Remove(key);
+            else root[key] = name + text[oldName.Length..];
+        }
         if (root["fetchedModels"] is JsonObject fetched && fetched.Remove(oldName, out var models) && name is not null)
             fetched[name] = models;
-        if (root["modelAliases"] is JsonObject aliases)
-            foreach (var entry in aliases.Where(e => e.Key.StartsWith(oldName + ":", StringComparison.Ordinal)).ToArray())
+        foreach (var key in new[] { "modelAliases", "modelProviderNames" })
+        {
+            if (root[key] is not JsonObject map) continue;
+            foreach (var entry in map.Where(e => e.Key.StartsWith(oldName + ":", StringComparison.Ordinal)).ToArray())
             {
-                aliases.Remove(entry.Key);
-                if (name is not null) aliases[name + entry.Key[oldName.Length..]] = entry.Value;
+                map.Remove(entry.Key);
+                if (name is not null) map[name + entry.Key[oldName.Length..]] = entry.Value;
             }
+        }
     }
 
     /// <summary>Writes the catalog back in the given name order; any provider not mentioned keeps its
@@ -195,19 +208,6 @@ public sealed partial class DesktopRuntime
             if (property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() is { Length: > 0 } text)
                 aliases[property.Name] = text;
         return aliases;
-    }
-
-    /// <summary>Sets or clears (blank removes) the display alias of one model reference.</summary>
-    public void SetModelAlias(DesktopModelReference reference, string? alias)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reference.Provider);
-        ArgumentException.ThrowIfNullOrWhiteSpace(reference.Model);
-        Settings.Update(root =>
-        {
-            if (root["modelAliases"] is not JsonObject aliases) root["modelAliases"] = aliases = new JsonObject();
-            if (string.IsNullOrWhiteSpace(alias)) aliases.Remove(reference.Prefixed);
-            else aliases[reference.Prefixed] = alias.Trim();
-        });
     }
 
     private static List<DesktopProviderInfo> SeedProviders(JsonObject root)
