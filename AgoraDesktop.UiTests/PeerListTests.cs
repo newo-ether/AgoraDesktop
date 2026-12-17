@@ -70,6 +70,10 @@ internal sealed partial class WindowTests
         Click(nav);
         await UntilAsync(() => Lookup<Button>("PeerShare0") is { IsLoaded: true }, "Sync list available");
         var list = Find<WebDrawerList>("PeerChatList");
+        var group = (StackPanel)list.Parent!;
+        Check(group.Children.Count == 3 && group.Children[1] is Border search &&
+            search.CornerRadius.BottomLeft == 5 && list.Bounds.Top - search.Bounds.Bottom == 2 &&
+            Find<Button>("PeerShare0").CornerRadius.TopLeft == 5, "Search and chats form one group");
         var viewport = list.GetVisualAncestors().OfType<ScrollViewer>().First();
         Check(list.Children.Count < 40, "Only rows near the viewport are mounted");
         Click("PeerShare0");

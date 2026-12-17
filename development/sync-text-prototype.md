@@ -20,9 +20,9 @@ for a production release. The [product contract](crdt-sync.md) and
    that pairing before starting again.
 3. Select an ordinary, settled conversation. Review the scope and confirm
    sharing. All its branches, including tool history and eligible files, are
-   shared with the paired device. A pre-existing text grant stays text-only.
-   Upgrade it separately on each device to share the full tree in place.
-   A full tree offered to a text-only binding is declined before transfer.
+   shared with the paired device. Existing active shares automatically include
+   the entire tree on the same root when both peers update. Paused links wait
+   for resume. Stopped shares and forgotten pairings stay retired.
    Other conversations stay local. Use non-sensitive fixtures for evaluation.
 4. Disconnect one peer, continue on both, and reconnect. Inspect both replies
    through the ordinary branch controls. Each device keeps its selection.
@@ -57,8 +57,7 @@ for a production release. The [product contract](crdt-sync.md) and
   Pairing and history use different ALPN values and fresh connections. History
   requires both pinned certificates, matching roster IDs and fresh signed
   session proofs. A missing ALPN result is a hard failure.
-- A pair can have 128 active shared roots. Legacy text grants allow 256
-  terminal runs, 512 messages and 384 KiB of text. Full grants allow 4,096
+- A pair can have 128 active shared roots. Each shared tree allows 4,096
   terminal runs, 8,192 messages and 12 MiB of UTF-8 text and detail. Titles
   and model labels each allow 4,096 UTF-8 bytes. Android additionally checks
   the materialized row size and the persisted segment budget.
@@ -151,7 +150,7 @@ exchange loop. Windows listens for committed store changes. Both sides
 retry pending work, periodically recheck confirmed roots and rebuild delivery
 state after restart. A receipt for a prior snapshot cannot clear a newer
 change. The UI distinguishes waiting, paused, pending, transferring,
-upgrade required, blocked and confirmed. Confirmation refers to the last
+blocked and confirmed. Confirmation refers to the last
 accepted snapshot. It cannot recall copies or guarantee remote retention.
 
 ## Verification and rollback
@@ -170,7 +169,7 @@ pair, shares a chat, disconnects, appends matching inputs under the same
 answer, reopens the databases or services, checks the shared digest and
 local selection, replays history and shares a second root in reverse. It also
 checks tool history, bidirectional file transfer, a damaged partial file,
-explicit upgrades on both devices and a new turn after delivery. It then
+full sharing by default and a new turn after delivery. It then
 forgets the peer. No model credentials or production profiles are used.
 
 SQLite advances to schema 5 with a pre-migration backup and Room advances to

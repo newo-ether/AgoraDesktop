@@ -111,7 +111,7 @@ public partial class MainWindow
             "Route network traffic through an HTTP or SOCKS proxy"),
         new("webui", "WebUI", "Network", SettingsSymbols.Web, () => NavigateSettings("webui"),
             "Control Agora from a browser"),
-        new("sync", "Device Sync", "Network", SettingsSymbols.Sync, () => NavigateSettings("sync"),
+        new("sync", "Device Sync", "Devices", SettingsSymbols.SyncDesktop, () => NavigateSettings("sync"),
             "Share selected chats between your devices"),
         new("memory", "Memory", "Memory & Data", DocumentIcon, () => NavigateSettings("memory"),
             "Active memory and saved files"),

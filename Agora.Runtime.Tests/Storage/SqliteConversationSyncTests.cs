@@ -71,8 +71,8 @@ public sealed class SqliteConversationSyncTests
             Send(local, "private-id", "private");
             Send(local, "local-only", "second");
             Assert.Empty(local.ExportSync(Pair));
-            var root = local.ShareSync(Pair, "private-id");
-            Assert.Equal(root, local.ShareSync(Pair, "private-id"));
+            var root = local.ShareSync(Pair, "private-id", full: false);
+            Assert.Equal(root, local.ShareSync(Pair, "private-id", full: false));
             Assert.Empty(local.ExportSync(OtherPair));
             sent = Assert.Single(local.ExportSync(Pair));
             Assert.Equal(root, sent.Root);
@@ -98,7 +98,7 @@ public sealed class SqliteConversationSyncTests
         using var left = new SqliteConversationStore(DatabasePath());
         using var right = new SqliteConversationStore(DatabasePath());
         Send(left, "c", "initial");
-        left.ShareSync(Pair, "c");
+        left.ShareSync(Pair, "c", full: false);
         var initial = Assert.Single(left.ExportSync(Pair));
         Assert.True(right.ApplySync(Pair, initial with { Messages = initial.Messages.Reverse().ToArray() }));
         var remote = Assert.Single(right.ReadConversations());
@@ -130,12 +130,12 @@ public sealed class SqliteConversationSyncTests
         using (var store = new SqliteConversationStore(path))
         {
             Send(store, "c", "first");
-            store.ShareSync(Pair, "c");
+            store.ShareSync(Pair, "c", full: false);
             first = Assert.Single(store.ExportSync(Pair));
             store.UnshareSync(Pair, "c");
             Assert.Empty(store.SharedSync(Pair));
             Assert.Empty(store.ExportSync(Pair));
-            Assert.NotEqual(first.Root, store.ShareSync(Pair, "c"));
+            Assert.NotEqual(first.Root, store.ShareSync(Pair, "c", full: false));
             second = Assert.Single(store.ExportSync(Pair));
             Assert.True(store.DeleteConversation(store.ReadSnapshot("c")!.Conversation));
             Assert.Empty(store.SharedSync(Pair));
@@ -158,10 +158,10 @@ public sealed class SqliteConversationSyncTests
             Send(store, "a", "first");
             Send(store, "b", "second");
             Send(store, "c", "third");
-            store.ShareSync(Pair, "a");
-            store.ShareSync(Pair, "b");
-            Assert.ThrowsAny<InvalidOperationException>(() => store.ShareSync(OtherPair, "b"));
-            store.ShareSync(OtherPair, "c");
+            store.ShareSync(Pair, "a", full: false);
+            store.ShareSync(Pair, "b", full: false);
+            Assert.ThrowsAny<InvalidOperationException>(() => store.ShareSync(OtherPair, "b", full: false));
+            store.ShareSync(OtherPair, "c", full: false);
             before = store.ExportSync(Pair).ToArray();
             Assert.Equal(2, before.Length);
             store.ForgetSync(Pair);
@@ -173,7 +173,7 @@ public sealed class SqliteConversationSyncTests
         Assert.Equal(3, reopened.ReadConversations().Count);
         foreach (var previous in before)
             Assert.Throws<InvalidDataException>(() => reopened.ApplySync(Pair, previous));
-        string root = reopened.ShareSync(Pair, "b");
+        string root = reopened.ShareSync(Pair, "b", full: false);
         Assert.DoesNotContain(root, before.Select(c => c.Root));
         var oldIds = before.SelectMany(c => c.Messages).Select(m => m.Id);
         Assert.Empty(Assert.Single(reopened.ExportSync(Pair)).Messages.Select(m => m.Id).Intersect(oldIds));
@@ -185,17 +185,17 @@ public sealed class SqliteConversationSyncTests
         using var store = new SqliteConversationStore(DatabasePath());
         Send(store, "c", "first");
         Send(store, "c", "other");
-        store.ShareSync(Pair, "c");
+        store.ShareSync(Pair, "c", full: false);
         var original = Assert.Single(store.ExportSync(Pair));
         var before = store.ReadSnapshot("c")!;
         Assert.True(store.DeleteMessageBranch("c", before.Messages.Single(m => m.Id == "otheruser"),
             before.MessageSelections, 100));
         Send(store, "busy", "b");
-        store.ShareSync(Pair, "busy");
+        store.ShareSync(Pair, "busy", full: false);
         var busy = Assert.Single(store.ExportSync(Pair));
         Send(store, "busy", "live", settle: false);
         Send(store, "ready", "ready");
-        var available = store.ShareSync(Pair, "ready");
+        var available = store.ShareSync(Pair, "ready", full: false);
         Assert.Equal(available, Assert.Single(store.ExportSync(Pair)).Root);
         Assert.ThrowsAny<InvalidOperationException>(() => store.ApplySync(Pair, original));
         Assert.ThrowsAny<InvalidOperationException>(() => store.ApplySync(Pair, busy));
@@ -212,7 +212,7 @@ public sealed class SqliteConversationSyncTests
     {
         using var store = new SqliteConversationStore(DatabasePath());
         Send(store, "c", "first", payload: payload);
-        Assert.ThrowsAny<InvalidOperationException>(() => store.ShareSync(Pair, "c"));
+        Assert.ThrowsAny<InvalidOperationException>(() => store.ShareSync(Pair, "c", full: false));
         Assert.Empty(store.SharedSync(Pair));
     }
 
@@ -222,7 +222,7 @@ public sealed class SqliteConversationSyncTests
         using var source = new SqliteConversationStore(DatabasePath());
         using var target = new SqliteConversationStore(DatabasePath());
         Send(source, "c", "first");
-        source.ShareSync(Pair, "c");
+        source.ShareSync(Pair, "c", full: false);
         var chat = Assert.Single(source.ExportSync(Pair));
         var user = chat.Messages.Single(m => m.Role == 0);
         var model = chat.Messages.Single(m => m.Role == 1);
@@ -249,7 +249,7 @@ public sealed class SqliteConversationSyncTests
     {
         using var source = new SqliteConversationStore(DatabasePath());
         Send(source, "original", "a");
-        source.ShareSync(Pair, "original");
+        source.ShareSync(Pair, "original", full: false);
         var chat = Assert.Single(source.ExportSync(Pair));
         var file = DatabasePath();
         using var destination = new SqliteConversationStore(file);
@@ -264,7 +264,7 @@ public sealed class SqliteConversationSyncTests
         Assert.ThrowsAny<InvalidOperationException>(() => destination.ApplySync(Pair, chat));
         Assert.Equal(128, destination.ReadConversations().Count);
         Send(destination, "new", "extra");
-        Assert.ThrowsAny<InvalidOperationException>(() => destination.ShareSync(Pair, "new"));
+        Assert.ThrowsAny<InvalidOperationException>(() => destination.ShareSync(Pair, "new", full: false));
         destination.UnshareSync(Pair, "1");
         Assert.True(destination.ApplySync(Pair, chat));
         Assert.False(destination.ApplySync(Pair, chat));
@@ -278,7 +278,7 @@ public sealed class SqliteConversationSyncTests
         var path = DatabasePath();
         using var target = new SqliteConversationStore(path);
         Send(source, "c", "first");
-        source.ShareSync(Pair, "c");
+        source.ShareSync(Pair, "c", full: false);
         var chat = Assert.Single(source.ExportSync(Pair));
         using var raw = Open(path);
         Sql(raw, "CREATE TRIGGER fault AFTER INSERT ON messages BEGIN SELECT RAISE(ABORT,'injected'); END");

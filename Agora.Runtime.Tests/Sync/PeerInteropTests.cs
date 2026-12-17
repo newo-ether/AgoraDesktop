@@ -89,16 +89,8 @@ public sealed class PeerInteropTests
         await Await("repeat-tree");
         Assert.Equal(6, f.Store.ExportSyncRoot(pair, history.Root)!.Messages.Count);
         Assert.Equal(file.Path, Assert.Single(f.Store.ExportSyncRoot(pair, phoneRoot)!.Blobs!).Path);
-        Send("upgrade", "ready");
-        await Await("blocked");
         string initial = Read("root");
-        var original = f.Store.SharedSync(pair).Single(e => e.Value == initial).Key;
-        Assert.DoesNotContain(original, resumed.FullShared().Keys);
-        Assert.Equal("Upgrade required", resumed.ChatStatus(original));
-        await resumed.ShareAsync(original);
-        Assert.Equal(initial, resumed.FullShared()[original]);
-        Send("approved", "ok");
-        await Await("upgraded");
+        var original = f.Store.FullSync(pair).Single(e => e.Value == initial).Key;
         await Wait(() => resumed.ChatStatus(original) == "Synced");
         f.Branch(pair, "continuous test", "automatic response", "desktop branch", original);
         await Wait(() => resumed.ChatStatus(original) == "Some chats pending");

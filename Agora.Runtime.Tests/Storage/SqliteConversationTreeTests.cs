@@ -75,6 +75,34 @@ public sealed class SqliteConversationTreeTests
     }
 
     [Fact]
+    public void ReceivedRoundDisplaysItsManagedImageAndFinalTextOnceAfterReopening()
+    {
+        var path = PrivatePath();
+        var tree = Tree();
+        var detail = JsonSerializer.Serialize(new
+        {
+            segments = new object[] {
+                new { type = "tool", toolRoundId = Id(4), toolCallId = "call1" },
+                new { type = "answer", content = "Done" }
+            }
+        });
+        var chat = tree with { Messages = tree.Messages.Select(m => m.Id == Id(6) ? m with { Detail = detail } : m).ToArray() };
+        using (var initial = new SqliteConversationStore(path)) Assert.True(initial.ApplySync(Pair, chat));
+        using var store = new SqliteConversationStore(path);
+        var graph = store.ReadSnapshot(Assert.Single(store.FullSync(Pair)).Key)!;
+        var visible = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
+        Assert.Equal(2, visible.Length);
+        var display = DesktopRuntime.ResolveDisplayMessage(graph, visible[1]);
+        var parts = display.Payload.Element.GetProperty("segments");
+        Assert.Equal("Image", parts[0].GetProperty("toolResult").GetString());
+        var imagePath = parts[0].GetProperty("toolImages")[0].GetProperty("path").GetString()!;
+        Assert.NotEqual(Assert.Single(chat.Blobs!).Path, imagePath);
+        Assert.Equal(File.ReadAllBytes(chat.Blobs![0].Path), File.ReadAllBytes(imagePath));
+        Assert.Equal("Done", parts[1].GetProperty("content").GetString());
+        Assert.Equal(chat.Messages.ToArray(), Assert.Single(store.ExportSync(Pair)).Messages.ToArray());
+    }
+
+    [Fact]
     public void TreePreservesBranchesAndInertToolsWithOneDurableManagedCopy()
     {
         var path = PrivatePath();
@@ -170,14 +198,14 @@ public sealed class SqliteConversationTreeTests
     }
 
     [Fact]
-    public void ExistingV4GrantKeepsItsTextCommitmentsAndRequiresIndependentUpgrade()
+    public void ExistingV4GrantAutomaticallyIncludesHistoryOnlyForTheActivePair()
     {
         var path = DatabasePath();
         SyncChat text;
         using (var old = new SqliteConversationStore(path))
         {
             Send(old, "c", "a");
-            old.ShareSync(Pair, "c");
+            old.ShareSync(Pair, "c", full: false);
             text = Assert.Single(old.ExportSync(Pair));
         }
         using (var raw = Open(path)) Sql(raw, RemoveRichSyncSchema + "PRAGMA user_version=4");
@@ -188,19 +216,25 @@ public sealed class SqliteConversationTreeTests
         using var remote = new SqliteConversationStore(DatabasePath());
         Assert.True(remote.ApplySync(Pair, text));
         var remoteId = Assert.Single(remote.SharedSync(Pair)).Key;
-        Assert.Equal(text.Root, local.ShareSync(Pair, "c", true));
+        local.IncludeSharedHistory(Pair);
+        Assert.Equal(text.Root, local.FullSync(Pair)["c"]);
         var rich = Assert.Single(local.ExportSync(Pair));
         Assert.True(rich.Full);
         Assert.Contains(rich.Messages, m => m.Detail?.Contains("private thinking") == true);
         Assert.False(remote.CanReceiveFull(Pair, rich.Root));
         Assert.Throws<InvalidOperationException>(() => remote.ApplySync(Pair, rich));
         Assert.Empty(remote.FullSync(Pair));
-        Assert.Equal(text.Root, remote.ShareSync(Pair, remoteId, true));
+        remote.IncludeSharedHistory(Id(100));
+        Assert.Empty(remote.FullSync(Pair));
+        remote.IncludeSharedHistory(Pair);
+        Assert.Equal(text.Root, remote.FullSync(Pair)[remoteId]);
         Assert.True(remote.CanReceiveFull(Pair, rich.Root));
         Assert.True(remote.ApplySync(Pair, rich));
         Assert.False(remote.ApplySync(Pair, text));
         Assert.Equal(rich.Messages.ToArray(), Assert.Single(remote.ExportSync(Pair)).Messages.ToArray());
         remote.ForgetSync(Pair);
+        remote.IncludeSharedHistory(Pair);
+        Assert.Empty(remote.FullSync(Pair));
         Assert.False(remote.CanReceiveFull(Pair, rich.Root));
     }
 
@@ -221,8 +255,8 @@ public sealed class SqliteConversationTreeTests
         });
         using var store = new SqliteConversationStore(path);
         Send(store, "c", "a", payload: body);
-        Assert.ThrowsAny<InvalidOperationException>(() => store.ShareSync(Pair, "c"));
-        var root = store.ShareSync(Pair, "c", true);
+        Assert.ThrowsAny<InvalidOperationException>(() => store.ShareSync(Pair, "c", full: false));
+        var root = store.ShareSync(Pair, "c");
         var chat = store.ExportSyncRoot(Pair, root)!;
         var user = chat.Messages.Single(m => m.Role == 0);
         Assert.DoesNotContain("private", user.Detail);

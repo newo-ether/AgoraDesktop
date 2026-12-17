@@ -85,7 +85,7 @@ public sealed partial class PeerSyncService
                 token.ThrowIfCancellationRequested();
                 var item = service.chatStates.Values.FirstOrDefault(x => x.Root == root);
                 if (item == null) return;
-                if (status is "Sync blocked" or "Upgrade required")
+                if (status == "Sync blocked")
                 {
                     rejected.Add(root);
                     item.Confirmed = 0;

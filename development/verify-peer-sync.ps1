@@ -34,7 +34,7 @@ try {
     $xml = 'app/build/test-results/testFdroidDebugUnitTest/TEST-com.newoether.agora.sync.PeerInteropTest.xml'
     $suite = ([xml](Get-Content -LiteralPath $xml -Raw)).testsuite
     if ([int]$suite.tests -ne 1 -or [int]$suite.skipped -ne 0) { throw 'Android interop test skipped.' }
-    Write-Output 'PASS enrollment, forks, replay, bidirectional media, resumption, tools, explicit upgrade and continued sharing'
+    Write-Output 'PASS enrollment, forks, replay, bidirectional media, resumption, tools, automatic full history and continued sharing'
 } finally {
     $env:AGORA_SYNC_LAB_DIR = $previous
     Pop-Location

@@ -37,7 +37,21 @@ public sealed partial class SqliteConversationStore
         return result;
     }
 
-    public string ShareSync(string pair, string conversationId, bool full = false)
+    public void IncludeSharedHistory(string pair)
+    {
+        CheckSyncId(pair);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            Execute(tx, """
+                INSERT OR IGNORE INTO sync_full(root)
+                SELECT root FROM sync_roots WHERE pair=$pair AND conversation_id IS NOT NULL
+                """, ("$pair", pair));
+            tx.Commit();
+        }
+    }
+
+    public string ShareSync(string pair, string conversationId, bool full = true)
     {
         CheckSyncId(pair);
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);

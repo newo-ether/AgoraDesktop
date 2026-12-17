@@ -46,7 +46,9 @@ public sealed partial class PeerSyncService : IDisposable
             Status = Enabled ? "Waiting for phone" : "Paused";
         }
         finally { CryptographicOperations.ZeroMemory(data); }
-        RefreshGrants(Hex(Hash(profile!.Roster!)));
+        string pair = Hex(Hash(profile!.Roster!));
+        store.IncludeSharedHistory(pair);
+        RefreshGrants(pair);
         NotifyChanged();
         store.Changed += OnHistoryWritten;
     }
@@ -74,12 +76,6 @@ public sealed partial class PeerSyncService : IDisposable
     {
         lock (gate)
             return profile?.Roster is { } roster ? store.SharedSync(Hex(Hash(roster))) : new Dictionary<string, string>();
-    }
-
-    public IReadOnlyDictionary<string, string> FullShared()
-    {
-        lock (gate)
-            return profile?.Roster is { } roster ? store.FullSync(Hex(Hash(roster))) : new Dictionary<string, string>();
     }
 
     public Task ShareAsync(string conversationId) => UpdateShare(conversationId, true);
@@ -270,7 +266,7 @@ public sealed partial class PeerSyncService : IDisposable
             lock (gate)
             {
                 token.ThrowIfCancellationRequested();
-                changed = store.ApplySync(pair, chat);
+                changed = store.ApplySync(pair, chat.Full ? chat : chat with { Full = true });
             }
             if (changed) HistoryChanged?.Invoke();
             return true;
@@ -288,7 +284,7 @@ public sealed partial class PeerSyncService : IDisposable
             {
                 var id = store.SharedSync(pair).FirstOrDefault(x => x.Value == root).Key;
                 if (id is null || store.ReadGeneratingConversations().Contains(id)) return "Some chats pending";
-                return store.FullSync(pair).ContainsKey(id) ? "Sync blocked" : "Upgrade required";
+                return "Sync blocked";
             });
         exchange.Finish(received && sent);
         NotifyChanged();

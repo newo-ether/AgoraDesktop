@@ -138,7 +138,7 @@ public partial class MainWindow
         if (_peer is not { } service)
         {
             page.Body.Children.Add(Page.Information("SyncUnavailable", Get("Device Sync"),
-                Get("Storage unavailable"), SettingsSymbols.Sync));
+                Get("Storage unavailable"), SettingsSymbols.SyncDesktop));
             return;
         }
 
@@ -148,10 +148,10 @@ public partial class MainWindow
         var controls = new List<Control>();
         if (!service.Paired)
         {
-            var info = Page.Information("PeerStatus", Get("Connection"), PeerStatusText(service.Status), SettingsSymbols.Sync);
+            var info = Page.Information("PeerStatus", Get("Connection"), PeerStatusText(service.Status), SettingsSymbols.SyncDesktop);
             _peerStatus = info.Child?.GetVisualDescendants().OfType<TextBlock>()
                 .FirstOrDefault(text => text.Name == "PeerStatusDescription");
-            page.Body.Children.Add(Page.Group("Network", info));
+            page.Body.Children.Add(Page.Group("Devices", info));
         }
         async Task Change(Func<Task> run)
         {
@@ -163,7 +163,7 @@ public partial class MainWindow
 
         if (service.Paired)
         {
-            var enabled = Page.SwitchAsync("PeerEnabled", "Connection", PeerStatusText(service.Status), SettingsSymbols.Sync,
+            var enabled = Page.SwitchAsync("PeerEnabled", "Connection", PeerStatusText(service.Status), SettingsSymbols.SyncDesktop,
                 () => service.Enabled, () => Change(async () =>
                 {
                     if (service.Enabled) service.Stop();
@@ -226,7 +226,7 @@ public partial class MainWindow
                     await Change(() => service.InviteAsync(_peerHost));
                 }));
         }
-        page.Body.Children.Add(Page.Group(service.Paired ? "Network" : "Pair Device", controls.ToArray()));
+        page.Body.Children.Add(Page.Group(service.Paired ? "Devices" : "Pair Device", controls.ToArray()));
         if (service.Recovery is { } recovery)
             page.Body.Children.Add(Page.Group("Security", Page.Row("PeerRecovery", Get("Save Recovery Key"),
                 Get("Keep this key offline. Never send it to another device."), RoundedIcons.Key,
@@ -264,14 +264,14 @@ public partial class MainWindow
     private static TextBlock? PeerSummary(Button row) => (row.Content as Control)?.GetVisualDescendants()
         .OfType<TextBlock>().FirstOrDefault(text => text.Name == row.Name + "Description");
 
-    private enum PeerScope { Local, TextOnly, Full }
+    private enum PeerScope { Local, Full }
 
     private static string PeerSubtitle(PeerSyncService service, string id, PeerScope scope)
     {
         if (scope == PeerScope.Local) return Get("On this device");
         string status = service.ChatStatus(id);
         if (string.IsNullOrEmpty(status) || status == "Some chats pending") status = "Pending";
-        return Get(scope == PeerScope.Full ? "Full conversation" : "Text only") + " · " + Get(status);
+        return Get("Full conversation") + " · " + Get(status);
     }
 
     private async Task<string?> ReviewPeerShareAsync(string title, PeerScope scope)
@@ -288,12 +288,6 @@ public partial class MainWindow
         dialog.Section.Children.Add(WebUiDescription(scope == PeerScope.Full
             ? "Both devices keep existing chats."
             : "Your paired device will receive all current and future branches, including tool calls, results and attachments. These may contain private data."));
-        if (scope == PeerScope.TextOnly)
-        {
-            var warning = WebUiDescription("Enable full sharing on both devices to upgrade this text chat.");
-            warning.Margin = new Thickness(0, 8, 0, 0);
-            dialog.Section.Children.Add(warning);
-        }
         var actions = new WrapPanel
         {
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 24, 0, 0)
@@ -323,29 +317,23 @@ public partial class MainWindow
         var search = new MaterialSearchField("PeerFilter", _peerFilter, "Search conversations...", true, "Clear search");
         AutomationProperties.SetName(search.Input, Get("Search"));
         var list = new WebDrawerList { Name = "PeerChatList", PlacementEnabled = !ReducedMotion };
-        var info = Page.Information("PeerSelection", Get("Conversation Sync"),
-            Get("Review each chat before sharing. Deletions stay local."), WebUiIcons.Lock);
-        page.Body.Children.Add(Page.Group("Conversations", info, search));
-        page.Body.Children.Add(list);
+        var group = Page.Group("Conversations", search, list);
+        page.Body.Children.Add(group);
         var shared = new HashSet<string>();
-        var full = new HashSet<string>();
         var chats = _conversations;
         var busy = new HashSet<string>();
         int generation = 0;
         bool atEnd = false;
-        PeerScope Scope(string id) => full.Contains(id) ? PeerScope.Full
-            : shared.Contains(id) ? PeerScope.TextOnly : PeerScope.Local;
+        PeerScope Scope(string id) => shared.Contains(id) ? PeerScope.Full : PeerScope.Local;
         async Task Refresh()
         {
             int current = ++generation;
             try
             {
                 var result = await Task.Run(() => (Ids: service.Shared().Keys.ToHashSet(),
-                    Full: service.FullShared().Keys.ToHashSet(),
                     Chats: _runtime.Store.ReadConversations(creationOrder: true)));
                 if (_peerPageVersion != version || current != generation) return;
                 shared = result.Ids;
-                full = result.Full;
                 chats = result.Chats.Where(c => Agora.Storage.SqliteConversationStore.AgentParent(c) == null)
                     .OrderByDescending(c => c.LastUpdated).ToArray();
                 Draw();
@@ -375,15 +363,12 @@ public partial class MainWindow
                     catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
                     finally { busy.Remove(chat.Id); }
                 }
-                var corners = Page.GroupCorners(index, items.Length);
+                var corners = Page.GroupCorners(index + 1, items.Length + 1);
                 return new WebDrawerEntry($"{chat.Id}:{scope}:{index}:{corners}:{title}", 74, () =>
                 {
                     string name = "PeerShare" + index;
                     string subtitle = PeerSubtitle(service, chat.Id, scope);
-                    var action = scope == PeerScope.TextOnly
-                        ? Page.Row(name, title, subtitle, RoundedIcons.QuestionAnswer, async () => await Review(),
-                            new TextBlock { Text = Get("Upgrade"), FontSize = 13, FontWeight = FontWeight.Medium })
-                        : Page.SwitchAsync(name, title, subtitle, RoundedIcons.QuestionAnswer,
+                    var action = Page.SwitchAsync(name, title, subtitle, RoundedIcons.QuestionAnswer,
                             () => shared.Contains(chat.Id), Review, translate: false);
                     action.Tag = chat.Id;
                     action.CornerRadius = corners;
@@ -397,8 +382,12 @@ public partial class MainWindow
                 });
             }).ToList();
             if (rows.Count == 0)
-                rows.Add(new WebDrawerEntry("empty", 74, () => Page.Empty("PeerEmpty", Get("Conversations"),
-                    Get("No conversations found"), RoundedIcons.QuestionAnswer)));
+                rows.Add(new WebDrawerEntry("empty", 74, () =>
+                {
+                    var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"), RoundedIcons.QuestionAnswer);
+                    empty.CornerRadius = Page.GroupCorners(1, 2);
+                    return empty;
+                }));
             list.SetRows(rows);
             _refreshPeerLabels?.Invoke();
         }
@@ -407,7 +396,7 @@ public partial class MainWindow
             if (version != _peerPageVersion) return;
             double top = page.Viewport.Offset.Y;
             double height = page.Viewport.Viewport.Height;
-            list.SetViewport(Math.Max(0, top - page.Body.Margin.Top - list.Bounds.Y), height);
+            list.SetViewport(Math.Max(0, top - page.Body.Margin.Top - group.Bounds.Y - list.Bounds.Y), height);
             bool bottom = top > 0 && top + height >= page.Viewport.Extent.Height - 1;
             if (!atEnd && bottom) _ = Refresh();
             atEnd = bottom;

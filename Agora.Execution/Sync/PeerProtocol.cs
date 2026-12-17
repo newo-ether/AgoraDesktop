@@ -126,9 +126,9 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             }
             if (Number(response[0]) == 9)
             {
-                bool upgrade = Number(response[1]) == 2;
-                Expect(response, new object[] { 9, upgrade ? 2 : 1, editId });
-                progress?.Invoke(key, upgrade ? "Upgrade required" : "Sync blocked");
+                bool refused = Number(response[1]) == 2;
+                Expect(response, new object[] { 9, refused ? 2 : 1, editId });
+                progress?.Invoke(key, "Sync blocked");
                 complete = false;
                 continue;
             }
@@ -170,7 +170,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             if (full && canReceiveFull?.Invoke(key) != true)
             {
                 await Send(9, 2, id);
-                progress?.Invoke(key, "Upgrade required");
+                progress?.Invoke(key, "Sync blocked");
                 complete = false;
                 continue;
             }
