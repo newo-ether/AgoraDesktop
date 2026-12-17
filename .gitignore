@@ -30,7 +30,6 @@ claude.md
 AGENTS.override.md
 CLAUDE.local.md
 **/.agents/
-/development/
 **/TestResults/
 **/artifacts/
 **/publish/

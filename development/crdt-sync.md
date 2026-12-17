@@ -1,0 +1,304 @@
+# CRDT conversation sync and Dispatch
+
+**Product design · First edition · 2026-12-17 · Android and desktop**
+
+A person can start a conversation on one device, continue it on another and
+keep both branches if the devices worked offline. They can also ask a specific
+device to run a request. Copying history must never start that request.
+
+This document defines intended behavior for the first release. It makes no
+claim about features available in current builds. Sections 1–7 set the product
+baseline. Section 8 gives acceptance scenarios. Section 9 lists decisions
+that still require agreement. A pending decision cannot grant access to data
+or authorize execution.
+
+## 1. What belongs together
+
+The unit of sync is **one root conversation**. It includes every branch,
+candidate, linked subagent conversation and eligible attachment reference.
+A device may download these incrementally. A branch, a generated answer and
+a subagent cannot independently expand the audience of their root.
+
+The Drawer has one conversation list. A conversation appears once, under its
+usual pin and ordering rules. **All**, **Synced** and **Local only** filter
+that list and its search results. The Synced filter includes shared conversations
+that are offline, paused, pending or in error. Filtering never changes sharing,
+the default for New Chat or the execution device.
+
+Keep four questions independent throughout the product.
+
+| Question | Owner | Example |
+| --- | --- | --- |
+| What should the next ordinary chat use? | This device's creation preference | Local only |
+| Who may receive this history? | The root's scope and authorized membership | Phone and work PC |
+| What has arrived? | Each device's delivery and application state | Saved here, waiting for the PC |
+| Who runs this request? | The admitted request on its chosen device | Work PC |
+
+A shared conversation has a stable identity and an access scope. A local-only
+conversation has no entry in the shared directory. A sync icon, device presence
+or a successful transfer cannot determine membership or execution authority.
+
+## 2. First use and New Chat
+
+### Defaults
+
+| Control or action | Initial behavior | Effect of a later change |
+| --- | --- | --- |
+| **Enable sync** | Off on a fresh installation. No implicit enrollment or upload. | Controls transfers on this device only. Turning it off pauses existing memberships. |
+| **Sync new conversations** | Off until enabled here. Available once sync is configured. | Changes the default for future ordinary chats on this device only. |
+| **Conversation sync** on New Chat | Inherits the effective device default. | Overrides this draft only. The next fresh New Chat reads the device default again. |
+| Existing history after pairing, upgrade or enabling either switch | Local chats stay local. | Sharing existing history requires explicit selection. |
+| **Run on** | This device. | An explicit Dispatch targets one named installation for this request. |
+
+Both switches are device preferences. An archive, paired device or restored
+account cannot turn them on. Setup may offer the second switch during enrollment.
+Show the chosen audience before the first upload. Until an audience is authorized,
+the app must not publish any conversation data, including titles and thumbnails.
+
+### When the choice takes effect
+
+1. Opening New Chat creates a local workspace. Show the effective scope before
+   sending. Empty workspaces, draft text and staged attachments stay on this device.
+2. With no explicit override, reflect changes to the device default while the
+   workspace is still empty. Once the user starts composing or chooses a scope,
+   keep the displayed choice with that draft. Returning to it must not silently
+   broaden its audience.
+3. At the first accepted send, commit the root identity, chosen scope and first
+   durable input together. A shared creation also records its pending sync work
+   in that transaction. A cancelled or rejected send creates no shared entry.
+   A generation failure after admission belongs to the committed conversation.
+4. Revalidate the displayed scope at admission. If it lost authorization or the
+   audience changed, ask the user to review it or continue locally. Do not silently
+   publish to a replacement audience.
+5. A network outage alone preserves a valid shared choice. The device saves
+   changes locally and catches up later. Explicitly turning off Enable sync
+   pauses transfers and gives fresh chats a local-only default. Remember the
+   second switch for when sync resumes. A pending shared draft needs an explicit
+   choice to resume sync or send locally.
+
+**Example.** A phone creates A with automatic sharing on, turns it off and
+creates B. A still exchanges edits. B stays local even if the phone turns the
+switch back on. The PC's own New Chat preference never changes.
+
+### Other creation paths
+
+| Origin | Scope at creation or continuation |
+| --- | --- |
+| Continue, Edit, Regenerate, rewind or switch candidate | Preserve the existing root and scope. Browsing never reassigns a chat. |
+| Fork | New root with independent history. Default to the source audience or a narrower one. A local source stays local even when automatic sharing is on. |
+| Subagent | Inherit the parent scope. Preserve ownership links without transferring the worker or its permissions. |
+| Loop | Use the existing root. Scheduling and execution stay on the owning device. |
+| Scheduled Task creating a chat | Local only by default. Ordinary New Chat settings do not authorize unattended sharing. |
+| Import or ordinary backup restore | Local only by default. Preserve provenance for reconciliation. Do not reactivate old membership, commands or schedules. |
+| WebUI connected to a host | Use the host's scope rules and displayed default. A browser session is not an independently paired replica. |
+| Dispatch creating a new chat | Explicitly disclose the requester and target as recipients. Require both to be authorized. Do not include a third device implicitly. |
+
+## 3. Managing an existing conversation
+
+Use the Drawer context menu on desktop and the corresponding long-press menu
+on Android. Keep the unread marker reserved for unread generation results.
+
+| Action | Local result | Effect elsewhere |
+| --- | --- | --- |
+| **Enable sync** on a local chat | Preview the audience and explain that earlier branches, subagents, tool results and attachments are included. Confirm before queuing history. | Only authorized recipients can discover the shared root. |
+| **Manage sync** | Show scope, known delivery state, pending media, errors and available actions. | Opening the sheet changes nothing. |
+| **Pause sync** on this device | Keep history, local changes and membership. Mark pending edits. | Other devices continue. No deletion or revocation is sent. |
+| **Save a local copy** | Create an independent local root with new identities and its own media references. Leave the shared original intact. | No change to the original. Future edits to the copy stay local. |
+| **Remove from this device** | Evict this copy and remember the exclusion across restart. Offer to reopen it explicitly. | Keep the shared history and membership. This is not a security revocation. |
+| **Revoke device access** | Change authorization through the membership service. | Prevent future access after the change takes effect. Previously received plaintext cannot be recalled. |
+| **Delete for all devices** | Identify the audience and require explicit confirmation. Immediately hide the root here and record its deletion. | Close this incarnation on replicas as they receive the deletion. Show pending delivery while offline. |
+
+A local-only chat keeps the existing local Delete action. For shared chats,
+show the scope in the destructive action itself. Do not attach remote deletion
+to a generic toggle, local cache cleanup or removal of the last visible branch.
+
+Before eviction, account for unsent changes, active runs and undelivered requests.
+Finish or safely preserve them first. If making a full local copy requires missing
+content, fetch it or surface the missing items before claiming success. An
+independent copy must not depend on continued access to the original.
+
+**Sync and backup are independent.** Sync propagates changes including deletions.
+It never enables automatic export or selects a backup folder. Existing desktop
+backup defaults remain unchanged.
+
+## 4. What crosses the boundary
+
+| Data | Rule |
+| --- | --- |
+| Conversation and message graph | Replicate stable identities, parent edges, authorship, candidate groups, settled run records, terminal outcomes and portable source metadata. Include branches that are not currently selected. |
+| Title, pin, model and instructions | Sync portable values and references within the authorized scope. Record the versions used for each run. Resolve account and model mappings locally before a new request. |
+| Todo, Goal, plan and Compact | Sync conversation state and immutable historical snapshots. Keep each summary bound to its exact source path and covered inputs. |
+| Attachments and tool results | Sync permitted content and references. Separate text availability from media availability. Never substitute a device-local path for transferable content. |
+| Open branch, scroll, unread, drafts, local indexes and embeddings | Device-local. An explicit handoff can point at a path without changing another device's current view. |
+| Credentials, device paths, execution grants, Shell confirmation, pending tool calls, task triggers and live workers | Stay with their owner. Historical descriptions and outcomes cannot restore authority. |
+| Presence, streaming previews and progress | Transient, read-only and replaceable. Discard stale previews after terminal history arrives. |
+
+Sharing must not silently export a larger resource through an indirect reference.
+A link to another chat, memory, file, skill or prompt does not by itself grant
+the recipient access to that resource. Before sharing, distinguish referenced
+resources from content already embedded in the conversation. Explain any
+unavailable content. Opening history remains possible when a model is absent.
+If an input required for a new request is missing, stop and offer a choice.
+
+## 5. Conflict rules
+
+A **change** is a uniquely identified edit to a conversation. Two changes are
+concurrent if neither includes the other in its causal history. A later edit
+that has observed both can resolve both. A phone's clock, server receipt time
+and message arrival order never decide whose unseen work to discard.
+
+### Invariants
+
+| ID | Required behavior |
+| --- | --- |
+| I01 · Scope | Each root has one scope at a time. Only explicit, authorized actions can expand it. No device preference retroactively changes an existing root. |
+| I02 · Identity | A conversation incarnation, change, message, run and execution request each have distinct stable identities. Duplicate delivery is harmless. Reusing an identity for incompatible content is an integrity error. |
+| I03 · Convergence | Replicas with the same valid changes and membership decisions derive the same shared graph and field values, including unresolved alternatives. Merge is associative, commutative and idempotent. Local view choices may differ. |
+| I04 · Graph integrity | Preserve parentage, run boundaries and ordering within a run. No cycles, cross-root edges or dangling visible children. Stage missing dependencies. Isolate malformed changes without blocking unrelated conversations. |
+| I05 · Intent | Preserve independent sends even when their text matches. Never concatenate concurrent commands, rewrite a sealed input or silently redirect a reply to another parent. |
+| I06 · No resurrection | Explicit shared deletion closes the affected identity. Replays, stale snapshots, late workers and old imports cannot reopen it. A deliberate recovery creates a separate identity. |
+| I07 · No execution on replay | Applying, restoring or indexing history cannot initiate a model request, tool, automation, remote command or completion delivery. |
+| I08 · Execution ownership | One admitted Dispatch binds to at most one logical run on one target. A remote preview never acquires a local active-run slot. A terminal run cannot return to running. |
+| I09 · Durability | Acknowledged local edits and pending replication work survive restart together. A receiver cannot report an edit applied before its durable state commits. |
+| I10 · Access | Pairing, reading, writing, running and using tools are separate grants. A stale or unknown authorization cannot widen access or authorize a new command. |
+| I11 · Media safety | Never reclaim the last required copy of a referenced attachment. Check branches, linked agents, independent copies, drafts, queues and pending transfers. |
+| I12 · Honest status | Differentiate saved locally, relayed, received, applied, media available and execution complete. Only show a claim supported by the corresponding acknowledgement. |
+
+### Concurrent actions on the same conversation
+
+| Actions | Required shared result |
+| --- | --- |
+| Both send from the same answer | Two sibling user inputs with their own descendants. Keep both devices on their current paths and expose the alternative through the existing branch selector. |
+| Both regenerate the same answer | Preserve the original candidate and both new candidates under the same real input. A multi-step tool run is one generation. |
+| Edit versus Edit or reply | Each edit creates a new input branch. An existing reply remains attached to its original parent. Never merge message bodies character by character. |
+| Both select a branch | No shared edit. A device opening the chat without a saved selection uses a common deterministic fallback. If its selected branch disappears, return to a surviving ancestor and offer valid alternatives. |
+| Rename versus automatic title | An explicit title wins over automatic suggestions. For concurrent manual titles, show one deterministic value and retain the other for recovery. A later explicit resolution supersedes the observed candidates. |
+| Pin versus unpin | Apply causally later intent. Concurrent unpin wins. Pin changes do not reorder the underlying message history. |
+| Conflicting instructions, Goal or model choice | Retain both alternatives. Resolve only the affected fields before the next run that depends on them. Do not alter the inputs of an active run. |
+| Concurrent Todo replacements | Preserve both list versions when entries lack stable identities. Never infer identity from list position or label. Do not silently report disputed work complete. |
+| Compact or Recompact versus continued chat | Preserve the original messages. Apply only a summary whose recorded inputs match the selected path. Never count overlapping summaries twice. Removing a summary removes only that boundary. |
+| Delete branch versus reply below it | Hide the deleted subtree. Preserve unseen concurrent additions for explicit recovery outside the active path. Never reattach them to a different parent. |
+| Delete the last visible branch versus an unseen sibling | Record branch deletion only. The chat may disappear locally while empty. The new sibling is still valid when it arrives. |
+| Delete for all versus offline edits | The deletion wins for the old incarnation. Keep recoverable concurrent work separate under the applicable retention policy. Never recreate the root in the Drawer automatically. |
+| Delete source versus independent Fork | A committed Fork remains usable with its own references. A pending copy cannot be presented as complete. |
+
+**Worked example.** The phone and PC both know answer M. The phone goes
+offline and sends A below M. The PC sends B below M and removes B, the only
+child it sees. On reconnection A still exists below M. If the PC instead
+deleted the whole conversation for all devices, A cannot reopen the old root.
+The deletion operation must carry the user's intended scope even when local
+storage would produce identical empty tables in both cases.
+
+## 6. Dispatch and live generation
+
+**Sync controls who receives history. Dispatch controls who can run a request.** The two can share paired device identities and transport.
+They have different authorization, delivery and recovery rules.
+
+### A phone asks a PC to start a new conversation
+
+1. The phone displays the target, audience and requested capabilities. It saves
+   one request ID with the immutable input, target installation, scope and
+   attachment references. Show one pending item. Do not start a local run.
+2. The PC checks the authenticated sender, current permissions, audience,
+   expiry, input, model and dependencies. Require target confirmation by
+   default. First-edition requests are user initiated and require an online
+   target at acceptance. No unattended offline queue or automatic rerouting.
+3. The target durably binds the request to the root, input and run before
+   starting work. A repeat of the same request returns its existing receipt.
+   A different payload with that ID is rejected. Admission and cancellation
+   are serialized on the target.
+4. The phone reconciles its pending item with the accepted history by request
+   ID. It can disconnect without cancelling the PC's work. The PC may publish
+   read-only previews. Closing a preview or losing presence never proves a stop.
+5. A completion receipt may precede the transcript. Show **Completed · Syncing
+   result** until the content arrives. If history arrives first, show the
+   existing result once. Delayed receipts cannot regress a terminal state.
+
+### Failure and permission boundaries
+
+- A synced conversation may contain independent runs from different devices.
+  Each owner retains its own local admission limit. A shared history entry
+  cannot reserve another device's worker, trigger guidance or make it busy.
+- Replaying a tool call, subagent completion, Task, Loop, title or Compact
+  record has no execution effect. A local execution grant does not transfer
+  with the history. Remote tool use needs separate, target-enforced permission
+  that also limits child agents. No implicit elevation or onward delegation.
+- **Cancel** applies to a pending request. An earlier cancellation blocks
+  later admission of that request. **Stop** targets the exact accepted run.
+  A late Stop never cancels a subsequent run. A finished run keeps its outcome.
+- A timeout means the result is unknown. Reconnect and query the same ID.
+  If the target crashed after a possibly irreversible external call, reconcile
+  with that service or surface uncertainty. Never blindly replay it. Local
+  deduplication cannot guarantee exactly-once effects at an external service.
+- Deleting history is not evidence that execution stopped. On learning of
+  revocation or shared deletion, the target blocks new work under that authority,
+  attempts to stop affected work and suppresses further unauthorized delivery.
+  Report any uncertainty about work already performed. Preserve deduplication
+  evidence for as long as an old request can be accepted.
+- A future **Continue on another device** must bind to the exact selected path
+  and input versions. If the target lacks access, is busy or cannot reconstruct
+  the context, report why. Never silently share the entire source, change models,
+  append to another head, create a Fork or choose a different target.
+
+## 7. Offline operation, privacy and recovery
+
+- Reads and ordinary local edits work offline. On reconnect, validate current
+  access before sending queued changes. If authorization was lost, preserve
+  unsent work locally under the applicable policy and explain the blocked sync.
+  An outage on one root must not stall catch-up on other roots.
+- End-to-end encryption covers conversation content, directory titles,
+  attachments and command payloads between authorized devices. Treat relays as
+  untrusted. Detect replay and conflicting identities, and reject invalid authors.
+  Delivery metadata may remain observable. Model requests still disclose their
+  inputs to the provider selected by the executing device.
+- An incoming record with a missing dependency remains pending. A high sequence
+  number alone cannot acknowledge a gap. Applying remote changes must not emit
+  an endless chain of equivalent local edits.
+- An authorized new device starts from authorized history and then receives later changes.
+  A snapshot must preserve deletion barriers, unresolved alternatives and its
+  causal coverage. Log compaction cannot forget deletions solely because a
+  timer expired. A retired replica must rejoin before submitting stale work.
+- New device enrollment and backup recovery require a fresh replica identity.
+  Never restore command authority, a runnable inbox or old sequence counters
+  from a portable archive. Identical local IDs alone do not establish common
+  origin. Quarantine ambiguous collisions or keep them as independent copies.
+- Sync media separately from chat text. Display placeholders for missing files,
+  verify content before use and resume interrupted transfers. Avoid exposing
+  cross-conversation content equality to the relay. An unknown or incompatible
+  access rule must block affected operations until understood.
+
+## 8. Acceptance scenarios
+
+These are release criteria for future implementations. Use isolated profiles,
+synthetic chats and fake workers. Run each two-device case with Android and
+desktop exchanging roles where supported. Repeat synchronization with reversed
+delivery, duplicated records, interruptions, clock skew and a third stale replica.
+
+| Case | Exercise | Expected observation | Rules |
+| --- | --- | --- | --- |
+| T01 | Pair with local history, toggle the new-chat preference twice, search and filter. | No old chat uploads. New chats keep the choice at creation. The other device's preference stays unchanged. | I01 |
+| T02 | Stage a private file on New Chat, change defaults elsewhere, reject the send and restart. | No shared title, empty chat, draft or media. No broader scope on retry. | I01, I09 |
+| T03 | Share an existing chat with several branches and an agent. Pause and resume while editing offline. | All eligible branches and agent records catch up once. No new generation or completion delivery. | I03, I07, I09 |
+| T04 | From one answer send identical texts independently, edit an old input and regenerate twice. | Distinct inputs and candidates survive. Each client keeps its path. No duplicate run on replay. | I02, I03, I05 |
+| T05 | Deliver a child before its parent, then send an incompatible change with the same ID. | No visible orphan. The conflict is isolated. Other chats still converge. | I02, I04 |
+| T06 | Repeat the example in section 5 with both deletion intents, then restore an old snapshot. | An unseen sibling survives branch deletion. A deleted root stays closed. | I05, I06 |
+| T07 | Pin, rename manually and auto-title concurrently. Change Goal and Compact on divergent paths. | Stable metadata, manual title retained, disputed inputs reviewed and no unrelated summary applied. | I03, I05 |
+| T08 | Fork a chat with shared media, remove the source locally, then delete the original everywhere. | The Fork still opens. Eviction never propagates as deletion. Pending transfers retain needed content. | I01, I06, I11 |
+| T09 | Deliver the same Dispatch twice. Lose the first acknowledgement. Reverse history and receipt delivery. | One pending item becomes one chat and one target run. No source execution. Progress stays truthful. | I02, I07, I08, I12 |
+| T10 | Cancel before delivery, send Stop after completion and interrupt a target during a tool call. | No cancelled admission, no later run stopped and no blind tool retry. | I07, I08 |
+| T11 | Revoke a device while it is offline. Reconnect with stale grants and a restored archive. | No automatic new authorization, replayed command or upload to a broader audience. | I06, I10 |
+| T12 | Interrupt local commit, receipt persistence and media download at each boundary. | No acknowledged edit lost, premature applied status or use of an unverified attachment. | I09, I11, I12 |
+
+## 9. Decisions still open
+
+These choices require product or protocol review before the affected feature
+ships. The defaults above permit design and testing without presuming consent.
+
+| Decision | Constraint already settled |
+| --- | --- |
+| Audience picker for ordinary shared chats | A trusted group, explicit per-chat devices or a group with exceptions remain options. Pairing alone cannot disclose history. A change in recipients must be visible and authorized. |
+| Device enrollment, key recovery and revocation | Define identity verification, key rotation, offline authorization freshness and whether a new device may receive earlier history. No automatic recovery of execution grants. |
+| Deletion recovery and retention | Decide recovery window, permanent purge UX and replica retirement. Preserve the no-resurrection rule independently of physical retention. |
+| Network and cost | Decide relay hosting, direct peer transport, mobile background behavior and transfer limits. Do not claim real-time delivery without evidence. |
+| Dispatch extensions | Decide queued offline requests, explicit continuation, temporary result-only handoff and agent-initiated commands separately. None is implicitly enabled. |
+| Interoperability | Choose the CRDT representation, canonical encoding, version negotiation, stable tie-breakers and shared Kotlin/C# test vectors before implementing the wire protocol. |
