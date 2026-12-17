@@ -54,8 +54,11 @@ public sealed partial class MarkdownView : StackPanel
     public MarkdownView(bool thought = false)
     {
         _thought = thought;
+        _fadeClock = new FrameTimer(this, PaintStream);
+        DetachedFromVisualTree += (_, _) => _fadeClock.Stop();
         AttachedToVisualTree += (_, _) =>
         {
+            if (_fading.Count > 0) _fadeClock.Start();
             if ((TopLevel.GetTopLevel(this) as MainWindow) is { } window)
             { SetCodeWrapping(window.FindCodeWrapping()); SetInlineDollarMath(window.FindInlineDollarMath()); }
         };
@@ -85,6 +88,7 @@ public sealed partial class MarkdownView : StackPanel
             {
                 long revision = _revision;
                 string source = _source;
+                bool wrapCode = _wrapCode;
                 var pipeline = _inlineDollar ? DollarPipeline : Pipeline;
                 var parsed = await Task.Run(() =>
                 {
@@ -95,10 +99,13 @@ public sealed partial class MarkdownView : StackPanel
                         var renderer = new HtmlRenderer(writer);
                         pipeline.Setup(renderer);
                         renderer.Render(block);
-                        return (Block: block, Signature: writer.ToString());
+                        return (Block: block, Signature: $"{block.Span.Start}:{block.Span.End}:{Slice(source, block.Span.Start, block.Span.End)}:{writer}");
                     }).ToArray();
                 });
-                if (revision != _revision) continue;
+                // Publish valid prefixes during a fast stream. A branch change,
+                // correction or rendering option change always supersedes them.
+                if (revision != _revision && (!_streaming || !_source.StartsWith(source, StringComparison.Ordinal)
+                    || wrapCode != _wrapCode || pipeline != (_inlineDollar ? DollarPipeline : Pipeline))) continue;
                 Publish(parsed, source);
                 if (revision == _revision) return;
             }
@@ -113,17 +120,16 @@ public sealed partial class MarkdownView : StackPanel
         for (int index = 0; index < parsed.Length; index++)
         {
             var (block, signature) = parsed[index];
-            int newlines = 0;
-            for (int i = previousEnd + 1; i < Math.Min(block.Span.Start, source.Length); i++)
-                if (source[i] == '\n') newlines++;
-            double top = (1 + newlines) * (_thought ? 5 : 8);
-            signature = top.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + signature;
+            int newlines = CountBreaks(source, previousEnd + 1, block.Span.Start);
+            int tail = index == parsed.Length - 1 ? CountBreaks(source, block.Span.End + 1, source.Length) : 0;
+            double gap = _thought ? 5 : 8;
+            signature = $"{newlines}:{tail}:{signature}";
             Control control;
             if (index < _blocks.Count && _blocks[index].Signature == signature) control = _blocks[index].Control;
             else
             {
                 control = BlockControl(block, source);
-                control.Margin = new Thickness(control.Margin.Left, control.Margin.Top + top, control.Margin.Right, control.Margin.Bottom);
+                control.Margin += new Thickness(0, (1 + newlines) * gap, 0, tail * gap);
             }
             next.Add((signature, control));
             previousEnd = Math.Max(previousEnd, block.Span.End);
@@ -141,7 +147,16 @@ public sealed partial class MarkdownView : StackPanel
         _text.Clear();
         CollectText(this);
         foreach (var text in _text) text.IsHitTestVisible = !_streaming;
+        UpdateStream(source);
         Rendered?.Invoke();
+    }
+
+    private static int CountBreaks(string text, int start, int end)
+    {
+        int count = 0;
+        for (int i = start; i < Math.Min(end, text.Length); i++)
+            if (text[i] == '\n' || text[i] == '\r' && (i + 1 == text.Length || text[i + 1] != '\n')) count++;
+        return count;
     }
 
     private void CollectText(Control control)
@@ -173,9 +188,9 @@ public sealed partial class MarkdownView : StackPanel
             case ThematicBreakBlock:
                 var line = new Border { Height = 1 }; line.Bind(BackgroundProperty, this.GetResourceObservable("OutlineVariant")); return line;
             case Markdig.Extensions.Tables.Table table: return TableControl(table, source);
-            case HtmlBlock html: return PlainText(html.Lines.ToString());
+            case HtmlBlock html: return PlainText(html.Lines.ToString(), html.Span.Start);
             case ContainerBlock container: return ContainerControl(container, source);
-            default: return PlainText(Slice(source, block.Span.Start, block.Span.End));
+            default: return PlainText(Slice(source, block.Span.Start, block.Span.End), block.Span.Start);
         }
     }
 
@@ -186,8 +201,13 @@ public sealed partial class MarkdownView : StackPanel
         return panel;
     }
 
-    private WebSearchText PlainText(string text) => new() { Text = text, FontSize = _thought ? 13 : 16,
-        LineHeight = _thought ? 20.9 : 26.4, TextWrapping = TextWrapping.Wrap, Classes = { "body" } };
+    private WebSearchText PlainText(string text, int sourceStart = -1)
+    {
+        var body = new WebSearchText { Text = text, FontSize = _thought ? 13 : 16,
+            LineHeight = _thought ? 20.9 : 26.4, TextWrapping = TextWrapping.Wrap, Classes = { "body" } };
+        if (sourceStart >= 0) body.SetSourcePositions(Enumerable.Range(sourceStart, text.Length).ToArray());
+        return body;
+    }
 
     private static string Slice(string source, int start, int end) => start >= 0 && end >= start && start < source.Length
         ? source.Substring(start, Math.Min(end + 1, source.Length) - start) : "";

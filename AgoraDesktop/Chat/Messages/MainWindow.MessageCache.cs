@@ -47,7 +47,7 @@ public partial class MainWindow
         }
     }
 
-    private MarkdownView AnswerMarkdown(StoredMessage row, string answer, int segment)
+    private MarkdownView AnswerMarkdown(StoredMessage row, string answer, int segment, bool streaming)
     {
         var key = (row.Id, segment);
         if (!_markdownBodies.TryGetValue(key, out var view))
@@ -56,7 +56,7 @@ public partial class MainWindow
             view.Rendered += PaintThreadSearch;
         }
         if (view.Parent is Panel parent) parent.Children.Remove(view);
-        view.Update(answer, row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling);
+        view.Update(answer, streaming);
         return view;
     }
 

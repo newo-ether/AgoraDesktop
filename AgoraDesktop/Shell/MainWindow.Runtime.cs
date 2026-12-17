@@ -17,17 +17,27 @@ public partial class MainWindow
 {
     private int _reloadQueued;
     private long _reloadVersion;
+    private bool _drainingStoreChanges;
 
     private void OnStoreChanged(string conversationId)
     {
         if (_windowClosed) return;
         if (System.Threading.Interlocked.Exchange(ref _reloadQueued, 1) != 0) return;
-        Dispatcher.UIThread.Post(async () =>
+        Dispatcher.UIThread.Post(DrainStoreChanges);
+    }
+
+    // Keep at most one read in flight for streaming checkpoints. A new delta
+    // requests a follow-up read without invalidating every snapshot in flight.
+    private async void DrainStoreChanges()
+    {
+        if (_drainingStoreChanges) return;
+        _drainingStoreChanges = true;
+        try
         {
-            System.Threading.Interlocked.Exchange(ref _reloadQueued, 0);
-            if (_windowClosed) return;
-            await ReloadAsync();
-        });
+            while (!_windowClosed && System.Threading.Interlocked.Exchange(ref _reloadQueued, 0) != 0)
+                await ReloadAsync();
+        }
+        finally { _drainingStoreChanges = false; }
     }
 
     private async Task ReloadAsync(bool recover = false)

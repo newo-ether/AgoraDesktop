@@ -69,6 +69,7 @@ public sealed class WebSearchText : SelectableTextBlock
         return selected;
     }
 
+    internal ReadOnlySpan<int> SourcePositions => _sourcePositions;
     public void SetSourcePositions(int[] positions) => _sourcePositions = positions;
 
     public IEnumerable<Rect> MatchRects(WebSearchMatch match, int sourceStart)

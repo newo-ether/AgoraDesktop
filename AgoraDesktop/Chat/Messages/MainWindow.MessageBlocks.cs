@@ -37,7 +37,7 @@ public partial class MainWindow
             if (details.Length > 0) content.Children.Add(ThinkingGroup(row, details, 0, live && IsInfoSegment(visible[^1]), false, false, false));
             string answer = string.Concat(visible.Where(segment => StringValue(segment, "type") == "answer")
                 .Select(segment => StringValue(segment, "content")));
-            if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0));
+            if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0, live && !IsInfoSegment(visible[^1])));
             return;
         }
         int detail = 0, answerIndex = 0;
@@ -46,7 +46,8 @@ public partial class MainWindow
             var segment = visible[index];
             if (!IsInfoSegment(segment))
             {
-                content.Children.Add(AnswerMarkdown(row, StringValue(segment, "content"), answerIndex++));
+                content.Children.Add(AnswerMarkdown(row, StringValue(segment, "content"), answerIndex++,
+                    live && index == visible.Length - 1));
                 continue;
             }
             bool afterAnswer = index > 0 && !IsInfoSegment(visible[index - 1]);
