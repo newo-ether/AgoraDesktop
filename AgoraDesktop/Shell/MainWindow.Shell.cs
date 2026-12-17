@@ -49,6 +49,7 @@ public partial class MainWindow
 
     private void ConfigureShellMotion()
     {
+        ComposerTravel.SetReducedMotion(ReducedMotion);
         DrawerSearchSurface.Transitions = ReducedMotion ? null : new Transitions { new DoubleTransition {
             Property = WidthProperty, Duration = TimeSpan.FromMilliseconds(400), Easing = MotionClock.Standard } };
         DrawerTitle.Transitions = ReducedMotion ? null : new Transitions { new DoubleTransition {

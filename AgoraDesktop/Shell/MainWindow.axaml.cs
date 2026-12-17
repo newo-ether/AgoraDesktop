@@ -66,7 +66,7 @@ public partial class MainWindow : Window
         InitializeVoiceControls();
         InitializeContextPresentation();
         InitializeWelcome();
-        _chatFrameTransition = new WebChatFrameTransition(ChatBody, Welcome, MessageScroll);
+        _chatFrameTransition = new WebChatFrameTransition(ChatBody, Welcome, MessageScroll, () => ReducedMotion);
         Closed += (_, _) => _chatFrameTransition.Dispose();
         InitializeDetails();
         RestoreActiveProvider();

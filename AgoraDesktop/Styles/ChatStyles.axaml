@@ -9,6 +9,8 @@
     <Setter Property="Opacity" Value="1" />
   </Style>
   <Style Selector="Button.composerExpand">
+    <!-- Opacity is sampled by the composer's 250 ms timeline. -->
+    <Setter Property="Transitions" Value="{x:Null}" />
     <Setter Property="Foreground" Value="{DynamicResource ExpandInk}" />
     <Setter Property="Background" Value="{DynamicResource ComposerExpandBackground}" />
   </Style>

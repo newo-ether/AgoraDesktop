@@ -111,19 +111,21 @@
           <Grid x:Name="ComposerLayout" RowDefinitions="Auto,Auto,Auto,Auto">
             <Border x:Name="ComposerHeaderSpacer" Height="0" />
             <Grid x:Name="QueueHost" Grid.Row="1" Height="0" Margin="4,0" ClipToBounds="True" />
-            <Grid x:Name="ComposerField" Grid.Row="2" ClipToBounds="True" RowDefinitions="Auto,Auto">
-              <ScrollViewer x:Name="ComposerAttachmentScroll" IsVisible="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="ComposerAttachmentStrip" Orientation="Horizontal" Spacing="8" Margin="8,5,8,8" />
-              </ScrollViewer>
-              <local:MaterialPlainTextField x:Name="DraftInput" Grid.Row="1" PlaceholderText="Ask Agora anything..." AcceptsReturn="True"
-                       TextWrapping="Wrap" MinHeight="47" MaxHeight="162" Padding="14,8,16,16"
-                       VerticalContentAlignment="Top" LineHeight="23" LetterSpacing="0.5" FontSize="16" AutomationProperties.Name="Message draft" />
-              <local:MaterialButton x:Name="ExpandComposer" Grid.RowSpan="2" Classes="composerExpand" Width="40" Height="40" ZIndex="1"
-                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,4,0"
-                      Click="ExpandComposerClick" AutomationProperties.Name="Expand composer">
-                <local:WebIcon Width="20" Height="20" Viewport="960" Data="M480,880L240,640L297,583L480,766L663,583L720,640L480,880ZM298,376L240,320L480,80L720,320L662,376L480,194L298,376Z" />
-              </local:MaterialButton>
-            </Grid>
+            <local:WebComposerTravel x:Name="ComposerTravel" Grid.Row="2" ClipToBounds="True">
+              <Grid x:Name="ComposerField" RowDefinitions="Auto,Auto">
+                <ScrollViewer x:Name="ComposerAttachmentScroll" IsVisible="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                  <StackPanel x:Name="ComposerAttachmentStrip" Orientation="Horizontal" Spacing="8" Margin="8,5,8,8" />
+                </ScrollViewer>
+                <local:MaterialPlainTextField x:Name="DraftInput" Grid.Row="1" PlaceholderText="Ask Agora anything..." AcceptsReturn="True"
+                         TextWrapping="Wrap" MinHeight="47" MaxHeight="162" Padding="14,8,16,16"
+                         VerticalContentAlignment="Top" LineHeight="23" LetterSpacing="0.5" FontSize="16" AutomationProperties.Name="Message draft" />
+                <local:MaterialButton x:Name="ExpandComposer" Grid.RowSpan="2" Classes="composerExpand" Width="40" Height="40" ZIndex="1"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,4,0"
+                        Click="ExpandComposerClick" AutomationProperties.Name="Expand composer">
+                  <local:WebIcon Width="20" Height="20" Viewport="960" Data="M480,880L240,640L297,583L480,766L663,583L720,640L480,880ZM298,376L240,320L480,80L720,320L662,376L480,194L298,376Z" />
+                </local:MaterialButton>
+              </Grid>
+            </local:WebComposerTravel>
             <Grid x:Name="VoiceComposerHost" Grid.Row="3" ColumnDefinitions="*,Auto,14,48" Margin="6,6,6,0">
               <Border x:Name="ControlCapsule" CornerRadius="24" Height="48"
                       Background="{DynamicResource Tonal8}" Padding="8,0" HorizontalAlignment="Left">

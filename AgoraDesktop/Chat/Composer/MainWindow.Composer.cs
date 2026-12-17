@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
 using Avalonia;
-using Avalonia.Animation;
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -24,12 +24,6 @@ public partial class MainWindow
         DraftInput.AddHandler(KeyDownEvent, ComposerKeyDown, RoutingStrategies.Tunnel);
         DraftInput.AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel, true);
         DraftInput.LostFocus += (_, _) => _enterDown = false;
-        if (!ReducedMotion)
-        {
-            ComposerField.Transitions = new Transitions { new DoubleTransition {
-                Property = MinHeightProperty, Duration = TimeSpan.FromMilliseconds(400),
-                Easing = MotionClock.Standard } };
-        }
         Closed += (_, _) => _composerMotion?.Stop();
         PositionComposerLayers();
     }
@@ -63,6 +57,7 @@ public partial class MainWindow
     {
         if (_composerExpanded == expanded || _composerOpening) return;
         _composerMotion?.Stop();
+        ComposerTravel.SetExpanded(expanded);
         _composerExpanded = expanded;
         ComposerHost.VerticalAlignment = expanded ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
         ComposerHost.Margin = expanded ? new Thickness(0, 68, 0, 0) : default;
@@ -72,6 +67,7 @@ public partial class MainWindow
         ComposerField.RowDefinitions = new RowDefinitions(expanded ? "Auto,*" : "Auto,Auto");
         DraftInput.MaxHeight = expanded ? double.PositiveInfinity : 162;
         ExpandComposer.IsVisible = !expanded;
+        ExpandComposer.Opacity = 0;
         CollapseComposer.IsVisible = true;
         ExpandComposer.IsHitTestVisible = !expanded;
         CollapseComposer.IsHitTestVisible = expanded;
@@ -82,6 +78,7 @@ public partial class MainWindow
         {
             ComposerOuterSpacer.Height = 0;
             ComposerHeaderSpacer.Height = expanded ? 44 : 0;
+            ExpandComposer.Opacity = expanded ? 0 : 1;
             CollapseComposer.Opacity = expanded ? 1 : 0;
             CollapseComposer.IsVisible = expanded;
             PositionComposerLayers();
@@ -91,15 +88,19 @@ public partial class MainWindow
 
         _composerOpening = expanded;
         ComposerOuterSpacer.Height = expanded ? 44 : 0;
-        var started = DateTime.UtcNow;
+        long started = Stopwatch.GetTimestamp();
         var expansion = MotionClock.Bezier(.15, .5, .25, 1);
         var fading = MotionClock.Standard;
         _composerMotion = new FrameTimer(this, () =>
         {
-            double elapsed = (DateTime.UtcNow - started).TotalMilliseconds;
+            double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             double fade = fading.Ease(Math.Min(1, elapsed / 250));
             if (expanded) ComposerOuterSpacer.Height = 44 * (1 - expansion.Ease(Math.Min(1, elapsed / 400)));
-            else ComposerHeaderSpacer.Height = headerFrom * (1 - fade);
+            else
+            {
+                ComposerHeaderSpacer.Height = headerFrom * (1 - fade);
+                ExpandComposer.Opacity = fade;
+            }
             CollapseComposer.Opacity = collapseFrom + ((expanded ? 1 : 0) - collapseFrom) * fade;
             if (elapsed < (expanded ? 400 : 250)) return;
             _composerMotion?.Stop();
