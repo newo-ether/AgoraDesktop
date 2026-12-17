@@ -8,7 +8,7 @@ public sealed partial class SqliteConversationStore : IDisposable
 {
     private readonly SqliteConnection connection;
     private readonly object gate = new();
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private static readonly string[] Schema =
     [
         """
@@ -70,6 +70,22 @@ public sealed partial class SqliteConversationStore : IDisposable
         CREATE TABLE composer_drafts (
             owner TEXT PRIMARY KEY NOT NULL CHECK(length(trim(owner))>0),
             payload TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload)='object'))
+        """,
+        """
+        CREATE TABLE sync_roots (
+            root TEXT PRIMARY KEY NOT NULL CHECK(length(root)=64),
+            pair TEXT NOT NULL CHECK(length(pair)=64),
+            conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+            UNIQUE(pair,conversation_id))
+        """,
+        """
+        CREATE TABLE sync_nodes (
+            root TEXT NOT NULL REFERENCES sync_roots(root),
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            kind INTEGER NOT NULL CHECK(kind IN (0,1)),
+            local_id TEXT NOT NULL, portable TEXT NOT NULL UNIQUE CHECK(length(portable)=64),
+            commitment BLOB NOT NULL CHECK(length(commitment)=32),
+            PRIMARY KEY(root,kind,local_id))
         """
     ];
 
@@ -90,7 +106,7 @@ public sealed partial class SqliteConversationStore : IDisposable
             {
                 command.CommandText = "PRAGMA user_version";
                 long existing = Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
-                if (existing is 1 or 2) CreateMigrationBackup(databasePath, existing);
+                if (existing is 1 or 2 or 3) CreateMigrationBackup(databasePath, existing);
             }
             using var transaction = connection.BeginTransaction();
             long version = ScalarLong(transaction, "PRAGMA user_version");
@@ -101,11 +117,11 @@ public sealed partial class SqliteConversationStore : IDisposable
                 foreach (var statement in Schema) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
             }
-            else if (version is 1 or 2)
+            else if (version is 1 or 2 or 3)
             {
-                ValidateSchema(transaction, Schema[..(version == 1 ? ^2 : ^1)]);
-                if (version == 1) Execute(transaction, Schema[^2]);
-                Execute(transaction, Schema[^1]);
+                int priorCount = version switch { 1 => 7, 2 => 8, _ => 9 };
+                ValidateSchema(transaction, Schema[..priorCount]);
+                foreach (var statement in Schema[priorCount..]) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
             }
             else if (version != SchemaVersion)

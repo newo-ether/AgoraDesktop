@@ -51,7 +51,7 @@ public sealed class ComposerDraftTests
     {
         string database=SqliteStorageSchemaTests.DatabasePath();
         using(var store=new SqliteConversationStore(database)) { }
-        using(var raw=SqliteStorageSchemaTests.Open(database)) SqliteStorageSchemaTests.Sql(raw,"DROP TABLE composer_drafts; PRAGMA user_version=2; INSERT INTO automation_state VALUES(1,'{\"retained\":true}')");
+        using(var raw=SqliteStorageSchemaTests.Open(database)) SqliteStorageSchemaTests.Sql(raw,SqliteStorageSchemaTests.RemoveSyncSchema+"DROP TABLE composer_drafts; PRAGMA user_version=2; INSERT INTO automation_state VALUES(1,'{\"retained\":true}')");
         using(var store=new SqliteConversationStore(database)) Assert.Equal("",store.ReadComposerDraft("new").Text);
         Assert.Single(Directory.EnumerateFiles(Path.GetDirectoryName(database)!,Path.GetFileName(database)+".v2-*.backup.sqlite"));
         using var verify=SqliteStorageSchemaTests.Open(database); using var command=verify.CreateCommand();

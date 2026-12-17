@@ -82,7 +82,7 @@ public sealed class SqliteStorageSchemaTests
             Sql(raw, "INSERT INTO runs VALUES('r','c',NULL,0,0,1,2,NULL,NULL,NULL,1,'{}')");
             Sql(raw, "INSERT INTO messages VALUES('m','c',NULL,'r',0,NULL,1,1,3,NULL,'{\"text\":\"partial\"}')");
             Sql(raw, "INSERT INTO message_selections VALUES('c',NULL,'m'); INSERT INTO run_selections VALUES('c',NULL,'r')");
-            Sql(raw, "DROP TABLE composer_drafts; DROP TABLE automation_state; PRAGMA user_version=1");
+            Sql(raw, RemoveSyncSchema + "DROP TABLE composer_drafts; DROP TABLE automation_state; PRAGMA user_version=1");
         }
         using (var store = new SqliteConversationStore(path))
         {
@@ -98,7 +98,7 @@ public sealed class SqliteStorageSchemaTests
         {
             using var version = raw.CreateCommand();
             version.CommandText = "PRAGMA user_version";
-            Assert.Equal(3L, version.ExecuteScalar());
+            Assert.Equal(4L, version.ExecuteScalar());
             Sql(raw, "INSERT INTO automation_state VALUES(1,'{\"tasks\":[]}')");
             Assert.Throws<SqliteException>(() => Sql(raw, "UPDATE automation_state SET payload='[]'"));
         }
@@ -123,7 +123,7 @@ public sealed class SqliteStorageSchemaTests
         var path = DatabasePath();
         using (var store = new SqliteConversationStore(path)) { }
         using (var raw = Open(path))
-            Sql(raw, "DROP TABLE composer_drafts; DROP TABLE automation_state; PRAGMA user_version=1; CREATE TRIGGER unexpected AFTER INSERT ON conversations BEGIN SELECT 1; END");
+            Sql(raw, RemoveSyncSchema + "DROP TABLE composer_drafts; DROP TABLE automation_state; PRAGMA user_version=1; CREATE TRIGGER unexpected AFTER INSERT ON conversations BEGIN SELECT 1; END");
         var before = File.ReadAllBytes(path);
         Assert.Throws<InvalidDataException>(() => new SqliteConversationStore(path));
         Assert.Equal(before, File.ReadAllBytes(path));
@@ -161,6 +161,8 @@ public sealed class SqliteStorageSchemaTests
         Assert.Throws<ArgumentException>(() => new SqliteConversationStore("relative.sqlite"));
         Assert.DoesNotContain(typeof(ConversationRuntimeReducer).Assembly.GetReferencedAssemblies(), name => name.Name == "Microsoft.Data.Sqlite");
     }
+
+    internal const string RemoveSyncSchema = "DROP TABLE sync_nodes; DROP TABLE sync_roots; ";
 
     internal static string DatabasePath() =>
         Path.Combine(TestStorage.Root, Guid.NewGuid().ToString("N") + ".sqlite");
