@@ -1,0 +1,50 @@
+; Agora end-to-end transport v1. One frame body is one packet.
+; RFC 8610. Additional invariants and direction limits in e2e-transport.md.
+packet = hello / proof / join / grant / inventory / want / transfer / live /
+         relay-put / relay-get / relay-page / relay-drop / relay-ack / failure
+u = 0..9223372036854775807
+b16 = bstr .size 16
+b32 = bstr .size 32
+sig = bstr .size 64
+ids = [* b32]
+keys = [signing: b32, receiving: b32, tls-spki-hash: b32]
+; Signed records carry the exact deterministic encoding of a statement.
+record = [statement-bytes: bstr, signature: sig]
+statement = [1, owner: b32, signer: b32, content]
+content = roster / scope / edit / chunk / delivery / command / receipt
+entry = [keys, enrollment: b16, history: 0..2]
+roster = [1, generation: u, parents: ids, active: [1* entry], retired: ids]
+scope = [2, root: b32, roster-id: b32, previous: ids, readers: ids,
+         restricted: bool, cut: ids, enrollment: b16 / null]
+edit = [3, root: b32, scope-id: b32, parents: ids, format: u, payload: bstr]
+chunk = [4, root: b32, scope-id: b32, manifest: b32, index: u, bytes: bstr]
+delivery = [5, for-device: b32, object: b32, state: 0..2]
+; Direct session only.
+command = [6, destination: b32, session: b32, request: b32, action: 0..4,
+           run: b32 / null, body: bstr]
+intent = [origin: 0..1, root: b32, scope-id: b32 / null, context: b32 / null,
+          model: tstr, capabilities: [* tstr], attachments: ids, input: bstr]
+receipt = [7, requester: b32, session: b32, request: b32, revision: u,
+           status: 0..11, root: b32 / null, run: b32 / null, result: b32 / null]
+; Direct connections, pairing bootstrap and shared errors.
+hello = [1, 1, role: 0..1, owner: b32, device: b32, nonce: b32, roster-id: b32]
+proof = [2, signature: sig]
+invitation = [1, owner-key: b32, inviter: keys, id: b32, expiry: u,
+              hosts: [1* [host: tstr, port: 1..65535]]]
+join = [3, invitation-id: b32, candidate: keys, nonce: b32, signature: sig]
+grant = [4, invitation-id: b32, join-hash: b32, enrollment: record]
+inventory = [5, root: b32 / null, type: 0..2, heads: ids]
+want = [6, objects: ids]
+transfer = [7, record]
+live = [8, record]
+failure = [9, code: 1..10, reference: b32 / null]
+; Self-hosted mailbox. Relay packets are never valid on a peer session.
+header = [1, mailbox: b32, parcel: b32, expiry: u]
+envelope = [header, enc: b32, ciphertext: bstr]
+letter = [1, owner: b32, sender: b32, recipient: b32, roster-id: b32,
+          object: record, signature: sig]
+relay-put = [10, write-token: b32, envelope]
+relay-get = [11, read-token: b32, mailbox: b32, after: u]
+relay-page = [12, mailbox: b32, next: u, more: bool, items: [* [u, envelope]]]
+relay-drop = [13, read-token: b32, mailbox: b32, parcels: ids]
+relay-ack = [14, mailbox: b32, parcels: ids]

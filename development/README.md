@@ -9,6 +9,10 @@ product contract for Android and desktop. It covers scope, defaults, conflict
 handling, execution authority and acceptance scenarios. It describes planned
 behavior. The phase records below document earlier work on this repository.
 
+[End-to-end transport v1](e2e-transport.md) specifies the independent network,
+device trust, direct sessions, encrypted delivery and Dispatch boundary.
+Use the linked wire schema and test vectors together with the product contract.
+
 ## Source size
 
 Keep each handwritten C# and AXAML file, including tests, at or below 800 physical

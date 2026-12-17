@@ -296,6 +296,17 @@ claim user origin, bypass local confirmation or delegate onward.
 
 ### Peer-to-peer sync and optional availability
 
+**No official infrastructure.** Pairing, discovery, coordination, key recovery,
+sync, relay and Dispatch must work without an Agora-operated server. Never
+bootstrap or fall back to an official endpoint, including rendezvous, STUN,
+TURN, push, time or a hosted device directory. Use local discovery, explicit
+addresses, user-managed networks and optional self-hosted relays. The protocol
+and formats are public. Independent clients need no registration or vendor key.
+Separate feedback and crash reporting must never be prerequisites, carry
+protocol traffic or receive protocol identifiers, payloads or secrets.
+
+See [End-to-end transport v1](e2e-transport.md) for the wire contract.
+
 Direct exchange is the baseline. A reachable pair can synchronize without a
 designated primary, an official server or an elected always-on device. Local
 writes never wait for a particular host. Devices independently verify and
@@ -374,6 +385,7 @@ delivery, duplicated records, interruptions, clock skew and a third stale replic
 | T16 | Delete while a replica edits offline. Reconnect during the 30-day window, then repeat after early permanent deletion. | Trash and the separate recovery record never resurrect the original. A stale delivery cannot reset the deadline or republish purged data. | I06, I11 |
 | T17 | Allow direct user requests, deny agent requests and require Shell approval. Then permit one L3 request and attempt onward delegation. | The target enforces each grant independently. No implicit Shell access or L4/L5 authority. | I07, I08, I10 |
 | T18 | Sync a thumbnail, a small file and a large video. Disconnect the only holder of the original. | Text and small files remain usable. The missing video stays visibly pending when requested. No request silently omits a required file. | I11, I12 |
+| T19 | Block all vendor domains, disable reporting, pair on LAN, sync through a user mailbox and run a direct Dispatch. Remove every route. | No official endpoint is attempted, even during failures. Authorized direct operations work when reachable. Offline edits wait and an unreachable target cannot accept work. | I07, I12, I13 |
 
 ## 9. Decisions still open
 
@@ -382,8 +394,8 @@ ships. The defaults above permit design and testing without presuming consent.
 
 | Decision | Constraint already settled |
 | --- | --- |
-| Membership and recovery protocol | Define device verification, revocation during partitions, key rotation, recovery-key handling and the causal boundary for enrollment. Preserve per-root exclusions. |
+| Membership and recovery review | Validate the transport profile's pairing, offline owner key custody, partition behavior and recovery UX before rollout. Preserve per-root exclusions. |
 | Deletion and compaction | Define how devices agree on the 30-day deadline under clock skew, protect late local additions, retire replicas and collect encrypted storage safely. |
-| Peer reachability and resources | Specify discovery, NAT traversal, relay quotas, background lifetimes, mobile data limits and the configurable small-file threshold. |
+| Peer reachability and resources | Review user-operated NAT traversal options, deployment quotas, background lifetimes, mobile data limits and the configurable small-file threshold. |
 | Delivery extensions | Decide whether to add expiring offline commands or temporary result-only handoff. The first edition requires online acceptance and stops at L3. |
-| Interoperability | Choose the CRDT representation, canonical encoding, version negotiation, stable tie-breakers and shared Kotlin/C# test vectors before implementing the wire protocol. |
+| Interoperability | Define the application change payloads, stable tie-breakers and Kotlin/C# graph fixtures above the transport. Verify the published transport vectors on both platforms. |
