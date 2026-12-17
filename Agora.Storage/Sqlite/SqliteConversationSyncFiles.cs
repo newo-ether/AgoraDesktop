@@ -55,9 +55,9 @@ public sealed partial class SqliteConversationStore
                 id = active;
             }
             if (ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", id)) > 8192)
-                throw new SyncUnavailableException("This conversation exceeds the sync profile limits.");
+                throw new SyncUnavailableException("This conversation exceeds the sync profile limits.", "limit");
             if (ReadRuns(tx, id!).Any(run => run.IsLive))
-                throw new SyncUnavailableException("Wait for generation to finish before sharing.");
+                throw new SyncUnavailableException("Wait for generation to finish before sharing.", "busy");
             rows = ReadMessages(tx, id!);
         }
         foreach (var row in rows) ExportDetail(row, key => key, media.Index);
@@ -147,6 +147,7 @@ public sealed partial class SqliteConversationStore
         private readonly Dictionary<string, string> local = new(StringComparer.Ordinal);
         private readonly List<string> created = [];
         private readonly HashSet<string> used = new(StringComparer.Ordinal);
+        private readonly HashSet<string> retained = new(MediaComparer);
 
         internal IncomingFiles(SyncMediaIndex media, SyncChat chat)
         {
@@ -167,13 +168,14 @@ public sealed partial class SqliteConversationStore
                 local.Add(blob.Hash, media.Existing(blob) ?? Copy(blob));
         }
 
-        internal string Resolve(string reference)
+        internal string Resolve(string reference, bool keep)
         {
             CheckMedia(reference.StartsWith(MediaPrefix, StringComparison.Ordinal));
             var hash = reference[MediaPrefix.Length..];
             CheckSyncId(hash);
             if (!local.TryGetValue(hash, out var path)) throw new InvalidDataException("Undeclared attachment.");
             used.Add(hash);
+            if (keep) retained.Add(path);
             return path;
         }
 
@@ -200,7 +202,7 @@ public sealed partial class SqliteConversationStore
         }
 
         internal void Validate() => CheckMedia(used.Count == offered.Count);
-        internal void Published() => created.Clear();
+        internal void Published() => created.RemoveAll(retained.Contains);
         public void Dispose()
         {
             foreach (var path in created)

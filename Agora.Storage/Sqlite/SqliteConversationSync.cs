@@ -37,6 +37,20 @@ public sealed partial class SqliteConversationStore
         return result;
     }
 
+    // Revalidate the exact binding before serving an offer, a tree or a file chunk.
+    public string? SyncConversationId(string pair, string root)
+    {
+        CheckSyncId(pair);
+        CheckSyncId(root);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction(deferred: true);
+            using var cmd = Command(tx, "SELECT conversation_id FROM sync_roots WHERE root=$root AND pair=$pair",
+                ("$root", root), ("$pair", pair));
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
     public void IncludeSharedHistory(string pair)
     {
         CheckSyncId(pair);
@@ -73,6 +87,16 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    // The first accepted input and its grant share the caller's write transaction.
+    // The active generation is exported only once its terminal state is committed.
+    private void GrantNewSync(SqliteTransaction tx, string pair, string conversationId)
+    {
+        CheckSyncId(pair);
+        var root = FreshSyncId();
+        GrantSync(tx, pair, root, conversationId);
+        Execute(tx, "INSERT INTO sync_full(root) VALUES($r)", ("$r", root));
+    }
+
     public void UnshareSync(string pair, string conversationId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
@@ -105,9 +129,6 @@ public sealed partial class SqliteConversationStore
         if (ScalarLong(tx, "SELECT count(*) FROM sync_roots WHERE conversation_id=$id",
                 ("$id", conversationId)) != 0)
             throw new SyncUnavailableException("This conversation is already shared with another device pair.");
-        if (ScalarLong(tx, "SELECT count(*) FROM sync_roots WHERE pair=$pair AND conversation_id IS NOT NULL",
-                ("$pair", pair)) >= 128)
-            throw new SyncUnavailableException("A pair can share up to 128 chats.");
         Execute(tx, "INSERT INTO sync_roots(root,pair,conversation_id) VALUES($root,$pair,$id)",
             ("$root", root), ("$pair", pair), ("$id", conversationId));
     }
@@ -122,7 +143,9 @@ public sealed partial class SqliteConversationStore
         return snapshots;
     }
 
-    public SyncChat? ExportSyncRoot(string pair, string root)
+    public SyncChat? ExportSyncRoot(string pair, string root) => ExportSyncRoot(pair, root, null);
+
+    public SyncChat? ExportSyncRoot(string pair, string root, Action<string>? failure)
     {
         CheckSyncId(pair);
         CheckSyncId(root);
@@ -143,12 +166,22 @@ public sealed partial class SqliteConversationStore
         catch (Exception error) when (error is SyncUnavailableException or JsonException or
             InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            // A busy root or a missing local file cannot block unrelated conversations.
+            // Never expose filenames or input payloads through a UI diagnostic.
+            failure?.Invoke(error switch
+            {
+                SyncUnavailableException unavailable => unavailable.Code,
+                IOException or UnauthorizedAccessException => "media",
+                InvalidDataException { Message: "Missing, invalid or unavailable sync attachment." } => "media",
+                _ => "unsupported"
+            });
             return null;
         }
     }
 
-    private sealed class SyncUnavailableException(string message) : InvalidOperationException(message);
+    private sealed class SyncUnavailableException(string message, string code = "unsupported") : InvalidOperationException(message)
+    {
+        public string Code { get; } = code;
+    }
 
     private sealed record SyncBinding(string Portable, byte[] Commitment);
 
@@ -180,7 +213,7 @@ public sealed partial class SqliteConversationStore
         return map;
     }
 
-    private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media)
+    private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media, bool revised = false)
     {
         var chat = ReadConversation(tx, id) ?? throw new SyncUnavailableException("Conversation no longer exists.");
         var metadata = chat.Payload.Element;
@@ -191,42 +224,62 @@ public sealed partial class SqliteConversationStore
         bool full = ScalarLong(tx, "SELECT count(*) FROM sync_full WHERE root=$r", ("$r", root)) != 0;
         if (ScalarLong(tx, "SELECT count(*) FROM runs WHERE conversation_id=$id", ("$id", id)) > (full ? 4096 : 256) ||
             ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", id)) > (full ? 8192 : 512))
-            throw new SyncUnavailableException("This conversation exceeds the sync profile limits.");
+            throw new SyncUnavailableException("This conversation exceeds the sync profile limits.", "limit");
 
         var runs = ReadRuns(tx, id);
         if (runs.Any(run => run.IsLive))
-            throw new SyncUnavailableException("Wait for generation to finish before sharing.");
+            throw new SyncUnavailableException("Wait for generation to finish before sharing.", "busy");
         if (runs.Any(run => run.Payload.Element.TryGetProperty("legacyAmbiguous", out var marker) &&
                 marker.ValueKind != JsonValueKind.False))
             throw new SyncUnavailableException("Cannot share imported history with ambiguous generations.");
         var rows = ReadMessages(tx, id);
         if (rows.Count == 0) throw new SyncUnavailableException("Send a text message before sharing.");
         var map = ReadBindings(tx, root);
-        var portable = map.ToDictionary(kv => kv.Key, kv => kv.Value.Portable);
+        var portable = new Dictionary<(int Kind, string Local), string>();
+        var owners = rows.Select(row => row.RunId).ToHashSet();
+        var parents = runs.ToDictionary(r => r.Id, r => r.ParentRunId);
+        string? RunParent(string? key)
+        {
+            // A local empty Run can remain as a structural ancestor after a branch deletion.
+            int hops = 0;
+            while (key != null && !owners.Contains(key))
+            {
+                if (++hops > runs.Count || !parents.TryGetValue(key, out key))
+                    throw new SyncUnavailableException("Invalid generation ancestry.");
+            }
+            return key;
+        }
         foreach (var run in runs)
-            if (!portable.ContainsKey((0, run.Id))) portable.Add((0, run.Id), FreshSyncId());
+            if (owners.Contains(run.Id)) portable.Add((0, run.Id), map.GetValueOrDefault((0, run.Id))?.Portable ?? FreshSyncId());
         foreach (var row in rows)
-            if (!portable.ContainsKey((1, row.Id))) portable.Add((1, row.Id), FreshSyncId());
-        if (portable.Count != runs.Count + rows.Count)
-            throw new SyncUnavailableException("Shared history was removed. Stop sharing before creating a new copy.");
+            portable.Add((1, row.Id), map.GetValueOrDefault((1, row.Id))?.Portable ?? FreshSyncId());
+        if (!full && map.Keys.Any(key => !portable.ContainsKey(key)))
+            throw new SyncUnavailableException("The legacy text history changed.");
 
-        void Bind<T>(int kind, string local, T value)
+        var edited = new HashSet<string>();
+        var additions = new List<(int Kind, string Local, byte[] Seal)>();
+        var newDetails = new List<(string Key, string Detail)>();
+        void Bind<T>(int kind, string local, T value, string owner)
         {
             var seal = Commitment(value);
             if (map.TryGetValue((kind, local), out var stored))
             {
-                if (!seal.AsSpan().SequenceEqual(stored.Commitment))
-                    throw new SyncUnavailableException("Shared history changed. Stop sharing before creating a new copy.");
+                if (!seal.AsSpan().SequenceEqual(stored.Commitment)) edited.Add(owner);
             }
-            else AddBinding(tx, root, id, kind, local, portable[(kind, local)], seal);
+            else
+            {
+                // A settled Run cannot gain facts under its existing identity.
+                if (kind == 1 && map.ContainsKey((0, owner))) edited.Add(owner);
+                additions.Add((kind, local, seal));
+            }
         }
 
-        var outgoingRuns = runs.Select(run =>
+        var outgoingRuns = runs.Where(r => owners.Contains(r.Id)).Select(run =>
         {
             var entry = new SyncRun(portable[(0, run.Id)],
-                run.ParentRunId is null ? null : portable[(0, run.ParentRunId)],
+                RunParent(run.ParentRunId) is { } parent ? portable[(0, parent)] : null,
                 (int)run.Status, run.StartedAt, run.EndedAt!.Value);
-            Bind(0, run.Id, entry);
+            Bind(0, run.Id, entry, run.Id);
             return entry;
         }).OrderBy(run => run.Id, StringComparer.Ordinal).ToArray();
         var files = new OutgoingFiles(media);
@@ -243,16 +296,29 @@ public sealed partial class SqliteConversationStore
                 row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)],
                 row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
                 full ? HistoryText(row, protocolCall) : PlainText(row), row.ModelName);
-            Bind(1, row.Id, entry);
+            Bind(1, row.Id, entry, row.RunId);
             if (details.TryGetValue(entry.Id, out var stored))
             {
                 if (!full || !Commitment(detail).SequenceEqual(stored.Seal))
-                    throw new SyncUnavailableException("Previously shared message details changed.");
+                {
+                    if (stored.Wire.Contains(MediaPrefix) || detail?.Contains(MediaPrefix) == true)
+                        throw new SyncUnavailableException("A previously shared attachment changed.", "media");
+                    edited.Add(row.RunId);
+                }
                 detail = stored.Wire;
             }
-            else if (detail is not null) RememberDetail(tx, entry.Id, detail, detail);
+            else if (detail is not null) newDetails.Add((entry.Id, detail));
             return entry with { Detail = detail };
         }).OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
+        if (edited.Count != 0)
+        {
+            if (!full || revised) throw new SyncUnavailableException("Shared history changed during capture.");
+            ReissueGenerations(tx, root, edited, outgoingRuns, outgoingMessages, portable);
+            return CaptureSync(tx, root, id, media, revised: true);
+        }
+        foreach (var (kind, local, seal) in additions)
+            AddBinding(tx, root, id, kind, local, portable[(kind, local)], seal);
+        foreach (var (key, detail) in newDetails) RememberDetail(tx, key, detail, detail);
         var result = new SyncChat(root, chat.Title, outgoingRuns, outgoingMessages, full, files.Manifest);
         try { ValidateSyncChat(result); }
         catch (InvalidDataException e) { throw new SyncUnavailableException(e.Message); }

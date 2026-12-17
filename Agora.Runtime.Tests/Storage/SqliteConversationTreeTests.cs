@@ -158,8 +158,125 @@ public sealed class SqliteConversationTreeTests
         using var query = raw.CreateCommand();
         query.CommandText = "SELECT count(*) FROM sync_details WHERE wire LIKE '%Idea%'";
         Assert.Equal(0L, query.ExecuteScalar());
-        Assert.Null(store.ExportSyncRoot(Pair, chat.Root));
-        Assert.ThrowsAny<InvalidOperationException>(() => store.ApplySync(Pair, chat));
+        var visible = store.ExportSyncRoot(Pair, chat.Root)!;
+        Assert.Equal(4, visible.Messages.Count);
+        Assert.DoesNotContain(visible.Messages, m => m.Text == "Done");
+        Assert.False(store.ApplySync(Pair, chat));
+        Assert.Equal(0L, query.ExecuteScalar());
+        var concurrent = chat with
+        {
+            Runs = [.. chat.Runs, new(Id(9), Id(2), 2, 12, 13), new(Id(11), Id(2), 2, 14, 15)],
+            Messages = [.. chat.Messages, new(Id(10), Id(6), Id(9), 0, 0, 4, 12, "Hidden", null),
+                new(Id(12), Id(3), Id(11), 0, 1, 4, 14, "Sibling", null)]
+        };
+        var forged = concurrent with
+        {
+            Messages = concurrent.Messages.Select(row => row.Id == Id(8)
+                ? row with { ParentId = Id(6) } : row).ToArray()
+        };
+        Assert.Throws<InvalidDataException>(() => store.ApplySync(Pair, forged));
+        Assert.True(store.ApplySync(Pair, concurrent));
+        Assert.False(store.ApplySync(Pair, concurrent));
+        var after = store.ExportSyncRoot(Pair, chat.Root)!;
+        Assert.Equal(5, after.Messages.Count);
+        Assert.Contains(after.Messages, m => m.Text == "Sibling");
+        Assert.DoesNotContain(after.Messages, m => m.Text is "Done" or "Hidden");
+        Assert.Equal(0L, query.ExecuteScalar());
+    }
+
+    [Fact]
+    public void ReplayingADeletedBranchWithNewSiblingsDoesNotPublishItsMedia()
+    {
+        using var store = new SqliteConversationStore(PrivatePath());
+        var history = Tree();
+        var chat = history with
+        {
+            Runs = [.. history.Runs, new(Id(20), null, 2, 1, 2)],
+            Messages = [.. history.Messages, new(Id(21), null, Id(20), 0, 0, 4, 1, "Keep", null)]
+        };
+        Assert.True(store.ApplySync(Pair, chat));
+        var id = Assert.Single(store.SharedSync(Pair)).Key;
+        var graph = store.ReadSnapshot(id)!;
+        var image = Assert.Single(store.ExportSyncRoot(Pair, chat.Root)!.Blobs!).Path;
+        var target = graph.Messages.Single(m => m.Payload.Element.GetProperty("text").GetString() == "Generate");
+        Assert.True(store.DeleteMessageBranch(id, target, graph.MessageSelections, 100));
+        Assert.False(File.Exists(image));
+        var concurrent = chat with
+        {
+            Runs = [.. chat.Runs, new(Id(22), Id(20), 2, 12, 13)],
+            Messages = [.. chat.Messages, new(Id(23), Id(21), Id(22), 0, 1, 4, 12, "Next", null)]
+        };
+        Assert.True(store.ApplySync(Pair, concurrent));
+        Assert.False(store.ApplySync(Pair, concurrent));
+        Assert.Equal(2, store.ExportSyncRoot(Pair, chat.Root)!.Messages.Count);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(image)!));
+    }
+
+    [Fact]
+    public void EditingAnImportedAnswerKeepsToolLinksAndMediaOnBothBranches()
+    {
+        var path = PrivatePath();
+        using var local = new SqliteConversationStore(path);
+        using var peer = new SqliteConversationStore(PrivatePath());
+        var chat = Tree();
+        Assert.True(local.ApplySync(Pair, chat));
+        Assert.True(peer.ApplySync(Pair, chat));
+        using (var raw = Open(path))
+            Sql(raw, "UPDATE messages SET payload=json_set(payload,'$.text','Edited') WHERE json_extract(payload,'$.text')='Done'");
+        var revised = local.ExportSyncRoot(Pair, chat.Root)!;
+        Assert.Single(revised.Blobs!);
+        var toolId = revised.Messages.Single(m => m.Sequence == 1).Id;
+        Assert.NotEqual(Id(4), toolId);
+        Assert.Contains(toolId, revised.Messages.Single(m => m.Sequence == 2).Detail);
+        Assert.True(peer.ApplySync(Pair, revised));
+        var both = peer.ExportSyncRoot(Pair, chat.Root)!;
+        Assert.Single(both.Blobs!);
+        Assert.Single(both.Messages, m => m.Text == "Done");
+        Assert.Single(both.Messages, m => m.Text == "Edited");
+        Assert.False(local.ApplySync(Pair, both));
+        Assert.Equal(revised.Messages.ToArray(), local.ExportSyncRoot(Pair, chat.Root)!.Messages.ToArray());
+    }
+
+    [Fact]
+    public void RewrittenInputPreservesRemoteBranchAndDoesNotResurrectAfterRestart()
+    {
+        string path = PrivatePath();
+        using var peer = new SqliteConversationStore(PrivatePath());
+        SyncChat original;
+        using (var local = new SqliteConversationStore(path))
+        {
+            Send(local, "c", "first");
+            Send(local, "c", "next", "firstanswer", "firstrun");
+            Send(local, "c", "other");
+            string root = local.ShareSync(Pair, "c");
+            original = local.ExportSyncRoot(Pair, root)!;
+            Assert.True(peer.ApplySync(Pair, original));
+        }
+        using (var raw = Open(path))
+            Sql(raw, "UPDATE messages SET payload=json_set(payload,'$.text','edited') WHERE id='firstuser'");
+        using (var local = new SqliteConversationStore(path))
+        {
+            Assert.False(local.ApplySync(Pair, original));
+            var edited = local.ExportSyncRoot(Pair, original.Root)!;
+            Assert.Equal(3, edited.Runs.Count);
+            Assert.Single(edited.Runs.Intersect(original.Runs));
+            Assert.Equal(2, edited.Messages.Intersect(original.Messages).Count());
+            Assert.True(peer.ApplySync(Pair, edited));
+            Assert.False(peer.ApplySync(Pair, edited));
+        }
+        using var reopened = new SqliteConversationStore(path);
+        var remote = peer.ExportSyncRoot(Pair, original.Root)!;
+        Assert.Equal(5, remote.Runs.Count);
+        Assert.False(reopened.ApplySync(Pair, remote));
+        var projected = reopened.ExportSyncRoot(Pair, original.Root)!;
+        Assert.Equal(3, projected.Runs.Count);
+        Assert.Single(projected.Messages, row => row.Text == "edited");
+        var changed = original with
+        {
+            Messages = original.Messages.Select(m => projected.Messages.Any(x => x.Id == m.Id)
+                ? m : m with { Text = "forged" }).ToArray()
+        };
+        Assert.Throws<InvalidDataException>(() => reopened.ApplySync(Pair, changed));
     }
 
     [Fact]
@@ -270,7 +387,9 @@ public sealed class SqliteConversationTreeTests
         Assert.True(recipient.ApplySync(Pair, chat));
         Assert.False(store.ApplySync(Pair, Assert.Single(recipient.ExportSync(Pair))));
         File.WriteAllText(source, "changed");
-        Assert.Null(store.ExportSyncRoot(Pair, root));
+        string? failure = null;
+        Assert.Null(store.ExportSyncRoot(Pair, root, code => failure = code));
+        Assert.Equal("media", failure);
     }
 
     [Fact]

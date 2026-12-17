@@ -245,7 +245,7 @@ public sealed class SqliteConversationSyncTests
     }
 
     [Fact]
-    public void PairCapacityChecksDoNotCreateOrphanedConversations()
+    public void MultiPagePairAcceptsIncomingAndLocalRootsWithoutOrphans()
     {
         using var source = new SqliteConversationStore(DatabasePath());
         Send(source, "original", "a");
@@ -261,14 +261,20 @@ public sealed class SqliteConversationSyncTests
                 INSERT INTO sync_roots SELECT printf('%064x',CAST(id AS INTEGER)),'{{Pair}}',id FROM conversations
                 """);
         }
-        Assert.ThrowsAny<InvalidOperationException>(() => destination.ApplySync(Pair, chat));
-        Assert.Equal(128, destination.ReadConversations().Count);
-        Send(destination, "new", "extra");
-        Assert.ThrowsAny<InvalidOperationException>(() => destination.ShareSync(Pair, "new", full: false));
-        destination.UnshareSync(Pair, "1");
         Assert.True(destination.ApplySync(Pair, chat));
         Assert.False(destination.ApplySync(Pair, chat));
-        Assert.Equal(128, destination.SharedSync(Pair).Count);
+        Assert.Equal(129, destination.ReadConversations().Count);
+        Send(destination, "new", "extra");
+        var added = destination.ShareSync(Pair, "new");
+        Assert.Equal(130, destination.SharedSync(Pair).Count);
+        Assert.Equal("new", destination.SyncConversationId(Pair, added));
+        Assert.Null(destination.SyncConversationId(new string('e', 64), added));
+        destination.UnshareSync(Pair, "new");
+        Assert.Null(destination.SyncConversationId(Pair, added));
+        Assert.False(destination.CanReceiveFull(Pair, added));
+        Assert.False(destination.ApplySync(Pair, chat));
+        Assert.Equal(129, destination.SharedSync(Pair).Count);
+        Assert.Equal(130, destination.ReadConversations().Count);
     }
 
     [Fact]

@@ -54,6 +54,8 @@ public sealed partial class SqliteConversationStore
                 if (chat.Full) Execute(tx, "INSERT INTO sync_full(root) VALUES($r)", ("$r", chat.Root));
             }
 
+            var known = ReadBindings(tx, chat.Root);
+            var hidden = HiddenHistory(chat, existing, known);
             var oldRuns = existing?.Runs.ToDictionary(r => r.Id) ?? [];
             var oldRows = existing?.Messages.ToDictionary(m => m.Id) ?? [];
             foreach (var run in chat.Runs)
@@ -61,21 +63,22 @@ public sealed partial class SqliteConversationStore
                     throw new InvalidDataException("A shared generation changed.");
             foreach (var row in chat.Messages)
             {
+                if (hidden.Contains(row.Id) && !oldRows.ContainsKey(row.Id)) continue;
                 if (oldRows.TryGetValue(row.Id, out var previous)
                     ? (row with { Detail = null }) != (previous with { Detail = null }) ||
                         (row.Detail != null && previous.Detail != null && row.Detail != previous.Detail)
                     : oldRuns.ContainsKey(row.RunId))
                     throw new InvalidDataException("A shared message conflicts with immutable history.");
             }
-            var newRuns = chat.Runs.Where(r => !oldRuns.ContainsKey(r.Id)).ToArray();
-            var newRows = chat.Messages.Where(m => !oldRows.ContainsKey(m.Id)).ToArray();
-            var enriched = chat.Messages.Where(row => row.Detail != null && oldRows.TryGetValue(row.Id, out var old)
-                && old.Detail == null).ToDictionary(m => m.Id);
+            var newRuns = chat.Runs.Where(r => !hidden.Contains(r.Id) && !oldRuns.ContainsKey(r.Id)).ToArray();
+            var newRows = chat.Messages.Where(m => !hidden.Contains(m.Id) && !oldRows.ContainsKey(m.Id)).ToArray();
+            var enriched = chat.Messages.Where(row => !hidden.Contains(row.Id) && row.Detail != null
+                && oldRows.TryGetValue(row.Id, out var old) && old.Detail == null).ToDictionary(m => m.Id);
             if (existing is not null)
                 ValidateSyncChat(new(chat.Root, existing.Title, existing.Runs.Concat(newRuns).ToArray(),
                     existing.Messages.Select(m => enriched.GetValueOrDefault(m.Id) ?? m).Concat(newRows).ToArray(), existing.Full));
 
-            var local = ReadBindings(tx, chat.Root).ToDictionary(kv => kv.Value.Portable, kv => kv.Key.Local);
+            var local = known.ToDictionary(kv => kv.Value.Portable, kv => kv.Key.Local);
             var details = chat.Messages.Where(row => row.Detail != null)
                 .ToDictionary(row => row.Id, row => ReadDetail(row.Detail!));
             string? Parent(string? parent) => parent is null ? null : local[parent];
@@ -93,13 +96,15 @@ public sealed partial class SqliteConversationStore
             foreach (var (key, detail) in details)
             {
                 var row = messages[key];
+                bool ignored = hidden.Contains(key);
                 string? Round(string remote) => messages.TryGetValue(remote, out var target) && target.RunId == row.RunId
-                    ? local[remote] : null;
+                    ? ignored ? remote : hidden.Contains(remote) ? null : local[remote] : null;
                 try
                 {
                     if (enriched.ContainsKey(key) && !local[key].StartsWith(SyncRowPrefix(row, detail), StringComparison.Ordinal))
                         throw new InvalidDataException("Shared message kind changed.");
-                    mapped.Add(key, new DetailMapper(true, Round, files.Resolve).Project(detail));
+                    var body = new DetailMapper(true, Round, path => files.Resolve(path, !ignored)).Project(detail);
+                    if (!ignored) mapped.Add(key, body);
                 }
                 catch (Exception error) when (error is InvalidOperationException or JsonException or FormatException)
                 {
