@@ -13,6 +13,9 @@ behavior. The phase records below document earlier work on this repository.
 device trust, direct sessions, encrypted delivery and Dispatch boundary.
 Use the linked wire schema and test vectors together with the product contract.
 
+[Android and desktop sync implementation plan](sync-implementation-plan.md)
+tracks branch integration, delivery dependencies, acceptance and rollback.
+
 ## Source size
 
 Keep each handwritten C# and AXAML file, including tests, at or below 800 physical
