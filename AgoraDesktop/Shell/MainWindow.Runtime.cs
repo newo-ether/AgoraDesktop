@@ -189,6 +189,7 @@ public partial class MainWindow
             var owner = _conversationId;
             bool stop = ShouldStop;
             if (!_stoppingChats.Add(owner)) return;
+            if (stop) _messageScrollMotion?.Release();
             UpdateCommands();
             try
             {

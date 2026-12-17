@@ -13,7 +13,10 @@ namespace AgoraDesktop;
 // One actor owns send feedback, attached streaming growth and explicit bottom seeks.
 public sealed class WebMessageScroll
 {
-    private enum Motion { None, Seek, Settle, Attach, Branch, Search }
+    private enum Motion { None, Seek, Settle, Branch, Search }
+    private enum TailMode { Inactive, Armed, Attached, Settling, Detached }
+    private TailMode _tail;
+    private readonly Func<bool> _blockedByUi;
     private readonly ScrollViewer _viewport;
     private readonly StackPanel _column;
     private readonly Func<bool> _generating, _reduced;
@@ -22,7 +25,8 @@ public sealed class WebMessageScroll
     private readonly SplineEasing _startup = MotionClock.Standard;
     private bool _hasNewerPage;
     public bool OwnsMotion => _opening || _mode != Motion.None;
-    public bool Pinned { get; private set; } = true;
+    public bool Pinned => _opening || _mode is Motion.Seek or Motion.Settle ||
+        _mode == Motion.None && _tail is TailMode.Attached or TailMode.Settling;
     private Control? _anchor;
     private string? _conversation, _anchorId;
     private Motion _mode;
@@ -32,36 +36,95 @@ public sealed class WebMessageScroll
     private bool _stickToBottom = true;
     public void SetStickToBottom(bool enabled)
     {
-        if (_stickToBottom == enabled) return;
         _stickToBottom = enabled;
-        if (!enabled && _mode == Motion.Attach) { _mode = Motion.None; _clock.Stop(); }
-        else if (enabled && Pinned && _generating()) Wake();
+        RefreshTail();
     }
-    private readonly DispatcherTimer _scrollIdle = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _scrollIdle = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private Point? _pointerStart;
-    private bool _dragging, _blockedTail, _wasLive;
+    private bool _dragging, _blockedTail, _scrollbarHeld, _reachedEnd;
 
     public void UserScroll()
     {
         Release();
+        _scrollIdle.Start();
+    }
+
+    public void ScrollbarHeld(bool held)
+    {
+        if (_scrollbarHeld == held) return;
+        _scrollbarHeld = held;
+        if (held) UserScroll();
+        else RestartIdleTimer();
+    }
+
+    private void RestartIdleTimer()
+    {
         _scrollIdle.Stop();
         _scrollIdle.Start();
     }
 
-    private void CheckProximity()
+    // WebUI tail-follow.js separates a temporary scroll owner (open, seek,
+    // branch, search) from the lifetime of the streaming answer. Recheck
+    // proximity on handoff, not just after a user wheel event.
+    private void RefreshTail()
     {
-        _scrollIdle.Stop();
-        if (_dragging || _blockedTail || _mode != Motion.None || !_stickToBottom || !_generating() || Error > 48) return;
-        Pinned = true;
-        Wake();
+        if (_opening || _mode != Motion.None) return;
+        bool live = _generating();
+        if (_blockedTail || _hasNewerPage || _reduced() || _blockedByUi())
+            _tail = live ? TailMode.Detached : TailMode.Inactive;
+        else if (!live)
+        {
+            if (_tail == TailMode.Attached)
+            {
+                _tail = TailMode.Settling;
+                _settlingStarted = Stopwatch.GetTimestamp();
+                _settlingStable = 0;
+            }
+            else if (_tail != TailMode.Settling) _tail = TailMode.Inactive;
+        }
+        else if (!_stickToBottom) _tail = TailMode.Detached;
+        else
+        {
+            if (_tail == TailMode.Settling) _tail = TailMode.Attached;
+            if (_tail == TailMode.Inactive) _tail = TailMode.Armed;
+            if (!_dragging && !_scrollbarHeld && !_scrollIdle.IsEnabled && (Error <= 48 || _reachedEnd))
+                _tail = TailMode.Attached;
+        }
+        if (_tail == TailMode.Settling || _tail == TailMode.Attached && Error > .5) Wake();
+        else _clock.Stop();
+        _changed();
     }
+
+    private bool CanMove(bool up) => up ? _viewport.Offset.Y > 0 : Error > .5;
 
     private double _lastExtent = -1, _lastHeight = -1;
     private Control? _branchTarget;
+    private bool _branchArrived;
     private double _branchFrom, _branchDistance;
     private TaskCompletionSource<bool>? _branchCompletion;
     private Func<(double Error, bool Measured)?>? _searchTarget;
     private long _searchAfter;
+
+    internal void WheelInput(object? sender, PointerWheelEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) && SmoothScroll.OwnsVerticalWheel(_viewport, e) &&
+            CanMove(e.Delta.Y > 0)) UserScroll();
+    }
+
+    public void FinishBranch(bool regenerating)
+    {
+        // A stream checkpoint can supersede the final branch reload. Drop
+        // the old snapshot's block here. RefreshTail checks live UI blockers.
+        _blockedTail = false;
+        // A fast first chunk can already overflow the viewport while the old
+        // answer is still mounted. A completed move targeted the empty turn's
+        // bottom. Release() cancels that intent on any reader interruption.
+        if (regenerating && _branchArrived && _generating() && !_scrollIdle.IsEnabled &&
+            !_scrollbarHeld && !_dragging && _mode == Motion.None)
+            _tail = TailMode.Attached;
+        _branchArrived = false;
+        RefreshTail();
+    }
 
     public void SeekSearch(Func<(double Error, bool Measured)?> target, TimeSpan delay)
     {
@@ -71,21 +134,30 @@ public sealed class WebMessageScroll
         _stable = _blocked = 0; _mode = Motion.Search; Wake(); _changed();
     }
 
-    public WebMessageScroll(ScrollViewer viewport, StackPanel column, Func<bool> generating, Func<bool> reduced, Action changed)
+    public WebMessageScroll(ScrollViewer viewport, StackPanel column, Func<bool> generating, Func<bool> reduced, Action changed, Func<bool> blockedByUi)
     {
         _viewport = viewport; _column = column; _generating = generating; _reduced = reduced; _changed = changed;
+        _blockedByUi = blockedByUi;
         _clock = new FrameTimer(viewport, Tick);
         column.LayoutUpdated += (_, _) => LayoutChanged();
         viewport.SizeChanged += (_, _) => LayoutChanged();
-        _scrollIdle.Tick += (_, _) => CheckProximity();
-        viewport.ScrollChanged += (_, _) =>
+        _scrollIdle.Tick += (_, _) =>
         {
-            if (_scrollIdle.IsEnabled) { _scrollIdle.Stop(); _scrollIdle.Start(); }
+            _scrollIdle.Stop();
+            if (_dragging || _scrollbarHeld) return;
+            RefreshTail();
+            _reachedEnd = false;
         };
-        viewport.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        viewport.ScrollChanged += (_, e) =>
         {
-            if (SmoothScroll.OwnsVerticalWheel(viewport, e)) UserScroll();
-        }, RoutingStrategies.Tunnel, true);
+            // Only real movement extends the gesture. Streaming layout can add
+            // several lines between reaching the bottom and scroll end.
+            if (e.Source != viewport || e.OffsetDelta.Y == 0 ||
+                !(_scrollIdle.IsEnabled || _dragging || _scrollbarHeld)) return;
+            _reachedEnd = e.OffsetDelta.Y > 0 && Error <= .5;
+            RestartIdleTimer();
+        };
+        viewport.AddHandler(InputElement.PointerWheelChangedEvent, WheelInput, RoutingStrategies.Tunnel, true);
         viewport.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             if (e.Pointer.Type != PointerType.Mouse) _pointerStart = e.GetPosition(viewport);
@@ -100,14 +172,15 @@ public sealed class WebMessageScroll
         void FinishDrag()
         {
             _pointerStart = null;
-            if (_dragging) { _dragging = false; UserScroll(); }
+            if (_dragging) { _dragging = false; RestartIdleTimer(); }
         }
         viewport.AddHandler(InputElement.PointerReleasedEvent, (_, _) => FinishDrag(), RoutingStrategies.Tunnel, true);
         viewport.PointerCaptureLost += (_, _) => FinishDrag();
         viewport.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Source is Button or TextBox || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
-            if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End or Key.Space) UserScroll();
+            bool up = e.Key is Key.Up or Key.PageUp or Key.Home || e.Key == Key.Space && e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if ((up || e.Key is Key.Down or Key.PageDown or Key.End or Key.Space) && CanMove(up)) UserScroll();
         }, RoutingStrategies.Tunnel);
         viewport.DetachedFromVisualTree += (_, _) => { _clock.Stop(); _scrollIdle.Stop(); };
     }
@@ -115,34 +188,35 @@ public sealed class WebMessageScroll
     public void Synchronize(string conversation, Control? anchor, bool hasRows, bool opening, bool branch = false, bool hasNewerPage = false)
     {
         _hasNewerPage = hasNewerPage;
-        bool live = _generating();
-        bool settled = _wasLive && !live && _conversation == conversation;
-        _wasLive = live;
         if (_conversation != conversation || !hasRows || branch || opening) SmoothScroll.Stop(_viewport);
         _blockedTail = branch;
         if (_conversation != conversation)
         {
             _searchTarget = null;
+            _branchArrived = false;
             _branchCompletion?.TrySetResult(false); _branchCompletion = null; _branchTarget = null;
-            _scrollIdle.Stop(); _dragging = false; _pointerStart = null;
-            _conversation = conversation; _anchorId = null; Pinned = true;
+            _scrollIdle.Stop(); _reachedEnd = false; _dragging = false; _pointerStart = null;
+            _conversation = conversation; _anchorId = null; _tail = TailMode.Inactive; _scrollbarHeld = false;
             _mode = Motion.None; _clock.Stop(); _opening = false;
         }
         if (!hasRows)
         {
+            _scrollIdle.Stop(); _reachedEnd = _dragging = _scrollbarHeld = false; _pointerStart = null;
             _searchTarget = null;
+            _branchArrived = false;
             _branchCompletion?.TrySetResult(false); _branchCompletion = null; _branchTarget = null;
-            _anchor = null; _anchorId = null; _column.MinHeight = 0;
+            _anchor = null; _anchorId = null; _column.MinHeight = 0; _tail = TailMode.Inactive;
             _mode = Motion.None; _opening = false; _clock.Stop();
             return;
         }
         string? next = anchor?.Tag as string;
-        bool first = _anchorId is null, newTurn = _anchorId != next;
+        bool newTurn = _anchorId != next;
         _anchor = anchor; _anchorId = next;
         UpdateMinimumHeight();
         if (_mode is Motion.Branch or Motion.Search) return;
         if (branch)
         {
+            _tail = TailMode.Detached;
             _opening = false;
             _mode = Motion.None;
             _clock.Stop();
@@ -150,19 +224,14 @@ public sealed class WebMessageScroll
         }
         if (opening)
         {
-            _opening = true; Pinned = true; _mode = Motion.None; _stable = 0; Wake();
+            _opening = true; _mode = Motion.None; _stable = 0; Wake();
         }
         else if (newTurn)
         {
-            if (_reduced()) { _opening = true; Pinned = true; _mode = Motion.None; _stable = 0; Wake(); }
+            if (_reduced()) { _opening = true; _mode = Motion.None; _stable = 0; Wake(); }
             else SeekBottom();
         }
-        else if (!first && Pinned && _stickToBottom && live) Wake();
-        else if (settled && Pinned && _stickToBottom && _mode is Motion.None or Motion.Attach)
-        {
-            _mode = Motion.Settle; _generationWasActive = true;
-            _settlingStarted = Stopwatch.GetTimestamp(); _settlingStable = 0; Wake();
-        }
+        else RefreshTail();
     }
 
     private void UpdateMinimumHeight()
@@ -181,15 +250,15 @@ public sealed class WebMessageScroll
         double extent = _viewport.Extent.Height, heightNow = _viewport.Viewport.Height;
         if (_lastExtent == extent && _lastHeight == heightNow) return;
         _lastExtent = extent; _lastHeight = heightNow;
-        if (!_blockedTail && Pinned && (_opening || _mode != Motion.None || _stickToBottom && _generating())) Wake();
-        _changed();
+        if (_mode == Motion.None && !_opening) RefreshTail();
+        else _changed();
     }
 
     public void SeekBottom()
     {
         SmoothScroll.Stop(_viewport);
-        _blockedTail = false; _scrollIdle.Stop();
-        Pinned = true; _opening = false;
+        _blockedTail = false; _scrollIdle.Stop(); _reachedEnd = false;
+        _tail = TailMode.Inactive; _opening = false;
         if (_reduced()) { _mode = Motion.None; PlaceBottom(); _changed(); return; }
         _mode = Motion.Seek; _started = _previous = Stopwatch.GetTimestamp();
         _stable = _blocked = 0; _generationWasActive = _generating(); Wake(); _changed();
@@ -212,10 +281,11 @@ public sealed class WebMessageScroll
 
     public void Release()
     {
-        _scrollIdle.Stop();
+        _scrollIdle.Stop(); _reachedEnd = false;
+        _branchArrived = false;
         _branchCompletion?.TrySetResult(false); _branchCompletion = null; _branchTarget = null;
         _searchTarget = null;
-        Pinned = false; _opening = false; _mode = Motion.None; _clock.Stop(); _changed();
+        _tail = TailMode.Detached; _opening = false; _mode = Motion.None; _clock.Stop(); _changed();
     }
 
     private void Wake()
@@ -247,7 +317,7 @@ public sealed class WebMessageScroll
             _viewport.Offset = new Vector(_viewport.Offset.X, Math.Max(0, _branchFrom + _branchDistance * MotionClock.Bezier(.3, 0, 0, 1).Ease(progress)));
             if (progress >= 1)
             {
-                _mode = Motion.None; _clock.Stop(); _branchTarget = null;
+                _mode = Motion.None; _clock.Stop(); _branchTarget = null; _branchArrived = true;
                 var completion = _branchCompletion; _branchCompletion = null; completion?.TrySetResult(true);
             }
             _changed(); return;
@@ -271,16 +341,34 @@ public sealed class WebMessageScroll
         {
             double before = Error; PlaceBottom();
             _stable = before <= 1 ? _stable + 1 : 0;
-            if (_stable >= 2) { _opening = false; _clock.Stop(); }
+            if (_stable >= 2) { _opening = false; _clock.Stop(); RefreshTail(); }
             _changed(); return;
         }
-        bool generating = _generating();
         double error = Error, viewport = Math.Max(1, _viewport.Viewport.Height);
         if (_mode == Motion.None)
         {
-            if (!_stickToBottom || !generating || error <= .5) { _clock.Stop(); return; }
-            _mode = Motion.Attach;
+            if (_blockedByUi() || _generating() != (_tail == TailMode.Attached))
+            {
+                RefreshTail();
+                if (!Pinned) return;
+            }
+            if (error > .5) ScrollBy(Step(error, dt, .055, 2800));
+            if (_tail == TailMode.Settling)
+            {
+                _settlingStable = error <= 2 ? _settlingStable + 1 : 0;
+                double age = Stopwatch.GetElapsedTime(_settlingStarted, now).TotalMilliseconds;
+                if (age >= 1600 || age >= 700 && _settlingStable >= 8)
+                {
+                    _tail = TailMode.Inactive;
+                    _clock.Stop();
+                }
+            }
+            else if (Error <= .5) _clock.Stop();
+            _changed();
+            return;
         }
+        bool generating = _generating();
+        _generationWasActive |= generating;
         if (_mode == Motion.Seek)
         {
             double age = Stopwatch.GetElapsedTime(_started, now).TotalMilliseconds;
@@ -288,7 +376,11 @@ public sealed class WebMessageScroll
             if (error <= 1.5)
             {
                 ScrollBy(error);
-                if (++_stable >= 4) { _mode = Motion.Settle; _settlingStarted = now; _settlingStable = 0; }
+                if (++_stable >= 4)
+                {
+                    if (generating) { _mode = Motion.None; RefreshTail(); return; }
+                    _mode = Motion.Settle; _settlingStarted = now; _settlingStable = 0;
+                }
             }
             else
             {
@@ -301,29 +393,20 @@ public sealed class WebMessageScroll
         }
         else if (_mode == Motion.Settle)
         {
-            if (generating) { _mode = Motion.Attach; _stable = _blocked = 0; }
-            else if (_generationWasActive)
+            if (generating || error > 1.5)
             {
-                if (error > .5) ScrollBy(Step(error, dt, .055, 2800));
-                _settlingStable = error <= 2 ? _settlingStable + 1 : 0;
-                double age = Stopwatch.GetElapsedTime(_settlingStarted, now).TotalMilliseconds;
-                if (age >= 1600 || age >= 700 && _settlingStable >= 8) { _mode = Motion.None; _clock.Stop(); }
+                _mode = Motion.Seek; _started = now; _stable = _blocked = 0;
             }
-            else if (error > 1.5) { _mode = Motion.Seek; _started = now; _stable = _blocked = 0; }
             else
             {
                 double age = Stopwatch.GetElapsedTime(_settlingStarted, now).TotalMilliseconds;
-                if ((age >= (_generationWasActive ? 700 : 192) && ++_settlingStable >= 6) || age >= 1600)
-                { _mode = Motion.None; _clock.Stop(); }
-            }
-        }
-        else if (_mode == Motion.Attach)
-        {
-            if (!generating) { _mode = Motion.None; _clock.Stop(); }
-            else
-            {
-                if (error > .5) ScrollBy(Step(error, dt, .055, 2800));
-                if (Error <= .5) { _mode = Motion.None; _clock.Stop(); }
+                _settlingStable++;
+                if (age >= 1600 || age >= (_generationWasActive ? 700 : 192) && _settlingStable >= 6)
+                {
+                    _mode = Motion.None;
+                    _clock.Stop();
+                    RefreshTail();
+                }
             }
         }
         _changed();

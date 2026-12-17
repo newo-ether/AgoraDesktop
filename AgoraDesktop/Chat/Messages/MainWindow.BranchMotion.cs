@@ -110,8 +110,13 @@ public partial class MainWindow
                     AutomationProperties.SetAccessibilityView(outgoing, AccessibilityView.Default);
                 }
                 _submitting.Remove(source.ConversationId);
+                if (restore) _messageScrollMotion?.Release();
                 await ReloadAsync();
-                _messageScrollMotion?.Release();
+                // The hidden old reply still contributed to Extent during the
+                // branch animation. Measure the new path before handing off.
+                await NextBranchLayoutAsync();
+                if (_conversationId == visual.Conversation && _selectionEpoch == visual.Epoch)
+                    _messageScrollMotion?.FinishBranch(!editing && !restore);
                 UpdateCommands();
             }
             _submitting.Remove(source.ConversationId);

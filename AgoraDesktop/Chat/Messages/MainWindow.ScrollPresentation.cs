@@ -40,7 +40,9 @@ public partial class MainWindow
     private void InitializeScrollPresentation()
     {
         _messageScrollMotion = new WebMessageScroll(MessageScroll, MessageColumn,
-            () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, UpdateScrollBottom);
+            () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, UpdateScrollBottom,
+            () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _loadingMessageEdge || _changingMessagePage ||
+                _stoppingChats.Contains(_conversationId) || !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text));
         BottomSurface.Opacity = 0;
         BottomSurface.RenderTransform = _bottomScale;
         BottomSurface.RenderTransformOrigin = RelativePoint.Center;
@@ -49,9 +51,13 @@ public partial class MainWindow
         SmoothScroll.Attach(DetailScroll, () => ReducedMotion);
         // Preserve native horizontal wheel and touchpad handling in the attachment strip.
         var messageBar = WebOverlayScrollBar.Attach(MessageScroll, () => ReducedMotion);
-        messageBar.AddHandler(PointerPressedEvent, (_, _) => _messageScrollMotion.UserScroll(), RoutingStrategies.Tunnel, true);
-        messageBar.AddHandler(PointerWheelChangedEvent, (_, _) => _messageScrollMotion.UserScroll(), RoutingStrategies.Tunnel, true);
-        messageBar.AddHandler(PointerReleasedEvent, (_, _) => _messageScrollMotion.UserScroll(), RoutingStrategies.Tunnel, true);
+        messageBar.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(messageBar).Properties.IsLeftButtonPressed) _messageScrollMotion.ScrollbarHeld(true);
+        }, RoutingStrategies.Tunnel, true);
+        messageBar.AddHandler(PointerWheelChangedEvent, _messageScrollMotion.WheelInput, RoutingStrategies.Tunnel, true);
+        messageBar.AddHandler(PointerReleasedEvent, (_, _) => _messageScrollMotion.ScrollbarHeld(false), RoutingStrategies.Tunnel, true);
+        messageBar.PointerCaptureLost += (_, _) => _messageScrollMotion.ScrollbarHeld(false);
         WebOverlayScrollBar.Attach(DrawerScroll, () => ReducedMotion);
         WebOverlayScrollBar.Attach(DetailScroll, () => ReducedMotion);
         DrawerScroll.ScrollChanged += (_, _) => { UpdateDrawerViewport(); UpdateDrawerFade(); };
