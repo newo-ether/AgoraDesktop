@@ -18,7 +18,7 @@ public sealed class WebConversationRow : Grid
     public Border Indicator { get; }
     private readonly TextBlock _sync = new()
     {
-        Name = "ConversationSyncStatus", FontSize = 11, LineHeight = 16, Width = 88, TextAlignment = TextAlignment.End,
+        Name = "ConversationSyncStatus", FontSize = 11, LineHeight = 16, MaxWidth = 88, TextAlignment = TextAlignment.End,
         FontWeight = FontWeight.Medium, Margin = new Thickness(6, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
     };
@@ -43,10 +43,15 @@ public sealed class WebConversationRow : Grid
         _unread = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4) };
         _unread.Bind(BackgroundProperty, this.GetResourceObservable("Primary"));
         Indicator = new Border { Width = 18, Height = 18, Margin = new Thickness(8, 0, 0, 0) };
-        _body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+        _body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         _body.Children.Add(Title);
-        Grid.SetColumn(Indicator, 1); _body.Children.Add(Indicator);
-        Grid.SetColumn(_sync, 2); _body.Children.Add(_sync);
+        var trailing = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { Indicator, _sync }
+        };
+        Grid.SetColumn(trailing, 1);
+        _body.Children.Add(trailing);
         Row = new MaterialButton { Name = "ConversationRow", Content = _body, Height = 40,
             Margin = new Thickness(0, 2), Padding = new Thickness(16, 0), CornerRadius = new CornerRadius(20),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -92,7 +97,9 @@ public sealed class WebConversationRow : Grid
     public void SetPeerStatus(string label)
     {
         _sync.IsVisible = !string.IsNullOrWhiteSpace(label);
-        _body.ColumnDefinitions[1].Width = _sync.IsVisible ? new GridLength(26) : GridLength.Auto;
+        // Keep the title stable while the indicator follows the actual label width.
+        _body.ColumnDefinitions[1].Width = _sync.IsVisible ? new GridLength(120) : GridLength.Auto;
+        _unread.HorizontalAlignment = _sync.IsVisible ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         _sync.Text = label;
         AutomationProperties.SetName(Row, _sync.IsVisible ? $"{Title.Text}, {label}" : Title.Text);
     }

@@ -68,8 +68,32 @@ internal sealed partial class WindowTests
         command.ExecuteNonQuery();
     }
 
+    private static void VerifyDrawerStatusLayout()
+    {
+        var row = new WebConversationRow("layout", () => { }, _ => { }, true);
+        var body = (Grid)row.Row.Content!;
+        var label = body.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ConversationSyncStatus");
+        foreach (var (text, generating) in new[] { ("Pending", true), ("Synced", false), ("同步中", true) })
+        {
+            row.Update("Title", false, generating, !generating);
+            row.SetPeerStatus(text);
+            // Detached controls have no layout manager to propagate child invalidations.
+            ((StackPanel)body.Children[1]).InvalidateMeasure();
+            body.InvalidateMeasure();
+            body.Measure(new Size(300, 40));
+            body.Arrange(new Rect(0, 0, 300, 40));
+            var glyph = row.Indicator.Child!;
+            double end = glyph.TranslatePoint(new Point(glyph.Bounds.Width, 0), body)!.Value.X;
+            double start = label.TranslatePoint(default, body)!.Value.X;
+            Check(Math.Abs(start - end - 6) < 0.1 && Math.Abs(start + label.Bounds.Width - 300) < 0.1 &&
+                row.Title.Bounds.Width == 180, $"Fixed indicator gap and right edge for {text} " +
+                $"(gap {start - end}, end {start + label.Bounds.Width}, title {row.Title.Bounds.Width})");
+        }
+    }
+
     private async Task VerifyPeerListAsync(bool narrow)
     {
+        VerifyDrawerStatusLayout();
         Find<Button>("SettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var nav = narrow ? "SettingsHomesync" : "SettingsNavsync";
         await UntilAsync(() => Lookup<Button>(nav) is { IsEffectivelyVisible: true }, "Device Sync navigation");
