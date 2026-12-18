@@ -137,6 +137,33 @@ public sealed class SqliteSyncLifecycleTests
         Assert.False(local.CanSyncRoot(Pair, root));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemoteDeleteKeepsUnpublishedInPlaceEdit(bool branch)
+    {
+        string path = DatabasePath();
+        using var local = new SqliteConversationStore(path);
+        using var peer = new SqliteConversationStore(DatabasePath());
+        var (root, id) = PairChats(local, peer);
+        // Race an edit against an inbound tombstone, before the next capture
+        // has a chance to reissue the edited generation's portable identity.
+        using (var raw = Open(path))
+            Sql(raw, "UPDATE messages SET payload=json_set(payload,'$.text','offline') WHERE id='aanswer'");
+        if (branch)
+        {
+            var graph = peer.ReadSnapshot(id)!;
+            Assert.True(peer.DeleteMessageBranch(id, graph.Messages.Single(m => m.Role == StoredMessageRole.User),
+                graph.MessageSelections, 100));
+        }
+        else peer.TrashSync(Pair, id);
+        Assert.True(local.ApplySyncState(Pair, root, peer.ReadSyncStates(Pair)[root]));
+        var recovery = Assert.Single(local.ListSyncItems(Pair), x => x.Recovery);
+        var copy = local.ReadSnapshot(local.SaveSyncCopy(Pair, recovery.Id))!;
+        Assert.Equal("offline", Assert.Single(copy.Messages).Payload.Element.GetProperty("text").GetString());
+        Assert.DoesNotContain(local.ListSyncItems(Pair), x => x.Recovery);
+    }
+
     [Fact]
     public void DeletedLastBranchDoesNotSuppressAnUnseenSibling()
     {

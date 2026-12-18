@@ -23,7 +23,8 @@ public sealed partial class SqliteConversationStore
 
     private void RemovePeerBranches(SqliteTransaction tx, string id, SyncState state, HashSet<string> media)
     {
-        var explicitIds = MatchingMessages(tx, state.Root, state.Removed);
+        var bindings = ReadBindings(tx, state.Root);
+        var explicitIds = MatchingMessages(bindings, state.Removed);
         if (explicitIds.Count == 0) return;
         var messages = ReadMessages(tx, id);
         var children = messages.ToLookup(row => row.ParentId);
@@ -34,22 +35,42 @@ public sealed partial class SqliteConversationStore
         while (pending.TryDequeue(out var parent))
             foreach (var child in children[parent])
                 if (removed.Add(child.Id)) pending.Enqueue(child.Id);
-        PreserveUnseen(tx, state.Root, id, removed.Except(explicitIds).ToHashSet());
+        PreserveUnseen(tx, state.Root, id, messages, bindings, explicitIds, removed);
         var ancestor = messages.First(m => removed.Contains(m.Id) && !removed.Contains(m.ParentId ?? "")).ParentId;
         RemoveBranches(tx, id, messages, ReadRuns(tx, id), removed, ancestor, SyncNow, media);
         if (removed.Count == messages.Count)
             Execute(tx, "UPDATE sync_states SET empty=1 WHERE root=$r", ("$r", state.Root));
     }
 
-    private HashSet<string> MatchingMessages(SqliteTransaction tx, string root, IEnumerable<string> portable)
+    private static HashSet<string> MatchingMessages(Dictionary<(int Kind, string Local), SyncBinding> bindings,
+        IEnumerable<string> portable)
     {
         var keys = portable.ToHashSet();
-        return ReadBindings(tx, root).Where(kv => kv.Key.Kind == 1 && keys.Contains(kv.Value.Portable))
+        return bindings.Where(kv => kv.Key.Kind == 1 && keys.Contains(kv.Value.Portable))
             .Select(kv => kv.Key.Local).ToHashSet();
     }
 
-    private void PreserveUnseen(SqliteTransaction tx, string root, string source, HashSet<string> unseen)
+    private void PreserveUnseen(SqliteTransaction tx, string root, string source, IReadOnlyList<StoredMessage> rows,
+        Dictionary<(int Kind, string Local), SyncBinding> bindings, HashSet<string> seen, HashSet<string>? removed = null)
     {
+        // An inbound deletion can race a local rewrite before capture rotates its ID.
+        // Check the last published fact, without exporting or rebinding the local graph.
+        bool full = ScalarLong(tx, "SELECT count(*) FROM sync_full WHERE root=$r", ("$r", root)) != 0;
+        var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
+        var unseen = new HashSet<string>();
+        foreach (var row in rows)
+        {
+            if (removed != null && !removed.Contains(row.Id)) continue;
+            if (seen.Contains(row.Id) && bindings.TryGetValue((0, row.RunId), out var run))
+            {
+                var stored = bindings[(1, row.Id)];
+                var parent = row.ParentId == null ? null : bindings.GetValueOrDefault((1, row.ParentId))?.Portable;
+                var fact = MessageFact(row, stored.Portable, parent, run.Portable, full, callParents.Contains((row.Id, row.RunId)));
+                if ((row.ParentId == null || parent != null) && Commitment(fact).AsSpan().SequenceEqual(stored.Commitment))
+                    continue;
+            }
+            unseen.Add(row.Id);
+        }
         if (unseen.Count == 0) return;
         string copy = CloneSyncGraph(tx, source, unseen);
         Execute(tx, "INSERT INTO sync_recovery(root,conversation_id) VALUES($r,$c)", ("$r", root), ("$c", copy));

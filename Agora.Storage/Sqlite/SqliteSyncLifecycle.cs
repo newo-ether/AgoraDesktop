@@ -208,9 +208,8 @@ public sealed partial class SqliteConversationStore
                 Execute(tx, "UPDATE sync_states SET eviction=0,empty=0 WHERE root=$r", ("$r", root));
                 if (local.State.Deleted == 0)
                 {
-                    var seen = MatchingMessages(tx, root, next.Seen);
-                    var unseen = ReadMessages(tx, id).Select(m => m.Id).Where(key => !seen.Contains(key)).ToHashSet();
-                    PreserveUnseen(tx, root, id, unseen);
+                    var bindings = ReadBindings(tx, root);
+                    PreserveUnseen(tx, root, id, ReadMessages(tx, id), bindings, MatchingMessages(bindings, next.Seen));
                 }
                 if (next.Purged || local.Eviction != 0 || local.Empty)
                 {

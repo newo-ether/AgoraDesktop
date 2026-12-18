@@ -254,6 +254,15 @@ public sealed partial class SqliteConversationStore
         return map;
     }
 
+    private static SyncMessage MessageFact(StoredMessage row, string key, string? parent, string owner,
+        bool full, bool hasResult)
+    {
+        bool protocolCall = full && row.Role == StoredMessageRole.Model && hasResult &&
+            !row.Payload.Element.TryGetProperty("syncHistory", out _);
+        return new SyncMessage(key, parent, owner, row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
+            full ? HistoryText(row, protocolCall) : PlainText(row), row.ModelName);
+    }
+
     private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media, bool revised = false)
     {
         var chat = ReadConversation(tx, id) ?? throw new SyncUnavailableException("Conversation no longer exists.");
@@ -330,13 +339,10 @@ public sealed partial class SqliteConversationStore
         var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var outgoingMessages = rows.Select(row =>
         {
-            bool protocolCall = full && row.Role == StoredMessageRole.Model &&
-                callParents.Contains((row.Id, row.RunId)) && !row.Payload.Element.TryGetProperty("syncHistory", out _);
             var detail = full ? ExportDetail(row, key => portable.GetValueOrDefault((1, key)), files.Map) : null;
-            var entry = new SyncMessage(portable[(1, row.Id)],
+            var entry = MessageFact(row, portable[(1, row.Id)],
                 row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)],
-                row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
-                full ? HistoryText(row, protocolCall) : PlainText(row), row.ModelName);
+                full, callParents.Contains((row.Id, row.RunId)));
             Bind(1, row.Id, entry, row.RunId);
             if (details.TryGetValue(entry.Id, out var stored))
             {
