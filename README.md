@@ -5,20 +5,34 @@
 
   **A Windows client for [Agora](https://github.com/newo-ether/Agora) built with Avalonia and .NET 10.**
 
-  [Getting started](#getting-started) · [Build from source](#build-from-source) · [Development](#development)
+  [**Download for Windows x64**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Getting started](#getting-started) · [Device Sync](#device-sync) · [Build from source](#build-from-source)
 </div>
 
-Bring your own API key, switch models within a conversation, and keep your chat history on your PC. This is a development preview. Features and translations are still being aligned with Agora for Android.
+Bring your own API key, switch models within a conversation, and keep your chat history on your PC. Pair with [Agora for Android](https://github.com/newo-ether/Agora) to continue selected conversations on either device.
 
 ![Agora Desktop in dark mode showing an example conversation about comparing models](docs/images/chat.png)
 
 ## Getting started
+
+Download the [Windows x64 ZIP](https://github.com/newo-ether/AgoraDesktop/releases/latest), extract the whole folder and open `AgoraDesktop.exe`. The smaller 7z archive contains the same files. Both include the .NET runtime. The first release is unsigned. Check the archive against `SHA256SUMS.txt` on the release page before opening it.
 
 1. Open **Settings → Providers**. Choose a provider or configure a compatible endpoint, then enter your API key.
 2. In **Settings → Models**, sync the model list or add a custom model. Enable the models you want to use.
 3. Start a **New Chat** and pick a model in the composer. The subtitle shows an estimate of the context in use. You can queue another message while a reply is streaming.
 
 Open **Tasks** in the sidebar to schedule a prompt. A running loop belongs to its conversation and appears above the composer. Keep Agora running for scheduled work. Launching the app again brings the existing window to the foreground.
+
+### Device Sync
+
+Use Windows 11 and [Agora for Android 2.3.8 or later](https://github.com/newo-ether/Agora/releases/latest). Keep both apps open on the same private network during setup.
+
+1. Open **Settings → Device Sync** on both devices. Choose **Pair Device** on Windows and scan the QR code on Android.
+2. Compare the codes on both screens. Approve only if every group matches.
+3. Open a chat and choose **Sync Chat** from its menu. To include future chats automatically, turn on **Sync New Chats** on each device where you want that behavior. It starts off and leaves existing chats alone.
+
+One PC and one phone exchange selected conversations directly with end-to-end encryption. Branches, tool history and attachments travel with the chat. Configure provider credentials separately on each device. For changes to transfer, keep the PC running and Agora open in the foreground on Android.
+
+**Move to Trash** affects both devices for a shared chat. You can restore it for 30 days. Use **Save a Local Copy** for an independent copy or **Remove from This Device** to keep the other device's history. Deleting individual messages or branches bypasses Trash.
 
 ### Optional services
 
