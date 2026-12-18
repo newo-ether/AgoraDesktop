@@ -368,8 +368,9 @@ public partial class MainWindow
                     Button? details = null;
                     if (scope == PeerScope.Full)
                     {
-                        details = MaterialControls.IconButton(name + "Details", Get("Sync Details"),
-                            SettingsControls.Glyph(RoundedIcons.Info), 44);
+                        var info = SettingsControls.Glyph(RoundedIcons.Info);
+                        info.Opacity = 0.65;
+                        details = MaterialControls.IconButton(name + "Details", Get("Sync Details"), info, 44);
                         details.Click += async (_, e) =>
                         {
                             e.Handled = true;
