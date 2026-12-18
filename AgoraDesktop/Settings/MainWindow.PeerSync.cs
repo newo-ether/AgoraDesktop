@@ -354,7 +354,7 @@ public partial class MainWindow
                         };
                     }
                     var action = Page.SwitchAsync(name, title, subtitle, SettingsSymbols.ChatBubbleOutline,
-                            () => shared.Contains(chat.Id), ToggleShare, translate: false, action: details);
+                            () => shared.Contains(chat.Id), ToggleShare, translate: false, action: details, iconColor: "Muted");
                     action.Tag = chat.Id;
                     action.CornerRadius = corners;
                     if (action.Content is Control content)
@@ -369,7 +369,8 @@ public partial class MainWindow
             if (rows.Count == 0)
                 rows.Add(new WebDrawerEntry("empty", 74, () =>
                 {
-                    var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"), SettingsSymbols.ChatBubbleOutline);
+                    var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"),
+                        SettingsSymbols.ChatBubbleOutline, iconColor: "Muted");
                     empty.CornerRadius = Page.GroupCorners(1, 2);
                     return empty;
                 }));

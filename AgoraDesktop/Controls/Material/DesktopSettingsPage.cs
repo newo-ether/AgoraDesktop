@@ -143,14 +143,13 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     /// <summary>The muted "nothing here yet" row: faint icon, muted title, fainter summary.</summary>
-    public static Button Empty(string name, string title, string summary, string path, double minHeight = 64, bool compactLabels = false)
+    public static Button Empty(string name, string title, string summary, string path, double minHeight = 64,
+        bool compactLabels = false, string iconColor = "EmptyIconInk")
     {
-        var row = Row(name, title, summary, path, () => { }, compactLabels: compactLabels);
+        var row = Row(name, title, summary, path, () => { }, compactLabels: compactLabels, iconColor: iconColor);
         row.MinHeight = minHeight;
         row.VerticalContentAlignment = VerticalAlignment.Center;
         var grid = (Grid)row.Content!;
-        var icon = (WebIcon)grid.Children[0];
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("EmptyIconInk"));
         var labels = (StackPanel)grid.Children[1];
         labels.Children[0].Bind(TextBlock.ForegroundProperty, labels.Children[0].GetResourceObservable("Muted"));
         labels.Children[1].Bind(TextBlock.ForegroundProperty, labels.Children[1].GetResourceObservable("PlaceholderInk"));
@@ -186,14 +185,14 @@ public sealed class DesktopSettingsPage : Grid
     }
 
     public static ToggleButton SwitchAsync(string name, string title, string summary, string icon, Func<bool> read, Func<Task> change,
-        bool translate = true, Button? action = null)
+        bool translate = true, Button? action = null, string iconColor = "Primary")
     {
         var row = new ToggleButton { Classes = { "desktopSettingsSwitch" } };
         Control trailing = new MaterialSwitch();
         if (action != null)
             trailing = new StackPanel { Orientation = Orientation.Horizontal, Children = { action, trailing } };
         ConfigureRow(row, name, translate ? UiText.Get(title) : title, translate ? UiText.Get(summary) : summary,
-            icon, trailing, true);
+            icon, trailing, true, iconColor: iconColor);
         MaterialControls.BindSwitch(row, read, change);
         return row;
     }

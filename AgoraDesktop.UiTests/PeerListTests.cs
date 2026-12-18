@@ -27,6 +27,7 @@ internal sealed partial class WindowTests
             runtime.Settings.Update(root =>
             {
                 root["appLanguage"] = narrow ? "zh" : "en";
+                root["themeMode"] = narrow ? "DARK" : "LIGHT";
                 root["desktopAutoUpdateCheck"] = false;
             });
             SeedPausedPeer(paths);
@@ -74,6 +75,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Lookup<Button>(nav) is { IsEffectivelyVisible: true }, "Device Sync navigation");
         Click(nav);
         await UntilAsync(() => Lookup<Button>("PeerShare0") is { IsLoaded: true }, "Sync list available");
+        CheckChatIcon("PeerShare0");
         var list = Find<WebDrawerList>("PeerChatList");
         var group = (StackPanel)list.Parent!;
         Check(group.Children.Count == 3 && group.Children[1] is Border search &&
@@ -101,6 +103,9 @@ internal sealed partial class WindowTests
         viewport.ScrollToHome();
         await UntilAsync(() => Lookup<Button>("PeerShare0") != null, "First row remounted");
         var filter = Find<TextBox>("PeerFilter");
+        filter.Text = "no matches";
+        await UntilAsync(() => Lookup<Button>("PeerEmpty") is { IsLoaded: true }, "Empty chat search result");
+        CheckChatIcon("PeerEmpty");
         filter.Text = "result";
         await UntilAsync(() => list.TotalHeight == 121 * 74 && list.Bounds.Height == list.TotalHeight, "All matching chats indexed");
         await ReachEnd(120);
@@ -112,6 +117,14 @@ internal sealed partial class WindowTests
         Check(before == viewport.Offset && filter.Text == "result", "Status change preserves scroll and query");
         Check(provider.Requests == 0, "Sync list made no model requests");
         await WebUiPasswordAsync(narrow);
+
+        void CheckChatIcon(string name)
+        {
+            var row = Find<Button>(name);
+            var leading = row.GetVisualDescendants().OfType<WebIcon>().First();
+            Check(leading.Foreground is not null && Equals(leading.Foreground, row.FindResource("Muted")),
+                "Sync chat outline uses the Remote secondary foreground on " + name);
+        }
 
         async Task ReachEnd(int index)
         {
