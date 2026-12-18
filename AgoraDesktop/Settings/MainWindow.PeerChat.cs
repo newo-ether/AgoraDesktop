@@ -20,9 +20,9 @@ public partial class MainWindow
     {
         var policy = _runtime.Store.NewChatSync;
         string choice = policy.Choice(_composerDraft);
-        NewChatAudience.IsVisible = _draftOwner == "new-chat" && (policy.Pair != null || choice.Length > 0);
-        NewChatAudience.Text = !policy.Allows(choice) ? Get(ReviewNewChat)
-            : choice.Length == 0 ? Get("On this device") : Get("Device Sync") + " · " + policy.Device;
+        NewChatAudience.IsVisible = _draftOwner == "new-chat" && choice.Length > 0;
+        NewChatAudience.Text = !NewChatAudience.IsVisible ? null
+            : !policy.Allows(choice) ? Get(ReviewNewChat) : Get("Device Sync") + " · " + policy.Device;
     }
 
     private IEnumerable<WebMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled)
