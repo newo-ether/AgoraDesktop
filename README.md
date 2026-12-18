@@ -36,12 +36,11 @@ Open **Tasks** in the sidebar to schedule a prompt. A running loop belongs to it
 
 ## Build from source
 
-Use Windows with the .NET 10 SDK and Python 3. Framework-dependent builds also require the ASP.NET Core 10 runtime for the optional WebUI server. The SDK includes this runtime. Install FontTools and make sure the `fonttools` command is on your PATH. The first build generates static font weights from the bundled variable font.
+Use Windows with the .NET 10 SDK. Framework-dependent builds also require the ASP.NET Core 10 runtime for the optional WebUI server. The SDK includes this runtime.
 
 ```powershell
 git clone https://github.com/newo-ether/AgoraDesktop.git
 cd AgoraDesktop
-python -m pip install fonttools
 dotnet restore AgoraDesktop.slnx
 dotnet build AgoraDesktop.slnx -c Release --no-restore
 dotnet run --project AgoraDesktop/AgoraDesktop.csproj -c Release --no-build

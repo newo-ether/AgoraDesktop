@@ -10,7 +10,7 @@ The rounded Material icons include paths adapted from AndroidX Compose Material 
 
 ## Fonts
 
-The desktop client bundles the MiOutfit variable font and JetBrains Mono faces from the Agora Android resources. The build generates static MiOutfit weights for the UI.
+The desktop client and WebUI share one Mi Outfit variable font from the Agora Android resources. The client resolves the requested weight in memory using HarfBuzz. JetBrains Mono faces are also bundled for code.
 
 - [Outfit](https://github.com/Outfitio/Outfit-Fonts) © 2021 The Outfit Project Authors
 - [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) © 2020 The JetBrains Mono Project Authors

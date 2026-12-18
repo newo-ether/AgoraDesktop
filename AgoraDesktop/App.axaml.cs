@@ -8,6 +8,7 @@ public partial class App : Application
 {
     public override void Initialize()
     {
+        AgoraFontCollection.Register();
         AvaloniaXamlLoader.Load(this);
     }
 

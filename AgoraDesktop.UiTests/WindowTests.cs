@@ -29,10 +29,29 @@ public sealed class TestApplication : Application
 
     public override void Initialize()
     {
+        AgoraFontCollection.Register();
         Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
         var source = new Uri("avares://AgoraDesktop/");
         foreach (string file in new[] { "MaterialStyles", "PreviewStyles" })
             Styles.Add(new StyleInclude(source) { Source = new Uri(source, $"Styles/{file}.axaml") });
+    }
+
+    private static void CheckVariableFont()
+    {
+        var family = new FontFamily("fonts:Agora#Mi Outfit");
+        ushort previous = 0;
+        foreach (var weight in new[] { 200, 300, 400, 500, 600, 700 })
+        {
+            var typeface = new Typeface(family, weight: (FontWeight)weight);
+            if (!FontManager.Current.TryGetGlyphTypeface(typeface, out var glyphs) ||
+                glyphs.FamilyName != "Mi Outfit" || (int)glyphs.Weight != weight ||
+                !glyphs.CharacterToGlyphMap.TryGetGlyph('中', out _) ||
+                !glyphs.CharacterToGlyphMap.TryGetGlyph('A', out var id) ||
+                !glyphs.TryGetHorizontalGlyphAdvance(id, out var width) || width <= previous)
+                throw new InvalidDataException($"Mi Outfit failed at {weight}.");
+            Console.WriteLine($"Mi Outfit {weight} advance {width}");
+            previous = width;
+        }
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -42,6 +61,7 @@ public sealed class TestApplication : Application
         {
             try
             {
+                CheckVariableFont();
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
                 await WindowTests.RunPeerListAsync(desktop, 1280);
