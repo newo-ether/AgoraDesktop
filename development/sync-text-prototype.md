@@ -79,6 +79,10 @@ the older session format cannot exchange chats with the updated application.
   devices before confirmation. A disconnected peer sees the deletion when it
   next exchanges changes. The 30 days start at the original deletion time.
   Expiry is processed when sync or management next reads the retained records.
+  A device checks both that deadline and 30 days of locally measured time.
+  A late delivery, reboot or clock change can delay cleanup until the peer
+  confirms permanent deletion or both checks pass. Restore remains available
+  during this hold. The local timer never travels over the wire.
   Active work, drafts, queued work and linked local agents can defer removal.
   The existing local cleanup and stop-sharing actions do not issue a shared
   deletion. Save recovered work and resolve retained Trash before forgetting
@@ -254,7 +258,8 @@ full sharing by default and a new turn after delivery. It exercises rename,
 eviction, reopen, an offline edit racing Trash, restoration and purge before
 forgetting the peer. No model credentials or production profiles are used.
 
-SQLite advances to schema 6 with a pre-migration backup and Room advances to
-55. Pause sync first if a problem occurs. Preserve the upgraded stores and
+SQLite advances to schema 7 with a pre-migration backup and Room advances to
+56. Existing Trash entries start their local timer at first observation.
+Pause sync first if a problem occurs. Preserve the upgraded stores and
 repair forward. Older applications may reject the upgraded schemas. Do not
 overwrite current data with a pre-migration backup.

@@ -6,12 +6,13 @@ using Microsoft.Data.Sqlite;
 namespace Agora.Storage;
 
 public sealed record SyncItem(string Id, string Root, string Title, bool Paused, bool Evicted,
-    long Deleted, bool Purged, bool Recovery, string? OtherTitle, string? Preview = null);
+    long Deleted, bool Purged, bool Recovery, string? OtherTitle, string? Preview = null, bool ClockHold = false);
 
 public sealed partial class SqliteConversationStore
 {
     private const long TrashDuration = 30L * 24 * 60 * 60 * 1000;
-    private static long SyncNow => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    private readonly TimeProvider syncClock;
+    private long SyncNow => syncClock.GetUtcNow().ToUnixTimeMilliseconds();
     private static readonly JsonSerializerOptions StateEncoding = new(JsonSerializerDefaults.General)
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -66,7 +67,8 @@ public sealed partial class SqliteConversationStore
                 !ValidText(t.Value) || t.Other != null && (!ValidText(t.Other) || !t.Manual))
                 throw new InvalidDataException("Invalid sync metadata.");
         }
-        else if (state.Deleted < 0 || state.Deleted > SyncNow + 86_400_000 ||
+        // Persisted state must stay readable if the device's clock moves backwards.
+        else if (state.Deleted < 0 || state.Deleted > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() - TrashDuration ||
                  state.Title != null || state.Pin != null || state.Removed.Length != 0)
             throw new InvalidDataException("Invalid sync deletion.");
     }
@@ -128,6 +130,11 @@ public sealed partial class SqliteConversationStore
             INSERT INTO sync_states(root,state) VALUES($r,$s)
             ON CONFLICT(root) DO UPDATE SET state=excluded.state
             """, ("$r", state.Root), ("$s", EncodeState(state)));
+        if (state.Purged)
+            Execute(tx, "DELETE FROM sync_trash_clock WHERE root=$r", ("$r", state.Root));
+        else if (state.Deleted > 0)
+            Execute(tx, "INSERT OR IGNORE INTO sync_trash_clock VALUES($r,$ticks,0)",
+                ("$r", state.Root), ("$ticks", SyncTicks));
     }
 
     private SyncEntry? LookupSync(SqliteTransaction tx, string pair, string root)
@@ -263,14 +270,15 @@ public sealed partial class SqliteConversationStore
             using var cmd = Command(tx, """
                 SELECT ifnull(conversation_id,''), root, ifnull(title,''), ifnull(paused,0), ifnull(eviction,0),
                     ifnull(json_extract(state,'$.deleted'),0), ifnull(json_extract(state,'$.purged'),0), 0,
-                    json_extract(state,'$.title.other'),NULL
+                    json_extract(state,'$.title.other'),NULL,ticks,elapsed
                 FROM sync_roots LEFT JOIN sync_states USING(root) LEFT JOIN conversations ON conversations.id=conversation_id
+                LEFT JOIN sync_trash_clock USING(root)
                 WHERE pair=$p AND (conversation_id IS NOT NULL OR json_extract(state,'$.deleted')>0)
                 UNION ALL
                 SELECT c.id,r.root,c.title,0,0,0,0,1,NULL,
                     (SELECT substr(json_extract(m.payload,'$.text'),1,200)
                      FROM messages m WHERE m.conversation_id=c.id AND length(json_extract(m.payload,'$.text'))>0
-                     ORDER BY m.timestamp,m.run_sequence,m.id LIMIT 1)
+                     ORDER BY m.timestamp,m.run_sequence,m.id LIMIT 1),NULL,NULL
                 FROM sync_recovery rec
                 JOIN conversations c ON c.id=rec.conversation_id JOIN sync_roots r USING(root)
                 WHERE r.pair=$p
@@ -279,7 +287,8 @@ public sealed partial class SqliteConversationStore
             var result = new List<SyncItem>();
             while (r.Read())
                 result.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetInt32(4) == 1,
-                    r.GetInt64(5), r.GetBoolean(6), r.GetBoolean(7), Text(r, 8), Text(r, 9)));
+                    r.GetInt64(5), r.GetBoolean(6), r.GetBoolean(7), Text(r, 8), Text(r, 9),
+                    !r.IsDBNull(10) && ClockHold(r.GetInt64(5), r.GetInt64(10), r.GetInt64(11))));
             return result;
         }
     }

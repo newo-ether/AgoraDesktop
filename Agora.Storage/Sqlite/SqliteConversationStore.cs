@@ -8,7 +8,7 @@ public sealed partial class SqliteConversationStore : IDisposable
 {
     private readonly SqliteConnection connection;
     private readonly object gate = new();
-    private const int SchemaVersion = 6;
+    private const int SchemaVersion = 7;
     private static readonly string[] Schema =
     [
         """
@@ -115,11 +115,20 @@ public sealed partial class SqliteConversationStore : IDisposable
             SELECT conversation_id FROM sync_roots JOIN sync_states USING(root)
             WHERE conversation_id IS NOT NULL AND (eviction<>0 OR empty=1 OR json_extract(state,'$.deleted')>0)
             UNION ALL SELECT conversation_id FROM sync_recovery
+        """,
+        """
+        CREATE TABLE sync_trash_clock (
+            root TEXT PRIMARY KEY NOT NULL REFERENCES sync_states(root) ON DELETE CASCADE,
+            ticks INTEGER NOT NULL CHECK(ticks>=0),
+            elapsed INTEGER NOT NULL CHECK(elapsed BETWEEN 0 AND 2592000000))
         """
     ];
 
-    public SqliteConversationStore(string databasePath)
+    public SqliteConversationStore(string databasePath) : this(databasePath, TimeProvider.System) { }
+
+    public SqliteConversationStore(string databasePath, TimeProvider clock)
     {
+        syncClock = clock ?? throw new ArgumentNullException(nameof(clock));
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         if (!Path.IsPathFullyQualified(databasePath))
             throw new ArgumentException("Database path must be absolute.", nameof(databasePath));
@@ -148,7 +157,7 @@ public sealed partial class SqliteConversationStore : IDisposable
             }
             else if (version is >= 1 and < SchemaVersion)
             {
-                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, _ => 13 };
+                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, 5 => 13, _ => 16 };
                 ValidateSchema(transaction, Schema[..priorCount]);
                 foreach (var statement in Schema[priorCount..]) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");

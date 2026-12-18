@@ -14448,6 +14448,19 @@
     "zh": "移入共享回收站？",
     "zh-Hant": "移至共用垃圾桶？"
   },
+  "Automatic deletion paused. Check device clocks.": {
+    "ar": "توقّف الحذف التلقائي مؤقتًا. تحقّق من الوقت على الجهازين.",
+    "de": "Automatisches Löschen pausiert. Prüfe die Uhrzeit auf beiden Geräten.",
+    "es": "Eliminación automática en pausa. Revisa la hora de ambos dispositivos.",
+    "fr": "Suppression automatique suspendue. Vérifiez l’heure des deux appareils.",
+    "ja": "自動削除を一時停止しました。両方の端末の時刻を確認してください。",
+    "ko": "자동 삭제가 일시 중지되었습니다. 두 기기의 시간을 확인하세요.",
+    "pt-BR": "Exclusão automática pausada. Confira a hora nos dois dispositivos.",
+    "ru": "Автоматическое удаление приостановлено. Проверьте время на обоих устройствах.",
+    "vi": "Đã tạm dừng tự động xóa. Hãy kiểm tra giờ trên cả hai thiết bị.",
+    "zh": "已暂停自动清理，请检查两台设备的时间。",
+    "zh-Hant": "已暫停自動清理，請檢查兩台裝置的時間。"
+  },
   "Kept until %1$s": {
     "ar": "تُحفظ حتى %1$s",
     "de": "Aufbewahrt bis %1$s",

@@ -136,6 +136,38 @@ public sealed partial class SqliteConversationStore
         DeleteConversationTree(tx, id);
     }
 
+    // The system timestamp is monotonic across process restarts. A lower value
+    // means a reboot. Only credit time since that boot, never a wall-clock gap.
+    private long SyncTicks => syncClock.GetElapsedTime(0, syncClock.GetTimestamp()).Ticks / TimeSpan.TicksPerMillisecond;
+    private const long Checkpoint = 3_600_000;
+    private static long TrashAge(long previous, long elapsed, long ticks) =>
+        elapsed + Math.Min(TrashDuration - elapsed, ticks >= previous ? ticks - previous : ticks);
+
+    private bool ClockHold(long deleted, long previous, long elapsed)
+    {
+        var wallAge = SyncNow - deleted;
+        var age = TrashAge(previous, elapsed, SyncTicks);
+        return Math.Abs(wallAge - age) >= 86_400_000 || (wallAge >= TrashDuration) != (age >= TrashDuration);
+    }
+
+    // Both restore and expiry use the original deadline AND locally proven elapsed time.
+    // Old databases have no proof. Start their timer on first observation.
+    private bool TrashDue(SqliteTransaction tx, SyncState state)
+    {
+        long ticks = SyncTicks;
+        using var cmd = Command(tx, "SELECT ticks,elapsed FROM sync_trash_clock WHERE root=$r", ("$r", state.Root));
+        using var reader = cmd.ExecuteReader();
+        bool known = reader.Read();
+        long age = known ? TrashAge(reader.GetInt64(0), reader.GetInt64(1), ticks) : 0;
+        reader.Close();
+        if (age >= TrashDuration && SyncNow >= state.Deleted + TrashDuration) return true;
+        Execute(tx, """
+            INSERT INTO sync_trash_clock VALUES($r,$ticks,$age)
+            ON CONFLICT(root) DO UPDATE SET ticks=excluded.ticks,elapsed=excluded.elapsed
+            """, ("$r", state.Root), ("$ticks", ticks), ("$age", age));
+        return false;
+    }
+
     public void ExpireSyncTrash(string pair)
     {
         CheckSyncId(pair);
@@ -145,17 +177,25 @@ public sealed partial class SqliteConversationStore
             using (var tx = connection.BeginTransaction(deferred: true))
             using (var cmd = Command(tx, """
                 SELECT root FROM sync_roots JOIN sync_states USING(root)
-                WHERE pair=$p AND json_extract(state,'$.deleted') BETWEEN 1 AND $cutoff
-                AND json_extract(state,'$.purged')=0
-                """, ("$p", pair), ("$cutoff", SyncNow - TrashDuration)))
+                LEFT JOIN sync_trash_clock USING(root)
+                WHERE pair=$p AND json_extract(state,'$.deleted')>0 AND json_extract(state,'$.purged')=0
+                AND (ticks IS NULL OR (elapsed<$duration AND ($ticks<ticks OR
+                    $ticks-ticks>=min($interval,$duration-elapsed))) OR
+                    (elapsed=$duration AND json_extract(state,'$.deleted')<=$cutoff))
+                """, ("$p", pair), ("$cutoff", SyncNow - TrashDuration), ("$duration", TrashDuration),
+                ("$ticks", SyncTicks), ("$interval", Checkpoint)))
             using (var reader = cmd.ExecuteReader())
                 while (reader.Read()) due.Add(reader.GetString(0));
             foreach (var root in due)
             {
                 using var tx = connection.BeginTransaction();
                 var entry = LookupSync(tx, pair, root);
-                if (entry == null || entry.State.Deleted == 0 || entry.State.Purged ||
-                    entry.State.Deleted > SyncNow - TrashDuration) continue;
+                if (entry == null || entry.State.Deleted == 0 || entry.State.Purged) continue;
+                if (!TrashDue(tx, entry.State))
+                {
+                    tx.Commit();
+                    continue;
+                }
                 if (entry.Id is { } id)
                 {
                     try { Purge(tx, id, entry.State); }
@@ -181,11 +221,12 @@ public sealed partial class SqliteConversationStore
         {
             using var tx = connection.BeginTransaction();
             var local = LookupSync(tx, pair, root);
+            if (remote.Deleted > SyncNow + 86_400_000 && remote.Deleted != local?.State.Deleted)
+                throw new InvalidDataException("Future sync deletion.");
             if (local == null)
             {
                 if (remote.Deleted == 0) throw new InvalidOperationException("History not received yet.");
                 Execute(tx, "INSERT OR IGNORE INTO sync_roots(root,pair) VALUES($r,$p)", ("$r", root), ("$p", pair));
-                if (remote.Deleted <= SyncNow - TrashDuration) remote = remote with { Purged = true };
                 SaveState(tx, remote);
                 tx.Commit();
                 return false;
@@ -193,8 +234,6 @@ public sealed partial class SqliteConversationStore
             if (local.Paused || local.Eviction == 1 && remote.Deleted == 0)
                 throw new InvalidOperationException("Sync suspended on this device.");
             var next = MergeState(local.State, remote);
-            if (next.Deleted > 0 && next.Deleted <= SyncNow - TrashDuration)
-                next = next with { Purged = true };
             if (EncodeState(next) == EncodeState(local.State)) return false;
             SaveState(tx, next);
             if (local.Id is not { } id)

@@ -187,7 +187,7 @@ public sealed class SqliteSyncLifecycleTests
     }
 
     [Fact]
-    public void ExpiredAndUnknownTombstonesNeverAcceptHistory()
+    public void BackdatedDeletionHoldsPurgeButStillRejectsStaleHistory()
     {
         using var sender = new SqliteConversationStore(DatabasePath());
         using var peer = new SqliteConversationStore(DatabasePath());
@@ -201,13 +201,96 @@ public sealed class SqliteSyncLifecycleTests
         deleted["deleted"] = DateTimeOffset.UtcNow.AddDays(-31).ToUnixTimeMilliseconds();
         var json = deleted.ToJsonString();
         Assert.True(peer.ApplySyncState(Pair, root, json));
-        Assert.True(Assert.Single(peer.ListSyncItems(Pair)).Purged);
+        var held = Assert.Single(peer.ListSyncItems(Pair));
+        Assert.True(held.ClockHold);
+        Assert.False(held.Purged);
+        var restored = peer.RestoreSync(Pair, id);
+        Assert.NotEqual(root, peer.SharedSync(Pair)[restored]);
+        peer.PurgeSync(Pair, id);
+        Assert.True(Assert.Single(peer.ListSyncItems(Pair), x => x.Root == root).Purged);
         Assert.Throws<InvalidOperationException>(() => peer.RestoreSync(Pair, id));
         Assert.False(third.ApplySyncState(Pair, root, json));
+        Assert.False(Assert.Single(third.ListSyncItems(Pair)).Purged);
+        Assert.False(third.ApplySyncState(Pair, root, peer.ReadSyncStates(Pair)[root]));
         Assert.True(Assert.Single(third.ListSyncItems(Pair)).Purged);
         Assert.Throws<InvalidDataException>(() => third.ApplySync(Pair, stale));
         Assert.Throws<InvalidDataException>(() => peer.ApplySyncState(Pair, root, "{}"));
         Assert.Throws<InvalidDataException>(() => peer.ApplySyncState(new string('b',64), root, state));
+    }
+
+    private const long Day = 86_400_000;
+    private sealed class Clock : TimeProvider
+    {
+        public long Ticks = 5 * Day;
+        public long Wall = 100 * Day;
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => Ticks;
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeMilliseconds(Wall);
+    }
+
+    [Fact]
+    public void ForwardJumpAndRebootDoNotAccelerateOrResetExpiry()
+    {
+        var path = DatabasePath();
+        var clock = new Clock();
+        string root;
+        using (var store = new SqliteConversationStore(path, clock))
+        {
+            Send(store, "chat", "a");
+            root = store.ShareSync(Pair, "chat");
+            store.TrashSync(Pair, "chat");
+            clock.Wall += 90 * Day;
+            clock.Ticks += 10 * Day;
+            Assert.True(Assert.Single(store.ListSyncItems(Pair)).ClockHold);
+        }
+        using var reopened = new SqliteConversationStore(path, clock);
+        clock.Ticks = Day;
+        var stale = JsonNode.Parse(reopened.ReadSyncStates(Pair)[root])!;
+        stale["deleted"] = Day;
+        Assert.True(reopened.ApplySyncState(Pair, root, stale.ToJsonString()));
+        clock.Ticks = 20 * Day - 1;
+        Assert.False(Assert.Single(reopened.ListSyncItems(Pair)).Purged);
+        clock.Ticks++;
+        Assert.Throws<InvalidOperationException>(() => reopened.RestoreSync(Pair, "chat"));
+        Assert.True(Assert.Single(reopened.ListSyncItems(Pair)).Purged);
+    }
+
+    [Fact]
+    public void RollbackPreservesTrashAndRestoreUntilOriginalDeadline()
+    {
+        var clock = new Clock();
+        using var store = new SqliteConversationStore(DatabasePath(), clock);
+        Send(store, "chat", "a");
+        var root = store.ShareSync(Pair, "chat");
+        store.TrashSync(Pair, "chat");
+        clock.Wall -= 45 * Day;
+        clock.Ticks += 31 * Day;
+        Assert.True(Assert.Single(store.ListSyncItems(Pair)).ClockHold);
+        var restored = store.RestoreSync(Pair, "chat");
+        clock.Wall = 130 * Day;
+        Assert.True(Assert.Single(store.ListSyncItems(Pair), x => x.Root == root).Purged);
+        Assert.Equal(2, store.ReadSnapshot(restored)!.Messages.Count);
+    }
+
+    [Fact]
+    public void VersionSixStartsObservationWithoutInventingElapsedTime()
+    {
+        var path = DatabasePath();
+        var clock = new Clock();
+        using (var store = new SqliteConversationStore(path, clock))
+        {
+            Send(store, "chat", "a");
+            store.ShareSync(Pair, "chat");
+            store.TrashSync(Pair, "chat");
+        }
+        using (var raw = Open(path)) Sql(raw, RemoveClockSchema + "PRAGMA user_version=6");
+        clock.Wall += 40 * Day;
+        clock.Ticks += 40 * Day;
+        using var upgraded = new SqliteConversationStore(path, clock);
+        Assert.True(Assert.Single(upgraded.ListSyncItems(Pair)).ClockHold);
+        clock.Wall += 30 * Day;
+        clock.Ticks += 30 * Day;
+        Assert.True(Assert.Single(upgraded.ListSyncItems(Pair)).Purged);
     }
 
     [Fact]

@@ -151,6 +151,17 @@ permanent deletion with separate confirmation. A device that learns of the
 deletion late must honor the original deadline. Restore creates a new identity
 within the authorized audience. No stale replica can reopen the old identity.
 
+In the two-device protocol, the authenticated permanent-deletion marker is
+authoritative, including when it arrives after a long offline interval. A
+timestamp alone cannot distinguish an old deletion from a slow peer clock.
+Both automatic cleanup and the restore cutoff therefore require the original
+deadline and 30 days of local monotonic elapsed time since observing deletion.
+Persist that elapsed time locally across restarts. On reboot count only
+verifiable uptime, and start from zero for legacy records without a checkpoint.
+This can delay cleanup on a late replica until the sender confirms expiry.
+Show the clock warning in place of an unreliable date. Replaying or merging
+a deletion never resets the checkpoint or advances elapsed time.
+
 Keep concurrent offline additions in a separate recovery record. Let the user
 inspect and save them as a new conversation. They never undo deletion or
 automatically republish the old transcript. After permanent deletion, block

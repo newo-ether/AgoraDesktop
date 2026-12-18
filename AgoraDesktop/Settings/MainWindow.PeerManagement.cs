@@ -34,6 +34,7 @@ public partial class MainWindow
         if (item.Recovery) return item.Preview ?? Get("Save a Local Copy");
         if (item.Evicted) return Get("Reopen on This Device");
         string? detail = item.Purged ? Get("Permanently Deleted")
+            : item.ClockHold ? Get("Automatic deletion paused. Check device clocks.")
             : item.Deleted > 0 ? Get("Kept until %1$s").Replace("%1$s",
                 DateTimeOffset.FromUnixTimeMilliseconds(item.Deleted).AddDays(30).ToLocalTime().ToString("g", CultureInfo.CurrentCulture))
             : item.OtherTitle;

@@ -103,7 +103,7 @@ public sealed partial class SqliteConversationStore
             var entry = OwnedSync(tx, pair, id);
             var deleted = entry.State.Deleted;
             if (entry.Eviction != 0 || entry.Empty || entry.State.Purged ||
-                (restore ? deleted == 0 || SyncNow >= deleted + TrashDuration : deleted != 0))
+                (restore ? deleted == 0 || TrashDue(tx, entry.State) : deleted != 0))
                 throw new InvalidOperationException("This conversation cannot be copied.");
             string copy = CloneSyncGraph(tx, id, null);
             if (restore) GrantNewSync(tx, pair, copy);
