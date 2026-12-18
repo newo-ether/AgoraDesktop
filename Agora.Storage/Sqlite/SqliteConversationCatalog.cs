@@ -10,7 +10,7 @@ public sealed partial class SqliteConversationStore
         {
             using var transaction = connection.BeginTransaction(deferred: true);
             using var command = Command(transaction,
-                "SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations ORDER BY " +
+                "SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations WHERE id NOT IN sync_hidden ORDER BY " +
                 (creationOrder ? "rowid" : "last_updated DESC,id"));
             using var reader = command.ExecuteReader();
             var result = new List<StoredConversation>();
@@ -34,7 +34,7 @@ public sealed partial class SqliteConversationStore
                     (SELECT substr(json_extract(m.payload,'$.text'),1,256)
                      FROM messages m WHERE m.conversation_id=c.id
                      ORDER BY m.timestamp DESC,m.rowid DESC LIMIT 1)
-                FROM conversations c WHERE c.id IN (SELECT value FROM json_each($ids))
+                FROM conversations c WHERE c.id IN (SELECT value FROM json_each($ids)) AND c.id NOT IN sync_hidden
                 """, ("$ids", filter));
             using var reader = command.ExecuteReader();
             var result = new Dictionary<string, (StoredConversation, string)>(StringComparer.Ordinal);

@@ -16,10 +16,16 @@ public sealed partial class SqliteConversationStore
     public void SetQueuedMedia(string conversationId, IEnumerable<JsonObjectPayload> inputs)
     {
         var paths = new HashSet<string>(MediaComparer);
-        foreach (var input in inputs) ReadMessageMedia(input.Element, paths);
+        bool pending = false;
+        foreach (var input in inputs)
+        {
+            pending = true;
+            ReadMessageMedia(input.Element, paths);
+        }
         lock (gate)
         {
-            if (paths.Count == 0) queuedMedia.Remove(conversationId);
+            // Text-only queued inputs also fence lifecycle operations.
+            if (!pending) queuedMedia.Remove(conversationId);
             else queuedMedia[conversationId] = paths;
         }
     }

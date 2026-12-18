@@ -52,39 +52,49 @@ public sealed partial class SqliteConversationStore
             while (pending.TryDequeue(out var parent))
                 foreach (var child in children[parent])
                     if (removed.Add(child.Id)) pending.Enqueue(child.Id);
-            if (removed.Count == messages.Count) return DeleteConversationTree(transaction, conversationId);
+            if (ReadConversation(transaction, conversationId) == null)
+                throw new InvalidOperationException("Conversation is no longer visible.");
+            bool shared = RecordBranchRemoval(transaction, conversationId, removed, removed.Count == messages.Count);
+            if (removed.Count == messages.Count && !shared) return DeleteConversationTree(transaction, conversationId);
             var media = new HashSet<string>(MediaComparer);
-            foreach (var row in messages)
-                if (removed.Contains(row.Id)) ReadMessageMedia(row.Payload.Element, media);
-            var survivingRunIds = messages.Where(row => !removed.Contains(row.Id)).Select(row => row.RunId).ToHashSet(StringComparer.Ordinal);
-            var emptyRuns = runs.Where(run => !survivingRunIds.Contains(run.Id))
-                .Select(run => run.Id).ToHashSet(StringComparer.Ordinal);
-            // An empty ancestor is retained whenever a surviving Run still depends on it.
-            bool changed;
-            do
-            {
-                changed = false;
-                foreach (var run in runs.Where(run => run.ParentRunId is not null && !emptyRuns.Contains(run.Id)))
-                    changed |= emptyRuns.Remove(run.ParentRunId!);
-            } while (changed);
-            var repaired = RepairMessageSelections(ReadSelections(transaction, "message_selections", conversationId), messages, removed);
-            Execute(transaction, "DELETE FROM message_selections WHERE conversation_id=$c", ("$c", conversationId));
-            foreach (var edge in repaired) WriteSelection(transaction, "message_selections", conversationId, edge);
-            var runEdges = RepairRunSelections(ReadSelections(transaction, "run_selections", conversationId), runs, emptyRuns);
-            Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c", ("$c", conversationId));
-            foreach (var edge in runEdges) WriteSelection(transaction, "run_selections", conversationId, edge);
-            Execute(transaction, "PRAGMA defer_foreign_keys=ON");
-            foreach (var id in removed) Execute(transaction, "DELETE FROM messages WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
-            EraseStaleSyncDetails(transaction, conversationId);
-            foreach (var id in emptyRuns) Execute(transaction, "DELETE FROM runs WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
-            var survivingRuns = runs.Where(run => !emptyRuns.Contains(run.Id)).ToArray();
-            var replacement = repaired.SingleOrDefault(edge => edge.ParentId == expected.ParentId)?.ChildId;
-            if (replacement is not null) SelectRunAncestry(transaction, survivingRuns, messages.Single(row => row.Id == replacement).RunId);
-            TouchTree(transaction, conversationId, at, true);
+            RemoveBranches(transaction, conversationId, messages, runs, removed, expected.ParentId, at, media);
             CommitChange(transaction, conversationId);
             ReclaimMedia(media);
             return true;
         }
+    }
+
+    private void RemoveBranches(Microsoft.Data.Sqlite.SqliteTransaction transaction, string conversationId,
+        List<StoredMessage> messages, List<StoredRun> runs, HashSet<string> removed,
+        string? parentId, long at, HashSet<string> media)
+    {
+        foreach (var row in messages)
+            if (removed.Contains(row.Id)) ReadMessageMedia(row.Payload.Element, media);
+        var survivingRunIds = messages.Where(row => !removed.Contains(row.Id)).Select(row => row.RunId).ToHashSet(StringComparer.Ordinal);
+        var emptyRuns = runs.Where(run => !survivingRunIds.Contains(run.Id))
+            .Select(run => run.Id).ToHashSet(StringComparer.Ordinal);
+        // An empty ancestor is retained whenever a surviving Run still depends on it.
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var run in runs.Where(run => run.ParentRunId is not null && !emptyRuns.Contains(run.Id)))
+                changed |= emptyRuns.Remove(run.ParentRunId!);
+        } while (changed);
+        var repaired = RepairMessageSelections(ReadSelections(transaction, "message_selections", conversationId), messages, removed);
+        Execute(transaction, "DELETE FROM message_selections WHERE conversation_id=$c", ("$c", conversationId));
+        foreach (var edge in repaired) WriteSelection(transaction, "message_selections", conversationId, edge);
+        var runEdges = RepairRunSelections(ReadSelections(transaction, "run_selections", conversationId), runs, emptyRuns);
+        Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c", ("$c", conversationId));
+        foreach (var edge in runEdges) WriteSelection(transaction, "run_selections", conversationId, edge);
+        Execute(transaction, "PRAGMA defer_foreign_keys=ON");
+        foreach (var id in removed) Execute(transaction, "DELETE FROM messages WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
+        EraseStaleSyncDetails(transaction, conversationId);
+        foreach (var id in emptyRuns) Execute(transaction, "DELETE FROM runs WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", id));
+        var survivingRuns = runs.Where(run => !emptyRuns.Contains(run.Id)).ToArray();
+        var replacement = repaired.SingleOrDefault(edge => edge.ParentId == parentId)?.ChildId;
+        if (replacement is not null) SelectRunAncestry(transaction, survivingRuns, messages.Single(row => row.Id == replacement).RunId);
+        TouchTree(transaction, conversationId, at, true);
     }
 
     private static bool HasToolSegments(StoredMessage message) => message.Payload.Element.TryGetProperty("segments", out var segments) &&

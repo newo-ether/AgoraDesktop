@@ -19,6 +19,7 @@ public sealed partial class SqliteConversationStore
             throw new InvalidDataException("The incoming chat is too large.");
         chat = chat with { Runs = chat.Runs.ToArray(), Messages = chat.Messages.ToArray(), Blobs = chat.Blobs?.ToArray() };
         ValidateSyncChat(chat);
+        if (!CanSyncRoot(pair, chat.Root)) throw new InvalidDataException("Sync relationship is not active.");
         if (chat.Full && !CanReceiveFull(pair, chat.Root))
             throw new InvalidOperationException("Enable full history on this device first.");
         var media = PrepareSyncMedia(pair, chat.Root, null);
@@ -28,6 +29,7 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var tx = connection.BeginTransaction();
+            if (!CanSyncRoot(tx, pair, chat.Root)) throw new InvalidDataException("Sync relationship is not active.");
             string? id = null;
             using (var lookup = Command(tx, "SELECT pair,conversation_id FROM sync_roots WHERE root=$root",
                        ("$root", chat.Root)))
@@ -42,7 +44,9 @@ public sealed partial class SqliteConversationStore
             }
 
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var existing = id is null ? null : CaptureSync(tx, chat.Root, id, media);
+            var entry = id == null ? null : LookupSync(tx, pair, chat.Root);
+            var existing = id is null || entry is { Empty: true } or { Eviction: 2 }
+                ? null : CaptureSync(tx, chat.Root, id, media);
             if (existing is { Full: false } && chat.Full)
                 throw new InvalidOperationException("Enable full history on this device first.");
             if (id is null)
@@ -50,12 +54,17 @@ public sealed partial class SqliteConversationStore
                 // Local identifiers and model choice never come from the wire.
                 id = Guid.NewGuid().ToString("N");
                 InsertConversation(tx, new StoredConversation(id, chat.Title, null, now, now));
-                GrantSync(tx, pair, chat.Root, id);
+                GrantSync(tx, pair, chat.Root, id, publisher: false);
                 if (chat.Full) Execute(tx, "INSERT INTO sync_full(root) VALUES($r)", ("$r", chat.Root));
             }
 
             var known = ReadBindings(tx, chat.Root);
             var hidden = HiddenHistory(chat, existing, known);
+            if (entry is { State.Removed.Length: > 0 })
+            {
+                hidden.UnionWith(entry.State.Removed);
+                ExpandExclusions(hidden, chat.Runs, chat.Messages, wholeGeneration: false);
+            }
             var oldRuns = existing?.Runs.ToDictionary(r => r.Id) ?? [];
             var oldRows = existing?.Messages.ToDictionary(m => m.Id) ?? [];
             foreach (var run in chat.Runs)
@@ -193,6 +202,7 @@ public sealed partial class SqliteConversationStore
                     .ThenBy(m => m.Id, StringComparer.Ordinal)
                     .Select(m => new BranchSelection(Parent(m.ParentId), local[m.Id])));
 
+            Execute(tx, "UPDATE sync_states SET eviction=0,empty=0 WHERE root=$r", ("$r", chat.Root));
             Execute(tx, """
                 UPDATE conversations SET last_updated=max(last_updated,$now),
                     data_changed_at=max(data_changed_at,$now) WHERE id=$c

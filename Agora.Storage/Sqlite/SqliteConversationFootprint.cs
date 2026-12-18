@@ -156,7 +156,7 @@ public sealed partial class SqliteConversationStore
         using var snapshot = db.BeginTransaction(deferred: true);
         using var command = db.CreateCommand();
         command.Transaction = snapshot;
-        command.CommandText = "SELECT conversation_id,cast(payload AS blob) FROM messages";
+        command.CommandText = "SELECT conversation_id,cast(payload AS blob) FROM messages WHERE conversation_id NOT IN sync_hidden";
         using (var messages = command.ExecuteReader())
         {
             while (messages.Read())
@@ -171,7 +171,7 @@ public sealed partial class SqliteConversationStore
             SELECT c.id,c.title,c.model_id,c.last_updated,c.data_changed_at,c.unread,c.payload,
                 length(cast(c.payload AS blob)) + coalesce((
                     SELECT sum(length(cast(payload AS blob))) FROM runs WHERE conversation_id=c.id),0)
-            FROM conversations c
+            FROM conversations c WHERE c.id NOT IN sync_hidden
             """;
         using var reader = command.ExecuteReader();
         var entries = new List<ConversationFootprint>();

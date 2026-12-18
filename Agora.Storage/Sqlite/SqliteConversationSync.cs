@@ -5,6 +5,8 @@ using System.Text.Json;
 
 namespace Agora.Storage;
 
+public sealed class SyncRetentionException() : InvalidOperationException("Save recovered work and resolve shared trash first.");
+
 public sealed partial class SqliteConversationStore
 {
     // A sync root names one explicit grant to one pair. Nulling its owner permanently
@@ -27,8 +29,10 @@ public sealed partial class SqliteConversationStore
     private Dictionary<string, string> ReadGrants(SqliteTransaction tx, string pair, bool fullOnly = false)
     {
         using var cmd = Command(tx, """
-            SELECT conversation_id,root FROM sync_roots
+            SELECT conversation_id,root FROM sync_roots LEFT JOIN sync_states USING(root)
             WHERE pair=$pair AND conversation_id IS NOT NULL
+            AND ifnull(eviction,0)=0 AND ifnull(empty,0)=0 AND ifnull(json_extract(state,'$.deleted'),0)=0
+            AND ($full=0 OR ifnull(paused,0)=0)
             AND ($full=0 OR root IN (SELECT root FROM sync_full)) ORDER BY root
             """, ("$pair", pair), ("$full", fullOnly));
         using var reader = cmd.ExecuteReader();
@@ -45,6 +49,7 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var tx = connection.BeginTransaction(deferred: true);
+            if (!CanSyncRoot(tx, pair, root)) return null;
             using var cmd = Command(tx, "SELECT conversation_id FROM sync_roots WHERE root=$root AND pair=$pair",
                 ("$root", root), ("$pair", pair));
             return cmd.ExecuteScalar() as string;
@@ -103,7 +108,11 @@ public sealed partial class SqliteConversationStore
         RetireSync(pair, conversationId);
     }
 
-    public void ForgetSync(string pair) => RetireSync(pair, null);
+    public void ForgetSync(string pair)
+    {
+        ExpireSyncTrash(pair);
+        RetireSync(pair, null);
+    }
 
     private void RetireSync(string pair, string? conversationId)
     {
@@ -111,26 +120,57 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var tx = connection.BeginTransaction();
+            if (conversationId == null)
+            {
+                if (ScalarLong(tx, """
+                    SELECT EXISTS(SELECT 1 FROM sync_recovery JOIN sync_roots USING(root) WHERE pair=$p)
+                        OR EXISTS(SELECT 1 FROM sync_roots JOIN sync_states USING(root) WHERE pair=$p
+                            AND conversation_id IS NOT NULL AND json_extract(state,'$.deleted')>0)
+                    """, ("$p", pair)) != 0)
+                    throw new SyncRetentionException();
+                // Remove empty placeholders before retiring their grant. This
+                // must not reveal an evicted or empty chat in the local Drawer.
+                Execute(tx, """
+                    DELETE FROM conversations WHERE id IN (
+                        SELECT conversation_id FROM sync_roots JOIN sync_states USING(root)
+                        WHERE pair=$p AND (eviction<>0 OR empty=1))
+                    AND NOT EXISTS(SELECT 1 FROM messages WHERE conversation_id=conversations.id)
+                    AND NOT EXISTS(SELECT 1 FROM runs WHERE conversation_id=conversations.id)
+                    """, ("$p", pair));
+                Execute(tx, """
+                    DELETE FROM sync_states WHERE root IN (SELECT root FROM sync_roots WHERE pair=$p)
+                    """, ("$p", pair));
+            }
+            else
+            {
+                if (ScalarLong(tx, "SELECT count(*) FROM sync_hidden WHERE conversation_id=$id", ("$id", conversationId)) != 0)
+                    throw new InvalidOperationException("This conversation is no longer available.");
+                Execute(tx, "DELETE FROM sync_states WHERE root IN (SELECT root FROM sync_roots WHERE pair=$p AND conversation_id=$id)",
+                    ("$p", pair), ("$id", conversationId));
+            }
             Execute(tx, """
                 DELETE FROM sync_nodes WHERE root IN (
                     SELECT root FROM sync_roots WHERE pair=$pair AND conversation_id IS NOT NULL
+                    AND conversation_id NOT IN sync_hidden
                     AND ($id IS NULL OR conversation_id=$id))
                 """, ("$pair", pair), ("$id", conversationId));
             Execute(tx, """
                 UPDATE sync_roots SET conversation_id=NULL WHERE pair=$pair AND conversation_id IS NOT NULL
+                    AND conversation_id NOT IN sync_hidden
                     AND ($id IS NULL OR conversation_id=$id)
                 """, ("$pair", pair), ("$id", conversationId));
             tx.Commit();
         }
     }
 
-    private void GrantSync(SqliteTransaction tx, string pair, string root, string conversationId)
+    private void GrantSync(SqliteTransaction tx, string pair, string root, string conversationId, bool publisher = true)
     {
         if (ScalarLong(tx, "SELECT count(*) FROM sync_roots WHERE conversation_id=$id",
                 ("$id", conversationId)) != 0)
             throw new SyncUnavailableException("This conversation is already shared with another device pair.");
         Execute(tx, "INSERT INTO sync_roots(root,pair,conversation_id) VALUES($root,$pair,$id)",
             ("$root", root), ("$pair", pair), ("$id", conversationId));
+        SaveState(tx, InitialState(root, ReadConversation(tx, conversationId)!, publisher));
     }
 
     // The full graph is the durable source of pending additions. The portable
@@ -155,6 +195,7 @@ public sealed partial class SqliteConversationStore
             lock (gate)
             {
                 using var tx = connection.BeginTransaction();
+                if (!CanSyncRoot(tx, pair, root)) return null;
                 using var cmd = Command(tx, "SELECT conversation_id FROM sync_roots WHERE root=$root AND pair=$pair",
                     ("$root", root), ("$pair", pair));
                 if (cmd.ExecuteScalar() is not string id) return null;

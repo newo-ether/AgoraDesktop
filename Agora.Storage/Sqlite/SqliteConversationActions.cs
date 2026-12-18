@@ -45,14 +45,15 @@ public sealed partial class SqliteConversationStore
 
     // Drawer commands edit only the displayed field. A streaming checkpoint may have
     // committed new graph data after the menu opened.
-    public bool TryUpdateTitle(string id, string expectedTitle, string title, long at)
+    public bool TryUpdateTitle(string id, string expectedTitle, string title, long at, bool manual = true)
     {
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
+            if (!RecordLocalFields(transaction, id, title, null, manual)) return false;
             using var command = Command(transaction, """
                 UPDATE conversations SET title=$title,data_changed_at=max(data_changed_at,$at)
-                WHERE id=$id AND title=$expected
+                WHERE id=$id AND title=$expected AND id NOT IN sync_hidden
                 """, ("$title", title), ("$at", at), ("$id", id), ("$expected", expectedTitle));
             if (command.ExecuteNonQuery() != 1) return false;
             CommitChange(transaction, id);
@@ -68,6 +69,7 @@ public sealed partial class SqliteConversationStore
             if (ReadConversation(transaction, id) is not { } current) return false;
             var payload = JsonNode.Parse(current.Payload.Json)!.AsObject();
             if ((payload["isPinned"]?.GetValue<bool>() ?? false) != expected) return false;
+            if (!RecordLocalFields(transaction, id, null, !expected)) return false;
             payload["isPinned"] = !expected;
             Execute(transaction, "UPDATE conversations SET payload=$payload,data_changed_at=max(data_changed_at,$at) WHERE id=$id",
                 ("$payload", payload.ToJsonString()), ("$at", at), ("$id", id));
@@ -91,6 +93,8 @@ public sealed partial class SqliteConversationStore
             if (ReadConversation(transaction, expected.Id) != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
                 throw new InvalidOperationException("Conversation changed or is generating.");
             var payload = JsonNode.Parse(expected.Payload.Json)!.AsObject();
+            if (!RecordLocalFields(transaction, expected.Id, title, pinned))
+                throw new InvalidOperationException("Conversation unavailable.");
             if (pinned.HasValue) payload["isPinned"] = pinned.Value;
             Execute(transaction, "UPDATE conversations SET title=$title,payload=$payload,data_changed_at=$at WHERE id=$id",
                 ("$title", title ?? expected.Title), ("$payload", payload.ToJsonString()), ("$at", at), ("$id", expected.Id));
@@ -122,6 +126,10 @@ public sealed partial class SqliteConversationStore
             if (ReadRuns(transaction, id).Any(run => run.IsLive))
                 throw new InvalidOperationException("Wait for subagents to finish before deleting the conversation.");
             CollectMedia(transaction, media, id);
+            Execute(transaction, """
+                DELETE FROM sync_states WHERE root IN (SELECT root FROM sync_roots WHERE conversation_id=$id)
+                    AND json_extract(state,'$.deleted')=0
+                """, ("$id", id));
             foreach (var table in new[] { "message_selections", "run_selections", "messages", "runs" })
                 Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$id", ("$id", id));
             Execute(transaction, "DELETE FROM conversations WHERE id=$id", ("$id", id));

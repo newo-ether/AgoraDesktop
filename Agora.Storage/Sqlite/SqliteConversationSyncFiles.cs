@@ -45,6 +45,7 @@ public sealed partial class SqliteConversationStore
         {
             media = new SyncMediaIndex(MediaDirectory);
             using var tx = connection.BeginTransaction(deferred: true);
+            if (root != null && !CanSyncRoot(tx, pair, root)) return media;
             if (!upgrading)
             {
                 using var query = Command(tx, """

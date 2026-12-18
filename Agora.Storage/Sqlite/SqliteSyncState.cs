@@ -1,0 +1,272 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
+
+namespace Agora.Storage;
+
+public sealed record SyncItem(string Id, string Root, string Title, bool Paused, bool Evicted,
+    long Deleted, bool Purged, bool Recovery, string? OtherTitle, string? Preview = null);
+
+public sealed partial class SqliteConversationStore
+{
+    private const long TrashDuration = 30L * 24 * 60 * 60 * 1000;
+    private static long SyncNow => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    private static readonly JsonSerializerOptions StateEncoding = new(JsonSerializerDefaults.General)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        MaxDepth = 6
+    };
+
+    // Each field tracks a separate pair of logical counters. Local edits only
+    // advance the desktop component. Wall clock never arbitrates metadata changes.
+    private sealed record SyncTitle(long D, long A, bool Manual, string Value, string? Other = null);
+    private sealed record SyncPin(long D, long A, bool Value);
+    private sealed record SyncState(string Root, SyncTitle? Title, SyncPin? Pin, long Deleted,
+        bool Purged, string[] Seen, string[] Removed);
+    private sealed record SyncEntry(string? Id, SyncState State, bool Paused, int Eviction, bool Empty);
+
+    private static SyncState ParseState(string root, string json)
+    {
+        if (Encoding.UTF8.GetByteCount(json) > 1_000_000) throw new InvalidDataException("Sync state exceeds limit.");
+        try
+        {
+            var state = JsonSerializer.Deserialize<SyncState>(json, StateEncoding);
+            if (state is null || state.Root != root) throw new InvalidDataException("Wrong sync root.");
+            CheckState(state);
+            return state;
+        }
+        catch (JsonException ex) { throw new InvalidDataException("Malformed sync state.", ex); }
+    }
+
+    private static void CheckState(SyncState state)
+    {
+        static bool Valid(long clock) => clock is >= 0 and <= 9_000_000_000_000_000;
+        static bool ValidText(string? text) => text != null && Encoding.UTF8.GetByteCount(text) <= 4096;
+        static void CheckList(string[] keys)
+        {
+            if (keys is not { Length: <= 8192 }) throw new InvalidDataException("Invalid sync history set.");
+            string? last = null;
+            foreach (var key in keys)
+            {
+                CheckSyncId(key);
+                if (string.CompareOrdinal(last, key) >= 0) throw new InvalidDataException("Expected unique ordered identifiers.");
+                last = key;
+            }
+        }
+        CheckList(state.Seen);
+        CheckList(state.Removed);
+        if (state.Deleted == 0)
+        {
+            if (state.Purged || state.Seen.Length != 0 || state.Title is not { } t || state.Pin is not { } p ||
+                !Valid(t.D) || !Valid(t.A) || !Valid(p.D) || !Valid(p.A) ||
+                !ValidText(t.Value) || t.Other != null && (!ValidText(t.Other) || !t.Manual))
+                throw new InvalidDataException("Invalid sync metadata.");
+        }
+        else if (state.Deleted < 0 || state.Deleted > SyncNow + 86_400_000 ||
+                 state.Title != null || state.Pin != null || state.Removed.Length != 0)
+            throw new InvalidDataException("Invalid sync deletion.");
+    }
+
+    private static bool Later(long d, long a, long otherD, long otherA) =>
+        d >= otherD && a >= otherA && (d > otherD || a > otherA);
+
+    private static SyncTitle MergeTitle(SyncTitle x, SyncTitle y)
+    {
+        var d = Math.Max(x.D, y.D);
+        var a = Math.Max(x.A, y.A);
+        if (x.Manual != y.Manual) return (x.Manual ? x : y) with { D = d, A = a };
+        if (Later(x.D, x.A, y.D, y.A)) return x;
+        if (Later(y.D, y.A, x.D, x.A)) return y;
+        var candidates = new[] { x.Value, y.Value, x.Other, y.Other }.OfType<string>()
+            .Distinct().Order(StringComparer.Ordinal).ToArray();
+        return new(d, a, x.Manual, candidates[0], x.Manual && candidates.Length > 1 ? candidates[^1] : null);
+    }
+
+    private static SyncPin MergePin(SyncPin x, SyncPin y)
+    {
+        if (Later(x.D, x.A, y.D, y.A)) return x;
+        if (Later(y.D, y.A, x.D, x.A)) return y;
+        return new(Math.Max(x.D, y.D), Math.Max(x.A, y.A), x.Value && y.Value);
+    }
+
+    private static SyncState MergeState(SyncState x, SyncState y)
+    {
+        if (x.Deleted == 0 && y.Deleted == 0)
+            return x with
+            {
+                Title = MergeTitle(x.Title!, y.Title!), Pin = MergePin(x.Pin!, y.Pin!),
+                Removed = x.Removed.Union(y.Removed).Order(StringComparer.Ordinal).ToArray()
+            };
+        if (x.Deleted == 0) return y;
+        if (y.Deleted == 0) return x;
+        return x with
+        {
+            Deleted = Math.Min(x.Deleted, y.Deleted), Purged = x.Purged || y.Purged,
+            Seen = x.Seen.Intersect(y.Seen).Order(StringComparer.Ordinal).ToArray()
+        };
+    }
+
+    private static string EncodeState(SyncState state) => JsonSerializer.Serialize(state, StateEncoding);
+
+    private static bool Pinned(StoredConversation chat) =>
+        chat.Payload.Element.TryGetProperty("isPinned", out var p) && p.ValueKind == JsonValueKind.True;
+
+    private static SyncState InitialState(string root, StoredConversation chat, bool publisher = false)
+    {
+        int d = publisher ? 1 : 0;
+        return new(root, new(d, 0, false, chat.Title), new(d, 0, Pinned(chat)), 0, false, [], []);
+    }
+
+    private void SaveState(SqliteTransaction tx, SyncState state)
+    {
+        CheckState(state);
+        Execute(tx, """
+            INSERT INTO sync_states(root,state) VALUES($r,$s)
+            ON CONFLICT(root) DO UPDATE SET state=excluded.state
+            """, ("$r", state.Root), ("$s", EncodeState(state)));
+    }
+
+    private SyncEntry? LookupSync(SqliteTransaction tx, string pair, string root)
+    {
+        using var cmd = Command(tx, """
+            SELECT pair,conversation_id,state,paused,eviction,empty FROM sync_roots
+            LEFT JOIN sync_states USING(root) WHERE root=$r
+            """, ("$r", root));
+        using var row = cmd.ExecuteReader();
+        if (!row.Read()) return null;
+        if (pair != row.GetString(0)) throw new InvalidDataException("Wrong sync relationship.");
+        var id = Text(row, 1);
+        if (Text(row, 2) is { } json)
+        {
+            var state = ParseState(root, json);
+            if (id == null && state.Deleted == 0) return null;
+            return new(id, state, row.GetBoolean(3), row.GetInt32(4), row.GetBoolean(5));
+        }
+        row.Close();
+        if (id == null) return null;
+        return new(id, InitialState(root, ReadConversation(tx, id, true)!), false, 0, false);
+    }
+
+    private SyncEntry OwnedSync(SqliteTransaction tx, string pair, string id)
+    {
+        CheckSyncId(pair);
+        using var cmd = Command(tx, "SELECT root FROM sync_roots WHERE pair=$p AND conversation_id=$id",
+            ("$p", pair), ("$id", id));
+        if (cmd.ExecuteScalar() is not string root || LookupSync(tx, pair, root) is not { } entry)
+            throw new InvalidOperationException("Missing sync grant.");
+        return entry;
+    }
+
+    public bool CanSyncRoot(string pair, string root)
+    {
+        CheckSyncId(pair);
+        CheckSyncId(root);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction(deferred: true);
+            return CanSyncRoot(tx, pair, root);
+        }
+    }
+
+    private bool CanSyncRoot(SqliteTransaction tx, string pair, string root) =>
+        ScalarLong(tx, """
+            SELECT count(*) FROM sync_roots LEFT JOIN sync_states USING(root)
+            WHERE root=$r AND (pair<>$p OR conversation_id IS NULL OR paused=1 OR eviction=1 OR json_extract(state,'$.deleted')>0)
+            """, ("$r", root), ("$p", pair)) == 0;
+
+    // An explicit rename supersedes both concurrent candidates even when the
+    // user keeps the currently visible candidate. Automated titles cannot do so.
+    private bool RecordLocalFields(SqliteTransaction tx, string id, string? title, bool? pin, bool manual = true)
+    {
+        using var cmd = Command(tx, "SELECT pair FROM sync_roots WHERE conversation_id=$id", ("$id", id));
+        if (cmd.ExecuteScalar() is not string pair) return true;
+        var entry = OwnedSync(tx, pair, id);
+        if (entry.State.Deleted > 0 || entry.Eviction != 0 || entry.Empty) return false;
+        var t = entry.State.Title!;
+        var p = entry.State.Pin!;
+        if (title != null)
+        {
+            if (!manual && t.Manual) return false;
+            t = new(t.D + 1, t.A, manual, title);
+        }
+        if (pin != null) p = new(p.D + 1, p.A, pin.Value);
+        SaveState(tx, entry.State with { Title = t, Pin = p });
+        return true;
+    }
+
+    public void ResolveSyncTitle(string pair, string id, string title)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var entry = OwnedSync(tx, pair, id);
+            if (entry.State.Title is not { Other: not null } t || (t.Value != title && t.Other != title) ||
+                !RecordLocalFields(tx, id, title, null))
+                throw new InvalidOperationException("Stale sync conflict.");
+            Execute(tx, "UPDATE conversations SET title=$t,data_changed_at=max(data_changed_at,$now) WHERE id=$id",
+                ("$t", title), ("$id", id), ("$now", SyncNow));
+            CommitChange(tx, id);
+        }
+    }
+
+    public IReadOnlyDictionary<string, string> ReadSyncStates(string pair)
+    {
+        CheckSyncId(pair);
+        ExpireSyncTrash(pair);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction(deferred: true);
+            using var cmd = Command(tx, """
+                SELECT root,state,title,json_extract(payload,'$.isPinned') FROM sync_roots
+                LEFT JOIN sync_states USING(root) LEFT JOIN conversations ON conversations.id=conversation_id
+                WHERE pair=$pair AND ifnull(paused,0)=0 AND ifnull(eviction,0)<>1
+                AND (conversation_id IS NOT NULL OR json_extract(state,'$.deleted')>0) ORDER BY root
+                """, ("$pair", pair));
+            using var reader = cmd.ExecuteReader();
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                string root = reader.GetString(0);
+                result.Add(root, Text(reader, 1) ?? EncodeState(new(root, new(0, 0, false, reader.GetString(2)),
+                    new(0, 0, !reader.IsDBNull(3) && reader.GetBoolean(3)), 0, false, [], [])));
+            }
+            return result;
+        }
+    }
+
+    public IReadOnlyList<SyncItem> ListSyncItems(string pair)
+    {
+        CheckSyncId(pair);
+        ExpireSyncTrash(pair);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction(deferred: true);
+            using var cmd = Command(tx, """
+                SELECT ifnull(conversation_id,''), root, ifnull(title,''), ifnull(paused,0), ifnull(eviction,0),
+                    ifnull(json_extract(state,'$.deleted'),0), ifnull(json_extract(state,'$.purged'),0), 0,
+                    json_extract(state,'$.title.other'),NULL
+                FROM sync_roots LEFT JOIN sync_states USING(root) LEFT JOIN conversations ON conversations.id=conversation_id
+                WHERE pair=$p AND (conversation_id IS NOT NULL OR json_extract(state,'$.deleted')>0)
+                UNION ALL
+                SELECT c.id,r.root,c.title,0,0,0,0,1,NULL,
+                    (SELECT substr(json_extract(m.payload,'$.text'),1,200)
+                     FROM messages m WHERE m.conversation_id=c.id AND length(json_extract(m.payload,'$.text'))>0
+                     ORDER BY m.timestamp,m.run_sequence,m.id LIMIT 1)
+                FROM sync_recovery rec
+                JOIN conversations c ON c.id=rec.conversation_id JOIN sync_roots r USING(root)
+                WHERE r.pair=$p
+                """, ("$p", pair));
+            using var r = cmd.ExecuteReader();
+            var result = new List<SyncItem>();
+            while (r.Read())
+                result.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetInt32(4) == 1,
+                    r.GetInt64(5), r.GetBoolean(6), r.GetBoolean(7), Text(r, 8), Text(r, 9)));
+            return result;
+        }
+    }
+}

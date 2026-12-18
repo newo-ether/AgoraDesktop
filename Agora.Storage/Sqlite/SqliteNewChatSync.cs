@@ -55,7 +55,7 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var tx = connection.BeginTransaction(deferred: true);
-            using var cmd = Command(tx, "SELECT root FROM sync_roots WHERE pair=$pair AND conversation_id=$id",
+            using var cmd = Command(tx, "SELECT root FROM sync_roots WHERE pair=$pair AND conversation_id=$id AND conversation_id NOT IN sync_hidden",
                 ("$pair", pair), ("$id", id));
             return cmd.ExecuteScalar() as string;
         }

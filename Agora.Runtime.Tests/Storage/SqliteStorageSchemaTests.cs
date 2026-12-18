@@ -98,7 +98,7 @@ public sealed class SqliteStorageSchemaTests
         {
             using var version = raw.CreateCommand();
             version.CommandText = "PRAGMA user_version";
-            Assert.Equal(5L, version.ExecuteScalar());
+            Assert.Equal(6L, version.ExecuteScalar());
             Sql(raw, "INSERT INTO automation_state VALUES(1,'{\"tasks\":[]}')");
             Assert.Throws<SqliteException>(() => Sql(raw, "UPDATE automation_state SET payload='[]'"));
         }
@@ -162,7 +162,8 @@ public sealed class SqliteStorageSchemaTests
         Assert.DoesNotContain(typeof(ConversationRuntimeReducer).Assembly.GetReferencedAssemblies(), name => name.Name == "Microsoft.Data.Sqlite");
     }
 
-    internal const string RemoveRichSyncSchema = "DROP TABLE sync_details; DROP TABLE sync_full; ";
+    internal const string RemoveStateSchema = "DROP VIEW sync_hidden; DROP TABLE sync_recovery; DROP TABLE sync_states; ";
+    internal const string RemoveRichSyncSchema = RemoveStateSchema + "DROP TABLE sync_details; DROP TABLE sync_full; ";
     internal const string RemoveSyncSchema = RemoveRichSyncSchema + "DROP TABLE sync_nodes; DROP TABLE sync_roots; ";
 
     internal static string DatabasePath() =>

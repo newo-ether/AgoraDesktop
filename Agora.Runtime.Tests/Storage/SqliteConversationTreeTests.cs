@@ -55,6 +55,35 @@ public sealed class SqliteConversationTreeTests
     }
 
     [Fact]
+    public void SharedCopiesPreserveMediaAndToolLinksAfterPurgingTheOriginal()
+    {
+        using var store = new SqliteConversationStore(PrivatePath());
+        var source = Tree();
+        store.ApplySync(Pair, source);
+        var id = Assert.Single(store.SharedSync(Pair)).Key;
+        var local = store.SaveSyncCopy(Pair, id);
+        store.TrashSync(Pair, id);
+        var restored = store.RestoreSync(Pair, id);
+        Assert.Equal(2, store.ListSyncItems(Pair).Count);
+        Assert.Throws<SyncRetentionException>(() => store.ForgetSync(Pair));
+        store.PurgeSync(Pair, id);
+        var fresh = Assert.Single(store.ExportSync(Pair));
+        Assert.Equal(restored, Assert.Single(store.SharedSync(Pair)).Key);
+        Assert.NotEqual(source.Root, fresh.Root);
+        var media = Assert.Single(fresh.Blobs!).Path;
+        Assert.True(File.Exists(media));
+        Assert.Equal(source.Messages.Count, fresh.Messages.Count);
+        var call = fresh.Messages.Single(m => m.Sequence == 1);
+        Assert.NotEqual(Id(4), call.Id);
+        Assert.Contains(call.Id, fresh.Messages.Single(m => m.Sequence == 2).Detail);
+        store.TrashSync(Pair, restored);
+        store.PurgeSync(Pair, restored);
+        Assert.True(File.Exists(media));
+        Assert.True(store.DeleteConversation(store.ReadSnapshot(local)!.Conversation));
+        Assert.False(File.Exists(media));
+    }
+
+    [Fact]
     public void FirstSelectionFollowsTheParallelToolResultWithAContinuation()
     {
         using var store = new SqliteConversationStore(PrivatePath());

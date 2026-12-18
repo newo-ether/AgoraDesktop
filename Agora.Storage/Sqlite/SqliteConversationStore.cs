@@ -8,7 +8,7 @@ public sealed partial class SqliteConversationStore : IDisposable
 {
     private readonly SqliteConnection connection;
     private readonly object gate = new();
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 6;
     private static readonly string[] Schema =
     [
         """
@@ -96,6 +96,25 @@ public sealed partial class SqliteConversationStore : IDisposable
             portable TEXT PRIMARY KEY NOT NULL REFERENCES sync_nodes(portable) ON DELETE CASCADE,
             wire TEXT NOT NULL CHECK(json_valid(wire) AND json_type(wire)='object'),
             commitment BLOB NOT NULL CHECK(length(commitment)=32))
+        """,
+        """
+        CREATE TABLE sync_states (
+            root TEXT PRIMARY KEY NOT NULL REFERENCES sync_roots(root),
+            state TEXT NOT NULL CHECK(json_valid(state) AND json_extract(state,'$.root')=root),
+            paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0,1)),
+            eviction INTEGER NOT NULL DEFAULT 0 CHECK(eviction BETWEEN 0 AND 2),
+            empty INTEGER NOT NULL DEFAULT 0 CHECK(empty IN (0,1)))
+        """,
+        """
+        CREATE TABLE sync_recovery (
+            conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            root TEXT NOT NULL REFERENCES sync_roots(root))
+        """,
+        """
+        CREATE VIEW sync_hidden AS
+            SELECT conversation_id FROM sync_roots JOIN sync_states USING(root)
+            WHERE conversation_id IS NOT NULL AND (eviction<>0 OR empty=1 OR json_extract(state,'$.deleted')>0)
+            UNION ALL SELECT conversation_id FROM sync_recovery
         """
     ];
 
@@ -129,7 +148,7 @@ public sealed partial class SqliteConversationStore : IDisposable
             }
             else if (version is >= 1 and < SchemaVersion)
             {
-                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, _ => 11 };
+                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, _ => 13 };
                 ValidateSchema(transaction, Schema[..priorCount]);
                 foreach (var statement in Schema[priorCount..]) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
@@ -189,9 +208,12 @@ public sealed partial class SqliteConversationStore : IDisposable
         }
     }
 
-    private StoredConversation? ReadConversation(SqliteTransaction transaction, string id)
+    private StoredConversation? ReadConversation(SqliteTransaction transaction, string id, bool includeHidden = false)
     {
-        using var command = Command(transaction, "SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations WHERE id=$id", ("$id", id));
+        using var command = Command(transaction, """
+            SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations
+            WHERE id=$id AND ($all OR id NOT IN sync_hidden)
+            """, ("$id", id), ("$all", includeHidden));
         using var reader = command.ExecuteReader();
         return reader.Read() ? new StoredConversation(reader.GetString(0), reader.GetString(1), Text(reader, 2),
             reader.GetInt64(3), reader.GetInt64(4), reader.GetBoolean(5), new JsonObjectPayload(reader.GetString(6))) : null;

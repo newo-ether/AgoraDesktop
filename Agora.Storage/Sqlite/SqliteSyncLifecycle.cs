@@ -1,0 +1,242 @@
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+
+namespace Agora.Storage;
+
+public sealed partial class SqliteConversationStore
+{
+    public void SetSyncPaused(string pair, string id, bool paused)
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var item = OwnedSync(tx, pair, id);
+            if (item.State.Deleted > 0 || item.Eviction != 0)
+                throw new InvalidOperationException("Unavailable sync relationship.");
+            SaveState(tx, item.State);
+            Execute(tx, "UPDATE sync_states SET paused=$paused WHERE root=$r", ("$paused", paused), ("$r", item.State.Root));
+            CommitChange(tx, id);
+        }
+    }
+
+    private sealed class SyncBusyException(string reason) : InvalidOperationException(reason);
+
+    private void RequireIdleSync(SqliteTransaction tx, string id, bool guardDraft = false)
+    {
+        var ids = AgentIds(tx, id).Append(id).ToHashSet();
+        if (ids.Any(owner => queuedMedia.ContainsKey(owner) || ReadRuns(tx, owner).Any(r => r.IsLive)) ||
+            ScalarLong(tx, """
+                SELECT EXISTS(SELECT 1 FROM automation_state AS a, json_each(a.payload,'$.Loops') AS l
+                    WHERE json_extract(l.value,'$.ConversationId')=$id AND json_extract(l.value,'$.Active')=1)
+                OR EXISTS(SELECT 1 FROM automation_state AS a, json_each(a.payload,'$.History') AS h
+                    WHERE json_extract(h.value,'$.ConversationId')=$id AND json_extract(h.value,'$.Status')='claimed')
+                """, ("$id", id)) != 0)
+            throw new SyncBusyException("Wait for generation or automation to finish.");
+        if (!guardDraft) return;
+        if (ids.Count != 1) throw new SyncBusyException("Linked subagents remain on this device.");
+        using var lookup = Command(tx, """
+            SELECT owner FROM composer_drafts WHERE length(json_extract(payload,'$.Text'))>0
+                OR json_array_length(payload,'$.Attachments')>0
+            """);
+        using var reader = lookup.ExecuteReader();
+        while (reader.Read())
+            if (OwnedDraft(reader.GetString(0), ids)) throw new SyncBusyException("Save the draft first.");
+    }
+
+    public void EvictSync(string pair, string id, long expectedDataChangedAt)
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var item = OwnedSync(tx, pair, id);
+            var chat = ReadConversation(tx, id);
+            if (chat == null || item.Paused || chat.DataChangedAt != expectedDataChangedAt ||
+                ScalarLong(tx, """
+                    SELECT count(*) FROM messages m WHERE m.conversation_id=$id AND NOT EXISTS
+                    (SELECT 1 FROM sync_nodes WHERE root=$r AND kind=1 AND local_id=m.id)
+                    """, ("$id", id), ("$r", item.State.Root)) != 0)
+                throw new InvalidOperationException("Wait for synchronization first.");
+            RequireIdleSync(tx, id, guardDraft: true);
+            var media = new HashSet<string>(MediaComparer);
+            CollectMedia(tx, media, id);
+            SaveState(tx, item.State);
+            Execute(tx, "UPDATE sync_states SET eviction=1 WHERE root=$r", ("$r", item.State.Root));
+            Execute(tx, "PRAGMA defer_foreign_keys=ON");
+            foreach (var table in new[] { "message_selections", "run_selections", "messages", "runs", "sync_nodes" })
+                Execute(tx, $"DELETE FROM {table} WHERE conversation_id=$c", ("$c", id));
+            Execute(tx, "UPDATE conversations SET payload=CASE WHEN json_extract(payload,'$.isPinned') THEN '{\"isPinned\":true}' ELSE '{}' END,unread=0 WHERE id=$c",
+                ("$c", id));
+            CommitChange(tx, id);
+            ReclaimMedia(media);
+        }
+    }
+
+    public void ReopenSync(string pair, string id)
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var item = OwnedSync(tx, pair, id);
+            if (item.State.Deleted > 0 || item.Eviction != 1) throw new InvalidOperationException("Nothing to reopen.");
+            Execute(tx, "UPDATE sync_states SET eviction=2 WHERE root=$r", ("$r", item.State.Root));
+            CommitChange(tx, id);
+        }
+    }
+
+    public string[] ReopeningSyncRoots(string pair)
+    {
+        CheckSyncId(pair);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction(deferred: true);
+            using var cmd = Command(tx, """
+                SELECT root FROM sync_states JOIN sync_roots USING(root)
+                WHERE pair=$p AND eviction=2 AND conversation_id IS NOT NULL ORDER BY root
+                """, ("$p", pair));
+            using var reader = cmd.ExecuteReader();
+            var ids = new List<string>();
+            while (reader.Read()) ids.Add(reader.GetString(0));
+            return ids.ToArray();
+        }
+    }
+
+    public void TrashSync(string pair, string id)
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var item = OwnedSync(tx, pair, id);
+            RequireIdleSync(tx, id, guardDraft: true);
+            if (item.State.Deleted > 0 || item.Eviction != 0 || item.Empty)
+                throw new InvalidOperationException("No shared history to delete.");
+            var map = ReadBindings(tx, item.State.Root);
+            var seen = ReadMessages(tx, id).Select(m => map.GetValueOrDefault((1, m.Id))?.Portable)
+                .OfType<string>().Order(StringComparer.Ordinal).ToArray();
+            SaveState(tx, new(item.State.Root, null, null, SyncNow, false, seen, []));
+            Execute(tx, "UPDATE sync_states SET paused=0 WHERE root=$r", ("$r", item.State.Root));
+            CommitChange(tx, id);
+        }
+    }
+
+    public void PurgeSync(string pair, string id)
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var item = OwnedSync(tx, pair, id);
+            if (item.State.Deleted == 0) throw new InvalidOperationException("Not in shared trash.");
+            Purge(tx, id, item.State);
+        }
+    }
+
+    private void Purge(SqliteTransaction tx, string id, SyncState state)
+    {
+        RequireIdleSync(tx, id, guardDraft: true);
+        SaveState(tx, state with { Purged = true });
+        DeleteConversationTree(tx, id);
+    }
+
+    public void ExpireSyncTrash(string pair)
+    {
+        CheckSyncId(pair);
+        lock (gate)
+        {
+            var due = new List<string>();
+            using (var tx = connection.BeginTransaction(deferred: true))
+            using (var cmd = Command(tx, """
+                SELECT root FROM sync_roots JOIN sync_states USING(root)
+                WHERE pair=$p AND json_extract(state,'$.deleted') BETWEEN 1 AND $cutoff
+                AND json_extract(state,'$.purged')=0
+                """, ("$p", pair), ("$cutoff", SyncNow - TrashDuration)))
+            using (var reader = cmd.ExecuteReader())
+                while (reader.Read()) due.Add(reader.GetString(0));
+            foreach (var root in due)
+            {
+                using var tx = connection.BeginTransaction();
+                var entry = LookupSync(tx, pair, root);
+                if (entry == null || entry.State.Deleted == 0 || entry.State.Purged ||
+                    entry.State.Deleted > SyncNow - TrashDuration) continue;
+                if (entry.Id is { } id)
+                {
+                    try { Purge(tx, id, entry.State); }
+                    catch (SyncBusyException) { /* A later pass retries only this blocked root. */ }
+                }
+                else
+                {
+                    SaveState(tx, entry.State with { Purged = true });
+                    tx.Commit();
+                }
+            }
+        }
+    }
+
+    // Called after authentication. Unknown active roots cannot reserve membership
+    // with metadata alone. A deletion, conversely, must precede any stale snapshot.
+    public bool ApplySyncState(string pair, string root, string json)
+    {
+        CheckSyncId(pair);
+        CheckSyncId(root);
+        var remote = ParseState(root, json);
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var local = LookupSync(tx, pair, root);
+            if (local == null)
+            {
+                if (remote.Deleted == 0) throw new InvalidOperationException("History not received yet.");
+                Execute(tx, "INSERT OR IGNORE INTO sync_roots(root,pair) VALUES($r,$p)", ("$r", root), ("$p", pair));
+                if (remote.Deleted <= SyncNow - TrashDuration) remote = remote with { Purged = true };
+                SaveState(tx, remote);
+                tx.Commit();
+                return false;
+            }
+            if (local.Paused || local.Eviction == 1 && remote.Deleted == 0)
+                throw new InvalidOperationException("Sync suspended on this device.");
+            var next = MergeState(local.State, remote);
+            if (next.Deleted > 0 && next.Deleted <= SyncNow - TrashDuration)
+                next = next with { Purged = true };
+            if (EncodeState(next) == EncodeState(local.State)) return false;
+            SaveState(tx, next);
+            if (local.Id is not { } id)
+            {
+                tx.Commit();
+                return false;
+            }
+            if (next.Deleted > 0)
+            {
+                RequireIdleSync(tx, id, guardDraft: true);
+                Execute(tx, "UPDATE sync_states SET eviction=0,empty=0 WHERE root=$r", ("$r", root));
+                if (local.State.Deleted == 0)
+                {
+                    var seen = MatchingMessages(tx, root, next.Seen);
+                    var unseen = ReadMessages(tx, id).Select(m => m.Id).Where(key => !seen.Contains(key)).ToHashSet();
+                    PreserveUnseen(tx, root, id, unseen);
+                }
+                if (next.Purged || local.Eviction != 0 || local.Empty)
+                {
+                    if (!next.Purged) DeleteConversationTree(tx, id);
+                    else Purge(tx, id, next);
+                }
+                else CommitChange(tx, id);
+                return true;
+            }
+
+            var media = new HashSet<string>(MediaComparer);
+            if (next.Removed.Length != local.State.Removed.Length)
+                RemovePeerBranches(tx, id, next, media);
+            if (next.Title != local.State.Title || next.Pin != local.State.Pin)
+            {
+                var chat = ReadConversation(tx, id, true)!;
+                var payload = JsonNode.Parse(chat.Payload.Json)!.AsObject();
+                payload["isPinned"] = next.Pin!.Value;
+                Execute(tx, """
+                    UPDATE conversations SET title=$title,payload=$payload,data_changed_at=max(data_changed_at,$now)
+                    WHERE id=$id
+                    """, ("$title", next.Title!.Value), ("$payload", payload.ToJsonString()), ("$now", SyncNow), ("$id", id));
+            }
+            CommitChange(tx, id);
+            ReclaimMedia(media);
+            return true;
+        }
+    }
+}

@@ -15,6 +15,7 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var tx = connection.BeginTransaction(deferred: true);
+            if (!CanSyncRoot(tx, pair, root)) return false;
             using var cmd = Command(tx, """
                 SELECT pair,conversation_id,EXISTS(SELECT 1 FROM sync_full WHERE root=$r)
                 FROM sync_roots WHERE root=$r

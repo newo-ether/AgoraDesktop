@@ -35,8 +35,8 @@ public sealed partial class SqliteConversationStore
         using var catalog = db.CreateCommand();
         catalog.Transaction = transaction;
         catalog.CommandText = conversation == null
-            ? "SELECT id,title FROM conversations ORDER BY last_updated DESC,id"
-            : "SELECT id,title FROM conversations WHERE id=$id";
+            ? "SELECT id,title FROM conversations WHERE id NOT IN sync_hidden ORDER BY last_updated DESC,id"
+            : "SELECT id,title FROM conversations WHERE id=$id AND id NOT IN sync_hidden";
         if (conversation != null) catalog.Parameters.AddWithValue("$id", conversation);
 
         using var branch = db.CreateCommand();

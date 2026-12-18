@@ -23,6 +23,7 @@ public sealed partial class SqliteConversationStore
             LEFT JOIN message_selections s ON s.conversation_id=m.conversation_id
               AND ifnull(s.parent_id,'')=ifnull(m.parent_id,'')
             WHERE ($conversation IS NULL OR m.conversation_id=$conversation)
+              AND c.id NOT IN sync_hidden
               AND ($exclude IS NULL OR m.conversation_id<>$exclude)
               AND (ifnull(json_extract(c.payload,'$.origin'),'')<>'subagent'
                    OR ($owner IS NOT NULL AND json_extract(c.payload,'$.parentConversationId')=$owner))
@@ -100,7 +101,7 @@ public sealed partial class SqliteConversationStore
         using var command = HistoryCommand(db, new HistoryFilter(conversation), owner);
         command.Transaction = tx;
         command.CommandText = """
-            SELECT title FROM conversations WHERE id=$conversation
+            SELECT title FROM conversations WHERE id=$conversation AND id NOT IN sync_hidden
                AND (ifnull(json_extract(payload,'$.origin'),'')<>'subagent'
                   OR ($owner IS NOT NULL AND json_extract(payload,'$.parentConversationId')=$owner))
             """;
