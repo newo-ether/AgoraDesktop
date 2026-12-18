@@ -390,7 +390,8 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         var anchor = DesktopRuntime.MessageActionAnchor(graph, target) ?? throw new InvalidOperationException();
         bool success;
         if (type == "delete")
-            success = await runtime.DeleteBranchAsync(Target, anchor, graph.MessageSelections, token);
+            success = await AuthorizeBranchDeleteAsync(command, target.Id) &&
+                await runtime.DeleteBranchAsync(Target, anchor, graph.MessageSelections, token);
         else
         {
             var branches = DesktopRuntime.MessageBranches(graph, anchor);

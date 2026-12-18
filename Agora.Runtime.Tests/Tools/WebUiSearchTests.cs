@@ -1,7 +1,9 @@
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
 using Agora.Execution;
+using Agora.Execution.Sync;
 using Agora.Storage;
 using Xunit;
 
@@ -82,6 +84,113 @@ public sealed class WebUiSearchTests
             first.End();
             second.End();
             await Task.WhenAll(a, b);
+        }
+    }
+
+    [Fact]
+    public async Task BrowserDeleteRequiresTheSameScopeTargetAndSingleUseConfirmation()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        string id = await Import(runtime);
+        string pair = new('a', 64);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var socket = new Socket();
+        var session = new WebBrowserSession(runtime, socket, "delete-test");
+        var run = session.ServeAsync(timeout.Token);
+        var actions = new DeleteCommands(socket, session.Id, id, timeout.Token);
+        try
+        {
+            socket.Send(new { type = "open", seq = 1 });
+            await socket.Until("context", timeout.Token);
+            var local = await actions.Preview();
+            Assert.Null(local.GetProperty("device").GetString());
+            var root = runtime.Store.ShareSync(pair, id);
+            Assert.False(await actions.Confirm(local));
+            Assert.Null((await actions.Preview()).GetProperty("requestId").GetString());
+            Assert.Equal(root, runtime.Store.ActiveSyncRoot(pair, id));
+            var snapshot = runtime.Store.ReadChatHeader(id)!;
+            Assert.Throws<InvalidOperationException>(() => runtime.Store.DeleteConversation(snapshot, localOnly: true));
+            runtime.Store.UnshareSync(pair, id);
+            var second = await actions.Preview();
+            Assert.False(await actions.Confirm(second, "wrong-id"));
+            Assert.False(await actions.Confirm(second));
+            Assert.NotNull(runtime.Store.ReadChatHeader(id));
+            Assert.True(await actions.Confirm(await actions.Preview()));
+            Assert.Null(runtime.Store.ReadChatHeader(id));
+        }
+        finally { socket.End(); await run; }
+    }
+
+    [Fact]
+    public async Task BrowserDeleteMovesSharedConversationToTrashAndRejectsStoppedSharing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        string id = await Import(runtime);
+        var folder = Directory.CreateDirectory(Path.Combine(runtime.Paths.Root, "test-sync"));
+        var profile = new PeerProfile("127.0.0.1", [], [], [], [], [], [1, 2, 3],
+            Wire.Pack(new object[] { new byte[32], new byte[32], new byte[32] }), Enabled: false);
+        File.WriteAllBytes(Path.Combine(folder.FullName, "device.v1"), ProtectedData.Protect(
+            JsonSerializer.SerializeToUtf8Bytes(profile), null, DataProtectionScope.CurrentUser));
+        using var service = new PeerSyncService(runtime.Store, folder.FullName);
+        runtime.BrowserSync = service;
+        var pair = runtime.Store.NewChatSync.Pair!;
+        runtime.Store.ShareSync(pair, id);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var socket = new Socket();
+        var session = new WebBrowserSession(runtime, socket, "delete-test");
+        var run = session.ServeAsync(timeout.Token);
+        var actions = new DeleteCommands(socket, session.Id, id, timeout.Token);
+        try
+        {
+            socket.Send(new { type = "open", seq = 1, conversationId = id });
+            await socket.Until("context", timeout.Token);
+            var shared = await actions.Preview();
+            Assert.Equal("Desktop · Android · " + service.PhoneTag, shared.GetProperty("device").GetString());
+            var message = DesktopRuntime.SelectedMessages(runtime.Store.ReadSnapshot(id)!).Last().Id;
+            var branch = await actions.Preview(message);
+            Assert.Equal(shared.GetProperty("device").GetString(), branch.GetProperty("device").GetString());
+            Assert.False(await actions.Confirm(branch)); // A branch confirmation cannot trash the chat.
+            var staleBranch = await actions.Preview(message);
+            runtime.Store.UnshareSync(pair, id);
+            Assert.False(await actions.ConfirmBranch(staleBranch, message));
+            runtime.Store.ShareSync(pair, id);
+            var staleChat = await actions.Preview();
+            runtime.Store.UnshareSync(pair, id);
+            Assert.False(await actions.Confirm(staleChat));
+            Assert.NotNull(runtime.Store.ReadChatHeader(id));
+            runtime.Store.ShareSync(pair, id);
+            Assert.True(await actions.Confirm(await actions.Preview()));
+            Assert.Null(runtime.Store.ReadChatHeader(id));
+            var item = Assert.Single(runtime.Store.ListSyncItems(pair), row => row.Id == id);
+            Assert.True(item.Deleted > 0 && !item.Purged);
+        }
+        finally { socket.End(); await run; }
+    }
+
+    private sealed class DeleteCommands(Socket socket, string connectionId, string id, CancellationToken token)
+    {
+        private int action;
+        public Task<JsonElement> Preview(string? messageId = null)
+        {
+            socket.Send(new { type = "conversation_delete_preview", conversationId = id, messageId, connectionId, seq = 1, actionId = ++action });
+            return socket.Until("conversation_delete_preview", token);
+        }
+
+        public async Task<bool> ConfirmBranch(JsonElement preview, string messageId)
+        {
+            socket.Send(new { type = "delete", conversationId = id, messageId, connectionId, seq = 1,
+                actionId = ++action, requestId = preview.GetProperty("requestId").GetString() });
+            return (await socket.Until("row_action", token)).GetProperty("success").GetBoolean();
+        }
+
+        public async Task<bool> Confirm(JsonElement preview, string? target = null)
+        {
+            socket.Send(new { type = "conversation_delete", conversationId = target ?? id, connectionId, seq = 1,
+                actionId = ++action, requestId = preview.GetProperty("requestId").GetString() });
+            return (await socket.Until("conversation_delete", token)).GetProperty("success").GetBoolean();
         }
     }
 

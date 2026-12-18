@@ -303,7 +303,7 @@ function receive(event, size) {
       if (event.conversationId !== request?.command.conversationId || event.seq !== openSeq ||
           request.command.actionId !== event.actionId || request.phase !== "loading") return;
       update({ pendingAction: event.actionId >= state.pendingAction ? 0 : state.pendingAction,
-        switching: { ...request, target: event.path, result: event,
+        switching: { ...request, target: event.success ? event.path : state.path, result: event,
           confirmation: event.success && request.confirmation } });
       break;
     }
@@ -519,7 +519,7 @@ export const sync = {
       const command = { type, connectionId: state.connectionId, conversationId: state.openId, messageId, seq: openSeq,
         actionId: ++nextAction, ...(type === "branch" ? { direction: values.direction,
           branchAnchorMessageId: entry.branchAnchorMessageId, branchAnchorParentId: entry.branchAnchorParentId,
-          branchIndex: entry.branchIndex, totalBranches: entry.totalBranches } : {}) };
+          branchIndex: entry.branchIndex, totalBranches: entry.totalBranches } : { requestId: values.requestId }) };
       update({ switching: { id: command.actionId, command, phase: "covering", confirmation: !!values.confirmation } });
       return command;
     }
@@ -538,8 +538,8 @@ export const sync = {
   renameConversation(conversationId, title) {
     return send({ type: "conversation_rename", conversationId, text: title });
   },
-  previewDelete(conversationId) {
-    const command = { type: "conversation_delete_preview", conversationId, actionId: ++nextAction,
+  previewDelete(conversationId, messageId) {
+    const command = { type: "conversation_delete_preview", conversationId, messageId, actionId: ++nextAction,
       connectionId: state.connectionId, seq: openSeq };
     if (!state.connected || !state.connectionId || state.conversationDelete || state.switching || !send(command)) return null;
     update({ deletePreview: command });

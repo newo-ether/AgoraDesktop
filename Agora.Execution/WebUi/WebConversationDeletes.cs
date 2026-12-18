@@ -11,15 +11,17 @@ public sealed partial class DesktopRuntime
 
 internal sealed partial class WebBrowserSession
 {
-    private sealed record DeleteTarget(long Seq, string? Open, StoredConversation Chat,
+    private sealed record DeleteTarget(long Seq, string? Open, StoredConversation Chat, string? Message,
         string? Pair = null, SyncItem? Item = null, string? Device = null);
 
     private (string Token, DeleteTarget Target)? deleteOffer;
 
-    private async Task<DeleteTarget> ResolveDeleteAsync(string id)
+    private async Task<DeleteTarget> ResolveDeleteAsync(string id, string? message)
     {
+        if (message != null && (conversationId != id || string.IsNullOrWhiteSpace(message)))
+            throw new InvalidOperationException();
         var chat = runtime.Store.ReadChatHeader(id) ?? throw new InvalidOperationException();
-        var target = new DeleteTarget(seq, conversationId, chat);
+        var target = new DeleteTarget(seq, conversationId, chat, message);
         if (!runtime.Store.HasSyncBinding(id)) return target;
         var policy = runtime.Store.NewChatSync;
         if (policy.Pair is not { } pair || string.IsNullOrWhiteSpace(policy.Device) ||
@@ -27,6 +29,15 @@ internal sealed partial class WebBrowserSession
         var item = (await service.ManagedChatsAsync(pair)).Single(row =>
             row.Id == id && !row.Evicted && !row.Purged && !row.Recovery && row.Deleted == 0);
         return target with { Pair = pair, Item = item, Device = "Desktop · " + policy.Device };
+    }
+
+    private async Task<bool> AuthorizeBranchDeleteAsync(JsonElement command, string message)
+    {
+        var offered = deleteOffer;
+        deleteOffer = null;
+        return offered != null && Text(command, "connectionId") == Id && Text(command, "conversationId") == conversationId &&
+            Text(command, "requestId") == offered.Value.Token && offered.Value.Target.Message == message &&
+            offered.Value.Target == await ResolveDeleteAsync(Target, message);
     }
 
     private async Task ConversationDeleteAsync(JsonElement command)
@@ -44,7 +55,7 @@ internal sealed partial class WebBrowserSession
                 throw new InvalidOperationException();
             if (!preview && (offered == null || offered.Value.Token != Text(command, "requestId") ||
                 offered.Value.Target.Chat.Id != id)) throw new InvalidOperationException();
-            var target = await ResolveDeleteAsync(id);
+            var target = await ResolveDeleteAsync(id, preview ? Text(command, "messageId") : null);
             if (preview) deleteOffer = (Guid.NewGuid().ToString("N"), target);
             else if (target == offered?.Target)
             {
