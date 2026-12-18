@@ -25,7 +25,7 @@ public sealed partial class DesktopRuntime
     }
 
     public Task DeleteConversationTreeAsync(StoredConversation expected) =>
-        DeleteTreeAsync(expected, () => Store.DeleteConversation(expected));
+        DeleteTreeAsync(expected, () => Store.DeleteConversation(expected, localOnly: true));
 
     private async Task DeleteTreeAsync(StoredConversation expected, Func<bool> commit)
     {

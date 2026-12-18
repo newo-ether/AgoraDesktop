@@ -234,7 +234,10 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 await CatalogAsync();
                 return;
             case "search": globalSearch.Schedule(command, null, seq, token); return;
-            case "pin": case "conversation_title": case "conversation_rename": case "conversation_delete":
+            case "conversation_delete_preview": case "conversation_delete":
+                await ConversationDeleteAsync(command);
+                return;
+            case "pin": case "conversation_title": case "conversation_rename":
                 var chat = id is null ? null : runtime.Store.ReadSnapshot(id)?.Conversation;
                 if (chat is null) { await SettleAsync(command, false); return; }
                 switch (type)
@@ -242,10 +245,6 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                     case "pin": await runtime.ToggleChatPinAsync(chat.Id, !Flag(command, "enabled")); break;
                     case "conversation_title": await runtime.GenerateChatTitleAsync(chat.Id, token); break;
                     case "conversation_rename": await runtime.RenameChatAsync(chat, text, token); break;
-                    case "conversation_delete":
-                        await runtime.DeleteConversationTreeAsync(chat);
-                        await SettleAsync(command, true);
-                        break;
                 }
                 await CatalogAsync();
                 return;

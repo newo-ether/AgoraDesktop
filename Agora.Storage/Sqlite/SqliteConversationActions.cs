@@ -102,7 +102,21 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public bool DeleteConversation(StoredConversation expected)
+    public bool HasSyncBinding(string id)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction(deferred: true);
+            return HasSyncBinding(transaction, id);
+        }
+    }
+
+    private bool HasSyncBinding(Microsoft.Data.Sqlite.SqliteTransaction transaction, string id) =>
+        ScalarLong(transaction, "SELECT count(*) FROM sync_roots WHERE conversation_id=$id", ("$id", id)) != 0;
+
+    public bool DeleteConversation(StoredConversation expected) => DeleteConversation(expected, false);
+
+    public bool DeleteConversation(StoredConversation expected, bool localOnly)
     {
         ArgumentNullException.ThrowIfNull(expected);
         lock (gate)
@@ -110,6 +124,8 @@ public sealed partial class SqliteConversationStore
             using var transaction = connection.BeginTransaction();
             var actual = ReadConversation(transaction, expected.Id);
             if (actual is null) return false;
+            if (localOnly && HasSyncBinding(transaction, expected.Id))
+                throw new InvalidOperationException("Sharing changed during confirmation.");
             if (actual != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
                 throw new InvalidOperationException("Conversation changed or is generating.");
             return DeleteConversationTree(transaction, expected.Id);
