@@ -109,7 +109,26 @@ public sealed class PeerInteropTests
         Assert.Equal(before.Count + 258, grants.Count);
         Assert.Equal(before.Concat(pages).Concat(incoming).Order(), grants.Values.Order());
         Assert.Contains(f.Store.ExportSyncRoot(pair, incoming[^1])!.Messages, m => m.Text == "phone page 128");
+        var conversation = f.Store.ReadSnapshot(original)!.Conversation;
+        Assert.True(f.Store.TryUpdateTitle(original, conversation.Title, "Managed title",
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        Send("metadata", "ready");
+        await Await("offline-edit");
         await Wait(() => resumed.Status == "Synced");
+        var item = (await resumed.ManagedChatsAsync(pair)).Single(x => x.Root == initial);
+        await resumed.ManageAsync(pair, item, PeerAction.Trash);
+        Send("deleted", "ok");
+        await Await("trashed");
+        var trashed = (await resumed.ManagedChatsAsync(pair)).Single(x => x.Root == initial);
+        Assert.True(trashed.Deleted > 0);
+        Assert.False(resumed.LifecyclePending(initial));
+        var restored = await resumed.ManageAsync(pair, trashed, PeerAction.Restore);
+        Assert.NotNull(restored);
+        Send("restored", resumed.Shared()[restored]);
+        await Await("restored-ok");
+        await resumed.ManageAsync(pair, trashed, PeerAction.Purge);
+        Send("purge", "ok");
+        await Await("purge-ok");
         resumed.Forget();
         Assert.False(resumed.Paired);
         Assert.Empty(f.Store.SharedSync(pair));

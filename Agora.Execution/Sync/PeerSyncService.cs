@@ -52,6 +52,7 @@ public sealed partial class PeerSyncService : IDisposable
         string pair = Hex(Hash(profile!.Roster!));
         InstallNewChatPolicy();
         store.IncludeSharedHistory(pair);
+        lifePending = store.ReadSyncStates(pair).Keys.ToHashSet();
         RefreshGrants(pair);
         NotifyChanged();
         store.Changed += OnHistoryWritten;
@@ -281,8 +282,9 @@ public sealed partial class PeerSyncService : IDisposable
             return tree;
         }
         var protocol = new PeerProtocol(identity, tls, token, staging, exchange.Report,
-            Export, root => store.CanReceiveFull(pair, root), inventory);
+            Export, root => store.CanSyncRoot(pair, root) && store.CanReceiveFull(pair, root), inventory);
         await protocol.AuthenticateSession();
+        bool metadata = await ExchangeLifecycle(protocol, pair, inventory, token);
         bool Allowed(string root) => !token.IsCancellationRequested && store.SyncConversationId(pair, root) != null;
         inventory.Prune(store.SharedSync(pair).Values);
         bool received = await protocol.ReceiveChats(chat =>
@@ -291,6 +293,7 @@ public sealed partial class PeerSyncService : IDisposable
             lock (gate)
             {
                 token.ThrowIfCancellationRequested();
+                if (!store.CanSyncRoot(pair, chat.Root)) return false;
                 changed = store.ApplySync(pair, chat.Full ? chat : chat with { Full = true });
             }
             if (changed) HistoryChanged?.Invoke();
@@ -303,6 +306,13 @@ public sealed partial class PeerSyncService : IDisposable
             token.ThrowIfCancellationRequested();
             RefreshGrants(pair);
             outgoing = exchange.Pending();
+            if (outgoing.Length > 0)
+            {
+                var stamps = store.ReadConversations().ToDictionary(c => c.Id, c => c.DataChangedAt);
+                var candidates = outgoing.ToHashSet();
+                foreach (var (id, grant) in chatStates)
+                    if (candidates.Contains(grant.Root)) grant.ExportedAt = stamps.GetValueOrDefault(id);
+            }
         }
         bool sent = await protocol.SendChats(outgoing, Export, Allowed,
             root =>
@@ -311,12 +321,13 @@ public sealed partial class PeerSyncService : IDisposable
                 if (id is null || store.ReadGeneratingConversations().Contains(id)) return "Some chats pending";
                 return "Sync blocked";
             });
-        exchange.Finish(received && sent);
+        exchange.Finish(metadata && received && sent);
         NotifyChanged();
     }
 
     private void CancelLocked()
     {
+        delivery = new();
         foreach (var item in chatStates.Values) item.Dirty();
         worker?.Cancel();
         worker?.Dispose();
@@ -342,17 +353,18 @@ public sealed partial class PeerSyncService : IDisposable
     {
         lock (gate)
         {
-            CancelLocked();
             if (profile?.Roster is { } roster)
             {
                 string pair = Hex(Hash(roster));
                 store.ForgetSync(pair);
                 PeerProtocol.PruneIncoming(Path.Combine(Path.GetDirectoryName(path)!, "incoming", pair));
             }
+            CancelLocked();
             File.Delete(path);
             profile = null;
             InstallNewChatPolicy();
             chatStates.Clear();
+            lifePending.Clear();
             Status = "Off";
         }
         NotifyChanged();

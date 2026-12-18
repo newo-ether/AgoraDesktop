@@ -10,6 +10,8 @@ public sealed partial class PeerSyncService
         public string State = "Some chats pending";
         public long Version;
         public long Confirmed;
+        public long? ExportedAt;
+        public bool Paused;
         public DateTimeOffset? LastSynced;
         public string? Failure;
         public int? Files;
@@ -19,6 +21,7 @@ public sealed partial class PeerSyncService
             Version++;
             State = "Some chats pending";
             Confirmed = 0;
+            ExportedAt = null;
             Failure = null;
             Files = null;
             Bytes = null;
@@ -36,9 +39,10 @@ public sealed partial class PeerSyncService
         lock (gate)
         {
             bool offline = Status is "Waiting for phone" or "Connection failed" or "Connecting";
-            visible = chatStates.ToDictionary(x => x.Key, x => !Enabled ? "Paused" :
+            visible = chatStates.ToDictionary(x => x.Key, x => !Enabled || x.Value.Paused ? "Paused" :
                 offline && x.Value.State is not ("Transferring attachments" or "Syncing")
-                    ? "Waiting for phone" : x.Value.State);
+                    ? "Waiting for phone" : x.Value.State == "Synced" && lifePending.Contains(x.Value.Root)
+                        ? "Some chats pending" : x.Value.State);
         }
         Changed?.Invoke();
     }
@@ -46,9 +50,13 @@ public sealed partial class PeerSyncService
     private void RefreshGrants(string pair)
     {
         var active = store.SharedSync(pair);
+        var paused = store.ListSyncItems(pair).Where(x => x.Paused).Select(x => x.Root).ToHashSet();
         foreach (string key in chatStates.Keys.Except(active.Keys).ToArray()) chatStates.Remove(key);
         foreach (var (id, root) in active)
+        {
             if (!chatStates.TryGetValue(id, out var old) || old.Root != root) chatStates[id] = new Grant(root);
+            chatStates[id].Paused = paused.Contains(root);
+        }
     }
 
     private void MarkDirty(string id)
@@ -86,7 +94,7 @@ public sealed partial class PeerSyncService
         public string[] Pending()
         {
             foreach (var item in service.chatStates.Values)
-                if (item.Confirmed == 0 || Environment.TickCount64 - item.Confirmed > 300000)
+                if (!item.Paused && (item.Confirmed == 0 || Environment.TickCount64 - item.Confirmed > 300000))
                     versions[item.Root] = item.Version;
             return versions.Keys.ToArray();
         }
@@ -141,7 +149,7 @@ public sealed partial class PeerSyncService
             lock (service.gate)
             {
                 token.ThrowIfCancellationRequested();
-                service.Status = success && service.chatStates.Values.All(x => x.State == "Synced")
+                service.Status = success && service.chatStates.Values.All(x => x.Paused || x.State == "Synced")
                     ? "Synced" : "Some chats pending";
             }
         }

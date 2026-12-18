@@ -214,6 +214,20 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    public bool CanSendSyncState(string pair, string root, string state)
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction(deferred: true);
+            return ScalarLong(tx, """
+                SELECT count(*) FROM sync_roots LEFT JOIN sync_states USING(root)
+                WHERE pair=$p AND root=$r AND ifnull(paused,0)=0 AND ifnull(eviction,0)<>1
+                AND (state IS NULL OR state=$s)
+                AND (conversation_id IS NOT NULL OR json_extract(state,'$.deleted')>0)
+                """, ("$p", pair), ("$r", root), ("$s", state)) == 1;
+        }
+    }
+
     public IReadOnlyDictionary<string, string> ReadSyncStates(string pair)
     {
         CheckSyncId(pair);

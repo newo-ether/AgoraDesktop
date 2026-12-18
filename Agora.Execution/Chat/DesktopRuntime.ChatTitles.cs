@@ -53,9 +53,10 @@ public sealed partial class DesktopRuntime
         }));
     }
 
-    public Task<bool> RenameChatAsync(StoredConversation conversation, string title, CancellationToken token = default) =>
+    public Task<bool> RenameChatAsync(StoredConversation conversation, string title, CancellationToken token = default,
+        bool manual = true) =>
         Host.OpenConversation(conversation.Id).InvokeAsync(() => Store.TryUpdateTitle(conversation.Id, conversation.Title,
-            title, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), token);
+            title, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), manual), token);
 
     public Task<bool> ToggleChatPinAsync(string id, bool expected) =>
         Host.OpenConversation(id).InvokeAsync(() => Store.TryTogglePin(id, expected, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
@@ -100,6 +101,7 @@ public sealed partial class DesktopRuntime
         title = Regex.Replace(title, @"\s+", " ").Trim();
         if (title.Length == 0 || Regex.IsMatch(title, @"<(?:think|thinking|reasoning|analysis|thought)>", RegexOptions.IgnoreCase))
             throw new InvalidOperationException("The model returned an empty title.");
-        return await RenameChatAsync(graph.Conversation, string.Concat(title.EnumerateRunes().Take(60)), token).ConfigureAwait(false);
+        return await RenameChatAsync(graph.Conversation, string.Concat(title.EnumerateRunes().Take(60)), token,
+            manual: false).ConfigureAwait(false);
     }
 }

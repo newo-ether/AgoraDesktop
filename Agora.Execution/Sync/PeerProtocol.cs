@@ -71,8 +71,8 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
     internal async Task AuthenticateSession()
     {
         var hello = ArrayOf(await Next(), 7);
-        Expect(hello, new object[] { 1, 1, 0, owner, remote, Bytes(hello[5]), roster });
-        object[] reply = [1, 1, 1, owner, local, PeerIdentity.Random(), roster];
+        Expect(hello, new object[] { 1, 2, 0, owner, remote, Bytes(hello[5]), roster });
+        object[] reply = [1, 2, 1, owner, local, PeerIdentity.Random(), roster];
         await Send(reply);
         var session = Hash(Domain("session", hello, reply));
         var proof = ArrayOf(await Next(), 2);
