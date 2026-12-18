@@ -46,7 +46,16 @@ public sealed class StdioMcpFixture : IDisposable
             using var process = Process.GetProcessById(pid);
             process.Kill(entireProcessTree: true); process.WaitForExit();
         }
-        Directory.Delete(directory, recursive: true);
+        // Windows can hold the child working directory briefly after process exit.
+        // Retry only ERROR_SHARING_VIOLATION and surface any persistent lock.
+        for (int attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(directory, recursive: true); return; }
+            catch (IOException e) when (e.HResult == unchecked((int)0x80070020) && attempt < 6)
+            {
+                Thread.Sleep(10 << attempt);
+            }
+        }
     }
 
     private const string Server = """
