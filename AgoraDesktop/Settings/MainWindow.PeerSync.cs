@@ -45,6 +45,7 @@ public partial class MainWindow
             var service = await Task.Run(() => new PeerSyncService(_runtime.Store, directory));
             if (_windowClosed || _closingRuntime) { service.Dispose(); return; }
             _peer = service;
+            _runtime.BrowserSync = service;
             service.Changed += PeerStatusChanged;
             service.HistoryChanged += PeerHistoryChanged;
             PeerStatusChanged();
@@ -58,6 +59,7 @@ public partial class MainWindow
     {
         if (_peer is not { } service) return;
         _peer = null;
+        _runtime.BrowserSync = null;
         service.Changed -= PeerStatusChanged;
         service.HistoryChanged -= PeerHistoryChanged;
         service.Dispose();
@@ -165,6 +167,17 @@ public partial class MainWindow
             if (version == _peerPageVersion && _settingsPage == page) RenderPeerSync(page);
         }
 
+        if (service.IdentityUnavailable)
+        {
+            page.Body.Children.Add(Page.Group("Devices", Page.Row("PeerForget", Get("Forget Device"),
+                Get("Both devices keep existing chats."), SettingsSymbols.LinkOff, async () =>
+                {
+                    if (await ConfirmDestructiveActionAsync("Forget Device?", Get("Both devices keep existing chats."),
+                        "Forget Device", "Cancel") && service.IdentityUnavailable)
+                        await Change(() => Task.Run(service.Forget));
+                })));
+            return;
+        }
         if (service.Paired)
         {
             controls.Add(Page.Information("PeerLocal", Environment.MachineName,

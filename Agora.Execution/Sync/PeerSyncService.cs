@@ -27,6 +27,7 @@ public sealed partial class PeerSyncService : IDisposable
     public string? PhoneTag => profile?.PhoneKeys is { } keys
         ? Convert.ToHexString(PeerIdentity.Device(ArrayOf(Decode(keys), 3)), 0, 4) : null;
     public bool Paired => profile?.Roster != null;
+    public bool IdentityUnavailable { get; private set; }
     public bool Enabled => worker != null || profile?.Enabled == true;
     public event Action? Changed;
     public event Action? HistoryChanged;
@@ -41,14 +42,27 @@ public sealed partial class PeerSyncService : IDisposable
             return;
         }
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        var data = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
+        var encrypted = File.ReadAllBytes(path);
         try
         {
-            profile = JsonSerializer.Deserialize<PeerProfile>(data);
-            Check(profile?.Roster != null && profile.PhoneKeys != null);
+            var data = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+            try
+            {
+                var restored = JsonSerializer.Deserialize<PeerProfile>(data);
+                Check(restored?.Roster != null && restored.PhoneKeys != null);
+                profile = restored;
+            }
+            finally { CryptographicOperations.ZeroMemory(data); }
             Status = Enabled ? "Waiting for phone" : "Paused";
         }
-        finally { CryptographicOperations.ZeroMemory(data); }
+        catch (Exception e) when (e is CryptographicException or JsonException or InvalidDataException)
+        {
+            // Preserve the profile and hidden history until the owner explicitly forgets it.
+            IdentityUnavailable = true;
+            Status = "Storage unavailable";
+            store.Changed += OnHistoryWritten;
+            return;
+        }
         string pair = Hex(Hash(profile!.Roster!));
         InstallNewChatPolicy();
         store.IncludeSharedHistory(pair);
@@ -113,6 +127,7 @@ public sealed partial class PeerSyncService : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            Check(!IdentityUnavailable);
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
             {
                 Status = "TLS 1.3 required";
@@ -351,8 +366,12 @@ public sealed partial class PeerSyncService : IDisposable
 
     public void Forget()
     {
+        bool recovered;
         lock (gate)
         {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            recovered = IdentityUnavailable;
+            if (recovered) store.ForgetLostSyncIdentity();
             if (profile?.Roster is { } roster)
             {
                 string pair = Hex(Hash(roster));
@@ -361,12 +380,14 @@ public sealed partial class PeerSyncService : IDisposable
             }
             CancelLocked();
             File.Delete(path);
+            IdentityUnavailable = false;
             profile = null;
             InstallNewChatPolicy();
             chatStates.Clear();
             lifePending.Clear();
             Status = "Off";
         }
+        if (recovered) HistoryChanged?.Invoke();
         NotifyChanged();
     }
 

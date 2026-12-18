@@ -114,6 +114,28 @@ public sealed partial class SqliteConversationStore
         RetireSync(pair, null);
     }
 
+    // Only after explicit Forget on an unreadable single-pair profile. Keep the original
+    // local graphs (including attachments), but never let the old roots accept history.
+    public void ForgetLostSyncIdentity()
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            Execute(tx, """
+                DELETE FROM conversations WHERE id IN (
+                    SELECT conversation_id FROM sync_roots JOIN sync_states USING(root)
+                    WHERE eviction<>0 OR empty=1)
+                AND NOT EXISTS(SELECT 1 FROM messages WHERE conversation_id=conversations.id)
+                AND NOT EXISTS(SELECT 1 FROM runs WHERE conversation_id=conversations.id)
+                """);
+            Execute(tx, "DELETE FROM sync_recovery");
+            Execute(tx, "DELETE FROM sync_states");
+            Execute(tx, "DELETE FROM sync_nodes");
+            Execute(tx, "UPDATE sync_roots SET conversation_id=NULL WHERE conversation_id IS NOT NULL");
+            tx.Commit();
+        }
+    }
+
     private void RetireSync(string pair, string? conversationId)
     {
         CheckSyncId(pair);
