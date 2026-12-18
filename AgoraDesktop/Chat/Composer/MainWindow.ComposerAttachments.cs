@@ -89,7 +89,6 @@ public partial class MainWindow
         if (_windowClosed) return;
         var draft = _runtime.ReadComposerDraft(_draftOwner);
         _composerDraft = _runtime.DraftWriter.WithPendingText(_draftOwner, _draftEpoch, draft);
-        RefreshNewChatScope();
         ComposerAttachmentScroll.IsVisible = draft.Attachments.Count > 0;
         string owner = _draftOwner;
         if (_attachmentOwner != owner)

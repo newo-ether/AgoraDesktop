@@ -43,12 +43,8 @@
           <StackPanel x:Name="MessageColumn" MaxWidth="824" HorizontalAlignment="Stretch" Margin="8,140,8,8" />
         </ScrollViewer>
         <Border x:Name="Welcome" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top">
-          <StackPanel Spacing="8">
-            <TextBlock x:Name="WelcomeText" FontSize="28" FontWeight="Bold" LineHeight="36"
-                       TextAlignment="Center" TextWrapping="Wrap" />
-            <TextBlock x:Name="NewChatAudience" IsVisible="False" FontSize="13" LineHeight="18"
-                       TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Primary}" />
-          </StackPanel>
+          <TextBlock x:Name="WelcomeText" FontSize="28" FontWeight="Bold" LineHeight="36"
+                     TextAlignment="Center" TextWrapping="Wrap" />
         </Border>
       </Grid>
       <Grid x:Name="TopBackdrop" Height="180" VerticalAlignment="Top" IsHitTestVisible="False">

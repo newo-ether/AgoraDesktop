@@ -84,7 +84,7 @@ internal sealed partial class WindowTests
         Check(Find<TextBlock>("PeerLocalDescription").Text!.Contains("127.0.0.1") &&
             Find<Button>("PeerEnabled").GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text?.StartsWith("Android · ") == true), "Devices identify the local PC and paired phone");
-        Check(!Find<TextBlock>("NewChatAudience").IsVisible, "Local New Chat omits the device label");
+        Check(Find<Border>("Welcome").Child == Find<TextBlock>("WelcomeText"), "New Chat contains only the greeting");
         Check(Find<ToggleButton>("PeerSyncNewChats").IsChecked == false, "Sync New Chats starts off on an existing device");
         Click("PeerSyncNewChats");
         await UntilAsync(() => Find<ToggleButton>("PeerSyncNewChats").IsChecked == true, "Sync New Chats accepts a local preference while paused");

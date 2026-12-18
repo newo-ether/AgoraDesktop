@@ -16,15 +16,6 @@ public partial class MainWindow
 {
     private const string ReviewNewChat = "Review sync";
 
-    private void RefreshNewChatScope()
-    {
-        var policy = _runtime.Store.NewChatSync;
-        string choice = policy.Choice(_composerDraft);
-        NewChatAudience.IsVisible = _draftOwner == "new-chat" && choice.Length > 0;
-        NewChatAudience.Text = !NewChatAudience.IsVisible ? null
-            : !policy.Allows(choice) ? Get(ReviewNewChat) : Get("Device Sync") + " · " + policy.Device;
-    }
-
     private IEnumerable<WebMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled)
     {
         var policy = _runtime.Store.NewChatSync;
@@ -41,7 +32,6 @@ public partial class MainWindow
                     try
                     {
                         _composerDraft = _runtime.Store.ChooseNewChatSync(_draftOwner, sharing ? "" : policy.DraftKey!);
-                        RefreshNewChatScope();
                     }
                     catch (SyncScopeChangedException) { Notice(Get(ReviewNewChat)); }
                     catch (Exception) { Notice(Get("Storage unavailable")); }

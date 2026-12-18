@@ -87,7 +87,6 @@ public partial class MainWindow
     {
         if (_windowClosed || _closingRuntime) return;
         UpdateDrawerSyncLabels();
-        RefreshNewChatScope();
         if (_peer is not { } service || _settingsDestination != "sync" || _settingsPage is not { } page) return;
         if (_peerStage != (service.Paired, service.Enabled, service.Invitation, service.Comparison))
             RenderPeerSync(page);
@@ -354,7 +353,7 @@ public partial class MainWindow
                             await ShowPeerDetailsAsync(service, chat.Id, title);
                         };
                     }
-                    var action = Page.SwitchAsync(name, title, subtitle, SettingsSymbols.Message,
+                    var action = Page.SwitchAsync(name, title, subtitle, SettingsSymbols.ChatBubbleOutline,
                             () => shared.Contains(chat.Id), ToggleShare, translate: false, action: details);
                     action.Tag = chat.Id;
                     action.CornerRadius = corners;
@@ -370,7 +369,7 @@ public partial class MainWindow
             if (rows.Count == 0)
                 rows.Add(new WebDrawerEntry("empty", 74, () =>
                 {
-                    var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"), SettingsSymbols.Message);
+                    var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"), SettingsSymbols.ChatBubbleOutline);
                     empty.CornerRadius = Page.GroupCorners(1, 2);
                     return empty;
                 }));

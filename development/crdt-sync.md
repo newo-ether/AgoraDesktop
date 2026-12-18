@@ -86,13 +86,15 @@ Do not infer enrollment from arrival time or a device's clock.
 
 Both switches are device preferences. An archive, paired device or restored
 account cannot turn them on. Setup may offer the second switch during enrollment.
-Show the chosen audience before the first upload. Until an audience is authorized,
-the app must not publish any conversation data, including titles and thumbnails.
+The New Chat menu shows the chosen audience before the first upload.
+Until the user authorizes an audience, the app must keep all conversation
+data local, including titles and thumbnails.
 
 ### When the choice takes effect
 
-1. Opening New Chat creates a local workspace. Show the effective scope before
-   sending. Empty workspaces, draft text and staged attachments stay on this device.
+1. Opening New Chat creates a local workspace. Show the effective scope in the menu.
+   Keep device information out of the title bar and welcome message. Empty
+   workspaces, draft text and staged attachments stay on this device.
 2. With no explicit override, reflect changes to the device default while the
    workspace is still empty. Once the user starts composing or chooses a scope,
    keep the displayed choice with that draft. Returning to it must not silently

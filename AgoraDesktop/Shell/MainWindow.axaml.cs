@@ -78,10 +78,7 @@ public partial class MainWindow : Window
             {
                 _runtime.DraftWriter.Queue(_draftOwner, DraftInput.Text ?? "", _draftEpoch);
                 if (_draftOwner == "new-chat")
-                {
                     _composerDraft = _runtime.DraftWriter.WithPendingText(_draftOwner, _draftEpoch, _composerDraft);
-                    RefreshNewChatScope();
-                }
             }
             UpdateCommands();
         };

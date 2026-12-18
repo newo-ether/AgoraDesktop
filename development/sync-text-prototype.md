@@ -46,9 +46,10 @@ for a production release. The [product contract](crdt-sync.md) and
 **Device Sync → Preferences → Sync New Chats** is off by default on each
 installation. It applies only to ordinary chats created here, including
 the local WebUI. It never enrolls earlier chats, Tasks, imports or forks.
-The New Chat menu overrides this draft. The welcome page shows the
-audience. Once composition starts, changing the default leaves the draft
-alone. Only the first accepted send records a shared root. A failed
+The New Chat menu shows the sync choice and lets you override it for this
+draft. The welcome area stays free of device labels. Once you start typing,
+changing the default leaves the draft alone. Only the first accepted send
+records a shared root. A failed
 admission leaves the draft in place. No draft content goes to the peer.
 
 An offline device retains its choices. A deliberate pause makes fresh chats
