@@ -93,8 +93,9 @@ public partial class MainWindow
     private async Task DeleteMessageAsync(StoredMessage row, StoredMessage anchor, DurableGraphSnapshot graph)
     {
         bool warnsConversation = DesktopRuntime.SelectedMessages(graph).FirstOrDefault()?.Id == row.Id;
-        var dialog = new WebPageDialog(warnsConversation ? "Delete Conversation?" : "Delete Message?", ReducedMotion);
-        var body = new TextBlock { Text = warnsConversation
+        var scope = IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null;
+        var dialog = new WebPageDialog(warnsConversation && scope == null ? "Delete Conversation?" : "Delete Message?", ReducedMotion);
+        var body = new TextBlock { Text = scope != null ? SharedBranchWarning() : warnsConversation
             ? "Deleting this message will remove the entire conversation. This action cannot be undone."
             : "This message and all follow-up replies will be permanently removed.",
             FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily };
@@ -117,6 +118,8 @@ public partial class MainWindow
             confirm.Content = new WebCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
             try
             {
+                if (scope != (IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null))
+                    throw new InvalidOperationException();
                 await _runtime.DeleteBranchAsync(row.ConversationId, anchor, graph.MessageSelections);
                 if (_runtime.Store.ReadSnapshot(row.ConversationId) is null)
                 {

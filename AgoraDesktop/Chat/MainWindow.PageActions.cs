@@ -31,7 +31,7 @@ public partial class MainWindow
             new("ForkConversationMenu", "Fork Conversation", ForkGeometry, async () => await ForkConversationDialogAsync(), enabled),
             new("ShareConversationMenu", "Share", ShareGeometry, async () => await ShareConversationDialogAsync(), enabled),
             new("RenameChatMenu", "Rename", EditGeometry, async () => await RenameConversationAsync(current!), ready),
-            new("DeleteChatMenu", "Delete", DeleteGeometry, async () => await DeleteConversationAsync(current!), enabled, true)
+            new("DeleteChatMenu", ChatDeleteLabel(current?.Id), DeleteGeometry, async () => await DeleteConversationAsync(current!), enabled, true)
         ]);
     }
 

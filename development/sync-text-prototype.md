@@ -63,6 +63,37 @@ seen in this session and available failure information. **Retry** requests
 another attempt. On Windows this waits for the next phone connection.
 A receipt applies to a committed version. Later writes require a new receipt.
 
+## Managing a shared conversation
+
+Update both installations together. Existing pairings stay valid. A peer using
+the older session format cannot exchange chats with the updated application.
+
+- **Pause Sync** keeps local history and edits. Resume to reconcile them.
+  **Stop Syncing** retires this local grant and leaves both copies in place.
+- **Save a Local Copy** creates an independent local conversation with fresh
+  IDs. Its managed attachment references survive deletion of the original.
+- **Remove from This Device** requires a confirmed history and metadata version.
+  It releases the local history and keeps the exclusion across restarts. Choose
+  **Reopen on This Device** to request the history from the peer again.
+- **Move to Trash** in the native Drawer or chat menu names the affected
+  devices before confirmation. A disconnected peer sees the deletion when it
+  next exchanges changes. The 30 days start at the original deletion time.
+  Expiry is processed when sync or management next reads the retained records.
+  Active work, drafts, queued work and linked local agents can defer removal.
+  The existing local cleanup and stop-sharing actions do not issue a shared
+  deletion. Save recovered work and resolve retained Trash before forgetting
+  the device.
+- **Restore as New Chat** creates a fresh shared identity. The original stays
+  in Trash until its deadline or a separately confirmed permanent deletion.
+  **Recovered Changes** lets the user inspect and save unseen offline work
+  locally. A late edit cannot restore a deleted root. A deleted branch hides
+  its descendants while unrelated siblings remain valid. Removing the last
+  visible branch does not issue a root deletion.
+- Each title and pin has a separate two-device version vector. Manual titles
+  outrank generated titles. Concurrent manual edits choose the ordinal minimum
+  and expose the alternate title for explicit resolution. Concurrent unpin wins.
+  Branch selection and scroll position remain local.
+
 ## Supported scope and limits
 
 - One Windows administrator and one Android member. No account, official
@@ -94,19 +125,29 @@ A receipt applies to a committed version. Later writes require a new receipt.
   subagent conversations, automation ownership and active workers remain local.
   Some recognizable paths and secrets in tool fields are filtered. Text and
   attachments can contain private data. Review the content before sharing.
-- The initial title is copied on creation. Changing the title
-  locally does not arbitrate a shared rename. Existing branch selection,
+- Existing branch selection,
   credentials, drafts, prompts, attachment paths, provider continuation data, model
   configuration and execution state stay local. All selected text, including
   sensitive material pasted into messages, is shared with the approved peer.
-- Deleting a conversation retires its local binding. With full history,
+- With full history,
   editing a published generation gives it and its dependents fresh portable
   identities. The peer keeps the old branch alongside the revision.
-  Locally removed branches and their late descendants stay hidden on replay.
-  Other branches can continue syncing. Shared Trash, purge and metadata
-  conflict resolution remain later work.
+  Removed branches and their late descendants stay hidden on replay.
+  Other branches can continue syncing.
 
 ## Prototype exchange
+
+The signed session transcript uses hello version 2. Each side exchanges
+lifecycle records before either history stream, Android first. Within the
+authenticated channel frame 11 requests a page of explicitly reopened roots.
+Frame 12 carries a signed record of kind 8 binding roster, root and SHA-256
+of the attached UTF-8 state. Two null fields end the page. Frame 13 returns
+a signed receipt of kind 9 binding the roster, original sender and accepted
+record hashes. A page contains at most 128 distinct roots and 4,000,000
+state bytes, with a 1,000,000-byte limit per root. Received states merge
+transactionally. Only accepted states get receipts. Receipt caches may be
+lost on restart. A new root requires a committed history before its active
+metadata can be acknowledged. Deletion evidence can arrive before history.
 
 The two-member roster hash identifies the pair. The current implementation
 uses restricted direct exchange with a complete signed snapshot per sender.
@@ -209,10 +250,11 @@ pair, shares a chat, disconnects, appends matching inputs under the same
 answer, reopens the databases or services, checks the shared digest and
 local selection, replays history and shares a second root in reverse. It also
 checks tool history, bidirectional file transfer, a damaged partial file,
-full sharing by default and a new turn after delivery. It then
-forgets the peer. No model credentials or production profiles are used.
+full sharing by default and a new turn after delivery. It exercises rename,
+eviction, reopen, an offline edit racing Trash, restoration and purge before
+forgetting the peer. No model credentials or production profiles are used.
 
-SQLite advances to schema 5 with a pre-migration backup and Room advances to
-54. Pause sync first if a problem occurs. Preserve the upgraded stores and
+SQLite advances to schema 6 with a pre-migration backup and Room advances to
+55. Pause sync first if a problem occurs. Preserve the upgraded stores and
 repair forward. Older applications may reject the upgraded schemas. Do not
 overwrite current data with a pre-migration backup.

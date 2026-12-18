@@ -115,6 +115,26 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Lookup<TextBlock>("PeerShare120Description")?.Text ==
             (narrow ? "仅在本机" : "On this device"), "Live share status changed");
         Check(before == viewport.Offset && filter.Text == "result", "Status change preserves scroll and query");
+        viewport.ScrollToHome();
+        await UntilAsync(() => Lookup<Button>("PeerShare0Details") is { IsLoaded: true }, "Return to shared chat");
+        Click("PeerShare0Details");
+        await UntilAsync(() => Lookup<Button>("PeerActionTrash") is { IsLoaded: true }, "Shared actions available");
+        Check(Find<Button>("PeerActionCopy").IsVisible && Find<Button>("PeerActionPause").IsVisible,
+            "Pause and local copy are separate from deletion");
+        Click("PeerActionTrash");
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Trash requires confirmation");
+        Check(Find<Control>("PageDialogLayer").GetVisualDescendants().OfType<TextBlock>()
+            .Any(t => t.Text?.Contains("Android · ") == true && t.Text.Contains(Environment.MachineName)),
+            "Deletion identifies both devices");
+        Click("ConfirmShellDialog");
+        await UntilAsync(() => Lookup<Button>("PeerManagedtest-0") is { IsLoaded: true }, "Shared Trash retains the chat");
+        Click("PeerManagedtest-0");
+        await UntilAsync(() => Lookup<Button>("PeerActionRestore") is { IsLoaded: true }, "Restore creates a new identity");
+        Click("PeerActionPurge");
+        await UntilAsync(() => Lookup<Button>("CancelShellDialog") is { IsLoaded: true }, "Purge requires separate confirmation");
+        Click("CancelShellDialog");
+        await UntilAsync(() => Lookup<Button>("CancelShellDialog") == null, "Purge cancelled");
+        Check(Find<Button>("PeerManagedtest-0").IsVisible, "Cancelled purge leaves the chat recoverable");
         Check(provider.Requests == 0, "Sync list made no model requests");
         await WebUiPasswordAsync(narrow);
 

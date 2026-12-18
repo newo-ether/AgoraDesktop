@@ -128,7 +128,7 @@ public partial class MainWindow
                 async () => await GenerateDrawerTitleAsync(conversation.Id), enabled && !_titleRequests.Contains(conversation.Id)),
             .. SyncMenuEntries(conversation, enabled),
             new("RenameConversation", "Rename", EditGeometry, async () => await RenameConversationAsync(conversation), enabled),
-            new("DeleteConversation", "Delete", DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_generatingConversations.Contains(conversation.Id), true)
+            new("DeleteConversation", ChatDeleteLabel(conversation.Id), DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_generatingConversations.Contains(conversation.Id), true)
         ]);
     }
 
@@ -165,6 +165,7 @@ public partial class MainWindow
 
     private async Task DeleteConversationAsync(StoredConversation conversation)
     {
+        if (await TryTrashSharedChatAsync(conversation.Id)) return;
         var dialog = new WebPageDialog("Delete Chat?", ReducedMotion);
         var body = new TextBlock { Text = "Are you sure you want to delete this conversation? This action cannot be undone.", FontSize = 13,
             LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily };
@@ -184,6 +185,7 @@ public partial class MainWindow
             confirm.Content = new WebCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
             try
             {
+                if (IsSharedChat(conversation.Id)) throw new InvalidOperationException();
                 await DeleteChatAndDraftsAsync(conversation);
                 dialog.CanDismiss = true; dialog.Dismiss();
                 await ReloadAsync();

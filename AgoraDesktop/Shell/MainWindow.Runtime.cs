@@ -57,6 +57,11 @@ public partial class MainWindow
             _conversations = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) == null)
                 .OrderByDescending(c => c.LastUpdated).ThenBy(c => c.Id, StringComparer.Ordinal).ToArray();
             _generatingConversations = data.Generating;
+            if (data.Graph == null && _graph?.Conversation.Id == id && _agentParent == null)
+            {
+                SelectConversation(null);
+                return;
+            }
             _graph = data.Graph;
             if (_graph == null && _agentParent != null && _conversations.FirstOrDefault(c => c.Id == _agentParent) is { } parent)
             {

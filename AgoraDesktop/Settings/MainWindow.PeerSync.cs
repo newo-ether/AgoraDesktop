@@ -157,6 +157,10 @@ public partial class MainWindow
         {
             if (version != _peerPageVersion) return;
             try { await run(); }
+            catch (Agora.Storage.SyncRetentionException)
+            {
+                Notice(Get("Save recovered changes and empty Shared Trash before forgetting this device."));
+            }
             catch (Exception) { Notice(Get("Connection failed")); }
             if (version == _peerPageVersion && _settingsPage == page) RenderPeerSync(page);
         }
@@ -290,6 +294,8 @@ public partial class MainWindow
 
     private void RenderPeerChatList(Page page, PeerSyncService service, int version)
     {
+        var managed = new StackPanel { Spacing = 24, IsVisible = false };
+        page.Body.Children.Add(managed);
         var search = new MaterialSearchField("PeerFilter", _peerFilter, "Search conversations...", true, "Clear search");
         AutomationProperties.SetName(search.Input, Get("Search"));
         var list = new WebDrawerList { Name = "PeerChatList", PlacementEnabled = !ReducedMotion };
@@ -308,7 +314,11 @@ public partial class MainWindow
             {
                 var result = await Task.Run(() => (Ids: service.Shared().Keys.ToHashSet(),
                     Chats: _runtime.Store.ReadConversations(creationOrder: true)));
+                var pair = _runtime.Store.NewChatSync.Pair;
+                if (pair == null) return;
+                var records = await service.ManagedChatsAsync(pair);
                 if (_peerPageVersion != version || current != generation) return;
+                RenderManagedGroups(managed, service, pair, records);
                 shared = result.Ids;
                 chats = result.Chats.Where(c => Agora.Storage.SqliteConversationStore.AgentParent(c) == null)
                     .OrderByDescending(c => c.LastUpdated).ToArray();

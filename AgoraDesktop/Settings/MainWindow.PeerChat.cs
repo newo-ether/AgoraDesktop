@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using Agora.Execution.Sync;
 using Agora.Storage;
@@ -62,7 +63,11 @@ public partial class MainWindow
 
     private async Task ShowPeerDetailsAsync(PeerSyncService service, string id, string title)
     {
-        if (_pageDialog != null || service != _peer) return;
+        if (_pageDialog != null || service != _peer || _runtime.Store.NewChatSync.Pair is not { } pair) return;
+        SyncItem item;
+        try { item = (await service.ManagedChatsAsync(pair)).Single(x => x.Id == id); }
+        catch (Exception) { Notice(Get("Storage unavailable")); return; }
+        if (_pageDialog != null || service != _peer || item.Deleted > 0 || item.Evicted) return;
         var dialog = new WebPageDialog(Get("Sync Details"), ReducedMotion, scaleFromCenter: true);
         var description = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 22 };
         description.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
@@ -74,13 +79,14 @@ public partial class MainWindow
             TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 8) });
         dialog.Section.Children.Add(description);
+        AddPeerActions(dialog, item);
         dialog.Footer.Children.Add(retry);
         dialog.Footer.Children.Add(done);
         dialog.Section.Children.Add(dialog.Footer);
         void Refresh()
         {
             var state = service.Details(id);
-            retry.IsVisible = state != null && service.Enabled && state.Status is not ("Synced" or "Syncing" or "Transferring attachments");
+            retry.IsVisible = state != null && service.Enabled && state.Status is not ("Paused" or "Synced" or "Syncing" or "Transferring attachments");
             if (state == null) { description.Text = Get("On this device"); return; }
             var lines = new List<string>
             {
@@ -109,7 +115,8 @@ public partial class MainWindow
         try
         {
             Refresh();
-            await OpenPageDialogAsync(dialog, done);
+            if (Enum.TryParse<PeerAction>(await OpenPageDialogAsync(dialog, done), out var action))
+                await ManagePeerChatAsync(service, pair, item, action);
         }
         finally { service.Changed -= Changed; }
     }
