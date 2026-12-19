@@ -6,13 +6,21 @@ public sealed partial class SqliteConversationStore
 {
     // The caller holds the conversation mailbox boundary; no network work occurs in this transaction.
     public StoredMessage ContinueToolGeneration(RunEffectIdentity identity, string modelMessageId,
-        JsonObjectPayload modelPatch, IReadOnlyList<StoredMessage> results, string nextModelId, long at)
+        string toolMessageId, JsonObjectPayload roundPayload, JsonObjectPayload aggregatePatch,
+        IReadOnlyList<StoredMessage> results, long at)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        ArgumentNullException.ThrowIfNull(modelPatch);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelMessageId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(toolMessageId);
+        ArgumentNullException.ThrowIfNull(roundPayload);
+        ArgumentNullException.ThrowIfNull(aggregatePatch);
         ArgumentNullException.ThrowIfNull(results);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nextModelId);
-        ValidateCheckpointPatch(modelPatch);
+        if (!toolMessageId.StartsWith("tool_", StringComparison.Ordinal))
+            throw new ArgumentException("Tool continuation requires a tool_ protocol identity.", nameof(toolMessageId));
+        if (results.Any(row => !row.Id.StartsWith("result_", StringComparison.Ordinal)))
+            throw new ArgumentException("Tool continuation results require result_ protocol identities.", nameof(results));
+        ValidateCheckpointPatch(roundPayload);
+        ValidateCheckpointPatch(aggregatePatch);
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
@@ -23,28 +31,27 @@ public sealed partial class SqliteConversationStore
             var model = existing.SingleOrDefault(m => m.Id == modelMessageId);
             if (model is null || model.RunId != run.Id || model.Role != StoredMessageRole.Model || !IsInFlight(model.Status))
                 throw new InvalidOperationException("Tool continuation model is missing or terminal.");
-            var callRow = new StoredMessage(model.Id, model.ConversationId, model.ParentId, model.RunId, model.RunSequence,
-                model.Role, StoredMessageStatus.Success, model.Timestamp, model.ModelName, payload: modelPatch);
-            ValidateToolRound(identity, new[] { callRow }.Concat(results).ToArray());
             long sequence = checked(existing.Where(m => m.RunId == run.Id).Max(m => m.RunSequence) + 1);
-            var assigned = results.Select((row, index) => WithSequence(row, checked(sequence + index))).ToArray();
-            var next = new StoredMessage(nextModelId, run.ConversationId, assigned[^1].Id, run.Id,
-                checked(sequence + assigned.Length), StoredMessageRole.Model, StoredMessageStatus.Sending, at, model.ModelName,
-                payload: new JsonObjectPayload("{\"text\":\"\"}"));
+            var toolParentId = existing.Where(m => m.RunId == run.Id && m.Id.StartsWith("result_", StringComparison.Ordinal))
+                .OrderBy(m => m.RunSequence).LastOrDefault()?.Id ?? model.Id;
+            var callRow = new StoredMessage(toolMessageId, model.ConversationId, toolParentId, model.RunId, sequence,
+                StoredMessageRole.Model, StoredMessageStatus.Success, at, model.ModelName, payload: roundPayload);
+            var assigned = results.Select((row, index) => WithSequence(row, checked(sequence + 1 + index))).ToArray();
+            var round = new[] { callRow }.Concat(assigned).ToArray();
+            ValidateToolRound(identity, round);
             var graph = existing.ToDictionary(m => m.Id, StringComparer.Ordinal);
-            foreach (var row in assigned.Append(next))
+            foreach (var row in round)
                 if (!graph.TryAdd(row.Id, row)) throw new InvalidOperationException("Tool continuation identity is used.");
-            foreach (var row in assigned.Append(next)) ValidateParentChain(row, graph);
+            foreach (var row in round) ValidateParentChain(row, graph);
             CommitAgentReceipts(transaction, identity.ConversationId, assigned, at);
-            ApplyCheckpoint(transaction, model, StoredMessageStatus.Success, modelPatch);
-            foreach (var row in assigned.Append(next)) InsertMessage(transaction, row);
-            WriteSelection(transaction, "message_selections", run.ConversationId, new BranchSelection(model.Id, assigned[^1].Id));
-            WriteSelection(transaction, "message_selections", run.ConversationId, new BranchSelection(assigned[^1].Id, next.Id));
+            ApplyCheckpoint(transaction, model, StoredMessageStatus.Sending, aggregatePatch);
+            foreach (var row in round) InsertMessage(transaction, row);
             Execute(transaction, "UPDATE runs SET current_pass=$pass,checkpoint_at=max(checkpoint_at,$at) WHERE id=$id",
                 ("$pass", checked(identity.Pass + 1)), ("$at", at), ("$id", run.Id));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$id", ("$at", at), ("$id", run.ConversationId));
+            var updated = ReadMessages(transaction, identity.ConversationId).Single(m => m.Id == model.Id);
             CommitChange(transaction, run.ConversationId);
-            return next;
+            return updated;
         }
     }
 }

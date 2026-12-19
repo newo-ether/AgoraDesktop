@@ -17,7 +17,8 @@ public sealed partial class SqliteConversationStore
         WITH RECURSIVE ranked AS MATERIALIZED (
             SELECT m.conversation_id AS cid, m.id, m.parent_id,
               row_number() OVER (PARTITION BY m.conversation_id, m.parent_id
-                ORDER BY CASE WHEN s.child_id=m.id THEN 0 ELSE 1 END, m.timestamp, m.id) AS choice
+                ORDER BY CASE WHEN s.child_id=m.id THEN 0 ELSE 1 END,
+                  CASE WHEN m.id GLOB 'tool_*' OR m.id GLOB 'result_*' THEN 1 ELSE 0 END, m.timestamp, m.id) AS choice
             FROM messages m
             JOIN conversations c ON c.id=m.conversation_id
             LEFT JOIN message_selections s ON s.conversation_id=m.conversation_id

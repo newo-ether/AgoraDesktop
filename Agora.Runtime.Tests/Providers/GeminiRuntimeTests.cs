@@ -51,7 +51,8 @@ public sealed class GeminiRuntimeTests
         var final = graph.Messages.Single(row => row.Role == StoredMessageRole.Model && row.Payload.Element.GetProperty("text").GetString() == "gemini answer");
         Assert.Equal(15, final.Payload.Element.GetProperty("tokenCount").GetInt32());
         Assert.Equal(2, final.Payload.Element.GetProperty("reasoningTokenCount").GetInt32());
-        var switched = await OpenAiChatContext.CompileAsync(graph, final.ParentId!,
+        var toolResult = graph.Messages.Single(row => row.Id.StartsWith("result_", StringComparison.Ordinal));
+        var switched = await OpenAiChatContext.CompileAsync(graph, toolResult.Id,
             new OpenAiChatConfiguration(server.Endpoint, "gemini-3-another", protocol: ProviderProtocol.Gemini), TestContext.Current.CancellationToken);
         Assert.Contains("Archived tool result", switched.Payload.GetRawText());
         Assert.DoesNotContain("opaque-gemini", switched.Payload.GetRawText());

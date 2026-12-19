@@ -44,7 +44,8 @@ public sealed class AnthropicRuntimeTests
         var final = graph.Messages.Single(row => row.Role == StoredMessageRole.Model && row.Payload.Element.GetProperty("text").GetString() == "anthropic answer");
         Assert.Equal(17, final.Payload.Element.GetProperty("tokenCount").GetInt32());
         Assert.Equal(4, final.Payload.Element.GetProperty("cachedInputTokenCount").GetInt32());
-        var switched = await OpenAiChatContext.CompileAsync(graph, final.ParentId!,
+        var toolResult = graph.Messages.Single(row => row.Id.StartsWith("result_", StringComparison.Ordinal));
+        var switched = await OpenAiChatContext.CompileAsync(graph, toolResult.Id,
             new OpenAiChatConfiguration(server.Endpoint, "another-model", options: config.Options, protocol: ProviderProtocol.Anthropic), TestContext.Current.CancellationToken);
         Assert.DoesNotContain("opaque-signature", switched.Payload.GetRawText());
         Assert.Contains("Archived tool result", switched.Payload.GetRawText());

@@ -13,6 +13,7 @@ public sealed partial class OpenAiChatGeneration
     private async Task<ExecutionOutcome> ExecuteAsync(ExecutionContext context, OpenAiChatConfiguration configuration,
         AgentToolRegistry? tools)
     {
+        var committedSegments = new JsonArray();
         while (true)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
@@ -22,11 +23,14 @@ public sealed partial class OpenAiChatGeneration
             var admission = await context.DispatchAsync(new ConversationCommand.ProviderPassRequested(effect)).ConfigureAwait(false);
             RequireEffect<RunEffect.StartProviderPass>(admission, context);
             var imagePass = configuration.BeginImagePass(context);
+            if (imagePass.PassTranscription is { } transcription) transcription.PriorSegments = committedSegments;
             async Task<OpenAiChatRequest> Compile(CancellationToken token)
             {
                 var graph = store.ReadSnapshot(identity.ConversationId) ?? throw new InvalidDataException("Generation graph is missing.");
                 var model = graph.Messages.Single(m => m.Id == context.ModelMessageId);
-                var payload = await OpenAiChatContext.CompileBodyAsync(graph, model.ParentId!, imagePass, token,
+                var contextParentId = graph.Messages.Any(m => m.ParentId == model.Id && m.RunId == model.RunId &&
+                    m.Id.StartsWith("tool_", StringComparison.Ordinal)) ? model.Id : model.ParentId!;
+                var payload = await OpenAiChatContext.CompileBodyAsync(graph, contextParentId, imagePass, token,
                     tools is null ? null : System.Text.Json.JsonSerializer.SerializeToElement(tools.Definitions())).ConfigureAwait(false);
                 if (tools is not null)
                 {
@@ -56,7 +60,7 @@ public sealed partial class OpenAiChatGeneration
                 var rejected = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(
                     effect, ProviderPassResult.Failed)).ConfigureAwait(false);
                 RequireEffect<RunEffect.ProviderPassAccepted>(rejected, context);
-                var failure = new ProviderOutputAccumulator { Transcriptions = imagePass.PassTranscription?.Segments };
+                var failure = new ProviderOutputAccumulator { PriorSegments = committedSegments, Transcriptions = imagePass.PassTranscription?.Segments };
                 var kind = error is IOException ? ProviderFailureKind.Api : ProviderFailureKind.Protocol;
                 failure.Accept(new ProviderStreamEvent.Failed(new(kind, error.Message)));
                 return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, failure.Snapshot());
@@ -69,7 +73,7 @@ public sealed partial class OpenAiChatGeneration
             }
             var output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
                 retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments,
-                reauthorize: imagePass.AccountTransport?.ReauthorizeAsync).ConfigureAwait(false);
+                reauthorize: imagePass.AccountTransport?.ReauthorizeAsync, priorSegments: committedSegments).ConfigureAwait(false);
             var snapshot = output.Snapshot().Element;
             var hasText = snapshot.TryGetProperty("text", out var text) && !string.IsNullOrWhiteSpace(text.GetString());
             var hasThought = snapshot.TryGetProperty("thoughts", out var thought) && !string.IsNullOrWhiteSpace(thought.GetString());
@@ -99,6 +103,7 @@ public sealed partial class OpenAiChatGeneration
             }
             var batch = RequireEffect<RunEffect.ExecuteToolBatch>(
                 await context.DispatchAsync(new ConversationCommand.ToolBatchRequested(effect)).ConfigureAwait(false), context);
+            var toolId = "tool_" + Guid.NewGuid().ToString("N");
             var rows = new List<StoredMessage>();
             var acknowledgements = new HashSet<ShellAcknowledgement>();
             foreach (var call in output.ReadyTools)
@@ -122,17 +127,32 @@ public sealed partial class OpenAiChatGeneration
                 if (value.ShellReceipt is { } receipt) acknowledgements.Add(receipt);
                 var payload = new JsonObject { ["text"] = "", ["segments"] = new JsonArray(new JsonObject
                 {
-                    ["type"] = "tool", ["toolCallId"] = call.Id, ["toolName"] = call.Name,
+                    ["type"] = "tool", ["toolCallId"] = call.Id, ["toolName"] = call.Name, ["toolRoundId"] = toolId,
                     ["toolResult"] = ShellToolText.Render(call.Name, call.Arguments, value.Content), ["toolState"] = value.IsError ? "failed" : "succeeded"
                 }) };
-                rows.Add(new StoredMessage(Guid.NewGuid().ToString("N"), identity.ConversationId, context.ModelMessageId,
+                rows.Add(new StoredMessage("result_" + Guid.NewGuid().ToString("N"), identity.ConversationId, toolId,
                     identity.RunId, 0, StoredMessageRole.User, StoredMessageStatus.Success,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), payload: new JsonObjectPayload(payload.ToJsonString())));
             }
+            var roundPayload = output.PassSnapshot();
+            var nextCommitted = AppendCommittedRound(committedSegments, roundPayload, toolId);
+            var aggregatePatch = new JsonObjectPayload(new JsonObject
+            {
+                ["text"] = "",
+                ["thoughts"] = "",
+                ["retryAttempt"] = 0,
+                ["segments"] = nextCommitted.DeepClone(),
+                ["responseItems"] = new JsonArray(),
+                ["anthropicBlocks"] = new JsonArray(),
+                ["geminiParts"] = new JsonArray(),
+                ["deepSeekCalls"] = null,
+                ["deepSeekThought"] = ""
+            }.ToJsonString());
             var commit = RequireEffect<RunEffect.CommitToolRound>(
                 await context.DispatchAsync(new ConversationCommand.ToolBatchCompleted(batch.Identity)).ConfigureAwait(false), context);
-            if (!await context.ContinueToolsAsync(commit.Identity, output.Snapshot(), rows).ConfigureAwait(false))
+            if (!await context.ContinueToolsAsync(commit.Identity, toolId, roundPayload, aggregatePatch, rows).ConfigureAwait(false))
                 throw new OperationCanceledException("Tool continuation lost its execution owner.", context.CancellationToken);
+            committedSegments = nextCommitted;
             // Acknowledge only after the full structured result crossed the durable tool boundary.
             if (acknowledgements.Count > 0)
                 await Task.WhenAll(acknowledgements.Select(a => a.SendAsync(context.CancellationToken))).ConfigureAwait(false);
@@ -140,6 +160,27 @@ public sealed partial class OpenAiChatGeneration
             if (ToolBoundaryPreparation is { } prepare)
                 await prepare(context, configuration, tools).ConfigureAwait(false);
         }
+    }
+
+    private static JsonArray AppendCommittedRound(JsonArray prior, JsonObjectPayload roundPayload, string toolRoundId)
+    {
+        var result = new JsonArray();
+        foreach (var item in prior) result.Add(item?.DeepClone());
+        if (JsonNode.Parse(roundPayload.Json)?["segments"] is JsonArray roundSegments)
+        {
+            foreach (var item in roundSegments.OfType<JsonObject>())
+            {
+                if (item["type"]?.GetValue<string>() == "tool")
+                {
+                    var stub = new JsonObject { ["type"] = "tool", ["toolRoundId"] = toolRoundId };
+                    foreach (var field in new[] { "toolCallId", "toolName", "toolDisplayName", "toolTarget", "toolState", "durationMs" })
+                        if (item[field] is { } value) stub[field] = value.DeepClone();
+                    result.Add(stub);
+                }
+                else result.Add(item.DeepClone());
+            }
+        }
+        return result;
     }
 
     private static T RequireEffect<T>(Transition transition, ExecutionContext context) where T : RunEffect

@@ -192,13 +192,29 @@ public sealed partial class SqliteConversationStore
                     .Select(r => new BranchSelection(Parent(r.ParentId), local[r.Id])),
                 newRuns.OrderBy(r => r.Id, StringComparer.Ordinal)
                     .Select(r => new BranchSelection(Parent(r.ParentId), local[r.Id])));
-            // Parallel results can be siblings. Prefer the path that reaches the
-            // assistant's continuation only when the reader has no selection yet.
+            // Parallel results can be siblings, and protocol side-chains attach below visible answers.
+            // Only write default selections along paths that reach a visible message, preferring
+            // the branch that continues to a visible descendant.
+            var allRows = oldRows.Values.Concat(newRows).ToDictionary(row => row.Id, StringComparer.Ordinal);
+            bool IsSyncProtocol(SyncMessage row) =>
+                details.GetValueOrDefault(row.Id)?["kind"]?.GetValue<string>() is "tool" or "result" ||
+                local[row.Id].StartsWith("tool_", StringComparison.Ordinal) ||
+                local[row.Id].StartsWith("result_", StringComparison.Ordinal);
+            var branchBearing = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in allRows.Values)
+            {
+                if (IsSyncProtocol(row)) continue;
+                string? cursor = row.Id;
+                while (cursor is not null && branchBearing.Add(cursor))
+                    cursor = allRows.TryGetValue(cursor, out var current) ? current.ParentId : null;
+            }
             var continued = newRows.Select(row => row.ParentId).ToHashSet();
             FillGaps("message_selections",
-                oldRows.Values.OrderBy(m => m.Timestamp).ThenBy(m => local[m.Id], StringComparer.Ordinal)
+                oldRows.Values.Where(m => branchBearing.Contains(m.Id))
+                    .OrderBy(m => m.Timestamp).ThenBy(m => local[m.Id], StringComparer.Ordinal)
                     .Select(m => new BranchSelection(Parent(m.ParentId), local[m.Id])),
-                newRows.OrderBy(m => !continued.Contains(m.Id) && details.GetValueOrDefault(m.Id)?["kind"]?.GetValue<string>() == "result")
+                newRows.Where(m => branchBearing.Contains(m.Id))
+                    .OrderBy(m => !continued.Contains(m.Id) && details.GetValueOrDefault(m.Id)?["kind"]?.GetValue<string>() == "result")
                     .ThenBy(m => m.Id, StringComparer.Ordinal)
                     .Select(m => new BranchSelection(Parent(m.ParentId), local[m.Id])));
 

@@ -19,6 +19,8 @@ public sealed partial class SqliteConversationStore
             var child = messages.SingleOrDefault(row => row.Id == childId);
             if (child is null || child.ParentId != expected.ParentId || child.Role != expected.Role ||
                 expected.ConversationId != conversationId ||
+                child.Id.StartsWith("tool_", StringComparison.Ordinal) || expected.Id.StartsWith("tool_", StringComparison.Ordinal) ||
+                child.Id.StartsWith("result_", StringComparison.Ordinal) || expected.Id.StartsWith("result_", StringComparison.Ordinal) ||
                 child.Role == StoredMessageRole.User && (HasToolSegments(child) || HasToolSegments(expected)) ||
                 child.Id.StartsWith("compact_", StringComparison.Ordinal) || expected.Id.StartsWith("compact_", StringComparison.Ordinal))
                 throw new ArgumentException("Branch selection requires an ordinary sibling.", nameof(childId));
@@ -110,6 +112,7 @@ public sealed partial class SqliteConversationStore
             if (!removed.Contains(edge.ChildId)) { result.Add(edge); continue; }
             var old = rows.Single(row => row.Id == edge.ChildId);
             var siblings = rows.Where(row => row.ParentId == old.ParentId && row.Role == old.Role &&
+                !row.Id.StartsWith("tool_", StringComparison.Ordinal) && !row.Id.StartsWith("result_", StringComparison.Ordinal) &&
                 (row.Role == StoredMessageRole.Model || !HasToolSegments(row)))
                 .OrderBy(row => row.Timestamp).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
             int index = Array.FindIndex(siblings, row => row.Id == old.Id);

@@ -90,15 +90,16 @@ public sealed class ExecutionContext
     public CancellationToken CancellationToken { get; }
     private readonly Func<StoredMessageStatus, JsonObjectPayload, Task<bool>> checkpoint;
     private readonly Func<ConversationCommand, Task<Transition>> dispatch;
-    private readonly Func<RunEffectIdentity, JsonObjectPayload, IReadOnlyList<StoredMessage>, Task<bool>> continueTools;
+    private readonly Func<RunEffectIdentity, string, JsonObjectPayload, JsonObjectPayload, IReadOnlyList<StoredMessage>, Task<bool>> continueTools;
     public Task<bool> CheckpointAsync(StoredMessageStatus status, JsonObjectPayload patch) => checkpoint(status, patch);
     internal Task<Transition> DispatchAsync(ConversationCommand command) => dispatch(command);
-    internal Task<bool> ContinueToolsAsync(RunEffectIdentity commit, JsonObjectPayload patch, IReadOnlyList<StoredMessage> results)
-        => continueTools(commit, patch, results);
+    internal Task<bool> ContinueToolsAsync(RunEffectIdentity commit, string toolMessageId, JsonObjectPayload roundPayload,
+        JsonObjectPayload aggregatePatch, IReadOnlyList<StoredMessage> results)
+        => continueTools(commit, toolMessageId, roundPayload, aggregatePatch, results);
     internal void Advance(RunEffectIdentity identity, string modelMessageId) { Identity = identity; ModelMessageId = modelMessageId; }
     internal ExecutionContext(RunEffectIdentity identity, string modelMessageId, CancellationToken cancellationToken,
         Func<StoredMessageStatus, JsonObjectPayload, Task<bool>> checkpoint, Func<ConversationCommand, Task<Transition>> dispatch,
-        Func<RunEffectIdentity, JsonObjectPayload, IReadOnlyList<StoredMessage>, Task<bool>> continueTools)
+        Func<RunEffectIdentity, string, JsonObjectPayload, JsonObjectPayload, IReadOnlyList<StoredMessage>, Task<bool>> continueTools)
     {
         Identity = identity;
         ModelMessageId = modelMessageId;

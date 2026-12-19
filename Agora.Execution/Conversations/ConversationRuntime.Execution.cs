@@ -57,7 +57,7 @@ public sealed partial class ConversationRuntime
             catch (ToolBoundaryHandoff)
             {
                 outcome = new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted,
-                    new JsonObjectPayload("{\"text\":\"\"}"), markUnread: false);
+                    JsonObjectPayload.Empty, markUnread: false);
             }
             catch (Exception error)
             {

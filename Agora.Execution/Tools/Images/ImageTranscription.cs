@@ -70,6 +70,7 @@ internal sealed class ImageTranscription(ExecutionContext context, Func<OpenAiCh
     internal bool TryRead(string row, int index, out (int Count, string Text) batch) =>
         descriptions.TryGetValue((row, index), out batch);
     internal JsonArray Segments { get; } = [];
+    internal JsonArray? PriorSegments { get; set; }
 
     internal void Restore(IEnumerable<StoredMessage> selected)
     {
@@ -102,7 +103,10 @@ internal sealed class ImageTranscription(ExecutionContext context, Func<OpenAiCh
         async Task Publish()
         {
             token.ThrowIfCancellationRequested();
-            var blocks = Segments.DeepClone().AsArray();
+            var blocks = new JsonArray();
+            if (PriorSegments is { Count: > 0 })
+                foreach (var item in PriorSegments) blocks.Add(item?.DeepClone());
+            foreach (var item in Segments) blocks.Add(item?.DeepClone());
             blocks.Add(new JsonObject { ["type"] = "answer", ["content"] = "" });
             var patch = new JsonObject { ["text"] = "", ["segments"] = blocks };
             if (!await context.CheckpointAsync(StoredMessageStatus.Transcribing,

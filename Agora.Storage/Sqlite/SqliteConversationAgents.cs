@@ -102,7 +102,7 @@ public sealed partial class SqliteConversationStore
     {
         var chat = ReadConversation(tx, id);
         if (AgentParent(chat) == null) return;
-        var message = rows.Where(m => m.Role == StoredMessageRole.Model).MaxBy(m => m.RunSequence);
+        var message = rows.Where(m => m.Role == StoredMessageRole.Model && !m.Id.StartsWith("tool_", StringComparison.Ordinal)).MaxBy(m => m.RunSequence);
         var body = message?.Payload.Element;
         var text = body?.TryGetProperty("text", out var raw) == true && raw.ValueKind == JsonValueKind.String ? raw.GetString() : "";
         var failed = status == RunStatus.Failed;

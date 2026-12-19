@@ -15,7 +15,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
     internal async Task<ProviderOutputAccumulator> ReadPassAsync(ExecutionContext context, OpenAiChatRequest request,
         Func<string, string>? textProjection = null, bool retry = false,
         Func<CancellationToken, Task<OpenAiChatRequest>>? recompile = null, JsonArray? transcriptions = null,
-        Func<CancellationToken, Task<bool>>? reauthorize = null)
+        Func<CancellationToken, Task<bool>>? reauthorize = null, JsonArray? priorSegments = null)
     {
         var output = new ProviderOutputAccumulator(textProjection, request.ResponsesApi ? request.Endpoint.AbsoluteUri : null,
             request.ResponsesApi ? request.Payload.GetProperty("model").GetString() : null,
@@ -23,6 +23,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             request.Protocol == ProviderProtocol.Anthropic ? request.Payload.GetProperty("model").GetString() : null,
             request.Protocol == ProviderProtocol.Gemini ? request.Endpoint.AbsoluteUri : null,
             request.Protocol == ProviderProtocol.Gemini ? request.Payload.GetProperty("model").GetString() : null);
+        output.PriorSegments = priorSegments;
         output.Transcriptions = transcriptions;
         if (request.HasDeepSeekSearch) output.DeepSeekEndpoint = request.Endpoint.AbsoluteUri;
         var events = retry ? client.StreamWithRetryAsync(recompile ?? (_ => Task.FromResult(request)), context.CancellationToken, reauthorize: reauthorize)
@@ -73,6 +74,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     private JsonElement? metadata;
     private int retryAttempt;
     internal string? DeepSeekEndpoint { get; set; }
+    internal JsonArray? PriorSegments { get; set; }
     internal JsonArray? Transcriptions { get; set; }
     public bool Completed { get; private set; }
     public bool HasHostedOutput => hosted.Count != 0;
@@ -216,7 +218,9 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
             value.TryGetInt64(out var count) && count >= 0) counters[targetName] = count;
     }
 
-    public JsonObjectPayload Snapshot()
+    public JsonObjectPayload PassSnapshot() => Snapshot(includePrior: false);
+
+    public JsonObjectPayload Snapshot(bool includePrior = true)
     {
         var result = new JsonObject { ["text"] = textProjection?.Invoke(text.ToString()) ?? text.ToString(), ["thoughts"] = thoughts.ToString(),
             ["retryAttempt"] = retryAttempt, ["segments"] = segments.DeepClone() };
@@ -240,6 +244,11 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
             result["thoughts"] = "";
             result["segments"] = new JsonArray(segments.OfType<JsonObject>()
                 .Where(segment => segment["type"]?.GetValue<string>() == "error").Select(segment => segment.DeepClone()).ToArray());
+        }
+        if (includePrior && PriorSegments is { Count: > 0 })
+        {
+            var all = result["segments"]!.AsArray();
+            for (int i = PriorSegments.Count - 1; i >= 0; i--) all.Insert(0, PriorSegments[i]?.DeepClone());
         }
         if (DeepSeekEndpoint != null)
         {

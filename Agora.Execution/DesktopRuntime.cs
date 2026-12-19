@@ -145,6 +145,15 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
 
     public static IReadOnlyList<StoredMessage> SelectedMessages(DurableGraphSnapshot graph)
     {
+        var byId = graph.Messages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var branchBearing = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in graph.Messages)
+        {
+            if (!IsVisibleMessage(row)) continue;
+            string? cursor = row.Id;
+            while (cursor is not null && branchBearing.Add(cursor))
+                cursor = byId.TryGetValue(cursor, out var current) ? current.ParentId : null;
+        }
         var result = new List<StoredMessage>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? parent = null;
@@ -152,10 +161,19 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         {
             var children = graph.Messages.Where(m => m.ParentId == parent).ToArray();
             if (children.Length == 0) break;
+            var candidates = children.Where(m => branchBearing.Contains(m.Id)).ToArray();
+            if (candidates.Length == 0) break;
             var selection = graph.MessageSelections.SingleOrDefault(s => s.ParentId == parent);
-            var child = selection is null ? children.OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).First() :
-                children.SingleOrDefault(m => m.Id == selection.ChildId)
+            StoredMessage child;
+            if (selection is null)
+                child = candidates.OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).First();
+            else
+            {
+                var matched = children.SingleOrDefault(m => m.Id == selection.ChildId)
                     ?? throw new InvalidDataException("Selected message edge is missing.");
+                child = branchBearing.Contains(matched.Id) ? matched
+                    : candidates.OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).First();
+            }
             if (!seen.Add(child.Id)) throw new InvalidDataException("Selected message path is cyclic.");
             result.Add(child);
             parent = child.Id;

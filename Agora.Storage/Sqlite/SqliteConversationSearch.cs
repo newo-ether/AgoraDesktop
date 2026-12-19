@@ -44,7 +44,8 @@ public sealed partial class SqliteConversationStore
         branch.CommandText = """
             WITH RECURSIVE ranked AS MATERIALIZED (
                 SELECT m.id,m.parent_id,row_number() OVER (
-                    PARTITION BY m.parent_id ORDER BY CASE WHEN s.child_id=m.id THEN 0 ELSE 1 END,m.timestamp,m.id
+                    PARTITION BY m.parent_id ORDER BY CASE WHEN s.child_id=m.id THEN 0 ELSE 1 END,
+                        CASE WHEN m.id GLOB 'tool_*' OR m.id GLOB 'result_*' THEN 1 ELSE 0 END,m.timestamp,m.id
                 ) AS choice
                 FROM messages m LEFT JOIN message_selections s
                   ON s.conversation_id=m.conversation_id AND ifnull(s.parent_id,'')=ifnull(m.parent_id,'')
@@ -56,9 +57,10 @@ public sealed partial class SqliteConversationStore
             )
             SELECT m.id,coalesce(json_extract(m.payload,'$.text'),'')
             FROM selected s JOIN messages m ON m.id=s.id AND m.conversation_id=$chat
-            WHERE m.role<>0 OR NOT EXISTS (
+            WHERE m.id NOT GLOB 'tool_*' AND m.id NOT GLOB 'result_*'
+              AND (m.role<>0 OR NOT EXISTS (
                 SELECT 1 FROM json_each(m.payload,'$.segments') part
-                WHERE CASE WHEN part.type='object' THEN json_type(part.value,'$.toolResult') IS NOT NULL END)
+                WHERE CASE WHEN part.type='object' THEN json_type(part.value,'$.toolResult') IS NOT NULL END))
             ORDER BY s.position
             """;
         var id = branch.Parameters.Add("$chat", SqliteType.Text);

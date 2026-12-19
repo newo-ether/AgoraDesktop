@@ -75,13 +75,35 @@ public static partial class OpenAiChatContext
             next = row.ParentId;
         }
         path.Reverse();
-        configuration.PassTranscription?.Restore(path);
+        var protocolChildren = graph.Messages
+            .Where(m => m.Id.StartsWith("tool_", StringComparison.Ordinal) || m.Id.StartsWith("result_", StringComparison.Ordinal))
+            .ToLookup(m => m.ParentId);
+        if (configuration.PassTranscription is not null)
+        {
+            var restoreRows = new List<StoredMessage>(path);
+            var seenRestore = path.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+            void CollectProtocol(string parentId, string runId)
+            {
+                foreach (var child in protocolChildren[parentId].Where(c => c.RunId == runId)
+                    .OrderBy(c => c.RunSequence).ThenBy(c => c.Timestamp).ThenBy(c => c.Id, StringComparer.Ordinal))
+                {
+                    if (!seenRestore.Add(child.Id)) continue;
+                    restoreRows.Add(child);
+                    CollectProtocol(child.Id, runId);
+                }
+            }
+            foreach (var row in path)
+                if (!row.Id.StartsWith("tool_", StringComparison.Ordinal) && !row.Id.StartsWith("result_", StringComparison.Ordinal))
+                    CollectProtocol(row.Id, row.RunId);
+            configuration.PassTranscription.Restore(restoreRows);
+        }
         var messages = new JsonArray();
         var projection = await configuration.ResolvePromptAsync(cancellationToken).ConfigureAwait(false);
         var prompt = projection.System;
         cancellationToken.ThrowIfCancellationRequested();
         if (!string.IsNullOrEmpty(prompt)) messages.Add(new JsonObject { ["role"] = "system", ["content"] = prompt });
         var emitted = new HashSet<string>(StringComparer.Ordinal);
+        bool hasUserAfterCompact = false;
         void Track(JsonNode node, string id)
         {
             if (sources is null) return;
@@ -94,27 +116,34 @@ public static partial class OpenAiChatContext
             AddOrdinary(messages, role, text); Track(messages[^1]!, id);
         }
         void Append(JsonObject message, string id) { messages.Add(message); Track(message, id); }
-        foreach (var row in path)
+        async Task EmitRowAsync(StoredMessage row, bool stripCommittedTools, bool afterCompact)
         {
-            if (!emitted.Add(row.Id)) continue;
+            if (!emitted.Add(row.Id)) return;
             if (IsCompact(row))
             {
                 if (row.Status == StoredMessageStatus.Success)
                     Ordinary("user", "<context_summary>\n" + Text(row.Payload.Element, "text") + "\n</context_summary>" +
                         configuration.Plan?.Render(row.Payload.Element), row.Id);
-                continue;
+                return;
             }
             var payload = row.Payload.Element;
-            var tools = ToolSegments(payload).ToArray();
+            var allTools = ToolSegments(payload).ToArray();
+            var tools = stripCommittedTools
+                ? allTools.Where(t => !t.TryGetProperty("toolRoundId", out _)).ToArray()
+                : allTools;
             // A peer can use a different tool protocol or only keep the visible
             // result. Retain its historical text without reconstructing live calls.
             if (payload.TryGetProperty("syncHistory", out var synced) && synced.ValueKind == JsonValueKind.True &&
+                (!stripCommittedTools || tools.Length != 0) &&
                 AppendSyncedHistory(row, payload, Ordinary))
-                continue;
+            {
+                if (afterCompact && row.Role == StoredMessageRole.User) hasUserAfterCompact = true;
+                return;
+            }
             if (tools.Length != 0 && accountPendingTools && graph.Runs.Any(run => run.Id == row.RunId && run.IsLive))
             {
                 Ordinary("assistant", Text(payload, "text") + "\n" + ArchivedTools(tools), row.Id);
-                continue;
+                return;
             }
             if (tools.Length != 0 && row.Role == StoredMessageRole.Model &&
                 row.Status is StoredMessageStatus.Error or StoredMessageStatus.Stopped)
@@ -122,7 +151,7 @@ public static partial class OpenAiChatContext
                 // Interrupted calls are historical facts, not replayable protocol requests.
                 Ordinary("assistant", TerminalText(row, Text(payload, "text") +
                     "\n\n[Interrupted tool round]\n" + ArchivedTools(tools)), row.Id);
-                continue;
+                return;
             }
             if (tools.Length != 0)
             {
@@ -151,6 +180,7 @@ public static partial class OpenAiChatContext
                     var media = await ImageContentAsync("[Tool result images]", JsonSerializer.SerializeToElement(paths),
                         configuration.MediaRoot, cancellationToken, accountPendingTools, row.Id, configuration.PassTranscription).ConfigureAwait(false);
                     Append(new JsonObject { ["role"] = "user", ["content"] = media }, row.Id);
+                    if (afterCompact) hasUserAfterCompact = true;
                 }
                 if (!CompatibleSignedRound(row, configuration))
                 {
@@ -158,10 +188,11 @@ public static partial class OpenAiChatContext
                     foreach (var result in results)
                     {
                         emitted.Add(result.Id);
+                        if (afterCompact) hasUserAfterCompact = true;
                         Ordinary("user", "[Archived tool result]\n" + result.Payload.Json, result.Id);
                     }
                     await AppendToolImages().ConfigureAwait(false);
-                    continue;
+                    return;
                 }
                 var assistant = new JsonObject { ["role"] = "assistant", ["content"] = Text(payload, "text"), ["tool_calls"] = calls };
                 AttachProtocolHistory(assistant, row, configuration);
@@ -169,16 +200,18 @@ public static partial class OpenAiChatContext
                 foreach (var result in results)
                 {
                     emitted.Add(result.Id);
+                    if (afterCompact) hasUserAfterCompact = true;
                     var tool = ToolSegments(result.Payload.Element).Single();
                     Append(new JsonObject { ["role"] = "tool", ["tool_call_id"] = Text(tool, "toolCallId"),
                         ["content"] = Text(tool, "toolResult") }, result.Id);
                 }
                 await AppendToolImages().ConfigureAwait(false);
-                continue;
+                return;
             }
             var text = projection.Project(row, Text(payload, "text"));
             if (row.Role == StoredMessageRole.User)
             {
+                if (afterCompact) hasUserAfterCompact = true;
                 text = AppendFileText(text, payload);
                 if (path.Count != 0 && IsCompact(path[0]) && !row.Id.StartsWith("result_", StringComparison.Ordinal))
                     text += configuration.Plan?.Render(payload);
@@ -192,12 +225,51 @@ public static partial class OpenAiChatContext
             var ordinary = new JsonObject { ["role"] = row.Role == StoredMessageRole.User ? "user" : "assistant", ["content"] = content };
             AttachProtocolHistory(ordinary, row, configuration);
             projection.ProjectGeminiHistory(ordinary, row, Text(payload, "text"));
+            if (stripCommittedTools && row.Role == StoredMessageRole.Model && row.Status == StoredMessageStatus.Success &&
+                string.IsNullOrWhiteSpace(text) && string.IsNullOrWhiteSpace(Text(payload, "thoughts")) &&
+                !HasRichProtocolItems(ordinary))
+                return;
             if (content is JsonArray || HasProtocolHistory(ordinary)) Append(ordinary, row.Id);
             else Ordinary(row.Role == StoredMessageRole.User ? "user" : "assistant", text, row.Id);
         }
+        async Task EmitProtocolSubtreeAsync(StoredMessage node, string runId, bool afterCompact)
+        {
+            if (node.RunId != runId) return;
+            await EmitRowAsync(node, stripCommittedTools: false, afterCompact).ConfigureAwait(false);
+            foreach (var child in protocolChildren[node.Id].Where(c => c.RunId == runId)
+                .OrderBy(c => c.RunSequence).ThenBy(c => c.Timestamp).ThenBy(c => c.Id, StringComparer.Ordinal))
+                await EmitProtocolSubtreeAsync(child, runId, afterCompact).ConfigureAwait(false);
+        }
+        for (int i = 0; i < path.Count; i++)
+        {
+            var row = path[i];
+            bool afterCompact = i > 0;
+            bool isProtocol = row.Id.StartsWith("tool_", StringComparison.Ordinal) || row.Id.StartsWith("result_", StringComparison.Ordinal);
+            if (isProtocol)
+            {
+                await EmitRowAsync(row, stripCommittedTools: false, afterCompact).ConfigureAwait(false);
+                continue;
+            }
+            if (i + 1 < path.Count && path[i + 1].RunId == row.RunId &&
+                (path[i + 1].Id.StartsWith("tool_", StringComparison.Ordinal) || path[i + 1].Id.StartsWith("result_", StringComparison.Ordinal)))
+                continue;
+            var toolRoots = protocolChildren[row.Id]
+                .Where(c => c.RunId == row.RunId && c.Id.StartsWith("tool_", StringComparison.Ordinal))
+                .OrderBy(c => c.RunSequence).ThenBy(c => c.Timestamp).ThenBy(c => c.Id, StringComparer.Ordinal)
+                .ToArray();
+            foreach (var root in toolRoots)
+                await EmitProtocolSubtreeAsync(root, row.RunId, afterCompact).ConfigureAwait(false);
+            if (toolRoots.Length > 0 && IsInFlight(row.Status))
+            {
+                if (accountPendingTools)
+                    await EmitRowAsync(row, stripCommittedTools: true, afterCompact).ConfigureAwait(false);
+                continue;
+            }
+            await EmitRowAsync(row, stripCommittedTools: toolRoots.Length > 0, afterCompact).ConfigureAwait(false);
+        }
         if (configuration.InitialUserPrompt is not null)
             messages.Add(new JsonObject { ["role"] = "user", ["content"] = configuration.InitialUserPrompt });
-        else if (path.Count > 0 && IsCompact(path[0]) && !path.Skip(1).Any(m => m.Role == StoredMessageRole.User && !IsCompact(m)))
+        else if (path.Count > 0 && IsCompact(path[0]) && !hasUserAfterCompact)
             AddOrdinary(messages, "user", "Please continue.");
         if (configuration.ReplayReasoning && configuration.Protocol == ProviderProtocol.OpenAiChat)
             foreach (var message in messages.OfType<JsonObject>())
@@ -285,15 +357,19 @@ public static partial class OpenAiChatContext
         return safe;
     }));
 
+    private static bool IsInFlight(StoredMessageStatus status) => status is StoredMessageStatus.Sending or
+        StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Transcribing;
     private static bool IsCompact(StoredMessage message) => message.Id.StartsWith("compact_", StringComparison.Ordinal);
     private static string Text(JsonElement value, string name) => value.TryGetProperty(name, out var field) &&
         field.ValueKind == JsonValueKind.String ? field.GetString()! : "";
     private static IEnumerable<JsonElement> ToolSegments(JsonElement payload) =>
         payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
             ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object && Text(s, "type") == "tool").ToArray() : [];
-    private static bool HasProtocolHistory(JsonObject value) => value.ContainsKey("agora_response_items") ||
+    private static bool HasRichProtocolItems(JsonObject value) => value.ContainsKey("agora_response_items") ||
         value.ContainsKey("agora_anthropic_blocks") || value.ContainsKey("agora_gemini_parts") ||
-        value.ContainsKey("server_tool_calls") || value.ContainsKey("reasoning_content");
+        value.ContainsKey("server_tool_calls");
+    private static bool HasProtocolHistory(JsonObject value) => HasRichProtocolItems(value) ||
+        value.ContainsKey("reasoning_content");
     private static void AddOrdinary(JsonArray messages, string role, string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;

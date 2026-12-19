@@ -52,7 +52,10 @@ public sealed partial class DesktopRuntime
 
     private static JsonObjectPayload RemapRoundReferences(StoredMessage row, IReadOnlyDictionary<string, string> ids)
     {
-        if (!HasRoundReferences(row)) return row.Payload;
+        if (!row.Payload.Element.TryGetProperty("segments", out var segments) || segments.ValueKind != JsonValueKind.Array ||
+            !segments.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object &&
+                s.TryGetProperty("toolRoundId", out var id) && id.ValueKind == JsonValueKind.String))
+            return row.Payload;
         var payload = JsonNode.Parse(row.Payload.Json)!.AsObject();
         foreach (var item in payload["segments"]!.AsArray().OfType<JsonObject>())
         {

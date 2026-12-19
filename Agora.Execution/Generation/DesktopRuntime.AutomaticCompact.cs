@@ -39,7 +39,7 @@ public sealed partial class DesktopRuntime
         try
         {
             compact = await PrepareAutomaticCompactAsync(context.Identity.ConversationId, configuration,
-                model.ParentId, allowLiveRun: true).ConfigureAwait(false);
+                model.Id, allowLiveRun: true).ConfigureAwait(false);
         }
         catch
         {

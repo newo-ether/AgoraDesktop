@@ -8,10 +8,11 @@ public sealed partial class ConversationRuntime
     private ExecutionContext CreateContext(AcceptedRun work) => new(work.CurrentIdentity, work.CurrentModelId,
         work.Cancellation.Token, (status, patch) => QueueCheckpointAsync(work, status, patch),
         command => InvokeOwnedAsync(() => Apply(command)),
-        (commit, patch, results) => ContinueToolsAsync(work, commit, patch, results));
+        (commit, toolMessageId, roundPayload, aggregatePatch, results) =>
+            ContinueToolsAsync(work, commit, toolMessageId, roundPayload, aggregatePatch, results));
 
-    private async Task<bool> ContinueToolsAsync(AcceptedRun work, RunEffectIdentity commit,
-        JsonObjectPayload patch, IReadOnlyList<StoredMessage> results)
+    private async Task<bool> ContinueToolsAsync(AcceptedRun work, RunEffectIdentity commit, string toolMessageId,
+        JsonObjectPayload roundPayload, JsonObjectPayload aggregatePatch, IReadOnlyList<StoredMessage> results)
     {
         var operation = await InvokeOwnedAsync(() =>
         {
@@ -26,12 +27,12 @@ public sealed partial class ConversationRuntime
                 {
                     if (state is not RunState.Active current || current.ToolPhase is not RunToolPhase.Committing pending ||
                         pending.CommitIdentity != commit) return false;
-                    StoredMessage nextModel;
+                    StoredMessage model;
                     try
                     {
                         // Stop cannot interleave between durable pass advance and its exact reducer bind.
-                        nextModel = store.ContinueToolGeneration(commit, work.CurrentModelId, patch, results,
-                            Guid.NewGuid().ToString("N"), Now());
+                        model = store.ContinueToolGeneration(commit, work.CurrentModelId, toolMessageId,
+                            roundPayload, aggregatePatch, results, Now());
                     }
                     catch
                     {
@@ -47,8 +48,8 @@ public sealed partial class ConversationRuntime
                     var bound = Apply(new ConversationCommand.BindRun(identity.RunIdentity()));
                     if (bound.Rejection is not null) throw new InvalidOperationException("Committed pass could not bind.");
                     work.CurrentIdentity = identity;
-                    work.CurrentModelId = nextModel.Id;
-                    work.Context!.Advance(identity, nextModel.Id);
+                    work.CurrentModelId = model.Id;
+                    work.Context!.Advance(identity, model.Id);
                     return true;
                 }).ConfigureAwait(false);
             });

@@ -109,9 +109,35 @@ public sealed partial class DesktopRuntime
     private static string MessageText(StoredMessage message) => message.Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";
     private static IEnumerable<StoredMessage> ExpandToolResults(DurableGraphSnapshot graph, IEnumerable<StoredMessage> rows)
     {
+        var protocolChildren = graph.Messages
+            .Where(m => m.Id.StartsWith("tool_", StringComparison.Ordinal) || m.Id.StartsWith("result_", StringComparison.Ordinal))
+            .ToLookup(m => m.ParentId);
         var emitted = new HashSet<string>(StringComparer.Ordinal);
+        IEnumerable<StoredMessage> WalkSideChain(StoredMessage node, string runId)
+        {
+            if (node.RunId != runId || !emitted.Add(node.Id)) yield break;
+            yield return node;
+            foreach (var child in protocolChildren[node.Id].Where(c => c.RunId == runId)
+                .OrderBy(c => c.RunSequence).ThenBy(c => c.Timestamp).ThenBy(c => c.Id, StringComparer.Ordinal))
+                foreach (var nested in WalkSideChain(child, runId)) yield return nested;
+        }
         foreach (var row in rows)
         {
+            var toolRoots = protocolChildren[row.Id]
+                .Where(c => c.RunId == row.RunId && c.Id.StartsWith("tool_", StringComparison.Ordinal))
+                .OrderBy(c => c.RunSequence).ThenBy(c => c.Timestamp).ThenBy(c => c.Id, StringComparer.Ordinal)
+                .ToArray();
+            if (toolRoots.Length > 0)
+            {
+                foreach (var root in toolRoots)
+                    foreach (var item in WalkSideChain(root, row.RunId)) yield return item;
+                bool inFlight = row.Status is StoredMessageStatus.Sending or StoredMessageStatus.Thinking or
+                    StoredMessageStatus.ToolCalling or StoredMessageStatus.Transcribing;
+                if (!inFlight && (!string.IsNullOrWhiteSpace(MessageText(row)) || HasUncommittedToolSegments(row)) &&
+                    emitted.Add(row.Id))
+                    yield return row;
+                continue;
+            }
             if (!emitted.Add(row.Id)) continue;
             yield return row;
             if (row.Role != StoredMessageRole.Model || IsNormalMessage(row)) continue;
@@ -121,9 +147,16 @@ public sealed partial class DesktopRuntime
         }
     }
 
+    private static bool HasUncommittedToolSegments(StoredMessage message) =>
+        message.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array &&
+        segments.EnumerateArray().Any(segment => segment.ValueKind == JsonValueKind.Object &&
+            segment.TryGetProperty("type", out var type) && type.GetString() == "tool" &&
+            !segment.TryGetProperty("toolRoundId", out _));
+
     private static string RetainedText(IEnumerable<StoredMessage> suffix) => string.Join("\n\n", suffix.Select(message =>
         "[" + message.Role + "]\n" + MessageText(message) +
-        (IsNormalMessage(message) ? "" : "\n" + message.Payload.Element.GetProperty("segments").GetRawText())));
+        (IsNormalMessage(message) || (HasRoundReferences(message) && !HasUncommittedToolSegments(message))
+            ? "" : "\n" + message.Payload.Element.GetProperty("segments").GetRawText())));
 
     private static string CompactText(string text, string retained)
     {

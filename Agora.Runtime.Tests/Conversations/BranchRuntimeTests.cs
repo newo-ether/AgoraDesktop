@@ -96,9 +96,12 @@ public sealed class BranchRuntimeTests
         var original = runtime.Store.ReadSnapshot("c")!;
         var terminal = DesktopRuntime.SelectedMessages(original).Last();
         var anchor = DesktopRuntime.MessageActionAnchor(original, terminal)!;
-        Assert.NotEqual(terminal.Id, anchor.Id);
+        Assert.Equal(terminal.Id, anchor.Id);
         Assert.Contains("branch-call", anchor.Payload.Json);
-        Assert.Null(DesktopRuntime.MessageActionAnchor(original, anchor));
+        Assert.Single(original.Messages, row => row.Id.StartsWith("tool_", StringComparison.Ordinal) && row.ParentId == anchor.Id);
+        Assert.Single(original.Messages, row => row.Id.StartsWith("result_", StringComparison.Ordinal));
+        var toolRow = original.Messages.Single(row => row.Id.StartsWith("tool_", StringComparison.Ordinal));
+        Assert.Null(DesktopRuntime.MessageActionAnchor(original, toolRow));
         await (await runtime.RegenerateAsync("c", terminal, config, Token))!.Completion.WaitAsync(Token);
         var regenerated = runtime.Store.ReadSnapshot("c")!;
         var next = DesktopRuntime.SelectedMessages(regenerated).Last();
