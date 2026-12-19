@@ -385,7 +385,7 @@ public sealed class SqliteConversationTreeTests
     }
 
     [Fact]
-    public void LocalToolFieldsAndManagedAttachmentsAreProjectedWithoutProviderStateOrPaths()
+    public void LocalToolFieldsAndManagedAttachmentsAreProjectedWithoutProviderState()
     {
         var path = PrivatePath();
         var media = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(path)!, "media"));
@@ -405,11 +405,12 @@ public sealed class SqliteConversationTreeTests
         var root = store.ShareSync(Pair, "c");
         var chat = store.ExportSyncRoot(Pair, root)!;
         var user = chat.Messages.Single(m => m.Role == 0);
-        Assert.DoesNotContain("private", user.Detail);
-        Assert.DoesNotContain(media.Parent!.Name, user.Detail);
+        Assert.DoesNotContain("private location", user.Detail);
+        Assert.DoesNotContain("private target", user.Detail);
+        Assert.DoesNotContain("private signature", user.Detail);
+        Assert.Contains("private credential", user.Detail);
         Assert.Contains("source.txt", user.Detail);
         Assert.Contains("agora-media:", user.Detail);
-        Assert.Contains("[redacted]", user.Detail);
         Assert.Contains("stopped", user.Detail);
         Assert.Equal(source, Assert.Single(chat.Blobs!).Path);
         using var recipient = new SqliteConversationStore(PrivatePath());
@@ -419,6 +420,57 @@ public sealed class SqliteConversationTreeTests
         string? failure = null;
         Assert.Null(store.ExportSyncRoot(Pair, root, code => failure = code));
         Assert.Equal("media", failure);
+    }
+
+    [Fact]
+    public void TextOnlyDriftOnASharedAttachmentReissuesInsteadOfBlocking()
+    {
+        var path = PrivatePath();
+        var media = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(path)!, "media"));
+        var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=");
+        var image = Path.Combine(media.FullName, "shot.png");
+        File.WriteAllBytes(image, bytes);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        var body = JsonSerializer.Serialize(new
+        {
+            text = "message",
+            segments = new[] { new
+            {
+                type = "tool", toolName = "file_view_image", toolArgs = "{}", toolCallId = "call1",
+                toolState = "succeeded", toolResult = "C:\\Users\\newoether\\shot.png",
+                toolImages = new[] { new { path = image, mimeType = "image/png", sizeBytes = bytes.Length, width = 1, height = 1 } }
+            } }
+        });
+        using var store = new SqliteConversationStore(path);
+        Send(store, "c", "a", payload: body);
+        var root = store.ShareSync(Pair, "c");
+        var original = Assert.Single(store.ExportSync(Pair));
+        var shared = original.Messages.Single(m => m.Role == 0);
+        Assert.Contains("agora-media:" + hash, shared.Detail);
+
+        // A text-only rewrite of the payload (including literal agora-media: text,
+        // or the redaction removal) must reissue the generation, not block the grant.
+        using (var raw = Open(path))
+            Sql(raw, "UPDATE messages SET payload=json_set(payload,'$.segments[0].toolResult','edited result agora-media:0123456789abcdef') WHERE id='auser'");
+        string? failure = null;
+        var revised = store.ExportSyncRoot(Pair, root, code => failure = code);
+        Assert.Null(failure);
+        var chat = Assert.IsType<SyncChat>(revised);
+        var reissued = chat.Messages.Single(m => m.Role == 0);
+        Assert.NotEqual(shared.Id, reissued.Id);
+        Assert.Contains("agora-media:" + hash, reissued.Detail);
+        Assert.Contains("edited result agora-media:0123456789abcdef", reissued.Detail);
+        Assert.Equal(hash, Assert.Single(chat.Blobs!).Hash);
+        Assert.Empty(chat.Messages.Select(m => m.Id).Intersect(original.Messages.Select(m => m.Id)));
+        Assert.Empty(chat.Runs.Select(r => r.Id).Intersect(original.Runs.Select(r => r.Id)));
+        using (var raw = Open(path))
+        using (var query = raw.CreateCommand())
+        {
+            query.CommandText = "SELECT count(*) FROM sync_nodes WHERE local_id LIKE 'retired:%'";
+            Assert.Equal(3L, query.ExecuteScalar());
+        }
+        using var peer = new SqliteConversationStore(PrivatePath());
+        Assert.True(peer.ApplySync(Pair, chat));
     }
 
     [Fact]
@@ -435,7 +487,6 @@ public sealed class SqliteConversationTreeTests
         foreach (var invalid in new[]
         {
             """{"images":["C:\\sensitive"]}""", """{"images":["file:///tmp/local"]}""",
-            """{"segments":[{"type":"tool","toolArgs":"password=secret"}]}""",
             """{"segments":[{"type":"tool","toolState":"running"}]}""",
             """{"kind":0}""",
             """{"thoughts":"one","thoughts":"two"}""",

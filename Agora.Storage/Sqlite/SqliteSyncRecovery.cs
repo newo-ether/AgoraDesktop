@@ -56,7 +56,6 @@ public sealed partial class SqliteConversationStore
         // An inbound deletion can race a local rewrite before capture rotates its ID.
         // Check the last published fact, without exporting or rebinding the local graph.
         bool full = ScalarLong(tx, "SELECT count(*) FROM sync_full WHERE root=$r", ("$r", root)) != 0;
-        var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var unseen = new HashSet<string>();
         foreach (var row in rows)
         {
@@ -65,7 +64,7 @@ public sealed partial class SqliteConversationStore
             {
                 var stored = bindings[(1, row.Id)];
                 var parent = row.ParentId == null ? null : bindings.GetValueOrDefault((1, row.ParentId))?.Portable;
-                var fact = MessageFact(row, stored.Portable, parent, run.Portable, full, callParents.Contains((row.Id, row.RunId)));
+                var fact = MessageFact(row, stored.Portable, parent, run.Portable, full);
                 if ((row.ParentId == null || parent != null) && Commitment(fact).AsSpan().SequenceEqual(stored.Commitment))
                     continue;
             }

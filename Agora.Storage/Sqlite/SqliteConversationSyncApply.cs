@@ -159,8 +159,6 @@ public sealed partial class SqliteConversationStore
                 var message = new StoredMessage(local[row.Id], id, Parent(row.ParentId), local[row.RunId],
                     row.Sequence, (StoredMessageRole)row.Role, (StoredMessageStatus)row.Status,
                     row.Timestamp, row.Model, consumedAtPass: pass, payload: payload);
-                if (chat.Full && HistoryText(message) != row.Text)
-                    throw new InvalidDataException("Unexpected sensitive tool history.");
                 if (enriched.ContainsKey(row.Id))
                 {
                     if (Execute(tx, """

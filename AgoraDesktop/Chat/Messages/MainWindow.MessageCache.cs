@@ -39,7 +39,7 @@ public partial class MainWindow
         {
             bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
             ((WebAssistantActions)host.Children[0]).Update(live ? null : AnswerActions(row), !live,
-                live && !row.Payload.Element.TryGetProperty("statusDetail", out _) && StringValue(row.Payload.Element, "text").Length > 0, ReducedMotion);
+                live && AnswerTailVisible(row), ReducedMotion);
             host.IsVisible = row.Status != StoredMessageStatus.Error;
         }
         else
@@ -47,6 +47,21 @@ public partial class MainWindow
             host.Children.Clear();
             if (MessageActions(row) is { } actions) host.Children.Add(actions);
         }
+    }
+
+    // Mirrors Compose streamingTailPresentation: the tail dot belongs to the row only while its
+    // last visible segment is an answer. Tool calls, thinking, retries and status detail take the
+    // tail away so the inline activity owns the moment instead.
+    private bool AnswerTailVisible(StoredMessage row)
+    {
+        var payload = row.Payload.Element;
+        if (payload.TryGetProperty("statusDetail", out _)) return false;
+        if (payload.TryGetProperty("retryAttempt", out var retry) && retry.TryGetInt32(out int attempt) && attempt > 0) return false;
+        var blocks = AssistantBlocks(row);
+        var last = blocks.LastOrDefault(block => ToolCards.IsVisibleAnswer(block) || ToolCards.IsDetail(block));
+        return last.ValueKind != JsonValueKind.Undefined
+            ? ToolCards.IsVisibleAnswer(last)
+            : !string.IsNullOrWhiteSpace(StringValue(payload, "text"));
     }
 
     private MarkdownView AnswerMarkdown(StoredMessage row, string answer, int segment, bool streaming, int sourceOffset = 0)
@@ -137,6 +152,8 @@ public partial class MainWindow
         var newestUser = rows.LastOrDefault(row => row.Role == StoredMessageRole.User);
         bool generating = _graph?.Runs.Any(run => run.IsLive) == true;
         bool sent = _entranceSends.Contains(_conversationId);
+        static bool IsModelTurnRow(StoredMessage candidate) =>
+            candidate.Role == StoredMessageRole.Model && !candidate.Id.StartsWith("compact_", StringComparison.Ordinal);
         for (int index = 0; index < rows.Length; index++)
         {
             var row = rows[index];
@@ -144,9 +161,10 @@ public partial class MainWindow
                 rowSegments.ValueKind == System.Text.Json.JsonValueKind.Array && rowSegments.EnumerateArray()
                     .Any(segment => StringValue(segment, "type") is "tool" or "hosted_tool");
             // Consecutive model rows form one turn: a continuation row hugs the row above and
-            // carries no action strip; only the turn tail keeps the strip.
-            bool continuation = row.Role == StoredMessageRole.Model && index > 0 && rows[index - 1].Role == StoredMessageRole.Model;
-            bool turnTail = row.Role == StoredMessageRole.Model && (index == rows.Length - 1 || rows[index + 1].Role != StoredMessageRole.Model);
+            // carries no action strip; only the turn tail keeps the strip. Compact banners have
+            // Model role in storage, so exclude them from turn grouping.
+            bool continuation = IsModelTurnRow(row) && index > 0 && IsModelTurnRow(rows[index - 1]);
+            bool turnTail = IsModelTurnRow(row) && (index == rows.Length - 1 || !IsModelTurnRow(rows[index + 1]));
             if (!_messageRows.TryGetValue(row.Id, out var cached))
             {
                 bool unseen = _knownMessageRows.Add(row.Id);

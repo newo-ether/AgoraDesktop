@@ -256,6 +256,51 @@ public sealed partial class SqliteConversationStore
             { m.Id, m.ParentId, m.RunId, m.Sequence, m.Role, m.Status, m.Timestamp, m.Text, m.Model }))
         : SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value));
 
+    // The seal covers the whole detail, but only the attachment references are
+    // immutable between two projections of one message. A text-only drift (for
+    // example a tool result that stopped being redacted) keeps the same
+    // references and may be reissued as a new generation.
+    private static HashSet<string> MediaReferences(string? wire)
+    {
+        var references = new HashSet<string>(StringComparer.Ordinal);
+        if (wire is null) return references;
+        try
+        {
+            using var document = JsonDocument.Parse(wire);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new SyncUnavailableException("A previously shared attachment changed.", "media");
+            static void AddArtifacts(JsonElement parent, string property, HashSet<string> target)
+            {
+                if (!parent.TryGetProperty(property, out var list) || list.ValueKind != JsonValueKind.Array) return;
+                foreach (var item in list.EnumerateArray())
+                    if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("path", out var path) &&
+                        path.ValueKind == JsonValueKind.String)
+                        target.Add(path.GetString()!);
+            }
+            if (root.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array)
+                foreach (var image in images.EnumerateArray())
+                    if (image.ValueKind == JsonValueKind.String) references.Add(image.GetString()!);
+            if (root.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)
+                foreach (var segment in segments.EnumerateArray())
+                    if (segment.ValueKind == JsonValueKind.Object) AddArtifacts(segment, "toolImages", references);
+            if (root.TryGetProperty("attachmentMeta", out var meta) && meta.ValueKind == JsonValueKind.Object &&
+                meta.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    if (item.TryGetProperty("originalUri", out var uri) && uri.ValueKind == JsonValueKind.String)
+                        references.Add(uri.GetString()!);
+                    AddArtifacts(item, "imageArtifacts", references);
+                }
+            return references;
+        }
+        catch (JsonException)
+        {
+            throw new SyncUnavailableException("A previously shared attachment changed.", "media");
+        }
+    }
+
     private void AddBinding(SqliteTransaction tx, string root, string conversationId,
         int kind, string local, string portable, byte[] commitment) =>
         Execute(tx, """
@@ -276,14 +321,9 @@ public sealed partial class SqliteConversationStore
         return map;
     }
 
-    private static SyncMessage MessageFact(StoredMessage row, string key, string? parent, string owner,
-        bool full, bool hasResult)
-    {
-        bool protocolCall = full && row.Role == StoredMessageRole.Model && hasResult &&
-            !row.Payload.Element.TryGetProperty("syncHistory", out _);
-        return new SyncMessage(key, parent, owner, row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
-            full ? HistoryText(row, protocolCall) : PlainText(row), row.ModelName);
-    }
+    private static SyncMessage MessageFact(StoredMessage row, string key, string? parent, string owner, bool full) =>
+        new(key, parent, owner, row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
+            full ? HistoryText(row) : PlainText(row), row.ModelName);
 
     private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media, bool revised = false)
     {
@@ -356,21 +396,17 @@ public sealed partial class SqliteConversationStore
         }).OrderBy(run => run.Id, StringComparer.Ordinal).ToArray();
         var files = new OutgoingFiles(media);
         var details = ReadDetails(tx, root);
-        // Desktop assistant calls are visible rows even when their text needs
-        // tool-specific filtering. Only their user result children are hidden.
-        var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var outgoingMessages = rows.Select(row =>
         {
             var detail = full ? ExportDetail(row, key => portable.GetValueOrDefault((1, key)), files.Map) : null;
             var entry = MessageFact(row, portable[(1, row.Id)],
-                row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)],
-                full, callParents.Contains((row.Id, row.RunId)));
+                row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)], full);
             Bind(1, row.Id, entry, row.RunId);
             if (details.TryGetValue(entry.Id, out var stored))
             {
                 if (!full || !Commitment(detail).SequenceEqual(stored.Seal))
                 {
-                    if (stored.Wire.Contains(MediaPrefix) || detail?.Contains(MediaPrefix) == true)
+                    if (!MediaReferences(stored.Wire).SetEquals(MediaReferences(detail)))
                         throw new SyncUnavailableException("A previously shared attachment changed.", "media");
                     edited.Add(row.RunId);
                 }

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Agora.Runtime.Sync;
 using Microsoft.Data.Sqlite;
 
@@ -53,16 +52,6 @@ public sealed partial class SqliteConversationStore
                     NOT EXISTS (SELECT 1 FROM messages WHERE id=n.local_id AND conversation_id=$id)))
             """, ("$id", conversationId), ("$old", replaced));
 
-    private static readonly Regex SensitiveToolValue = new(
-        """(?i)(?:\b[a-z]:[\\/]|\\\\|file:|content://|(?:^|[\s"'=:])/(?:[^/]|$)|\bbearer\s+|\bsk-[\w-]{8,}|\b(?:authorization|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|passwd|cookie|secret|credential|private[_ -]?key|token)["']?\s*[:=]|-----BEGIN [A-Z ]*PRIVATE KEY)""",
-        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(200));
-
-    private static bool Sensitive(string value)
-    {
-        try { return SensitiveToolValue.IsMatch(value); }
-        catch (RegexMatchTimeoutException) { return true; }
-    }
-
     private static bool ProtocolResult(StoredMessage row)
     {
         var data = row.Payload.Element;
@@ -73,14 +62,11 @@ public sealed partial class SqliteConversationStore
                 s.TryGetProperty("toolResult", out var result) && result.ValueKind == JsonValueKind.String);
     }
 
-    private static string HistoryText(StoredMessage row, bool protocolCall = false)
+    private static string HistoryText(StoredMessage row)
     {
         var data = row.Payload.Element;
-        string text = data.TryGetProperty("text", out var field) && field.ValueKind == JsonValueKind.String
+        return data.TryGetProperty("text", out var field) && field.ValueKind == JsonValueKind.String
             ? field.GetString()! : "";
-        bool result = protocolCall || row.Id.StartsWith("tool_", StringComparison.Ordinal) ||
-            row.Id.StartsWith("result_", StringComparison.Ordinal) || ProtocolResult(row);
-        return result && Sensitive(text) ? "[redacted]" : text;
     }
 
     private static string? ExportDetail(StoredMessage row, Func<string, string?> messageId, Func<string, string> file)
@@ -150,13 +136,6 @@ public sealed partial class SqliteConversationStore
             return result;
         }
 
-        private string Filter(string value, string replacement = "[redacted]")
-        {
-            if (!Sensitive(value)) return value;
-            if (incoming) throw Bad();
-            return replacement;
-        }
-
         private JsonNode? Unknown()
         {
             if (incoming) throw Bad();
@@ -181,7 +160,7 @@ public sealed partial class SqliteConversationStore
             var result = Copy(body, (key, value) => key switch
             {
                 "kind" => Text(value),
-                "thoughts" or "thoughtTitle" => Filter(Text(value)),
+                "thoughts" or "thoughtTitle" => Text(value),
                 "thoughtTimeMs" => Number(value, long.MaxValue),
                 "tokenCount" or "consumedAtPass" => Number(value),
                 "segments" => Items(value, Segment),
@@ -206,10 +185,10 @@ public sealed partial class SqliteConversationStore
             var result = Copy(source, (key, value) => key switch
             {
                 "type" or "text_content" => Text(value),
-                "transcription" => Filter(Text(value)),
+                "transcription" => Text(value),
                 "unavailable" => value.GetValue<bool>(),
                 "file_name" => FileName(Text(value)),
-                "mime_type" => Filter(Text(value)),
+                "mime_type" => Text(value),
                 "originalUri" => file(Text(value)),
                 "file_size" => Number(value, long.MaxValue),
                 "page_count" => Number(value, 8192),
@@ -227,7 +206,7 @@ public sealed partial class SqliteConversationStore
             string display = name.Replace('\\', '/').Split('/')[^1];
             if (incoming && display != name) throw Bad();
             if (display.Contains(':') || display.Contains('\0') || display is "." or "..") throw Bad();
-            return Filter(display);
+            return display;
         }
 
         private JsonObject Artifact(JsonNode source)
@@ -235,7 +214,7 @@ public sealed partial class SqliteConversationStore
             var result = Copy(source, (key, value) => key switch
             {
                 "path" => file(Text(value)),
-                "mimeType" => Filter(Text(value)),
+                "mimeType" => Text(value),
                 "sizeBytes" => Number(value, SyncFileLimit),
                 "policyVersion" => Number(value) >= 0 ? 0 : throw Bad(),
                 "width" or "height" => Number(value),
@@ -259,11 +238,10 @@ public sealed partial class SqliteConversationStore
             var result = Copy(source, (key, value) => key switch
             {
                 "type" => type,
-                "content" when type is "tool" or "thought" or "error" => Filter(Text(value)),
                 "content" => Text(value),
                 "toolName" or "toolDisplayName" or "toolCallId" or "toolResultText" or "toolResult" or
-                    "toolTranscription" or "errorCode" => Filter(Text(value)),
-                "toolArgs" or "toolStructuredResult" => Filter(Text(value), "{}"),
+                    "toolTranscription" or "errorCode" => Text(value),
+                "toolArgs" or "toolStructuredResult" => Text(value),
                 "durationMs" => Number(value, long.MaxValue),
                 "toolState" => Text(value) is "succeeded" or "empty" or "failed" or "stopped"
                     ? Text(value) : incoming ? throw Bad() : "stopped",

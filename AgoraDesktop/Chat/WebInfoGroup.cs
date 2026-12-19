@@ -21,7 +21,14 @@ public sealed class WebInfoGroup : Panel
     private readonly WebIcon _icon;
     private Action<string>? _openSheet;
     private readonly Border _iconSlot;
+    private readonly Panel _iconHost;
     private WebCircularProgress? _loading;
+    private Control? _slotChild;
+    private Control? _slotOutgoing;
+    private long _slotStarted;
+    private double _slotFromIn;
+    private double _slotFromOut;
+    private readonly FrameTimer _slotClock;
     private DispatcherTimer? _titleTimer;
     private long? _liveBase;
     private long _sampledAt;
@@ -52,7 +59,9 @@ public sealed class WebInfoGroup : Panel
         _titleStack = new WebCrossfadeText(title, 13, 18, FontWeight.SemiBold, "InfoGroupTitle");
         _title = _titleStack.Current;
         _icon = new WebIcon { Width = 18, Height = 18, Viewport = viewport, Data = StreamGeometry.Parse(geometry) };
-        _iconSlot = new Border { Width = 18, Height = 18 };
+        _iconHost = new Panel();
+        _slotClock = new FrameTimer(_iconHost, TickSlot);
+        _iconSlot = new Border { Width = 18, Height = 18, Child = _iconHost };
         UpdateActivity(title, loading, liveBase);
         var headerContent = new Grid { ColumnDefinitions = new ColumnDefinitions("18,8,*"), Children = { _iconSlot } };
         Grid.SetColumn(_titleStack, 2); headerContent.Children.Add(_titleStack);
@@ -87,14 +96,15 @@ public sealed class WebInfoGroup : Panel
         AttachedToVisualTree += (_, _) =>
         {
             if (_revealStarted != 0 || _widthStarted != 0) { Tick(); Resume(); }
+            if (_slotStarted != 0) { TickSlot(); if (_slotStarted != 0) _slotClock.Start(); }
             if (_liveBase.HasValue) RefreshTitle();
         };
-        DetachedFromVisualTree += (_, _) => { _motion.Stop(); _titleTimer?.Stop(); };
+        DetachedFromVisualTree += (_, _) => { _motion.Stop(); _slotClock.Stop(); _titleTimer?.Stop(); };
     }
 
     private void UpdateActivity(string title, bool loading, long? liveBase)
     {
-        _iconSlot.Child = loading ? _loading ??= new WebCircularProgress(16, 2, _reducedMotion) : _icon;
+        SetSlotChild(loading ? _loading ??= new WebCircularProgress(16, 2, _reducedMotion) : _icon);
         if (liveBase is null)
         {
             _liveBase = null;
@@ -113,6 +123,54 @@ public sealed class WebInfoGroup : Panel
             _titleTimer.Tick += (_, _) => RefreshTitle();
         }
         RefreshTitle();
+    }
+
+    // CompactSegmentBlock crossfades the collapsed header icon between spinner and glyph
+    // (STATUS_CROSSFADE_DURATION_MS, linear). Mirror that so the swap never pops.
+    private void SetSlotChild(Control target)
+    {
+        if (ReferenceEquals(_slotChild, target)) return;
+        Control? previousOutgoing = _slotOutgoing;
+        bool reversing = _slotStarted != 0 && ReferenceEquals(previousOutgoing, target);
+        _slotClock.Stop();
+        _slotStarted = 0;
+        _slotOutgoing = null;
+        Control? old = _slotChild;
+        _slotChild = target;
+        _iconHost.Children.Clear();
+        if (old is null || _reducedMotion)
+        {
+            target.Opacity = 1;
+            _iconHost.Children.Add(target);
+            return;
+        }
+        _slotOutgoing = old;
+        _slotFromOut = old.Opacity;
+        _slotFromIn = reversing ? target.Opacity : 0;
+        target.Opacity = _slotFromIn;
+        _iconHost.Children.Add(old);
+        _iconHost.Children.Add(target);
+        _slotStarted = Stopwatch.GetTimestamp();
+        _slotClock.Start();
+    }
+
+    private void TickSlot()
+    {
+        if (_slotStarted == 0 || _slotChild is not { } incoming)
+        {
+            _slotClock.Stop();
+            return;
+        }
+        double progress = Math.Min(1, Stopwatch.GetElapsedTime(_slotStarted).TotalMilliseconds / 280.0);
+        incoming.Opacity = _slotFromIn + (1 - _slotFromIn) * progress;
+        if (_slotOutgoing is { } outgoing) outgoing.Opacity = _slotFromOut * (1 - progress);
+        if (progress < 1) return;
+        _slotClock.Stop();
+        _slotStarted = 0;
+        _slotOutgoing = null;
+        incoming.Opacity = 1;
+        _iconHost.Children.Clear();
+        _iconHost.Children.Add(incoming);
     }
 
     private void RefreshTitle()
