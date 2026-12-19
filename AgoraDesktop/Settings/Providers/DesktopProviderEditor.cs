@@ -74,6 +74,12 @@ internal sealed class DesktopProviderEditor
     private OAuthAccountState? accountState;
     private bool detailsRefreshing;
     private bool detached;
+    private TextBlock? accountTitle;
+    private TextBlock? accountSupporting;
+    private bool? accountSupportingError;
+    private ContentControl? accountTrailing;
+    private StackPanel? accountInfo;
+    private readonly Dictionary<AccountDetailKind, MaterialLoadingValue> accountValues = new();
 
     public bool IsDirty => account is null && (
         !string.Equals(name, initialName, StringComparison.Ordinal) || protocol != initialProtocol
@@ -380,53 +386,25 @@ internal sealed class DesktopProviderEditor
         }
     }
 
+    // Account rows stay mounted while the state changes so each figure can cross-fade with
+    // the loading capsule; only their contents are swapped in place.
     private void RenderAccount()
     {
         if (account is null || accountHost is null) return;
-        accountHost.Children.Clear();
+        if (accountTitle is null) BuildAccount();
         var state = accountState ?? account.State;
-
-        var leading = new WebIcon
-        {
-            Width = 24,
-            Height = 24,
-            Data = StreamGeometry.Parse(RoundedIcons.AccountCircle),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
-
-        string titleText = state.Busy
+        accountTitle!.Text = state.Busy
             ? UiText.Get("Waiting for the browser…")
             : state.SignedIn
                 ? state.Account ?? UiText.Get("Signed in")
                 : UiText.Get("Not signed in");
-        var title = new TextBlock
+        accountSupporting!.Text = state.Error ?? UiText.Get(state.SignedIn ? "Signed in" : "Sign in with your account in the browser. No API key needed.");
+        bool error = state.Error is not null;
+        if (accountSupportingError != error)
         {
-            Name = "ProviderAccountTitle",
-            Text = titleText,
-            FontSize = 16,
-            LineHeight = 20,
-            LetterSpacing = .5,
-            FontWeight = FontWeight.Medium,
-            TextWrapping = TextWrapping.Wrap
-        };
-        title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("OnSurface"));
-
-        var supporting = new TextBlock
-        {
-            Name = "ProviderAccountSupporting",
-            Text = state.Error ?? UiText.Get(state.SignedIn ? "Signed in" : "Sign in with your account in the browser. No API key needed."),
-            FontSize = 13,
-            LineHeight = 17,
-            LetterSpacing = .25,
-            FontWeight = FontWeight.Normal,
-            TextWrapping = TextWrapping.Wrap
-        };
-        supporting.Bind(TextBlock.ForegroundProperty, supporting.GetResourceObservable(state.Error is not null ? "Error" : "Muted"));
-
-        var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        labels.Children.Add(title);
-        labels.Children.Add(supporting);
+            accountSupportingError = error;
+            accountSupporting.Bind(TextBlock.ForegroundProperty, accountSupporting.GetResourceObservable(error ? "Error" : "Muted"));
+        }
 
         Control trailing;
         if (state.Busy)
@@ -445,14 +423,70 @@ internal sealed class DesktopProviderEditor
             var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Login), VerticalAlignment = VerticalAlignment.Center };
             trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => signIn?.Invoke());
         }
-        trailing.Margin = new Thickness(16, 0, 0, 0);
+        accountTrailing!.Content = trailing;
+
+        bool showInfo = state.SignedIn && account.DetailKinds.Count > 0;
+        if (accountInfo is not null) accountInfo.IsVisible = showInfo;
+        if (!showInfo) return;
+        foreach (var kind in account.DetailKinds)
+        {
+            string? value = state.Details.FirstOrDefault(d => d.Kind == kind)?.Value;
+            // ProviderAccountSettings: StatsLoadingValue(loading = detailsRefreshing && value == null).
+            bool loading = value is null && detailsRefreshing;
+            string displayValue = value ?? (kind != AccountDetailKind.Plan
+                ? "—"
+                : state.PlanAccessGranted
+                    ? UiText.Get("Access granted · Tier not shared")
+                    : UiText.Get("Unknown"));
+            accountValues[kind].Update(displayValue, loading);
+        }
+    }
+
+    private void BuildAccount()
+    {
+        if (account is null || accountHost is null) return;
+        var leading = new WebIcon
+        {
+            Width = 24,
+            Height = 24,
+            Data = StreamGeometry.Parse(RoundedIcons.AccountCircle),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
+
+        accountTitle = new TextBlock
+        {
+            Name = "ProviderAccountTitle",
+            FontSize = 16,
+            LineHeight = 20,
+            LetterSpacing = .5,
+            FontWeight = FontWeight.Medium,
+            TextWrapping = TextWrapping.Wrap
+        };
+        accountTitle.Bind(TextBlock.ForegroundProperty, accountTitle.GetResourceObservable("OnSurface"));
+
+        accountSupporting = new TextBlock
+        {
+            Name = "ProviderAccountSupporting",
+            FontSize = 13,
+            LineHeight = 17,
+            LetterSpacing = .25,
+            FontWeight = FontWeight.Normal,
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(accountTitle);
+        labels.Children.Add(accountSupporting);
+
+        accountTrailing = new ContentControl { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,Auto") };
         grid.Children.Add(leading);
         Grid.SetColumn(labels, 2);
         grid.Children.Add(labels);
-        Grid.SetColumn(trailing, 3);
-        grid.Children.Add(trailing);
+        Grid.SetColumn(accountTrailing, 3);
+        grid.Children.Add(accountTrailing);
 
         var accountRow = new Border
         {
@@ -463,93 +497,77 @@ internal sealed class DesktopProviderEditor
         accountRow.Bind(Border.BackgroundProperty, accountRow.GetResourceObservable("Tonal1"));
         accountHost.Children.Add(DesktopSettingsPage.Group("Account", accountRow));
 
-        if (state.SignedIn && account.DetailKinds.Count > 0)
+        if (account.DetailKinds.Count == 0) return;
+        var detailRows = new List<Control>(account.DetailKinds.Count);
+        foreach (var kind in account.DetailKinds)
         {
-            var detailRows = new List<Control>(account.DetailKinds.Count);
-            foreach (var kind in account.DetailKinds)
+            string detailLabel = kind switch
             {
-                string? value = state.Details.FirstOrDefault(d => d.Kind == kind)?.Value;
-                // ProviderAccountSettings: StatsLoadingValue(loading = detailsRefreshing && value == null).
-                bool loading = value is null && detailsRefreshing;
-                string displayValue = value ?? (kind != AccountDetailKind.Plan
-                    ? "—"
-                    : state.PlanAccessGranted
-                        ? UiText.Get("Access granted · Tier not shared")
-                        : UiText.Get("Unknown"));
-                string detailLabel = kind switch
-                {
-                    AccountDetailKind.Plan => UiText.Get("Plan"),
-                    AccountDetailKind.Balance => UiText.Get("Topped-up balance"),
-                    AccountDetailKind.BonusBalance => UiText.Get("Granted balance"),
-                    _ => ""
-                };
-                string detailIcon = kind switch
-                {
-                    AccountDetailKind.Plan => RoundedIcons.WorkspacePremium,
-                    AccountDetailKind.Balance => RoundedIcons.AccountBalanceWallet,
-                    AccountDetailKind.BonusBalance => RoundedIcons.CardGiftcard,
-                    _ => RoundedIcons.AccountCircle
-                };
+                AccountDetailKind.Plan => UiText.Get("Plan"),
+                AccountDetailKind.Balance => UiText.Get("Topped-up balance"),
+                AccountDetailKind.BonusBalance => UiText.Get("Granted balance"),
+                _ => ""
+            };
+            string detailIcon = kind switch
+            {
+                AccountDetailKind.Plan => RoundedIcons.WorkspacePremium,
+                AccountDetailKind.Balance => RoundedIcons.AccountBalanceWallet,
+                AccountDetailKind.BonusBalance => RoundedIcons.CardGiftcard,
+                _ => RoundedIcons.AccountCircle
+            };
 
-                var icon = new WebIcon
-                {
-                    Width = 24,
-                    Height = 24,
-                    Data = StreamGeometry.Parse(detailIcon),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+            var icon = new WebIcon
+            {
+                Width = 24,
+                Height = 24,
+                Data = StreamGeometry.Parse(detailIcon),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
 
-                var detailLabels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-                Control valueControl;
-                if (loading)
-                {
-                    valueControl = MaterialShimmer.Placeholder(88, 20, reduced, "ProviderAccountDetailPlaceholder" + kind);
-                }
-                else
-                {
-                    var valueText = new TextBlock
-                    {
-                        Name = "ProviderAccountDetailValue" + kind,
-                        Text = displayValue,
-                        FontSize = 16,
-                        LineHeight = 20,
-                        LetterSpacing = .5,
-                        FontWeight = FontWeight.Medium,
-                        TextWrapping = TextWrapping.Wrap
-                    };
-                    valueText.Bind(TextBlock.ForegroundProperty, valueText.GetResourceObservable("OnSurface"));
-                    valueControl = valueText;
-                }
-                var labelText = new TextBlock
-                {
-                    Text = detailLabel,
-                    FontSize = 13,
-                    LineHeight = 17,
-                    LetterSpacing = .25,
-                    FontWeight = FontWeight.Normal,
-                    TextWrapping = TextWrapping.Wrap
-                };
-                labelText.Bind(TextBlock.ForegroundProperty, labelText.GetResourceObservable("Muted"));
-                detailLabels.Children.Add(valueControl);
-                detailLabels.Children.Add(labelText);
+            var detailLabels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            var valueText = new TextBlock
+            {
+                Name = "ProviderAccountDetailValue" + kind,
+                FontSize = 16,
+                LineHeight = 20,
+                LetterSpacing = .5,
+                FontWeight = FontWeight.Medium,
+                TextWrapping = TextWrapping.Wrap
+            };
+            valueText.Bind(TextBlock.ForegroundProperty, valueText.GetResourceObservable("OnSurface"));
+            var value = new MaterialLoadingValue(valueText, 88, 20, loading: false, reduced, "ProviderAccountDetailPlaceholder" + kind);
+            accountValues[kind] = value;
+            var labelText = new TextBlock
+            {
+                Text = detailLabel,
+                FontSize = 13,
+                LineHeight = 17,
+                LetterSpacing = .25,
+                FontWeight = FontWeight.Normal,
+                TextWrapping = TextWrapping.Wrap
+            };
+            labelText.Bind(TextBlock.ForegroundProperty, labelText.GetResourceObservable("Muted"));
+            detailLabels.Children.Add(value);
+            detailLabels.Children.Add(labelText);
 
-                var detailGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*") };
-                detailGrid.Children.Add(icon);
-                Grid.SetColumn(detailLabels, 2);
-                detailGrid.Children.Add(detailLabels);
+            var detailGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*") };
+            detailGrid.Children.Add(icon);
+            Grid.SetColumn(detailLabels, 2);
+            detailGrid.Children.Add(detailLabels);
 
-                var row = new Border
-                {
-                    Name = "ProviderAccountDetail" + kind,
-                    Padding = new Thickness(16),
-                    Child = detailGrid
-                };
-                row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
-                detailRows.Add(row);
-            }
-            accountHost.Children.Add(DesktopSettingsPage.Group("Account info", [.. detailRows]));
+            var row = new Border
+            {
+                Name = "ProviderAccountDetail" + kind,
+                Padding = new Thickness(16),
+                Child = detailGrid
+            };
+            row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+            detailRows.Add(row);
         }
+        accountInfo = DesktopSettingsPage.Group("Account info", [.. detailRows]);
+        accountInfo.IsVisible = false;
+        accountHost.Children.Add(accountInfo);
     }
 
     private static Button BuildAccountActionButton(string name, string label, Control leading, Action click)
