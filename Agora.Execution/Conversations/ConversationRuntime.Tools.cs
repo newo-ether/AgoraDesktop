@@ -7,6 +7,7 @@ public sealed partial class ConversationRuntime
 {
     private ExecutionContext CreateContext(AcceptedRun work) => new(work.CurrentIdentity, work.CurrentModelId,
         work.Cancellation.Token, (status, patch) => QueueCheckpointAsync(work, status, patch),
+        (status, patch) => PublishStreamingAsync(work, status, patch),
         command => InvokeOwnedAsync(() => Apply(command)),
         (commit, toolMessageId, roundPayload, aggregatePatch, results) =>
             ContinueToolsAsync(work, commit, toolMessageId, roundPayload, aggregatePatch, results));

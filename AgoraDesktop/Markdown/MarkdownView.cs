@@ -92,6 +92,16 @@ public sealed partial class MarkdownView : StackPanel
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
 
+    // A long answer keeps every earlier block unchanged; re-parsing it for every
+    // delta only burns background CPU, so the tail follows a length-scaled cadence.
+    private static int StreamingParseIntervalMs(int length) => length >= 48000 ? 300 : length >= 24000 ? 200 : length >= 8192 ? 120 : 0;
+    private readonly Dictionary<(int Start, int End), string> _signatureCache = new();
+    private string _signatureSource = "";
+    private int _signatureCitations = -1;
+    private bool _signatureWrap = true;
+    private bool _signatureDollar;
+    private long _lastParseAt;
+
     private async Task ParseLatestAsync()
     {
         _parsing = true;
@@ -103,16 +113,42 @@ public sealed partial class MarkdownView : StackPanel
                 string source = _withholdWrapper && _streaming ? StreamingPrefix(_source) : _source;
                 bool wrapCode = _wrapCode;
                 var pipeline = _inlineDollar ? DollarPipeline : Pipeline;
+                // Only append-only growth with identical render options can reuse a
+                // previous block signature; anything else re-renders from scratch.
+                bool reusable = source.StartsWith(_signatureSource, StringComparison.Ordinal) &&
+                    _signatureCitations == _citationRevision && _signatureWrap == wrapCode && _signatureDollar == _inlineDollar;
+                if (!reusable) _signatureCache.Clear();
+                _signatureSource = source;
+                _signatureCitations = _citationRevision;
+                _signatureWrap = wrapCode;
+                _signatureDollar = _inlineDollar;
+                var signatures = _signatureCache;
+                bool reuseSignatures = reusable;
+                int interval = _streaming ? StreamingParseIntervalMs(source.Length) : 0;
+                if (interval > 0 && _lastParseAt != 0)
+                {
+                    long wait = interval - (Environment.TickCount64 - _lastParseAt);
+                    if (wait > 0)
+                    {
+                        await Task.Delay((int)wait);
+                        continue;
+                    }
+                }
+                _lastParseAt = Environment.TickCount64;
                 var parsed = await Task.Run(() =>
                 {
                     var document = Markdown.Parse(source, pipeline);
                     return document.Where(block => block is not LinkReferenceDefinitionGroup).Select(block =>
                     {
+                        var key = (block.Span.Start, block.Span.End);
+                        if (reuseSignatures && signatures.TryGetValue(key, out var cached)) return (Block: block, Signature: cached);
                         using var writer = new StringWriter();
                         var renderer = new HtmlRenderer(writer);
                         pipeline.Setup(renderer);
                         renderer.Render(block);
-                        return (Block: block, Signature: $"{block.Span.Start}:{block.Span.End}:{Slice(source, block.Span.Start, block.Span.End)}:{writer}");
+                        var signature = $"{block.Span.Start}:{block.Span.End}:{Slice(source, block.Span.Start, block.Span.End)}:{writer}";
+                        signatures[key] = signature;
+                        return (Block: block, Signature: signature);
                     }).ToArray();
                 });
                 // Publish valid prefixes during a fast stream. A branch change,

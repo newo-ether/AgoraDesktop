@@ -10,6 +10,10 @@ public sealed partial class RuntimeHost : IAsyncDisposable
     private readonly SqliteConversationStore store;
     private Task? disposal;
     internal AgentCapacity? AgentSlots { get; set; }
+    // In-flight snapshots for display; each session publishes under its own id.
+    public event Action<StreamingCheckpointUpdate>? StreamingCheckpoint;
+
+    private void OnSessionStreaming(StreamingCheckpointUpdate update) => StreamingCheckpoint?.Invoke(update);
 
     public RuntimeHost(SqliteConversationStore store)
     {
@@ -38,7 +42,10 @@ public sealed partial class RuntimeHost : IAsyncDisposable
             ObjectDisposedException.ThrowIf(disposal is not null, this);
             if (graphMaintenance) throw new InvalidOperationException("Conversation import is in progress.");
             if (!sessions.TryGetValue(conversationId, out var session))
+            {
                 sessions.Add(conversationId, session = new ConversationRuntime(conversationId, store) { AgentSlots = AgentSlots });
+                session.StreamingCheckpointPublished += OnSessionStreaming;
+            }
             return session;
         }
     }
@@ -59,7 +66,10 @@ public sealed partial class RuntimeHost : IAsyncDisposable
             lock (gate)
                 foreach (var session in retiring)
                     if (sessions.GetValueOrDefault(session.ConversationId) == session)
+                    {
+                        session.StreamingCheckpointPublished -= OnSessionStreaming;
                         sessions.Remove(session.ConversationId);
+                    }
         }
     }
 

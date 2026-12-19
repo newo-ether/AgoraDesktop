@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Agora.Storage;
 
 namespace Agora.Execution;
 
@@ -42,11 +43,14 @@ public sealed record ContextUsage(int TokenBudget, int SystemTokens, int ToolTok
 public sealed partial class DesktopRuntime
 {
     // Price the same projected messages and tool definitions without contacting a Provider.
-    public async Task<ContextUsage> EstimateContextAsync(string conversationId, OpenAiChatConfiguration configuration, CancellationToken token = default)
+    public async Task<ContextUsage> EstimateContextAsync(string conversationId, OpenAiChatConfiguration configuration,
+        CancellationToken token = default, DurableGraphSnapshot? graph = null)
     {
         var settings = Settings.Read().Element;
         var resolved = ResolveInstructions(configuration, conversationId);
-        var graph = Store.ReadSnapshot(conversationId);
+        // Display already holds the live graph in memory; only price the durable
+        // snapshot when no caller-owned graph was supplied.
+        graph ??= Store.ReadSnapshot(conversationId);
         var tail = graph is null ? null : SelectedMessages(graph).LastOrDefault();
         JsonArray messages;
         if (tail is not null)

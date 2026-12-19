@@ -28,14 +28,25 @@ public partial class MainWindow
         Closed += (_, _) => { ++_contextVersion; _contextRequest?.Cancel(); _contextRequest?.Dispose(); _contextRequest = null; };
     }
 
+    // Streaming publishes many graph states per second and only the ring moves.
+    private const int StreamingContextRefreshIntervalMs = 500;
+    private long _contextRefreshAt;
+
     private async void RefreshContextUsage()
     {
         if (_windowClosed || _contextRing is null) return;
+        bool live = _graph?.Runs.Any(run => run.IsLive) == true;
+        long now = Environment.TickCount64;
+        if (live && now - _contextRefreshAt < StreamingContextRefreshIntervalMs) return;
+        _contextRefreshAt = now;
         _contextRequest?.Cancel(); _contextRequest?.Dispose();
         var request = _contextRequest = new CancellationTokenSource();
         long version = ++_contextVersion;
         string conversation = _conversationId;
         var configuration = _configuration;
+        // The display graph already carries the in-flight text; price it instead of
+        // reading the durable row, which trails by a checkpoint interval.
+        var graph = _graph is { } held && held.Conversation.Id == conversation ? held : null;
         if (_contextConversation != conversation)
         {
             _contextConversation = conversation;
@@ -46,7 +57,7 @@ public partial class MainWindow
         try
         {
             var projection = configuration is null ? (Usage: (ContextUsage?)null, Retained: (System.Collections.Generic.IReadOnlySet<string>?)null) : await Task.Run(async () =>
-                (Usage: (ContextUsage?)await _runtime.EstimateContextAsync(conversation, configuration, request.Token),
+                (Usage: (ContextUsage?)await _runtime.EstimateContextAsync(conversation, configuration, request.Token, graph),
                  Retained: _runtime.ReadContextOptions().Visualize ? (System.Collections.Generic.IReadOnlySet<string>?)await _runtime.RetainedContextMessageIdsAsync(conversation, configuration, request.Token) : null));
             if (_windowClosed || version != _contextVersion || conversation != _conversationId) return;
             ApplyContextUsage(projection.Usage, true);

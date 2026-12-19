@@ -100,6 +100,59 @@ public partial class MainWindow
             ScheduleStoreReload();
     }
 
+    // In-flight snapshots arrive from the worker at the display cadence. They patch
+    // the in-memory graph directly so the visible stream never waits on a database read.
+    private StreamingCheckpointUpdate? _pendingStreaming;
+    private int _streamingPosted;
+
+    private void OnStreamingCheckpoint(StreamingCheckpointUpdate update)
+    {
+        if (_windowClosed) return;
+        if (!string.Equals(update.ConversationId, System.Threading.Volatile.Read(ref _conversationId), StringComparison.Ordinal)) return;
+        System.Threading.Volatile.Write(ref _pendingStreaming, update);
+        if (System.Threading.Interlocked.Exchange(ref _streamingPosted, 1) != 0) return;
+        Dispatcher.UIThread.Post(DrainStreamingCheckpoints);
+    }
+
+    private void DrainStreamingCheckpoints()
+    {
+        System.Threading.Interlocked.Exchange(ref _streamingPosted, 0);
+        while (!_windowClosed && System.Threading.Volatile.Read(ref _pendingStreaming) is { } update)
+        {
+            System.Threading.Volatile.Write(ref _pendingStreaming, null);
+            ApplyStreamingCheckpoint(update);
+        }
+    }
+
+    private void ApplyStreamingCheckpoint(StreamingCheckpointUpdate update)
+    {
+        if (_windowClosed || _loadingConversation) return;
+        if (!string.Equals(update.ConversationId, _conversationId, StringComparison.Ordinal)) return;
+        if (_graph is not { } graph) return;
+        int index = -1;
+        for (int i = 0; i < graph.Messages.Count; i++)
+            if (string.Equals(graph.Messages[i].Id, update.MessageId, StringComparison.Ordinal)) { index = i; break; }
+        if (index < 0) return;
+        var previous = graph.Messages[index];
+        if (previous.Status is not (StoredMessageStatus.Transcribing or StoredMessageStatus.Sending
+            or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling)) return;
+        string payload;
+        try { payload = CheckpointPayloadMerge.Merge(previous.Payload.Json, update.Patch); }
+        catch (System.Text.Json.JsonException) { return; }
+        var messages = new StoredMessage[graph.Messages.Count];
+        for (int i = 0; i < messages.Length; i++) messages[i] = graph.Messages[i];
+        messages[index] = new StoredMessage(previous.Id, previous.ConversationId, previous.ParentId, previous.RunId,
+            previous.RunSequence, previous.Role, update.Status, previous.Timestamp, previous.ModelName,
+            previous.ConsumedAtPass, new JsonObjectPayload(payload));
+        _graph = new DurableGraphSnapshot(graph.Conversation, graph.Runs, messages,
+            graph.MessageSelections, graph.RunSelections);
+        _graphCosts = WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(_graph)
+            .Where(DesktopRuntime.IsVisibleMessage).Where(row => row.Status is StoredMessageStatus.Transcribing
+                or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
+        RenderGraph();
+        UpdateCommands();
+    }
+
     // A streaming checkpoint only changes the live model row of the displayed
     // conversation. Skip the conversation list read and drawer rebuild until settlement.
     private async Task<bool> ReloadGraphOnlyAsync(string id)

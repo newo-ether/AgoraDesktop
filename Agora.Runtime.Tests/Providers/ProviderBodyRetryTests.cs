@@ -53,6 +53,7 @@ public sealed class ProviderBodyRetryTests
         var context = new Agora.Execution.ExecutionContext(new RunEffectIdentity("c", 1, "r", 0, "execute"), "m",
             TestContext.Current.CancellationToken,
             (_, _) => throwFromCheckpoint ? throw new InvalidOperationException("checkpoint write rejected") : Task.FromResult(false),
+            (_, _) => Task.FromResult(true),
             _ => throw new NotSupportedException(), (_, _, _, _, _) => throw new NotSupportedException());
         var worker = new OpenAiChatWorker(new OpenAiChatClient(http));
         await Assert.ThrowsAsync<InvalidOperationException>(() => worker.ReadPassAsync(context, Request(), retry: true));

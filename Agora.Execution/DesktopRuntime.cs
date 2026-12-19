@@ -29,6 +29,13 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     private Task? disposal;
     private readonly object disposalGate = new();
 
+    // In-flight snapshots for the display thread. Every update carries its conversation id.
+    public event Action<StreamingCheckpointUpdate>? StreamingCheckpoint
+    {
+        add => Host.StreamingCheckpoint += value;
+        remove => Host.StreamingCheckpoint -= value;
+    }
+
     public DesktopRuntime(DesktopDataPaths paths, HttpClient? httpClient = null, TimeProvider? clock = null,
         IProviderKeyVault? providerVault = null)
     {

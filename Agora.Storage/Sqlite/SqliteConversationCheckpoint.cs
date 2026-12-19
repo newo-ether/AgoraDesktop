@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
 
@@ -26,9 +25,11 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            var run = ReadRuns(transaction, identity.ConversationId).SingleOrDefault(r => r.Id == identity.RunId);
+            // Streaming checkpoints run many times per second. Read only the live
+            // run and the message being written instead of the whole conversation.
+            var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
             if (run is null || run.Status != RunStatus.Active || run.CurrentPass != identity.Pass) return false;
-            var message = ReadMessages(transaction, identity.ConversationId).SingleOrDefault(m => m.Id == messageId);
+            var message = ReadMessage(transaction, identity.ConversationId, messageId);
             if (message is null || message.RunId != run.Id || message.Role != StoredMessageRole.Model || !IsInFlight(message.Status))
                 return false;
             ApplyCheckpoint(transaction, message, status, patch);
@@ -37,6 +38,20 @@ public sealed partial class SqliteConversationStore
             CommitChange(transaction, identity.ConversationId);
             return true;
         }
+    }
+
+    private StoredRun? ReadRun(SqliteTransaction transaction, string conversationId, string runId)
+    {
+        using var command = Command(transaction, "SELECT id,conversation_id,parent_run_id,status,current_pass,started_at,checkpoint_at,stop_at,ended_at,end_reason,payload FROM runs WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", runId));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadRunRow(reader) : null;
+    }
+
+    private StoredMessage? ReadMessage(SqliteTransaction transaction, string conversationId, string messageId)
+    {
+        using var command = Command(transaction, "SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload FROM messages WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", messageId));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadMessageRow(reader) : null;
     }
 
     public IReadOnlyList<StoredMessage> CommitToolRound(RunEffectIdentity identity, IReadOnlyList<StoredMessage> messages, long at)
@@ -126,9 +141,8 @@ public sealed partial class SqliteConversationStore
     private void ApplyCheckpoint(SqliteTransaction transaction, StoredMessage message, StoredMessageStatus status, JsonObjectPayload patch)
     {
         ValidateCheckpointPatch(patch, status == StoredMessageStatus.Success && message.Id.StartsWith("compact_", StringComparison.Ordinal));
-        var root = JsonNode.Parse(message.Payload.Json)!.AsObject();
-        foreach (var field in patch.Element.EnumerateObject()) root[field.Name] = JsonNode.Parse(field.Value.GetRawText());
         Execute(transaction, "UPDATE messages SET status=$status,payload=$payload WHERE id=$id AND run_id=$run AND conversation_id=$c",
-            ("$status", (int)status), ("$payload", root.ToJsonString()), ("$id", message.Id), ("$run", message.RunId), ("$c", message.ConversationId));
+            ("$status", (int)status), ("$payload", CheckpointPayloadMerge.Merge(message.Payload.Json, patch)),
+            ("$id", message.Id), ("$run", message.RunId), ("$c", message.ConversationId));
     }
 }

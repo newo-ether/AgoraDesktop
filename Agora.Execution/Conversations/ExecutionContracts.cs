@@ -89,22 +89,29 @@ public sealed class ExecutionContext
     public string ModelMessageId { get; private set; }
     public CancellationToken CancellationToken { get; }
     private readonly Func<StoredMessageStatus, JsonObjectPayload, Task<bool>> checkpoint;
+    private readonly Func<StoredMessageStatus, JsonObjectPayload, Task<bool>> streaming;
     private readonly Func<ConversationCommand, Task<Transition>> dispatch;
     private readonly Func<RunEffectIdentity, string, JsonObjectPayload, JsonObjectPayload, IReadOnlyList<StoredMessage>, Task<bool>> continueTools;
     public Task<bool> CheckpointAsync(StoredMessageStatus status, JsonObjectPayload patch) => checkpoint(status, patch);
+    // Publishes the in-flight snapshot to in-process display observers without a
+    // durable write, so the visible cadence never waits on the disk.
+    public Task<bool> PublishStreamingAsync(StoredMessageStatus status, JsonObjectPayload patch) => streaming(status, patch);
     internal Task<Transition> DispatchAsync(ConversationCommand command) => dispatch(command);
     internal Task<bool> ContinueToolsAsync(RunEffectIdentity commit, string toolMessageId, JsonObjectPayload roundPayload,
         JsonObjectPayload aggregatePatch, IReadOnlyList<StoredMessage> results)
         => continueTools(commit, toolMessageId, roundPayload, aggregatePatch, results);
     internal void Advance(RunEffectIdentity identity, string modelMessageId) { Identity = identity; ModelMessageId = modelMessageId; }
     internal ExecutionContext(RunEffectIdentity identity, string modelMessageId, CancellationToken cancellationToken,
-        Func<StoredMessageStatus, JsonObjectPayload, Task<bool>> checkpoint, Func<ConversationCommand, Task<Transition>> dispatch,
+        Func<StoredMessageStatus, JsonObjectPayload, Task<bool>> checkpoint,
+        Func<StoredMessageStatus, JsonObjectPayload, Task<bool>> streaming,
+        Func<ConversationCommand, Task<Transition>> dispatch,
         Func<RunEffectIdentity, string, JsonObjectPayload, JsonObjectPayload, IReadOnlyList<StoredMessage>, Task<bool>> continueTools)
     {
         Identity = identity;
         ModelMessageId = modelMessageId;
         CancellationToken = cancellationToken;
         this.checkpoint = checkpoint;
+        this.streaming = streaming;
         this.dispatch = dispatch;
         this.continueTools = continueTools;
     }

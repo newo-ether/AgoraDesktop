@@ -171,6 +171,16 @@ public sealed partial class SqliteConversationStore : IDisposable
             using (var reader = command.ExecuteReader())
                 if (reader.Read()) throw new InvalidDataException("SQLite foreign key check failed.");
             transaction.Commit();
+            // Write-ahead logging keeps every checkpoint commit cheap: the rollback
+            // journal fsync path cost about 20 ms per write on the streaming cadence.
+            // Applied after validation so a rejected file is never rewritten.
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA journal_mode=WAL";
+                command.ExecuteScalar();
+                command.CommandText = "PRAGMA synchronous=NORMAL";
+                command.ExecuteNonQuery();
+            }
         }
         catch
         {
@@ -233,22 +243,26 @@ public sealed partial class SqliteConversationStore : IDisposable
         using var command = Command(transaction, "SELECT id,conversation_id,parent_run_id,status,current_pass,started_at,checkpoint_at,stop_at,ended_at,end_reason,payload FROM runs WHERE conversation_id=$c ORDER BY started_at,id", ("$c", conversationId));
         using var reader = command.ExecuteReader();
         var result = new List<StoredRun>();
-        while (reader.Read()) result.Add(new StoredRun(reader.GetString(0), reader.GetString(1), Text(reader, 2),
-            (RunStatus)reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(5), reader.GetInt64(6),
-            Number(reader, 7), Number(reader, 8), reader.IsDBNull(9) ? null : (RunEndReason)reader.GetInt32(9), new JsonObjectPayload(reader.GetString(10))));
+        while (reader.Read()) result.Add(ReadRunRow(reader));
         return result;
     }
+
+    private static StoredRun ReadRunRow(SqliteDataReader reader) => new(reader.GetString(0), reader.GetString(1), Text(reader, 2),
+        (RunStatus)reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(5), reader.GetInt64(6),
+        Number(reader, 7), Number(reader, 8), reader.IsDBNull(9) ? null : (RunEndReason)reader.GetInt32(9), new JsonObjectPayload(reader.GetString(10)));
 
     private List<StoredMessage> ReadMessages(SqliteTransaction transaction, string conversationId)
     {
         using var command = Command(transaction, "SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload FROM messages WHERE conversation_id=$c ORDER BY run_id,run_sequence", ("$c", conversationId));
         using var reader = command.ExecuteReader();
         var result = new List<StoredMessage>();
-        while (reader.Read()) result.Add(new StoredMessage(reader.GetString(0), reader.GetString(1), Text(reader, 2),
-            reader.GetString(3), reader.GetInt64(4), (StoredMessageRole)reader.GetInt32(5), (StoredMessageStatus)reader.GetInt32(6),
-            reader.GetInt64(7), Text(reader, 8), reader.IsDBNull(9) ? null : reader.GetInt32(9), new JsonObjectPayload(reader.GetString(10))));
+        while (reader.Read()) result.Add(ReadMessageRow(reader));
         return result;
     }
+
+    private static StoredMessage ReadMessageRow(SqliteDataReader reader) => new(reader.GetString(0), reader.GetString(1), Text(reader, 2),
+        reader.GetString(3), reader.GetInt64(4), (StoredMessageRole)reader.GetInt32(5), (StoredMessageStatus)reader.GetInt32(6),
+        reader.GetInt64(7), Text(reader, 8), reader.IsDBNull(9) ? null : reader.GetInt32(9), new JsonObjectPayload(reader.GetString(10)));
 
     private List<BranchSelection> ReadSelections(SqliteTransaction transaction, string table, string conversationId)
     {

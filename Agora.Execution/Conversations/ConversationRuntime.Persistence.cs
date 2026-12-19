@@ -3,9 +3,29 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
+// One in-flight snapshot published to in-process display observers ahead of the
+// durable checkpoint. The message payload is the cumulative patch the worker built.
+public sealed record StreamingCheckpointUpdate(string ConversationId, string MessageId,
+    StoredMessageStatus Status, JsonObjectPayload Patch);
+
 public sealed partial class ConversationRuntime
 {
     internal Action? BeforeCheckpointWrite { get; set; }
+
+    public event Action<StreamingCheckpointUpdate>? StreamingCheckpointPublished;
+
+    private async Task<bool> PublishStreamingAsync(AcceptedRun work, StoredMessageStatus status, JsonObjectPayload patch)
+    {
+        ArgumentNullException.ThrowIfNull(patch);
+        var owned = await InvokeOwnedAsync(() =>
+            ReferenceEquals(ownedRun, work) && state is RunState.Active active &&
+            active.Identity == work.CurrentIdentity.RunIdentity() && !active.CoroutineSettled).ConfigureAwait(false);
+        if (!owned) return false;
+        // Raised off the mailbox so a slow display handler never delays a run command.
+        StreamingCheckpointPublished?.Invoke(new StreamingCheckpointUpdate(ConversationId,
+            work.CurrentModelId, status, patch));
+        return true;
+    }
 
     private async Task<bool> QueueCheckpointAsync(AcceptedRun work, StoredMessageStatus status, JsonObjectPayload patch)
     {

@@ -51,6 +51,7 @@ public partial class MainWindow : Window
             _modelSyncStop.Cancel();
             _modelSyncStop.Dispose();
             _runtime.Store.Changed -= OnStoreChanged;
+            _runtime.StreamingCheckpoint -= OnStreamingCheckpoint;
             _runtime.AgentActivityChanged -= OnStoreChanged;
             _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
             _runtime.Questions.Changed -= ShellInteractionChanged;
@@ -90,6 +91,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => UpdateDrawer();
         KeyDown += HandleKey;
         _runtime.Store.Changed += OnStoreChanged;
+        _runtime.StreamingCheckpoint += OnStreamingCheckpoint;
         _runtime.AgentActivityChanged += OnStoreChanged;
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;

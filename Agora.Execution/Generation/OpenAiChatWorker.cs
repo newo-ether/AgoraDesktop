@@ -11,8 +11,10 @@ namespace Agora.Execution;
 // One pass projects Provider events into the same durable row used by Stop and recovery.
 public sealed class OpenAiChatWorker(OpenAiChatClient client)
 {
-    // Matches the visible streaming cadence; terminal settlement always writes the final snapshot.
-    internal const int StreamingCheckpointIntervalMs = 50;
+    // The visible streaming cadence publishes the in-memory snapshot to the display.
+    internal const int StreamingPublishIntervalMs = 50;
+    // Durable checkpoints run on a slower cadence; terminal settlement always writes the final snapshot.
+    internal const int StreamingPersistIntervalMs = 1000;
     private readonly OpenAiChatClient client = client ?? throw new ArgumentNullException(nameof(client));
 
     internal async Task<ProviderOutputAccumulator> ReadPassAsync(ExecutionContext context, OpenAiChatRequest request,
@@ -35,35 +37,58 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             : client.StreamAsync(request, context.CancellationToken);
         bool hideSummary = request.ResponsesApi && request.Payload.TryGetProperty("reasoning", out var reasoning) &&
             reasoning.TryGetProperty("effort", out var effort) && effort.GetString() == "none";
-        bool checkpointed = false;
+        bool published = false;
+        bool persisted = false;
         bool dirty = false;
-        long lastCheckpointAt = 0;
-        async Task CheckpointAsync()
+        long lastPublishAt = 0;
+        long lastPersistAt = 0;
+        async Task PublishAsync()
         {
-            checkpointed = true;
+            published = true;
+            lastPublishAt = Environment.TickCount64;
+            if (!await context.PublishStreamingAsync(output.Status, output.Snapshot()).ConfigureAwait(false))
+            {
+                context.CancellationToken.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("The Provider pass lost its checkpoint owner.");
+            }
+        }
+        async Task PersistAsync()
+        {
+            persisted = true;
             dirty = false;
-            lastCheckpointAt = Environment.TickCount64;
+            lastPersistAt = Environment.TickCount64;
             if (!await context.CheckpointAsync(output.Status, output.Snapshot()).ConfigureAwait(false))
             {
                 context.CancellationToken.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("The Provider pass lost its checkpoint owner.");
             }
         }
+        async Task FlushAsync()
+        {
+            if (!published || Environment.TickCount64 - lastPublishAt >= StreamingPublishIntervalMs)
+                await PublishAsync().ConfigureAwait(false);
+            if (!persisted || Environment.TickCount64 - lastPersistAt >= StreamingPersistIntervalMs)
+                await PersistAsync().ConfigureAwait(false);
+        }
         await using var enumerator = events.GetAsyncEnumerator(context.CancellationToken);
         Task<bool>? next = null;
         while (true)
         {
             next ??= enumerator.MoveNextAsync().AsTask();
-            // A throttled streaming event still owes a write once the window opens, even
-            // when the Provider goes quiet afterwards. Wait for the window or the next
-            // event, then snapshot on this loop so checkpoint order matches stream order.
+            // A throttled streaming event still owes a display update and a durable
+            // checkpoint once their windows open, even when the Provider goes quiet
+            // afterwards. Wait for the earlier window or the next event, then snapshot
+            // on this loop so checkpoint order matches stream order.
             if (dirty)
             {
-                long remaining = StreamingCheckpointIntervalMs - (Environment.TickCount64 - lastCheckpointAt);
-                if (remaining <= 0) await CheckpointAsync().ConfigureAwait(false);
+                long now = Environment.TickCount64;
+                long due = Math.Min(published ? lastPublishAt + StreamingPublishIntervalMs : now,
+                    persisted ? lastPersistAt + StreamingPersistIntervalMs : now);
+                long remaining = due - now;
+                if (remaining <= 0) await FlushAsync().ConfigureAwait(false);
                 else if (await Task.WhenAny(next, Task.Delay((int)remaining)).ConfigureAwait(false) != next)
                 {
-                    await CheckpointAsync().ConfigureAwait(false);
+                    await FlushAsync().ConfigureAwait(false);
                     continue;
                 }
             }
@@ -74,21 +99,25 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             output.Accept(item);
             if (item is ProviderStreamEvent.Completed or ProviderStreamEvent.Failed) continue;
             // Raw chunk metadata arrives with every provider payload and is folded into the
-            // next segment, so it never earns its own durable write.
+            // next segment, so it never earns its own write.
             if (item is ProviderStreamEvent.Metadata) continue;
-            // Streaming payload events share one time-gated checkpoint window. State
-            // transitions, tool readiness and terminal settlement remain immediate.
+            // Streaming payload events share the display window and the slower durable
+            // window. State transitions, tool readiness and terminal settlement stay
+            // immediate for both.
             bool streaming = item is ProviderStreamEvent.TextDelta or ProviderStreamEvent.ThoughtDelta
                 or ProviderStreamEvent.ToolCallUpdate or ProviderStreamEvent.HostedTool
                 or ProviderStreamEvent.ProtocolItem or ProviderStreamEvent.Usage;
             if (streaming)
             {
                 dirty = true;
-                if (checkpointed && Environment.TickCount64 - lastCheckpointAt < StreamingCheckpointIntervalMs) continue;
+                if (published && Environment.TickCount64 - lastPublishAt < StreamingPublishIntervalMs) continue;
+                await FlushAsync().ConfigureAwait(false);
+                continue;
             }
-            await CheckpointAsync().ConfigureAwait(false);
+            await PublishAsync().ConfigureAwait(false);
+            await PersistAsync().ConfigureAwait(false);
         }
-        if (dirty) await CheckpointAsync().ConfigureAwait(false);
+        if (dirty) await PersistAsync().ConfigureAwait(false);
         context.CancellationToken.ThrowIfCancellationRequested();
         output.FinishRequest();
         return output;
