@@ -5,6 +5,12 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
+internal sealed record AccountTransportOptions(
+    Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> ResolveHeadersAsync,
+    Func<CancellationToken, Task<bool>> ReauthorizeAsync,
+    bool IsChatGptAccount,
+    bool RetryRateLimit);
+
 public sealed partial class OpenAiChatConfiguration
 {
     public Uri Endpoint { get; }
@@ -15,12 +21,13 @@ public sealed partial class OpenAiChatConfiguration
     internal IReadOnlyDictionary<string, string> Headers { get; }
     public ProviderProtocol Protocol { get; }
     internal string? MediaRoot { get; private init; }
+    internal AccountTransportOptions? AccountTransport { get; init; }
 
     public OpenAiChatConfiguration WithMediaRoot(string root)
     {
         if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Media root must be absolute.");
         return new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
+        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
             ToolsDisabled = ToolsDisabled, OutputTextProjection = OutputTextProjection, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
     }
 
@@ -71,24 +78,28 @@ public sealed partial class OpenAiChatConfiguration
             (Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? BearerToken : null),
             Options, promptResolver, Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? Headers : null, protocol: Protocol,
             apiModel: model == Model ? ApiModel : model)
-        { CatalogProvider = model == Model && endpoint == Endpoint ? CatalogProvider : null, MediaRoot = MediaRoot };
+        {
+            CatalogProvider = model == Model && endpoint == Endpoint ? CatalogProvider : null,
+            AccountTransport = replacementCredential is null && Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? AccountTransport : null,
+            MediaRoot = MediaRoot
+        };
 
     public OpenAiChatConfiguration WithOptions(JsonObjectPayload options, bool responsesApi) =>
         WithProtocolOptions(options, responsesApi ? ProviderProtocol.OpenAiResponses : ProviderProtocol.OpenAiChat);
 
     public OpenAiChatConfiguration WithProtocolOptions(JsonObjectPayload options, ProviderProtocol protocol) =>
         new(Endpoint, Model, BearerToken, options, systemPrompt, Headers, protocol: protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
+        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
 
     public OpenAiChatConfiguration WithResponsesApi(bool enabled) => WithOptions(Options, enabled);
 
     public OpenAiChatConfiguration WithSystemPrompt(Func<CancellationToken, ValueTask<string?>> resolver) =>
         new(Endpoint, Model, BearerToken, Options, resolver, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, MediaRoot = MediaRoot };
+        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = MediaRoot };
 
     internal OpenAiChatConfiguration WithPromptProjection(Func<CancellationToken, ValueTask<CompiledPrompt>> resolver) =>
         new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, MediaRoot = MediaRoot, PromptProjection = resolver, RequestTokenBudget = RequestTokenBudget };
+        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = resolver, RequestTokenBudget = RequestTokenBudget };
 
     internal async ValueTask<CompiledPrompt> ResolvePromptAsync(CancellationToken token) => PromptProjection is { } resolver
         ? await resolver(token).ConfigureAwait(false) : new(await systemPrompt(token).ConfigureAwait(false));

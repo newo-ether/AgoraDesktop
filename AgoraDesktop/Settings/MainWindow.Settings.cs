@@ -175,6 +175,7 @@ public partial class MainWindow
         if (GuardVoiceNavigation(() => NavigateSettings(destination)) || GuardMcpNavigation(() => NavigateSettings(destination)) || GuardShellNavigation(() => NavigateSettings(destination))) return;
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
         if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
+        _providerEditor?.Detach();
         _providerEditor = null;
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
@@ -223,6 +224,7 @@ public partial class MainWindow
         if (GuardVoiceNavigation(CloseSettings) || GuardMcpNavigation(CloseSettings) || GuardShellNavigation(CloseSettings)) return;
         if (_settingsDestination == "sync") ClearPeerSettings();
         navigation.Cancel();
+        _providerEditor?.Detach();
         _providerEditor = null;
         FadeSettingsShell(shell, 1, 0, () =>
         {

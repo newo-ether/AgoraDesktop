@@ -14,6 +14,7 @@ public sealed class WebConversationCover : Border
     private readonly FrameTimer _clock;
     private readonly SplineEasing _ease = MotionClock.Standard;
     private readonly Grid _range = new();
+    private readonly WebCircularProgress _spinner;
     private TaskCompletionSource<bool>? _step;
     private Action? _tick;
     private long _request;
@@ -25,10 +26,14 @@ public sealed class WebConversationCover : Border
     {
         Name = "ConversationCover"; IsVisible = false; Opacity = 0;
         this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
-        var spinner = new WebCircularProgress(48, 5, reduced) { HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center };
-        spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
-        _range.Children.Add(spinner); Child = _range;
+        _spinner = new WebCircularProgress(48, 5, reduced)
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsPaused = true
+        };
+        _spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        _range.Children.Add(_spinner); Child = _range;
         _clock = new FrameTimer(this, () => _tick?.Invoke());
         PointerPressed += (_, e) => e.Handled = true;
         PointerWheelChanged += (_, e) => e.Handled = true;
@@ -41,6 +46,7 @@ public sealed class WebConversationCover : Border
     {
         long request = ++_request;
         CompleteStep(false);
+        _spinner.IsPaused = false;
         Active = IsVisible = true; Phase = "covering"; Changed?.Invoke();
         if (!await FadeAsync(request, 1)) return;
         Exception? failure = null;
@@ -55,6 +61,7 @@ public sealed class WebConversationCover : Border
         if (!await SettleAsync(request, ready, geometry)) return;
         Phase = "revealing";
         if (!await FadeAsync(request, 0)) return;
+        _spinner.IsPaused = true;
         Active = IsVisible = false; Phase = "idle"; Changed?.Invoke();
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
@@ -62,6 +69,7 @@ public sealed class WebConversationCover : Border
     public void Cancel()
     {
         ++_request; CompleteStep(false);
+        _spinner.IsPaused = true;
         Active = IsVisible = false; Opacity = 0; Phase = "idle"; Changed?.Invoke();
     }
 

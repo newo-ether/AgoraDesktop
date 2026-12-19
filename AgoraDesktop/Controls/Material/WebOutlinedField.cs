@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -12,14 +13,23 @@ namespace AgoraDesktop;
 internal sealed class WebOutlinedField : Grid
 {
     private readonly Border outline;
+    private readonly Border notch;
     private readonly TextBlock caption;
     private readonly Control field;
+    private readonly double labelInset;
     private bool expanded;
     private bool invalid;
+    private bool floating;
+    private double labelProgress;
+    private FrameTimer? labelMotion;
+    private readonly ScaleTransform labelScale = new();
+    private readonly TranslateTransform labelShift = new();
+    private readonly TransformGroup labelTransform = new();
 
     public WebOutlinedField(string label, Control field, bool floating = false, double labelInset = 12)
     {
         this.field = field;
+        this.labelInset = labelInset;
         Margin = new Thickness(0, 8, 0, 0);
         AutomationProperties.SetName(field, label);
         outline = new Border { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), IsHitTestVisible = false };
@@ -31,25 +41,25 @@ internal sealed class WebOutlinedField : Grid
             field.Margin = new Thickness(1);
         }
         caption = new TextBlock { Text = label, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Padding = new Thickness(4, 0) };
-        var notch = new Border { IsVisible = label.Length != 0, Child = caption, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+        notch = new Border { IsVisible = label.Length != 0, Child = caption, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(12, -8, 0, 0), IsHitTestVisible = false, ZIndex = 1 };
         notch.Bind(BackgroundProperty, this.GetResourceObservable(field.Name == "PromptTitle" ? "Surface" : "SurfaceContainer"));
         Children.Add(field); Children.Add(outline); Children.Add(notch);
         var box = field as TextBox ?? (field as Grid)?.Children.OfType<TextBox>().FirstOrDefault();
         if (box is not null) box.BorderThickness = default;
+        this.floating = floating && box is not null;
         if (floating && box is not null)
         {
-            void UpdateLabel()
-            {
-                bool up = box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Text);
-                notch.VerticalAlignment = up ? VerticalAlignment.Top : VerticalAlignment.Center;
-                notch.Margin = new Thickness(up ? 12 : labelInset, up ? -8 : 0, 0, 0);
-                caption.FontSize = up ? 12 : 16;
-                caption.LineHeight = up ? 16 : 24;
-            }
+            labelTransform.Children.Add(labelScale);
+            labelTransform.Children.Add(labelShift);
+            notch.RenderTransformOrigin = RelativePoint.TopLeft;
+            void UpdateLabel() => SetLabelUp(box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Text), true);
             box.TextChanging += (_, _) => UpdateLabel();
             box.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) UpdateLabel(); };
-            UpdateLabel();
+            SetLabelUp(box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Text), false);
+            // The resting label is vertically centred against the live field height, so a resize repaints it.
+            SizeChanged += (_, _) => PaintLabel();
+            DetachedFromVisualTree += (_, _) => labelMotion?.Stop();
         }
         field.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty || args.Property == IsEnabledProperty) Refresh(); };
         Refresh();
@@ -61,6 +71,59 @@ internal sealed class WebOutlinedField : Grid
         Refresh();
     }
     public void SetExpanded(bool value) { expanded = value; Refresh(); }
+
+    // Compose floats the outlined label between the placeholder position and the outline notch.
+    // Progress 0 is the resting label, 1 the notched one; a frame timer eases between the two.
+    private void SetLabelUp(bool up, bool animate)
+    {
+        labelMotion?.Stop();
+        double to = up ? 1 : 0;
+        bool reduced = (TopLevel.GetTopLevel(this) as MainWindow)?.FeedbackReducedMotion == true;
+        if (!animate || reduced || Math.Abs(labelProgress - to) < .001)
+        {
+            labelProgress = to;
+            PaintLabel();
+            return;
+        }
+        double from = labelProgress;
+        var ease = MotionClock.Standard;
+        long started = Stopwatch.GetTimestamp();
+        labelMotion = new FrameTimer(this, () =>
+        {
+            double t = Math.Min(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds / 200);
+            labelProgress = from + (to - from) * ease.Ease(t);
+            PaintLabel();
+            if (t >= 1) labelMotion?.Stop();
+        });
+        labelMotion.Start();
+    }
+
+    private void PaintLabel()
+    {
+        if (!floating) return;
+        notch.VerticalAlignment = VerticalAlignment.Top;
+        double height = Bounds.Height > 0 ? Bounds.Height : MinHeight > 0 ? MinHeight : 56;
+        double restTop = (height - 24) / 2;
+        double p = labelProgress;
+        if (p <= 0 || p >= 1)
+        {
+            bool up = p >= 1;
+            notch.RenderTransform = null;
+            notch.Margin = new Thickness(up ? 12 : labelInset, up ? -8 : restTop, 0, 0);
+            caption.FontSize = up ? 12 : 16;
+            caption.LineHeight = up ? 16 : 24;
+            return;
+        }
+        caption.FontSize = 16;
+        caption.LineHeight = 24;
+        notch.Margin = default;
+        double scale = 1 - 0.25 * p;
+        labelScale.ScaleX = labelScale.ScaleY = scale;
+        labelShift.X = labelInset + (12 - labelInset) * p;
+        labelShift.Y = restTop + (-9 - restTop) * p;
+        notch.RenderTransform = labelTransform;
+    }
+
     private void Refresh()
     {
         bool disabled = !field.IsEnabled;

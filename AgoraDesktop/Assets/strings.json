@@ -152,19 +152,6 @@
     "ar": "%1$d بكسل",
     "vi": "%1$d px"
   },
-  "%1$d tools (%2$d tokens)": {
-    "zh": "%1$d 个工具（%2$d tokens）",
-    "zh-Hant": "%1$d 個工具（%2$d tokens）",
-    "es": "%1$d herramientas (%2$d tokens)",
-    "fr": "%1$d outils (%2$d tokens)",
-    "de": "%1$d Werkzeuge (%2$d Tokens)",
-    "ru": "инструментов: %1$d (токенов: %2$d)",
-    "pt-BR": "%1$d ferramentas (%2$d tokens)",
-    "ja": "%1$d 個のツール（%2$d トークン）",
-    "ko": "도구 %1$d개 (%2$d 토큰)",
-    "ar": "الأدوات: %1$d (الرموز: %2$d)",
-    "vi": "%1$d công cụ (%2$d token)"
-  },
   "%1$d tokens": {
     "zh": "%1$d tokens",
     "zh-Hant": "%1$d tokens",
@@ -177,6 +164,19 @@
     "ko": "%1$d 토큰",
     "ar": "الرموز: %1$d",
     "vi": "%1$d token"
+  },
+  "%1$d tools (%2$d tokens)": {
+    "zh": "%1$d 个工具（%2$d tokens）",
+    "zh-Hant": "%1$d 個工具（%2$d tokens）",
+    "es": "%1$d herramientas (%2$d tokens)",
+    "fr": "%1$d outils (%2$d tokens)",
+    "de": "%1$d Werkzeuge (%2$d Tokens)",
+    "ru": "инструментов: %1$d (токенов: %2$d)",
+    "pt-BR": "%1$d ferramentas (%2$d tokens)",
+    "ja": "%1$d 個のツール（%2$d トークン）",
+    "ko": "도구 %1$d개 (%2$d 토큰)",
+    "ar": "الأدوات: %1$d (الرموز: %2$d)",
+    "vi": "%1$d công cụ (%2$d token)"
   },
   "%1$d tools enabled": {
     "zh": "已启用 %1$d 个工具",
@@ -217,19 +217,6 @@
     "ar": "%1$s على هذا الجهاز",
     "vi": "%1$s trên thiết bị này"
   },
-  "%1$s · %2$s tokens": {
-    "zh": "%1$s · %2$s tokens",
-    "zh-Hant": "%1$s · %2$s tokens",
-    "es": "%1$s · %2$s tokens",
-    "fr": "%1$s · %2$s tokens",
-    "de": "%1$s · %2$s Tokens",
-    "ru": "%1$s · токенов: %2$s",
-    "pt-BR": "%1$s · %2$s tokens",
-    "ja": "%1$s · %2$s トークン",
-    "ko": "%1$s · 토큰 %2$s개",
-    "ar": "%1$s · %2$s رمز",
-    "vi": "%1$s · %2$s token"
-  },
   "%1$s · %2$s token": {
     "zh": "%1$s · %2$s tokens",
     "zh-Hant": "%1$s · %2$s tokens",
@@ -238,6 +225,19 @@
     "de": "%1$s · %2$s Token",
     "ru": "%1$s · токен: %2$s",
     "pt-BR": "%1$s · %2$s token",
+    "ja": "%1$s · %2$s トークン",
+    "ko": "%1$s · 토큰 %2$s개",
+    "ar": "%1$s · %2$s رمز",
+    "vi": "%1$s · %2$s token"
+  },
+  "%1$s · %2$s tokens": {
+    "zh": "%1$s · %2$s tokens",
+    "zh-Hant": "%1$s · %2$s tokens",
+    "es": "%1$s · %2$s tokens",
+    "fr": "%1$s · %2$s tokens",
+    "de": "%1$s · %2$s Tokens",
+    "ru": "%1$s · токенов: %2$s",
+    "pt-BR": "%1$s · %2$s tokens",
     "ja": "%1$s · %2$s トークン",
     "ko": "%1$s · 토큰 %2$s개",
     "ar": "%1$s · %2$s رمز",
@@ -411,6 +411,19 @@
     "ko": "언어를 고정하면 정확도가 높아질 수 있습니다",
     "ar": "تثبيت اللغة قد يحسن الدقة",
     "vi": "Cố định ngôn ngữ có thể tăng độ chính xác"
+  },
+  "A new shared chat will be created on both devices.": {
+    "ar": "سيتم إنشاء محادثة مشتركة جديدة على كلا الجهازين.",
+    "de": "Auf beiden Geräten wird ein neuer geteilter Chat erstellt.",
+    "es": "Se creará un chat compartido nuevo en ambos dispositivos.",
+    "fr": "Une nouvelle discussion partagée sera créée sur les deux appareils.",
+    "ja": "両方のデバイスに新しい共有チャットを作成します。",
+    "ko": "두 기기에 새 공유 대화가 생성됩니다.",
+    "pt-BR": "Uma nova conversa compartilhada será criada nos dois dispositivos.",
+    "ru": "На обоих устройствах будет создан новый общий чат.",
+    "vi": "Một cuộc trò chuyện dùng chung mới sẽ được tạo trên cả hai thiết bị.",
+    "zh": "将在两台设备上创建一条新的共享对话。",
+    "zh-Hant": "將在兩台裝置上建立新的共用對話。"
   },
   "A new version of Agora is available on GitHub.": {
     "zh": "Agora 的新版本已在 GitHub 上发布。",
@@ -646,6 +659,19 @@
     "ar": "الوصول إلى المهام والحلقات",
     "vi": "Truy cập tác vụ và vòng lặp"
   },
+  "Access granted · Tier not shared": {
+    "zh": "已授权使用，未提供套餐名称",
+    "zh-Hant": "已授權使用，未提供方案名稱",
+    "es": "Acceso concedido · Plan no indicado",
+    "fr": "Accès accordé · Forfait non communiqué",
+    "de": "Zugriff gewährt · Tarif nicht mitgeteilt",
+    "ru": "Доступ предоставлен · Тариф не указан",
+    "pt-BR": "Acesso autorizado · Plano não informado",
+    "ja": "利用許可済み・プラン名は非公開",
+    "ko": "사용 승인됨 · 요금제 이름 미제공",
+    "ar": "تم منح الإذن، ولم تتم مشاركة نوع الخطة",
+    "vi": "Đã cấp quyền · Không cung cấp tên gói"
+  },
   "Access to conversation history and search method": {
     "zh": "对话历史的访问控制和搜索方式",
     "zh-Hant": "對話歷史的存取控制和搜尋方式",
@@ -658,6 +684,32 @@
     "ko": "대화 기록 접근 및 검색 방법",
     "ar": "الوصول إلى سجل المحادثات وطريقة البحث",
     "vi": "Truy cập lịch sử cuộc trò chuyện và phương thức tìm kiếm"
+  },
+  "Account": {
+    "zh": "账号",
+    "zh-Hant": "帳號",
+    "es": "Cuenta",
+    "fr": "Compte",
+    "de": "Konto",
+    "ru": "Аккаунт",
+    "pt-BR": "Conta",
+    "ja": "アカウント",
+    "ko": "계정",
+    "ar": "الحساب",
+    "vi": "Tài khoản"
+  },
+  "Account info": {
+    "zh": "账号信息",
+    "zh-Hant": "帳號資訊",
+    "es": "Información de la cuenta",
+    "fr": "Informations du compte",
+    "de": "Kontoinformationen",
+    "ru": "Сведения об аккаунте",
+    "pt-BR": "Informações da conta",
+    "ja": "アカウント情報",
+    "ko": "계정 정보",
+    "ar": "معلومات الحساب",
+    "vi": "Thông tin tài khoản"
   },
   "Active Memory": {
     "zh": "活跃记忆",
@@ -1782,6 +1834,19 @@
     "zh": "时间",
     "zh-Hant": "時間"
   },
+  "Attachment unavailable": {
+    "ar": "المرفق غير متاح",
+    "de": "Anhang nicht verfügbar",
+    "es": "Archivo adjunto no disponible",
+    "fr": "Pièce jointe indisponible",
+    "ja": "添付ファイルを利用できません",
+    "ko": "첨부 파일을 사용할 수 없음",
+    "pt-BR": "Anexo indisponível",
+    "ru": "Вложение недоступно",
+    "vi": "Tệp đính kèm không khả dụng",
+    "zh": "附件不可用",
+    "zh-Hant": "附件無法使用"
+  },
   "Attachments": {
     "zh": "附件",
     "zh-Hant": "附件",
@@ -1951,6 +2016,19 @@
     "ar": "حد الضغط التلقائي",
     "vi": "Ngưỡng tự động thu gọn"
   },
+  "Automatic deletion paused. Check device clocks.": {
+    "ar": "توقّف الحذف التلقائي مؤقتًا. تحقّق من الوقت على الجهازين.",
+    "de": "Automatisches Löschen pausiert. Prüfe die Uhrzeit auf beiden Geräten.",
+    "es": "Eliminación automática en pausa. Revisa la hora de ambos dispositivos.",
+    "fr": "Suppression automatique suspendue. Vérifiez l’heure des deux appareils.",
+    "ja": "自動削除を一時停止しました。両方の端末の時刻を確認してください。",
+    "ko": "자동 삭제가 일시 중지되었습니다. 두 기기의 시간을 확인하세요.",
+    "pt-BR": "Exclusão automática pausada. Confira a hora nos dois dispositivos.",
+    "ru": "Автоматическое удаление приостановлено. Проверьте время на обоих устройствах.",
+    "vi": "Đã tạm dừng tự động xóa. Hãy kiểm tra giờ trên cả hai thiết bị.",
+    "zh": "已暂停自动清理，请检查两台设备的时间。",
+    "zh-Hant": "已暫停自動清理，請檢查兩台裝置的時間。"
+  },
   "Automatically expand the current thinking and tool group, then collapse it when the model moves on.": {
     "zh": "自动展开当前思考与工具分组，并在模型进入下一阶段时收起。",
     "zh-Hant": "自動展開目前的思考與工具群組，並在模型進入下一階段時收合。",
@@ -1989,6 +2067,19 @@
     "ko": "응답을 생성하는 동안 새 콘텐츠를 자동으로 따라갑니다.",
     "ar": "متابعة المحتوى الجديد تلقائيًا أثناء إنشاء الرد.",
     "vi": "Tự động theo dõi nội dung mới trong khi phản hồi đang được tạo."
+  },
+  "Automatically sync new chats created on this device": {
+    "ar": "مزامنة المحادثات الجديدة على هذا الجهاز تلقائيًا",
+    "de": "Neue Chats auf diesem Gerät automatisch synchronisieren",
+    "es": "Sincronizar automáticamente los chats nuevos de este dispositivo",
+    "fr": "Synchroniser automatiquement les discussions créées sur cet appareil",
+    "ja": "このデバイスで作成したチャットを自動的に同期",
+    "ko": "이 기기에서 시작한 새 대화를 자동으로 동기화",
+    "pt-BR": "Sincronizar automaticamente conversas criadas neste dispositivo",
+    "ru": "Автоматически синхронизировать новые чаты с этого устройства",
+    "vi": "Tự động đồng bộ các cuộc trò chuyện mới trên thiết bị này",
+    "zh": "自动同步在此设备上新建的对话",
+    "zh-Hant": "自動同步在此裝置上建立的對話"
   },
   "Automation": {
     "zh": "自动化",
@@ -2171,6 +2262,19 @@
     "ko": "도구 모음 아래 채팅 목록 상단을 흐리게 처리합니다. 성능을 절약하려면 끄세요.",
     "ar": "تمويه أعلى قائمة الدردشة أسفل شريط الأدوات. عطّله لتوفير الأداء.",
     "vi": "Làm mờ phần đầu của danh sách trò chuyện dưới thanh công cụ. Tắt đi để tiết kiệm hiệu năng."
+  },
+  "Both devices keep existing chats.": {
+    "zh": "两台设备都会保留已有对话。",
+    "zh-Hant": "兩部裝置都會保留現有對話。",
+    "es": "Los dos dispositivos conservarán los chats existentes.",
+    "fr": "Les discussions existantes restent sur les deux appareils.",
+    "de": "Vorhandene Chats bleiben auf beiden Geräten erhalten.",
+    "ru": "Оба устройства сохранят существующие чаты.",
+    "pt-BR": "Os dois dispositivos mantêm as conversas existentes.",
+    "ja": "既存のチャットは両方のデバイスに残ります。",
+    "ko": "두 기기 모두 기존 대화를 유지합니다.",
+    "ar": "يحتفظ كلا الجهازين بالمحادثات الحالية.",
+    "vi": "Cả hai thiết bị đều giữ các cuộc trò chuyện hiện có."
   },
   "Bottom Sheet": {
     "zh": "底部面板",
@@ -2368,6 +2472,19 @@
     "ar": "إلغاء التسجيل",
     "vi": "Hủy ghi âm"
   },
+  "Cancel this invitation.": {
+    "zh": "取消本次邀请。",
+    "zh-Hant": "取消這次邀請。",
+    "es": "Cancelar esta invitación.",
+    "fr": "Annuler cette invitation.",
+    "de": "Diese Einladung abbrechen.",
+    "ru": "Отменить это приглашение.",
+    "pt-BR": "Cancelar este convite.",
+    "ja": "この招待をキャンセルします。",
+    "ko": "이 초대를 취소합니다.",
+    "ar": "إلغاء هذه الدعوة.",
+    "vi": "Hủy lời mời này."
+  },
   "Capsule Display": {
     "zh": "胶囊显示方式",
     "zh-Hant": "膠囊顯示方式",
@@ -2432,6 +2549,19 @@
     "ko": "채팅 표시",
     "ar": "عرض المحادثة",
     "vi": "Hiển thị trò chuyện"
+  },
+  "Chat exceeds sync limits": {
+    "ar": "تتجاوز المحادثة حدود المزامنة",
+    "de": "Chat überschreitet das Synchronisierungslimit",
+    "es": "El chat supera los límites de sincronización",
+    "fr": "La conversation dépasse les limites de synchronisation",
+    "ja": "チャットが同期の上限を超えています",
+    "ko": "채팅이 동기화 한도를 초과함",
+    "pt-BR": "A conversa excede os limites de sincronização",
+    "ru": "Чат превышает лимиты синхронизации",
+    "vi": "Cuộc trò chuyện vượt giới hạn đồng bộ",
+    "zh": "会话超出同步限制",
+    "zh-Hant": "對話超出同步限制"
   },
   "Check GitHub for the latest release": {
     "zh": "检查 GitHub 上的最新版本",
@@ -3034,6 +3164,19 @@
     "zh": "信任前请确认此指纹与您的服务器一致。固定主机密钥可防范中间人攻击。",
     "zh-Hant": "信任前請確認此指紋與您的伺服器一致。固定主機金鑰可防範中間人攻擊。"
   },
+  "Conflicting Titles": {
+    "ar": "تعارض العناوين",
+    "de": "Titelkonflikte",
+    "es": "Títulos en conflicto",
+    "fr": "Conflits de titres",
+    "ja": "タイトルの競合",
+    "ko": "제목 충돌",
+    "pt-BR": "Títulos em conflito",
+    "ru": "Конфликт названий",
+    "vi": "Xung đột tiêu đề",
+    "zh": "标题冲突",
+    "zh-Hant": "標題衝突"
+  },
   "Connect external tool servers": {
     "zh": "连接外部工具服务器",
     "zh-Hant": "連接外部工具伺服器",
@@ -3073,6 +3216,19 @@
     "ar": "متصل",
     "vi": "Đã kết nối"
   },
+  "Connecting": {
+    "zh": "正在连接",
+    "zh-Hant": "連線中",
+    "es": "Conectando",
+    "fr": "Connexion en cours",
+    "de": "Verbindung wird hergestellt",
+    "ru": "Подключение",
+    "pt-BR": "Conectando",
+    "ja": "接続中",
+    "ko": "연결 중",
+    "ar": "جارٍ الاتصال",
+    "vi": "Đang kết nối"
+  },
   "Connecting…": {
     "zh": "正在连接…",
     "zh-Hant": "正在連線…",
@@ -3111,6 +3267,19 @@
     "ko": "연결 오류",
     "ar": "خطأ في الاتصال",
     "vi": "Lỗi kết nối"
+  },
+  "Connection failed": {
+    "zh": "连接失败",
+    "zh-Hant": "連線失敗",
+    "es": "Error de conexión",
+    "fr": "Échec de la connexion",
+    "de": "Verbindung fehlgeschlagen",
+    "ru": "Ошибка подключения",
+    "pt-BR": "Falha na conexão",
+    "ja": "接続失敗",
+    "ko": "연결 실패",
+    "ar": "فشل الاتصال",
+    "vi": "Kết nối thất bại"
   },
   "Content": {
     "zh": "内容",
@@ -3332,6 +3501,19 @@
     "ar": "نسخ",
     "vi": "Sao chép"
   },
+  "Copy Invitation": {
+    "zh": "复制邀请",
+    "zh-Hant": "複製邀請",
+    "es": "Copiar invitación",
+    "fr": "Copier l’invitation",
+    "de": "Einladung kopieren",
+    "ru": "Скопировать приглашение",
+    "pt-BR": "Copiar convite",
+    "ja": "招待をコピー",
+    "ko": "초대 복사",
+    "ar": "نسخ الدعوة",
+    "vi": "Sao chép lời mời"
+  },
   "Copy and Run the Command": {
     "ar": "انسخ الأمر وشغّله",
     "de": "Befehl kopieren und ausführen",
@@ -3396,6 +3578,19 @@
     "ko": "시작할 수 없음: %1$s",
     "ar": "تعذّر البدء: %1$s",
     "vi": "Không thể khởi động: %1$s"
+  },
+  "Could not update sharing. Check that the chat has finished and all files are available.": {
+    "zh": "无法更新共享设置。请确认生成已结束，所有文件均可用。",
+    "zh-Hant": "無法更新共享設定。請確認生成已結束且所有檔案均可用。",
+    "es": "No se pudo actualizar el uso compartido. Comprueba que el chat haya terminado y que todos los archivos estén disponibles.",
+    "fr": "Impossible de modifier le partage. Vérifiez que la discussion est terminée et que les fichiers sont disponibles.",
+    "de": "Freigabe fehlgeschlagen. Prüfe, ob der Chat abgeschlossen ist und alle Dateien verfügbar sind.",
+    "ru": "Не удалось изменить доступ. Убедитесь, что чат завершён и все файлы доступны.",
+    "pt-BR": "Não foi possível atualizar o compartilhamento. Confira se a conversa terminou e se todos os arquivos estão disponíveis.",
+    "ja": "共有設定を変更できませんでした。生成が終了し、すべてのファイルが利用できることを確認してください。",
+    "ko": "공유를 변경하지 못했습니다. 대화가 완료되었고 모든 파일을 사용할 수 있는지 확인하세요.",
+    "ar": "تعذّر تحديث المشاركة. تحقّق من انتهاء المحادثة وتوفر الملفات كلها.",
+    "vi": "Không cập nhật được chia sẻ. Hãy kiểm tra cuộc trò chuyện đã kết thúc và các tệp đều khả dụng."
   },
   "Create": {
     "zh": "创建",
@@ -4124,6 +4319,32 @@
     "ar": "حذف ملفات النموذج",
     "vi": "Xóa tệp mô hình"
   },
+  "Delete Permanently": {
+    "ar": "حذف نهائي",
+    "de": "Endgültig löschen",
+    "es": "Eliminar definitivamente",
+    "fr": "Supprimer définitivement",
+    "ja": "完全に削除",
+    "ko": "영구 삭제",
+    "pt-BR": "Excluir permanentemente",
+    "ru": "Удалить навсегда",
+    "vi": "Xóa vĩnh viễn",
+    "zh": "永久删除",
+    "zh-Hant": "永久刪除"
+  },
+  "Delete Permanently?": {
+    "ar": "هل تريد الحذف نهائيًا؟",
+    "de": "Endgültig löschen?",
+    "es": "¿Eliminar definitivamente?",
+    "fr": "Supprimer définitivement ?",
+    "ja": "完全に削除しますか？",
+    "ko": "영구 삭제할까요?",
+    "pt-BR": "Excluir permanentemente?",
+    "ru": "Удалить навсегда?",
+    "vi": "Xóa vĩnh viễn?",
+    "zh": "永久删除？",
+    "zh-Hant": "永久刪除？"
+  },
   "Delete Provider?": {
     "zh": "删除提供商？",
     "zh-Hant": "刪除服務商？",
@@ -4359,6 +4580,19 @@
     "ko": "기기",
     "ar": "جهاز",
     "vi": "Thiết bị"
+  },
+  "Device Sync": {
+    "zh": "设备同步",
+    "zh-Hant": "裝置同步",
+    "es": "Sincronización de dispositivos",
+    "fr": "Synchronisation des appareils",
+    "de": "Gerätesynchronisierung",
+    "ru": "Синхронизация устройств",
+    "pt-BR": "Sincronização de dispositivos",
+    "ja": "デバイス同期",
+    "ko": "기기 동기화",
+    "ar": "مزامنة الأجهزة",
+    "vi": "Đồng bộ thiết bị"
   },
   "Devices": {
     "zh": "设备",
@@ -5103,6 +5337,19 @@
     "ar": "توسيع",
     "vi": "Mở rộng"
   },
+  "Expires in two minutes.": {
+    "zh": "邀请两分钟后过期。",
+    "zh-Hant": "邀請將在兩分鐘後到期。",
+    "es": "Caduca en dos minutos.",
+    "fr": "Expire dans deux minutes.",
+    "de": "Läuft in zwei Minuten ab.",
+    "ru": "Действует две минуты.",
+    "pt-BR": "Expira em dois minutos.",
+    "ja": "有効期限は 2 分です。",
+    "ko": "2분 후 만료됩니다.",
+    "ar": "تنتهي صلاحيتها بعد دقيقتين.",
+    "vi": "Hết hạn sau hai phút."
+  },
   "Export": {
     "zh": "导出",
     "zh-Hant": "匯出",
@@ -5298,6 +5545,32 @@
     "ar": "حسب النظام",
     "vi": "Theo hệ thống"
   },
+  "Forget Device": {
+    "zh": "取消配对",
+    "zh-Hant": "取消配對",
+    "es": "Olvidar dispositivo",
+    "fr": "Oublier cet appareil",
+    "de": "Gerät entfernen",
+    "ru": "Забыть устройство",
+    "pt-BR": "Esquecer dispositivo",
+    "ja": "ペアリングを解除",
+    "ko": "기기 연결 해제",
+    "ar": "نسيان الجهاز",
+    "vi": "Quên thiết bị"
+  },
+  "Forget Device?": {
+    "zh": "取消配对？",
+    "zh-Hant": "取消配對？",
+    "es": "¿Olvidar dispositivo?",
+    "fr": "Oublier cet appareil ?",
+    "de": "Gerät entfernen?",
+    "ru": "Забыть устройство?",
+    "pt-BR": "Esquecer dispositivo?",
+    "ja": "ペアリングを解除しますか？",
+    "ko": "기기 연결을 해제할까요?",
+    "ar": "هل تريد نسيان الجهاز؟",
+    "vi": "Quên thiết bị?"
+  },
   "Fork": {
     "zh": "创建分支",
     "zh-Hant": "建立分支",
@@ -5479,6 +5752,19 @@
     "vi": "Từ tác vụ: %1$s",
     "zh": "来自任务：%1$s",
     "zh-Hant": "來自任務：%1$s"
+  },
+  "Full conversation": {
+    "zh": "完整对话",
+    "zh-Hant": "完整對話",
+    "es": "Chat completo",
+    "fr": "Discussion complète",
+    "de": "Ganzer Chat",
+    "ru": "Весь чат",
+    "pt-BR": "Conversa completa",
+    "ja": "チャット全体",
+    "ko": "전체 대화",
+    "ar": "المحادثة كاملة",
+    "vi": "Toàn bộ cuộc trò chuyện"
   },
   "GNU GPL-3.0": {
     "zh": "GNU GPL-3.0",
@@ -5684,6 +5970,19 @@
     "ko": "Google 검색",
     "ar": "بحث Google",
     "vi": "Tìm kiếm Google"
+  },
+  "Granted balance": {
+    "zh": "赠金余额",
+    "zh-Hant": "贈金餘額",
+    "es": "Saldo concedido",
+    "fr": "Solde accordé",
+    "de": "Bonusguthaben",
+    "ru": "Бонусный баланс",
+    "pt-BR": "Saldo concedido",
+    "ja": "付与残高",
+    "ko": "지급 잔액",
+    "ar": "الرصيد الممنوح",
+    "vi": "Số dư được tặng"
   },
   "Group subagents": {
     "zh": "合并子代理",
@@ -6502,6 +6801,19 @@
     "zh": "cron 表达式无效",
     "zh-Hant": "cron 運算式無效"
   },
+  "Invalid or expired invitation": {
+    "zh": "邀请无效或已过期",
+    "zh-Hant": "邀請無效或已過期",
+    "es": "Invitación no válida o caducada",
+    "fr": "Invitation incorrecte ou expirée",
+    "de": "Einladung ungültig oder abgelaufen",
+    "ru": "Приглашение недействительно или устарело",
+    "pt-BR": "Convite inválido ou expirado",
+    "ja": "招待が無効か期限切れです",
+    "ko": "초대가 잘못되었거나 만료되었습니다",
+    "ar": "الدعوة غير صالحة أو منتهية الصلاحية",
+    "vi": "Lời mời không hợp lệ hoặc đã hết hạn"
+  },
   "Invalid or unsupported SSH private key": {
     "ar": "مفتاح SSH الخاص غير صالح أو غير مدعوم",
     "de": "Ungültiger oder nicht unterstützter privater SSH-Schlüssel",
@@ -6567,6 +6879,19 @@
     "fr": "Clé d'API Kagi Search",
     "pt-BR": "Chave de API do Kagi Search"
   },
+  "Keep Current Title": {
+    "ar": "الاحتفاظ بالعنوان الحالي",
+    "de": "Aktuellen Titel behalten",
+    "es": "Mantener el título actual",
+    "fr": "Conserver le titre actuel",
+    "ja": "現在のタイトルを保持",
+    "ko": "현재 제목 유지",
+    "pt-BR": "Manter título atual",
+    "ru": "Оставить текущее название",
+    "vi": "Giữ tiêu đề hiện tại",
+    "zh": "保留当前标题",
+    "zh-Hant": "保留目前標題"
+  },
   "Keep editing": {
     "ar": "متابعة التعديل",
     "de": "Weiter bearbeiten",
@@ -6593,6 +6918,19 @@
     "ar": "احتفظ بعنصر {{prompt}} واحد فقط.",
     "vi": "Giữ đúng một {{prompt}}."
   },
+  "Keep this key offline. Never send it to another device.": {
+    "zh": "请离线保管密钥，切勿发送到其他设备。",
+    "zh-Hant": "請離線保管金鑰，切勿傳送至其他裝置。",
+    "es": "Guarda la clave sin conexión. No la envíes a otro dispositivo.",
+    "fr": "Conservez cette clé hors ligne. Ne l’envoyez jamais à un autre appareil.",
+    "de": "Bewahre diesen Schlüssel offline auf. Sende ihn nie an ein anderes Gerät.",
+    "ru": "Храните этот ключ офлайн. Никогда не отправляйте его на другое устройство.",
+    "pt-BR": "Guarde a chave offline. Nunca a envie para outro dispositivo.",
+    "ja": "キーはオフラインで保管し、他のデバイスには送信しないでください。",
+    "ko": "키를 오프라인으로 보관하세요. 다른 기기에 보내지 마세요.",
+    "ar": "احتفظ بهذا المفتاح دون اتصال ولا ترسله أبدًا إلى جهاز آخر.",
+    "vi": "Giữ khóa này ngoại tuyến. Không bao giờ gửi sang thiết bị khác."
+  },
   "Keep timeline order but merge consecutive thinking, tool, and image blocks": {
     "zh": "保留时间顺序，但合并连续的思考、工具和图片块",
     "zh-Hant": "保留時間順序，但合併連續的思考、工具和圖片區塊",
@@ -6605,6 +6943,19 @@
     "ko": "시간순은 유지하되 연속된 사고, 도구, 이미지 블록을 병합합니다",
     "ar": "الحفاظ على ترتيب المخطط الزمني مع دمج كتل التفكير والأدوات والصور المتتالية",
     "vi": "Giữ thứ tự dòng thời gian nhưng gộp các khối suy nghĩ, công cụ và hình ảnh liên tiếp"
+  },
+  "Kept until %1$s": {
+    "ar": "تُحفظ حتى %1$s",
+    "de": "Aufbewahrt bis %1$s",
+    "es": "Se conserva hasta %1$s",
+    "fr": "Conservée jusqu’au %1$s",
+    "ja": "保管期限 %1$s",
+    "ko": "보관 기한 %1$s",
+    "pt-BR": "Mantida até %1$s",
+    "ru": "Хранится до %1$s",
+    "vi": "Giữ đến %1$s",
+    "zh": "保留至 %1$s",
+    "zh-Hant": "保留至 %1$s"
   },
   "Key passphrase": {
     "ar": "عبارة مرور المفتاح",
@@ -6670,6 +7021,19 @@
     "ko": "짧게 말하는 한마디의 언어입니다. 선택한 언어에 한마디가 없으면 영어로 재생합니다",
     "ar": "لغة الجملة القصيرة المنطوقة. وإذا لم تكن للغة المختارة جمل، تُشغَّل الجمل الإنجليزية",
     "vi": "Ngôn ngữ của câu nói ngắn. Nếu ngôn ngữ đã chọn không có câu nào, ứng dụng dùng câu tiếng Anh"
+  },
+  "Last confirmed: %1$s": {
+    "ar": "آخر تأكيد: %1$s",
+    "de": "Zuletzt bestätigt: %1$s",
+    "es": "Última confirmación: %1$s",
+    "fr": "Dernière confirmation : %1$s",
+    "ja": "最終確認：%1$s",
+    "ko": "마지막 확인: %1$s",
+    "pt-BR": "Última confirmação: %1$s",
+    "ru": "Последнее подтверждение: %1$s",
+    "vi": "Xác nhận lần cuối: %1$s",
+    "zh": "上次确认：%1$s",
+    "zh-Hant": "上次確認：%1$s"
   },
   "Last run %1$s": {
     "ar": "آخر تشغيل: %1$s",
@@ -6918,6 +7282,19 @@
     "ko": "불러오는 중…",
     "ar": "جارٍ التحميل…",
     "vi": "Đang tải…"
+  },
+  "Local IPv4 Address": {
+    "zh": "本机 IPv4 地址",
+    "zh-Hant": "本機 IPv4 位址",
+    "es": "Dirección IPv4 local",
+    "fr": "Adresse IPv4 locale",
+    "de": "Lokale IPv4-Adresse",
+    "ru": "Локальный IPv4-адрес",
+    "pt-BR": "Endereço IPv4 local",
+    "ja": "ローカル IPv4 アドレス",
+    "ko": "로컬 IPv4 주소",
+    "ar": "عنوان IPv4 المحلي",
+    "vi": "Địa chỉ IPv4 cục bộ"
   },
   "Local Models": {
     "zh": "本地模型",
@@ -7477,6 +7854,32 @@
     "ar": "الحركة وردود الفعل",
     "vi": "Chuyển động & phản hồi"
   },
+  "Move to Shared Trash?": {
+    "ar": "هل تريد النقل إلى المهملات المشتركة؟",
+    "de": "In den gemeinsamen Papierkorb verschieben?",
+    "es": "¿Mover a la papelera compartida?",
+    "fr": "Mettre dans la corbeille partagée ?",
+    "ja": "共有ゴミ箱に移動しますか？",
+    "ko": "공유 휴지통으로 이동할까요?",
+    "pt-BR": "Mover para a lixeira compartilhada?",
+    "ru": "Переместить в общую корзину?",
+    "vi": "Chuyển vào thùng rác dùng chung?",
+    "zh": "移入共享回收站？",
+    "zh-Hant": "移至共用垃圾桶？"
+  },
+  "Move to Trash": {
+    "ar": "نقل إلى المهملات",
+    "de": "In den Papierkorb",
+    "es": "Mover a la papelera",
+    "fr": "Mettre à la corbeille",
+    "ja": "ゴミ箱に移動",
+    "ko": "휴지통으로 이동",
+    "pt-BR": "Mover para a lixeira",
+    "ru": "В корзину",
+    "vi": "Chuyển vào thùng rác",
+    "zh": "移入回收站",
+    "zh-Hant": "移至垃圾桶"
+  },
   "Multimodal": {
     "zh": "多模态",
     "zh-Hant": "多模態",
@@ -7853,6 +8256,19 @@
     "ar": "لا توجد محادثات",
     "vi": "Không có cuộc trò chuyện"
   },
+  "No conversations found": {
+    "zh": "未找到对话",
+    "zh-Hant": "找不到對話",
+    "es": "No se encontraron chats",
+    "fr": "Aucune discussion trouvée",
+    "de": "Keine Chats gefunden",
+    "ru": "Чаты не найдены",
+    "pt-BR": "Nenhuma conversa encontrada",
+    "ja": "チャットが見つかりません",
+    "ko": "대화를 찾을 수 없습니다",
+    "ar": "لم يتم العثور على محادثات",
+    "vi": "Không tìm thấy cuộc trò chuyện"
+  },
   "No custom headers": {
     "zh": "暂无自定义请求头",
     "zh-Hant": "尚無自訂標頭",
@@ -8226,6 +8642,19 @@
     "fr": "Non sélectionné",
     "pt-BR": "Não selecionado"
   },
+  "Not signed in": {
+    "zh": "未登录",
+    "zh-Hant": "未登入",
+    "es": "Sin iniciar sesión",
+    "fr": "Non connecté",
+    "de": "Nicht angemeldet",
+    "ru": "Вход не выполнен",
+    "pt-BR": "Não conectado",
+    "ja": "未ログイン",
+    "ko": "로그인 안 됨",
+    "ar": "لم يتم تسجيل الدخول",
+    "vi": "Chưa đăng nhập"
+  },
   "Not specified": {
     "zh": "未指定",
     "zh-Hant": "未指定",
@@ -8383,6 +8812,19 @@
     "zh": "日期",
     "zh-Hant": "日期"
   },
+  "On this device": {
+    "zh": "仅在本机",
+    "zh-Hant": "僅在本機",
+    "es": "En este dispositivo",
+    "fr": "Sur cet appareil",
+    "de": "Auf diesem Gerät",
+    "ru": "На этом устройстве",
+    "pt-BR": "Neste dispositivo",
+    "ja": "この端末のみ",
+    "ko": "이 기기에서만",
+    "ar": "على هذا الجهاز",
+    "vi": "Trên thiết bị này"
+  },
   "On · %1$s": {
     "zh": "已开启 · %1$s",
     "zh-Hant": "已開啟 · %1$s",
@@ -8434,6 +8876,32 @@
     "ko": "한 번",
     "ar": "مرة واحدة",
     "vi": "Một lần"
+  },
+  "Only approve if every group matches on both devices.": {
+    "zh": "请逐组核对两台设备上的验证码，完全一致后再确认。",
+    "zh-Hant": "請逐組核對兩部裝置上的驗證碼，完全相符後再確認。",
+    "es": "Confirma solo si todos los grupos coinciden en ambos dispositivos.",
+    "fr": "Confirmez uniquement si tous les groupes sont identiques sur les deux appareils.",
+    "de": "Bestätige nur, wenn alle Gruppen auf beiden Geräten übereinstimmen.",
+    "ru": "Подтвердите, только если все группы совпадают на обоих устройствах.",
+    "pt-BR": "Confirme apenas se todos os grupos forem idênticos nos dois dispositivos.",
+    "ja": "両方のデバイスですべてのグループが一致する場合のみ承認してください。",
+    "ko": "두 기기에서 모든 그룹이 일치할 때만 승인하세요.",
+    "ar": "لا توافق إلا إذا تطابقت جميع المجموعات على الجهازين.",
+    "vi": "Chỉ chấp thuận nếu tất cả các nhóm đều khớp trên cả hai thiết bị."
+  },
+  "Only the copy on this device will be deleted.": {
+    "ar": "سيتم حذف النسخة الموجودة على هذا الجهاز فقط.",
+    "de": "Nur die Kopie auf diesem Gerät wird gelöscht.",
+    "es": "Solo se eliminará la copia de este dispositivo.",
+    "fr": "Seule la copie sur cet appareil sera supprimée.",
+    "ja": "このデバイスのコピーのみ削除されます。",
+    "ko": "이 기기의 사본만 삭제됩니다.",
+    "pt-BR": "Somente a cópia deste dispositivo será excluída.",
+    "ru": "Будет удалена только копия на этом устройстве.",
+    "vi": "Chỉ bản sao trên thiết bị này bị xóa.",
+    "zh": "仅删除本机上的副本。",
+    "zh-Hant": "只刪除此裝置上的副本。"
   },
   "Only this compact message will be deleted.": {
     "zh": "只会删除此压缩消息。",
@@ -8655,6 +9123,58 @@
     "ar": "نظرة عامة",
     "vi": "Tổng quan"
   },
+  "Pair Device": {
+    "zh": "配对设备",
+    "zh-Hant": "配對裝置",
+    "es": "Vincular dispositivo",
+    "fr": "Associer un appareil",
+    "de": "Gerät koppeln",
+    "ru": "Связать устройство",
+    "pt-BR": "Parear dispositivo",
+    "ja": "デバイスをペアリング",
+    "ko": "기기 페어링",
+    "ar": "إقران جهاز",
+    "vi": "Ghép nối thiết bị"
+  },
+  "Paired": {
+    "zh": "已配对",
+    "zh-Hant": "已配對",
+    "es": "Vinculado",
+    "fr": "Associé",
+    "de": "Gekoppelt",
+    "ru": "Устройства связаны",
+    "pt-BR": "Pareado",
+    "ja": "ペアリング済み",
+    "ko": "페어링됨",
+    "ar": "تم الإقران",
+    "vi": "Đã ghép nối"
+  },
+  "Pairing expired": {
+    "zh": "配对已过期",
+    "zh-Hant": "配對已過期",
+    "es": "Vinculación caducada",
+    "fr": "Association expirée",
+    "de": "Kopplung abgelaufen",
+    "ru": "Время сопряжения истекло",
+    "pt-BR": "Pareamento expirado",
+    "ja": "ペアリング期限切れ",
+    "ko": "페어링 만료",
+    "ar": "انتهت مهلة الإقران",
+    "vi": "Ghép nối đã hết hạn"
+  },
+  "Pairing failed": {
+    "zh": "配对失败",
+    "zh-Hant": "配對失敗",
+    "es": "Error al vincular",
+    "fr": "Échec de l’association",
+    "de": "Kopplung fehlgeschlagen",
+    "ru": "Сбой сопряжения",
+    "pt-BR": "Falha no pareamento",
+    "ja": "ペアリング失敗",
+    "ko": "페어링 실패",
+    "ar": "فشل الإقران",
+    "vi": "Ghép nối thất bại"
+  },
   "Parse $…$ as Inline Math": {
     "zh": "解析 $…$ 行内公式",
     "zh-Hant": "解析 $…$ 行內公式",
@@ -8707,6 +9227,19 @@
     "ar": "كلمة المرور (اختياري)",
     "vi": "Mật khẩu (tùy chọn)"
   },
+  "Paste Invitation": {
+    "zh": "粘贴邀请",
+    "zh-Hant": "貼上邀請",
+    "es": "Pegar invitación",
+    "fr": "Coller l’invitation",
+    "de": "Einladung einfügen",
+    "ru": "Вставить приглашение",
+    "pt-BR": "Colar convite",
+    "ja": "招待を貼り付け",
+    "ko": "초대 붙여넣기",
+    "ar": "لصق الدعوة",
+    "vi": "Dán lời mời"
+  },
   "Pause": {
     "zh": "暂停",
     "zh-Hant": "暫停",
@@ -8732,6 +9265,19 @@
     "ko": "답변 전 대기",
     "ar": "الانتظار قبل الرد",
     "vi": "Chờ trước khi trả lời"
+  },
+  "Pause Sync": {
+    "ar": "إيقاف المزامنة مؤقتًا",
+    "de": "Synchronisierung pausieren",
+    "es": "Pausar sincronización",
+    "fr": "Suspendre la synchronisation",
+    "ja": "同期を一時停止",
+    "ko": "동기화 일시중지",
+    "pt-BR": "Pausar sincronização",
+    "ru": "Приостановить синхронизацию",
+    "vi": "Tạm dừng đồng bộ",
+    "zh": "暂停同步",
+    "zh-Hant": "暫停同步"
   },
   "Paused": {
     "zh": "已暂停",
@@ -8784,6 +9330,19 @@
     "es": "Por conversación",
     "fr": "Par conversation",
     "pt-BR": "Por conversa"
+  },
+  "Permanently Deleted": {
+    "ar": "تم الحذف نهائيًا",
+    "de": "Endgültig gelöscht",
+    "es": "Eliminado definitivamente",
+    "fr": "Suppression définitive",
+    "ja": "完全に削除済み",
+    "ko": "영구 삭제됨",
+    "pt-BR": "Excluída permanentemente",
+    "ru": "Удалено навсегда",
+    "vi": "Đã xóa vĩnh viễn",
+    "zh": "已永久删除",
+    "zh-Hant": "已永久刪除"
   },
   "Phone Microphone": {
     "zh": "手机麦克风",
@@ -8898,7 +9457,8 @@
     "ar": "الخطة",
     "vi": "Gói",
     "fr": "Forfait",
-    "pt-BR": "Plano"
+    "pt-BR": "Plano",
+    "es": "Plan"
   },
   "Play": {
     "zh": "播放",
@@ -8988,6 +9548,19 @@
     "ko": "온디바이스 우선",
     "ar": "تفضيل التعرف على الجهاز",
     "vi": "Ưu Tiên Trên Thiết Bị"
+  },
+  "Preferences": {
+    "ar": "التفضيلات",
+    "de": "Einstellungen",
+    "es": "Preferencias",
+    "fr": "Préférences",
+    "ja": "環境設定",
+    "ko": "환경설정",
+    "pt-BR": "Preferências",
+    "ru": "Настройки",
+    "vi": "Tùy chọn",
+    "zh": "偏好设置",
+    "zh-Hant": "偏好設定"
   },
   "Premium search API with personalized results. Pay per use.": {
     "zh": "支持个性化结果的高级搜索 API，按量付费。",
@@ -9460,6 +10033,19 @@
     "ar": "جارٍ التسجيل",
     "vi": "Đang ghi âm"
   },
+  "Recovered Changes": {
+    "ar": "التغييرات المستردة",
+    "de": "Wiederhergestellte Änderungen",
+    "es": "Cambios recuperados",
+    "fr": "Modifications récupérées",
+    "ja": "復元された変更",
+    "ko": "복구한 변경 사항",
+    "pt-BR": "Alterações recuperadas",
+    "ru": "Восстановленные изменения",
+    "vi": "Thay đổi đã khôi phục",
+    "zh": "找回的更改",
+    "zh-Hant": "已找回的變更"
+  },
   "Reduce Motion": {
     "zh": "减少动态效果",
     "zh-Hant": "減少動態效果",
@@ -9590,6 +10176,45 @@
     "zh": "移除已固定的密钥",
     "zh-Hant": "移除已固定的金鑰"
   },
+  "Remove from This Device": {
+    "ar": "إزالة من هذا الجهاز",
+    "de": "Von diesem Gerät entfernen",
+    "es": "Quitar de este dispositivo",
+    "fr": "Retirer de cet appareil",
+    "ja": "このデバイスから削除",
+    "ko": "이 기기에서 삭제",
+    "pt-BR": "Remover deste dispositivo",
+    "ru": "Убрать с этого устройства",
+    "vi": "Gỡ khỏi thiết bị này",
+    "zh": "从本机移除",
+    "zh-Hant": "從此裝置移除"
+  },
+  "Remove from This Device?": {
+    "ar": "هل تريد الإزالة من هذا الجهاز؟",
+    "de": "Von diesem Gerät entfernen?",
+    "es": "¿Quitar de este dispositivo?",
+    "fr": "Retirer de cet appareil ?",
+    "ja": "このデバイスから削除しますか？",
+    "ko": "이 기기에서 삭제할까요?",
+    "pt-BR": "Remover deste dispositivo?",
+    "ru": "Убрать с этого устройства?",
+    "vi": "Gỡ khỏi thiết bị này?",
+    "zh": "从本机移除？",
+    "zh-Hant": "從此裝置移除？"
+  },
+  "Removed from This Device": {
+    "ar": "تمت الإزالة من هذا الجهاز",
+    "de": "Von diesem Gerät entfernt",
+    "es": "Eliminados de este dispositivo",
+    "fr": "Retirées de cet appareil",
+    "ja": "このデバイスから削除済み",
+    "ko": "이 기기에서 삭제됨",
+    "pt-BR": "Removidas deste dispositivo",
+    "ru": "Убрано с этого устройства",
+    "vi": "Đã gỡ khỏi thiết bị này",
+    "zh": "已从本机移除",
+    "zh-Hant": "已從此裝置移除"
+  },
   "Rename": {
     "zh": "重命名",
     "zh-Hant": "重新命名",
@@ -9628,6 +10253,19 @@
     "ko": "모델 이름 변경",
     "ar": "إعادة تسمية النموذج",
     "vi": "Đổi tên mô hình"
+  },
+  "Reopen on This Device": {
+    "ar": "إعادة الفتح على هذا الجهاز",
+    "de": "Auf diesem Gerät erneut öffnen",
+    "es": "Volver a abrir en este dispositivo",
+    "fr": "Rouvrir sur cet appareil",
+    "ja": "このデバイスで再度開く",
+    "ko": "이 기기에서 다시 열기",
+    "pt-BR": "Reabrir neste dispositivo",
+    "ru": "Снова открыть на этом устройстве",
+    "vi": "Mở lại trên thiết bị này",
+    "zh": "在本机重新打开",
+    "zh-Hant": "在此裝置重新開啟"
   },
   "Repeat": {
     "zh": "重复",
@@ -9772,6 +10410,19 @@
     "ar": "Responses API",
     "vi": "Responses API"
   },
+  "Restore as New Chat": {
+    "ar": "استعادة كمحادثة جديدة",
+    "de": "Als neuen Chat wiederherstellen",
+    "es": "Restaurar como chat nuevo",
+    "fr": "Restaurer dans une nouvelle discussion",
+    "ja": "新しいチャットとして復元",
+    "ko": "새 대화로 복원",
+    "pt-BR": "Restaurar como nova conversa",
+    "ru": "Восстановить как новый чат",
+    "vi": "Khôi phục thành cuộc trò chuyện mới",
+    "zh": "恢复为新对话",
+    "zh-Hant": "還原為新對話"
+  },
   "Restore from a previous .agora export file.": {
     "zh": "从之前的 .agora 导出文件恢复。",
     "zh-Hant": "從之前的 .agora 匯出檔案還原。",
@@ -9797,6 +10448,19 @@
     "ko": "결과: %1$s",
     "ar": "النتيجة: %1$s",
     "vi": "Kết quả: %1$s"
+  },
+  "Resume Sync": {
+    "ar": "استئناف المزامنة",
+    "de": "Synchronisierung fortsetzen",
+    "es": "Reanudar sincronización",
+    "fr": "Reprendre la synchronisation",
+    "ja": "同期を再開",
+    "ko": "동기화 재개",
+    "pt-BR": "Retomar sincronização",
+    "ru": "Возобновить синхронизацию",
+    "vi": "Tiếp tục đồng bộ",
+    "zh": "恢复同步",
+    "zh-Hant": "繼續同步"
   },
   "Retain %1$d recent messages": {
     "zh": "保留最近 %1$d 条消息",
@@ -9836,6 +10500,19 @@
     "ko": "제공자 설정의 키를 재사용",
     "ar": "إعادة استخدام المفتاح من إعدادات المزوّد",
     "vi": "Dùng lại khóa trong cài đặt nhà cung cấp"
+  },
+  "Review sync": {
+    "ar": "مراجعة المزامنة",
+    "de": "Sync prüfen",
+    "es": "Revisar sincronización",
+    "fr": "Vérifier la synchronisation",
+    "ja": "同期を確認",
+    "ko": "동기화 확인",
+    "pt-BR": "Revisar sincronização",
+    "ru": "Проверить синхронизацию",
+    "vi": "Kiểm tra đồng bộ",
+    "zh": "检查同步范围",
+    "zh-Hant": "檢查同步範圍"
   },
   "Route all app network traffic through the proxy": {
     "zh": "将应用的所有网络流量通过代理转发",
@@ -10032,6 +10709,32 @@
     "ar": "حفظ",
     "vi": "Lưu"
   },
+  "Save Recovery Key": {
+    "zh": "保存恢复密钥",
+    "zh-Hant": "儲存復原金鑰",
+    "es": "Guardar clave de recuperación",
+    "fr": "Enregistrer la clé de récupération",
+    "de": "Wiederherstellungsschlüssel speichern",
+    "ru": "Сохранить ключ восстановления",
+    "pt-BR": "Salvar chave de recuperação",
+    "ja": "復旧キーを保存",
+    "ko": "복구 키 저장",
+    "ar": "حفظ مفتاح الاسترداد",
+    "vi": "Lưu khóa khôi phục"
+  },
+  "Save a Local Copy": {
+    "ar": "حفظ نسخة محلية",
+    "de": "Lokale Kopie speichern",
+    "es": "Guardar una copia local",
+    "fr": "Enregistrer une copie locale",
+    "ja": "ローカルにコピーを保存",
+    "ko": "로컬 사본 저장",
+    "pt-BR": "Salvar uma cópia local",
+    "ru": "Сохранить локальную копию",
+    "vi": "Lưu bản sao cục bộ",
+    "zh": "保存本地副本",
+    "zh-Hant": "儲存本機副本"
+  },
   "Save a snapshot of the enabled goal and checklist with each new summary.": {
     "zh": "每次压缩成功时，保存已启用的目标和待办清单的快照。",
     "zh-Hant": "每次壓縮成功時，儲存已啟用的目標和待辦清單快照。",
@@ -10057,6 +10760,19 @@
     "ko": "대화, 메모리, 프롬프트 및 설정을 파일로 저장합니다.",
     "ar": "احفظ المحادثات والذكريات والموجّهات والإعدادات في ملف.",
     "vi": "Lưu cuộc trò chuyện, ký ức, gợi ý hệ thống và cài đặt vào một tệp."
+  },
+  "Save recovered changes and empty Shared Trash before forgetting this device.": {
+    "ar": "احفظ التغييرات المستردة وأفرغ المهملات المشتركة قبل نسيان هذا الجهاز.",
+    "de": "Speichere die wiederhergestellten Änderungen und leere den gemeinsamen Papierkorb, bevor du dieses Gerät vergisst.",
+    "es": "Guarda los cambios recuperados y vacía la papelera compartida antes de olvidar este dispositivo.",
+    "fr": "Enregistrez les modifications récupérées et videz la corbeille partagée avant d’oublier cet appareil.",
+    "ja": "このデバイスの登録を解除する前に、復元された変更を保存し、共有ゴミ箱を空にしてください。",
+    "ko": "이 기기를 지우기 전에 복구한 변경 사항을 저장하고 공유 휴지통을 비우세요.",
+    "pt-BR": "Salve as alterações recuperadas e esvazie a lixeira compartilhada antes de esquecer este dispositivo.",
+    "ru": "Прежде чем забыть это устройство, сохраните восстановленные изменения и очистите общую корзину.",
+    "vi": "Hãy lưu các thay đổi đã khôi phục và dọn sạch thùng rác dùng chung trước khi quên thiết bị này.",
+    "zh": "请先保存找回的更改并清空共享回收站，再忘记此设备。",
+    "zh-Hant": "請先儲存找回的變更並清空共用垃圾桶，再忘記此裝置。"
   },
   "Saved Memories": {
     "zh": "已保存的记忆",
@@ -10096,6 +10812,19 @@
     "ko": "모델이 필요할 때 읽을 수 있는 재사용 가능한 지침 파일입니다.",
     "ar": "ملفات تعليمات قابلة لإعادة الاستخدام يقرأها النموذج عند الحاجة.",
     "vi": "Các tệp hướng dẫn có thể tái sử dụng mà mô hình đọc khi cần."
+  },
+  "Scan QR Code": {
+    "zh": "扫描二维码",
+    "zh-Hant": "掃描 QR 碼",
+    "es": "Escanear código QR",
+    "fr": "Scanner le code QR",
+    "de": "QR-Code scannen",
+    "ru": "Сканировать QR-код",
+    "pt-BR": "Ler código QR",
+    "ja": "QR コードをスキャン",
+    "ko": "QR 코드 스캔",
+    "ar": "مسح رمز QR",
+    "vi": "Quét mã QR"
   },
   "Schedule": {
     "zh": "排程",
@@ -10716,6 +11445,32 @@
     "ar": "مشاركة الشاشة",
     "vi": "Chia sẻ màn hình"
   },
+  "Share selected chats between your devices": {
+    "zh": "在你的设备之间同步指定对话",
+    "zh-Hant": "在你的裝置之間同步指定對話",
+    "es": "Comparte los chats que elijas entre tus dispositivos",
+    "fr": "Partagez les discussions de votre choix entre vos appareils",
+    "de": "Ausgewählte Chats zwischen deinen Geräten teilen",
+    "ru": "Делитесь выбранными чатами между своими устройствами",
+    "pt-BR": "Compartilhe conversas selecionadas entre seus dispositivos",
+    "ja": "選んだチャットを自分のデバイス間で共有",
+    "ko": "내 기기 간 선택한 대화 공유",
+    "ar": "شارك المحادثات المحددة بين أجهزتك",
+    "vi": "Chia sẻ các cuộc trò chuyện đã chọn giữa các thiết bị của bạn"
+  },
+  "Shared Trash": {
+    "ar": "المهملات المشتركة",
+    "de": "Gemeinsamer Papierkorb",
+    "es": "Papelera compartida",
+    "fr": "Corbeille partagée",
+    "ja": "共有ゴミ箱",
+    "ko": "공유 휴지통",
+    "pt-BR": "Lixeira compartilhada",
+    "ru": "Общая корзина",
+    "vi": "Thùng rác dùng chung",
+    "zh": "共享回收站",
+    "zh-Hant": "共用垃圾桶"
+  },
   "Sharing screen": {
     "zh": "正在共享屏幕",
     "zh-Hant": "正在分享螢幕",
@@ -10950,6 +11705,58 @@
     "ar": "عرض الوكلاء الفرعيين بشكل منفصل أو في كبسولة واحدة",
     "vi": "Hiển thị tác nhân con riêng lẻ hoặc trong một viên nang"
   },
+  "Sign in": {
+    "zh": "登录",
+    "zh-Hant": "登入",
+    "es": "Iniciar sesión",
+    "fr": "Se connecter",
+    "de": "Anmelden",
+    "ru": "Войти",
+    "pt-BR": "Entrar",
+    "ja": "ログイン",
+    "ko": "로그인",
+    "ar": "تسجيل الدخول",
+    "vi": "Đăng nhập"
+  },
+  "Sign in with your account in the browser. No API key needed.": {
+    "zh": "在浏览器中登录账号，无需 API Key。",
+    "zh-Hant": "在瀏覽器中登入帳號，無需 API Key。",
+    "es": "Inicia sesión con tu cuenta en el navegador. No se necesita clave de API.",
+    "fr": "Connectez-vous avec votre compte dans le navigateur. Aucune clé API nécessaire.",
+    "de": "Melde dich im Browser mit deinem Konto an. Kein API-Schlüssel nötig.",
+    "ru": "Войдите в аккаунт через браузер. Ключ API не нужен.",
+    "pt-BR": "Entre com sua conta no navegador. Não é preciso chave de API.",
+    "ja": "ブラウザでアカウントにログインします。API キーは不要です。",
+    "ko": "브라우저에서 계정으로 로그인합니다. API 키가 필요 없습니다.",
+    "ar": "سجّل الدخول بحسابك في المتصفح. لا حاجة إلى مفتاح API.",
+    "vi": "Đăng nhập bằng tài khoản của bạn trong trình duyệt. Không cần khóa API."
+  },
+  "Sign out": {
+    "zh": "退出登录",
+    "zh-Hant": "登出",
+    "es": "Cerrar sesión",
+    "fr": "Se déconnecter",
+    "de": "Abmelden",
+    "ru": "Выйти",
+    "pt-BR": "Sair",
+    "ja": "ログアウト",
+    "ko": "로그아웃",
+    "ar": "تسجيل الخروج",
+    "vi": "Đăng xuất"
+  },
+  "Signed in": {
+    "zh": "已登录",
+    "zh-Hant": "已登入",
+    "es": "Sesión iniciada",
+    "fr": "Connecté",
+    "de": "Angemeldet",
+    "ru": "Вход выполнен",
+    "pt-BR": "Conectado",
+    "ja": "ログイン済み",
+    "ko": "로그인됨",
+    "ar": "تم تسجيل الدخول",
+    "vi": "Đã đăng nhập"
+  },
   "Silent": {
     "zh": "静默",
     "zh-Hant": "靜默",
@@ -11017,6 +11824,19 @@
     "ko": "알림음",
     "ar": "نغمة خفيفة",
     "vi": "Âm báo nhẹ"
+  },
+  "Some chats pending": {
+    "zh": "部分对话待同步",
+    "zh-Hant": "部分對話待同步",
+    "es": "Algunos chats pendientes",
+    "fr": "Certaines discussions en attente",
+    "de": "Einige Chats stehen noch aus",
+    "ru": "Некоторые чаты ожидают синхронизации",
+    "pt-BR": "Algumas conversas pendentes",
+    "ja": "一部のチャットが同期を待機中",
+    "ko": "일부 대화 대기 중",
+    "ar": "بعض المحادثات قيد الانتظار",
+    "vi": "Một số cuộc trò chuyện đang chờ"
   },
   "Sort by": {
     "zh": "排序依据",
@@ -11239,6 +12059,19 @@
     "ar": "إيقاف",
     "vi": "Dừng"
   },
+  "Stop Syncing": {
+    "ar": "إيقاف المزامنة",
+    "de": "Synchronisierung stoppen",
+    "es": "Dejar de sincronizar",
+    "fr": "Arrêter la synchronisation",
+    "ja": "同期を停止",
+    "ko": "동기화 중지",
+    "pt-BR": "Parar sincronização",
+    "ru": "Остановить синхронизацию",
+    "vi": "Dừng đồng bộ",
+    "zh": "停止同步",
+    "zh-Hant": "停止同步"
+  },
   "Stop and transcribe": {
     "zh": "停止并转写",
     "zh-Hant": "停止並轉寫",
@@ -11329,6 +12162,19 @@
     "ko": "저장공간",
     "ar": "التخزين",
     "vi": "Bộ nhớ"
+  },
+  "Storage unavailable": {
+    "zh": "存储不可用",
+    "zh-Hant": "儲存空間無法使用",
+    "es": "Almacenamiento no disponible",
+    "fr": "Stockage indisponible",
+    "de": "Speicher nicht verfügbar",
+    "ru": "Хранилище недоступно",
+    "pt-BR": "Armazenamento indisponível",
+    "ja": "ストレージを利用できません",
+    "ko": "저장소 사용 불가",
+    "ar": "مساحة التخزين غير متاحة",
+    "vi": "Bộ nhớ không khả dụng"
   },
   "Streamable HTTP": {
     "zh": "Streamable HTTP",
@@ -11460,6 +12306,58 @@
     "zh": "切换到日期输入",
     "zh-Hant": "切換到日期輸入"
   },
+  "Sync Chat": {
+    "ar": "مزامنة المحادثة",
+    "de": "Chat synchronisieren",
+    "es": "Sincronizar chat",
+    "fr": "Synchroniser",
+    "ja": "チャットを同期",
+    "ko": "대화 동기화",
+    "pt-BR": "Sincronizar conversa",
+    "ru": "Синхронизировать чат",
+    "vi": "Đồng bộ cuộc trò chuyện",
+    "zh": "同步对话",
+    "zh-Hant": "同步對話"
+  },
+  "Sync Details": {
+    "ar": "تفاصيل المزامنة",
+    "de": "Synchronisierungsdetails",
+    "es": "Detalles de sincronización",
+    "fr": "Détails de synchronisation",
+    "ja": "同期の詳細",
+    "ko": "동기화 세부정보",
+    "pt-BR": "Detalhes da sincronização",
+    "ru": "Данные синхронизации",
+    "vi": "Chi tiết đồng bộ",
+    "zh": "同步详情",
+    "zh-Hant": "同步詳情"
+  },
+  "Sync New Chats": {
+    "ar": "مزامنة المحادثات الجديدة",
+    "de": "Neue Chats synchronisieren",
+    "es": "Sincronizar chats nuevos",
+    "fr": "Synchroniser les nouvelles discussions",
+    "ja": "新しいチャットを同期",
+    "ko": "새 대화 동기화",
+    "pt-BR": "Sincronizar novas conversas",
+    "ru": "Синхронизировать новые чаты",
+    "vi": "Đồng bộ cuộc trò chuyện mới",
+    "zh": "同步新对话",
+    "zh-Hant": "同步新對話"
+  },
+  "Sync blocked": {
+    "zh": "同步受阻",
+    "zh-Hant": "同步受阻",
+    "es": "Sincronización bloqueada",
+    "fr": "Synchronisation bloquée",
+    "de": "Synchronisierung blockiert",
+    "ru": "Синхронизация заблокирована",
+    "pt-BR": "Sincronização bloqueada",
+    "ja": "同期をブロック",
+    "ko": "동기화 차단됨",
+    "ar": "المزامنة محظورة",
+    "vi": "Đã chặn đồng bộ"
+  },
   "Sync from All Providers": {
     "zh": "从所有提供商同步",
     "zh-Hant": "從所有服務商同步",
@@ -11472,6 +12370,32 @@
     "ko": "모든 제공자에서 동기화",
     "ar": "المزامنة من جميع المزوّدين",
     "vi": "Đồng bộ từ tất cả nhà cung cấp"
+  },
+  "Synced": {
+    "zh": "已同步",
+    "zh-Hant": "已同步",
+    "es": "Sincronizado",
+    "fr": "Synchronisé",
+    "de": "Synchronisiert",
+    "ru": "Синхронизировано",
+    "pt-BR": "Sincronizado",
+    "ja": "同期済み",
+    "ko": "동기화됨",
+    "ar": "تمت المزامنة",
+    "vi": "Đã đồng bộ"
+  },
+  "Syncing": {
+    "zh": "同步中",
+    "zh-Hant": "同步中",
+    "es": "Sincronizando",
+    "fr": "Synchronisation",
+    "de": "Wird synchronisiert",
+    "ru": "Синхронизация",
+    "pt-BR": "Sincronizando",
+    "ja": "同期中",
+    "ko": "동기화 중",
+    "ar": "جارٍ التزامن",
+    "vi": "Đang đồng bộ"
   },
   "Syncing...": {
     "zh": "正在同步...",
@@ -11640,6 +12564,19 @@
     "ko": "시스템 프롬프트",
     "ar": "مطالبة النظام",
     "vi": "Lời nhắc hệ thống"
+  },
+  "TLS 1.3 required": {
+    "zh": "需要 TLS 1.3",
+    "zh-Hant": "需要 TLS 1.3",
+    "es": "Se requiere TLS 1.3",
+    "fr": "TLS 1.3 requis",
+    "de": "TLS 1.3 erforderlich",
+    "ru": "Требуется TLS 1.3",
+    "pt-BR": "Requer TLS 1.3",
+    "ja": "TLS 1.3 が必要です",
+    "ko": "TLS 1.3 필요",
+    "ar": "يتطلب TLS 1.3",
+    "vi": "Yêu cầu TLS 1.3"
   },
   "Talk over the assistant to stop it reading aloud. The reply keeps generating until you send": {
     "zh": "助手朗读时开口即可停止朗读，回复会继续生成，直到你发送新消息",
@@ -11901,6 +12838,19 @@
     "ar": "المساعد يسأل",
     "vi": "Trợ lý đang hỏi"
   },
+  "The other device keeps its chat. Reopen it here from Device Sync. Wait until all changes have synced before removing it.": {
+    "ar": "سيحتفظ الجهاز الآخر بالمحادثة. يمكنك إعادة فتحها من مزامنة الأجهزة. انتظر حتى تكتمل مزامنة جميع التغييرات قبل الإزالة.",
+    "de": "Auf dem anderen Gerät bleibt der Chat erhalten. Über die Gerätesynchronisierung kannst du ihn erneut öffnen. Warte vor dem Entfernen auf die vollständige Synchronisierung.",
+    "es": "El otro dispositivo conservará el chat. Puedes volver a abrirlo desde la sincronización de dispositivos. Espera a que se sincronicen todos los cambios antes de quitarlo.",
+    "fr": "L’autre appareil conserve la discussion. Vous pouvez la rouvrir depuis la synchronisation des appareils. Attendez la fin de la synchronisation avant de la retirer.",
+    "ja": "もう一方のデバイスにはチャットが残ります。デバイスの同期から再度開けます。すべての変更が同期されてから削除してください。",
+    "ko": "다른 기기에는 대화가 남습니다. 기기 동기화에서 다시 열 수 있습니다. 모든 변경 사항이 동기화된 후 삭제하세요.",
+    "pt-BR": "O outro dispositivo manterá a conversa. Você pode reabri-la na sincronização de dispositivos. Aguarde a sincronização de todas as alterações antes de remover.",
+    "ru": "На другом устройстве чат сохранится. Его можно снова открыть в настройках синхронизации устройств. Дождитесь синхронизации всех изменений перед удалением.",
+    "vi": "Thiết bị kia vẫn giữ cuộc trò chuyện. Bạn có thể mở lại trong phần đồng bộ thiết bị. Hãy chờ đồng bộ xong mọi thay đổi trước khi gỡ.",
+    "zh": "另一台设备将保留对话。你可以在设备同步中重新打开它。请先等待所有更改同步完成。",
+    "zh-Hant": "另一台裝置將保留對話。你可以在裝置同步中重新開啟。請先等候所有變更同步完成。"
+  },
   "The passwords do not match.": {
     "zh": "两次输入的密码不一致。",
     "zh-Hant": "兩次輸入的密碼不一致。",
@@ -12057,6 +13007,32 @@
     "ar": "طرف ثالث",
     "vi": "Bên thứ ba"
   },
+  "This change will sync to both devices.\n\n%1$s": {
+    "ar": "ستتم مزامنة هذا التغيير على كلا الجهازين.\n\n%1$s",
+    "de": "Diese Änderung wird auf beiden Geräten synchronisiert.\n\n%1$s",
+    "es": "Este cambio se sincronizará en ambos dispositivos.\n\n%1$s",
+    "fr": "Cette modification sera synchronisée sur les deux appareils.\n\n%1$s",
+    "ja": "この変更は両方のデバイスに同期されます。\n\n%1$s",
+    "ko": "이 변경 사항은 두 기기에 동기화됩니다.\n\n%1$s",
+    "pt-BR": "Esta alteração será sincronizada nos dois dispositivos.\n\n%1$s",
+    "ru": "Это изменение синхронизируется на обоих устройствах.\n\n%1$s",
+    "vi": "Thay đổi này sẽ được đồng bộ trên cả hai thiết bị.\n\n%1$s",
+    "zh": "此更改将同步到两台设备。\n\n%1$s",
+    "zh-Hant": "此變更將同步至兩台裝置。\n\n%1$s"
+  },
+  "This chat will move to Trash on both devices for 30 days. Offline devices will update when they reconnect.\n\n%1$s": {
+    "ar": "ستبقى المحادثة في المهملات على كلا الجهازين لمدة 30 يومًا. سيتم تحديث الأجهزة غير المتصلة عند إعادة الاتصال.\n\n%1$s",
+    "de": "Der Chat wird auf beiden Geräten für 30 Tage in den Papierkorb verschoben. Geräte ohne Verbindung werden beim nächsten Verbinden aktualisiert.\n\n%1$s",
+    "es": "El chat se guardará en la papelera de ambos dispositivos durante 30 días. Los dispositivos sin conexión se actualizarán al reconectarse.\n\n%1$s",
+    "fr": "Cette discussion sera conservée 30 jours dans la corbeille des deux appareils. Les appareils hors ligne seront mis à jour à la reconnexion.\n\n%1$s",
+    "ja": "両方のデバイスでこのチャットをゴミ箱に移動し、30 日間保管します。オフラインのデバイスには再接続時に反映されます。\n\n%1$s",
+    "ko": "두 기기 모두에서 이 대화를 휴지통으로 옮겨 30일 동안 보관합니다. 오프라인 기기는 다시 연결하면 업데이트됩니다.\n\n%1$s",
+    "pt-BR": "A conversa ficará na lixeira dos dois dispositivos por 30 dias. Os dispositivos off-line serão atualizados quando se reconectarem.\n\n%1$s",
+    "ru": "Чат будет храниться в корзине на обоих устройствах 30 дней. Устройства не в сети обновятся после подключения.\n\n%1$s",
+    "vi": "Cuộc trò chuyện sẽ ở trong thùng rác trên cả hai thiết bị trong 30 ngày. Thiết bị ngoại tuyến sẽ cập nhật khi kết nối lại.\n\n%1$s",
+    "zh": "这条对话将移入两台设备的回收站，保留 30 天。离线设备重新连接后生效。\n\n%1$s",
+    "zh-Hant": "此對話將移至兩台裝置的垃圾桶，保留 30 天。離線裝置重新連線後生效。\n\n%1$s"
+  },
   "This content is included in every API call. Write facts, preferences, or context the model should always remember.": {
     "zh": "此内容将包含在每次 API 调用中。写入模型应始终记住的事实、偏好或上下文。",
     "zh-Hant": "此內容將包含在每次 API 呼叫中。寫入模型應始終記住的事實、偏好或上下文。",
@@ -12124,6 +13100,19 @@
     "ko": "선택한 대화와 하위 에이전트, 첨부파일이 영구적으로 삭제됩니다.",
     "ar": "سيتم حذف المحادثات المحددة ووكلائها الفرعيين ومرفقاتها نهائيًا.",
     "vi": "Các cuộc trò chuyện đã chọn cùng tác tử con và tệp đính kèm sẽ bị xóa vĩnh viễn."
+  },
+  "This permanently deletes the shared chat on both devices. This cannot be undone.\n\n%1$s": {
+    "ar": "ستُحذف هذه المحادثة المشتركة نهائيًا من كلا الجهازين. لا يمكن التراجع عن هذا الإجراء.\n\n%1$s",
+    "de": "Der geteilte Chat wird auf beiden Geräten endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.\n\n%1$s",
+    "es": "Este chat compartido se eliminará de ambos dispositivos. La acción no se puede deshacer.\n\n%1$s",
+    "fr": "Cette discussion partagée sera définitivement supprimée sur les deux appareils. Cette action est irréversible.\n\n%1$s",
+    "ja": "両方のデバイスからこの共有チャットを完全に削除します。元に戻せません。\n\n%1$s",
+    "ko": "두 기기 모두에서 이 공유 대화를 영구 삭제합니다. 이 작업은 되돌릴 수 없습니다.\n\n%1$s",
+    "pt-BR": "A conversa compartilhada será excluída permanentemente dos dois dispositivos. Não será possível desfazer esta ação.\n\n%1$s",
+    "ru": "Общий чат будет удалён с обоих устройств навсегда. Отменить это действие нельзя.\n\n%1$s",
+    "vi": "Cuộc trò chuyện dùng chung sẽ bị xóa vĩnh viễn trên cả hai thiết bị. Bạn không thể hoàn tác thao tác này.\n\n%1$s",
+    "zh": "两台设备上的这条共享对话都将永久删除。此操作无法撤销。\n\n%1$s",
+    "zh-Hant": "兩台裝置上的共用對話都將永久刪除。此操作無法復原。\n\n%1$s"
   },
   "This project was developed by a single person. I truly appreciate your feedback.": {
     "zh": "这个项目由一个人独立开发。真诚地感谢您的反馈。",
@@ -12437,6 +13426,19 @@
     "ar": "Top P",
     "vi": "Top P"
   },
+  "Topped-up balance": {
+    "zh": "充值余额",
+    "zh-Hant": "儲值餘額",
+    "es": "Saldo recargado",
+    "fr": "Solde rechargé",
+    "de": "Aufgeladenes Guthaben",
+    "ru": "Пополненный баланс",
+    "pt-BR": "Saldo recarregado",
+    "ja": "チャージ残高",
+    "ko": "충전 잔액",
+    "ar": "الرصيد المشحون",
+    "vi": "Số dư đã nạp"
+  },
   "Total": {
     "zh": "总计",
     "zh-Hant": "總計",
@@ -12514,6 +13516,19 @@
     "es": "Prompt de transcripción",
     "fr": "Prompt de transcription",
     "pt-BR": "Prompt de transcrição"
+  },
+  "Transferring attachments": {
+    "zh": "正在传输附件",
+    "zh-Hant": "正在傳送附件",
+    "es": "Transfiriendo adjuntos",
+    "fr": "Transfert des pièces jointes",
+    "de": "Anhänge werden übertragen",
+    "ru": "Передача вложений",
+    "pt-BR": "Transferindo anexos",
+    "ja": "添付ファイルを転送中",
+    "ko": "첨부파일 전송 중",
+    "ar": "جارٍ نقل المرفقات",
+    "vi": "Đang chuyển tệp đính kèm"
   },
   "Transport": {
     "zh": "传输方式",
@@ -12622,6 +13637,19 @@
     "zh": "未保存的更改",
     "zh-Hant": "未儲存的變更"
   },
+  "Unsupported chat history": {
+    "ar": "سجل المحادثة غير مدعوم",
+    "de": "Chatverlauf wird nicht unterstützt",
+    "es": "Historial de chat no compatible",
+    "fr": "Historique non pris en charge",
+    "ja": "サポートされていないチャット履歴です",
+    "ko": "지원하지 않는 채팅 기록",
+    "pt-BR": "Histórico de conversa incompatível",
+    "ru": "Неподдерживаемая история чата",
+    "vi": "Lịch sử trò chuyện không được hỗ trợ",
+    "zh": "暂不支持此会话记录",
+    "zh-Hant": "暫不支援此對話記錄"
+  },
   "Untitled": {
     "zh": "未命名",
     "zh-Hant": "未命名",
@@ -12724,6 +13752,19 @@
     "ko": "현재 모델 사용",
     "ar": "استخدام النموذج الحالي",
     "vi": "Sử dụng mô hình hiện tại"
+  },
+  "Use Other Title": {
+    "ar": "استخدام العنوان الآخر",
+    "de": "Anderen Titel verwenden",
+    "es": "Usar el otro título",
+    "fr": "Utiliser l’autre titre",
+    "ja": "別のタイトルを使用",
+    "ko": "다른 제목 사용",
+    "pt-BR": "Usar outro título",
+    "ru": "Использовать другое название",
+    "vi": "Dùng tiêu đề khác",
+    "zh": "使用另一标题",
+    "zh-Hant": "使用另一個標題"
   },
   "Use Thinking Budget": {
     "zh": "使用思考预算",
@@ -12831,6 +13872,19 @@
     "ko": "Chat Completions 대신 제공업체의 /responses 엔드포인트를 사용합니다.",
     "ar": "استخدم نقطة نهاية /responses الخاصة بالموفّر بدلاً من Chat Completions.",
     "vi": "Dùng điểm cuối /responses của nhà cung cấp thay cho Chat Completions."
+  },
+  "Use the same private network on both devices.": {
+    "zh": "请让两台设备连接同一专用网络。",
+    "zh-Hant": "請讓兩部裝置連線至同一個私人網路。",
+    "es": "Conecta ambos dispositivos a la misma red privada.",
+    "fr": "Utilisez le même réseau privé sur les deux appareils.",
+    "de": "Verbinde beide Geräte mit demselben privaten Netzwerk.",
+    "ru": "Подключите оба устройства к одной частной сети.",
+    "pt-BR": "Conecte os dois dispositivos à mesma rede privada.",
+    "ja": "両方のデバイスを同じプライベートネットワークに接続してください。",
+    "ko": "두 기기를 동일한 개인 네트워크에 연결하세요.",
+    "ar": "استخدم الشبكة الخاصة نفسها على الجهازين.",
+    "vi": "Kết nối cả hai thiết bị với cùng một mạng riêng."
   },
   "Use the speech service installed on this device": {
     "zh": "使用本机安装的语音服务",
@@ -12954,6 +14008,19 @@
     "vi": "Xác minh & ghim khóa máy chủ",
     "zh": "验证并固定主机密钥",
     "zh-Hant": "驗證並固定主機金鑰"
+  },
+  "Verify Code": {
+    "zh": "核对验证码",
+    "zh-Hant": "核對驗證碼",
+    "es": "Verificar código",
+    "fr": "Vérifier le code",
+    "de": "Code prüfen",
+    "ru": "Проверить код",
+    "pt-BR": "Verificar código",
+    "ja": "コードを確認",
+    "ko": "코드 확인",
+    "ar": "التحقق من الرمز",
+    "vi": "Xác minh mã"
   },
   "Verify SSH Host Key": {
     "ar": "التحقق من مفتاح مضيف SSH",
@@ -13214,6 +14281,58 @@
     "ko": "대기 중 소리",
     "ar": "صوت الانتظار",
     "vi": "Âm thanh chờ"
+  },
+  "Waiting for desktop": {
+    "zh": "等待电脑连接",
+    "zh-Hant": "等待電腦連線",
+    "es": "Esperando al ordenador",
+    "fr": "En attente de l’ordinateur",
+    "de": "Warte auf den Computer",
+    "ru": "Ожидание компьютера",
+    "pt-BR": "Aguardando o computador",
+    "ja": "パソコンを待機中",
+    "ko": "컴퓨터 대기 중",
+    "ar": "في انتظار الحاسوب",
+    "vi": "Đang chờ máy tính"
+  },
+  "Waiting for generation to finish": {
+    "ar": "في انتظار انتهاء التوليد",
+    "de": "Generierung läuft noch",
+    "es": "Esperando a que termine la generación",
+    "fr": "En attente de la fin de la génération",
+    "ja": "生成の完了を待っています",
+    "ko": "생성이 끝날 때까지 대기 중",
+    "pt-BR": "Aguardando o fim da geração",
+    "ru": "Ожидание завершения генерации",
+    "vi": "Đang chờ tạo xong phản hồi",
+    "zh": "等待生成完成",
+    "zh-Hant": "等待生成完成"
+  },
+  "Waiting for phone": {
+    "zh": "等待手机连接",
+    "zh-Hant": "等待手機連線",
+    "es": "Esperando al teléfono",
+    "fr": "En attente du téléphone",
+    "de": "Warte auf das Telefon",
+    "ru": "Ожидание телефона",
+    "pt-BR": "Aguardando o celular",
+    "ja": "スマートフォンを待機中",
+    "ko": "휴대전화 대기 중",
+    "ar": "في انتظار الهاتف",
+    "vi": "Đang chờ điện thoại"
+  },
+  "Waiting for the browser…": {
+    "zh": "正在等待浏览器…",
+    "zh-Hant": "正在等待瀏覽器…",
+    "es": "Esperando al navegador…",
+    "fr": "En attente du navigateur…",
+    "de": "Warte auf den Browser…",
+    "ru": "Ожидание браузера…",
+    "pt-BR": "Aguardando o navegador…",
+    "ja": "ブラウザを待っています…",
+    "ko": "브라우저를 기다리는 중…",
+    "ar": "بانتظار المتصفح…",
+    "vi": "Đang chờ trình duyệt…"
   },
   "Web Search": {
     "zh": "网页搜索",
@@ -13498,980 +14617,5 @@
     "ja": "約 %1$s / %2$s tokens",
     "ko": "약 %1$s / %2$s tokens",
     "vi": "~%1$s / %2$s token"
-  },
-  "Device Sync": {
-    "zh": "设备同步",
-    "zh-Hant": "裝置同步",
-    "es": "Sincronización de dispositivos",
-    "fr": "Synchronisation des appareils",
-    "de": "Gerätesynchronisierung",
-    "ru": "Синхронизация устройств",
-    "pt-BR": "Sincronização de dispositivos",
-    "ja": "デバイス同期",
-    "ko": "기기 동기화",
-    "ar": "مزامنة الأجهزة",
-    "vi": "Đồng bộ thiết bị"
-  },
-  "Share selected chats between your devices": {
-    "zh": "在你的设备之间同步指定对话",
-    "zh-Hant": "在你的裝置之間同步指定對話",
-    "es": "Comparte los chats que elijas entre tus dispositivos",
-    "fr": "Partagez les discussions de votre choix entre vos appareils",
-    "de": "Ausgewählte Chats zwischen deinen Geräten teilen",
-    "ru": "Делитесь выбранными чатами между своими устройствами",
-    "pt-BR": "Compartilhe conversas selecionadas entre seus dispositivos",
-    "ja": "選んだチャットを自分のデバイス間で共有",
-    "ko": "내 기기 간 선택한 대화 공유",
-    "ar": "شارك المحادثات المحددة بين أجهزتك",
-    "vi": "Chia sẻ các cuộc trò chuyện đã chọn giữa các thiết bị của bạn"
-  },
-  "Forget Device": {
-    "zh": "取消配对",
-    "zh-Hant": "取消配對",
-    "es": "Olvidar dispositivo",
-    "fr": "Oublier cet appareil",
-    "de": "Gerät entfernen",
-    "ru": "Забыть устройство",
-    "pt-BR": "Esquecer dispositivo",
-    "ja": "ペアリングを解除",
-    "ko": "기기 연결 해제",
-    "ar": "نسيان الجهاز",
-    "vi": "Quên thiết bị"
-  },
-  "Both devices keep existing chats.": {
-    "zh": "两台设备都会保留已有对话。",
-    "zh-Hant": "兩部裝置都會保留現有對話。",
-    "es": "Los dos dispositivos conservarán los chats existentes.",
-    "fr": "Les discussions existantes restent sur les deux appareils.",
-    "de": "Vorhandene Chats bleiben auf beiden Geräten erhalten.",
-    "ru": "Оба устройства сохранят существующие чаты.",
-    "pt-BR": "Os dois dispositivos mantêm as conversas existentes.",
-    "ja": "既存のチャットは両方のデバイスに残ります。",
-    "ko": "두 기기 모두 기존 대화를 유지합니다.",
-    "ar": "يحتفظ كلا الجهازين بالمحادثات الحالية.",
-    "vi": "Cả hai thiết bị đều giữ các cuộc trò chuyện hiện có."
-  },
-  "Cancel this invitation.": {
-    "zh": "取消本次邀请。",
-    "zh-Hant": "取消這次邀請。",
-    "es": "Cancelar esta invitación.",
-    "fr": "Annuler cette invitation.",
-    "de": "Diese Einladung abbrechen.",
-    "ru": "Отменить это приглашение.",
-    "pt-BR": "Cancelar este convite.",
-    "ja": "この招待をキャンセルします。",
-    "ko": "이 초대를 취소합니다.",
-    "ar": "إلغاء هذه الدعوة.",
-    "vi": "Hủy lời mời này."
-  },
-  "Verify Code": {
-    "zh": "核对验证码",
-    "zh-Hant": "核對驗證碼",
-    "es": "Verificar código",
-    "fr": "Vérifier le code",
-    "de": "Code prüfen",
-    "ru": "Проверить код",
-    "pt-BR": "Verificar código",
-    "ja": "コードを確認",
-    "ko": "코드 확인",
-    "ar": "التحقق من الرمز",
-    "vi": "Xác minh mã"
-  },
-  "Only approve if every group matches on both devices.": {
-    "zh": "请逐组核对两台设备上的验证码，完全一致后再确认。",
-    "zh-Hant": "請逐組核對兩部裝置上的驗證碼，完全相符後再確認。",
-    "es": "Confirma solo si todos los grupos coinciden en ambos dispositivos.",
-    "fr": "Confirmez uniquement si tous les groupes sont identiques sur les deux appareils.",
-    "de": "Bestätige nur, wenn alle Gruppen auf beiden Geräten übereinstimmen.",
-    "ru": "Подтвердите, только если все группы совпадают на обоих устройствах.",
-    "pt-BR": "Confirme apenas se todos os grupos forem idênticos nos dois dispositivos.",
-    "ja": "両方のデバイスですべてのグループが一致する場合のみ承認してください。",
-    "ko": "두 기기에서 모든 그룹이 일치할 때만 승인하세요.",
-    "ar": "لا توافق إلا إذا تطابقت جميع المجموعات على الجهازين.",
-    "vi": "Chỉ chấp thuận nếu tất cả các nhóm đều khớp trên cả hai thiết bị."
-  },
-  "Forget Device?": {
-    "zh": "取消配对？",
-    "zh-Hant": "取消配對？",
-    "es": "¿Olvidar dispositivo?",
-    "fr": "Oublier cet appareil ?",
-    "de": "Gerät entfernen?",
-    "ru": "Забыть устройство?",
-    "pt-BR": "Esquecer dispositivo?",
-    "ja": "ペアリングを解除しますか？",
-    "ko": "기기 연결을 해제할까요?",
-    "ar": "هل تريد نسيان الجهاز؟",
-    "vi": "Quên thiết bị?"
-  },
-  "Pair Device": {
-    "zh": "配对设备",
-    "zh-Hant": "配對裝置",
-    "es": "Vincular dispositivo",
-    "fr": "Associer un appareil",
-    "de": "Gerät koppeln",
-    "ru": "Связать устройство",
-    "pt-BR": "Parear dispositivo",
-    "ja": "デバイスをペアリング",
-    "ko": "기기 페어링",
-    "ar": "إقران جهاز",
-    "vi": "Ghép nối thiết bị"
-  },
-  "Scan QR Code": {
-    "zh": "扫描二维码",
-    "zh-Hant": "掃描 QR 碼",
-    "es": "Escanear código QR",
-    "fr": "Scanner le code QR",
-    "de": "QR-Code scannen",
-    "ru": "Сканировать QR-код",
-    "pt-BR": "Ler código QR",
-    "ja": "QR コードをスキャン",
-    "ko": "QR 코드 스캔",
-    "ar": "مسح رمز QR",
-    "vi": "Quét mã QR"
-  },
-  "Use the same private network on both devices.": {
-    "zh": "请让两台设备连接同一专用网络。",
-    "zh-Hant": "請讓兩部裝置連線至同一個私人網路。",
-    "es": "Conecta ambos dispositivos a la misma red privada.",
-    "fr": "Utilisez le même réseau privé sur les deux appareils.",
-    "de": "Verbinde beide Geräte mit demselben privaten Netzwerk.",
-    "ru": "Подключите оба устройства к одной частной сети.",
-    "pt-BR": "Conecte os dois dispositivos à mesma rede privada.",
-    "ja": "両方のデバイスを同じプライベートネットワークに接続してください。",
-    "ko": "두 기기를 동일한 개인 네트워크에 연결하세요.",
-    "ar": "استخدم الشبكة الخاصة نفسها على الجهازين.",
-    "vi": "Kết nối cả hai thiết bị với cùng một mạng riêng."
-  },
-  "Paste Invitation": {
-    "zh": "粘贴邀请",
-    "zh-Hant": "貼上邀請",
-    "es": "Pegar invitación",
-    "fr": "Coller l’invitation",
-    "de": "Einladung einfügen",
-    "ru": "Вставить приглашение",
-    "pt-BR": "Colar convite",
-    "ja": "招待を貼り付け",
-    "ko": "초대 붙여넣기",
-    "ar": "لصق الدعوة",
-    "vi": "Dán lời mời"
-  },
-  "Expires in two minutes.": {
-    "zh": "邀请两分钟后过期。",
-    "zh-Hant": "邀請將在兩分鐘後到期。",
-    "es": "Caduca en dos minutos.",
-    "fr": "Expire dans deux minutes.",
-    "de": "Läuft in zwei Minuten ab.",
-    "ru": "Действует две минуты.",
-    "pt-BR": "Expira em dois minutos.",
-    "ja": "有効期限は 2 分です。",
-    "ko": "2분 후 만료됩니다.",
-    "ar": "تنتهي صلاحيتها بعد دقيقتين.",
-    "vi": "Hết hạn sau hai phút."
-  },
-  "Invalid or expired invitation": {
-    "zh": "邀请无效或已过期",
-    "zh-Hant": "邀請無效或已過期",
-    "es": "Invitación no válida o caducada",
-    "fr": "Invitation incorrecte ou expirée",
-    "de": "Einladung ungültig oder abgelaufen",
-    "ru": "Приглашение недействительно или устарело",
-    "pt-BR": "Convite inválido ou expirado",
-    "ja": "招待が無効か期限切れです",
-    "ko": "초대가 잘못되었거나 만료되었습니다",
-    "ar": "الدعوة غير صالحة أو منتهية الصلاحية",
-    "vi": "Lời mời không hợp lệ hoặc đã hết hạn"
-  },
-  "Waiting for phone": {
-    "zh": "等待手机连接",
-    "zh-Hant": "等待手機連線",
-    "es": "Esperando al teléfono",
-    "fr": "En attente du téléphone",
-    "de": "Warte auf das Telefon",
-    "ru": "Ожидание телефона",
-    "pt-BR": "Aguardando o celular",
-    "ja": "スマートフォンを待機中",
-    "ko": "휴대전화 대기 중",
-    "ar": "في انتظار الهاتف",
-    "vi": "Đang chờ điện thoại"
-  },
-  "Connecting": {
-    "zh": "正在连接",
-    "zh-Hant": "連線中",
-    "es": "Conectando",
-    "fr": "Connexion en cours",
-    "de": "Verbindung wird hergestellt",
-    "ru": "Подключение",
-    "pt-BR": "Conectando",
-    "ja": "接続中",
-    "ko": "연결 중",
-    "ar": "جارٍ الاتصال",
-    "vi": "Đang kết nối"
-  },
-  "Waiting for desktop": {
-    "zh": "等待电脑连接",
-    "zh-Hant": "等待電腦連線",
-    "es": "Esperando al ordenador",
-    "fr": "En attente de l’ordinateur",
-    "de": "Warte auf den Computer",
-    "ru": "Ожидание компьютера",
-    "pt-BR": "Aguardando o computador",
-    "ja": "パソコンを待機中",
-    "ko": "컴퓨터 대기 중",
-    "ar": "في انتظار الحاسوب",
-    "vi": "Đang chờ máy tính"
-  },
-  "Paired": {
-    "zh": "已配对",
-    "zh-Hant": "已配對",
-    "es": "Vinculado",
-    "fr": "Associé",
-    "de": "Gekoppelt",
-    "ru": "Устройства связаны",
-    "pt-BR": "Pareado",
-    "ja": "ペアリング済み",
-    "ko": "페어링됨",
-    "ar": "تم الإقران",
-    "vi": "Đã ghép nối"
-  },
-  "Synced": {
-    "zh": "已同步",
-    "zh-Hant": "已同步",
-    "es": "Sincronizado",
-    "fr": "Synchronisé",
-    "de": "Synchronisiert",
-    "ru": "Синхронизировано",
-    "pt-BR": "Sincronizado",
-    "ja": "同期済み",
-    "ko": "동기화됨",
-    "ar": "تمت المزامنة",
-    "vi": "Đã đồng bộ"
-  },
-  "Some chats pending": {
-    "zh": "部分对话待同步",
-    "zh-Hant": "部分對話待同步",
-    "es": "Algunos chats pendientes",
-    "fr": "Certaines discussions en attente",
-    "de": "Einige Chats stehen noch aus",
-    "ru": "Некоторые чаты ожидают синхронизации",
-    "pt-BR": "Algumas conversas pendentes",
-    "ja": "一部のチャットが同期を待機中",
-    "ko": "일부 대화 대기 중",
-    "ar": "بعض المحادثات قيد الانتظار",
-    "vi": "Một số cuộc trò chuyện đang chờ"
-  },
-  "Pairing failed": {
-    "zh": "配对失败",
-    "zh-Hant": "配對失敗",
-    "es": "Error al vincular",
-    "fr": "Échec de l’association",
-    "de": "Kopplung fehlgeschlagen",
-    "ru": "Сбой сопряжения",
-    "pt-BR": "Falha no pareamento",
-    "ja": "ペアリング失敗",
-    "ko": "페어링 실패",
-    "ar": "فشل الإقران",
-    "vi": "Ghép nối thất bại"
-  },
-  "Pairing expired": {
-    "zh": "配对已过期",
-    "zh-Hant": "配對已過期",
-    "es": "Vinculación caducada",
-    "fr": "Association expirée",
-    "de": "Kopplung abgelaufen",
-    "ru": "Время сопряжения истекло",
-    "pt-BR": "Pareamento expirado",
-    "ja": "ペアリング期限切れ",
-    "ko": "페어링 만료",
-    "ar": "انتهت مهلة الإقران",
-    "vi": "Ghép nối đã hết hạn"
-  },
-  "Storage unavailable": {
-    "zh": "存储不可用",
-    "zh-Hant": "儲存空間無法使用",
-    "es": "Almacenamiento no disponible",
-    "fr": "Stockage indisponible",
-    "de": "Speicher nicht verfügbar",
-    "ru": "Хранилище недоступно",
-    "pt-BR": "Armazenamento indisponível",
-    "ja": "ストレージを利用できません",
-    "ko": "저장소 사용 불가",
-    "ar": "مساحة التخزين غير متاحة",
-    "vi": "Bộ nhớ không khả dụng"
-  },
-  "TLS 1.3 required": {
-    "zh": "需要 TLS 1.3",
-    "zh-Hant": "需要 TLS 1.3",
-    "es": "Se requiere TLS 1.3",
-    "fr": "TLS 1.3 requis",
-    "de": "TLS 1.3 erforderlich",
-    "ru": "Требуется TLS 1.3",
-    "pt-BR": "Requer TLS 1.3",
-    "ja": "TLS 1.3 が必要です",
-    "ko": "TLS 1.3 필요",
-    "ar": "يتطلب TLS 1.3",
-    "vi": "Yêu cầu TLS 1.3"
-  },
-  "Connection failed": {
-    "zh": "连接失败",
-    "zh-Hant": "連線失敗",
-    "es": "Error de conexión",
-    "fr": "Échec de la connexion",
-    "de": "Verbindung fehlgeschlagen",
-    "ru": "Ошибка подключения",
-    "pt-BR": "Falha na conexão",
-    "ja": "接続失敗",
-    "ko": "연결 실패",
-    "ar": "فشل الاتصال",
-    "vi": "Kết nối thất bại"
-  },
-  "Local IPv4 Address": {
-    "zh": "本机 IPv4 地址",
-    "zh-Hant": "本機 IPv4 位址",
-    "es": "Dirección IPv4 local",
-    "fr": "Adresse IPv4 locale",
-    "de": "Lokale IPv4-Adresse",
-    "ru": "Локальный IPv4-адрес",
-    "pt-BR": "Endereço IPv4 local",
-    "ja": "ローカル IPv4 アドレス",
-    "ko": "로컬 IPv4 주소",
-    "ar": "عنوان IPv4 المحلي",
-    "vi": "Địa chỉ IPv4 cục bộ"
-  },
-  "Copy Invitation": {
-    "zh": "复制邀请",
-    "zh-Hant": "複製邀請",
-    "es": "Copiar invitación",
-    "fr": "Copier l’invitation",
-    "de": "Einladung kopieren",
-    "ru": "Скопировать приглашение",
-    "pt-BR": "Copiar convite",
-    "ja": "招待をコピー",
-    "ko": "초대 복사",
-    "ar": "نسخ الدعوة",
-    "vi": "Sao chép lời mời"
-  },
-  "Save Recovery Key": {
-    "zh": "保存恢复密钥",
-    "zh-Hant": "儲存復原金鑰",
-    "es": "Guardar clave de recuperación",
-    "fr": "Enregistrer la clé de récupération",
-    "de": "Wiederherstellungsschlüssel speichern",
-    "ru": "Сохранить ключ восстановления",
-    "pt-BR": "Salvar chave de recuperação",
-    "ja": "復旧キーを保存",
-    "ko": "복구 키 저장",
-    "ar": "حفظ مفتاح الاسترداد",
-    "vi": "Lưu khóa khôi phục"
-  },
-  "Keep this key offline. Never send it to another device.": {
-    "zh": "请离线保管密钥，切勿发送到其他设备。",
-    "zh-Hant": "請離線保管金鑰，切勿傳送至其他裝置。",
-    "es": "Guarda la clave sin conexión. No la envíes a otro dispositivo.",
-    "fr": "Conservez cette clé hors ligne. Ne l’envoyez jamais à un autre appareil.",
-    "de": "Bewahre diesen Schlüssel offline auf. Sende ihn nie an ein anderes Gerät.",
-    "ru": "Храните этот ключ офлайн. Никогда не отправляйте его на другое устройство.",
-    "pt-BR": "Guarde a chave offline. Nunca a envie para outro dispositivo.",
-    "ja": "キーはオフラインで保管し、他のデバイスには送信しないでください。",
-    "ko": "키를 오프라인으로 보관하세요. 다른 기기에 보내지 마세요.",
-    "ar": "احتفظ بهذا المفتاح دون اتصال ولا ترسله أبدًا إلى جهاز آخر.",
-    "vi": "Giữ khóa này ngoại tuyến. Không bao giờ gửi sang thiết bị khác."
-  },
-  "Could not update sharing. Check that the chat has finished and all files are available.": {
-    "zh": "无法更新共享设置。请确认生成已结束，所有文件均可用。",
-    "zh-Hant": "無法更新共享設定。請確認生成已結束且所有檔案均可用。",
-    "es": "No se pudo actualizar el uso compartido. Comprueba que el chat haya terminado y que todos los archivos estén disponibles.",
-    "fr": "Impossible de modifier le partage. Vérifiez que la discussion est terminée et que les fichiers sont disponibles.",
-    "de": "Freigabe fehlgeschlagen. Prüfe, ob der Chat abgeschlossen ist und alle Dateien verfügbar sind.",
-    "ru": "Не удалось изменить доступ. Убедитесь, что чат завершён и все файлы доступны.",
-    "pt-BR": "Não foi possível atualizar o compartilhamento. Confira se a conversa terminou e se todos os arquivos estão disponíveis.",
-    "ja": "共有設定を変更できませんでした。生成が終了し、すべてのファイルが利用できることを確認してください。",
-    "ko": "공유를 변경하지 못했습니다. 대화가 완료되었고 모든 파일을 사용할 수 있는지 확인하세요.",
-    "ar": "تعذّر تحديث المشاركة. تحقّق من انتهاء المحادثة وتوفر الملفات كلها.",
-    "vi": "Không cập nhật được chia sẻ. Hãy kiểm tra cuộc trò chuyện đã kết thúc và các tệp đều khả dụng."
-  },
-  "On this device": {
-    "zh": "仅在本机",
-    "zh-Hant": "僅在本機",
-    "es": "En este dispositivo",
-    "fr": "Sur cet appareil",
-    "de": "Auf diesem Gerät",
-    "ru": "На этом устройстве",
-    "pt-BR": "Neste dispositivo",
-    "ja": "この端末のみ",
-    "ko": "이 기기에서만",
-    "ar": "على هذا الجهاز",
-    "vi": "Trên thiết bị này"
-  },
-  "Full conversation": {
-    "zh": "完整对话",
-    "zh-Hant": "完整對話",
-    "es": "Chat completo",
-    "fr": "Discussion complète",
-    "de": "Ganzer Chat",
-    "ru": "Весь чат",
-    "pt-BR": "Conversa completa",
-    "ja": "チャット全体",
-    "ko": "전체 대화",
-    "ar": "المحادثة كاملة",
-    "vi": "Toàn bộ cuộc trò chuyện"
-  },
-  "Transferring attachments": {
-    "zh": "正在传输附件",
-    "zh-Hant": "正在傳送附件",
-    "es": "Transfiriendo adjuntos",
-    "fr": "Transfert des pièces jointes",
-    "de": "Anhänge werden übertragen",
-    "ru": "Передача вложений",
-    "pt-BR": "Transferindo anexos",
-    "ja": "添付ファイルを転送中",
-    "ko": "첨부파일 전송 중",
-    "ar": "جارٍ نقل المرفقات",
-    "vi": "Đang chuyển tệp đính kèm"
-  },
-  "Syncing": {
-    "zh": "同步中",
-    "zh-Hant": "同步中",
-    "es": "Sincronizando",
-    "fr": "Synchronisation",
-    "de": "Wird synchronisiert",
-    "ru": "Синхронизация",
-    "pt-BR": "Sincronizando",
-    "ja": "同期中",
-    "ko": "동기화 중",
-    "ar": "جارٍ التزامن",
-    "vi": "Đang đồng bộ"
-  },
-  "Sync blocked": {
-    "zh": "同步受阻",
-    "zh-Hant": "同步受阻",
-    "es": "Sincronización bloqueada",
-    "fr": "Synchronisation bloquée",
-    "de": "Synchronisierung blockiert",
-    "ru": "Синхронизация заблокирована",
-    "pt-BR": "Sincronização bloqueada",
-    "ja": "同期をブロック",
-    "ko": "동기화 차단됨",
-    "ar": "المزامنة محظورة",
-    "vi": "Đã chặn đồng bộ"
-  },
-  "No conversations found": {
-    "zh": "未找到对话",
-    "zh-Hant": "找不到對話",
-    "es": "No se encontraron chats",
-    "fr": "Aucune discussion trouvée",
-    "de": "Keine Chats gefunden",
-    "ru": "Чаты не найдены",
-    "pt-BR": "Nenhuma conversa encontrada",
-    "ja": "チャットが見つかりません",
-    "ko": "대화를 찾을 수 없습니다",
-    "ar": "لم يتم العثور على محادثات",
-    "vi": "Không tìm thấy cuộc trò chuyện"
-  },
-  "Preferences": {
-    "ar": "التفضيلات",
-    "de": "Einstellungen",
-    "es": "Preferencias",
-    "fr": "Préférences",
-    "ja": "環境設定",
-    "ko": "환경설정",
-    "pt-BR": "Preferências",
-    "ru": "Настройки",
-    "vi": "Tùy chọn",
-    "zh": "偏好设置",
-    "zh-Hant": "偏好設定"
-  },
-  "Sync New Chats": {
-    "ar": "مزامنة المحادثات الجديدة",
-    "de": "Neue Chats synchronisieren",
-    "es": "Sincronizar chats nuevos",
-    "fr": "Synchroniser les nouvelles discussions",
-    "ja": "新しいチャットを同期",
-    "ko": "새 대화 동기화",
-    "pt-BR": "Sincronizar novas conversas",
-    "ru": "Синхронизировать новые чаты",
-    "vi": "Đồng bộ cuộc trò chuyện mới",
-    "zh": "同步新对话",
-    "zh-Hant": "同步新對話"
-  },
-  "Automatically sync new chats created on this device": {
-    "ar": "مزامنة المحادثات الجديدة على هذا الجهاز تلقائيًا",
-    "de": "Neue Chats auf diesem Gerät automatisch synchronisieren",
-    "es": "Sincronizar automáticamente los chats nuevos de este dispositivo",
-    "fr": "Synchroniser automatiquement les discussions créées sur cet appareil",
-    "ja": "このデバイスで作成したチャットを自動的に同期",
-    "ko": "이 기기에서 시작한 새 대화를 자동으로 동기화",
-    "pt-BR": "Sincronizar automaticamente conversas criadas neste dispositivo",
-    "ru": "Автоматически синхронизировать новые чаты с этого устройства",
-    "vi": "Tự động đồng bộ các cuộc trò chuyện mới trên thiết bị này",
-    "zh": "自动同步在此设备上新建的对话",
-    "zh-Hant": "自動同步在此裝置上建立的對話"
-  },
-  "Sync Chat": {
-    "ar": "مزامنة المحادثة",
-    "de": "Chat synchronisieren",
-    "es": "Sincronizar chat",
-    "fr": "Synchroniser",
-    "ja": "チャットを同期",
-    "ko": "대화 동기화",
-    "pt-BR": "Sincronizar conversa",
-    "ru": "Синхронизировать чат",
-    "vi": "Đồng bộ cuộc trò chuyện",
-    "zh": "同步对话",
-    "zh-Hant": "同步對話"
-  },
-  "Stop Syncing": {
-    "ar": "إيقاف المزامنة",
-    "de": "Synchronisierung stoppen",
-    "es": "Dejar de sincronizar",
-    "fr": "Arrêter la synchronisation",
-    "ja": "同期を停止",
-    "ko": "동기화 중지",
-    "pt-BR": "Parar sincronização",
-    "ru": "Остановить синхронизацию",
-    "vi": "Dừng đồng bộ",
-    "zh": "停止同步",
-    "zh-Hant": "停止同步"
-  },
-  "Sync Details": {
-    "ar": "تفاصيل المزامنة",
-    "de": "Synchronisierungsdetails",
-    "es": "Detalles de sincronización",
-    "fr": "Détails de synchronisation",
-    "ja": "同期の詳細",
-    "ko": "동기화 세부정보",
-    "pt-BR": "Detalhes da sincronização",
-    "ru": "Данные синхронизации",
-    "vi": "Chi tiết đồng bộ",
-    "zh": "同步详情",
-    "zh-Hant": "同步詳情"
-  },
-  "Review sync": {
-    "ar": "مراجعة المزامنة",
-    "de": "Sync prüfen",
-    "es": "Revisar sincronización",
-    "fr": "Vérifier la synchronisation",
-    "ja": "同期を確認",
-    "ko": "동기화 확인",
-    "pt-BR": "Revisar sincronização",
-    "ru": "Проверить синхронизацию",
-    "vi": "Kiểm tra đồng bộ",
-    "zh": "检查同步范围",
-    "zh-Hant": "檢查同步範圍"
-  },
-  "Last confirmed: %1$s": {
-    "ar": "آخر تأكيد: %1$s",
-    "de": "Zuletzt bestätigt: %1$s",
-    "es": "Última confirmación: %1$s",
-    "fr": "Dernière confirmation : %1$s",
-    "ja": "最終確認：%1$s",
-    "ko": "마지막 확인: %1$s",
-    "pt-BR": "Última confirmação: %1$s",
-    "ru": "Последнее подтверждение: %1$s",
-    "vi": "Xác nhận lần cuối: %1$s",
-    "zh": "上次确认：%1$s",
-    "zh-Hant": "上次確認：%1$s"
-  },
-  "Waiting for generation to finish": {
-    "ar": "في انتظار انتهاء التوليد",
-    "de": "Generierung läuft noch",
-    "es": "Esperando a que termine la generación",
-    "fr": "En attente de la fin de la génération",
-    "ja": "生成の完了を待っています",
-    "ko": "생성이 끝날 때까지 대기 중",
-    "pt-BR": "Aguardando o fim da geração",
-    "ru": "Ожидание завершения генерации",
-    "vi": "Đang chờ tạo xong phản hồi",
-    "zh": "等待生成完成",
-    "zh-Hant": "等待生成完成"
-  },
-  "Attachment unavailable": {
-    "ar": "المرفق غير متاح",
-    "de": "Anhang nicht verfügbar",
-    "es": "Archivo adjunto no disponible",
-    "fr": "Pièce jointe indisponible",
-    "ja": "添付ファイルを利用できません",
-    "ko": "첨부 파일을 사용할 수 없음",
-    "pt-BR": "Anexo indisponível",
-    "ru": "Вложение недоступно",
-    "vi": "Tệp đính kèm không khả dụng",
-    "zh": "附件不可用",
-    "zh-Hant": "附件無法使用"
-  },
-  "Chat exceeds sync limits": {
-    "ar": "تتجاوز المحادثة حدود المزامنة",
-    "de": "Chat überschreitet das Synchronisierungslimit",
-    "es": "El chat supera los límites de sincronización",
-    "fr": "La conversation dépasse les limites de synchronisation",
-    "ja": "チャットが同期の上限を超えています",
-    "ko": "채팅이 동기화 한도를 초과함",
-    "pt-BR": "A conversa excede os limites de sincronização",
-    "ru": "Чат превышает лимиты синхронизации",
-    "vi": "Cuộc trò chuyện vượt giới hạn đồng bộ",
-    "zh": "会话超出同步限制",
-    "zh-Hant": "對話超出同步限制"
-  },
-  "Unsupported chat history": {
-    "ar": "سجل المحادثة غير مدعوم",
-    "de": "Chatverlauf wird nicht unterstützt",
-    "es": "Historial de chat no compatible",
-    "fr": "Historique non pris en charge",
-    "ja": "サポートされていないチャット履歴です",
-    "ko": "지원하지 않는 채팅 기록",
-    "pt-BR": "Histórico de conversa incompatível",
-    "ru": "Неподдерживаемая история чата",
-    "vi": "Lịch sử trò chuyện không được hỗ trợ",
-    "zh": "暂不支持此会话记录",
-    "zh-Hant": "暫不支援此對話記錄"
-  },
-  "This change will sync to both devices.\n\n%1$s": {
-    "ar": "ستتم مزامنة هذا التغيير على كلا الجهازين.\n\n%1$s",
-    "de": "Diese Änderung wird auf beiden Geräten synchronisiert.\n\n%1$s",
-    "es": "Este cambio se sincronizará en ambos dispositivos.\n\n%1$s",
-    "fr": "Cette modification sera synchronisée sur les deux appareils.\n\n%1$s",
-    "ja": "この変更は両方のデバイスに同期されます。\n\n%1$s",
-    "ko": "이 변경 사항은 두 기기에 동기화됩니다.\n\n%1$s",
-    "pt-BR": "Esta alteração será sincronizada nos dois dispositivos.\n\n%1$s",
-    "ru": "Это изменение синхронизируется на обоих устройствах.\n\n%1$s",
-    "vi": "Thay đổi này sẽ được đồng bộ trên cả hai thiết bị.\n\n%1$s",
-    "zh": "此更改将同步到两台设备。\n\n%1$s",
-    "zh-Hant": "此變更將同步至兩台裝置。\n\n%1$s"
-  },
-  "Save a Local Copy": {
-    "ar": "حفظ نسخة محلية",
-    "de": "Lokale Kopie speichern",
-    "es": "Guardar una copia local",
-    "fr": "Enregistrer une copie locale",
-    "ja": "ローカルにコピーを保存",
-    "ko": "로컬 사본 저장",
-    "pt-BR": "Salvar uma cópia local",
-    "ru": "Сохранить локальную копию",
-    "vi": "Lưu bản sao cục bộ",
-    "zh": "保存本地副本",
-    "zh-Hant": "儲存本機副本"
-  },
-  "Save recovered changes and empty Shared Trash before forgetting this device.": {
-    "ar": "احفظ التغييرات المستردة وأفرغ المهملات المشتركة قبل نسيان هذا الجهاز.",
-    "de": "Speichere die wiederhergestellten Änderungen und leere den gemeinsamen Papierkorb, bevor du dieses Gerät vergisst.",
-    "es": "Guarda los cambios recuperados y vacía la papelera compartida antes de olvidar este dispositivo.",
-    "fr": "Enregistrez les modifications récupérées et videz la corbeille partagée avant d’oublier cet appareil.",
-    "ja": "このデバイスの登録を解除する前に、復元された変更を保存し、共有ゴミ箱を空にしてください。",
-    "ko": "이 기기를 지우기 전에 복구한 변경 사항을 저장하고 공유 휴지통을 비우세요.",
-    "pt-BR": "Salve as alterações recuperadas e esvazie a lixeira compartilhada antes de esquecer este dispositivo.",
-    "ru": "Прежде чем забыть это устройство, сохраните восстановленные изменения и очистите общую корзину.",
-    "vi": "Hãy lưu các thay đổi đã khôi phục và dọn sạch thùng rác dùng chung trước khi quên thiết bị này.",
-    "zh": "请先保存找回的更改并清空共享回收站，再忘记此设备。",
-    "zh-Hant": "請先儲存找回的變更並清空共用垃圾桶，再忘記此裝置。"
-  },
-  "Keep Current Title": {
-    "ar": "الاحتفاظ بالعنوان الحالي",
-    "de": "Aktuellen Titel behalten",
-    "es": "Mantener el título actual",
-    "fr": "Conserver le titre actuel",
-    "ja": "現在のタイトルを保持",
-    "ko": "현재 제목 유지",
-    "pt-BR": "Manter título atual",
-    "ru": "Оставить текущее название",
-    "vi": "Giữ tiêu đề hiện tại",
-    "zh": "保留当前标题",
-    "zh-Hant": "保留目前標題"
-  },
-  "Only the copy on this device will be deleted.": {
-    "ar": "سيتم حذف النسخة الموجودة على هذا الجهاز فقط.",
-    "de": "Nur die Kopie auf diesem Gerät wird gelöscht.",
-    "es": "Solo se eliminará la copia de este dispositivo.",
-    "fr": "Seule la copie sur cet appareil sera supprimée.",
-    "ja": "このデバイスのコピーのみ削除されます。",
-    "ko": "이 기기의 사본만 삭제됩니다.",
-    "pt-BR": "Somente a cópia deste dispositivo será excluída.",
-    "ru": "Будет удалена только копия на этом устройстве.",
-    "vi": "Chỉ bản sao trên thiết bị này bị xóa.",
-    "zh": "仅删除本机上的副本。",
-    "zh-Hant": "只刪除此裝置上的副本。"
-  },
-  "Use Other Title": {
-    "ar": "استخدام العنوان الآخر",
-    "de": "Anderen Titel verwenden",
-    "es": "Usar el otro título",
-    "fr": "Utiliser l’autre titre",
-    "ja": "別のタイトルを使用",
-    "ko": "다른 제목 사용",
-    "pt-BR": "Usar outro título",
-    "ru": "Использовать другое название",
-    "vi": "Dùng tiêu đề khác",
-    "zh": "使用另一标题",
-    "zh-Hant": "使用另一個標題"
-  },
-  "Pause Sync": {
-    "ar": "إيقاف المزامنة مؤقتًا",
-    "de": "Synchronisierung pausieren",
-    "es": "Pausar sincronización",
-    "fr": "Suspendre la synchronisation",
-    "ja": "同期を一時停止",
-    "ko": "동기화 일시중지",
-    "pt-BR": "Pausar sincronização",
-    "ru": "Приостановить синхронизацию",
-    "vi": "Tạm dừng đồng bộ",
-    "zh": "暂停同步",
-    "zh-Hant": "暫停同步"
-  },
-  "Delete Permanently": {
-    "ar": "حذف نهائي",
-    "de": "Endgültig löschen",
-    "es": "Eliminar definitivamente",
-    "fr": "Supprimer définitivement",
-    "ja": "完全に削除",
-    "ko": "영구 삭제",
-    "pt-BR": "Excluir permanentemente",
-    "ru": "Удалить навсегда",
-    "vi": "Xóa vĩnh viễn",
-    "zh": "永久删除",
-    "zh-Hant": "永久刪除"
-  },
-  "This permanently deletes the shared chat on both devices. This cannot be undone.\n\n%1$s": {
-    "ar": "ستُحذف هذه المحادثة المشتركة نهائيًا من كلا الجهازين. لا يمكن التراجع عن هذا الإجراء.\n\n%1$s",
-    "de": "Der geteilte Chat wird auf beiden Geräten endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.\n\n%1$s",
-    "es": "Este chat compartido se eliminará de ambos dispositivos. La acción no se puede deshacer.\n\n%1$s",
-    "fr": "Cette discussion partagée sera définitivement supprimée sur les deux appareils. Cette action est irréversible.\n\n%1$s",
-    "ja": "両方のデバイスからこの共有チャットを完全に削除します。元に戻せません。\n\n%1$s",
-    "ko": "두 기기 모두에서 이 공유 대화를 영구 삭제합니다. 이 작업은 되돌릴 수 없습니다.\n\n%1$s",
-    "pt-BR": "A conversa compartilhada será excluída permanentemente dos dois dispositivos. Não será possível desfazer esta ação.\n\n%1$s",
-    "ru": "Общий чат будет удалён с обоих устройств навсегда. Отменить это действие нельзя.\n\n%1$s",
-    "vi": "Cuộc trò chuyện dùng chung sẽ bị xóa vĩnh viễn trên cả hai thiết bị. Bạn không thể hoàn tác thao tác này.\n\n%1$s",
-    "zh": "两台设备上的这条共享对话都将永久删除。此操作无法撤销。\n\n%1$s",
-    "zh-Hant": "兩台裝置上的共用對話都將永久刪除。此操作無法復原。\n\n%1$s"
-  },
-  "Delete Permanently?": {
-    "ar": "هل تريد الحذف نهائيًا؟",
-    "de": "Endgültig löschen?",
-    "es": "¿Eliminar definitivamente?",
-    "fr": "Supprimer définitivement ?",
-    "ja": "完全に削除しますか？",
-    "ko": "영구 삭제할까요?",
-    "pt-BR": "Excluir permanentemente?",
-    "ru": "Удалить навсегда?",
-    "vi": "Xóa vĩnh viễn?",
-    "zh": "永久删除？",
-    "zh-Hant": "永久刪除？"
-  },
-  "Permanently Deleted": {
-    "ar": "تم الحذف نهائيًا",
-    "de": "Endgültig gelöscht",
-    "es": "Eliminado definitivamente",
-    "fr": "Suppression définitive",
-    "ja": "完全に削除済み",
-    "ko": "영구 삭제됨",
-    "pt-BR": "Excluída permanentemente",
-    "ru": "Удалено навсегда",
-    "vi": "Đã xóa vĩnh viễn",
-    "zh": "已永久删除",
-    "zh-Hant": "已永久刪除"
-  },
-  "Recovered Changes": {
-    "ar": "التغييرات المستردة",
-    "de": "Wiederhergestellte Änderungen",
-    "es": "Cambios recuperados",
-    "fr": "Modifications récupérées",
-    "ja": "復元された変更",
-    "ko": "복구한 변경 사항",
-    "pt-BR": "Alterações recuperadas",
-    "ru": "Восстановленные изменения",
-    "vi": "Thay đổi đã khôi phục",
-    "zh": "找回的更改",
-    "zh-Hant": "已找回的變更"
-  },
-  "Remove from This Device": {
-    "ar": "إزالة من هذا الجهاز",
-    "de": "Von diesem Gerät entfernen",
-    "es": "Quitar de este dispositivo",
-    "fr": "Retirer de cet appareil",
-    "ja": "このデバイスから削除",
-    "ko": "이 기기에서 삭제",
-    "pt-BR": "Remover deste dispositivo",
-    "ru": "Убрать с этого устройства",
-    "vi": "Gỡ khỏi thiết bị này",
-    "zh": "从本机移除",
-    "zh-Hant": "從此裝置移除"
-  },
-  "The other device keeps its chat. Reopen it here from Device Sync. Wait until all changes have synced before removing it.": {
-    "ar": "سيحتفظ الجهاز الآخر بالمحادثة. يمكنك إعادة فتحها من مزامنة الأجهزة. انتظر حتى تكتمل مزامنة جميع التغييرات قبل الإزالة.",
-    "de": "Auf dem anderen Gerät bleibt der Chat erhalten. Über die Gerätesynchronisierung kannst du ihn erneut öffnen. Warte vor dem Entfernen auf die vollständige Synchronisierung.",
-    "es": "El otro dispositivo conservará el chat. Puedes volver a abrirlo desde la sincronización de dispositivos. Espera a que se sincronicen todos los cambios antes de quitarlo.",
-    "fr": "L’autre appareil conserve la discussion. Vous pouvez la rouvrir depuis la synchronisation des appareils. Attendez la fin de la synchronisation avant de la retirer.",
-    "ja": "もう一方のデバイスにはチャットが残ります。デバイスの同期から再度開けます。すべての変更が同期されてから削除してください。",
-    "ko": "다른 기기에는 대화가 남습니다. 기기 동기화에서 다시 열 수 있습니다. 모든 변경 사항이 동기화된 후 삭제하세요.",
-    "pt-BR": "O outro dispositivo manterá a conversa. Você pode reabri-la na sincronização de dispositivos. Aguarde a sincronização de todas as alterações antes de remover.",
-    "ru": "На другом устройстве чат сохранится. Его можно снова открыть в настройках синхронизации устройств. Дождитесь синхронизации всех изменений перед удалением.",
-    "vi": "Thiết bị kia vẫn giữ cuộc trò chuyện. Bạn có thể mở lại trong phần đồng bộ thiết bị. Hãy chờ đồng bộ xong mọi thay đổi trước khi gỡ.",
-    "zh": "另一台设备将保留对话。你可以在设备同步中重新打开它。请先等待所有更改同步完成。",
-    "zh-Hant": "另一台裝置將保留對話。你可以在裝置同步中重新開啟。請先等候所有變更同步完成。"
-  },
-  "Remove from This Device?": {
-    "ar": "هل تريد الإزالة من هذا الجهاز؟",
-    "de": "Von diesem Gerät entfernen?",
-    "es": "¿Quitar de este dispositivo?",
-    "fr": "Retirer de cet appareil ?",
-    "ja": "このデバイスから削除しますか？",
-    "ko": "이 기기에서 삭제할까요?",
-    "pt-BR": "Remover deste dispositivo?",
-    "ru": "Убрать с этого устройства?",
-    "vi": "Gỡ khỏi thiết bị này?",
-    "zh": "从本机移除？",
-    "zh-Hant": "從此裝置移除？"
-  },
-  "Removed from This Device": {
-    "ar": "تمت الإزالة من هذا الجهاز",
-    "de": "Von diesem Gerät entfernt",
-    "es": "Eliminados de este dispositivo",
-    "fr": "Retirées de cet appareil",
-    "ja": "このデバイスから削除済み",
-    "ko": "이 기기에서 삭제됨",
-    "pt-BR": "Removidas deste dispositivo",
-    "ru": "Убрано с этого устройства",
-    "vi": "Đã gỡ khỏi thiết bị này",
-    "zh": "已从本机移除",
-    "zh-Hant": "已從此裝置移除"
-  },
-  "Reopen on This Device": {
-    "ar": "إعادة الفتح على هذا الجهاز",
-    "de": "Auf diesem Gerät erneut öffnen",
-    "es": "Volver a abrir en este dispositivo",
-    "fr": "Rouvrir sur cet appareil",
-    "ja": "このデバイスで再度開く",
-    "ko": "이 기기에서 다시 열기",
-    "pt-BR": "Reabrir neste dispositivo",
-    "ru": "Снова открыть на этом устройстве",
-    "vi": "Mở lại trên thiết bị này",
-    "zh": "在本机重新打开",
-    "zh-Hant": "在此裝置重新開啟"
-  },
-  "Restore as New Chat": {
-    "ar": "استعادة كمحادثة جديدة",
-    "de": "Als neuen Chat wiederherstellen",
-    "es": "Restaurar como chat nuevo",
-    "fr": "Restaurer dans une nouvelle discussion",
-    "ja": "新しいチャットとして復元",
-    "ko": "새 대화로 복원",
-    "pt-BR": "Restaurar como nova conversa",
-    "ru": "Восстановить как новый чат",
-    "vi": "Khôi phục thành cuộc trò chuyện mới",
-    "zh": "恢复为新对话",
-    "zh-Hant": "還原為新對話"
-  },
-  "A new shared chat will be created on both devices.": {
-    "ar": "سيتم إنشاء محادثة مشتركة جديدة على كلا الجهازين.",
-    "de": "Auf beiden Geräten wird ein neuer geteilter Chat erstellt.",
-    "es": "Se creará un chat compartido nuevo en ambos dispositivos.",
-    "fr": "Une nouvelle discussion partagée sera créée sur les deux appareils.",
-    "ja": "両方のデバイスに新しい共有チャットを作成します。",
-    "ko": "두 기기에 새 공유 대화가 생성됩니다.",
-    "pt-BR": "Uma nova conversa compartilhada será criada nos dois dispositivos.",
-    "ru": "На обоих устройствах будет создан новый общий чат.",
-    "vi": "Một cuộc trò chuyện dùng chung mới sẽ được tạo trên cả hai thiết bị.",
-    "zh": "将在两台设备上创建一条新的共享对话。",
-    "zh-Hant": "將在兩台裝置上建立新的共用對話。"
-  },
-  "Resume Sync": {
-    "ar": "استئناف المزامنة",
-    "de": "Synchronisierung fortsetzen",
-    "es": "Reanudar sincronización",
-    "fr": "Reprendre la synchronisation",
-    "ja": "同期を再開",
-    "ko": "동기화 재개",
-    "pt-BR": "Retomar sincronização",
-    "ru": "Возобновить синхронизацию",
-    "vi": "Tiếp tục đồng bộ",
-    "zh": "恢复同步",
-    "zh-Hant": "繼續同步"
-  },
-  "Conflicting Titles": {
-    "ar": "تعارض العناوين",
-    "de": "Titelkonflikte",
-    "es": "Títulos en conflicto",
-    "fr": "Conflits de titres",
-    "ja": "タイトルの競合",
-    "ko": "제목 충돌",
-    "pt-BR": "Títulos em conflito",
-    "ru": "Конфликт названий",
-    "vi": "Xung đột tiêu đề",
-    "zh": "标题冲突",
-    "zh-Hant": "標題衝突"
-  },
-  "Shared Trash": {
-    "ar": "المهملات المشتركة",
-    "de": "Gemeinsamer Papierkorb",
-    "es": "Papelera compartida",
-    "fr": "Corbeille partagée",
-    "ja": "共有ゴミ箱",
-    "ko": "공유 휴지통",
-    "pt-BR": "Lixeira compartilhada",
-    "ru": "Общая корзина",
-    "vi": "Thùng rác dùng chung",
-    "zh": "共享回收站",
-    "zh-Hant": "共用垃圾桶"
-  },
-  "Move to Trash": {
-    "ar": "نقل إلى المهملات",
-    "de": "In den Papierkorb",
-    "es": "Mover a la papelera",
-    "fr": "Mettre à la corbeille",
-    "ja": "ゴミ箱に移動",
-    "ko": "휴지통으로 이동",
-    "pt-BR": "Mover para a lixeira",
-    "ru": "В корзину",
-    "vi": "Chuyển vào thùng rác",
-    "zh": "移入回收站",
-    "zh-Hant": "移至垃圾桶"
-  },
-  "This chat will move to Trash on both devices for 30 days. Offline devices will update when they reconnect.\n\n%1$s": {
-    "ar": "ستبقى المحادثة في المهملات على كلا الجهازين لمدة 30 يومًا. سيتم تحديث الأجهزة غير المتصلة عند إعادة الاتصال.\n\n%1$s",
-    "de": "Der Chat wird auf beiden Geräten für 30 Tage in den Papierkorb verschoben. Geräte ohne Verbindung werden beim nächsten Verbinden aktualisiert.\n\n%1$s",
-    "es": "El chat se guardará en la papelera de ambos dispositivos durante 30 días. Los dispositivos sin conexión se actualizarán al reconectarse.\n\n%1$s",
-    "fr": "Cette discussion sera conservée 30 jours dans la corbeille des deux appareils. Les appareils hors ligne seront mis à jour à la reconnexion.\n\n%1$s",
-    "ja": "両方のデバイスでこのチャットをゴミ箱に移動し、30 日間保管します。オフラインのデバイスには再接続時に反映されます。\n\n%1$s",
-    "ko": "두 기기 모두에서 이 대화를 휴지통으로 옮겨 30일 동안 보관합니다. 오프라인 기기는 다시 연결하면 업데이트됩니다.\n\n%1$s",
-    "pt-BR": "A conversa ficará na lixeira dos dois dispositivos por 30 dias. Os dispositivos off-line serão atualizados quando se reconectarem.\n\n%1$s",
-    "ru": "Чат будет храниться в корзине на обоих устройствах 30 дней. Устройства не в сети обновятся после подключения.\n\n%1$s",
-    "vi": "Cuộc trò chuyện sẽ ở trong thùng rác trên cả hai thiết bị trong 30 ngày. Thiết bị ngoại tuyến sẽ cập nhật khi kết nối lại.\n\n%1$s",
-    "zh": "这条对话将移入两台设备的回收站，保留 30 天。离线设备重新连接后生效。\n\n%1$s",
-    "zh-Hant": "此對話將移至兩台裝置的垃圾桶，保留 30 天。離線裝置重新連線後生效。\n\n%1$s"
-  },
-  "Move to Shared Trash?": {
-    "ar": "هل تريد النقل إلى المهملات المشتركة؟",
-    "de": "In den gemeinsamen Papierkorb verschieben?",
-    "es": "¿Mover a la papelera compartida?",
-    "fr": "Mettre dans la corbeille partagée ?",
-    "ja": "共有ゴミ箱に移動しますか？",
-    "ko": "공유 휴지통으로 이동할까요?",
-    "pt-BR": "Mover para a lixeira compartilhada?",
-    "ru": "Переместить в общую корзину?",
-    "vi": "Chuyển vào thùng rác dùng chung?",
-    "zh": "移入共享回收站？",
-    "zh-Hant": "移至共用垃圾桶？"
-  },
-  "Automatic deletion paused. Check device clocks.": {
-    "ar": "توقّف الحذف التلقائي مؤقتًا. تحقّق من الوقت على الجهازين.",
-    "de": "Automatisches Löschen pausiert. Prüfe die Uhrzeit auf beiden Geräten.",
-    "es": "Eliminación automática en pausa. Revisa la hora de ambos dispositivos.",
-    "fr": "Suppression automatique suspendue. Vérifiez l’heure des deux appareils.",
-    "ja": "自動削除を一時停止しました。両方の端末の時刻を確認してください。",
-    "ko": "자동 삭제가 일시 중지되었습니다. 두 기기의 시간을 확인하세요.",
-    "pt-BR": "Exclusão automática pausada. Confira a hora nos dois dispositivos.",
-    "ru": "Автоматическое удаление приостановлено. Проверьте время на обоих устройствах.",
-    "vi": "Đã tạm dừng tự động xóa. Hãy kiểm tra giờ trên cả hai thiết bị.",
-    "zh": "已暂停自动清理，请检查两台设备的时间。",
-    "zh-Hant": "已暫停自動清理，請檢查兩台裝置的時間。"
-  },
-  "Kept until %1$s": {
-    "ar": "تُحفظ حتى %1$s",
-    "de": "Aufbewahrt bis %1$s",
-    "es": "Se conserva hasta %1$s",
-    "fr": "Conservée jusqu’au %1$s",
-    "ja": "保管期限 %1$s",
-    "ko": "보관 기한 %1$s",
-    "pt-BR": "Mantida até %1$s",
-    "ru": "Хранится до %1$s",
-    "vi": "Giữ đến %1$s",
-    "zh": "保留至 %1$s",
-    "zh-Hant": "保留至 %1$s"
   }
 }

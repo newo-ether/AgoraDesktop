@@ -79,27 +79,26 @@ public partial class MainWindow
         var entries = new List<WebMenuItem>();
         bool ready = !ConversationSwitching && !ComposerLocked && !_loadingConversation;
         var thinking = _runtime.ReadChatThinking(id);
-        void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null)
+        void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null, bool disabled = false)
         {
             var mark = SwitchControl(key, label, value, next => _runtime.SetChatSwitchAsync(id, key, next));
             entries.Add(new("Chat_" + key, label, icon, details ??
-                (() => mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))), ready, KeepOpen: details is null, Trailing: mark,
+                (() => mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))), ready && !disabled, KeepOpen: details is null, Trailing: mark,
                 SupportingText: summary is null ? null : enabled => enabled ? summary : "Off"));
         }
+        // The webui and Android bottom bar always list the Thinking entry; a model without
+        // thinking capability keeps a disabled row instead of hiding it.
+        var controls = config?.ControlsFor(thinking) ?? new ModelControls(false, false, false, false, [], false);
+        thinking = config?.DisplayThinking(thinking) ?? new DesktopThinkingOptions(Enabled: false);
+        string effort = thinking.BudgetEnabled ? $"{thinking.BudgetTokens} tokens" :
+            controls.Efforts.Length == 0 ? UiText.Get("On") : TitleWords(thinking.Effort);
+        Action? panel = config is not null && (controls.Budget || controls.Efforts.Length > 0) ? () => ShowThinkingPanel(id, false) : null;
+        if (controls.Thinking && !controls.CanDisable && thinking.Enabled)
+            entries.Add(new("ChatThinking", "Thinking", ThinkingSettingsIcon, () => ShowThinkingPanel(id, false), ready,
+                SupportingText: _ => effort));
+        else Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, panel, effort, config is null || !controls.Thinking);
         if (config is not null)
         {
-            var controls = config.ControlsFor(thinking);
-            thinking = config.DisplayThinking(thinking);
-            if (controls.Thinking)
-            {
-                string effort = thinking.BudgetEnabled ? $"{thinking.BudgetTokens} tokens" :
-                    controls.Efforts.Length == 0 ? UiText.Get("On") : TitleWords(thinking.Effort);
-                Action? panel = controls.Budget || controls.Efforts.Length > 0 ? () => ShowThinkingPanel(id, false) : null;
-                if (!controls.CanDisable && thinking.Enabled)
-                    entries.Add(new("ChatThinking", "Thinking", ThinkingSettingsIcon, () => ShowThinkingPanel(id, false), ready,
-                        SupportingText: _ => effort));
-                else Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, panel, effort);
-            }
             if (config.Protocol == ProviderProtocol.Gemini)
             {
                 Setting("codeExecutionEnabled", "Code Execution", TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"));

@@ -115,6 +115,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             {
                 var tests = new WindowTests(window, provider);
                 await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
+                if (!narrow) await tests.IdleSpinnersAsync();
                 await tests.ComposerAsync();
                 await tests.ThoughtAsync();
                 await tests.CompactAsync(narrow);
@@ -289,6 +290,53 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         Check(panel.IsLoaded && argument.IsLoaded && argument.SelectedText == "23", "selection survives a tool result");
         await followUp.FinishAsync("The test tool was unavailable.");
         await CloseDetailsAsync();
+    }
+
+    private async Task IdleSpinnersAsync()
+    {
+        await UntilAsync(() => !window.GetVisualDescendants().OfType<WebCircularProgress>().Any(p => p.IsClockRunning) &&
+            !window.GetVisualDescendants().OfType<GenerationDot>().Any(d => d.IsClockRunning),
+            "no idle progress or generation dot clocks running");
+        var cover = Find<WebConversationCover>("ConversationCover");
+        var coverSpinner = cover.GetVisualDescendants().OfType<WebCircularProgress>().Single();
+        Check(!cover.IsVisible && coverSpinner.IsPaused && !coverSpinner.IsClockRunning, "conversation cover spinner paused while idle");
+
+        var probe = new Window { Width = 120, Height = 120, ShowInTaskbar = false, Opacity = 0 };
+        var host = new Border { IsVisible = false };
+        var spinner = new WebCircularProgress(24, 3, reduced: false);
+        var dot = new GenerationDot(reducedMotion: false);
+        host.Child = new StackPanel { Children = { spinner, dot } };
+        probe.Content = host;
+        probe.Show();
+        try
+        {
+            await UntilAsync(() => TopLevel.GetTopLevel(spinner) is not null && TopLevel.GetTopLevel(dot) is not null, "probe controls attached");
+            Check(!spinner.IsClockRunning, "spinner stays idle under hidden ancestor");
+            Check(!dot.IsClockRunning, "generation dot stays idle under hidden ancestor");
+
+            host.IsVisible = true;
+            await UntilAsync(() => spinner.IsClockRunning && dot.IsClockRunning, "clocks start when ancestor becomes visible");
+
+            spinner.IsVisible = false;
+            Check(!spinner.IsClockRunning, "spinner stops when own IsVisible is false");
+            spinner.IsVisible = true;
+            Check(spinner.IsClockRunning, "spinner resumes when own IsVisible is true");
+
+            spinner.IsPaused = true;
+            Check(!spinner.IsClockRunning, "spinner stops when paused");
+            spinner.IsPaused = false;
+            Check(spinner.IsClockRunning, "spinner resumes when unpaused");
+
+            host.IsVisible = false;
+            Check(!spinner.IsClockRunning && !dot.IsClockRunning, "clocks stop when ancestor hides again");
+
+            host.IsVisible = true;
+            Check(spinner.IsClockRunning && dot.IsClockRunning, "clocks resume before detach");
+            probe.Content = null;
+            await UntilAsync(() => TopLevel.GetTopLevel(spinner) is null && TopLevel.GetTopLevel(dot) is null, "probe controls detached");
+            Check(!spinner.IsClockRunning && !dot.IsClockRunning, "clocks stop on detach");
+        }
+        finally { probe.Close(); }
     }
 
     private async Task AboutAsync()

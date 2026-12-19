@@ -18,6 +18,7 @@ public partial class MainWindow
     private bool _loadingConversation;
     private readonly Dictionary<(string Row, int Segment), MarkdownView> _markdownBodies = new();
     private readonly Dictionary<string, StackPanel> _messageActionHosts = new();
+    private readonly Dictionary<string, (bool Continuation, bool TurnTail)> _messageRowFlags = new();
 
     private StackPanel MessageActionHost(StoredMessage row)
     {
@@ -126,6 +127,7 @@ public partial class MainWindow
         foreach (var stale in _messageRows.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageRows.Remove(stale);
         foreach (var stale in _markdownBodies.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _markdownBodies.Remove(stale);
         foreach (var stale in _messageActionHosts.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageActionHosts.Remove(stale);
+        foreach (var stale in _messageRowFlags.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageRowFlags.Remove(stale);
         foreach (var stale in _retryActivities.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _retryActivities.Remove(stale);
         foreach (var stale in _infoGroups.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoGroups.Remove(stale);
         foreach (var stale in _infoCards.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoCards.Remove(stale);
@@ -141,6 +143,10 @@ public partial class MainWindow
             bool opaque = row.Payload.Element.TryGetProperty("segments", out var rowSegments) &&
                 rowSegments.ValueKind == System.Text.Json.JsonValueKind.Array && rowSegments.EnumerateArray()
                     .Any(segment => StringValue(segment, "type") is "tool" or "hosted_tool");
+            // Consecutive model rows form one turn: a continuation row hugs the row above and
+            // carries no action strip; only the turn tail keeps the strip.
+            bool continuation = row.Role == StoredMessageRole.Model && index > 0 && rows[index - 1].Role == StoredMessageRole.Model;
+            bool turnTail = row.Role == StoredMessageRole.Model && (index == rows.Length - 1 || rows[index + 1].Role != StoredMessageRole.Model);
             if (!_messageRows.TryGetValue(row.Id, out var cached))
             {
                 bool unseen = _knownMessageRows.Add(row.Id);
@@ -149,19 +155,27 @@ public partial class MainWindow
                     : row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
                         sent && row.ParentId == newestUser?.Id ||
                         _branchVisual?.TargetUser is { } target && row.ParentId == target);
-                cached = (row, new WebMessageEntrance(MessageRow(row), entering, opaque) { Tag = row.Id });
+                cached = (row, new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id });
                 _messageRows[row.Id] = cached;
+                _messageRowFlags[row.Id] = (continuation, turnTail);
             }
-            else if (cached.Row != row)
+            else
             {
-                if (!UpdateAnswerTail(cached.Control, cached.Row, row))
+                bool rowChanged = cached.Row != row;
+                bool flagsChanged = !_messageRowFlags.TryGetValue(row.Id, out var prior) ||
+                    prior.Continuation != continuation || prior.TurnTail != turnTail;
+                if (rowChanged || flagsChanged)
                 {
-                    cached.Control.Child = null;
-                    cached.Control.SetForceOpaque(opaque);
-                    cached.Control.Child = MessageRow(row);
+                    if (!(rowChanged && !flagsChanged && UpdateAnswerTail(cached.Control, cached.Row, row)))
+                    {
+                        cached.Control.Child = null;
+                        cached.Control.SetForceOpaque(opaque);
+                        cached.Control.Child = MessageRow(row, continuation, turnTail);
+                    }
+                    cached = (row, cached.Control);
+                    _messageRows[row.Id] = cached;
+                    _messageRowFlags[row.Id] = (continuation, turnTail);
                 }
-                cached = (row, cached.Control);
-                _messageRows[row.Id] = cached;
             }
             int existing = MessageColumn.Children.IndexOf(cached.Control);
             if (existing != index)

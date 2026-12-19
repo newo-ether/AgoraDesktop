@@ -10,6 +10,13 @@ public static partial class OpenAiChatContext
     public static async Task<OpenAiChatRequest> CompileAsync(DurableGraphSnapshot graph, string parentMessageId,
         OpenAiChatConfiguration configuration, CancellationToken cancellationToken = default, JsonElement? toolDefinitions = null)
     {
+        var payload = await CompileBodyAsync(graph, parentMessageId, configuration, cancellationToken, toolDefinitions).ConfigureAwait(false);
+        return await FinalizeRequestAsync(configuration, payload, graph.Conversation.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<JsonObject> CompileBodyAsync(DurableGraphSnapshot graph, string parentMessageId,
+        OpenAiChatConfiguration configuration, CancellationToken cancellationToken = default, JsonElement? toolDefinitions = null)
+    {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(configuration);
         var messages = await CompileMessagesAsync(graph, parentMessageId, configuration, cancellationToken).ConfigureAwait(false);
@@ -21,8 +28,34 @@ public static partial class OpenAiChatContext
         var chat = JsonSerializer.SerializeToElement(body);
         // Transcription and tool results can change the compiled input after admission.
         configuration.CheckCompactCapacity(chat, toolDefinitions);
-        return new OpenAiChatRequest(configuration.Endpoint, configuration.CompilePayload(chat),
-            configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
+        return JsonNode.Parse(configuration.CompilePayload(chat).GetRawText())!.AsObject();
+    }
+
+    internal static async Task<OpenAiChatRequest> FinalizeRequestAsync(OpenAiChatConfiguration configuration,
+        JsonObject compiledPayload, string? sessionId, CancellationToken cancellationToken)
+    {
+        if (configuration.AccountTransport is not { } transport)
+        {
+            return new OpenAiChatRequest(configuration.Endpoint, JsonSerializer.SerializeToElement(compiledPayload),
+                configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
+        }
+
+        var headers = new Dictionary<string, string>(configuration.Headers, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in await transport.ResolveHeadersAsync(cancellationToken).ConfigureAwait(false))
+            headers[key] = value;
+
+        if (transport.IsChatGptAccount)
+        {
+            if (ChatGptResponsesAdapter.IsValidSessionHeader(sessionId))
+                headers["session-id"] = sessionId!;
+            ChatGptResponsesAdapter.Transform(compiledPayload);
+        }
+
+        return new OpenAiChatRequest(configuration.Endpoint, JsonSerializer.SerializeToElement(compiledPayload),
+            bearerToken: null, headers: headers, protocol: configuration.Protocol)
+        {
+            RetryRateLimit = transport.RetryRateLimit
+        };
     }
 
     internal static async Task<JsonArray> CompileMessagesAsync(DurableGraphSnapshot graph, string parentMessageId,

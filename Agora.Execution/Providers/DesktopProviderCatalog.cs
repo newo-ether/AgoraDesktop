@@ -33,12 +33,10 @@ public static class DesktopProviderCatalog
     [
         ("Google", "https://generativelanguage.googleapis.com/v1beta", ProviderProtocol.Gemini, null),
         ("OpenAI", "https://api.openai.com/v1", ProviderProtocol.OpenAiChat, null),
-        ("ChatGPT Account", "https://api.openai.com/v1", ProviderProtocol.OpenAiResponses,
-            "ChatGPT Account needs the phone's sign-in token; connect this Provider with an API key instead."),
+        ("ChatGPT Account", "https://api.openai.com/v1", ProviderProtocol.OpenAiResponses, null),
         ("Anthropic", "https://api.anthropic.com/v1", ProviderProtocol.Anthropic, null),
         ("DeepSeek", "https://api.deepseek.com", ProviderProtocol.OpenAiChat, null),
-        ("DeepSeek Account", "https://api.deepseek.com", ProviderProtocol.OpenAiChat,
-            "DeepSeek Account needs the phone's sign-in token; connect this Provider with an API key instead."),
+        ("DeepSeek Account", "https://api.deepseek.com", ProviderProtocol.OpenAiChat, null),
         ("Qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", ProviderProtocol.OpenAiChat, null),
         ("Groq", "https://api.groq.com/openai/v1", ProviderProtocol.OpenAiChat, null),
         ("Ollama", "", ProviderProtocol.Ollama, null),
@@ -48,11 +46,15 @@ public static class DesktopProviderCatalog
     ];
 
     /// <summary>
-    /// The built-in providers a desktop user can actually configure. Account sign-in Providers and
-    /// the Local runner are excluded because the desktop has no OAuth flow and no local execution.
+    /// The built-in providers a desktop user can actually configure. Only the Local runner is
+    /// excluded because the desktop has no local model execution.
     /// </summary>
     internal static IReadOnlyList<(string Name, string BaseUrl, ProviderProtocol Protocol)> ConfigurableBuiltIns =>
         [.. BuiltIns.Where(b => b.Unavailable is null).Select(b => (b.Name, b.BaseUrl, b.Protocol))];
+
+    public static bool IsAccountProvider(string? name) =>
+        string.Equals(name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal) ||
+        string.Equals(name, DeepSeekAccount.ProviderDisplayName, StringComparison.Ordinal);
 
     /// <summary>Only what the archive carries; an empty archive yields no presets.</summary>
     public static IReadOnlyList<DesktopProviderPreset> Read(JsonObject portable) => Imported(portable);
@@ -123,9 +125,11 @@ public static class DesktopProviderCatalog
             var builtin = providerName switch
             {
                 "OpenAI" => ("https://api.openai.com/v1", Flag(portable, "openAiResponsesApiEnabled", false) ? ProviderProtocol.OpenAiResponses : ProviderProtocol.OpenAiChat),
+                "ChatGPT Account" => ("https://api.openai.com/v1", ProviderProtocol.OpenAiResponses),
                 "Anthropic" => ("https://api.anthropic.com/v1", ProviderProtocol.Anthropic),
                 "Google" => ("https://generativelanguage.googleapis.com/v1beta", ProviderProtocol.Gemini),
                 "DeepSeek" => ("https://api.deepseek.com", ProviderProtocol.OpenAiChat),
+                "DeepSeek Account" => ("https://api.deepseek.com", ProviderProtocol.OpenAiChat),
                 "Qwen" => ("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", ProviderProtocol.OpenAiChat),
                 "Groq" => ("https://api.groq.com/openai/v1", ProviderProtocol.OpenAiChat),
                 "Open Router" => ("https://openrouter.ai/api/v1", ProviderProtocol.OpenAiChat),

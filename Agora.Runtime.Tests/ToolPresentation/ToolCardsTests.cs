@@ -56,11 +56,79 @@ public sealed class ToolCardsTests
             }
         }, StoredMessageStatus.Thinking);
         var parts = ToolCards.Parts(message).ToArray();
-        Assert.Equal(4, parts.Length);
+        Assert.Equal(3, parts.Length);
         var group = ToolCards.SheetGroup(parts, 0);
         Assert.Equal(2, group.Length);
         Assert.Equal(2460, ToolCards.Group(message, group, true, "en").LiveBase);
         Assert.Equal("Thought for 2s, called 1 tools", ToolCards.Group(message, group, false, "en").Title);
+    }
+
+    [Fact]
+    public void MergeAdjacentSegmentsMatchesAndroidComposeProjection()
+    {
+        var message = Row(new
+        {
+            segments = new object[]
+            {
+                new { type = "thought", content = "   ", durationMs = 200L, durationSampledAtElapsedRealtimeMs = 1000L, streamingTextDeltas = new[] { "   " } },
+                new { type = "citation", content = "[1]" },
+                new { type = "thought", content = "plan ", durationMs = 800L, streamingTextDeltas = new[] { "plan " } },
+                new { type = "tool", toolName = "google_search", content = "hidden" },
+                new { type = "thought", content = "step", durationMs = 500L, durationSampledAtElapsedRealtimeMs = 2500L, streamingTextDeltas = new[] { "step" } },
+                new { type = "transcription", content = "img1" },
+                new { type = "transcription", content = "img2" },
+                new { type = "answer", content = "Hello " },
+                new { type = "citation", content = "[2]" },
+                new { type = "answer", content = "world" },
+                new { type = "thought", content = "   " }
+            }
+        });
+
+        var parts = ToolCards.Parts(message).ToArray();
+        Assert.Equal(4, parts.Length);
+
+        Assert.Equal("thought", parts[0].GetProperty("type").GetString());
+        Assert.Equal("   plan step", parts[0].GetProperty("content").GetString());
+        Assert.Equal(1500L, parts[0].GetProperty("durationMs").GetInt64());
+        Assert.Equal(2500L, parts[0].GetProperty("durationSampledAtElapsedRealtimeMs").GetInt64());
+        Assert.Equal(["   ", "plan ", "step"],
+            parts[0].GetProperty("streamingTextDeltas").EnumerateArray().Select(e => e.GetString()!).ToArray());
+
+        // Transcriptions stay separate (1:1 per image).
+        Assert.Equal("transcription", parts[1].GetProperty("type").GetString());
+        Assert.Equal("img1", parts[1].GetProperty("content").GetString());
+        Assert.Equal("transcription", parts[2].GetProperty("type").GetString());
+        Assert.Equal("img2", parts[2].GetProperty("content").GetString());
+
+        Assert.Equal("answer", parts[3].GetProperty("type").GetString());
+        Assert.Equal("Hello world", parts[3].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public void GroupedInfoBlockEndExclusiveAndTimelinePositionsSplitOnImageAndVisibleAnswer()
+    {
+        var segments = ToolCards.MergeAdjacentSegments(new[]
+        {
+            JsonSerializer.SerializeToElement(new { type = "thought", content = "think" }),
+            JsonSerializer.SerializeToElement(new { type = "answer", content = "   " }),
+            JsonSerializer.SerializeToElement(new { type = "tool", toolName = "web_search" }),
+            JsonSerializer.SerializeToElement(new { type = "hosted_tool", toolName = "image_generate" }),
+            JsonSerializer.SerializeToElement(new { type = "tool", toolName = "shell_exec" }),
+            JsonSerializer.SerializeToElement(new { type = "answer", content = "Done." }),
+            JsonSerializer.SerializeToElement(new { type = "tool", toolName = "file_read" })
+        });
+
+        // Blank answer does not split the first group; image_generate is included and closes the group.
+        Assert.Equal(4, ToolCards.GroupedInfoBlockEndExclusive(segments, 0));
+        Assert.Equal(5, ToolCards.GroupedInfoBlockEndExclusive(segments, 4));
+        Assert.Equal(7, ToolCards.GroupedInfoBlockEndExclusive(segments, 6));
+
+        Assert.Equal(SegmentGroupPosition.First, ToolCards.TimelineSegmentGroupPosition(segments, 0));
+        Assert.Equal(SegmentGroupPosition.Single, ToolCards.TimelineSegmentGroupPosition(segments, 1)); // blank answer
+        Assert.Equal(SegmentGroupPosition.Middle, ToolCards.TimelineSegmentGroupPosition(segments, 2));
+        Assert.Equal(SegmentGroupPosition.Last, ToolCards.TimelineSegmentGroupPosition(segments, 3));   // image_generate ends group
+        Assert.Equal(SegmentGroupPosition.Single, ToolCards.TimelineSegmentGroupPosition(segments, 4)); // after image_generate, before answer
+        Assert.Equal(SegmentGroupPosition.Single, ToolCards.TimelineSegmentGroupPosition(segments, 6)); // after visible answer
     }
 
     [Fact]

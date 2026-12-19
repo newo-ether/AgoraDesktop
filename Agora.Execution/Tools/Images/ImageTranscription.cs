@@ -35,7 +35,8 @@ public sealed partial class DesktopRuntime
                     model == Text(current, "imageTranscriptionModel") &&
                     selected is not null && Resolve(current, id, qualified: true) is { } live &&
                     selected.Endpoint == live.Endpoint && selected.Protocol == live.Protocol &&
-                    selected.BearerToken == live.BearerToken) return selected;
+                    selected.BearerToken == live.BearerToken &&
+                    (selected.AccountTransport is null) == (live.AccountTransport is null)) return selected;
                 return null;
             }
         }, MeteredClient(), prompt, batchSize);
@@ -120,12 +121,16 @@ internal sealed class ImageTranscription(ExecutionContext context, Func<OpenAiCh
                 new { role = "user", content = parts }
             }
         });
-        var request = new OpenAiChatRequest(config.Endpoint, config.CompilePayload(input), config.BearerToken,
-            config.Headers, protocol: config.Protocol);
+        async Task<OpenAiChatRequest> BuildRequest(CancellationToken ct)
+        {
+            var compiled = JsonNode.Parse(config.CompilePayload(input).GetRawText())!.AsObject();
+            try { return await OpenAiChatContext.FinalizeRequestAsync(config, compiled, null, ct).ConfigureAwait(false); }
+            catch (IOException error) { throw new TranscriptionException(error.Message); }
+        }
         var text = new StringBuilder();
         bool completed = false;
         long last = 0;
-        await foreach (var item in client.StreamWithRetryAsync(_ => Task.FromResult(request), token).ConfigureAwait(false))
+        await foreach (var item in client.StreamWithRetryAsync(BuildRequest, token, reauthorize: config.AccountTransport?.ReauthorizeAsync).ConfigureAwait(false))
         {
             switch (item)
             {

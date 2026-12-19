@@ -53,6 +53,8 @@ public partial class MainWindow : Window
             _runtime.AgentActivityChanged -= OnStoreChanged;
             _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
             _runtime.Questions.Changed -= ShellInteractionChanged;
+            _runtime.AccountStateChanged -= OnAccountStateChanged;
+            _providerEditor?.Detach();
         };
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
         ConversationSearch.TextChanging += (_, _) =>
@@ -88,6 +90,7 @@ public partial class MainWindow : Window
         _runtime.AgentActivityChanged += OnStoreChanged;
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
+        InitializeAccountSubscription();
         Opened += async (_, _) =>
         {
             await ReloadAsync();
@@ -151,7 +154,9 @@ public partial class MainWindow : Window
     private void HandleKey(object? sender, KeyEventArgs e)
     {
         if (_attachmentViewer is not null) { e.Handled = true; return; }
-        if (_pageDialog is not null || _moreMenu is not null) { e.Handled = true; return; }
+        // A dialog or menu owns input while open. Consume only Escape here: marking a printable
+        // key handled would make Avalonia drop its WM_CHAR and swallow the typed character.
+        if (_pageDialog is not null || _moreMenu is not null) { if (e.Key == Key.Escape) e.Handled = true; return; }
         if (_settingsShell is not null)
         {
             if (e.Key == Key.Escape)

@@ -10,8 +10,8 @@ public static class ProviderRetryPolicy
         _ => throw new ArgumentOutOfRangeException(nameof(retry))
     };
 
-    public static bool CanRetry(ProviderFailure failure, bool hasOutput) => !hasOutput &&
-        (failure.HttpStatus is 429 or 502 or 503 or 504 || failure.RetryableTransport ||
+    public static bool CanRetry(ProviderFailure failure, bool hasOutput, bool retryRateLimit = true) => !hasOutput &&
+        ((retryRateLimit && failure.HttpStatus == 429) || failure.HttpStatus is 502 or 503 or 504 || failure.RetryableTransport ||
          failure.Message.Contains("failed to generate", StringComparison.OrdinalIgnoreCase) ||
          failure.Message.Contains("failed_to_generate", StringComparison.OrdinalIgnoreCase) ||
          failure.Message.Contains("the server response could not be read", StringComparison.OrdinalIgnoreCase) ||

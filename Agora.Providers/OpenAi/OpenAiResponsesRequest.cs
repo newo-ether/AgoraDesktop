@@ -92,6 +92,11 @@ public static class OpenAiResponsesRequest
                         throw new ArgumentException("Invalid Responses role.");
                     break;
                 case "reasoning":
+                    bool hasReasoningId = item.TryGetProperty("id", out var reasoningId) && !string.IsNullOrWhiteSpace(reasoningId.GetString());
+                    bool hasEncrypted = item.TryGetProperty("encrypted_content", out var encrypted) && !string.IsNullOrWhiteSpace(encrypted.GetString());
+                    if (!hasReasoningId && !hasEncrypted)
+                        throw new ArgumentException("Opaque Responses item has no identity.");
+                    break;
                 case "web_search_call":
                     if (!item.TryGetProperty("id", out var itemId) || string.IsNullOrWhiteSpace(itemId.GetString()))
                         throw new ArgumentException("Opaque Responses item has no identity.");

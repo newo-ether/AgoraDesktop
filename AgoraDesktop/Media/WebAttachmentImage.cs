@@ -37,15 +37,22 @@ internal sealed class WebAttachmentImage : Grid
         if (toolPreview) _status.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         _status.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
         _status.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        SetStatusVisible(!managedPresentation);
         Children.Add(_status);
         AttachedToVisualTree += async (_, _) => await LoadAsync();
-        DetachedFromVisualTree += (_, _) => { _request++; _image.Source = null; _bitmap?.Dispose(); _bitmap = null; IsImageLoaded = false; };
+        DetachedFromVisualTree += (_, _) => { _request++; _image.Source = null; _bitmap?.Dispose(); _bitmap = null; IsImageLoaded = false; SetStatusVisible(false); };
+    }
+
+    private void SetStatusVisible(bool visible)
+    {
+        _status.IsVisible = visible;
+        if (_status is WebCircularProgress progress) progress.IsPaused = !visible;
     }
 
     private async Task LoadAsync()
     {
         int request = ++_request;
-        Failed = false; _status.IsVisible = !_managed;
+        Failed = false; SetStatusVisible(!_managed);
         for (int i = Children.Count - 1; i >= 2; i--) Children.RemoveAt(i);
         try
         {
@@ -55,13 +62,13 @@ internal sealed class WebAttachmentImage : Grid
                 return Bitmap.DecodeToWidth(stream, _full ? 2560 : _toolPreview ? 960 : 240);
             });
             if (request != _request) { bitmap.Dispose(); return; }
-            _bitmap = bitmap; _image.Source = bitmap; _image.Opacity = 1; _status.IsVisible = false;
+            _bitmap = bitmap; _image.Source = bitmap; _image.Opacity = 1; SetStatusVisible(false);
             IsImageLoaded = true; Failed = false; Completed?.Invoke(true);
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or NullReferenceException)
         {
             if (request != _request) return;
-            IsImageLoaded = false; Failed = true; _status.IsVisible = false;
+            IsImageLoaded = false; Failed = true; SetStatusVisible(false);
             if (_managed) { Completed?.Invoke(false); return; }
             var icon = new WebIcon { Name = "AttachmentFailedIcon", Data = StreamGeometry.Parse(_full || _toolPreview ? BrokenGeometry : ImageGeometry),
                 Width = _full || _toolPreview ? 32 : 24, Height = _full || _toolPreview ? 32 : 24,

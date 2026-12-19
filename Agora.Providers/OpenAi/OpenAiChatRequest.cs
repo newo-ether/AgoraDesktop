@@ -15,6 +15,7 @@ public sealed class OpenAiChatRequest
     public JsonElement Payload { get; }
     public ProviderProtocol Protocol { get; }
     public bool ResponsesApi => Protocol == ProviderProtocol.OpenAiResponses;
+    public bool RetryRateLimit { get; init; } = true;
 
     public OpenAiChatRequest(Uri endpoint, JsonElement compiledBody, string? bearerToken = null,
         IReadOnlyDictionary<string, string>? headers = null, bool responsesApi = false, ProviderProtocol? protocol = null)

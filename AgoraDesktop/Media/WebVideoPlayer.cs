@@ -73,7 +73,7 @@ internal sealed class WebVideoPlayer : Grid
         {
             if (type == 12) { _mute.IsEnabled = false; Refresh(); return; }
             if (result < 0 || type == 10) { Fail(result); return; }
-            if (type == 6) { bool first = !_ready; _ready = true; _loading.IsVisible = false; _play.IsEnabled = _seek.IsEnabled = true; _mute.IsEnabled = HasAudio && !AudioOutputUnavailable; if (first) PlaybackLoaded?.Invoke(true); }
+            if (type == 6) { bool first = !_ready; _ready = true; _loading.IsVisible = false; _loading.IsPaused = true; _play.IsEnabled = _seek.IsEnabled = true; _mute.IsEnabled = HasAudio && !AudioOutputUnavailable; if (first) PlaybackLoaded?.Invoke(true); }
             if (type == 0) { _playing = true; _ended = false; }
             if (type is 1 or 2 or 11) { _playing = false; _ended = type == 11; }
             Refresh();
@@ -91,7 +91,7 @@ internal sealed class WebVideoPlayer : Grid
     {
         FailureCode = code;
         HasFailed = true; _ready = _playing = false;
-        _surface.IsVisible = false; _loading.IsVisible = false; _error.IsVisible = true;
+        _surface.IsVisible = false; _loading.IsVisible = false; _loading.IsPaused = true; _error.IsVisible = true;
         _play.IsEnabled = _mute.IsEnabled = _seek.IsEnabled = false; PlaybackLoaded?.Invoke(false);
     }
     private void Refresh()

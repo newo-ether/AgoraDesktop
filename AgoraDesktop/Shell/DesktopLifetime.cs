@@ -46,6 +46,8 @@ internal sealed class DesktopLifetime : IDisposable
             return;
         }
         menu = new TrayMenuWindow(Restore, NewChat, OpenSettings, () => _ = ExitAsync()) { ReducedMotion = window.FeedbackReducedMotion };
+        menu.RequestedThemeVariant = window.ActualThemeVariant;
+        foreach (var (key, value) in window.Resources) menu.Resources[key] = value;
         menu.Closed += (_, _) => menu = null;
         menu.ShowNear(cursor);
     }

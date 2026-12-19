@@ -7,25 +7,29 @@ public sealed partial class OpenAiChatClient
     internal Func<TimeSpan, CancellationToken, Task> RetryWait { get; set; } = Task.Delay;
 
     public IAsyncEnumerable<ProviderStreamEvent> StreamWithRetryAsync(
-        Func<CancellationToken, Task<OpenAiChatRequest>> compile, CancellationToken token = default)
+        Func<CancellationToken, Task<OpenAiChatRequest>> compile, CancellationToken token = default,
+        Func<CancellationToken, Task<bool>>? reauthorize = null)
     {
         ArgumentNullException.ThrowIfNull(compile);
         OpenAiChatRequest? current = null;
-        return ObserveAsync(RetryAttemptsAsync(async ct => current = await compile(ct).ConfigureAwait(false), token),
+        return ObserveAsync(RetryAttemptsAsync(async ct => current = await compile(ct).ConfigureAwait(false), reauthorize, token),
             () => current, token);
     }
 
     private async IAsyncEnumerable<ProviderStreamEvent> RetryAttemptsAsync(
         Func<CancellationToken, Task<OpenAiChatRequest>> compile,
+        Func<CancellationToken, Task<bool>>? reauthorize,
         [EnumeratorCancellation] CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(compile);
+        bool reauthorized = false;
         for (int attempt = 0; ; attempt++)
         {
             token.ThrowIfCancellationRequested();
             var request = await compile(token).ConfigureAwait(false);
             bool hasOutput = false;
             ProviderFailure? retryable = null;
+            ProviderFailure? unauthorized = null;
             await foreach (var item in StreamAttemptAsync(request, token).ConfigureAwait(false))
             {
                 hasOutput |= item switch
@@ -35,9 +39,28 @@ public sealed partial class OpenAiChatClient
                     ProviderStreamEvent.ToolCallUpdate or ProviderStreamEvent.ToolCallsReady or ProviderStreamEvent.HostedTool or ProviderStreamEvent.ProtocolItem => true,
                     _ => false
                 };
-                if (item is ProviderStreamEvent.Failed failed && attempt < ProviderRetryPolicy.MaximumRetries &&
-                    ProviderRetryPolicy.CanRetry(failed.Failure, hasOutput)) retryable = failed.Failure;
+                if (item is ProviderStreamEvent.Failed failed && !hasOutput && failed.Failure.HttpStatus == 401 &&
+                    !reauthorized && reauthorize is not null)
+                {
+                    unauthorized = failed.Failure;
+                }
+                else if (item is ProviderStreamEvent.Failed failedRetry && attempt < ProviderRetryPolicy.MaximumRetries &&
+                    ProviderRetryPolicy.CanRetry(failedRetry.Failure, hasOutput, request.RetryRateLimit))
+                {
+                    retryable = failedRetry.Failure;
+                }
                 else yield return item;
+            }
+            if (unauthorized is not null && reauthorize is not null)
+            {
+                reauthorized = true;
+                if (await reauthorize(token).ConfigureAwait(false))
+                {
+                    attempt--;
+                    continue;
+                }
+                yield return new ProviderStreamEvent.Failed(unauthorized);
+                yield break;
             }
             if (retryable is null) yield break;
             var delay = ProviderRetryPolicy.Delay(attempt + 1);

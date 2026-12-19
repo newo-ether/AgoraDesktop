@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
@@ -64,7 +65,7 @@ public partial class MainWindow
         trailing.Children.Add(handle);
 
         var status = _runtime.ProviderStatus(provider);
-        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, status.Summary,
+        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, UiText.Get(status.Summary),
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(provider), trailing, compactLabels: false);
         reorder.Attach(provider.Name, row, handle, index => OpenProviderMenu(provider, index, count, handle));
         if (!status.Configured)
@@ -140,7 +141,13 @@ public partial class MainWindow
             {
                 if (query.Length > 0 && !option.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
                 bool added = existing.Contains(option.Name);
-                var summary = added ? "Added" : _runtime.GetProvider(option.Name) is { } listed ? _runtime.ProviderStatus(listed).Summary : "Not configured";
+                var summary = added
+                    ? UiText.Get("Added")
+                    : _runtime.GetAccount(option.Name) is { } account
+                        ? UiText.Get(account.State.SignedIn ? (account.State.Account ?? "Signed in") : "Not signed in")
+                        : _runtime.GetProvider(option.Name) is { } listed
+                            ? UiText.Get(_runtime.ProviderStatus(listed).Summary)
+                            : UiText.Get("Not configured");
                 var row = DesktopSettingsPage.Row("SettingsAddBuiltIn" + SafeName(option.Name), option.Name, summary, ProviderIcons.For(option.Name),
                     () => OpenProviderEditor(builtIn: option), compactLabels: false);
                 if (added)
@@ -187,25 +194,77 @@ public partial class MainWindow
     // ---------------------------------------------------------------- provider editor (full page, ProviderRemoteEditor.kt)
 
     private DesktopProviderEditor? _providerEditor;
+    private readonly Dictionary<string, bool> _accountSignedIn = new(StringComparer.Ordinal);
+
+    private void InitializeAccountSubscription()
+    {
+        foreach (string name in new[] { ChatGptAccount.ProviderDisplayName, DeepSeekAccount.ProviderDisplayName })
+            _accountSignedIn[name] = _runtime.GetAccount(name)?.SignedIn == true;
+        _runtime.AccountStateChanged += OnAccountStateChanged;
+    }
+
+    private void OnAccountStateChanged(string providerName, OAuthAccountState state)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_windowClosed) return;
+            bool wasSignedIn = _accountSignedIn.GetValueOrDefault(providerName);
+            _accountSignedIn[providerName] = state.SignedIn;
+            if (_providerEditor is { } editor && string.Equals(editor.ProviderName, providerName, StringComparison.Ordinal))
+                editor.UpdateAccountState(state);
+            if (_settingsDestination == "provider")
+                RenderProvidersSettings();
+            RefreshProviderControls();
+            if (!wasSignedIn && state.SignedIn)
+                _ = SyncAccountModelsAsync(providerName);
+        });
+    }
+
+    private async Task SyncAccountModelsAsync(string providerName)
+    {
+        try
+        {
+            await _runtime.SyncProviderModelsAsync(providerName, _modelSyncStop.Token);
+            if (!_windowClosed)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_windowClosed) return;
+                    if (_settingsDestination == "models") RenderModelsSettings();
+                    RefreshProviderControls();
+                });
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { }
+    }
 
     private void OpenProviderEditor(DesktopProviderInfo? source = null, DesktopProviderOption? builtIn = null)
     {
         if (_settingsNavigation is null || _pageDialog is not null) return;
+        string targetName = source?.Name ?? builtIn?.Name ?? "";
+        var account = (source?.IsAccountProvider == true || (source is null && DesktopProviderCatalog.IsAccountProvider(builtIn?.Name)))
+            ? _runtime.GetAccount(targetName) : null;
         IReadOnlyList<DesktopProviderKeyEntry> storedKeys = [];
         string? activeKeyId = null;
-        if (source is not null)
+        if (source is not null && account is null)
         {
             try { (storedKeys, activeKeyId) = _runtime.ReadProviderKeyState(source.Name); }
             catch (System.ComponentModel.Win32Exception) { Notice("Could not open the credential store."); return; }
         }
         // Keep the picker and its search/scroll state only for the pending add route.
         var picker = _settingsDestination == "provider-add" ? _settingsPage : null;
+        _providerEditor?.Detach();
         var editor = new DesktopProviderEditor(source, builtIn, ReducedMotion,
             () => _ = LeaveProviderEditorAsync(picker),
             draft => SaveProviderDraft(source, draft),
             (anchor, actions) => OpenMessageMenu(anchor, actions),
             (dialog, focus) => OpenPageDialogAsync(dialog, focus),
-            storedKeys, activeKeyId);
+            storedKeys, activeKeyId,
+            account,
+            account is null ? null : () => _runtime.StartAccountSignIn(targetName),
+            account is null ? null : () => _runtime.StartAccountSignOut(targetName),
+            account is null ? null : () => _runtime.CancelAccountAction(targetName));
         _providerEditor = editor;
         _settingsDestination = "provider-editor";
         _settingsPage = editor.Page;
@@ -246,8 +305,9 @@ public partial class MainWindow
             if (await OpenPageDialogAsync(dialog, cancel) != "discard") return;
         }
         if (_providerEditor != editor || _settingsPage != editor.Page || _settingsNavigation is null) return;
+        editor.Detach();
         _providerEditor = null;
-        if (picker is null)
+        if (picker is null || (editor.ProviderName.Length > 0 && _runtime.GetProvider(editor.ProviderName) is not null))
         {
             NavigateSettings("provider");
             return;
@@ -262,7 +322,10 @@ public partial class MainWindow
         if (_pageDialog is not null) return;
         bool builtIn = provider.BuiltIn;
         var dialog = new WebPageDialog(builtIn ? "Remove Provider?" : "Delete Provider?", ReducedMotion);
-        var text = new TextBlock { Text = "Remove '" + provider.Name + "'? Its stored API key is deleted and its models stop working. This cannot be undone.",
+        string warning = provider.IsAccountProvider
+            ? "Remove '" + provider.Name + "'? Its models stop working until you add it again. This cannot be undone."
+            : "Remove '" + provider.Name + "'? Its stored API key is deleted and its models stop working. This cannot be undone.";
+        var text = new TextBlock { Text = warning,
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
         var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDelete");

@@ -12,6 +12,7 @@ public sealed partial class OpenAiChatConfiguration
         Func<string, string> outputProjection) => new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
     {
         CatalogProvider = CatalogProvider,
+        AccountTransport = AccountTransport,
         InitialUserPrompt = invocation,
         ToolsDisabled = true,
         OutputTextProjection = outputProjection,

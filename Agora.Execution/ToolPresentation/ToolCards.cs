@@ -1,7 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agora.Storage;
 
 namespace Agora.Execution;
+
+public enum SegmentGroupPosition
+{
+    Single,
+    First,
+    Middle,
+    Last
+}
 
 /// <summary>The same visible detail ordinals back inline cards, sheets and WebUI media URLs.</summary>
 public static class ToolCards
@@ -10,45 +19,160 @@ public static class ToolCards
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) &&
         value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
+    private static long? LongField(JsonElement item, string key) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) &&
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number) ? number : null;
+
+    public static bool IsThought(JsonElement item) => Field(item, "type") is "thought" or "thinking" or "reasoning";
+    public static bool IsHidden(JsonElement item) =>
+        Field(item, "type") == "citation" ||
+        (Field(item, "type") == "tool" && Field(item, "toolName") == "google_search");
+    public static bool IsVisibleAnswer(JsonElement item) =>
+        Field(item, "type") == "answer" && !string.IsNullOrWhiteSpace(Field(item, "content"));
     public static bool IsTool(JsonElement item) => Field(item, "type") is "tool" or "hosted_tool";
     public static bool IsImage(JsonElement item) => IsTool(item) && ToolLabels.Kind(item) == "IMAGE_GENERATE";
-    public static bool IsDetail(JsonElement item) => Field(item, "type") switch
+    public static bool IsDetail(JsonElement item) => !IsHidden(item) && Field(item, "type") switch
     {
         "thought" or "thinking" or "reasoning" => !string.IsNullOrWhiteSpace(Field(item, "content")),
         "tool" or "hosted_tool" or "transcription" => true,
         _ => false
     };
 
+    private static JsonElement MergeSegments(JsonElement first, JsonElement second, bool isThought)
+    {
+        var merged = JsonNode.Parse(first.GetRawText()) as JsonObject ?? new JsonObject();
+        merged["content"] = Field(first, "content") + Field(second, "content");
+        if (isThought)
+        {
+            long totalDuration = (LongField(first, "durationMs") ?? 0L) + (LongField(second, "durationMs") ?? 0L);
+            if (totalDuration > 0L) merged["durationMs"] = totalDuration;
+            else merged.Remove("durationMs");
+
+            var sampled = LongField(second, "durationSampledAtElapsedRealtimeMs")
+                ?? LongField(first, "durationSampledAtElapsedRealtimeMs");
+            if (sampled.HasValue) merged["durationSampledAtElapsedRealtimeMs"] = sampled.Value;
+        }
+        bool hasFirstDeltas = first.TryGetProperty("streamingTextDeltas", out var firstDeltas) && firstDeltas.ValueKind == JsonValueKind.Array;
+        bool hasSecondDeltas = second.TryGetProperty("streamingTextDeltas", out var secondDeltas) && secondDeltas.ValueKind == JsonValueKind.Array;
+        if (hasFirstDeltas || hasSecondDeltas)
+        {
+            var deltas = new JsonArray();
+            if (hasFirstDeltas)
+                foreach (var entry in firstDeltas.EnumerateArray()) deltas.Add(JsonNode.Parse(entry.GetRawText()));
+            if (hasSecondDeltas)
+                foreach (var entry in secondDeltas.EnumerateArray()) deltas.Add(JsonNode.Parse(entry.GetRawText()));
+            merged["streamingTextDeltas"] = deltas;
+        }
+        return JsonSerializer.SerializeToElement(merged);
+    }
+
+    public static JsonElement[] MergeAdjacentSegments(IEnumerable<JsonElement> segments)
+    {
+        var merged = new List<JsonElement>();
+        foreach (var seg in segments)
+        {
+            if (seg.ValueKind != JsonValueKind.Object || IsHidden(seg)) continue;
+            if (merged.Count > 0)
+            {
+                var last = merged[^1];
+                bool bothAnswers = Field(last, "type") == "answer" && Field(seg, "type") == "answer";
+                bool bothThoughts = IsThought(last) && IsThought(seg);
+                // Only continuous answer/reasoning text is merged into one flowing block.
+                // Transcriptions stay separate so each image keeps a 1:1 block correspondence.
+                if (bothAnswers || bothThoughts)
+                {
+                    merged[^1] = MergeSegments(last, seg, bothThoughts);
+                    continue;
+                }
+            }
+            merged.Add(seg);
+        }
+        // Drop content-less thought segments AFTER merging so blank streamed fragments can
+        // concatenate into real content before filtering.
+        return merged.Where(seg => !(IsThought(seg) && string.IsNullOrWhiteSpace(Field(seg, "content")))).ToArray();
+    }
+
     public static IEnumerable<JsonElement> Parts(StoredMessage row)
     {
         var body = row.Payload.Element;
-        JsonElement[] parts = body.TryGetProperty("segments", out var list) && list.ValueKind == JsonValueKind.Array
+        JsonElement[] rawParts = body.TryGetProperty("segments", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object).ToArray() : [];
-        if (!parts.Any(p => Field(p, "type") is "thought" or "thinking" or "reasoning") &&
-            Field(body, "thoughts") is { Length: > 0 } thoughts)
-            yield return JsonSerializer.SerializeToElement(new { type = "thought", content = thoughts });
-        foreach (var part in parts) yield return part;
-        if (!parts.Any(p => Field(p, "type") == "answer" && !string.IsNullOrWhiteSpace(Field(p, "content"))) &&
-            Field(body, "text") is { Length: > 0 } answer)
-            yield return JsonSerializer.SerializeToElement(new { type = "answer", content = answer });
+        var raw = new List<JsonElement>(rawParts.Length + 2);
+        if (!rawParts.Any(IsThought) && Field(body, "thoughts") is { Length: > 0 } thoughts)
+            raw.Add(JsonSerializer.SerializeToElement(new { type = "thought", content = thoughts }));
+        raw.AddRange(rawParts);
+        if (!rawParts.Any(IsVisibleAnswer) && Field(body, "text") is { Length: > 0 } answer)
+            raw.Add(JsonSerializer.SerializeToElement(new { type = "answer", content = answer }));
+        return MergeAdjacentSegments(raw);
     }
+
+    public static int GroupedInfoBlockEndExclusive(IReadOnlyList<JsonElement> segments, int startIndex)
+    {
+        if (startIndex < 0 || startIndex >= segments.Count) return startIndex;
+        int endIndex = startIndex;
+        while (endIndex < segments.Count && !IsVisibleAnswer(segments[endIndex]))
+        {
+            var segment = segments[endIndex];
+            endIndex++;
+            if (IsImage(segment)) break;
+        }
+        return endIndex;
+    }
+
+    public static SegmentGroupPosition SegmentGroupPositionFor(bool hasPrevious, bool hasNext) =>
+        (!hasPrevious, !hasNext) switch
+        {
+            (true, true) => SegmentGroupPosition.Single,
+            (true, false) => SegmentGroupPosition.First,
+            (false, false) => SegmentGroupPosition.Middle,
+            (false, true) => SegmentGroupPosition.Last
+        };
+
+    private static bool HasTimelineInfoNeighbor(IReadOnlyList<JsonElement> segments, int index, int direction)
+    {
+        if (direction > 0 && IsImage(segments[index])) return false;
+        for (int cursor = index + direction; cursor >= 0 && cursor < segments.Count; cursor += direction)
+        {
+            var candidate = segments[cursor];
+            if (IsVisibleAnswer(candidate)) return false;
+            if (IsDetail(candidate)) return direction > 0 || !IsImage(candidate);
+        }
+        return false;
+    }
+
+    public static SegmentGroupPosition TimelineSegmentGroupPosition(IReadOnlyList<JsonElement> segments, int index) =>
+        index < 0 || index >= segments.Count || !IsDetail(segments[index])
+            ? SegmentGroupPosition.Single
+            : SegmentGroupPositionFor(
+                HasTimelineInfoNeighbor(segments, index, -1),
+                HasTimelineInfoNeighbor(segments, index, 1));
 
     // A compact sheet spans answers until an image call makes the timeline ordered.
     public static JsonElement[] SheetGroup(IReadOnlyList<JsonElement> parts, int start)
     {
-        bool ordered = parts.Any(IsImage);
-        var result = new List<JsonElement>();
-        foreach (var part in parts)
+        if (!parts.Any(IsImage))
         {
-            if (IsDetail(part))
+            var compact = new List<JsonElement>();
+            foreach (var part in parts)
             {
+                if (!IsDetail(part)) continue;
                 if (start > 0) { start--; continue; }
-                result.Add(part);
-                if (IsImage(part)) break;
+                compact.Add(part);
             }
-            else if (ordered && result.Count != 0 && Field(part, "type") == "answer" &&
-                     !string.IsNullOrWhiteSpace(Field(part, "content"))) break;
+            return compact.ToArray();
         }
+        int startIndex = -1;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (!IsDetail(parts[i])) continue;
+            if (start == 0) { startIndex = i; break; }
+            start--;
+        }
+        if (startIndex < 0) return [];
+        int endExclusive = GroupedInfoBlockEndExclusive(parts, startIndex);
+        var result = new List<JsonElement>();
+        for (int i = startIndex; i < endExclusive; i++)
+            if (IsDetail(parts[i])) result.Add(parts[i]);
         return result.ToArray();
     }
 

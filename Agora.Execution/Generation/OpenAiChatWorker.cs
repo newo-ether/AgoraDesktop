@@ -14,7 +14,8 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
 
     internal async Task<ProviderOutputAccumulator> ReadPassAsync(ExecutionContext context, OpenAiChatRequest request,
         Func<string, string>? textProjection = null, bool retry = false,
-        Func<CancellationToken, Task<OpenAiChatRequest>>? recompile = null, JsonArray? transcriptions = null)
+        Func<CancellationToken, Task<OpenAiChatRequest>>? recompile = null, JsonArray? transcriptions = null,
+        Func<CancellationToken, Task<bool>>? reauthorize = null)
     {
         var output = new ProviderOutputAccumulator(textProjection, request.ResponsesApi ? request.Endpoint.AbsoluteUri : null,
             request.ResponsesApi ? request.Payload.GetProperty("model").GetString() : null,
@@ -24,7 +25,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             request.Protocol == ProviderProtocol.Gemini ? request.Payload.GetProperty("model").GetString() : null);
         output.Transcriptions = transcriptions;
         if (request.HasDeepSeekSearch) output.DeepSeekEndpoint = request.Endpoint.AbsoluteUri;
-        var events = retry ? client.StreamWithRetryAsync(recompile ?? (_ => Task.FromResult(request)), context.CancellationToken)
+        var events = retry ? client.StreamWithRetryAsync(recompile ?? (_ => Task.FromResult(request)), context.CancellationToken, reauthorize: reauthorize)
             : client.StreamAsync(request, context.CancellationToken);
         bool hideSummary = request.ResponsesApi && request.Payload.TryGetProperty("reasoning", out var reasoning) &&
             reasoning.TryGetProperty("effort", out var effort) && effort.GetString() == "none";

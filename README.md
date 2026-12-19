@@ -99,4 +99,6 @@ dotnet test Agora.Runtime.Tests/Agora.Runtime.Tests.csproj -c Release --no-build
 
 The Windows credential integration test is opt-in. Set `AGORA_TEST_WINDOWS_VAULT=1` for the test process to exercise temporary credentials in an isolated namespace.
 
-See [third-party notices](NOTICE.md) for asset sources and licenses. The screenshot uses a simulated conversation.
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE). See [third-party notices](NOTICE.md) for asset sources and licenses. The screenshot uses a simulated conversation.

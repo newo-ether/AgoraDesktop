@@ -52,6 +52,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
         InitializeAutomation(clock);
         InitializeBackup(clock);
+        InitializeAccounts(clock);
     }
 
     public async Task<DurableGraphSnapshot?> OpenAsync(string conversationId, CancellationToken token = default)
@@ -173,6 +174,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         try
         {
             await StopWebUiAsync().ConfigureAwait(false);
+            await StopAccountsAsync().ConfigureAwait(false);
             await StopBackupAsync().ConfigureAwait(false);
             await StopComposerImportsAsync().ConfigureAwait(false);
             await StopAutomationPumpAsync().ConfigureAwait(false);

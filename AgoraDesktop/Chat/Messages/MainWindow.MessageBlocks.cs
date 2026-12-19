@@ -26,44 +26,56 @@ public partial class MainWindow
         bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         bool autoExpand = mode == "grouped_timeline" && !sheet &&
             (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
-        var visible = blocks.Where(segment => IsInfoSegment(segment) ||
-            StringValue(segment, "type") == "answer" && !string.IsNullOrWhiteSpace(StringValue(segment, "content"))).ToArray();
+        var visible = blocks.Where(segment => IsInfoSegment(segment) || ToolCards.IsVisibleAnswer(segment)).ToArray();
         if ((mode == "compact" || sheet) && !visible.Any(ToolCards.IsImage))
         {
             var details = visible.Where(IsInfoSegment).ToArray();
             if (details.Length > 0) content.Children.Add(ThinkingGroup(row, details, 0, live && IsInfoSegment(visible[^1]), false, false, false));
-            string answer = string.Concat(visible.Where(segment => StringValue(segment, "type") == "answer")
+            string answer = string.Concat(visible.Where(ToolCards.IsVisibleAnswer)
                 .Select(segment => StringValue(segment, "content")));
             if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0, live && !IsInfoSegment(visible[^1])));
             return;
         }
-        var timelineItems = mode == "timeline" ? visible.Where(IsInfoSegment).ToArray() : [];
+        var timelineItems = mode == "timeline" ? blocks.Where(IsInfoSegment).ToArray() : [];
+        int lastVisible = -1;
+        for (int i = blocks.Count - 1; i >= 0; i--)
+            if (ToolCards.IsVisibleAnswer(blocks[i]) || IsInfoSegment(blocks[i])) { lastVisible = i; break; }
         int detail = 0, answerIndex = 0, answerOffset = 0;
-        for (int index = 0; index < visible.Length; index++)
+        bool previousVisibleWasAnswer = false;
+        for (int index = 0; index < blocks.Count; index++)
         {
-            var segment = visible[index];
-            if (!IsInfoSegment(segment))
+            var segment = blocks[index];
+            if (StringValue(segment, "type") == "answer")
             {
                 var answer = StringValue(segment, "content");
-                content.Children.Add(AnswerMarkdown(row, answer, answerIndex++, live && index == visible.Length - 1, answerOffset));
+                if (!string.IsNullOrWhiteSpace(answer))
+                {
+                    content.Children.Add(AnswerMarkdown(row, answer, answerIndex++, live && index == lastVisible, answerOffset));
+                    previousVisibleWasAnswer = true;
+                }
                 answerOffset += answer.Length;
                 continue;
             }
-            bool afterAnswer = index > 0 && !IsInfoSegment(visible[index - 1]);
+            if (!IsInfoSegment(segment)) continue;
             if (mode == "timeline")
             {
-                bool previous = index > 0 && IsInfoSegment(visible[index - 1]) && !ToolCards.IsImage(visible[index - 1]);
-                bool next = index + 1 < visible.Length && IsInfoSegment(visible[index + 1]) && !ToolCards.IsImage(segment);
-                content.Children.Add(TimelineCard(row, timelineItems, detail++, previous, next, afterAnswer,
-                    live && index == visible.Length - 1));
+                var position = ToolCards.TimelineSegmentGroupPosition(blocks, index);
+                bool previous = position is SegmentGroupPosition.Middle or SegmentGroupPosition.Last;
+                bool next = position is SegmentGroupPosition.First or SegmentGroupPosition.Middle;
+                content.Children.Add(TimelineCard(row, timelineItems, detail++, previous, next, previousVisibleWasAnswer,
+                    live && index == lastVisible));
+                previousVisibleWasAnswer = false;
                 continue;
             }
-            int end = index;
-            do { end++; } while (end < visible.Length && IsInfoSegment(visible[end]) && !ToolCards.IsImage(visible[end - 1]));
+            int end = ToolCards.GroupedInfoBlockEndExclusive(blocks, index);
+            var group = new List<JsonElement>();
+            for (int cursor = index; cursor < end; cursor++)
+                if (IsInfoSegment(blocks[cursor])) group.Add(blocks[cursor]);
             int startDetail = detail;
-            detail += end - index;
-            content.Children.Add(ThinkingGroup(row, visible[index..end], startDetail, live && end == visible.Length,
-                live && end == visible.Length, autoExpand, afterAnswer));
+            detail += group.Count;
+            content.Children.Add(ThinkingGroup(row, group.ToArray(), startDetail, live && end > lastVisible,
+                live && end == blocks.Count, autoExpand, previousVisibleWasAnswer));
+            previousVisibleWasAnswer = false;
             index = end - 1;
         }
     }

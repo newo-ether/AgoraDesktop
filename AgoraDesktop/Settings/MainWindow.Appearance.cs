@@ -33,7 +33,8 @@ public partial class MainWindow
         if (!refreshMessages || _graph is null) return;
         foreach (var cached in _messageRows.Values.ToArray())
         {
-            cached.Control.Child = null; cached.Control.Child = MessageRow(cached.Row);
+            var flags = _messageRowFlags.TryGetValue(cached.Row.Id, out var stored) ? stored : (Continuation: false, TurnTail: true);
+            cached.Control.Child = null; cached.Control.Child = MessageRow(cached.Row, flags.Continuation, flags.TurnTail);
         }
         PaintThreadSearch(); ApplyContextRollout(_retainedContextIds);
     }

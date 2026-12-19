@@ -99,32 +99,35 @@
     <Setter Property="SelectionBrush" Value="{DynamicResource Selection}" />
     <Setter Property="CaretBrush" Value="{DynamicResource Primary}" />
   </Style>
+  <!-- Base-type selector matches MaterialRadioButton/MaterialCheckBox via StyleKeyOverride.
+       Surface and ripple follow CornerRadius (default 24, overridden on grouped cards). -->
   <Style Selector="CheckBox.interactionChoice, RadioButton.interactionChoice">
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
     <Setter Property="FontSize" Value="14" />
     <Setter Property="MinHeight" Value="36" />
     <Setter Property="LetterSpacing" Value="0.25" />
     <Setter Property="Padding" Value="8,8" />
+    <Setter Property="CornerRadius" Value="24" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="Template">
       <ControlTemplate>
-        <Border Name="ChoiceSurface" CornerRadius="24" Background="Transparent">
+        <Border Name="ChoiceSurface" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent">
           <Grid>
-            <local:WebTouchFeedback CornerRadius="24" Foreground="{TemplateBinding Foreground}" />
+            <local:WebTouchFeedback CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}" />
             <Border Padding="{TemplateBinding Padding}">
-          <Grid ColumnDefinitions="24,12,*">
-            <Border Name="ChoiceMark" Width="20" Height="20" BorderThickness="2" CornerRadius="2"
-                    VerticalAlignment="Center" BorderBrush="{DynamicResource ChoiceOutline}">
-              <Grid>
-                <local:WebIcon Name="ChoiceCheck" IsVisible="False" Width="14" Height="14"
-                          Foreground="{DynamicResource OnPrimary}" Data="M9 16.17 L5.53 12.7 C5.14 12.31 4.51 12.31 4.12 12.7 C3.73 13.09 3.73 13.72 4.12 14.11 L8.3 18.29 C8.69 18.68 9.32 18.68 9.71 18.29 L20.29 7.71 C20.68 7.32 20.68 6.69 20.29 6.3 C19.9 5.91 19.27 5.91 18.88 6.3 L9 16.17 z" />
-                <Ellipse Name="ChoiceDot" IsVisible="False" Width="10" Height="10" Fill="{DynamicResource Primary}" />
+              <Grid ColumnDefinitions="24,12,*">
+                <Border Name="ChoiceMark" Width="20" Height="20" BorderThickness="2" CornerRadius="2"
+                        VerticalAlignment="Center" BorderBrush="{DynamicResource ChoiceOutline}">
+                  <Grid>
+                    <local:WebIcon Name="ChoiceCheck" IsVisible="False" Width="14" Height="14"
+                              Foreground="{DynamicResource OnPrimary}" Data="M9 16.17 L5.53 12.7 C5.14 12.31 4.51 12.31 4.12 12.7 C3.73 13.09 3.73 13.72 4.12 14.11 L8.3 18.29 C8.69 18.68 9.32 18.68 9.71 18.29 L20.29 7.71 C20.68 7.32 20.68 6.69 20.29 6.3 C19.9 5.91 19.27 5.91 18.88 6.3 L9 16.17 z" />
+                    <Ellipse Name="ChoiceDot" IsVisible="False" Width="10" Height="10" Fill="{DynamicResource Primary}" />
+                  </Grid>
+                </Border>
+                <ContentPresenter Grid.Column="2" Name="ChoiceContent" Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" VerticalAlignment="Center" />
               </Grid>
-            </Border>
-            <ContentPresenter Grid.Column="2" Name="ChoiceContent" Content="{TemplateBinding Content}"
-                              ContentTemplate="{TemplateBinding ContentTemplate}" VerticalAlignment="Center" />
-          </Grid>
             </Border>
           </Grid>
         </Border>

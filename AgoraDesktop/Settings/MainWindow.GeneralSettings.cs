@@ -34,14 +34,16 @@ public partial class MainWindow
     private void RenderLanguageSettings(Page page)
     {
         var rows = new List<Control>();
-        foreach (var (code, name) in Languages)
+        for (int row = 0; row < Languages.Length; row++)
         {
+            var (code, name) = Languages[row];
             string title = code == "system" ? Get(name) : name;
             var radio = new MaterialRadioButton
             {
                 Name = "LanguageChoice_" + code, IsChecked = Selection == code,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 72, Padding = new Thickness(28, 12, 16, 12),
+                CornerRadius = Page.GroupCorners(row, Languages.Length),
                 Content = new TextBlock { Text = title, FontSize = 16, FontWeight = Selection == code ? FontWeight.Bold : FontWeight.Normal },
                 GroupName = "AppLanguage"
             };
@@ -146,7 +148,7 @@ public partial class MainWindow
             Link("Issues", "Issue Tracker", "", RoundedIcons.BugReport, project + "/issues"),
             Link("Contribute", "Contribute", "", RoundedIcons.VolunteerActivism, project + "/pulls"),
             Link("Privacy", "Privacy Policy", "", RoundedIcons.VerifiedUser, "https://github.com/newo-ether/Agora/blob/master/PRIVACY.md"),
-            Link("Licenses", "License", "Third-party notices", RoundedIcons.Policy, project + "/blob/master/NOTICE.md")));
+            Link("Licenses", "License", "GNU GPLv3", RoundedIcons.Policy, project + "/blob/master/LICENSE")));
     }
 
     private bool ShowDocumentation() =>

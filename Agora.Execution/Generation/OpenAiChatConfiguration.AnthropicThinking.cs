@@ -4,35 +4,75 @@ namespace Agora.Execution;
 
 public sealed partial class OpenAiChatConfiguration
 {
-    private static void ApplyAnthropicThinking(JsonObject options, DesktopThinkingOptions settings, bool configured, bool enabled, string model)
+    private void ApplyAnthropicThinking(JsonObject options, DesktopThinkingOptions settings, ResolvedThinking resolved, bool configured, string model)
     {
         if (options.ContainsKey("thinking")) return;
-        var (noThinking, manual, adaptive) = AnthropicThinking(model);
-        if (noThinking || !manual && !adaptive && !configured) return;
-        string effort = NearestEffort(settings.Effort, ["low", "medium", "high", "xhigh", "max"]);
-        if (!enabled && AnthropicLocked(model, effort))
-            throw new ArgumentException("The selected Anthropic model and effort cannot disable thinking.");
-        if (!manual && !options.ContainsKey("output_config")) options["output_config"] = new JsonObject { ["effort"] = effort };
-        if (!enabled)
+        if (!configured && !model.StartsWith("claude", StringComparison.Ordinal)) return;
+        var capability = resolved.Capability;
+        bool hasThinkingControls = capability.SupportsEffort || capability.SupportsThinkingBudget;
+        if (!hasThinkingControls)
         {
-            if (!manual) options["thinking"] = new JsonObject { ["type"] = "disabled" };
+            if (!capability.SupportsSamplingParams)
+            {
+                options.Remove("temperature");
+                options.Remove("top_p");
+                options.Remove("top_k");
+            }
             return;
         }
-        if (manual || !adaptive && settings.BudgetEnabled)
+
+        if (resolved.Disabled)
         {
-            int budget = Math.Max(1024, settings.BudgetTokens);
-            int? maximum = options["max_tokens"]?.GetValue<int>();
-            if (maximum is null) options["max_tokens"] = checked(budget + 4096);
-            else if (maximum <= budget) throw new ArgumentException("Anthropic output tokens must exceed the thinking budget.");
-            options["thinking"] = new JsonObject { ["type"] = "enabled", ["budget_tokens"] = budget, ["display"] = "summarized" };
-            options.Remove("output_config");
-            options.Remove("temperature");
-            if (options["top_p"] is JsonValue top && top.GetValue<double>() < .95) options.Remove("top_p");
+            options["thinking"] = new JsonObject { ["type"] = "disabled" };
         }
-        else options["thinking"] = new JsonObject { ["type"] = "adaptive", ["display"] = "summarized" };
-        if (adaptive && !model.Contains("4-6", StringComparison.Ordinal) && !model.Contains("4.6", StringComparison.Ordinal))
+        else if (resolved.BudgetTokens is { } budget)
         {
-            options.Remove("temperature"); options.Remove("top_p"); options.Remove("top_k");
+            EnsureAnthropicMaxTokens(options, budget);
+            options["thinking"] = new JsonObject { ["type"] = "enabled", ["budget_tokens"] = budget, ["display"] = "summarized" };
+        }
+        else if (capability.SupportsEffort)
+        {
+            options["thinking"] = new JsonObject { ["type"] = "adaptive", ["display"] = "summarized" };
+        }
+        else
+        {
+            int fallbackBudget = capability.ClampBudget(settings.BudgetTokens);
+            EnsureAnthropicMaxTokens(options, fallbackBudget);
+            options["thinking"] = new JsonObject { ["type"] = "enabled", ["budget_tokens"] = fallbackBudget, ["display"] = "summarized" };
+        }
+
+        if (!options.ContainsKey("output_config"))
+        {
+            string? outputEffort = resolved.Effort ?? capability.NearestEffort(settings.Effort);
+            if (outputEffort is not null && (resolved.BudgetTokens is null || capability.SupportsEffortWithBudget))
+                options["output_config"] = new JsonObject { ["effort"] = outputEffort };
+        }
+
+        bool thinkingActive = resolved.Enabled && options.ContainsKey("thinking");
+        if (!capability.SupportsSamplingParams || thinkingActive)
+        {
+            options.Remove("temperature");
+            options.Remove("top_k");
+        }
+        if (!capability.SupportsSamplingParams ||
+            (thinkingActive && options["top_p"] is JsonValue top && top.TryGetValue<double>(out double topP) && topP < 0.95))
+        {
+            options.Remove("top_p");
+        }
+    }
+
+    private void EnsureAnthropicMaxTokens(JsonObject options, int budget)
+    {
+        int? maximum = options["max_tokens"]?.GetValue<int>();
+        if (maximum is null)
+        {
+            int wanted = Math.Max(checked(budget + 4096), 16384);
+            int? ceiling = ModelThinkingCapabilities.AnthropicMaxOutputTokens(ApiModel);
+            options["max_tokens"] = ceiling is { } cap ? Math.Min(wanted, cap) : wanted;
+        }
+        else if (maximum <= budget)
+        {
+            throw new ArgumentException("Anthropic output tokens must exceed the thinking budget.");
         }
     }
 }

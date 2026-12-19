@@ -19,10 +19,10 @@ public partial class MainWindow
     private readonly Dictionary<(string Row, int Group), WebInfoGroup> _infoGroups = new();
     private readonly Dictionary<(string Row, int Segment), (WebInfoItem Item, WebSegmentAppearance Appearance)> _infoItems = new();
     private readonly HashSet<string> _auxiliaryAppearances = new();
-    private Control MessageRow(StoredMessage row)
+    private Control MessageRow(StoredMessage row, bool continuation = false, bool turnTail = true)
     {
-        var content = new StackPanel { Margin = new Thickness(row.Role == StoredMessageRole.User ? 0 : 8, 8,
-            row.Role == StoredMessageRole.User ? 0 : 8, 8) };
+        var content = new StackPanel { Margin = new Thickness(row.Role == StoredMessageRole.User ? 0 : 8,
+            row.Role == StoredMessageRole.Model && continuation ? 0 : 8, row.Role == StoredMessageRole.User ? 0 : 8, 8) };
         content.Tag = row.Id;
         string text = StringValue(row.Payload.Element, "text");
         if (row.Id.StartsWith("compact_", StringComparison.Ordinal)) return CompactRow(row);
@@ -35,7 +35,7 @@ public partial class MainWindow
         var blocks = AssistantBlocks(row);
         RenderAssistantBlocks(content, row, blocks);
         AddGenerationActivity(content, row, blocks);
-        content.Children.Add(MessageActionHost(row));
+        if (turnTail) content.Children.Add(MessageActionHost(row));
         return content;
     }
 

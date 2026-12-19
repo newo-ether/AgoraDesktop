@@ -44,6 +44,27 @@ public sealed partial class DesktopRuntime
     {
         var provider = Providers(root).FirstOrDefault(p => p.Name == reference.Provider);
         if (provider is null || !Enabled(root, reference) || !ModelIds(root, provider).Contains(reference.Model)) return null;
+        if (provider.IsAccountProvider)
+        {
+            var account = GetAccount(provider.Name);
+            if (account is null || !account.SignedIn) return null;
+            bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
+            var protocol = isChatGpt ? Agora.Providers.ProviderProtocol.OpenAiResponses : Agora.Providers.ProviderProtocol.OpenAiChat;
+            string baseUrl = string.IsNullOrWhiteSpace(provider.BaseUrl)
+                ? (isChatGpt ? "https://api.openai.com/v1" : "https://api.deepseek.com")
+                : provider.BaseUrl;
+            var accountEndpoint = DesktopProviderCatalog.BuildEndpoint(baseUrl, reference.Model, protocol);
+            string providerName = provider.Name;
+            return new(accountEndpoint, qualified ? reference.Prefixed : reference.Model, bearerToken: null, protocol: protocol, apiModel: reference.Model)
+            {
+                CatalogProvider = reference.Provider,
+                AccountTransport = new AccountTransportOptions(
+                    ct => ResolveAccountHeadersAsync(providerName, ct),
+                    ct => ReauthorizeAccountAsync(providerName, ct),
+                    IsChatGptAccount: isChatGpt,
+                    RetryRateLimit: !isChatGpt)
+            };
+        }
         var key = ActiveKey(root, provider.Name);
         if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(provider.BaseUrl)) return null;
         var endpoint = DesktopProviderCatalog.BuildEndpoint(provider.BaseUrl, reference.Model, provider.Protocol);
@@ -121,26 +142,45 @@ public sealed partial class DesktopRuntime
         CancellationToken cancellationToken = default)
     {
         DesktopProviderInfo provider;
-        string? key;
+        string? key = null;
         long revision;
+        bool isAccount;
         lock (automationGate)
         {
             var root = ProviderRoot();
             var current = Providers(root).FirstOrDefault(p => p.Name == name);
             if (current is null) return new(null, "Provider no longer exists.");
             provider = current;
-            key = ActiveKey(root, name);
-            if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key)) return new(null, "Provider is not configured.");
+            isAccount = provider.IsAccountProvider;
+            if (isAccount)
+            {
+                if (GetAccount(name)?.SignedIn != true) return new(null, "Provider is not configured.");
+            }
+            else
+            {
+                key = ActiveKey(root, name);
+                if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key)) return new(null, "Provider is not configured.");
+            }
             revision = providerRevisions.GetValueOrDefault(name);
         }
-        var outcome = await DesktopModelSync.FetchAsync(provider, key, client, cancellationToken);
+        var outcome = isAccount
+            ? await DesktopModelSync.FetchAccountAsync(
+                provider,
+                ct => ResolveAccountHeadersAsync(name, ct),
+                ct => ReauthorizeAccountAsync(name, ct),
+                client,
+                cancellationToken)
+            : await DesktopModelSync.FetchAsync(provider, key, client, cancellationToken);
         if (outcome.Models is not { } models) return outcome;
         lock (automationGate)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var current = GetProvider(name);
+            bool credentialChanged = isAccount
+                ? GetAccount(name)?.SignedIn != true
+                : GetProviderKey(name) != key;
             if (revision != providerRevisions.GetValueOrDefault(name) || current is null ||
-                current.BaseUrl != provider.BaseUrl || current.Protocol != provider.Protocol || GetProviderKey(name) != key)
+                current.BaseUrl != provider.BaseUrl || current.Protocol != provider.Protocol || credentialChanged)
                 return new(null, "Provider changed during sync. Please sync again.");
             SetFetchedModels(name, models, outcome.Capacities);
             return outcome;

@@ -83,8 +83,9 @@ public sealed partial class DesktopRuntime
     {
         JsonNode value = key switch
         {
-            "thinkingLevel" when DesktopThinkingOptions.Efforts.Contains(level) => JsonValue.Create(level),
-            "openAiServiceTier" when DesktopThinkingOptions.ServiceTiers.Contains(level) => JsonValue.Create(level),
+            "thinkingLevel" when DesktopThinkingOptions.Efforts.Contains(level, StringComparer.Ordinal)
+                || level is "none" or "default" or DesktopThinkingOptions.PersistentEffort => JsonValue.Create(level),
+            "openAiServiceTier" when DesktopThinkingOptions.ServiceTiers.Contains(level, StringComparer.Ordinal) => JsonValue.Create(level),
             "thinkingBudgetTokens" when int.TryParse(level, out int tokens) && DesktopThinkingOptions.BudgetPresets.Contains(tokens)
                 => JsonValue.Create(tokens),
             _ => throw new ArgumentException("Unknown chat level.")
@@ -176,6 +177,8 @@ public sealed partial class DesktopRuntime
             if (On("codeExecutionEnabled")) registry.Hosted.Add(new JsonObject { ["code_execution"] = new JsonObject() });
             if (On("googleSearchEnabled")) registry.Hosted.Add(new JsonObject { ["google_search"] = new JsonObject() });
         }
+        if (configuration.ResponsesApi && configuration.UsesPersistentReasoning(ChatThinking(settings)))
+            registry.Hosted.Add(new JsonObject { ["type"] = "clock" });
         if (configuration.ResponsesApi && On("openAiWebSearchEnabled"))
             registry.Hosted.Add(new JsonObject { ["type"] = "web_search" });
         if (configuration.SupportsDeepSeekSearch && On("openAiWebSearchEnabled") &&

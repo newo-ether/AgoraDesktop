@@ -6,6 +6,7 @@ namespace Agora.Execution;
 public sealed record DesktopThinkingOptions(bool Enabled = true, string Effort = "medium", bool BudgetEnabled = false,
     int BudgetTokens = 4096, bool ServiceTierEnabled = false, string ServiceTier = "auto")
 {
+    public const string PersistentEffort = "persistent";
     public static readonly string[] Efforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
     public static readonly int[] BudgetPresets = [1024, 2048, 4096, 8192, 16384, 32768];
     public static readonly string[] ServiceTiers = ["auto", "default", "flex", "fast", "ultrafast"];
@@ -13,8 +14,9 @@ public sealed record DesktopThinkingOptions(bool Enabled = true, string Effort =
     internal static string NormalizeEffort(string? value) => value?.Trim().ToLowerInvariant() switch
     {
         "none" => "none", "min" or "minimal" => "minimal", "low" or "quick" or "fast" => "low",
+        "medium" or "balanced" or "balance" => "medium",
         "high" or "deep" => "high", "xhigh" or "x-high" or "extra-high" or "extreme" => "xhigh",
-        "max" or "maximum" => "max", _ => "medium"
+        "max" or "maximum" => "max", PersistentEffort => PersistentEffort, _ => "medium"
     };
     internal static string NormalizeTier(string? value) => value?.Trim().ToLowerInvariant() switch
     {
@@ -40,7 +42,8 @@ public sealed partial class DesktopRuntime
     public void ConfigureThinking(DesktopThinkingOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!DesktopThinkingOptions.Efforts.Contains(options.Effort, StringComparer.Ordinal) && options.Effort != "none")
+        if (!DesktopThinkingOptions.Efforts.Contains(options.Effort, StringComparer.Ordinal)
+            && options.Effort is not ("none" or DesktopThinkingOptions.PersistentEffort))
             throw new ArgumentException("Unsupported thinking effort.", nameof(options));
         if (options.BudgetTokens < 1 || !DesktopThinkingOptions.ServiceTiers.Contains(options.ServiceTier, StringComparer.Ordinal))
             throw new ArgumentException("Unsupported thinking budget or service tier.", nameof(options));

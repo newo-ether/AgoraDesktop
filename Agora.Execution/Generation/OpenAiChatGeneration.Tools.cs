@@ -26,38 +26,39 @@ public sealed partial class OpenAiChatGeneration
             {
                 var graph = store.ReadSnapshot(identity.ConversationId) ?? throw new InvalidDataException("Generation graph is missing.");
                 var model = graph.Messages.Single(m => m.Id == context.ModelMessageId);
-                var request = await OpenAiChatContext.CompileAsync(graph, model.ParentId!, imagePass, token,
+                var payload = await OpenAiChatContext.CompileBodyAsync(graph, model.ParentId!, imagePass, token,
                     tools is null ? null : System.Text.Json.JsonSerializer.SerializeToElement(tools.Definitions())).ConfigureAwait(false);
-                if (tools is null) return request;
-                var payload = JsonNode.Parse(request.Payload.GetRawText())!.AsObject();
-                var definitions = !tools.Entries.Any() ? new JsonArray() : configuration.Protocol switch
+                if (tools is not null)
                 {
-                    ProviderProtocol.OpenAiResponses => OpenAiResponsesRequest.CompileTools(tools.Definitions()),
-                    ProviderProtocol.Anthropic => AnthropicRequest.CompileTools(tools.Definitions()),
-                    ProviderProtocol.Gemini => GeminiRequest.CompileTools(tools.Definitions()),
-                    _ => tools.Definitions()
-                };
-                foreach (var hosted in tools.Hosted)
-                {
-                    if (configuration.ToolsDisabled) break; // Hosted tools could execute at the provider.
-                    if (hosted?["type"]?.GetValue<string>() == "deepseek_web_search" && definitions.Count != 0 &&
-                        (payload["thinking"] as JsonObject)?["type"]?.GetValue<string>() != "enabled") continue;
-                    definitions.Add(hosted?.DeepClone());
+                    var definitions = !tools.Entries.Any() ? new JsonArray() : configuration.Protocol switch
+                    {
+                        ProviderProtocol.OpenAiResponses => OpenAiResponsesRequest.CompileTools(tools.Definitions()),
+                        ProviderProtocol.Anthropic => AnthropicRequest.CompileTools(tools.Definitions()),
+                        ProviderProtocol.Gemini => GeminiRequest.CompileTools(tools.Definitions()),
+                        _ => tools.Definitions()
+                    };
+                    foreach (var hosted in tools.Hosted)
+                    {
+                        if (configuration.ToolsDisabled) break; // Hosted tools could execute at the provider.
+                        if (hosted?["type"]?.GetValue<string>() == "deepseek_web_search" && definitions.Count != 0 &&
+                            (payload["thinking"] as JsonObject)?["type"]?.GetValue<string>() != "enabled") continue;
+                        definitions.Add(hosted?.DeepClone());
+                    }
+                    if (definitions.Count != 0) payload["tools"] = definitions;
+                    else payload.Remove("tools");
                 }
-                if (definitions.Count != 0) payload["tools"] = definitions;
-                else payload.Remove("tools");
-                return new OpenAiChatRequest(configuration.Endpoint, System.Text.Json.JsonSerializer.SerializeToElement(payload),
-                    configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
+                return await OpenAiChatContext.FinalizeRequestAsync(imagePass, payload, identity.ConversationId, token).ConfigureAwait(false);
             }
             OpenAiChatRequest initial;
             try { initial = await Compile(context.CancellationToken).ConfigureAwait(false); }
-            catch (Exception error) when (error is TranscriptionException or CompactCapacityException)
+            catch (Exception error) when (error is TranscriptionException or CompactCapacityException or IOException)
             {
                 var rejected = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(
                     effect, ProviderPassResult.Failed)).ConfigureAwait(false);
                 RequireEffect<RunEffect.ProviderPassAccepted>(rejected, context);
                 var failure = new ProviderOutputAccumulator { Transcriptions = imagePass.PassTranscription?.Segments };
-                failure.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, error.Message)));
+                var kind = error is IOException ? ProviderFailureKind.Api : ProviderFailureKind.Protocol;
+                failure.Accept(new ProviderStreamEvent.Failed(new(kind, error.Message)));
                 return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, failure.Snapshot());
             }
             bool first = true;
@@ -67,7 +68,8 @@ public sealed partial class OpenAiChatGeneration
                 return Compile(token);
             }
             var output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
-                retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments).ConfigureAwait(false);
+                retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments,
+                reauthorize: imagePass.AccountTransport?.ReauthorizeAsync).ConfigureAwait(false);
             var snapshot = output.Snapshot().Element;
             var hasText = snapshot.TryGetProperty("text", out var text) && !string.IsNullOrWhiteSpace(text.GetString());
             var hasThought = snapshot.TryGetProperty("thoughts", out var thought) && !string.IsNullOrWhiteSpace(thought.GetString());

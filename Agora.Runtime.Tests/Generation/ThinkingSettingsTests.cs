@@ -96,13 +96,31 @@ public sealed class ThinkingSettingsTests
     [Theory]
     [InlineData(ProviderProtocol.OpenAiChat, "https://dashscope.aliyuncs.com/v1/chat/completions", "qwq-plus", "medium")]
     [InlineData(ProviderProtocol.OpenAiChat, "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-120b", "medium")]
-    [InlineData(ProviderProtocol.Ollama, "http://127.0.0.1:1/chat", "gpt-oss:20b", "medium")]
-    [InlineData(ProviderProtocol.Anthropic, "http://127.0.0.1:1/chat", "claude-mythos-5", "medium")]
-    [InlineData(ProviderProtocol.Anthropic, "http://127.0.0.1:1/chat", "claude-opus-5", "xhigh")]
-    public void ImpossibleOffSettingsFailLocally(ProviderProtocol protocol, string endpoint, string model, string effort)
+    [InlineData(ProviderProtocol.Anthropic, "http://127.0.0.1:1/messages", "claude-opus-5-5", "max")]
+    [InlineData(ProviderProtocol.OpenAiChat, "https://api.openai.com/v1/chat/completions", "gpt-6-astra", "max")]
+    public void AlwaysOnModelsResolveToLowestValidSettingInsteadOfThrowing(ProviderProtocol protocol, string endpoint, string model, string effort)
     {
         var configuration = new OpenAiChatConfiguration(new(endpoint), model, protocol: protocol);
-        Assert.Throws<ArgumentException>(() => configuration.ApplyGenerationControls(new(), new(false, effort), true));
+        var options = new JsonObject();
+        configuration.ApplyGenerationControls(options, new(false, effort), true);
+        if (protocol == ProviderProtocol.OpenAiChat && endpoint.Contains("dashscope", StringComparison.Ordinal))
+        {
+            Assert.True(options["enable_thinking"]!.GetValue<bool>());
+        }
+        else if (protocol == ProviderProtocol.OpenAiChat && endpoint.Contains("groq", StringComparison.Ordinal))
+        {
+            Assert.Equal("low", options["reasoning_effort"]!.GetValue<string>());
+            Assert.False(options["include_reasoning"]!.GetValue<bool>());
+        }
+        else if (protocol == ProviderProtocol.Anthropic)
+        {
+            Assert.Equal("adaptive", options["thinking"]!["type"]!.GetValue<string>());
+            Assert.Equal("low", options["output_config"]!["effort"]!.GetValue<string>());
+        }
+        else
+        {
+            Assert.Equal("low", options["reasoning_effort"]!.GetValue<string>());
+        }
     }
 
     [Theory]
@@ -118,15 +136,165 @@ public sealed class ThinkingSettingsTests
         Assert.Equal(expected, OpenAiChatConfiguration.MappedServiceTier(tier, model, official));
 
     [Fact]
-    public void UnknownChatRelayAndExplicitNativeOptionsRemainUnchanged()
+    public void UnknownChatRelayIsPermissiveAndExplicitNativeOptionsRemainUnchanged()
     {
         var configuration = new OpenAiChatConfiguration(new("http://127.0.0.1:1/chat"), "unknown");
+        var controls = configuration.ControlsFor(new());
+        Assert.True(controls.Thinking);
+        Assert.True(controls.CanDisable);
+        Assert.True(controls.Budget);
+        Assert.Equal(DesktopThinkingOptions.Efforts, controls.Efforts);
+
         var options = new JsonObject();
-        configuration.ApplyGenerationControls(options, new(), true);
-        Assert.Empty(options);
-        options["reasoning_effort"] = "low";
-        configuration.ApplyGenerationControls(options, new(Effort: "max"), true);
-        Assert.Equal("low", options["reasoning_effort"]!.GetValue<string>());
+        configuration.ApplyGenerationControls(options, new(Effort: "high", BudgetEnabled: true, BudgetTokens: 2048), true);
+        Assert.Equal("high", options["reasoning_effort"]!.GetValue<string>());
+        Assert.Equal(2048, options["thinking_budget"]!.GetValue<int>());
+
+        var explicitOptions = new JsonObject { ["reasoning_effort"] = "low" };
+        configuration.ApplyGenerationControls(explicitOptions, new(Effort: "max"), true);
+        Assert.Equal("low", explicitOptions["reasoning_effort"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Qwen38OnCompatibleRelayEmitsChatTemplateKwargsAndHonorsEffortVsBudget()
+    {
+        var chat = new OpenAiChatConfiguration(new("http://127.0.0.1:1/v1/chat/completions"), "Qwen/Qwen3.8-27B");
+        var on = new JsonObject();
+        chat.ApplyGenerationControls(on, new(Enabled: true, Effort: "high"), true);
+        Assert.Equal("xhigh", on["reasoning_effort"]!.GetValue<string>());
+        Assert.True(on["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
+        Assert.Equal("xhigh", on["chat_template_kwargs"]!["reasoning_effort"]!.GetValue<string>());
+
+        var off = new JsonObject();
+        chat.ApplyGenerationControls(off, new(Enabled: false, Effort: "high"), true);
+        Assert.Equal("none", off["reasoning_effort"]!.GetValue<string>());
+        Assert.False(off["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
+        Assert.Null(off["chat_template_kwargs"]!["reasoning_effort"]);
+
+        var budget = new JsonObject();
+        chat.ApplyGenerationControls(budget, new(Enabled: true, Effort: "high", BudgetEnabled: true, BudgetTokens: 4096), true);
+        Assert.False(budget.ContainsKey("reasoning_effort"));
+        Assert.Equal(4096, budget["thinking_budget"]!.GetValue<int>());
+        Assert.True(budget["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
+        Assert.Null(budget["chat_template_kwargs"]!["reasoning_effort"]);
+    }
+
+    [Fact]
+    public void IntrinsicCapabilityMatrixMatchesAndroidAcrossTransportsAndNormalizedIds()
+    {
+        ThinkingProviderFamily[] sharedFamilies =
+        [
+            ThinkingProviderFamily.OpenAiCompatible,
+            ThinkingProviderFamily.OpenRouter,
+            ThinkingProviderFamily.OpenAi,
+            ThinkingProviderFamily.Anthropic,
+            ThinkingProviderFamily.Gemini
+        ];
+        (string Id, bool Off, string Efforts, bool Budget, bool Sampling)[] rows =
+        [
+            ("glm-5.3", false, "low high max", false, true),
+            ("glm-5.3-flash", false, "low high max", false, true),
+            ("glm-5.3-flashx", false, "low high max", false, true),
+            ("glm-5.2", true, "high max", false, true),
+            ("qwen3.8-27b", true, "low medium xhigh", true, true),
+            ("qwen3.8-flash-next", true, "low medium xhigh", true, true),
+            ("qwen3.8-flash", true, "low medium xhigh", true, true),
+            ("qwen3.8-max-preview", true, "low medium xhigh", true, true),
+            ("qwen3.8-omni-flash", true, "low medium xhigh", true, true),
+            ("qwen3.8-2.4t-a95b", false, "low medium xhigh", true, true),
+            ("deepseek-v4-flash", true, "low high max", false, true),
+            ("deepseek-v4.1-pro", true, "low high max", false, true),
+            ("kimi-k3", false, "low high max", false, true),
+            ("kimi-k3.1-pro", false, "low high max", false, true),
+            ("doubao-seed-2.1-pro", true, "low medium high", false, true),
+            ("doubao-seed-evolving", true, "low medium high", false, true),
+            ("minimax-m3.1-flash", false, "low medium high xhigh max", false, true),
+            ("minimax-m3", true, "", false, true),
+            ("gpt-6.1-sol", false, "low medium high xhigh max", false, true),
+            ("gpt-6.1-terra", true, "none low medium high xhigh max", false, true),
+            ("gpt-6.2-sol", false, "low medium high xhigh max", false, true),
+            ("gpt-6.2-astra", false, "low medium high xhigh max", false, true),
+            ("gpt-6.3-astra", false, "low medium high xhigh max", false, true),
+            ("claude-opus-5.5", false, "low medium high xhigh max", false, false),
+            ("claude-sonnet-5-5", false, "low medium high xhigh max", false, false),
+            ("claude-fable-5.1", false, "low medium high xhigh max", false, false),
+            ("claude-haiku-5.5", true, "low medium high xhigh max", false, false),
+            ("gemini-4-argon", false, "low medium high", false, true),
+            ("gemini-3.8-flash", false, "low medium high", false, true),
+            ("gemini-3.6-flash", false, "minimal low medium high", false, true),
+            ("gemini-3.5-flash", false, "minimal low medium high", false, true),
+            ("gemini-3.5-flash-lite", false, "minimal low medium high", false, true),
+            ("grok-4.7", false, "low medium high xhigh", false, true),
+            ("grok-4.6", false, "low medium high xhigh", false, true),
+            ("grok-4.5", false, "low medium high", false, true),
+            ("step-5-preview", true, "low medium high", false, true),
+            ("step-3.7-flash", true, "low medium high", false, true)
+        ];
+
+        foreach (var row in rows)
+        {
+            string[] expectedEfforts = row.Efforts.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var family in sharedFamilies)
+            {
+                string[] variants = [row.Id, $"Provider/{row.Id.ToUpperInvariant()}-261026", $"provider/{row.Id.Replace('.', '-')}-2026-10-26:latest"];
+                foreach (var id in variants)
+                {
+                    var actual = ModelThinkingCapabilities.ForModel(family, id);
+                    Assert.Equal(row.Off, actual.CanDisableThinking);
+                    Assert.Equal(expectedEfforts, actual.Efforts);
+                    Assert.Equal(row.Budget, actual.SupportsThinkingBudget);
+                    Assert.Equal(row.Sampling, actual.SupportsSamplingParams);
+                    if (row.Budget) Assert.False(actual.SupportsEffortWithBudget);
+                }
+            }
+        }
+
+        // Qwen endpoint retains its distinct off policy for kimi-k3 and qwen3.8-2.4t-a95b.
+        foreach (string id in new[] { "kimi-k3", "qwen3.8-2.4t-a95b" })
+        {
+            Assert.True(ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.Qwen, id).CanDisableThinking);
+            Assert.False(ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.OpenAiCompatible, id).CanDisableThinking);
+        }
+
+        // OpenAI Responses persistent reasoning for gpt-6.3-astra only.
+        var persistentCap = ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.OpenAi, "gpt-6.3-astra", responsesApi: true);
+        Assert.Contains(DesktopThinkingOptions.PersistentEffort, persistentCap.Efforts);
+        Assert.DoesNotContain(DesktopThinkingOptions.PersistentEffort,
+            ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.OpenAi, "gpt-6.3-astra", responsesApi: false).Efforts);
+        Assert.DoesNotContain(DesktopThinkingOptions.PersistentEffort,
+            ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.OpenAiCompatible, "gpt-6.3-astra", responsesApi: true).Efforts);
+
+        var persistentConfig = new OpenAiChatConfiguration(new("https://api.openai.com/v1/responses"), "gpt-6.3-astra", protocol: ProviderProtocol.OpenAiResponses);
+        var persistentBody = new JsonObject();
+        persistentConfig.ApplyGenerationControls(persistentBody, new(Enabled: true, Effort: DesktopThinkingOptions.PersistentEffort), true);
+        Assert.False(persistentBody["store"]!.GetValue<bool>());
+        Assert.Equal("24h", persistentBody["reasoning"]!["experimental"]!["persistent"]!["deadline"]!.GetValue<string>());
+        Assert.Equal("reasoning.encrypted_content", persistentBody["include"]![0]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void DeepSeekAccountSupportsDeepSeekSearchAndThinking()
+    {
+        var config = new OpenAiChatConfiguration(new("https://api.deepseek.com/chat/completions"), "DeepSeek Account:deepseek-flash", apiModel: "deepseek-flash");
+        Assert.True(config.SupportsDeepSeekSearch);
+        var options = new JsonObject();
+        config.ApplyGenerationControls(options, new(Enabled: true, Effort: "medium"), true);
+        Assert.Equal("enabled", options["thinking"]!["type"]!.GetValue<string>());
+        Assert.Equal("high", options["reasoning_effort"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void OpenRouterUsesReasoningObjectShape()
+    {
+        var config = new OpenAiChatConfiguration(new("https://openrouter.ai/api/v1/chat/completions"), "anthropic/claude-opus-5-5");
+        var on = new JsonObject();
+        config.ApplyGenerationControls(on, new(Enabled: true, Effort: "high"), true);
+        Assert.Equal("high", on["reasoning"]!["effort"]!.GetValue<string>());
+
+        var offConfig = new OpenAiChatConfiguration(new("https://openrouter.ai/api/v1/chat/completions"), "custom/model");
+        var off = new JsonObject();
+        offConfig.ApplyGenerationControls(off, new(Enabled: false), true);
+        Assert.False(off["reasoning"]!["enabled"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -159,10 +327,11 @@ public sealed class ThinkingSettingsTests
     }
 
     [Theory]
-    [InlineData("claude-sonnet-5")]
-    [InlineData("claude-opus-5")]
-    [InlineData("claude-sonnet-4-6")]
-    public void AdaptiveFamiliesDoNotBecomeManualWhenGlobalBudgetIsEnabled(string model)
+    [InlineData("claude-sonnet-5-5")]
+    [InlineData("claude-opus-5-5")]
+    [InlineData("claude-fable-5-1")]
+    [InlineData("claude-haiku-5-5")]
+    public void DocumentedAdaptiveClaude55ModelsDoNotBecomeManualWhenGlobalBudgetIsEnabled(string model)
     {
         var configuration = new OpenAiChatConfiguration(new("http://127.0.0.1:1/messages"), model, protocol: ProviderProtocol.Anthropic);
         var options = new JsonObject();
@@ -172,16 +341,20 @@ public sealed class ThinkingSettingsTests
         Assert.Equal("high", options["output_config"]!["effort"]!.GetValue<string>());
     }
 
-    [Theory]
-    [InlineData("claude-sonnet-4-5")]
-    [InlineData("claude-3-5-sonnet-20241022")]
-    public void LegacyThinkingOffOmitsCurrentDisabledShape(string model)
+    [Fact]
+    public void LegacyClaude35OmitsThinkingAndClaude45UsesDisabledShapeWhenOff()
     {
-        var configuration = new OpenAiChatConfiguration(new("http://127.0.0.1:1/messages"), model, protocol: ProviderProtocol.Anthropic);
-        var options = new JsonObject();
-        configuration.ApplyGenerationControls(options, new(Enabled: false), true);
-        Assert.False(options.ContainsKey("thinking"));
-        Assert.False(options.ContainsKey("output_config"));
+        var claude35 = new OpenAiChatConfiguration(new("http://127.0.0.1:1/messages"), "claude-3-5-sonnet-20241022", protocol: ProviderProtocol.Anthropic);
+        var options35 = new JsonObject();
+        claude35.ApplyGenerationControls(options35, new(Enabled: false), true);
+        Assert.False(options35.ContainsKey("thinking"));
+        Assert.False(options35.ContainsKey("output_config"));
+
+        var claude45 = new OpenAiChatConfiguration(new("http://127.0.0.1:1/messages"), "claude-sonnet-4-5", protocol: ProviderProtocol.Anthropic);
+        var options45 = new JsonObject();
+        claude45.ApplyGenerationControls(options45, new(Enabled: false), true);
+        Assert.Equal("disabled", options45["thinking"]!["type"]!.GetValue<string>());
+        Assert.False(options45.ContainsKey("output_config"));
     }
 
     [Fact]

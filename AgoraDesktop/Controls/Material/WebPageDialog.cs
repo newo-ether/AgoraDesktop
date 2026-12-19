@@ -51,7 +51,9 @@ public class WebPageDialog : Grid
         Surface.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
         Children.Add(_scrim); Children.Add(Surface);
         _scrim.PointerPressed += (_, e) => { Dismiss(); e.Handled = true; };
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Dismiss(); if (e.Key != Key.Tab) e.Handled = true; };
+        // Consume only Escape. Marking any other KeyDown as handled makes Avalonia drop the
+        // WM_CHAR that follows it, which would silently block typing in the dialog's fields.
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) { Dismiss(); e.Handled = true; } };
         SizeChanged += (_, _) => Resize();
         AttachedToVisualTree += (_, _) => { Resize(); Animate(false); };
         DetachedFromVisualTree += (_, _) => _motion?.Stop();

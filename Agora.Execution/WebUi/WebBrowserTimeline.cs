@@ -29,8 +29,7 @@ internal sealed partial class WebBrowserSession
         bool sheet = appearance.ThinkingDisplay == "bottom_sheet" && appearance.ToolDisplay != "timeline";
         bool grouped = appearance.ToolDisplay != "timeline";
         var language = ToolStrings.Language(Text(runtime.Settings.Read().Element, "appLanguage"));
-        var parts = ToolCards.Parts(row).Where(s => ToolCards.IsDetail(s) ||
-            Text(s, "type") == "answer" && !string.IsNullOrWhiteSpace(Text(s, "content"))).ToList();
+        var parts = ToolCards.Parts(row).ToList();
         if (!parts.Any(ToolCards.IsDetail)) return new(false, sheet, [], null, false);
         bool ordered = parts.Any(ToolCards.IsImage) || (!sheet && appearance.ToolDisplay != "compact");
         var details = grouped ? [] : parts.Where(ToolCards.IsDetail).ToArray();
@@ -38,8 +37,9 @@ internal sealed partial class WebBrowserSession
         var blocks = new List<object>();
         int detailIndex = 0, offset = 0, cursor = 0;
         bool afterAnswer = false;
+        int lastVisible = parts.FindLastIndex(s => ToolCards.IsVisibleAnswer(s) || ToolCards.IsDetail(s));
 
-        object Group(List<JsonElement> members, bool current, bool collapsed)
+        object Group(List<JsonElement> members, bool current, bool autoActive, bool collapsed)
         {
             int first = detailIndex;
             detailIndex += members.Count;
@@ -48,46 +48,56 @@ internal sealed partial class WebBrowserSession
             return new
             {
                 key = collapsed ? "thinking" : "group:" + first, title, liveBaseMs, icon = active ? "LOADING" : icon,
-                autoExpansionActive = active && !collapsed, precededByAnswer = afterAnswer,
+                autoExpansionActive = live && autoActive && !collapsed, precededByAnswer = afterAnswer,
                 imageDetailIndex = ToolCards.IsImage(members[^1]) ? detailIndex - 1 : (int?)null,
                 items = members.Select((s, i) => Detail(s, first + i, active && i == members.Count - 1, language, runtime.Paths.Root, members, i)).ToArray()
             };
         }
 
-        if (!ordered) return new(false, sheet, blocks, Group(parts.Where(ToolCards.IsDetail).ToList(), raw.Length == 0, true), true);
+        if (!ordered) return new(false, sheet, blocks, Group(parts.Where(ToolCards.IsDetail).ToList(), raw.Length == 0, false, true), true);
         while (cursor < parts.Count)
         {
             int index = cursor;
-            if (!ToolCards.IsDetail(parts[index]))
+            if (Text(parts[index], "type") == "answer")
             {
                 string answer = Text(parts[cursor++], "content") ?? "";
                 if (!string.IsNullOrWhiteSpace(answer))
                 {
                     blocks.Add(new { type = "answer", index, text = WebText(answer, sources, offset),
-                        sourceStart = offset, sourceLength = answer.Length, streaming = live && cursor == parts.Count });
+                        sourceStart = offset, sourceLength = answer.Length, streaming = live && index == lastVisible });
                     afterAnswer = true;
                 }
                 offset += answer.Length;
                 continue;
             }
-            var run = new List<JsonElement>();
-            while (cursor < parts.Count && ToolCards.IsDetail(parts[cursor]))
-            {
-                run.Add(parts[cursor++]);
-                if (ToolCards.IsImage(run[^1])) break;
-            }
+            if (!ToolCards.IsDetail(parts[index])) { cursor++; continue; }
             if (grouped)
-                blocks.Add(new { type = "group", group = Group(run, cursor == parts.Count, false) });
+            {
+                int blockEnd = ToolCards.GroupedInfoBlockEndExclusive(parts, index);
+                var run = new List<JsonElement>();
+                for (int i = index; i < blockEnd; i++)
+                    if (ToolCards.IsDetail(parts[i])) run.Add(parts[i]);
+                cursor = blockEnd;
+                blocks.Add(new { type = "group", group = Group(run, blockEnd > lastVisible, blockEnd == parts.Count, false) });
+                afterAnswer = false;
+            }
             else
-                for (int i = 0; i < run.Count; i++)
+            {
+                int ordinal = detailIndex++;
+                string groupPosition = ToolCards.TimelineSegmentGroupPosition(parts, index) switch
                 {
-                    int ordinal = detailIndex++;
-                    blocks.Add(new { type = "card", item = Detail(run[i], ordinal, live && index + i == parts.Count - 1,
-                            language, runtime.Paths.Root, details, ordinal),
-                        precededByAnswer = i == 0 && afterAnswer,
-                        groupPosition = run.Count == 1 ? "SINGLE" : i == 0 ? "FIRST" : i == run.Count - 1 ? "LAST" : "MIDDLE" });
-                }
-            afterAnswer = false;
+                    SegmentGroupPosition.First => "FIRST",
+                    SegmentGroupPosition.Middle => "MIDDLE",
+                    SegmentGroupPosition.Last => "LAST",
+                    _ => "SINGLE"
+                };
+                blocks.Add(new { type = "card", item = Detail(parts[index], ordinal, live && index == lastVisible,
+                        language, runtime.Paths.Root, details, ordinal),
+                    precededByAnswer = afterAnswer,
+                    groupPosition });
+                cursor++;
+                afterAnswer = false;
+            }
         }
         return new(true, sheet, blocks, null, true);
     }

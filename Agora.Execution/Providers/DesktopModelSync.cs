@@ -89,6 +89,91 @@ public static class DesktopModelSync
             return new(models, null) { Capacities = capacities.Count == 0 ? null : capacities };
         }
     }
+
+    internal static async Task<DesktopModelFetchResult> FetchAccountAsync(
+        DesktopProviderInfo provider,
+        Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> resolveHeaders,
+        Func<CancellationToken, Task<bool>>? reauthorize,
+        HttpClient? http = null,
+        CancellationToken cancellationToken = default)
+    {
+        bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
+        string fallbackBase = isChatGpt ? "https://api.openai.com/v1" : "https://api.deepseek.com";
+        string baseUrl = string.IsNullOrWhiteSpace(provider.BaseUrl) ? fallbackBase : provider.BaseUrl.Trim().TrimEnd('/');
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) || baseUri.Scheme is not ("http" or "https"))
+            return new(null, "Set a valid base URL for this Provider.");
+        string url = baseUrl + "/models";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var requestUri) || requestUri.Scheme is not ("http" or "https"))
+            return new(null, "Set a valid base URL for this Provider.");
+
+        using var ownedClient = http is null
+            ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) }
+            : null;
+        http ??= ownedClient!;
+
+        bool reauthorized = false;
+        while (true)
+        {
+            IReadOnlyDictionary<string, string> headers;
+            try { headers = await resolveHeaders(cancellationToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return new(null, "The request was canceled."); }
+            catch (Exception failure) { return new(null, string.IsNullOrWhiteSpace(failure.Message) ? failure.GetType().Name : failure.Message); }
+
+            using var message = new HttpRequestMessage(HttpMethod.Get, requestUri);
+            foreach (var (k, v) in headers) message.Headers.TryAddWithoutValidation(k, v);
+
+            HttpResponseMessage response;
+            try { response = await http.SendAsync(message, cancellationToken).ConfigureAwait(false); }
+            catch (Exception failure)
+            {
+                return new(null, failure is OperationCanceledException ? "The request was canceled." : "The request failed: " + failure.GetType().Name);
+            }
+
+            using (response)
+            {
+                if ((int)response.StatusCode == 401 && !reauthorized && reauthorize is not null)
+                {
+                    reauthorized = true;
+                    if (await reauthorize(cancellationToken).ConfigureAwait(false))
+                        continue;
+                }
+                if (!response.IsSuccessStatusCode)
+                    return new(null, "The Provider returned HTTP " + (int)response.StatusCode + ".");
+
+                JsonNode? json;
+                try { json = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)); }
+                catch (Exception) { return new(null, "The Provider returned an unreadable model list."); }
+
+                if (json is not JsonObject parsed)
+                    return new(null, "The Provider did not return a model list.");
+
+                if (isChatGpt)
+                {
+                    var models = ChatGptResponsesAdapter.ParseModels(parsed);
+                    if (models.Count == 0) return new(null, "The Provider did not return a model list.");
+                    return new(models, null);
+                }
+
+                if (parsed["data"] is not JsonArray array)
+                    return new(null, "The Provider did not return a model list.");
+                var ids = array.OfType<JsonObject>()
+                    .Select(item => item["id"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "")
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(id => id, StringComparer.Ordinal)
+                    .ToList();
+                if (ids.Count == 0) return new(null, "The Provider did not return a model list.");
+                var capacities = new Dictionary<string, ModelCapacity>(StringComparer.Ordinal);
+                foreach (var item in array.OfType<JsonObject>())
+                {
+                    if (item["id"] is JsonValue v && v.TryGetValue<string>(out var id) && !string.IsNullOrWhiteSpace(id)
+                        && ModelCapacity.FromCatalog(item) is { } capacity)
+                        capacities[id] = capacity;
+                }
+                return new(ids, null) { Capacities = capacities.Count == 0 ? null : capacities };
+            }
+        }
+    }
 }
 
 public sealed partial class DesktopRuntime

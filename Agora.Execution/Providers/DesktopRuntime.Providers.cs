@@ -15,6 +15,9 @@ public sealed record DesktopProviderInfo(string Name, ProviderProtocol Protocol,
     /// <summary>Custom providers and the local runner are configured by their base URL; the key-based
     /// built-ins are configured by having a key. Mirrors the phone's providerStatus rules.</summary>
     public bool IsUrlConfigured => !BuiltIn || Protocol == ProviderProtocol.Ollama;
+
+    /// <summary>Built-in sign-in providers authenticate through a browser OAuth session instead of API keys.</summary>
+    public bool IsAccountProvider => BuiltIn && DesktopProviderCatalog.IsAccountProvider(Name);
 }
 
 /// <summary>A selectable built-in provider the desktop can configure: display name, default base URL and wire protocol.</summary>
@@ -50,6 +53,11 @@ public sealed partial class DesktopRuntime
     {
         try
         {
+            if (provider.IsAccountProvider && GetAccount(provider.Name) is { } account)
+            {
+                var state = account.State;
+                return state.SignedIn ? (true, state.Account ?? "Signed in") : (false, "Not signed in");
+            }
             if (provider.IsUrlConfigured)
                 return provider.BaseUrl.Trim() is { Length: > 0 } url ? (true, url) : (false, "Not configured");
             return GetProviderKey(provider.Name) is { Length: > 0 } ? (true, "API key") : (false, "Not configured");
@@ -122,6 +130,8 @@ public sealed partial class DesktopRuntime
 
     public void DeleteProvider(string name)
     {
+        if (DesktopProviderCatalog.IsAccountProvider(name))
+            CancelAccountAction(name);
         lock (automationGate)
         {
             var providers = ReadProviders().ToList();
