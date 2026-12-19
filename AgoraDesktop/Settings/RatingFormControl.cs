@@ -136,7 +136,7 @@ internal sealed class RatingFormControl : StackPanel
             }
             PaintCount(text.Length);
         };
-        Children.Add(new WebOutlinedField(Get("Comment (optional)"), commentField, floating: true) { Margin = new Thickness(0, 8, 0, 0) });
+        Children.Add(new WebOutlinedField(Get("Comment (optional)"), commentField, floating: true, labelTop: true) { Margin = new Thickness(0, 8, 0, 0) });
         commentCount = new TextBlock { Name = "RatingCommentCount", FontSize = 11, LineHeight = 16,
             HorizontalAlignment = HorizontalAlignment.Stretch, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 2, 0, 12) };
         Children.Add(commentCount);
@@ -183,6 +183,7 @@ internal sealed class RatingFormControl : StackPanel
     private TextBox FieldInput(string name, bool singleLine) => new MaterialTextField
     {
         Name = name, FontSize = 16, Padding = new Thickness(15, singleLine ? 0 : 12),
+        AcceptsReturn = !singleLine,
         TextWrapping = singleLine ? TextWrapping.NoWrap : TextWrapping.Wrap,
         MinHeight = singleLine ? 56 : 104, MaxHeight = singleLine ? 56 : 152,
         VerticalContentAlignment = singleLine ? VerticalAlignment.Center : VerticalAlignment.Top

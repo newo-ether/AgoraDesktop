@@ -17,16 +17,18 @@ internal sealed class WebOutlinedField : Grid
     private readonly TextBlock caption;
     private readonly Control field;
     private readonly double labelInset;
+    private readonly bool labelTop;
     private bool expanded;
     private bool invalid;
     private bool floating;
     private double labelProgress;
     private FrameTimer? labelMotion;
 
-    public WebOutlinedField(string label, Control field, bool floating = false, double labelInset = 12)
+    public WebOutlinedField(string label, Control field, bool floating = false, double labelInset = 12, bool labelTop = false)
     {
         this.field = field;
         this.labelInset = labelInset;
+        this.labelTop = labelTop;
         Margin = new Thickness(0, 8, 0, 0);
         AutomationProperties.SetName(field, label);
         outline = new Border { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), IsHitTestVisible = false };
@@ -97,7 +99,7 @@ internal sealed class WebOutlinedField : Grid
         if (!floating) return;
         notch.VerticalAlignment = VerticalAlignment.Top;
         double height = Bounds.Height > 0 ? Bounds.Height : MinHeight > 0 ? MinHeight : 56;
-        double restTop = (height - 24) / 2;
+        double restTop = labelTop ? 12 : (height - 24) / 2;
         // One continuous interpolation so the last frame lands exactly on the resting notched
         // style: a transform-based mid state swapped for a different font size at p = 1 jumped.
         double p = Math.Clamp(labelProgress, 0, 1);
