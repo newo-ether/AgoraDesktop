@@ -92,8 +92,13 @@ public sealed class PeerInteropTests
         string initial = Read("root");
         var original = f.Store.FullSync(pair).Single(e => e.Value == initial).Key;
         await Wait(() => resumed.ChatStatus(original) == "Synced");
+        var delivered = resumed.Details(original);
+        Assert.NotNull(delivered?.LastSynced);
+        resumed.Retry(original);
+        Assert.Equal(delivered, resumed.Details(original));
         f.Branch(pair, "continuous test", "automatic response", "desktop branch", original);
         await Wait(() => resumed.ChatStatus(original) == "Some chats pending");
+        Assert.Equal(delivered.LastSynced, resumed.Details(original)?.LastSynced);
         Send("added", "ok");
         await Await("continuous");
         await Wait(() => resumed.ChatStatus(original) == "Synced");

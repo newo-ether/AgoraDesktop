@@ -114,7 +114,7 @@ public sealed partial class PeerSyncService : IDisposable
                 else store.UnshareSync(pair, id);
                 RefreshGrants(pair);
                 if (share) MarkDirty(id);
-                if (Enabled) Status = "Some chats pending";
+                if (Status == "Synced") Status = "Some chats pending";
             }
             NotifyChanged();
         });
@@ -165,7 +165,8 @@ public sealed partial class PeerSyncService : IDisposable
     {
         lock (gate)
         {
-            if (token.IsCancellationRequested || status == Status) return;
+            // Two reconnect attempts can both fail after publishing progress for individual chats.
+            if (token.IsCancellationRequested || (status == Status && status != "Connection failed")) return;
             Status = status;
             if (status is "Connection failed" or "Waiting for phone")
                 foreach (var item in chatStates.Values) item.Dirty();

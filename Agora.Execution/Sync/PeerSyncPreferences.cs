@@ -4,7 +4,11 @@ using static Agora.Execution.Sync.Wire;
 namespace Agora.Execution.Sync;
 
 public sealed record PeerChatDetails(string Status, string? Failure, DateTimeOffset? LastSynced,
-    int? Files, long? Bytes);
+    int? Files, long? Bytes)
+{
+    public bool CanRetry => Status == "Sync blocked" && Failure != "busy";
+    public bool DevicePaused { get; init; }
+}
 
 public sealed partial class PeerSyncService
 {
@@ -32,21 +36,15 @@ public sealed partial class PeerSyncService
         });
     }
 
-    public PeerChatDetails? Details(string id)
-    {
-        lock (gate)
-        {
-            if (!chatStates.TryGetValue(id, out var grant)) return null;
-            return new(ChatStatus(id), grant.Failure, grant.LastSynced, grant.Files, grant.Bytes);
-        }
-    }
+    public PeerChatDetails? Details(string id) => visible.GetValueOrDefault(id);
 
     // Desktop is the listener. Retry invalidates this receipt for the next authenticated exchange.
     public void Retry(string id)
     {
         lock (gate)
         {
-            if (disposed || !Enabled || !chatStates.TryGetValue(id, out var grant)) return;
+            if (disposed || !Enabled || !chatStates.TryGetValue(id, out var grant) || grant.Paused ||
+                grant.State != "Sync blocked" || grant.Failure == "busy" || Details(id)?.CanRetry != true) return;
             grant.Dirty();
             if (Status == "Synced") Status = "Some chats pending";
         }

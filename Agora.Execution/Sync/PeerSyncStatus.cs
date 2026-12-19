@@ -31,18 +31,26 @@ public sealed partial class PeerSyncService
     private readonly Dictionary<string, Grant> chatStates = new();
 
     // Drawer virtualization must never wait on an in-progress database or file operation.
-    private volatile Dictionary<string, string> visible = new();
-    public string ChatStatus(string conversationId) => visible.GetValueOrDefault(conversationId, "");
+    private volatile Dictionary<string, PeerChatDetails> visible = new();
+    public string ChatStatus(string conversationId) => Details(conversationId)?.Status ?? "";
 
     private void NotifyChanged()
     {
         lock (gate)
         {
             bool offline = Status is "Waiting for phone" or "Connection failed" or "Connecting";
-            visible = chatStates.ToDictionary(x => x.Key, x => !Enabled || x.Value.Paused ? "Paused" :
-                offline && x.Value.State is not ("Transferring attachments" or "Syncing")
-                    ? "Waiting for phone" : x.Value.State == "Synced" && lifePending.Contains(x.Value.Root)
-                        ? "Some chats pending" : x.Value.State);
+            visible = chatStates.ToDictionary(x => x.Key, x =>
+            {
+                var grant = x.Value;
+                string status = !Enabled || grant.Paused ? "Paused" :
+                    offline && grant.State is not ("Transferring attachments" or "Syncing")
+                        ? "Waiting for phone" : grant.State == "Synced" && lifePending.Contains(grant.Root)
+                            ? "Some chats pending" : grant.State;
+                return new PeerChatDetails(status, grant.Failure, grant.LastSynced, grant.Files, grant.Bytes)
+                {
+                    DevicePaused = !Enabled && !grant.Paused
+                };
+            });
         }
         Changed?.Invoke();
     }
@@ -118,7 +126,7 @@ public sealed partial class PeerSyncService
             {
                 token.ThrowIfCancellationRequested();
                 var item = service.chatStates.Values.FirstOrDefault(x => x.Root == root);
-                if (item == null) return;
+                if (item == null || versions.TryGetValue(root, out var sentVersion) && item.Version != sentVersion) return;
                 if (status == "Sync blocked")
                 {
                     rejected.Add(root);
@@ -133,7 +141,7 @@ public sealed partial class PeerSyncService
                 }
                 else if (status == "Synced")
                 {
-                    if (!versions.TryGetValue(root, out long version) || item.Version != version) return;
+                    if (!versions.ContainsKey(root)) return;
                     item.Confirmed = Environment.TickCount64;
                     item.LastSynced = DateTimeOffset.UtcNow;
                     item.Failure = null;
@@ -149,7 +157,8 @@ public sealed partial class PeerSyncService
             lock (service.gate)
             {
                 token.ThrowIfCancellationRequested();
-                service.Status = success && service.chatStates.Values.All(x => x.Paused || x.State == "Synced")
+                service.Status = success && service.lifePending.Count == 0 &&
+                    service.chatStates.Values.All(x => x.Paused || x.State == "Synced")
                     ? "Synced" : "Some chats pending";
             }
         }

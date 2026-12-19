@@ -63,7 +63,7 @@ public sealed partial class PeerSyncService
                 delivery.Invalidate(item.Root);
                 lifePending.Add(item.Root);
                 MarkDirty(id);
-                if (Enabled) Status = "Some chats pending";
+                if (Status == "Synced") Status = "Some chats pending";
             }
             RefreshGrants(pair);
         }
