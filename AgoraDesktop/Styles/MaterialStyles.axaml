@@ -366,7 +366,8 @@
 
   <!-- Capsule scrollbars: 12px gutter, 4px pill thumb, gray at 42/68/92% opacity.
        Thumb carries its own Border template because a type-keyed theme ControlTheme
-       otherwise overrides the local Background. -->
+       otherwise overrides the local Background. Keep insets inside the template. Track corrects
+       pointer movement against Thumb.Bounds on every arrange, so a Thumb margin causes drift. -->
   <Style Selector="ScrollBar:vertical">
       <Setter Property="Width" Value="12" />
       <Setter Property="Template">
@@ -391,10 +392,12 @@
                 </RepeatButton.Template>
               </RepeatButton>
             </Track.IncreaseButton>
-            <Thumb Width="4" Margin="0,4" MinHeight="40" CornerRadius="2">
+            <Thumb MinHeight="40" CornerRadius="2">
               <Thumb.Template>
                 <ControlTemplate>
-                  <Border Background="#8A8A8A" CornerRadius="{TemplateBinding CornerRadius}" />
+                  <Border Background="Transparent">
+                    <Border Width="4" Margin="0,4" Background="#8A8A8A" CornerRadius="{TemplateBinding CornerRadius}" />
+                  </Border>
                 </ControlTemplate>
               </Thumb.Template>
               <Thumb.Transitions>
@@ -430,10 +433,12 @@
                 </RepeatButton.Template>
               </RepeatButton>
             </Track.IncreaseButton>
-            <Thumb Height="4" Margin="4,0" MinWidth="40" CornerRadius="2">
+            <Thumb MinWidth="40" CornerRadius="2">
               <Thumb.Template>
                 <ControlTemplate>
-                  <Border Background="#8A8A8A" CornerRadius="{TemplateBinding CornerRadius}" />
+                  <Border Background="Transparent">
+                    <Border Height="4" Margin="4,0" Background="#8A8A8A" CornerRadius="{TemplateBinding CornerRadius}" />
+                  </Border>
                 </ControlTemplate>
               </Thumb.Template>
               <Thumb.Transitions>

@@ -39,6 +39,8 @@ public sealed class DesktopFormula : Control
                 if (adapted != formula) painter.LaTeX = adapted;
             }
             FormulaFonts.Apply(painter, formula);
+            if (painter.Content is { } math && formula.Contains(@"\underbrace", StringComparison.Ordinal))
+                UnderbraceMath.Prepare(math, painter);
             if (painter.Content is { } content && formula.Contains(@"\boxed", StringComparison.Ordinal))
             {
                 boxEm = (float)(textSize * 1.21);

@@ -64,6 +64,7 @@ public sealed class TestApplication : Application
             try
             {
                 CheckVariableFont();
+                await WindowTests.CheckFormulaAndScrollAsync();
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
                 await WindowTests.RunPeerListAsync(desktop, 1280);
