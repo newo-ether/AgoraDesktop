@@ -73,15 +73,20 @@ internal sealed class RatingFormControl : StackPanel
         Children.Add(Muted(new TextBlock { Name = "RatingCredit", Text = Get("Agora · Developed by newo-ether"),
             FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap }));
 
-        var projectRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+        // Compose's Row constrains the label so long project names wrap; a horizontal StackPanel
+        // measures its children unbounded and clipped the text at the dialog edge.
+        var projectRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var projectIcon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.OpenInNew),
             VerticalAlignment = VerticalAlignment.Center };
         projectIcon.Bind(WebIcon.ForegroundProperty, projectIcon.GetResourceObservable("Primary"));
         projectRow.Children.Add(projectIcon);
-        projectRow.Children.Add(new TextBlock { Name = "RatingProjectLabel", VerticalAlignment = VerticalAlignment.Center,
+        var projectLabel = new TextBlock { Name = "RatingProjectLabel", VerticalAlignment = VerticalAlignment.Center,
             Text = modifiedPackage ? Get("View Original Project") : Get("Original project: github.com/newo-ether/AgoraDesktop"),
-            FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium, LetterSpacing = .1 });
+            FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium, LetterSpacing = .1,
+            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        Grid.SetColumn(projectLabel, 1);
+        projectRow.Children.Add(projectLabel);
         var project = new MaterialButton { Name = "RatingProjectLink", Classes = { "textAction" }, Content = projectRow,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
             MinHeight = 40, Padding = new Thickness(12, 0), Margin = new Thickness(0, 0, 0, 12) };
