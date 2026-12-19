@@ -25,6 +25,9 @@ public static partial class OpenAiChatContext
         body["model"] = configuration.ApiModel;
         body["stream"] = true;
         body["messages"] = messages;
+        // Mirrors BaseOpenAiProvider: the OpenAI Chat stream only reports usage when asked.
+        if (configuration.Protocol == ProviderProtocol.OpenAiChat)
+            body["stream_options"] = new JsonObject { ["include_usage"] = true };
         var chat = JsonSerializer.SerializeToElement(body);
         // Transcription and tool results can change the compiled input after admission.
         configuration.CheckCompactCapacity(chat, toolDefinitions);
@@ -140,9 +143,15 @@ public static partial class OpenAiChatContext
                 if (afterCompact && row.Role == StoredMessageRole.User) hasUserAfterCompact = true;
                 return;
             }
-            if (tools.Length != 0 && accountPendingTools && graph.Runs.Any(run => run.Id == row.RunId && run.IsLive))
+            // A live run only needs the archive form while a call still lacks its durable
+            // result. A committed round prices exactly like the settled request below,
+            // otherwise every tool result is counted twice while the run is in flight.
+            if (tools.Length != 0 && accountPendingTools && graph.Runs.Any(run => run.Id == row.RunId && run.IsLive) &&
+                !HasCompleteToolResults(graph, row, tools))
             {
-                Ordinary("assistant", Text(payload, "text") + "\n" + ArchivedTools(tools), row.Id);
+                if (row.Id.StartsWith("result_", StringComparison.Ordinal))
+                    Ordinary("user", string.Join("\n", tools.Select(tool => Text(tool, "toolResult"))), row.Id);
+                else Ordinary("assistant", Text(payload, "text") + "\n" + ArchivedTools(tools), row.Id);
                 return;
             }
             if (tools.Length != 0 && row.Role == StoredMessageRole.Model &&
@@ -356,6 +365,19 @@ public static partial class OpenAiChatContext
                 if (Text(tool, name) is { Length: > 0 } text) safe[name] = text;
         return safe;
     }));
+
+    private static bool HasCompleteToolResults(DurableGraphSnapshot graph, StoredMessage row, JsonElement[] tools)
+    {
+        foreach (var tool in tools)
+        {
+            var id = Text(tool, "toolCallId");
+            if (!graph.Messages.Any(result => result.ParentId == row.Id && result.RunId == row.RunId &&
+                result.Role == StoredMessageRole.User && result.Status == StoredMessageStatus.Success &&
+                ToolSegments(result.Payload.Element).Any(segment => Text(segment, "toolCallId") == id && segment.TryGetProperty("toolResult", out _))))
+                return false;
+        }
+        return true;
+    }
 
     private static bool IsInFlight(StoredMessageStatus status) => status is StoredMessageStatus.Sending or
         StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Transcribing;

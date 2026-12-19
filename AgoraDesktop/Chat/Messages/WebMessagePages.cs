@@ -29,9 +29,17 @@ public sealed class WebMessagePages
         (End < RoundCount ? _rows[_starts[End]].Id : "tail");
     public IReadOnlyList<StoredMessage> Rows => End > Start ? _rows[_starts[Start]..RowEnd(End - 1)] : [];
 
-    public void Update(string conversation, StoredMessage[] rows)
+    public void Update(string conversation, StoredMessage[] rows, IReadOnlyDictionary<string, int>? costs = null)
     {
         if (_conversation != conversation) { _conversation = conversation; _windows.Clear(); _costs.Clear(); }
+        // Token costs over the whole history are the heaviest part of paging.
+        // Callers prepare them off the UI thread alongside the store read.
+        if (costs is not null)
+            foreach (var row in rows)
+            {
+                if (_costs.TryGetValue(row.Id, out var cached) && cached.Row == row) continue;
+                if (costs.TryGetValue(row.Id, out var value)) _costs[row.Id] = (row, value);
+            }
         _rows = rows;
         _starts = rows.Select((row,index)=>(row,index)).Where(value=>value.index==0 || value.row.Role==StoredMessageRole.User).Select(value=>value.index).ToArray();
         var live = rows.Select(row=>row.Id).ToHashSet(StringComparer.Ordinal);
@@ -39,6 +47,13 @@ public sealed class WebMessagePages
         _windows.RemoveAll(window=>Resolve(window) is null);
         if (_windows.Count==0 && RoundCount>0) _windows.Add(Fit(0,RoundCount,false));
         ResolveRange();
+    }
+
+    public static Dictionary<string, int> EstimateCosts(IEnumerable<StoredMessage> rows)
+    {
+        var costs = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var row in rows) costs[row.Id] = EstimateCost(row);
+        return costs;
     }
 
     public bool Move(int direction)
@@ -98,8 +113,14 @@ public sealed class WebMessagePages
     private int Cost(StoredMessage row)
     {
         if (_costs.TryGetValue(row.Id,out var cached) && cached.Row==row) return cached.Cost;
-        long cost=ContextTokenEstimate.CountText(Text(row.Payload.Element,"text"));
-        if (row.Payload.Element.TryGetProperty("segments",out var segments) && segments.ValueKind==JsonValueKind.Array)
+        int value=EstimateCost(row);
+        _costs[row.Id]=(row,value); return value;
+    }
+    private static int EstimateCost(StoredMessage row)
+    {
+        var payload=row.Payload.Element;
+        long cost=ContextTokenEstimate.CountText(Text(payload,"text"));
+        if (payload.TryGetProperty("segments",out var segments) && segments.ValueKind==JsonValueKind.Array)
             foreach (var segment in segments.EnumerateArray())
                 switch (Text(segment,"type"))
                 {
@@ -108,8 +129,7 @@ public sealed class WebMessagePages
                         cost+=ContextTokenEstimate.CountText(Text(segment,"toolArgs"));
                         cost+=ContextTokenEstimate.CountText(Text(segment,"toolResult")); break;
                 }
-        int value=(int)Math.Clamp(cost,1,int.MaxValue);
-        _costs[row.Id]=(row,value); return value;
+        return (int)Math.Clamp(cost,1,int.MaxValue);
     }
     private static string Text(JsonElement value,string name) => value.TryGetProperty(name,out var field)
         ? field.ValueKind==JsonValueKind.String ? field.GetString()! : field.GetRawText() : "";

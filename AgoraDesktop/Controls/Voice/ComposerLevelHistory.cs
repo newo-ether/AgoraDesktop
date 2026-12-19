@@ -1,0 +1,164 @@
+using System;
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Media;
+
+namespace AgoraDesktop;
+
+/// <summary>
+/// Scrolling loudness history drawn inside the composer voice capsule, ported from
+/// ComposerLevelHistory.kt. Bars sit by absolute sample number on the producer's 70 ms clock, so
+/// only frame time moves them; both ends fade out; while transcribing, the scroll freezes under a
+/// soft highlight that sweeps across the bars.
+/// </summary>
+public sealed class ComposerLevelHistory : Control
+{
+    public static readonly StyledProperty<IBrush?> ForegroundProperty =
+        TextElement.ForegroundProperty.AddOwner<ComposerLevelHistory>();
+    public static readonly StyledProperty<double> AlphaProperty =
+        AvaloniaProperty.Register<ComposerLevelHistory, double>(nameof(Alpha), 1);
+
+    private const double BarWidth = 3;
+    private const double Step = 5;
+    private const double HeadLag = 2;
+    private const double SweepMilliseconds = 1100;
+    private const double SweepStrengthMilliseconds = 240;
+    private const double EdgeFade = 16;
+
+    private SpeechLevelRecorder? recorder;
+    private bool transcribing;
+    private bool attached;
+    private FrameTimer? frame;
+    private double head;
+    private double sweepStrength, strengthFrom, strengthTo, strengthStartMs;
+    private bool sweepActive;
+    private double sweepStartMs, sweep;
+
+    public ComposerLevelHistory()
+    {
+        Height = 24;
+        IsHitTestVisible = false;
+        AttachedToVisualTree += (_, _) => { attached = true; SyncClock(); };
+        DetachedFromVisualTree += (_, _) => { attached = false; frame?.Stop(); };
+    }
+
+    static ComposerLevelHistory() => AffectsRender<ComposerLevelHistory>(ForegroundProperty, AlphaProperty);
+
+    public IBrush? Foreground { get => GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
+    public double Alpha { get => GetValue(AlphaProperty); set => SetValue(AlphaProperty, value); }
+
+    public SpeechLevelRecorder? Recorder
+    {
+        get => recorder;
+        set { recorder = value; SyncClock(); InvalidateVisual(); }
+    }
+
+    public bool Transcribing
+    {
+        get => transcribing;
+        set
+        {
+            if (transcribing == value) return;
+            transcribing = value;
+            double now = NowMilliseconds();
+            strengthFrom = sweepStrength;
+            strengthTo = value ? 1 : 0;
+            strengthStartMs = now;
+            SyncClock();
+        }
+    }
+
+    private static double NowMilliseconds() => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
+    private bool ShouldRun() => attached && recorder is not null &&
+        (recorder.IsRunning || transcribing || sweepStrength != strengthTo || sweepActive);
+
+    /// <summary>Restarts the frame clock after the recorder starts or stops.</summary>
+    public void Sync() => SyncClock();
+
+    private void SyncClock()
+    {
+        bool run = ShouldRun();
+        if (!run) { frame?.Stop(); return; }
+        if (frame is null) frame = new FrameTimer(this, Tick);
+        frame.Start();
+    }
+
+    private void Tick()
+    {
+        long nowTimestamp = Stopwatch.GetTimestamp();
+        double nowMs = nowTimestamp * 1000.0 / Stopwatch.Frequency;
+        if (recorder is { } source && !transcribing)
+        {
+            var (_, _, start) = source.Snapshot();
+            if (start != 0)
+                head = (nowTimestamp - start) * 1000.0 / Stopwatch.Frequency / SpeechLevelRecorder.TickMilliseconds - HeadLag;
+        }
+        if (sweepStrength != strengthTo)
+        {
+            double t = Math.Clamp((nowMs - strengthStartMs) / SweepStrengthMilliseconds, 0, 1);
+            sweepStrength = strengthFrom + (strengthTo - strengthFrom) * MotionClock.Standard.Ease(t);
+            if (t >= 1) sweepStrength = strengthTo;
+        }
+        bool active = transcribing || sweepStrength > 0;
+        if (active && !sweepActive) sweepStartMs = nowMs;
+        sweepActive = active;
+        if (sweepActive) sweep = ((nowMs - sweepStartMs) % SweepMilliseconds) / SweepMilliseconds;
+        InvalidateVisual();
+        if (!ShouldRun()) frame?.Stop();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        double width = Bounds.Width, height = Bounds.Height;
+        if (recorder is null || width <= 0 || height <= 0 || Alpha <= 0.001) return;
+        var (samples, total, _) = recorder.Snapshot();
+        if (samples.Length == 0) return;
+        var color = (Foreground as ISolidColorBrush)?.Color ?? Colors.Black;
+        double strength = sweepStrength;
+        float sweepCenter = sweepActive ? (float)(-0.25 + 1.5 * sweep) : 0f;
+        var rect = new Rect(0, 0, width, height);
+        double fade = Math.Min(EdgeFade / width, 0.5);
+        var mask = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0, 0, 0, 0), 0),
+                new GradientStop(Color.FromArgb(255, 0, 0, 0), fade),
+                new GradientStop(Color.FromArgb(255, 0, 0, 0), 1 - fade),
+                new GradientStop(Color.FromArgb(0, 0, 0, 0), 1),
+            }
+        };
+        using (context.PushOpacity(Alpha))
+        using (context.PushClip(rect))
+        using (context.PushOpacityMask(mask, rect))
+        {
+            for (int k = samples.Length - 1; k >= 0; k--)
+            {
+                // Sample n is due at tick n and enters at the right edge at head n - 1.
+                int n = total - (samples.Length - 1 - k);
+                double x = width - Step * (head - n + 1);
+                if (x >= width) continue;
+                if (x + BarWidth < 0) break;
+                float level = samples[k];
+                double u = (x + BarWidth / 2) / width;
+                double glow = 0;
+                if (strength > 0)
+                {
+                    double distance = (u - sweepCenter) / 0.14;
+                    glow = strength * Math.Exp(-distance * distance);
+                }
+                double barAlpha = Math.Clamp(0.9 - strength * 0.5 + glow * 0.55, 0, 1);
+                double barHeight = Math.Min(height, Math.Max(BarWidth, level * height * (1 + glow * 0.2)));
+                var brush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(color, barAlpha);
+                context.DrawRectangle(brush, null,
+                    new Rect(x, (height - barHeight) / 2, BarWidth, barHeight), BarWidth / 2, BarWidth / 2);
+            }
+        }
+    }
+}

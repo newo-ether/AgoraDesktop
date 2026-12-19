@@ -10,6 +10,7 @@ public sealed class GeminiStream(bool requiresCallSignature = false)
     private readonly HashSet<string> ids = new(StringComparer.Ordinal);
     private string? finishReason;
     private bool pendingCode;
+    private JsonElement pendingCodePart;
     public bool IsClosed { get; private set; }
     public bool HasSemanticTerminal => finishReason is not null;
 
@@ -70,6 +71,7 @@ public sealed class GeminiStream(bool requiresCallSignature = false)
                             {
                                 Require(!pendingCode);
                                 pendingCode = true;
+                                pendingCodePart = code.Clone();
                                 events.Add(new ProviderStreamEvent.ProtocolItem(part));
                                 events.Add(new ProviderStreamEvent.HostedTool(JsonSerializer.SerializeToElement(new { id = "gemini_code", status = "in_progress", code })));
                             }
@@ -78,7 +80,7 @@ public sealed class GeminiStream(bool requiresCallSignature = false)
                                 Require(pendingCode);
                                 pendingCode = false;
                                 events.Add(new ProviderStreamEvent.ProtocolItem(part));
-                                events.Add(new ProviderStreamEvent.HostedTool(JsonSerializer.SerializeToElement(new { id = "gemini_code", status = "completed", result })));
+                                events.Add(new ProviderStreamEvent.HostedTool(JsonSerializer.SerializeToElement(new { id = "gemini_code", status = "completed", code = pendingCodePart, result })));
                             }
                         }
                     if (candidate.TryGetProperty("groundingMetadata", out var grounding))

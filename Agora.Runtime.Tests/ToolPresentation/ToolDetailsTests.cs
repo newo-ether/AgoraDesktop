@@ -195,6 +195,23 @@ public sealed class ToolDetailsTests
         Assert.Equal("https://example.org/", result.GetProperty("safeUrl").GetString());
     }
 
+    [Fact]
+    public void HostedSearchShowsProviderAndCodeExecutionNormalizes()
+    {
+        var google = Project(new { type = "hosted_tool", toolName = "gemini_google_search", toolState = "completed",
+            content = """{"grounding":{"webSearchQueries":["a"],"groundingChunks":[{"web":{"uri":"https://example.org/"}}]}}""" });
+        Assert.Equal("Provider: Google", google.GetProperty("searchProvider").GetString());
+        var deepseek = Project(new { type = "hosted_tool", toolName = "deepseek_search", toolState = "completed",
+            content = """{"provider":"DeepSeek","results":[{"url":"https://example.org/"}]}""" });
+        Assert.Equal("Provider: DeepSeek", deepseek.GetProperty("searchProvider").GetString());
+        var code = Project(new { type = "hosted_tool", toolName = "gemini_code_execution", toolState = "completed",
+            content = """{"id":"gemini_code","status":"completed","code":{"language":"PYTHON","code":"print(1)"},"result":{"outcome":"OUTCOME_OK","output":"1\n"}}""" });
+        Assert.Contains("print(1)", code.GetProperty("arguments").ToString());
+        var body = code.GetProperty("body");
+        Assert.Equal("documents", body.GetProperty("type").GetString());
+        Assert.Contains("OUTCOME_OK", body.GetProperty("values")[0].ToString());
+    }
+
     [Theory]
     [InlineData("succeeded")]
     [InlineData("failed")]

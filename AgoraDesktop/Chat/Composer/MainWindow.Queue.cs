@@ -87,7 +87,7 @@ public partial class MainWindow
         foreach (var item in _queued)
         {
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,36") };
-            var label = new TextBlock { Text = item.Text.ReplaceLineEndings(" "), FontSize = 13, LineHeight = 18,
+            var label = new TextBlock { Text = item.Text.ReplaceLineEndings(" "), FontSize = 13, LineHeight = 18, LetterSpacing = 0.1,
                 VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis };
             label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSelection"));
             grid.Children.Add(label);
@@ -96,7 +96,8 @@ public partial class MainWindow
                 var attachments = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(0,0,4,0),
                     VerticalAlignment = VerticalAlignment.Center };
                 var clip = new WebIcon { Width = 14, Height = 14, Data = StreamGeometry.Parse(AttachGeometry) };
-                var count = new TextBlock { Text = item.AttachmentCount.ToString(), FontSize = 11, LineHeight = 15 };
+                var count = new TextBlock { Text = item.AttachmentCount.ToString(), FontSize = 11, LineHeight = 15,
+                    LetterSpacing = 0.5, FontWeight = FontWeight.Medium };
                 clip.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSelection"));
                 count.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSelection"));
                 attachments.Children.Add(clip); attachments.Children.Add(count);

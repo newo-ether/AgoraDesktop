@@ -32,7 +32,7 @@ public sealed class OpenAiChatExecutionTests
             var worker = new OpenAiChatWorker(new OpenAiChatClient(http));
             var session = host.OpenConversation("c");
             var writes = 0;
-            session.BeforeCheckpointWrite = () => { if (Interlocked.Increment(ref writes) == 4) checkpointed.TrySetResult(); };
+            session.BeforeCheckpointWrite = () => { if (Interlocked.Increment(ref writes) == 1) checkpointed.TrySetResult(); };
             var run = await session.SendAsync(ConversationExecutionAdmissionTests.Request(),
                 context => worker.RunAsync(context, Request(server)), TestContext.Current.CancellationToken);
             try
@@ -80,7 +80,7 @@ public sealed class OpenAiChatExecutionTests
         var worker = new OpenAiChatWorker(new OpenAiChatClient(http));
         var session = host.OpenConversation("c");
         var writes = 0;
-        session.BeforeCheckpointWrite = () => { if (Interlocked.Increment(ref writes) == 2) consumed.TrySetResult(); };
+        session.BeforeCheckpointWrite = () => { if (Interlocked.Increment(ref writes) == 1) consumed.TrySetResult(); };
         var run = await session.SendAsync(ConversationExecutionAdmissionTests.Request(),
             context => worker.RunAsync(context, Request(server)), TestContext.Current.CancellationToken);
         await consumed.Task.WaitAsync(TestContext.Current.CancellationToken);
@@ -120,6 +120,35 @@ public sealed class OpenAiChatExecutionTests
         Assert.Equal(code, model.Payload.Element.GetProperty("errorCode").GetString());
         Assert.Equal("error", model.Payload.Element.GetProperty("segments").EnumerateArray().Last().GetProperty("type").GetString());
         Assert.Equal(1, server.RequestCount);
+    }
+
+    [Fact]
+    public async Task ThoughtTimingSettlesDurationAndDropsTheLiveAnchor()
+    {
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            await LoopbackProviderServer.WriteAsync(stream, Chunk("{\"reasoning_content\":\"consider\"}"), token, 1);
+            await Task.Delay(40, token);
+            await LoopbackProviderServer.WriteAsync(stream, Chunk("{\"content\":\"hello\"}") +
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"total_tokens\":10}}\n\n" +
+                "data: [DONE]\n\n", token);
+        });
+        using var store = new SqliteConversationStore(SqliteStorageSchemaTests.DatabasePath());
+        await using var host = new RuntimeHost(store);
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        var worker = new OpenAiChatWorker(new OpenAiChatClient(http));
+        var run = await host.OpenConversation("c").SendAsync(ConversationExecutionAdmissionTests.Request(),
+            context => worker.RunAsync(context, Request(server)), TestContext.Current.CancellationToken);
+        var result = await run!.Completion.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatus.Completed, result.Status);
+        var payload = store.ReadSnapshot("c")!.Messages.Single(m => m.Role == StoredMessageRole.Model).Payload.Element;
+        var thought = payload.GetProperty("segments").EnumerateArray().First();
+        Assert.Equal("thought", thought.GetProperty("type").GetString());
+        Assert.True(thought.GetProperty("durationMs").GetInt64() > 0);
+        Assert.False(thought.TryGetProperty("durationSampledAtElapsedRealtimeMs", out _));
+        Assert.True(payload.GetProperty("thoughtTimeMs").GetInt64() > 0);
+        Assert.True(payload.GetProperty("generationDurationMs").GetInt64() > 0);
     }
 
     private static OpenAiChatRequest Request(LoopbackProviderServer server)

@@ -19,6 +19,9 @@ public sealed partial class MarkdownView : StackPanel
 {
     private static readonly MarkdownPipeline Pipeline = CreatePipeline(false);
     private static readonly MarkdownPipeline DollarPipeline = CreatePipeline(true);
+    private const int BulkPublishCharacters = 24000;
+    private const int BulkChunkCharacters = 12000;
+    private const int BulkChunkBlocks = 32;
     private static MarkdownPipeline CreatePipeline(bool dollar)
     {
         var builder = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().UseEmphasisExtras().UseAutoLinks().UseTaskLists();
@@ -55,15 +58,17 @@ public sealed partial class MarkdownView : StackPanel
     {
         _thought = thought;
         _fadeClock = new FrameTimer(this, PaintStream);
-        DetachedFromVisualTree += (_, _) => _fadeClock.Stop();
+        DetachedFromVisualTree += (_, _) => { _fadeClock.Stop(); DetachSelection(); };
         AttachedToVisualTree += (_, _) =>
         {
             if (_fading.Count > 0) _fadeClock.Start();
+            AttachSelection();
             if ((TopLevel.GetTopLevel(this) as MainWindow) is { } window)
             { SetCodeWrapping(window.FindCodeWrapping()); SetInlineDollarMath(window.FindInlineDollarMath()); }
         };
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         Classes.Add(thought ? "thoughtMarkdown" : "answerMarkdown");
+        InitializeSelection();
     }
 
     public void Update(string source, bool streaming = false)
@@ -114,40 +119,48 @@ public sealed partial class MarkdownView : StackPanel
                 // correction or rendering option change always supersedes them.
                 if (revision != _revision && (!_streaming || !_source.StartsWith(source, StringComparison.Ordinal)
                     || wrapCode != _wrapCode || pipeline != (_inlineDollar ? DollarPipeline : Pipeline))) continue;
-                Publish(parsed, source);
+                if (!await PublishAsync(parsed, source, revision)) continue;
                 if (revision == _revision) return;
             }
         }
         finally { _parsing = false; }
     }
 
-    private void Publish((Block Block, string Signature)[] parsed, string source)
+    private async Task<bool> PublishAsync((Block Block, string Signature)[] parsed, string source, long revision)
     {
         PlanCitations(parsed.Select(p => p.Block), source);
         int previousEnd = -1;
-        var next = new List<(string Signature, Control Control, int Tail)>();
+        // A large settled document builds thousands of controls. Attach it in
+        // chunks across dispatcher turns so the cover spinner and input keep
+        // breathing instead of one long UI-thread stall.
+        bool bulk = source.Length >= BulkPublishCharacters;
+        var previousBlocks = bulk ? new List<(string Signature, Control Control, int Tail)>(_blocks) : _blocks;
+        var next = new List<(string Signature, Control Control, int Tail)>(parsed.Length);
+        int applied = 0, pendingBlocks = 0, pendingCharacters = 0;
+        double gap = _thought ? 5 : 8;
         for (int index = 0; index < parsed.Length; index++)
         {
             var (block, signature) = parsed[index];
             int newlines = CountBreaks(source, previousEnd + 1, block.Span.Start);
             int tail = index == parsed.Length - 1 ? CountBreaks(source, block.Span.End + 1, source.Length) : 0;
-            double gap = _thought ? 5 : 8;
             signature = $"{_citationRevision}:{newlines}:{signature}";
             Control control;
-            if (index < _blocks.Count && _blocks[index].Signature == signature)
+            if (index < previousBlocks.Count && previousBlocks[index].Signature == signature)
             {
-                control = _blocks[index].Control;
+                control = previousBlocks[index].Control;
                 // Trailing newlines belong to the layout, not the content. Starting
                 // the next paragraph must not remount the one that just finished.
-                int difference = tail - _blocks[index].Tail;
+                int difference = tail - previousBlocks[index].Tail;
                 if (difference != 0) control.Margin += new Thickness(0, 0, 0, difference * gap);
             }
             else
             {
-                if (index < _blocks.Count) CollectFormulaInlines(_blocks[index].Control);
+                if (index < previousBlocks.Count) CollectFormulaInlines(previousBlocks[index].Control);
                 try { control = BlockControl(block, source); }
                 finally { _reusableMath.Clear(); }
                 control.Margin += new Thickness(0, (1 + newlines) * gap, 0, tail * gap);
+                pendingBlocks++;
+                pendingCharacters += Math.Max(1, block.Span.Length);
             }
             next.Add((signature, control, tail));
             previousEnd = Math.Max(previousEnd, block.Span.End);
@@ -156,17 +169,41 @@ public sealed partial class MarkdownView : StackPanel
             if (block is ListBlock)
                 while (previousEnd >= block.Span.Start && previousEnd < source.Length &&
                     source[previousEnd] is '\r' or '\n') previousEnd--;
+            if (bulk && pendingBlocks > 0 && index < parsed.Length - 1 &&
+                (pendingBlocks >= BulkChunkBlocks || pendingCharacters >= BulkChunkCharacters))
+            {
+                ApplyPublishedRange(next, applied, next.Count);
+                applied = next.Count;
+                pendingBlocks = 0;
+                pendingCharacters = 0;
+                if (TopLevel.GetTopLevel(this) is not null)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                    if (revision != _revision) return false;
+                }
+            }
         }
-        for (int index = Children.Count - 1; index >= 0; index--)
-            if (index >= next.Count || !ReferenceEquals(Children[index], next[index].Control)) Children.RemoveAt(index);
-        for (int index = 0; index < next.Count; index++)
-            if (index >= Children.Count || !ReferenceEquals(Children[index], next[index].Control)) Children.Insert(index, next[index].Control);
+        ApplyPublishedRange(next, applied, next.Count);
+        for (int index = Children.Count - 1; index >= next.Count; index--) Children.RemoveAt(index);
         _blocks.Clear(); _blocks.AddRange(next);
+        ClearSelection();
         _text.Clear();
         CollectText(this);
         foreach (var text in _text) text.IsHitTestVisible = !_streaming;
         UpdateStream(source);
         Rendered?.Invoke();
+        return true;
+    }
+
+    private void ApplyPublishedRange(List<(string Signature, Control Control, int Tail)> next, int from, int to)
+    {
+        for (int index = from; index < to; index++)
+        {
+            var control = next[index].Control;
+            if (index < Children.Count && ReferenceEquals(Children[index], control)) continue;
+            if (index < Children.Count) Children.RemoveAt(index);
+            Children.Insert(index, control);
+        }
     }
 
     private static int CountBreaks(string text, int start, int end)

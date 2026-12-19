@@ -6,6 +6,8 @@ using Agora.Execution;
 using Agora.Runtime;
 using Agora.Storage;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -15,29 +17,122 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private const int StoreReloadIntervalMs = 50;
+    private readonly HashSet<string> _dirtyConversations = new(StringComparer.Ordinal);
+    private readonly object _dirtyGate = new();
     private int _reloadQueued;
+    private int _reloadArmed;
+    private long _lastStoreReloadAt;
     private long _reloadVersion;
     private bool _drainingStoreChanges;
+    private Dictionary<string, int>? _graphCosts;
 
     private void OnStoreChanged(string conversationId)
     {
         if (_windowClosed) return;
-        if (System.Threading.Interlocked.Exchange(ref _reloadQueued, 1) != 0) return;
-        Dispatcher.UIThread.Post(DrainStoreChanges);
+        lock (_dirtyGate) _dirtyConversations.Add(conversationId);
+        System.Threading.Interlocked.Exchange(ref _reloadQueued, 1);
+        if (System.Threading.Interlocked.Exchange(ref _reloadArmed, 1) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            System.Threading.Interlocked.Exchange(ref _reloadArmed, 0);
+            ScheduleStoreReload();
+        });
+    }
+
+    // Stream checkpoints arrive many times per second. Collapse them onto a shared
+    // display cadence instead of reading the database once per token.
+    private void ScheduleStoreReload()
+    {
+        if (_windowClosed || _drainingStoreChanges) return;
+        long now = Environment.TickCount64;
+        long elapsed = now - _lastStoreReloadAt;
+        if (elapsed < 0 || elapsed >= StoreReloadIntervalMs)
+        {
+            _lastStoreReloadAt = now;
+            DrainStoreChanges();
+            return;
+        }
+        if (System.Threading.Interlocked.Exchange(ref _reloadArmed, 1) != 0) return;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(StoreReloadIntervalMs - elapsed) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            System.Threading.Interlocked.Exchange(ref _reloadArmed, 0);
+            if (_windowClosed) return;
+            _lastStoreReloadAt = Environment.TickCount64;
+            DrainStoreChanges();
+        };
+        timer.Start();
     }
 
     // Keep at most one read in flight for streaming checkpoints. A new delta
     // requests a follow-up read without invalidating every snapshot in flight.
-    private async void DrainStoreChanges()
+    private void DrainStoreChanges()
     {
-        if (_drainingStoreChanges) return;
+        if (_windowClosed || _drainingStoreChanges) return;
+        if (System.Threading.Interlocked.Exchange(ref _reloadQueued, 0) == 0) return;
+        string[] dirty;
+        lock (_dirtyGate)
+        {
+            dirty = _dirtyConversations.ToArray();
+            _dirtyConversations.Clear();
+        }
+        _ = ReloadStoreChangesAsync(dirty);
+    }
+
+    private async Task ReloadStoreChangesAsync(string[] dirty)
+    {
         _drainingStoreChanges = true;
         try
         {
-            while (!_windowClosed && System.Threading.Interlocked.Exchange(ref _reloadQueued, 0) != 0)
-                await ReloadAsync();
+            bool live = _graph?.Runs.Any(run => run.IsLive) == true;
+            bool currentOnly = dirty.Length > 0 && dirty.All(id => id == _conversationId);
+            if (live && currentOnly && !_loadingConversation)
+            {
+                bool stillLive = await ReloadGraphOnlyAsync(_conversationId);
+                if (!stillLive) await ReloadAsync();
+            }
+            else await ReloadAsync();
         }
         finally { _drainingStoreChanges = false; }
+        if (!_windowClosed && System.Threading.Volatile.Read(ref _reloadQueued) != 0)
+            ScheduleStoreReload();
+    }
+
+    // A streaming checkpoint only changes the live model row of the displayed
+    // conversation. Skip the conversation list read and drawer rebuild until settlement.
+    private async Task<bool> ReloadGraphOnlyAsync(string id)
+    {
+        var epoch = _selectionEpoch;
+        var version = ++_reloadVersion;
+        try
+        {
+            var state = await Task.Run(() =>
+            {
+                var graph = _runtime.Store.ReadSnapshot(id);
+                Dictionary<string, int>? costs = null;
+                if (graph is not null)
+                    costs = WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(graph)
+                        .Where(DesktopRuntime.IsVisibleMessage).Where(row => row.Status is StoredMessageStatus.Transcribing
+                            or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
+                return (Graph: graph, Costs: costs);
+            });
+            if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return true;
+            _graph = state.Graph;
+            _graphCosts = state.Costs;
+            if (_graph is { } loaded && loaded.Conversation.ModelId != _presentedModel)
+                RefreshChatModel(loaded.Conversation.ModelId);
+            _loadingConversation = false;
+            RenderGraph();
+            UpdateCommands();
+            return _graph?.Runs.Any(run => run.IsLive) == true;
+        }
+        catch (Exception error)
+        {
+            Notice("Could not read conversation: " + error.GetType().Name);
+            return true;
+        }
     }
 
     private async Task ReloadAsync(bool recover = false)
@@ -48,10 +143,18 @@ public partial class MainWindow
         var version = ++_reloadVersion;
         try
         {
-            var data = await Task.Run(async () => (
-                Conversations: _runtime.Store.ReadConversations(creationOrder: true),
-                Generating: _runtime.ReadGeneratingConversations(),
-                Graph: recover ? await _runtime.OpenAsync(id) : _runtime.Store.ReadSnapshot(id)));
+            var data = await Task.Run(async () =>
+            {
+                var conversations = _runtime.Store.ReadConversations(creationOrder: true);
+                var generating = _runtime.ReadGeneratingConversations();
+                var graph = recover ? await _runtime.OpenAsync(id) : _runtime.Store.ReadSnapshot(id);
+                // Paging estimates token costs across the history. Do it next to
+                // the store read instead of blocking the UI thread on switch.
+                var costs = recover && graph is not null
+                    ? WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage))
+                    : null;
+                return (Conversations: conversations, Generating: generating, Graph: graph, Costs: costs);
+            });
             if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return;
             _agentChats = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) != null).ToArray();
             _conversations = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) == null)
@@ -63,6 +166,7 @@ public partial class MainWindow
                 return;
             }
             _graph = data.Graph;
+            _graphCosts = data.Costs;
             if (_graph == null && _agentParent != null && _conversations.FirstOrDefault(c => c.Id == _agentParent) is { } parent)
             {
                 SelectConversation(parent);
@@ -77,6 +181,9 @@ public partial class MainWindow
             ObserveVoiceReply();
             RenderConversations();
             RenderGraph();
+            var mount = _freshMountCompletion;
+            if (!mount.IsCompleted) await mount;
+            if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return;
             _loadingConversation = false;
             UpdateCommands();
             if (data.Graph?.Conversation is { HasUnreadGeneration: true } seen && seen.Id == _conversationId)
@@ -122,50 +229,45 @@ public partial class MainWindow
         bool submitting = ComposerLocked || _stoppingChats.Contains(_conversationId) || _selectingModel;
         bool ready = !ConversationSwitching && _branchVisual is null && !_loadingConversation;
         bool valid = !_composerDraft.Attachments.Any(item => item.State is not ("processing" or "ready"));
-        SendButton.IsEnabled = ready && (waiting || !submitting && (stop || valid && _configuration is not null &&
+        bool enabled = ready && (waiting || !submitting && (stop || valid && _configuration is not null &&
             (!EmptyComposer || _queued.Length > 0)));
         ModelButton.IsEnabled = ready && !submitting;
         // Admission owns a frozen revision. Let the user prepare the next draft while it settles.
         DraftInput.IsReadOnly = !ready || _closingRuntime;
         AttachButton.IsEnabled = ready && !ComposerLocked;
-        UpdateComposerVisuals(submitting, waiting, stop);
-        UpdateVoiceActions(ready && !submitting && !waiting);
+        var send = ResolveSendButton(submitting, waiting, stop, enabled, ready && !submitting && !waiting);
+        SendButton.IsEnabled = send.Actionable;
+        UpdateComposerVisuals(submitting, waiting, stop, send);
+        UpdateVoiceActions(ready && !submitting && !waiting, send);
     }
 
-    private (bool Busy, bool Waiting, bool Stop, bool Enabled, bool ValidModel)? _composerState;
+    private (bool Busy, bool Waiting, bool Stop, bool ValidModel, SendButtonState Send)? _composerState;
     private WebCircularProgress? _busyGlyph;
     private long _busyRevision;
-    private IDisposable? _modelInk, _sendInk, _sendFill;
-    private void UpdateComposerVisuals(bool busy, bool waiting, bool stop)
+    private IDisposable? _modelInk, _sendInk, _sendFill, _busyInk;
+    private void UpdateComposerVisuals(bool busy, bool waiting, bool stop, SendButtonState send)
     {
-        var state = (busy, waiting, stop, SendButton.IsEnabled, _configuration is not null);
+        var state = (busy, waiting, stop, _configuration is not null, send);
         if (_composerState == state) return;
         var previous = _composerState;
         _composerState = state;
-        string action = waiting ? "Cancel" : stop ? "Stop" : "Send";
-        Avalonia.Automation.AutomationProperties.SetName(SendButton, action);
+        Avalonia.Automation.AutomationProperties.SetName(SendButton, send.Action);
         if (previous?.ValidModel != (_configuration is not null))
         {
             _modelInk?.Dispose();
             _modelInk = ModelButton.Bind(ForegroundProperty, this.GetResourceObservable(_configuration is null ? "InvalidModelInk" : "Primary"));
         }
-        if (previous?.Enabled != SendButton.IsEnabled)
+        if (previous?.Send != send)
         {
             _sendFill?.Dispose(); _sendInk?.Dispose();
-            _sendFill = SendButton.Bind(BackgroundProperty, this.GetResourceObservable(SendButton.IsEnabled ? "Primary" : "SurfaceVariant"));
-            _sendInk = SendButton.Bind(ForegroundProperty, this.GetResourceObservable(SendButton.IsEnabled ? "OnPrimary" : "Muted"));
+            _sendFill = SendButton.Bind(BackgroundProperty, this.GetResourceObservable(send.Actionable ? "Primary" : "SurfaceVariant"));
+            _sendInk = SendButton.Bind(ForegroundProperty, this.GetResourceObservable(send.Actionable ? "OnPrimary" : "Muted"));
+            FadeSendGlyph(SendGlyph, send.Glyph == ComposerGlyph.Send);
+            FadeSendGlyph(StopGlyph, send.Glyph == ComposerGlyph.Stop);
+            FadeSendGlyph(VoiceGlyph, send.Glyph == ComposerGlyph.Voice);
+            FadeSendGlyph(CallEndGlyph, send.Glyph == ComposerGlyph.CallEnd);
         }
-        static void Fade(Control glyph, bool visible)
-        {
-            glyph.Transitions ??= new Avalonia.Animation.Transitions
-            {
-                new Avalonia.Animation.DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }
-            };
-            glyph.Opacity = visible ? 1 : 0;
-        }
-        Fade(SendGlyph, !busy && !stop);
-        Fade(StopGlyph, !busy && stop);
-        if (busy)
+        if (send.Glyph == ComposerGlyph.Busy)
         {
             _busyRevision++;
             if (_busyGlyph is null)
@@ -173,22 +275,36 @@ public partial class MainWindow
                 _busyGlyph = new WebCircularProgress(24, 3, ReducedMotion) { Opacity = 0 };
                 SendSlot.Children.Add(_busyGlyph);
             }
-            _busyGlyph.Foreground = waiting ? Brushes.White : Brushes.Gray;
-            Fade(_busyGlyph, true);
+            _busyInk?.Dispose();
+            _busyInk = _busyGlyph.Bind(WebCircularProgress.ForegroundProperty,
+                this.GetResourceObservable(send.Actionable ? "OnPrimary" : "Muted"));
+            FadeSendGlyph(_busyGlyph, true);
         }
-        else if (_busyGlyph is { } outgoing && previous?.Busy == true)
+        else if (_busyGlyph is { } outgoing && previous?.Send.Glyph == ComposerGlyph.Busy)
         {
-            Fade(outgoing, false);
+            FadeSendGlyph(outgoing, false);
             _ = RetireProgressAsync(outgoing, _busyRevision);
         }
+    }
+
+    // Compose Crossfade: 200 ms linear between the send button's icons.
+    private static void FadeSendGlyph(Control glyph, bool visible)
+    {
+        glyph.Transitions ??= new Transitions
+        {
+            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200), Easing = new LinearEasing() }
+        };
+        glyph.Opacity = visible ? 1 : 0;
     }
 
     private async Task RetireProgressAsync(WebCircularProgress glyph, long revision)
     {
         await Task.Delay(220);
-        if (_busyGlyph != glyph || revision != _busyRevision || _composerState?.Busy == true) return;
+        if (_busyGlyph != glyph || revision != _busyRevision || _composerState?.Send.Glyph == ComposerGlyph.Busy) return;
         SendSlot.Children.Remove(glyph);
         _busyGlyph = null;
+        _busyInk?.Dispose();
+        _busyInk = null;
     }
 
     private async void SendOrStop(object? sender, RoutedEventArgs e)

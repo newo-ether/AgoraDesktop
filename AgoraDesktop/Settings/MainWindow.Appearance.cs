@@ -45,6 +45,7 @@ public partial class MainWindow
         var colors = DesktopPalette.Read(options.ColorScheme, options.SchemeStyle, dark);
         for (int index = 0; index < DesktopPalette.RoleNames.Count; index++) Resources[DesktopPalette.RoleNames[index]] = new SolidColorBrush(colors[index]);
         Color surface = options.Amoled ? dark ? Colors.Black : Colors.White : colors[0], ink = colors[1], muted = colors[2], primary = colors[3], variant = colors[7], error = colors[17];
+        _runtime.PublishWebUiTheme(DesktopWebUiTheme.BuildCss(colors, surface, dark));
         void Brush(string name, Color color) => Resources[name] = new SolidColorBrush(color);
         Color Alpha(Color color, double opacity) => Color.FromArgb((byte)Math.Round(255 * opacity), color.R, color.G, color.B);
         Color Mix(Color color, Color background, double ratio) => Color.FromRgb((byte)Math.Round(color.R * ratio + background.R * (1 - ratio)),

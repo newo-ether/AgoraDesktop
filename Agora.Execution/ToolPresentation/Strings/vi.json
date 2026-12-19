@@ -261,6 +261,7 @@
   "tool_save_memory_name": "Đã lưu %1$s",
   "tool_saving_memory": "Đang lưu %1$s…",
   "tool_search_conversations": "Tìm kiếm cuộc trò chuyện",
+  "tool_search_provider": "Nhà cung cấp: %1$s",
   "tool_search_failed": "Tìm kiếm thất bại",
   "tool_search_mcp_tools": "Tìm công cụ MCP",
   "tool_searched_file": "Tìm thấy %1$d kết quả khớp",

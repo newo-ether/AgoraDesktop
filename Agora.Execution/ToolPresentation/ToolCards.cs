@@ -196,7 +196,7 @@ public static class ToolCards
             : ToolStrings.Get(language, id, seconds, tools);
     }
 
-    public static (string Title, long? LiveBase, string Icon) Group(StoredMessage row,
+    public static (string Title, long? LiveBase, string Icon, long? LiveSampledAt) Group(StoredMessage row,
         IReadOnlyList<JsonElement> items, bool current, string language)
     {
         static long Time(JsonElement item, string key) =>
@@ -212,24 +212,27 @@ public static class ToolCards
         if (current && row.Status == StoredMessageStatus.Thinking && thoughts.Length > 0)
         {
             if (!string.IsNullOrWhiteSpace(custom) && custom != "Thinking..." &&
-                custom != ToolStrings.Get(language, "thinking_ellipsis")) return (custom, null, "THINKING");
-            return (Duration(duration, true, language), duration, "THINKING");
+                custom != ToolStrings.Get(language, "thinking_ellipsis")) return (custom, null, "THINKING", null);
+            // The live timer resumes from the snapshot's monotonic anchor, like Compose's
+            // CompactSegmentTitleState.liveSampledAtElapsedRealtimeMs.
+            return (Duration(duration, true, language), duration, "THINKING",
+                LongField(thoughts[^1], "durationSampledAtElapsedRealtimeMs"));
         }
         if (current && row.Status == StoredMessageStatus.Transcribing)
-            return (custom.Length > 0 ? custom : ToolStrings.Get(language, "transcription_ellipsis"), null, "IMAGE");
+            return (custom.Length > 0 ? custom : ToolStrings.Get(language, "transcription_ellipsis"), null, "IMAGE", null);
         int last = items.Count - 1;
-        if (last < 0) return ("", null, icon);
+        if (last < 0) return ("", null, icon, null);
         if (current && (row.Status == StoredMessageStatus.ToolCalling ||
             IsTool(items[last]) && ToolLabels.State(items[last]) is "CALLING" or "RUNNING"))
         {
             int focus = last;
             for (int i = last; i >= 0; i--)
                 if (Field(items[i], "type") == "transcription") { focus = i; break; }
-            return (Title(items[focus], language, items, focus), null, icon);
+            return (Title(items[focus], language, items, focus), null, icon, null);
         }
         if (thoughts.Length == 0)
-            return (count > 0 ? ToolStrings.Get(language, "called_n_tools", count) : Title(items[last], language, items, last), null, icon);
+            return (count > 0 ? ToolStrings.Get(language, "called_n_tools", count) : Title(items[last], language, items, last), null, icon, null);
         return (duration > 0 ? Duration(duration, false, language, count)
-            : ToolStrings.Get(language, count > 0 ? "thought_for_a_while_called_tools" : "thought_for_a_while", count), null, icon);
+            : ToolStrings.Get(language, count > 0 ? "thought_for_a_while_called_tools" : "thought_for_a_while", count), null, icon, null);
     }
 }

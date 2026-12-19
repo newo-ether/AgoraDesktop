@@ -4,7 +4,9 @@ using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -117,6 +119,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
                 if (!narrow) await tests.IdleSpinnersAsync();
                 await tests.ComposerAsync();
+                await tests.TextFieldMenuAsync();
                 await tests.ThoughtAsync();
                 await tests.CompactAsync(narrow);
                 await tests.NewChatAsync();
@@ -178,6 +181,64 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => area.Bounds.Height > initial && area.Bounds.Height < expanded &&
             expand.Opacity is > 0 and < 1, "input height and icon opacity animate together");
         await UntilAsync(() => area.Bounds.Height == initial && expand.Opacity == 1, "collapsed");
+    }
+    private async Task TextFieldMenuAsync()
+    {
+        var input = Find<TextBox>("DraftInput");
+        input.Text = "alpha beta";
+        input.SelectionStart = 0; input.SelectionEnd = 5;
+        input.RaiseEvent(new ContextRequestedEventArgs());
+        var boxMenu = await MenuAsync("composer text menu");
+        Check(boxMenu.Items.Select(item => item.Name).SequenceEqual(new[] { "TextFieldCut", "TextFieldCopy", "TextFieldPaste", "TextFieldSelectAll" }),
+            "text box menu entries");
+        Check(input.SelectionStart == 0 && input.SelectionEnd == 5, "text box selection kept while menu opens");
+        ClickMenuItem(boxMenu, "TextFieldSelectAll");
+        await UntilAsync(() => !window.GetVisualDescendants().OfType<WebMoreMenu>().Any(), "composer text menu closed");
+        Check(input.SelectionStart == 0 && input.SelectionEnd == "alpha beta".Length, "select all from text box menu");
+        input.Text = "";
+        var shell = Find<Grid>("Shell");
+        var probe = new SelectableTextBlock { Name = "TextFieldMenuProbe", Text = "alpha beta", Width = 220, Height = 32,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, ZIndex = 100 };
+        shell.Children.Add(probe);
+        try
+        {
+            await UntilAsync(() => probe.Bounds.Width == 220 && probe.Bounds.Height == 32, "probe text layout");
+            probe.Focus();
+            await UntilAsync(() => probe.IsFocused, "probe focus");
+            probe.SelectionStart = 0; probe.SelectionEnd = 5;
+            var local = new Point(60, 12);
+            var clickWindow = probe.TranslatePoint(local, window) ?? local;
+            probe.RaiseEvent(ContextAt(probe, local));
+            var textMenu = await MenuAsync("selectable text menu");
+            Check(textMenu.Items.Select(item => item.Name).SequenceEqual(new[] { "TextFieldCopy", "TextFieldSelectAll" }),
+                "selectable text menu entries");
+            Check(probe.SelectionStart == 0 && probe.SelectionEnd == 5, "selectable text selection kept while menu opens");
+            var origin = textMenu.Surface.TranslatePoint(new Point(0, 0), window) ?? default;
+            Check(Math.Abs(origin.X - clickWindow.X) < 2 && Math.Abs(origin.Y - clickWindow.Y) < 2, "menu opens at pointer");
+            ClickMenuItem(textMenu, "TextFieldSelectAll");
+            await UntilAsync(() => !window.GetVisualDescendants().OfType<WebMoreMenu>().Any(), "selectable text menu closed");
+            Check(probe.SelectionStart == 0 && probe.SelectionEnd == "alpha beta".Length, "select all from selectable text menu");
+        }
+        finally { shell.Children.Remove(probe); }
+    }
+    private async Task<WebMoreMenu> MenuAsync(string label)
+    {
+        WebMoreMenu? menu = null;
+        await UntilAsync(() => (menu = window.GetVisualDescendants().OfType<WebMoreMenu>().FirstOrDefault()) is not null, label);
+        return menu!;
+    }
+    private static void ClickMenuItem(WebMoreMenu menu, string name)
+    {
+        var button = menu.Items.FirstOrDefault(item => item.Name == name) ?? throw new InvalidOperationException($"Missing menu item {name}");
+        if (!button.IsEffectivelyEnabled) throw new InvalidOperationException($"Disabled menu item {name}");
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+    private ContextRequestedEventArgs ContextAt(Control target, Point local)
+    {
+        var windowPoint = target.TranslatePoint(local, window) ?? local;
+        var pointerArgs = new PointerEventArgs(null, target, new Pointer(1, PointerType.Mouse, true), window, windowPoint, 0,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None);
+        return new ContextRequestedEventArgs(pointerArgs);
     }
 
     private async Task<FakeProvider.Response> SendAsync()

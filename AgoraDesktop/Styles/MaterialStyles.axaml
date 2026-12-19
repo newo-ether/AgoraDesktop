@@ -151,6 +151,11 @@
   <Style Selector="TextBox:disabled">
     <Setter Property="Opacity" Value="0.38" />
   </Style>
+  <!-- Every text field uses the shared Material context menu instead of Fluent flyouts. -->
+  <Style Selector="TextBox, SelectableTextBlock">
+    <Setter Property="ContextFlyout" Value="{x:Null}" />
+    <Setter Property="ContextMenu" Value="{x:Null}" />
+  </Style>
   <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
     <Setter Property="Foreground" Value="{DynamicResource Muted}" />
   </Style>

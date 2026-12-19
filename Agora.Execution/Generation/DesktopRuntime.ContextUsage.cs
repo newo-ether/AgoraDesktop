@@ -50,6 +50,8 @@ public sealed partial class DesktopRuntime
         var tail = graph is null ? null : SelectedMessages(graph).LastOrDefault();
         JsonArray messages;
         if (tail is not null)
+            // Price the projection the next request will send: committed tool rounds keep their
+            // settled shape and only calls still awaiting results are archived.
             messages = await OpenAiChatContext.CompileMessagesAsync(graph!, tail.Id, resolved, token, accountPendingTools: true).ConfigureAwait(false);
         else
         {

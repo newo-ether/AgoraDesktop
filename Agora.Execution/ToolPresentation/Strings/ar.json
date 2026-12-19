@@ -336,6 +336,7 @@
   "tool_save_memory_name": "تم حفظ %1$s",
   "tool_saving_memory": "جارٍ حفظ %1$s…",
   "tool_search_conversations": "البحث في المحادثات",
+  "tool_search_provider": "المزود: %1$s",
   "tool_search_failed": "فشل البحث",
   "tool_search_mcp_tools": "البحث عن أدوات MCP",
   "tool_searched_file": "تم العثور على %1$d تطابق",

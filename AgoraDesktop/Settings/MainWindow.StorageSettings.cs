@@ -73,6 +73,26 @@ public partial class MainWindow
         >= 1000 => $"{n / 1e3:0.#} kB", _ => n + " B"
     };
 
+    private static readonly string[] StorageParts = ["Database", "Attachments", "Memory", "Skills", "Temporary Files"];
+
+    // SettingsStoragePage: PlaceholderRow and TotalGroup before the first scan returns.
+    private static Border StoragePlaceholderRow(bool reduced)
+    {
+        var labels = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(MaterialShimmer.Placeholder(160, 14, reduced));
+        labels.Children.Add(MaterialShimmer.Placeholder(80, 12, reduced));
+        var size = MaterialShimmer.Placeholder(48, 14, reduced);
+        size.HorizontalAlignment = HorizontalAlignment.Right;
+        size.VerticalAlignment = VerticalAlignment.Center;
+        var grid = new Grid { ColumnDefinitions = new("*,16,Auto") };
+        grid.Children.Add(labels);
+        Grid.SetColumn(size, 2);
+        grid.Children.Add(size);
+        var row = new Border { Padding = new Thickness(16), Child = grid };
+        row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        return row;
+    }
+
     private (string Name, long Size)[] StorageSizes(long mediaBytes, CancellationToken token)
     {
         long Folder(string name)
@@ -115,9 +135,20 @@ public partial class MainWindow
         page.HeaderActions.Children.Add(remove);
         CancellationTokenSource? loading = null;
         page.DetachedFromVisualTree += (_, _) => loading?.Cancel();
+        void RenderLoading()
+        {
+            page.Body.Children.Clear();
+            var summary = new StackPanel { Spacing = 16 };
+            summary.Children.Add(MaterialShimmer.Placeholder(120, 28, ReducedMotion, "StorageTotalPlaceholder"));
+            summary.Children.Add(BreakdownLoading(StorageParts, ReducedMotion, 16));
+            page.Body.Children.Add(Page.Group("Total", StatCard(summary)));
+            Control[] rows = [.. Enumerable.Range(0, 3).Select(_ => (Control)StoragePlaceholderRow(ReducedMotion))];
+            page.Body.Children.Add(Page.Group("Conversations", rows));
+        }
         async Task Load()
         {
             if (!ReferenceEquals(page, _settingsPage)) return;
+            if (page.Body.Children.Count == 0) RenderLoading();
             loading?.Cancel();
             using var pending = loading = new CancellationTokenSource();
             var token = pending.Token;

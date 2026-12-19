@@ -132,6 +132,31 @@ public sealed class WebUiTests
     }
 
     [Fact]
+    public async Task WebUiThemeRouteServesThePublishedPaletteWithoutCaching()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        using var provider = new HttpClient(new FakeProvider());
+        await using var runtime = new DesktopRuntime(paths, provider);
+        var cookies = new CookieContainer();
+        var url = await StartAsync(runtime.WebUi);
+        using var browser = Browser(url, cookies);
+        // Before the shell publishes a palette the stylesheet only carries the desktop hide rule,
+        // so the browser falls back to the defaults in style-base.css.
+        Assert.Equal(".interaction-trust{display:none!important}",
+            await browser.GetStringAsync("theme.css", TestContext.Current.CancellationToken));
+        runtime.PublishWebUiTheme("@font-face{font-family:\"AgoraApp\";src:url(\"/fonts/app\") format(\"truetype\");font-weight:100 900;font-display:swap}\n" +
+            ":root{color-scheme:dark;--md-primary:#a1d39a;--app-font:\"AgoraApp\",system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}\n");
+        using var response = await browser.GetAsync("theme.css", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("no-store", response.Headers.CacheControl?.ToString());
+        string css = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("color-scheme:dark", css);
+        Assert.Contains("--md-primary:#a1d39a", css);
+        Assert.EndsWith(".interaction-trust{display:none!important}", css);
+    }
+
+    [Fact]
     public async Task WebUiAuthenticatedChatUsesDesktopModelsAndScopesBrowserAttachments()
     {
         var handler = new FakeProvider();

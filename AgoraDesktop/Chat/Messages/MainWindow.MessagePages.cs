@@ -102,7 +102,7 @@ public partial class MainWindow
         string? newest=rows.LastOrDefault(row=>row.Role==StoredMessageRole.User)?.Id;
         bool newTurn=_pageNewestUser is not null && _pageNewestUser!=newest;
         _pageNewestUser=newest;
-        _messagePages.Update(_conversationId,rows);
+        _messagePages.Update(_conversationId,rows,_graphCosts);
         if (newTurn && _entranceSends.Contains(_conversationId) && newest is not null) _messagePages.Target(newest,true);
         if (_branchVisual?.TargetUser is { } target) _messagePages.Target(target);
         if (ConversationSwitching && _switchDestination is { } destination) _messagePages.Target(destination);

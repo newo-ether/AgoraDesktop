@@ -6,13 +6,22 @@ namespace Agora.Storage;
 // Opaque object payloads retain unknown fields and compare exact durable representations.
 public sealed record JsonObjectPayload
 {
+    private sealed class Parsed(JsonElement value) { public readonly JsonElement Value = value; }
+    // Record equality compares instance fields, so the parsed tree lives beside
+    // the instance instead of in one.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObjectPayload, Parsed> Cache = new();
     public string Json { get; }
     public JsonElement Element
     {
         get
         {
+            // Callers read the same immutable payload repeatedly during render and
+            // token estimation. Keep one parsed tree per instance instead of
+            // re-parsing the whole document on every access.
+            if (Cache.TryGetValue(this, out var ready)) return ready.Value;
             using var document = JsonDocument.Parse(Json);
-            return document.RootElement.Clone();
+            var created = new Parsed(document.RootElement.Clone());
+            return Cache.GetValue(this, _ => created).Value;
         }
     }
     public JsonObjectPayload(string json)

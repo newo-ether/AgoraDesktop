@@ -28,6 +28,11 @@ public sealed partial class DesktopRuntime
         }
     }
 
+    private volatile string webUiThemeCss = "";
+    /// <summary>The shell writes its resolved palette here; the browser reads it from /theme.css.</summary>
+    public void PublishWebUiTheme(string css) => webUiThemeCss = css ?? "";
+    internal string WebUiThemeCss => webUiThemeCss;
+
     private Task StopWebUiAsync()
     {
         lock (webUiGate) return webUi?.StopAsync() ?? Task.CompletedTask;

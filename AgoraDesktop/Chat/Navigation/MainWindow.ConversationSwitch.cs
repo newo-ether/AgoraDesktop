@@ -58,6 +58,12 @@ public partial class MainWindow
             {
                 ApplyConversationSelection(conversation);
                 await ReloadAsync(recover: true);
+                // Large settled messages publish their blocks across frames. Keep the
+                // cover up until they finish so the reveal shows the complete thread.
+                await Task.WhenAll(_markdownBodies.Where(pair =>
+                    _messageRows.TryGetValue(pair.Key.Row, out var cached) &&
+                    cached.Row.Status is StoredMessageStatus.Success or StoredMessageStatus.Stopped or StoredMessageStatus.Error)
+                    .Select(pair => pair.Value.RenderCompletion));
             });
         }
         catch (Exception error) { Notice("Could not open conversation: " + error.GetType().Name); }

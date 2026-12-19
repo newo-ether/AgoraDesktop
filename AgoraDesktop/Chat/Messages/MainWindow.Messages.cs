@@ -74,11 +74,11 @@ public partial class MainWindow
     }
 
     private Control ThinkingGroup(StoredMessage row, JsonElement[] segments, int index, bool current,
-        bool autoActive, bool autoExpand, bool afterAnswer)
+        bool autoActive, bool autoExpand, bool afterAnswer, bool keepAttached = false)
     {
         string key = row.Id + ":" + index;
         bool expanded = ApplyGroupExpansion(key, autoActive, autoExpand);
-        var (title, liveBase, icon) = ToolCards.Group(row, segments, current, UiText.Language);
+        var (title, liveBase, icon, liveSampledAt) = ToolCards.Group(row, segments, current, UiText.Language);
         string geometry = icon switch { "TOOL" => BuildGeometry, "IMAGE" => WebInfoItem.ImageGeometry, _ => ThoughtGeometry };
         int viewport = icon == "THINKING" ? 960 : 24;
         bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
@@ -94,16 +94,16 @@ public partial class MainWindow
         {
             view = new WebInfoGroup(title, geometry, viewport,
                 items, expanded, ReducedMotion, value => _expandedGroups[key] = value, open,
-                _auxiliaryAppearances.Add("group:" + key) && live, current, liveBase);
+                _auxiliaryAppearances.Add("group:" + key) && live, current, liveBase, liveSampledAt);
             _infoGroups.Add(cacheKey, view);
         }
         else
         {
-            view.Update(title, geometry, viewport, items, open, current, liveBase, ReducedMotion);
+            view.Update(title, geometry, viewport, items, open, current, liveBase, liveSampledAt, ReducedMotion);
             if (view.Expanded != expanded) view.SetExpanded(expanded);
         }
         view.Margin = new Thickness(-4, afterAnswer ? 14 : 6, -4, 4);
-        if (view.Parent is Panel parent) parent.Children.Remove(view);
+        if (!keepAttached && view.Parent is Panel parent) parent.Children.Remove(view);
         return view;
     }
 
@@ -123,7 +123,7 @@ public partial class MainWindow
             _infoItems.Add(key, option);
         }
         if (option.Item.Parent is Decorator previous && !ReferenceEquals(previous, option.Appearance)) previous.Child = null;
-        option.Appearance.Child = option.Item;
+        if (!ReferenceEquals(option.Appearance.Child, option.Item)) option.Appearance.Child = option.Item;
         option.Item.Update(row, segment, label, summary, tool, streaming, ReducedMotion);
         return option.Appearance;
     }

@@ -17,6 +17,9 @@ public sealed partial class ConversationRuntime
         Func<Task<PreparedGuidance?>>? Prepare = null, bool SkipPreparation = false)
     {
         public string Id { get; } = Guid.NewGuid().ToString("N");
+        // Hidden while its preparation decides whether a compact run is needed, so a normal
+        // idle send never flashes through the queue UI before the run starts.
+        public bool Preparing { get; set; }
         public bool IsAgentInput => Input.Element.TryGetProperty("source", out var source) && source.ToString() == "subagent";
         public string? ChildId { get; init; }
         public string? ResultId { get; init; }
@@ -36,19 +39,21 @@ public sealed partial class ConversationRuntime
 
     // The UI sees only unclaimed manual input. Never expose a worker, path or hidden continuation.
     public event Action? QueueChanged;
+    private void SyncQueuedMedia() =>
+        store.SetQueuedMedia(ConversationId, guidance.Concat(ownedRun?.ClaimedGuidance ?? []).Select(entry => entry.Input));
     private void NotifyQueue()
     {
-        store.SetQueuedMedia(ConversationId, guidance.Concat(ownedRun?.ClaimedGuidance ?? []).Select(entry => entry.Input));
+        SyncQueuedMedia();
         try { QueueChanged?.Invoke(); }
         catch (Exception) { /* A detached view cannot interrupt admission or settlement. */ }
     }
 
     public Task<QueuedMessage[]> ReadQueueAsync() => InvokeAsync(() =>
-        guidance.Where(item => !item.SkipPreparation).Select(item => item.Preview()).ToArray());
+        guidance.Where(item => !item.SkipPreparation && !item.Preparing).Select(item => item.Preview()).ToArray());
 
     public Task<bool> RemoveQueuedAsync(string id) => InvokeAsync(() =>
     {
-        int index = guidance.FindIndex(item => item.Id == id && !item.SkipPreparation);
+        int index = guidance.FindIndex(item => item.Id == id && !item.SkipPreparation && !item.Preparing);
         if (index < 0) return false;
         if (guidance[index] is { ChildId: { } child, ResultId: { } receipt })
             store.DismissAgentResult(ConversationId, child, receipt);
@@ -100,8 +105,8 @@ public sealed partial class ConversationRuntime
             }
             if (state is RunState.Idle && guidance.Count == 0 && prepare is not null)
             {
-                var pending = new Guidance(input, build, prepare);
-                guidance.Add(pending); NotifyQueue();
+                var pending = new Guidance(input, build, prepare) { Preparing = true };
+                guidance.Add(pending); SyncQueuedMedia();
                 DrainGuidance();
                 return new SendReceipt(null, true) { QueueId = pending.Id };
             }
@@ -226,19 +231,23 @@ public sealed partial class ConversationRuntime
                         DrainGuidance();
                         return false;
                     }
-                    if (failure is not null) { PendingGuidanceError = failure; NotifyQueue(); return false; }
-                    if (graphMaintenance || Volatile.Read(ref closing) != 0) return false;
+                    if (failure is not null) { head.Preparing = false; PendingGuidanceError = failure; NotifyQueue(); return false; }
+                    if (graphMaintenance || Volatile.Read(ref closing) != 0) { head.Preparing = false; NotifyQueue(); return false; }
                     PendingGuidanceError = null;
                     if (prepared is not null)
                     {
                         var compact = StartSend(prepared.Request, prepared.Worker, CancellationToken.None, claimedBatch: true);
-                        if (compact is null) return false;
+                        if (compact is null) { head.Preparing = false; NotifyQueue(); return false; }
+                        head.Preparing = false;
                         skipGuidancePreparation = true;
+                        NotifyQueue();
                     }
                     else
                     {
+                        head.Preparing = false;
                         skipGuidancePreparation = true;
                         DrainGuidance();
+                        if (guidance.Contains(head)) NotifyQueue();
                     }
                     return true;
                 }).ConfigureAwait(false);

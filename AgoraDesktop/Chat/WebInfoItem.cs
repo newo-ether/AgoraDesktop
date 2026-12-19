@@ -37,6 +37,10 @@ public sealed class WebInfoItem : MaterialButton
     private JsonElement _segment;
     private StoredMessage _row = null!;
     private readonly Action<StoredMessage, JsonElement> _open;
+    private bool? _compact;
+    private CornerRadius _corners;
+    private string? _geometrySource;
+    private double _geometryViewport;
 
     public WebInfoItem(Action<StoredMessage, JsonElement> open, bool sheet = false)
     {
@@ -61,10 +65,16 @@ public sealed class WebInfoItem : MaterialButton
 
     public void SetCompact(bool compact, CornerRadius corners)
     {
-        Padding = compact ? new Thickness(10, 8) : new Thickness(10);
+        if (_compact == compact && _corners == corners) return;
+        if (_compact != compact)
+        {
+            _compact = compact;
+            Padding = compact ? new Thickness(10, 8) : new Thickness(10);
+            _layout.ColumnDefinitions = new ColumnDefinitions(compact ? "0,0,*,0,0" : "16,8,*,8,16");
+            _icon.IsVisible = _arrow.IsVisible = !compact;
+        }
+        _corners = corners;
         CornerRadius = corners;
-        _layout.ColumnDefinitions = new ColumnDefinitions(compact ? "0,0,*,0,0" : "16,8,*,8,16");
-        _icon.IsVisible = _arrow.IsVisible = !compact;
     }
 
     public void Update(StoredMessage row, JsonElement segment, string title, string summary, bool tool, bool streaming, bool reduced)
@@ -74,9 +84,14 @@ public sealed class WebInfoItem : MaterialButton
         if (Name is null) Name = tool ? "ToolDetail" : "ThoughtDetail";
         _title.Text = title;
         bool transcription = segment.TryGetProperty("type", out var type) && type.GetString() == "transcription";
-        _icon.Viewport = tool || transcription ? 24 : 960;
-        _icon.Data = StreamGeometry.Parse(tool ? ToolGeometry(segment) :
-            transcription ? ImageGeometry : MainWindow.ThoughtGeometry);
+        double viewport = tool || transcription ? 24 : 960;
+        if (_geometryViewport != viewport) _icon.Viewport = _geometryViewport = viewport;
+        string geometry = tool ? ToolGeometry(segment) : transcription ? ImageGeometry : MainWindow.ThoughtGeometry;
+        if (_geometrySource != geometry)
+        {
+            _geometrySource = geometry;
+            _icon.Data = StreamGeometry.Parse(geometry);
+        }
         string state = segment.TryGetProperty("toolState", out var property) ? property.GetString() ?? "" : "";
         bool crossfade = tool && _state is not null && _state != state;
         string flat = summary.Replace('\n', ' ');

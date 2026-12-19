@@ -261,6 +261,7 @@
   "tool_save_memory_name": "%1$s を保存しました",
   "tool_saving_memory": "%1$s を保存中…",
   "tool_search_conversations": "会話を検索",
+  "tool_search_provider": "提供元: %1$s",
   "tool_search_failed": "検索に失敗しました",
   "tool_search_mcp_tools": "MCP ツールを検索",
   "tool_searched_file": "%1$d 件の一致を検出",

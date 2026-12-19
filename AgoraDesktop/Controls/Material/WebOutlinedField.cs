@@ -22,9 +22,6 @@ internal sealed class WebOutlinedField : Grid
     private bool floating;
     private double labelProgress;
     private FrameTimer? labelMotion;
-    private readonly ScaleTransform labelScale = new();
-    private readonly TranslateTransform labelShift = new();
-    private readonly TransformGroup labelTransform = new();
 
     public WebOutlinedField(string label, Control field, bool floating = false, double labelInset = 12)
     {
@@ -50,9 +47,6 @@ internal sealed class WebOutlinedField : Grid
         this.floating = floating && box is not null;
         if (floating && box is not null)
         {
-            labelTransform.Children.Add(labelScale);
-            labelTransform.Children.Add(labelShift);
-            notch.RenderTransformOrigin = RelativePoint.TopLeft;
             void UpdateLabel() => SetLabelUp(box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Text), true);
             box.TextChanging += (_, _) => UpdateLabel();
             box.PropertyChanged += (_, args) => { if (args.Property == IsKeyboardFocusWithinProperty) UpdateLabel(); };
@@ -104,24 +98,13 @@ internal sealed class WebOutlinedField : Grid
         notch.VerticalAlignment = VerticalAlignment.Top;
         double height = Bounds.Height > 0 ? Bounds.Height : MinHeight > 0 ? MinHeight : 56;
         double restTop = (height - 24) / 2;
-        double p = labelProgress;
-        if (p <= 0 || p >= 1)
-        {
-            bool up = p >= 1;
-            notch.RenderTransform = null;
-            notch.Margin = new Thickness(up ? 12 : labelInset, up ? -8 : restTop, 0, 0);
-            caption.FontSize = up ? 12 : 16;
-            caption.LineHeight = up ? 16 : 24;
-            return;
-        }
-        caption.FontSize = 16;
-        caption.LineHeight = 24;
-        notch.Margin = default;
-        double scale = 1 - 0.25 * p;
-        labelScale.ScaleX = labelScale.ScaleY = scale;
-        labelShift.X = labelInset + (12 - labelInset) * p;
-        labelShift.Y = restTop + (-9 - restTop) * p;
-        notch.RenderTransform = labelTransform;
+        // One continuous interpolation so the last frame lands exactly on the resting notched
+        // style: a transform-based mid state swapped for a different font size at p = 1 jumped.
+        double p = Math.Clamp(labelProgress, 0, 1);
+        notch.RenderTransform = null;
+        notch.Margin = new Thickness(labelInset + (12 - labelInset) * p, restTop + (-8 - restTop) * p, 0, 0);
+        caption.FontSize = 16 - 4 * p;
+        caption.LineHeight = 24 - 8 * p;
     }
 
     private void Refresh()

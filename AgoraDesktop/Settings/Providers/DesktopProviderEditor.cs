@@ -469,13 +469,13 @@ internal sealed class DesktopProviderEditor
             foreach (var kind in account.DetailKinds)
             {
                 string? value = state.Details.FirstOrDefault(d => d.Kind == kind)?.Value;
-                string displayValue = value ?? (detailsRefreshing
-                    ? "…"
-                    : kind != AccountDetailKind.Plan
-                        ? "—"
-                        : state.PlanAccessGranted
-                            ? UiText.Get("Access granted · Tier not shared")
-                            : UiText.Get("Unknown"));
+                // ProviderAccountSettings: StatsLoadingValue(loading = detailsRefreshing && value == null).
+                bool loading = value is null && detailsRefreshing;
+                string displayValue = value ?? (kind != AccountDetailKind.Plan
+                    ? "—"
+                    : state.PlanAccessGranted
+                        ? UiText.Get("Access granted · Tier not shared")
+                        : UiText.Get("Unknown"));
                 string detailLabel = kind switch
                 {
                     AccountDetailKind.Plan => UiText.Get("Plan"),
@@ -501,17 +501,26 @@ internal sealed class DesktopProviderEditor
                 icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
 
                 var detailLabels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-                var valueText = new TextBlock
+                Control valueControl;
+                if (loading)
                 {
-                    Name = "ProviderAccountDetailValue" + kind,
-                    Text = displayValue,
-                    FontSize = 16,
-                    LineHeight = 20,
-                    LetterSpacing = .5,
-                    FontWeight = FontWeight.Medium,
-                    TextWrapping = TextWrapping.Wrap
-                };
-                valueText.Bind(TextBlock.ForegroundProperty, valueText.GetResourceObservable("OnSurface"));
+                    valueControl = MaterialShimmer.Placeholder(88, 20, reduced, "ProviderAccountDetailPlaceholder" + kind);
+                }
+                else
+                {
+                    var valueText = new TextBlock
+                    {
+                        Name = "ProviderAccountDetailValue" + kind,
+                        Text = displayValue,
+                        FontSize = 16,
+                        LineHeight = 20,
+                        LetterSpacing = .5,
+                        FontWeight = FontWeight.Medium,
+                        TextWrapping = TextWrapping.Wrap
+                    };
+                    valueText.Bind(TextBlock.ForegroundProperty, valueText.GetResourceObservable("OnSurface"));
+                    valueControl = valueText;
+                }
                 var labelText = new TextBlock
                 {
                     Text = detailLabel,
@@ -522,7 +531,7 @@ internal sealed class DesktopProviderEditor
                     TextWrapping = TextWrapping.Wrap
                 };
                 labelText.Bind(TextBlock.ForegroundProperty, labelText.GetResourceObservable("Muted"));
-                detailLabels.Children.Add(valueText);
+                detailLabels.Children.Add(valueControl);
                 detailLabels.Children.Add(labelText);
 
                 var detailGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*") };

@@ -5,6 +5,10 @@
   <Style Selector="Button.composerSend:disabled">
     <Setter Property="Opacity" Value="1" />
   </Style>
+  <!-- Compose icon buttons keep onSurfaceVariant when disabled; voice glyph colour is owned by state. -->
+  <Style Selector="Button.voiceInk:disabled">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
   <Style Selector="Button#ContextButton:disabled">
     <Setter Property="Opacity" Value="1" />
   </Style>

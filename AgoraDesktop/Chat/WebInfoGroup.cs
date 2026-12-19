@@ -31,6 +31,7 @@ public sealed class WebInfoGroup : Panel
     private readonly FrameTimer _slotClock;
     private DispatcherTimer? _titleTimer;
     private long? _liveBase;
+    private long? _liveSampledAt;
     private long _sampledAt;
     private readonly Border _reveal;
     private readonly StackPanel _items;
@@ -45,24 +46,28 @@ public sealed class WebInfoGroup : Panel
     private long _revealStarted, _widthStarted;
     private bool _retargetWidth;
     private bool _expanded;
+    private string _geometrySource;
+    private double _geometryViewport;
     public bool Expanded => _expanded;
 
     public WebInfoGroup(string title, string geometry, double viewport, IReadOnlyList<Control> items,
         bool expanded, bool reducedMotion, Action<bool> changed, Action<string>? openSheet = null, bool entering = false,
-        bool loading = false, long? liveBase = null)
+        bool loading = false, long? liveBase = null, long? liveSampledAt = null)
     {
         _expanded = expanded && openSheet is null;
         _progress = _expanded ? 1 : 0;
         _reducedMotion = reducedMotion;
         _changed = changed;
         _openSheet = openSheet;
+        _geometrySource = geometry;
+        _geometryViewport = viewport;
         _titleStack = new WebCrossfadeText(title, 13, 18, FontWeight.SemiBold, "InfoGroupTitle");
         _title = _titleStack.Current;
         _icon = new WebIcon { Width = 18, Height = 18, Viewport = viewport, Data = StreamGeometry.Parse(geometry) };
         _iconHost = new Panel();
         _slotClock = new FrameTimer(_iconHost, TickSlot);
         _iconSlot = new Border { Width = 18, Height = 18, Child = _iconHost };
-        UpdateActivity(title, loading, liveBase);
+        UpdateActivity(title, loading, liveBase, liveSampledAt);
         var headerContent = new Grid { ColumnDefinitions = new ColumnDefinitions("18,8,*"), Children = { _iconSlot } };
         Grid.SetColumn(_titleStack, 2); headerContent.Children.Add(_titleStack);
         var header = new MaterialButton { Name = "ThinkingGroup", Content = headerContent,
@@ -102,21 +107,23 @@ public sealed class WebInfoGroup : Panel
         DetachedFromVisualTree += (_, _) => { _motion.Stop(); _slotClock.Stop(); _titleTimer?.Stop(); };
     }
 
-    private void UpdateActivity(string title, bool loading, long? liveBase)
+    private void UpdateActivity(string title, bool loading, long? liveBase, long? liveSampledAt)
     {
         SetSlotChild(loading ? _loading ??= new WebCircularProgress(16, 2, _reducedMotion) : _icon);
         if (liveBase is null)
         {
             _liveBase = null;
+            _liveSampledAt = null;
             _titleTimer?.Stop();
             _titleStack.Update(title);
             return;
         }
         // A partial snapshot without timing starts at zero. Receiving another
         // token with the same baseline must not reset the elapsed time.
-        if (_liveBase == liveBase) return;
+        if (_liveBase == liveBase && _liveSampledAt == liveSampledAt) return;
         _liveBase = liveBase;
-        _sampledAt = Stopwatch.GetTimestamp();
+        _liveSampledAt = liveSampledAt;
+        _sampledAt = liveSampledAt ?? Environment.TickCount64;
         if (_titleTimer is null)
         {
             _titleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -176,7 +183,7 @@ public sealed class WebInfoGroup : Panel
     private void RefreshTitle()
     {
         if (_liveBase is not long baseline) return;
-        long elapsed = baseline + (long)Stopwatch.GetElapsedTime(_sampledAt).TotalMilliseconds;
+        long elapsed = baseline + Math.Max(0L, Environment.TickCount64 - _sampledAt);
         _titleStack.Update(Agora.Execution.ToolCards.Duration(elapsed, true, UiText.Language));
         if (VisualRoot is null) return;
         // The row is reattached on every stream update. Schedule the next
@@ -201,7 +208,7 @@ public sealed class WebInfoGroup : Panel
     }
 
     public void Update(string title, string geometry, double viewport, IReadOnlyList<Control> items, Action<string>? openSheet,
-        bool loading, long? liveBase, bool reducedMotion)
+        bool loading, long? liveBase, long? liveSampledAt, bool reducedMotion)
     {
         if (_reducedMotion != reducedMotion)
         {
@@ -215,8 +222,13 @@ public sealed class WebInfoGroup : Panel
                 _rotation.Angle = TargetAngle;
             }
         }
-        UpdateActivity(title, loading, liveBase);
-        _icon.Data = StreamGeometry.Parse(geometry); _icon.Viewport = viewport;
+        UpdateActivity(title, loading, liveBase, liveSampledAt);
+        if (_geometrySource != geometry)
+        {
+            _geometrySource = geometry;
+            _icon.Data = StreamGeometry.Parse(geometry);
+        }
+        if (_geometryViewport != viewport) _icon.Viewport = _geometryViewport = viewport;
         bool changedMode = (_openSheet is null) != (openSheet is null);
         _openSheet = openSheet;
         if (changedMode)

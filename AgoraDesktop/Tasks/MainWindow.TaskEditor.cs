@@ -107,6 +107,8 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group("Details", nameRow, promptRow, modelRow, systemRow));
         page.Body.Children.Add(TaskScheduleEditor(schedule, ok => { valid = ok; Refresh(); }));
         var history = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        // TaskEditorPage: TaskHistorySkeleton rows stand in until the previews have been read.
+        history.Content = TaskHistorySkeletonGroup(ReducedMotion);
         page.Body.Children.Add(history);
         AutomationHistory[]? shown = null;
         void RefreshHistory()
@@ -167,6 +169,31 @@ public partial class MainWindow
         _settingsDestination = "management-editor";
         _settingsPage = page;
         _settingsNavigation.Navigate(page, RestoreSettingsFocus);
+    }
+
+    private static StackPanel TaskHistorySkeletonGroup(bool reduced)
+    {
+        Control[] rows = [.. Enumerable.Range(0, 3).Select(index => (Control)TaskHistorySkeletonRow(index, reduced))];
+        return Page.Group("History", rows);
+    }
+
+    private static Border TaskHistorySkeletonRow(int index, bool reduced)
+    {
+        var icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.History), VerticalAlignment = VerticalAlignment.Center };
+        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+        var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(MaterialShimmer.Fill(index == 1 ? .52 : .68, 16, reduced));
+        var supporting = new StackPanel { Spacing = 2 };
+        supporting.Children.Add(MaterialShimmer.Fill(.44, 10, reduced));
+        supporting.Children.Add(MaterialShimmer.Fill(index == 1 ? .92 : .8, 12, reduced));
+        labels.Children.Add(supporting);
+        var grid = new Grid { ColumnDefinitions = new("24,16,*,48") };
+        grid.Children.Add(icon);
+        Grid.SetColumn(labels, 2);
+        grid.Children.Add(labels);
+        var row = new Border { Padding = new Thickness(16), Child = grid };
+        row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        return row;
     }
 
     private Button TaskHistoryRow(AutomationHistory entry, StoredConversation? conversation, string? preview, Func<Task<bool>> discard)

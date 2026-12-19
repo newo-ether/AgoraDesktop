@@ -24,22 +24,8 @@ public partial class MainWindow
         DraftInput.AddHandler(KeyDownEvent, ComposerKeyDown, RoutingStrategies.Tunnel);
         DraftInput.AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel, true);
         DraftInput.LostFocus += (_, _) => _enterDown = false;
-        DraftInput.SetValue(Control.ContextFlyoutProperty, null);
-        DraftInput.ContextRequested += DraftInputContextRequested;
         Closed += (_, _) => _composerMotion?.Stop();
         PositionComposerLayers();
-    }
-
-    private void DraftInputContextRequested(object? sender, ContextRequestedEventArgs e)
-    {
-        e.Handled = true;
-        OpenMessageMenu(DraftInput,
-        [
-            new("ComposerCut", "Cut", RoundedIcons.ContentCut, () => DraftInput.Cut(), DraftInput.CanCut),
-            new("ComposerCopy", "Copy", RoundedIcons.ContentCopy, () => DraftInput.Copy(), DraftInput.CanCopy),
-            new("ComposerPaste", "Paste", RoundedIcons.ContentPaste, () => DraftInput.Paste(), DraftInput.CanPaste),
-            new("ComposerSelectAll", "Select All", RoundedIcons.SelectAll, () => DraftInput.SelectAll(), !string.IsNullOrEmpty(DraftInput.Text))
-        ], above: !_composerExpanded);
     }
 
     private void ExpandComposerClick(object? sender, RoutedEventArgs e) => SetComposerExpanded(true);

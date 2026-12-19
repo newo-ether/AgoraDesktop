@@ -28,18 +28,42 @@ public partial class MainWindow
             line.Bind(ForegroundProperty, this.GetResourceObservable("Muted")); lines.Children.Add(line);
         }
         Line("Time: " + DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
-        if (row.Role != StoredMessageRole.User)
+        if (row.Role == StoredMessageRole.Model)
         {
             var payload = row.Payload.Element;
-            string Count(string key) => payload.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
-                value.TryGetInt64(out long count) && count >= 0 ? count.ToString(CultureInfo.InvariantCulture) : "\u2014";
-            string input = Count("inputTokenCount"), cached = Count("cachedInputTokenCount"), output = Count("outputTokenCount");
+            long? Count(string key) => payload.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
+                value.TryGetInt64(out long count) && count >= 0 ? count : null;
+            static long? NonNegative(long value) => value >= 0 ? value : null;
+            static long AddCounts(long first, long second) => first >= long.MaxValue - second ? long.MaxValue : first + second;
+            long? reportedInput = Count("inputTokenCount"), cached = Count("cachedInputTokenCount"),
+                cacheWrite = Count("cacheWriteInputTokenCount"), uncached = Count("uncachedInputTokenCount"),
+                reportedOutput = Count("outputTokenCount"), reasoning = Count("reasoningTokenCount"), total = Count("tokenCount");
+            // Same presence rule as TokenUsage.fromPersisted: an all-zero or empty usage is absent.
+            bool hasUsage = (total ?? 0) > 0 || reportedInput.HasValue || cached.HasValue || cacheWrite.HasValue ||
+                uncached.HasValue || reportedOutput.HasValue || reasoning.HasValue;
+            long? input = null, output = null;
+            double? speed = null;
+            if (hasUsage)
+            {
+                long totalTokens = total ?? 0;
+                long? derivedInput = cached.HasValue && uncached.HasValue
+                    ? AddCounts(cached.Value, uncached.Value)
+                    : reportedOutput is { } outputReport ? NonNegative(totalTokens - outputReport) : null;
+                input = reportedInput ?? derivedInput;
+                output = reportedOutput ?? (input is { } inputCount ? NonNegative(totalTokens - inputCount) : null);
+                if (Count("generationDurationMs") is { } duration && duration > 0 && output is { } tokens && tokens > 0)
+                    speed = tokens * 1000.0 / duration;
+            }
+            string inputText = input is not { } inputValue ? "\u2014"
+                : cached is { } cachedValue ? inputValue.ToString(CultureInfo.InvariantCulture) + " tokens (" +
+                    cachedValue.ToString(CultureInfo.InvariantCulture) + " cached)"
+                : inputValue.ToString(CultureInfo.InvariantCulture) + " tokens";
+            string outputText = output is { } outputValue ? outputValue.ToString(CultureInfo.InvariantCulture) + " tokens" : "\u2014";
             Line("Model: " + (string.IsNullOrEmpty(row.ModelName) ? "Unknown" : _runtime.ReadModelNames().Label(row.ModelName)));
-            Line("Input: " + (input == "\u2014" ? input : input + " tokens" + (cached == "\u2014" ? "" : " (" + cached + " cached)")));
-            Line("Output: " + (output == "\u2014" ? output : output + " tokens"));
-            if (payload.TryGetProperty("tokensPerSecond", out var speed) && speed.ValueKind == JsonValueKind.Number &&
-                speed.TryGetDouble(out var rate) && double.IsFinite(rate) && rate >= 0)
-                Line("Average generation speed: ~" + rate.ToString("F1", CultureInfo.InvariantCulture) + " token/s");
+            Line("Input: " + inputText);
+            Line("Output: " + outputText);
+            Line("Average generation speed: " + (speed is { } rate && double.IsFinite(rate)
+                ? "~" + rate.ToString("F1", CultureInfo.InvariantCulture) + " token/s" : "\u2014"));
         }
         dialog.Section.Children.Add(lines);
         var close = MaterialControls.DialogAction("Close", "CloseMessageInfo");

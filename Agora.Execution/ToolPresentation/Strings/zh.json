@@ -261,6 +261,7 @@
   "tool_save_memory_name": "已保存 %1$s",
   "tool_saving_memory": "保存 %1$s…",
   "tool_search_conversations": "搜索对话",
+  "tool_search_provider": "提供方: %1$s",
   "tool_search_failed": "搜索失败",
   "tool_search_mcp_tools": "搜索 MCP 工具",
   "tool_searched_file": "找到 %1$d 处匹配",

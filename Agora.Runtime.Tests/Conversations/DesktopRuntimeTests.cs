@@ -75,6 +75,28 @@ public sealed class DesktopRuntimeTests
         Assert.Equal(StoredMessageStatus.Stopped, graph.Messages.Single(m => m.Role == StoredMessageRole.Model).Status);
     }
 
+    [Fact]
+    public async Task ColdStartSettlesOrphanedRunsBeforeAnythingOpensTheConversation()
+    {
+        var paths = Paths();
+        Directory.CreateDirectory(paths.Root);
+        using (var store = SqliteStorageCheckpointTests.Create(paths.Database))
+        {
+            Assert.Equal("c", Assert.Single(store.ReadGeneratingConversations()));
+        }
+        await using var runtime = new DesktopRuntime(paths);
+        Assert.Empty(runtime.ReadGeneratingConversations());
+        Assert.Empty(runtime.Store.ReadGeneratingConversations());
+        var run = Assert.Single(runtime.Store.ReadSnapshot("c")!.Runs);
+        Assert.False(run.IsLive);
+        Assert.Equal(RunEndReason.ProcessRecovered, run.EndReason);
+        Assert.Equal(StoredMessageStatus.Stopped,
+            runtime.Store.ReadSnapshot("c")!.Messages.Single(m => m.Role == StoredMessageRole.Model).Status);
+        var graph = await runtime.OpenAsync("c", TestContext.Current.CancellationToken);
+        Assert.IsType<RunState.Idle>(await runtime.Host.OpenConversation("c").ReadStateAsync());
+        Assert.Equal(RunEndReason.ProcessRecovered, Assert.Single(graph!.Runs).EndReason);
+    }
+
     internal static DesktopDataPaths Paths() => new(Path.Combine(TestStorage.Root,
         "desktop-" + Guid.NewGuid().ToString("N")));
 }

@@ -31,8 +31,8 @@ public partial class MainWindow
         int[] periods = [7, 30, 90, 0];
         int period = 0, metric = 0;
         var selected = today;
-        IReadOnlyList<UsageEntry> rows = [];
-        var stats = UsageStats.Calculate(rows, today, 7);
+        IReadOnlyList<UsageEntry>? rows = null;
+        var stats = UsageStats.Calculate([], today, 7);
         TransitioningContentControl Crossfade(int ms) => new()
         {
             PageTransition = ReducedMotion ? null : new CrossFade(TimeSpan.FromMilliseconds(ms))
@@ -63,16 +63,31 @@ public partial class MainWindow
         void ShowActivity() => activity.Content = UsageHeatmap(stats, today, selected, metric == 0, d => selected = d);
         void ShowPeriod()
         {
-            stats = UsageStats.Calculate(rows, today, periods[period]);
-            totals.Content = StatGrid((ExportIcon, "Input", StatCount(stats.Input)), (ImportIcon, "Output", StatCount(stats.Output)),
-                (SettingsSymbols.Cached, "Cached Input", StatCount(stats.Cached)),
-                (SettingsSymbols.Percent, "Cache Hit Rate", stats.HitRate is { } hit ? $"{hit * 100:F1}%" : "—"));
+            bool loaded = rows is not null;
+            stats = UsageStats.Calculate(rows ?? [], today, periods[period]);
+            totals.Content = StatGrid(ReducedMotion,
+                (ExportIcon, "Input", loaded ? StatCount(stats.Input) : null),
+                (ImportIcon, "Output", loaded ? StatCount(stats.Output) : null),
+                (SettingsSymbols.Cached, "Cached Input", loaded ? StatCount(stats.Cached) : null),
+                (SettingsSymbols.Percent, "Cache Hit Rate", loaded ? stats.HitRate is { } hit ? $"{hit * 100:F1}%" : "—" : null));
             chart.Content = UsageBars(stats.Days, ReducedMotion);
             var shares = new StackPanel { Spacing = 16, Name = "UsageModelShares" };
-            var sum = stats.Models.Sum(m => m.Tokens);
             var totalLabel = StatText(Get("Total Tokens"), 11, "Muted");
             totalLabel.FontWeight = FontWeight.Normal;
             totalLabel.LetterSpacing = .4;
+            if (!loaded)
+            {
+                // ShareGroup while shares == null: 112x30 total, a full-width shimmer track and
+                // a 160x14 legend placeholder.
+                var totalPlaceholder = MaterialShimmer.Placeholder(112, 30, ReducedMotion, "UsageTotalPlaceholder");
+                totalPlaceholder.Margin = new Thickness(0, 2);
+                shares.Children.Add(new StackPanel { Spacing = 2, Children = { totalLabel, totalPlaceholder } });
+                shares.Children.Add(EmptyTrack(ReducedMotion));
+                shares.Children.Add(MaterialShimmer.Placeholder(160, 14, ReducedMotion, "UsageModelsPlaceholder"));
+                models.Content = shares;
+                return;
+            }
+            var sum = stats.Models.Sum(m => m.Tokens);
             shares.Children.Add(new StackPanel { Spacing = 2, Children =
                 { totalLabel, StatText(StatCount(sum), 28, bold: true) } });
             long Weight(UsageModel model) => sum > 0 ? model.Tokens : model.Requests;
@@ -88,6 +103,14 @@ public partial class MainWindow
             previousShares = ReducedMotion ? null : items.Select(part => (double)part.Size / denominator).ToArray();
             models.Content = shares;
         }
+        // StatsCardContent renders a null figure through StatsPlaceholder(72, 24).
+        overview.Content = StatGrid(ReducedMotion,
+            (SettingsSymbols.DataUsage, "Total Tokens", null),
+            (SettingsSymbols.SwapHoriz, "Requests", null),
+            (SettingsSymbols.LocalFireDepartment, "Current Streak", null),
+            (SettingsSymbols.EmojiEvents, "Longest Streak", null));
+        ShowPeriod();
+        ShowActivity();
 
         int revision = 0;
         // Ledger writes arrive in bursts. Do not replace the chart under a pointer on each row.
@@ -111,7 +134,8 @@ public partial class MainWindow
                 ShowPeriod();
                 ShowActivity();
                 string Days(int days) => days + " " + Get(days == 1 ? "day" : "days");
-                overview.Content = StatGrid((SettingsSymbols.DataUsage, "Total Tokens", StatCount(stats.Total)),
+                overview.Content = StatGrid(ReducedMotion,
+                    (SettingsSymbols.DataUsage, "Total Tokens", StatCount(stats.Total)),
                     (SettingsSymbols.SwapHoriz, "Requests", StatCount(stats.Requests)),
                     (SettingsSymbols.LocalFireDepartment, "Current Streak", Days(stats.Streak)),
                     (SettingsSymbols.EmojiEvents, "Longest Streak", Days(stats.Longest)));

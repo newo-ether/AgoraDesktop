@@ -181,7 +181,7 @@ public sealed class DeepSeekAccount : IOAuthAccount
             string? currency = OAuthHelpers.JsonString(obj, "currency");
             string? balanceText = OAuthHelpers.JsonString(obj, "balance");
             if (string.IsNullOrEmpty(currency) || string.IsNullOrEmpty(balanceText) ||
-                !decimal.TryParse(balanceText, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal amount))
+                !decimal.TryParse(balanceText, NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out decimal amount))
                 return null;
             if (!sums.TryGetValue(currency, out decimal existing))
                 order.Add(currency);

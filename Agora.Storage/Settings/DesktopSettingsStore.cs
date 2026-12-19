@@ -23,6 +23,7 @@ public sealed class DesktopSettingsStore
 {
     private readonly DesktopDataPaths paths;
     private readonly object gate = new();
+    private (DateTime WriteTime, long Length, JsonObjectPayload Payload)? cached;
     public DesktopSettingsStore(DesktopDataPaths paths) => this.paths = paths ?? throw new ArgumentNullException(nameof(paths));
 
     public JsonObjectPayload Read()
@@ -67,9 +68,12 @@ public sealed class DesktopSettingsStore
     private JsonObjectPayload ReadCore()
     {
         if (!File.Exists(paths.Settings)) return new JsonObjectPayload("{\"version\":1}");
+        var info = new FileInfo(paths.Settings);
+        if (cached is { } hit && hit.Length == info.Length && hit.WriteTime == info.LastWriteTimeUtc) return hit.Payload;
         var payload = new JsonObjectPayload(File.ReadAllText(paths.Settings));
         if (!payload.Element.TryGetProperty("version", out var version) || !version.TryGetInt32(out var number) || number != 1)
             throw new InvalidDataException("Unsupported settings version; existing settings were not replaced.");
+        cached = (info.LastWriteTimeUtc, info.Length, payload);
         return payload;
     }
 }

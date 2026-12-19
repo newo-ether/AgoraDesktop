@@ -15,7 +15,7 @@ namespace AgoraDesktop;
 
 public sealed record WebMenuItem(string Name, string Label, string Geometry, Action Execute,
     bool Enabled = true, bool Destructive = false, Func<bool>? ReadChecked = null, bool KeepOpen = false, Control? Trailing = null,
-    Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24);
+    Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24, string? Badge = null);
 
 // MoreMenu keeps its modal layer until the same scale/alpha springs settle.
 public sealed class WebMoreMenu : Panel
@@ -24,6 +24,7 @@ public sealed class WebMoreMenu : Panel
     public IReadOnlyList<Button> Items { get; }
     public bool HasAttachedAnchor => _anchor.IsAttachedToVisualTree();
     private readonly Control _anchor;
+    private readonly Point? _anchorPoint;
     private readonly bool _reduced, _above, _matchAnchorWidth;
     private readonly Action<Action?> _exited;
     private readonly ScaleTransform _scale = new(.8, .8);
@@ -34,10 +35,10 @@ public sealed class WebMoreMenu : Panel
     private bool _closing;
     private Action? _pending;
 
-    public WebMoreMenu(Control anchor, IEnumerable<WebMenuItem> entries, bool reduced, Action<Action?> exited, bool above = false, bool matchAnchorWidth = false, Control? content = null)
+    public WebMoreMenu(Control anchor, IEnumerable<WebMenuItem> entries, bool reduced, Action<Action?> exited, bool above = false, bool matchAnchorWidth = false, Control? content = null, Point? point = null)
     {
         Name = "MoreMenuLayer";
-        _anchor = anchor; _entries = entries.ToList(); _reduced = reduced; _exited = exited; _above = above; _matchAnchorWidth = matchAnchorWidth;
+        _anchor = anchor; _anchorPoint = point; _entries = entries.ToList(); _reduced = reduced; _exited = exited; _above = above; _matchAnchorWidth = matchAnchorWidth;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         var list = new StackPanel();
         var buttons = new List<Button>();
@@ -55,7 +56,22 @@ public sealed class WebMoreMenu : Panel
             var body = new Grid { ColumnDefinitions = new ColumnDefinitions(hasLeadingColumn ? "24,12,*,Auto" : "0,0,*,Auto") };
             icon.IsVisible = geometry.Length > 0;
             body.Children.Add(icon);
-            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { label } };
+            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            if (entry.Badge is { Length: > 0 } badgeText)
+            {
+                // Compose puts a provider pill 10 dp after the label, inside the same text column.
+                var badgeLabel = new TextBlock { Text = badgeText, FontSize = 11, LineHeight = 15,
+                    FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
+                var badge = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 1),
+                    Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = badgeLabel };
+                badge.Bind(Border.BackgroundProperty, this.GetResourceObservable("PrimaryContainer"));
+                badgeLabel.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnPrimaryContainer"));
+                var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { label } };
+                Grid.SetColumn(badge, 1);
+                header.Children.Add(badge);
+                labels.Children.Add(header);
+            }
+            else labels.Children.Add(label);
             if (entry.SupportingText is { } supportingText)
             {
                 var summary = new TextBlock { Name = entry.Name + "Summary", FontSize = 11, LineHeight = 16,
@@ -202,7 +218,7 @@ public sealed class WebMoreMenu : Panel
     {
         Surface.MaxWidth = _matchAnchorWidth ? Math.Max(0, availableSize.Width) : Math.Min(280, Math.Max(0, availableSize.Width - 16));
         Surface.Width = _matchAnchorWidth ? _anchor.Bounds.Width : double.NaN;
-        double anchorTop = _anchor.TranslatePoint(default, this)?.Y ?? availableSize.Height;
+        double anchorTop = _anchor.TranslatePoint(_anchorPoint ?? default, this)?.Y ?? availableSize.Height;
         Surface.MaxHeight = _above ? Math.Max(0, anchorTop - 12) : _matchAnchorWidth
             ? Math.Max(0, Math.Max(anchorTop - 48, availableSize.Height - 48 - anchorTop - _anchor.Bounds.Height))
             : Math.Max(0, availableSize.Height - 96);
@@ -214,8 +230,8 @@ public sealed class WebMoreMenu : Panel
     {
         Children[0].Arrange(new Rect(finalSize));
         var size = Surface.DesiredSize;
-        var point = _anchor.TranslatePoint(default, this) ?? default;
-        double right = point.X + _anchor.Bounds.Width, bottom = point.Y + _anchor.Bounds.Height;
+        var point = _anchor.TranslatePoint(_anchorPoint ?? default, this) ?? default;
+        double right = point.X + (_anchorPoint is null ? _anchor.Bounds.Width : 0), bottom = point.Y + (_anchorPoint is null ? _anchor.Bounds.Height : 0);
         double x = _above ? Math.Max(8, Math.Min(finalSize.Width - size.Width - 8, point.X)) :
             new[] { point.X, right - size.Width, finalSize.Width - size.Width }
                 .FirstOrDefault(value => value >= 0 && value + size.Width <= finalSize.Width);

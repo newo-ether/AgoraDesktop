@@ -49,7 +49,7 @@ public sealed class ToolCardsTests
             text = "answer", thoughts = "thinking",
             segments = new object[]
             {
-                new { type = "thought", content = "thinking", durationMs = 2460 },
+                new { type = "thought", content = "thinking", durationMs = 2460, durationSampledAtElapsedRealtimeMs = 9000L },
                 new { type = "answer", content = "answer" },
                 new { type = "tool", toolName = "web_search" },
                 new { type = "thought", content = " " }
@@ -60,6 +60,7 @@ public sealed class ToolCardsTests
         var group = ToolCards.SheetGroup(parts, 0);
         Assert.Equal(2, group.Length);
         Assert.Equal(2460, ToolCards.Group(message, group, true, "en").LiveBase);
+        Assert.Equal(9000, ToolCards.Group(message, group, true, "en").LiveSampledAt);
         Assert.Equal("Thought for 2s, called 1 tools", ToolCards.Group(message, group, false, "en").Title);
     }
 

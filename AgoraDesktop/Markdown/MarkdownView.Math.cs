@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -60,10 +61,10 @@ public sealed partial class MarkdownView
             var text = InlineText([math], source);
             text.Name = "MarkdownDisplayFormula";
             text.TextWrapping = Avalonia.Media.TextWrapping.NoWrap;
-            text.HorizontalAlignment = HorizontalAlignment.Center;
-            panel.Children.Add(new ScrollViewer { Name = "MarkdownMathViewport", Content = text,
-                Margin = new Thickness(0, before, 0, 2 * gap), HorizontalContentAlignment = HorizontalAlignment.Center,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            text.HorizontalAlignment = HorizontalAlignment.Left;
+            var viewport = MathViewport(text, "MarkdownMathViewport");
+            viewport.Margin = new Thickness(0, before, 0, 2 * gap);
+            panel.Children.Add(viewport);
         }
         Flush();
         return panel;
@@ -108,9 +109,9 @@ public sealed partial class MarkdownView
         var formula = new DesktopFormula(math.Formula, math.Original, math.Display, _thought ? 13 : 16);
         if (formula.HasError) return null;
         if (math.Display) { formula.Tag = math; return formula; }
-        var viewport = new ScrollViewer { Name = "MarkdownInlineMathViewport", Content = formula, Tag = math,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 672 };
+        var viewport = MathViewport(formula, "MarkdownInlineMathViewport");
+        viewport.Tag = math;
+        viewport.MaxWidth = 672;
         TextBlock.SetBaselineOffset(viewport, formula.Baseline);
         void Resize() => viewport.MaxWidth = Math.Max(1, (Bounds.Width > 0 ? Bounds.Width : 840) * .8);
         EventHandler<SizeChangedEventArgs> resize = (_, _) => Resize();
@@ -118,5 +119,76 @@ public sealed partial class MarkdownView
         viewport.DetachedFromVisualTree += (_, _) => SizeChanged -= resize;
         Resize();
         return viewport;
+    }
+
+    private ScrollViewer MathViewport(Control content, string name)
+    {
+        var viewport = new ScrollViewer
+        {
+            Name = name, Content = content, HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        FadeEdges(viewport);
+        return viewport;
+    }
+
+    // Matches the Android horizontal edge fade: an edge stays opaque while nothing is hidden past it,
+    // and fades over 40 px while more content remains on that side. The mask wraps the viewport, so a
+    // formula that fits is never dimmed.
+    private void FadeEdges(ScrollViewer viewport)
+    {
+        var left = new GradientStop(Colors.Black, 0);
+        var leftEdge = new GradientStop(Colors.Black, 0);
+        var rightEdge = new GradientStop(Colors.Black, 1);
+        var right = new GradientStop(Colors.Black, 1);
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+            GradientStops = { left, leftEdge, rightEdge, right }
+        };
+        long started = 0;
+        double fromLeft = 1, fromRight = 1, toLeft = 1, toRight = 1;
+        FrameTimer? fade = null;
+        fade = new FrameTimer(viewport, () =>
+        {
+            double t = Math.Min(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds / 200);
+            Paint(MotionClock.Standard.Ease(t));
+            if (t >= 1) fade!.Stop();
+        });
+        viewport.DetachedFromVisualTree += (_, _) => fade.Stop();
+        viewport.ScrollChanged += (_, _) => Update();
+        viewport.SizeChanged += (_, _) => Update();
+
+        static Color Ink(double weight) => Color.FromArgb((byte)Math.Round(255 * Math.Clamp(weight, 0, 1)), 0, 0, 0);
+
+        void Paint(double progress)
+        {
+            double l = fromLeft + (toLeft - fromLeft) * progress;
+            double r = fromRight + (toRight - fromRight) * progress;
+            left.Color = Ink(l);
+            right.Color = Ink(r);
+            bool faded = l < 1 || r < 1;
+            if (faded && viewport.OpacityMask is null) viewport.OpacityMask = brush;
+            else if (!faded) viewport.OpacityMask = null;
+        }
+
+        void Update()
+        {
+            double edge = Math.Min(.5, 40 / Math.Max(1, viewport.Bounds.Width));
+            leftEdge.Offset = edge;
+            rightEdge.Offset = 1 - edge;
+            double l = viewport.Offset.X > .5 ? 0 : 1;
+            double r = viewport.Offset.X + viewport.Viewport.Width < viewport.Extent.Width - .5 ? 0 : 1;
+            if (toLeft == l && toRight == r) return;
+            fromLeft = left.Color.A / 255d;
+            fromRight = right.Color.A / 255d;
+            toLeft = l;
+            toRight = r;
+            started = Stopwatch.GetTimestamp();
+            if ((TopLevel.GetTopLevel(viewport) as MainWindow)?.FeedbackReducedMotion == true) Paint(1);
+            else fade.Start();
+        }
     }
 }

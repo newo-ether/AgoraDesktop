@@ -188,6 +188,39 @@ public sealed class OpenAiChatContextTests
         Assert.False(rows[0].TryGetProperty("reasoning_content", out _));
     }
 
+    [Fact]
+    public async Task LiveToolRoundPricesExactlyLikeTheSettledRequest()
+    {
+        string result = "tool output " + new string('z', 600) + "\n\"quoted\"";
+        var live = new DurableGraphSnapshot(new StoredConversation("c", "test", "model", 1, 1),
+            [new StoredRun("r", "c", null, RunStatus.Active, 2, 1, 1)],
+            [Row("u", null, StoredMessageRole.User, "question"),
+             new StoredMessage("m", "c", "u", "r", 1, StoredMessageRole.Model, StoredMessageStatus.ToolCalling, 1,
+                 payload: new JsonObjectPayload("""{"text":"working","segments":[{"type":"tool","toolCallId":"call","toolName":"read","toolRoundId":"tool_round"}]}""")),
+             new StoredMessage("tool_round", "c", "m", "r", 2, StoredMessageRole.Model, StoredMessageStatus.Success, 2,
+                 payload: new JsonObjectPayload(JsonSerializer.Serialize(new { text = "", segments = new[] {
+                     new { type = "tool", toolCallId = "call", toolName = "read", toolRoundId = "tool_round",
+                         toolArgs = "{\"path\":\"a\"}", toolResult = result } } }))),
+             new StoredMessage("result_call", "c", "tool_round", "r", 3, StoredMessageRole.User, StoredMessageStatus.Success, 3,
+                 payload: new JsonObjectPayload(JsonSerializer.Serialize(new { text = "", segments = new[] {
+                     new { type = "tool", toolCallId = "call", toolName = "read", toolRoundId = "tool_round", toolResult = result } } })))],
+            [], []);
+        var configuration = Configuration();
+        var inFlight = await OpenAiChatContext.CompileMessagesAsync(live, "result_call", configuration, TestContext.Current.CancellationToken, accountPendingTools: true);
+        var settled = await OpenAiChatContext.CompileMessagesAsync(live, "result_call", configuration, TestContext.Current.CancellationToken, accountPendingTools: false);
+        Assert.Equal(ContextTokenEstimate.CountRequest(JsonSerializer.SerializeToElement(new { messages = settled })),
+            ContextTokenEstimate.CountRequest(JsonSerializer.SerializeToElement(new { messages = inFlight })));
+        Assert.Equal(1, inFlight.ToJsonString().Split("tool output").Length - 1);
+        var pending = new DurableGraphSnapshot(new StoredConversation("c", "test", "model", 1, 1),
+            [new StoredRun("r", "c", null, RunStatus.Active, 1, 1, 1)],
+            [Row("u", null, StoredMessageRole.User, "question"),
+             new StoredMessage("m", "c", "u", "r", 1, StoredMessageRole.Model, StoredMessageStatus.ToolCalling, 2,
+                 payload: new JsonObjectPayload("""{"text":"thinking","segments":[{"type":"tool","toolCallId":"call","toolName":"read","toolArgs":"{\"path\":\"a\"}"}]}"""))],
+            [], []);
+        var archived = await OpenAiChatContext.CompileMessagesAsync(pending, "m", configuration, TestContext.Current.CancellationToken, accountPendingTools: true);
+        Assert.Contains("path", archived.ToJsonString());
+    }
+
     private static OpenAiChatConfiguration Configuration(Func<CancellationToken, ValueTask<string?>>? systemPrompt = null) =>
         new(new Uri("http://127.0.0.1:1/chat"), "model", options: new JsonObjectPayload("{\"temperature\":0.4}"), systemPrompt: systemPrompt);
     private static DurableGraphSnapshot Graph(params StoredMessage[] messages) =>

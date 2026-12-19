@@ -12,7 +12,7 @@ public partial class MainWindow
 {
     private WebMoreMenu? _moreMenu;
 
-    private void OpenMessageMenu(Control anchor, IEnumerable<WebMenuItem> entries, bool above = false, Action? onClosed = null)
+    private void OpenMessageMenu(Control anchor, IEnumerable<WebMenuItem> entries, bool above = false, Action? onClosed = null, Point? at = null)
     {
         if (_moreMenu is not null || (_pageDialog is not null && !_pageDialog.IsVisualAncestorOf(anchor))) return;
         var restore = FocusManager?.GetFocusedElement();
@@ -24,7 +24,7 @@ public partial class MainWindow
             if (anchor.IsAttachedToVisualTree()) anchor.Focus(); else restore?.Focus();
             onClosed?.Invoke();
             action?.Invoke();
-        }, above);
+        }, above, point: at);
         _moreMenu = menu; menu.ZIndex = 30;
         UpdateOverlayInput();
         Grid.SetRow(menu, 1);

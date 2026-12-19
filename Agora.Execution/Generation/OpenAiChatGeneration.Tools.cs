@@ -14,6 +14,8 @@ public sealed partial class OpenAiChatGeneration
         AgentToolRegistry? tools)
     {
         var committedSegments = new JsonArray();
+        ProviderTokenUsage? completedUsage = null;
+        long? priorThoughtTimeMs = null;
         while (true)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
@@ -73,7 +75,10 @@ public sealed partial class OpenAiChatGeneration
             }
             var output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
                 retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments,
-                reauthorize: imagePass.AccountTransport?.ReauthorizeAsync, priorSegments: committedSegments).ConfigureAwait(false);
+                reauthorize: imagePass.AccountTransport?.ReauthorizeAsync, priorSegments: committedSegments,
+                priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs).ConfigureAwait(false);
+            completedUsage = output.AggregateUsage;
+            priorThoughtTimeMs = output.ThoughtTimeMs;
             var snapshot = output.Snapshot().Element;
             var hasText = snapshot.TryGetProperty("text", out var text) && !string.IsNullOrWhiteSpace(text.GetString());
             var hasThought = snapshot.TryGetProperty("thoughts", out var thought) && !string.IsNullOrWhiteSpace(thought.GetString());
@@ -136,7 +141,7 @@ public sealed partial class OpenAiChatGeneration
             }
             var roundPayload = output.PassSnapshot();
             var nextCommitted = AppendCommittedRound(committedSegments, roundPayload, toolId);
-            var aggregatePatch = new JsonObjectPayload(new JsonObject
+            var aggregate = new JsonObject
             {
                 ["text"] = "",
                 ["thoughts"] = "",
@@ -147,7 +152,10 @@ public sealed partial class OpenAiChatGeneration
                 ["geminiParts"] = new JsonArray(),
                 ["deepSeekCalls"] = null,
                 ["deepSeekThought"] = ""
-            }.ToJsonString());
+            };
+            if (completedUsage is { } aggregateUsage) aggregateUsage.ApplyTo(aggregate);
+            if (priorThoughtTimeMs is { } aggregateThoughtTime) aggregate["thoughtTimeMs"] = aggregateThoughtTime;
+            var aggregatePatch = new JsonObjectPayload(aggregate.ToJsonString());
             var commit = RequireEffect<RunEffect.CommitToolRound>(
                 await context.DispatchAsync(new ConversationCommand.ToolBatchCompleted(batch.Identity)).ConfigureAwait(false), context);
             if (!await context.ContinueToolsAsync(commit.Identity, toolId, roundPayload, aggregatePatch, rows).ConfigureAwait(false))

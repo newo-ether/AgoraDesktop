@@ -306,6 +306,7 @@
   "tool_save_memory_name": "Сохранено %1$s",
   "tool_saving_memory": "Сохраняем %1$s…",
   "tool_search_conversations": "Поиск по беседам",
+  "tool_search_provider": "Провайдер: %1$s",
   "tool_search_failed": "Ошибка поиска",
   "tool_search_mcp_tools": "Поиск инструментов MCP",
   "tool_searched_file": "Найдено совпадений: %1$d",

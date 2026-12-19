@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private long _selectionEpoch;
     private OpenAiChatConfiguration? _configuration => _chatModels.Configuration;
     private bool _windowClosed;
+    private readonly MaterialTextFieldMenu _textFieldMenu;
 
     public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) { }
 
@@ -63,6 +64,8 @@ public partial class MainWindow : Window
             RenderConversations();
         };
         InitializeOverlayInput();
+        _textFieldMenu = new MaterialTextFieldMenu(this, (anchor, entries, at, closed) =>
+            OpenMessageMenu(anchor, entries, onClosed: closed, at: at));
         InitializeShellPresentation();
         InitializeAppearance();
         InitializeComposer();
@@ -227,6 +230,7 @@ public partial class MainWindow : Window
 
     private void ApplyConversationSelection(StoredConversation? conversation)
     {
+        CancelFreshMount();
         DismissThreadSearch();
         _branchVisual?.Presented.TrySetResult(false);
         _branchVisual = null;
@@ -234,6 +238,7 @@ public partial class MainWindow : Window
         _loadingConversation = conversation is not null;
         _conversationId = conversation?.Id ?? Guid.NewGuid().ToString("N");
         _graph = null;
+        _graphCosts = null;
         _selectionEpoch++;
         StopVoiceSession();
         _moreMenu?.Close();

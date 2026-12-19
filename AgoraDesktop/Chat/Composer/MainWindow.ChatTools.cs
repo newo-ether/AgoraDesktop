@@ -79,12 +79,12 @@ public partial class MainWindow
         var entries = new List<WebMenuItem>();
         bool ready = !ConversationSwitching && !ComposerLocked && !_loadingConversation;
         var thinking = _runtime.ReadChatThinking(id);
-        void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null, bool disabled = false)
+        void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null, bool disabled = false, string? badge = null)
         {
             var mark = SwitchControl(key, label, value, next => _runtime.SetChatSwitchAsync(id, key, next));
             entries.Add(new("Chat_" + key, label, icon, details ??
                 (() => mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))), ready && !disabled, KeepOpen: details is null, Trailing: mark,
-                SupportingText: summary is null ? null : enabled => enabled ? summary : "Off"));
+                SupportingText: summary is null ? null : enabled => enabled ? summary : "Off", Badge: badge));
         }
         // The webui and Android bottom bar always list the Thinking entry; a model without
         // thinking capability keeps a disabled row instead of hiding it.
@@ -101,23 +101,23 @@ public partial class MainWindow
         {
             if (config.Protocol == ProviderProtocol.Gemini)
             {
-                Setting("codeExecutionEnabled", "Code Execution", TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"));
-                Setting("googleSearchEnabled", "Google Search", SearchIcon, _runtime.ChatSwitch(id, "googleSearchEnabled"));
+                Setting("codeExecutionEnabled", "Code Execution", TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"), badge: "Gemini");
+                Setting("googleSearchEnabled", "Google Search", ProviderIcons.For("Google"), _runtime.ChatSwitch(id, "googleSearchEnabled"), badge: "Gemini");
             }
             if (config.SupportsDeepSeekSearch)
             {
                 if (thinking.Enabled && thinking.Effort != "none")
-                    Setting("openAiWebSearchEnabled", "DeepSeek Search", SearchIcon, _runtime.ChatSwitch(id, "openAiWebSearchEnabled"));
+                    Setting("openAiWebSearchEnabled", "DeepSeek Search", ProviderIcons.For("DeepSeek"), _runtime.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "DeepSeek");
                 else
-                    entries.Add(new("Chat_DeepSeekSearch", "DeepSeek Search", SearchIcon, () => { }, false,
+                    entries.Add(new("Chat_DeepSeekSearch", "DeepSeek Search", ProviderIcons.For("DeepSeek"), () => { }, false,
                         Trailing: SwitchControl("DeepSeekOff", "DeepSeek Search", false, _ => Task.CompletedTask),
-                        SupportingText: _ => UiText.Get("Enable Thinking first")));
+                        SupportingText: _ => UiText.Get("Enable Thinking first"), Badge: "DeepSeek"));
             }
             if (controls.ServiceTier)
                 Setting("openAiServiceTierEnabled", "Service Tier", ServiceTierSettingsIcon, thinking.ServiceTierEnabled,
                     () => ShowThinkingPanel(id, true), TitleWords(thinking.ServiceTier));
             if (config.ResponsesApi)
-                Setting("openAiWebSearchEnabled", "OpenAI Search", SearchIcon, _runtime.ChatSwitch(id, "openAiWebSearchEnabled"));
+                Setting("openAiWebSearchEnabled", "OpenAI Search", ProviderIcons.For("OpenAI"), _runtime.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "OpenAI");
         }
         if (_runtime.WebSearchEnabled) Setting("webSearchEnabled", "Web Search", RoundedIcons.Language, _runtime.ChatSwitch(id, "webSearchEnabled"));
         if (_runtime.ShellEnabled) Setting("shellEnabled", "Shell", TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));

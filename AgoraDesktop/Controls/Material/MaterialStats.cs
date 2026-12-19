@@ -26,7 +26,7 @@ internal static class MaterialStats
         return card;
     }
 
-    internal static Control StatGrid(params (string Icon, string Label, string Count)[] stats)
+    internal static Control StatGrid(bool reduced, params (string Icon, string Label, string? Count)[] stats)
     {
         var panel = new Grid { ColumnDefinitions = new("*,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 2, RowSpacing = 2 };
         for (int i = 0; i < stats.Length; i++)
@@ -35,7 +35,16 @@ internal static class MaterialStats
             var icon = new WebIcon { Data = StreamGeometry.Parse(stat.Icon), Width = 20, Height = 20,
                 HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
             icon.Bind(WebIcon.ForegroundProperty, panel.GetResourceObservable("Primary"));
-            var card = StatCard(new StackPanel { Children = { icon, StatText(stat.Count, 24, bold: true), StatText(Get(stat.Label), 13, "Muted") } });
+            Control value;
+            if (stat.Count is null)
+            {
+                // StatsCardContent: StatsPlaceholder(72.dp, 24.dp, padding vertical 4.dp).
+                var placeholder = MaterialShimmer.Placeholder(72, 24, reduced, "StatsValuePlaceholder");
+                placeholder.Margin = new Thickness(0, 4);
+                value = placeholder;
+            }
+            else value = StatText(stat.Count, 24, bold: true);
+            var card = StatCard(new StackPanel { Children = { icon, value, StatText(Get(stat.Label), 13, "Muted") } });
             card.CornerRadius = new(i == 0 ? 24 : 5, i == 1 ? 24 : 5, i == 3 ? 24 : 5, i == 2 ? 24 : 5);
             Grid.SetRow(card, i / 2);
             Grid.SetColumn(card, i % 2);
@@ -47,31 +56,36 @@ internal static class MaterialStats
     private static readonly string[] SegmentRoles =
         ["Primary", "Secondary", "Tertiary", "Outline", "InversePrimary", "OnSelection", "OnTertiaryContainer"];
 
-    internal static Border EmptyTrack(bool reduced)
+    internal static Control EmptyTrack(bool reduced) => MaterialShimmer.Fill(1, 12, reduced, "EmptyUsageTrack");
+
+    // ShareGroup while its shares have not arrived: the same track and legend rows, with the
+    // figure slots carried by placeholder capsules.
+    internal static StackPanel BreakdownLoading(string[] labels, bool reduced, double gap = 12)
     {
-        var track = new Border { Name = "EmptyUsageTrack", Height = 12, CornerRadius = new(6), ClipToBounds = true };
-        track.Bind(Border.BackgroundProperty, track.GetResourceObservable("SurfaceHighest"));
-        if (reduced) return track;
-        var band = new Border { Opacity = .09, HorizontalAlignment = HorizontalAlignment.Left, OpacityMask = new LinearGradientBrush
+        var chart = new StackPanel { Spacing = gap };
+        var track = new Border { Height = 12, CornerRadius = new(6), ClipToBounds = true };
+        track.Bind(Border.BackgroundProperty, track.GetResourceObservable("SurfaceVariant"));
+        var legend = new StackPanel { Spacing = 6 };
+        chart.Children.Add(track);
+        chart.Children.Add(legend);
+        for (int i = 0; i < labels.Length; i++)
         {
-            StartPoint = new RelativePoint(0, .5, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, .5, RelativeUnit.Relative),
-            GradientStops = { new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.White, .5), new GradientStop(Colors.Transparent, 1) }
-        } };
-        band.Bind(Border.BackgroundProperty, band.GetResourceObservable("OnSurface"));
-        var offset = new TranslateTransform();
-        band.RenderTransform = offset;
-        track.Child = band;
-        long start = Stopwatch.GetTimestamp();
-        var timer = new FrameTimer(track, () =>
-        {
-            var phase = Stopwatch.GetElapsedTime(start).TotalMilliseconds % 1100 / 1100;
-            offset.X = (phase * 1.56 - .56) * track.Bounds.Width;
-        });
-        track.SizeChanged += (_, _) => band.Width = .56 * track.Bounds.Width;
-        track.AttachedToVisualTree += (_, _) => timer.Start();
-        track.DetachedFromVisualTree += (_, _) => timer.Stop();
-        return track;
+            var role = SegmentRoles[i % SegmentRoles.Length];
+            var row = new Grid { ColumnDefinitions = new("10,8,*,12,Auto") };
+            var dot = new Border { Width = 10, Height = 10, CornerRadius = new(5), VerticalAlignment = VerticalAlignment.Center };
+            dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(role));
+            var name = StatText(Get(labels[i]));
+            name.FontWeight = FontWeight.Normal;
+            var amount = MaterialShimmer.Placeholder(44, 12, reduced, "BreakdownValuePlaceholder" + i);
+            amount.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(name, 2);
+            Grid.SetColumn(amount, 4);
+            row.Children.Add(dot);
+            row.Children.Add(name);
+            row.Children.Add(amount);
+            legend.Children.Add(row);
+        }
+        return chart;
     }
 
     // Measure fractions against the full track, then leave a gap between neighboring segments.

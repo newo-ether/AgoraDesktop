@@ -19,7 +19,7 @@ public sealed partial class DesktopRuntime
 
     public IReadOnlySet<string> ReadGeneratingConversations()
     {
-        var running = Store.ReadGeneratingConversations();
+        var running = Host.ReadActiveConversations();
         var slots = Host.AgentSlots!.Snapshot();
         return slots.Length == 0 ? running : running.Concat(slots).ToHashSet(StringComparer.Ordinal);
     }

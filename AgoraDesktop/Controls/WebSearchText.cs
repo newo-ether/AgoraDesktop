@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
@@ -48,6 +49,11 @@ public sealed class WebSearchText : SelectableTextBlock
     {
         CopyingToClipboard += async (_, args) =>
         {
+            if (this.FindAncestorOfType<MarkdownView>() is { } markdown && markdown.TryCopyCrossSelection())
+            {
+                args.Handled = true;
+                return;
+            }
             if (_formulaSources.Count == 0) return;
             args.Handled = true;
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;

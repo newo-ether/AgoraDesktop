@@ -34,6 +34,8 @@ public static partial class ToolDetails
             arguments = Document(view.Arguments, language),
             codeArgument = view.Code,
             view.Device,
+            searchProvider = view.SearchProvider == null ? null :
+                ToolStrings.Get(language, "tool_search_provider", view.SearchProvider),
             view.Body,
             images,
             squareCrop = p.Kind == "IMAGE_GENERATE",
@@ -43,7 +45,8 @@ public static partial class ToolDetails
         }, Wire);
     }
 
-    private sealed record DetailView(string Kind, object Body, string? Arguments, object? Code, List<string> Extra, string? Device = null);
+    private sealed record DetailView(string Kind, object Body, string? Arguments, object? Code, List<string> Extra,
+        string? Device = null, string? SearchProvider = null);
 
     private static DetailView Native(Presentation p, string language)
     {
@@ -76,7 +79,7 @@ public static partial class ToolDetails
         List<string> supplemental = p is { Kind: "MCP", State: "FAILED" }
             ? McpValues(p).Where(v => v != p.ErrorMessage).ToList()
             : [];
-        return new(p.Kind, body, rawArguments, codeArgument, supplemental, device);
+        return new(p.Kind, body, rawArguments, codeArgument, supplemental, device, NonBlank(p.Provider));
     }
 
     private static JsonElement? Document(string? value, string lang) =>
@@ -146,6 +149,11 @@ public static partial class ToolDetails
                 break;
             case "WEB_SEARCH":
                 return Search(p, lang);
+            case "UNKNOWN" when p.Name == "code_execution" && Field(p.Result, "result") is { ValueKind: JsonValueKind.Object } executed:
+                return Documents([JsonSerializer.Serialize(new
+                {
+                    type = "code_execution", outcome = Text(executed, "outcome"), output = Text(executed, "output")
+                })], lang);
             case "MCP":
                 var values = McpValues(p);
                 if (values.Length != 0) return Documents(values, lang);

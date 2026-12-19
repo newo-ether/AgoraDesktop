@@ -48,6 +48,7 @@ public sealed partial class MarkdownView
         };
         text.PointerReleased += async (_, e) =>
         {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
             var point = e.GetPosition(text);
             if (pressed is not { } start || Math.Abs(point.X - start.X) + Math.Abs(point.Y - start.Y) > 4 || text.SelectionStart != text.SelectionEnd) return;
             pressed = null;

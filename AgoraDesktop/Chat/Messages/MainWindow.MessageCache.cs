@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
 using Avalonia.Controls;
@@ -19,6 +20,110 @@ public partial class MainWindow
     private readonly Dictionary<(string Row, int Segment), MarkdownView> _markdownBodies = new();
     private readonly Dictionary<string, StackPanel> _messageActionHosts = new();
     private readonly Dictionary<string, (bool Continuation, bool TurnTail)> _messageRowFlags = new();
+    private bool? _messageCommandsReady;
+    private const int FreshMountThreshold = 6;
+    private const double FreshMountBudgetMs = 8;
+    private FreshMountState? _freshMount;
+    private Task _freshMountCompletion = Task.CompletedTask;
+
+    private sealed class FreshMountState
+    {
+        public required StoredMessage[] Rows;
+        public required StoredMessage? NewestUser;
+        public required bool Generating, Sent;
+        public required string Conversation;
+        public required long Epoch;
+        public int Next;
+        public bool Cancelled;
+        public TaskCompletionSource<bool> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private void CancelFreshMount()
+    {
+        if (_freshMount is not { } state) return;
+        _freshMount = null;
+        state.Cancelled = true;
+        _freshMountCompletion = Task.CompletedTask;
+        state.Done.TrySetResult(false);
+    }
+
+    private void StartFreshMount(StoredMessage[] rows, StoredMessage? newestUser, bool generating, bool sent)
+    {
+        CancelFreshMount();
+        var state = new FreshMountState
+        {
+            Rows = rows, NewestUser = newestUser, Generating = generating, Sent = sent,
+            Conversation = _conversationId, Epoch = _selectionEpoch
+        };
+        _freshMount = state;
+        _freshMountCompletion = state.Done.Task;
+        MessageColumn.Children.Clear();
+        ContinueFreshMount(state);
+    }
+
+    private void ContinueFreshMount(FreshMountState state)
+    {
+        if (state.Cancelled || _windowClosed)
+        {
+            state.Done.TrySetResult(false);
+            return;
+        }
+        if (state.Conversation != _conversationId || state.Epoch != _selectionEpoch)
+        {
+            state.Cancelled = true;
+            if (ReferenceEquals(_freshMount, state)) _freshMount = null;
+            state.Done.TrySetResult(false);
+            return;
+        }
+        var budget = System.Diagnostics.Stopwatch.StartNew();
+        var chunk = new List<Control>();
+        static bool IsModelTurnRow(StoredMessage candidate) =>
+            candidate.Role == StoredMessageRole.Model && !candidate.Id.StartsWith("compact_", StringComparison.Ordinal);
+        while (state.Next < state.Rows.Length)
+        {
+            int index = state.Next;
+            var row = state.Rows[index];
+            bool opaque = row.Payload.Element.TryGetProperty("segments", out var rowSegments) &&
+                rowSegments.ValueKind == System.Text.Json.JsonValueKind.Array && rowSegments.EnumerateArray()
+                    .Any(segment => StringValue(segment, "type") is "tool" or "hosted_tool");
+            bool continuation = IsModelTurnRow(row) && index > 0 && IsModelTurnRow(state.Rows[index - 1]);
+            bool turnTail = IsModelTurnRow(row) && (index == state.Rows.Length - 1 || !IsModelTurnRow(state.Rows[index + 1]));
+            bool unseen = _knownMessageRows.Add(row.Id);
+            bool entering = unseen && !_loadingConversation && (row.Role == StoredMessageRole.User
+                ? row.Id == state.NewestUser?.Id && (state.Generating || state.Sent)
+                : row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
+                    state.Sent && row.ParentId == state.NewestUser?.Id);
+            var control = new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id };
+            var cached = (row, control);
+            _messageRows[row.Id] = cached;
+            _messageRowFlags[row.Id] = (continuation, turnTail);
+            foreach (var host in control.GetLogicalDescendants().OfType<StackPanel>().Where(element => element.Name == "MessageActionsHost"))
+                UpdateMessageActions(host, row);
+            foreach (var edit in control.GetLogicalDescendants().OfType<Button>().Where(element => element.Name == "EditMessage"))
+                edit.IsEnabled = MessageCommandsEnabled(row);
+            chunk.Add(control);
+            state.Next++;
+            if (budget.Elapsed.TotalMilliseconds >= FreshMountBudgetMs && state.Next < state.Rows.Length) break;
+        }
+        if (chunk.Count > 0) MessageColumn.Children.AddRange(chunk);
+        if (state.Next < state.Rows.Length)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => ContinueFreshMount(state), Avalonia.Threading.DispatcherPriority.Background);
+            return;
+        }
+        if (ReferenceEquals(_freshMount, state)) _freshMount = null;
+        var rows = state.Rows;
+        if (_messageScrollMotion is { } scroll)
+        {
+            if (_pageAnchorRoom.Parent is null) MessageColumn.Children.Add(_pageAnchorRoom);
+            var anchor = rows.LastOrDefault(row => row.Role == StoredMessageRole.User || row.Id.StartsWith("compact_", StringComparison.Ordinal));
+            scroll.Synchronize(_conversationId, anchor is null ? null : _messageRows[anchor.Id].Control, rows.Length > 0, _loadingConversation,
+                _branchVisual is not null || _messagePages.HasNewer || _changingMessagePage || ConversationSwitching && !_loadingConversation,
+                _messagePages.HasNewer);
+        }
+        ApplyContextRollout(_retainedContextIds);
+        state.Done.TrySetResult(true);
+    }
 
     private StackPanel MessageActionHost(StoredMessage row)
     {
@@ -38,9 +143,10 @@ public partial class MainWindow
         if (row.Role == StoredMessageRole.Model)
         {
             bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+            // Error is still a settled generation boundary: Android shows the same assistant
+            // actions on it and renders GenerationErrorBar above them.
             ((WebAssistantActions)host.Children[0]).Update(live ? null : AnswerActions(row), !live,
                 live && AnswerTailVisible(row), ReducedMotion);
-            host.IsVisible = row.Status != StoredMessageStatus.Error;
         }
         else
         {
@@ -86,7 +192,7 @@ public partial class MainWindow
     private static bool UpdateAnswerTail(WebMessageEntrance entrance, StoredMessage previous, StoredMessage row)
     {
         if (row.Role != StoredMessageRole.Model || row.Status is StoredMessageStatus.Stopped or StoredMessageStatus.Error ||
-            previous.Status is not (StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling) ||
+            previous.Status is not (StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling) ||
             entrance.Child is not StackPanel panel || panel.Children.Count < 2 ||
             panel.Children[^2] is not MarkdownView view || panel.Children[^1].Name != "MessageActionsHost") return false;
 
@@ -111,8 +217,76 @@ public partial class MainWindow
         return true;
     }
 
+    // Thought deltas update the cached group in place so the row spine, actions host
+    // and any hovered buttons keep their element identity across checkpoints. The
+    // shape gate only proves a thought-dominant row; the rebuild then updates the
+    // same cached elements, mirroring Compose recomposition where a growing thought
+    // string never remounts the card.
+    private bool UpdateThoughtTail(WebMessageEntrance entrance, StoredMessage previous, StoredMessage row)
+    {
+        if (row.Role != StoredMessageRole.Model || row.Status is StoredMessageStatus.Stopped or StoredMessageStatus.Error ||
+            previous.Status is not (StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling) ||
+            entrance.Child is not StackPanel panel || panel.Children.Count < 2 ||
+            panel.Children[^1].Name != "MessageActionsHost") return false;
+
+        // The persisted row only carries round references; tool labels and details need
+        // the committed round bodies, exactly as the full rebuild path resolves them.
+        var displayRow = _graph is null ? row : DesktopRuntime.ResolveDisplayMessage(_graph, row);
+        var priorDisplayRow = _graph is null ? previous : DesktopRuntime.ResolveDisplayMessage(_graph, previous);
+        var payload = displayRow.Payload.Element;
+        var old = priorDisplayRow.Payload.Element;
+        if (payload.TryGetProperty("statusDetail", out _) ||
+            payload.TryGetProperty("retryAttempt", out var retry) && retry.TryGetInt32(out int attempt) && attempt > 0 ||
+            !payload.TryGetProperty("segments", out var blocks) || blocks.ValueKind != JsonValueKind.Array ||
+            !old.TryGetProperty("segments", out var prior) || prior.ValueKind != JsonValueKind.Array ||
+            blocks.GetArrayLength() == 0) return false;
+        // Structural equality of everything before the tail: only a growing thought or
+        // answer delta may keep the mounted row. Tool rounds and new segments rebuild.
+        if (blocks.GetArrayLength() != prior.GetArrayLength() || prior.GetArrayLength() == 0) return false;
+        for (int i = 0; i < blocks.GetArrayLength() - 1; i++)
+            if (!JsonElement.DeepEquals(prior[i], blocks[i])) return false;
+        var display = _runtime.Settings.Read().Element;
+        string mode = StringValue(display, "toolCallDisplayMode");
+        if (mode is not ("compact" or "timeline")) mode = "grouped_timeline";
+        if (mode == "timeline") return false;
+        bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
+        bool compactMode = mode == "compact" || sheet;
+        bool autoExpand = mode == "grouped_timeline" && !sheet &&
+            (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
+        bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
+        var visible = blocks.EnumerateArray()
+            .Where(segment => IsInfoSegment(segment) || ToolCards.IsVisibleAnswer(segment)).ToArray();
+        var details = visible.Where(IsInfoSegment).ToArray();
+        if ((mode == "compact" || sheet) && !visible.Any(ToolCards.IsImage))
+        {
+            // The compact presenter keeps the group and one merged answer body mounted.
+            string answer = string.Concat(visible.Where(ToolCards.IsVisibleAnswer).Select(segment => StringValue(segment, "content")));
+            if (answer.Length == 0) return false;
+            if (details.Length > 0)
+            {
+                if (panel.Children.Count != 3 || panel.Children[^3] is not WebInfoGroup ||
+                    panel.Children[^2] is not MarkdownView groupView) return false;
+                ThinkingGroup(displayRow, details, 0, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
+                groupView.Update(answer, row.Status != StoredMessageStatus.Success);
+            }
+            else
+            {
+                if (panel.Children.Count != 2 || panel.Children[^2] is not MarkdownView view) return false;
+                view.Update(answer, row.Status != StoredMessageStatus.Success);
+            }
+            return true;
+        }
+        // Grouped timeline: the thought group may still be alone, or an answer body may
+        // have started after it. Rebuilding updates the keyed cache in place; an answer
+        // delta then flows through UpdateAnswerTail's own suffix check instead.
+        if (details.Length == 0 || panel.Children.Count != 2 || panel.Children[^2] is not WebInfoGroup) return false;
+        ThinkingGroup(displayRow, details, 0, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
+        return true;
+    }
+
     private void ReconcileMessageRows()
     {
+        CancelFreshMount();
         if (_messageEntranceConversation != _conversationId)
         {
             _messageEntranceConversation = _conversationId;
@@ -152,6 +326,19 @@ public partial class MainWindow
         var newestUser = rows.LastOrDefault(row => row.Role == StoredMessageRole.User);
         bool generating = _graph?.Runs.Any(run => run.IsLive) == true;
         bool sent = _entranceSends.Contains(_conversationId);
+        bool commandsReady = _configuration is not null && !generating && !ConversationSwitching &&
+            _branchVisual is null && !_submitting.Contains(_conversationId);
+        bool commandsChanged = _messageCommandsReady != commandsReady;
+        _messageCommandsReady = commandsReady;
+        // A fresh page (opening a conversation) has no cached rows to preserve.
+        // Attach the whole batch once instead of inserting each control at index 0..n.
+        bool freshPage = _branchVisual is null && rows.Length > 0 && rows.All(row => !_messageRows.ContainsKey(row.Id));
+        if (freshPage && rows.Length > FreshMountThreshold)
+        {
+            StartFreshMount(rows, newestUser, generating, sent);
+            return;
+        }
+        var freshRows = freshPage ? new List<Control>(rows.Length) : null;
         static bool IsModelTurnRow(StoredMessage candidate) =>
             candidate.Role == StoredMessageRole.Model && !candidate.Id.StartsWith("compact_", StringComparison.Ordinal);
         for (int index = 0; index < rows.Length; index++)
@@ -165,8 +352,10 @@ public partial class MainWindow
             // Model role in storage, so exclude them from turn grouping.
             bool continuation = IsModelTurnRow(row) && index > 0 && IsModelTurnRow(rows[index - 1]);
             bool turnTail = IsModelTurnRow(row) && (index == rows.Length - 1 || !IsModelTurnRow(rows[index + 1]));
+            bool rowChanged = false;
             if (!_messageRows.TryGetValue(row.Id, out var cached))
             {
+                rowChanged = true;
                 bool unseen = _knownMessageRows.Add(row.Id);
                 bool entering = unseen && !_loadingConversation && (row.Role == StoredMessageRole.User
                     ? row.Id == newestUser?.Id && (generating || sent)
@@ -179,12 +368,14 @@ public partial class MainWindow
             }
             else
             {
-                bool rowChanged = cached.Row != row;
+                rowChanged = cached.Row != row;
                 bool flagsChanged = !_messageRowFlags.TryGetValue(row.Id, out var prior) ||
                     prior.Continuation != continuation || prior.TurnTail != turnTail;
                 if (rowChanged || flagsChanged)
                 {
-                    if (!(rowChanged && !flagsChanged && UpdateAnswerTail(cached.Control, cached.Row, row)))
+                    if (!(rowChanged && !flagsChanged &&
+                        (UpdateAnswerTail(cached.Control, cached.Row, row) || UpdateThoughtTail(cached.Control, cached.Row, row) ||
+                         UpdateCompactTail(cached.Control, cached.Row, row))))
                     {
                         cached.Control.Child = null;
                         cached.Control.SetForceOpaque(opaque);
@@ -195,27 +386,47 @@ public partial class MainWindow
                     _messageRowFlags[row.Id] = (continuation, turnTail);
                 }
             }
-            int existing = MessageColumn.Children.IndexOf(cached.Control);
-            if (existing != index)
+            if (freshRows is not null)
             {
-                if (existing >= 0) MessageColumn.Children.RemoveAt(existing);
-                MessageColumn.Children.Insert(index, cached.Control);
+                freshRows.Add(cached.Control);
+            }
+            else
+            {
+                int existing = MessageColumn.Children.IndexOf(cached.Control);
+                if (existing != index)
+                {
+                    if (existing >= 0) MessageColumn.Children.RemoveAt(existing);
+                    MessageColumn.Children.Insert(index, cached.Control);
+                }
             }
             // Actions capture the current graph; preserving text never preserves a stale write target.
-            foreach (var host in cached.Control.GetLogicalDescendants().OfType<StackPanel>().Where(control => control.Name == "MessageActionsHost").ToArray())
-                UpdateMessageActions(host, row);
-            foreach (var edit in cached.Control.GetLogicalDescendants().OfType<Button>().Where(control => control.Name == "EditMessage"))
-                edit.IsEnabled = MessageCommandsEnabled(row);
+            // Rebuilding strips on every stream delta destroys the hovered button and its pointer
+            // state, so refresh them only when the row or the command surface changed.
+            if (rowChanged || commandsChanged)
+            {
+                foreach (var host in cached.Control.GetLogicalDescendants().OfType<StackPanel>().Where(control => control.Name == "MessageActionsHost").ToArray())
+                    UpdateMessageActions(host, row);
+                foreach (var edit in cached.Control.GetLogicalDescendants().OfType<Button>().Where(control => control.Name == "EditMessage"))
+                    edit.IsEnabled = MessageCommandsEnabled(row);
+            }
         }
         // Leave retained rows attached across deltas. Removing and reattaching
         // the outgoing suffix restarts child visuals and invalidates its layout.
         var retainedRows = _branchVisual?.Outgoing;
-        for (int i = MessageColumn.Children.Count - 1; i >= rows.Length; i--)
+        if (freshRows is not null)
         {
-            var child = MessageColumn.Children[i];
-            if (child is WebMessageEntrance old && retainedRows?.Contains(old) == true) continue;
-            if (child == _pageAnchorRoom) continue;
-            MessageColumn.Children.RemoveAt(i);
+            MessageColumn.Children.Clear();
+            MessageColumn.Children.AddRange(freshRows);
+        }
+        else
+        {
+            for (int i = MessageColumn.Children.Count - 1; i >= rows.Length; i--)
+            {
+                var child = MessageColumn.Children[i];
+                if (child is WebMessageEntrance old && retainedRows?.Contains(old) == true) continue;
+                if (child == _pageAnchorRoom) continue;
+                MessageColumn.Children.RemoveAt(i);
+            }
         }
         if (_messageScrollMotion is { } scroll)
         {

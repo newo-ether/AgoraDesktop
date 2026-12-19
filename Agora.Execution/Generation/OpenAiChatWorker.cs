@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,19 +11,23 @@ namespace Agora.Execution;
 // One pass projects Provider events into the same durable row used by Stop and recovery.
 public sealed class OpenAiChatWorker(OpenAiChatClient client)
 {
+    // Matches the visible streaming cadence; terminal settlement always writes the final snapshot.
+    internal const int StreamingCheckpointIntervalMs = 50;
     private readonly OpenAiChatClient client = client ?? throw new ArgumentNullException(nameof(client));
 
     internal async Task<ProviderOutputAccumulator> ReadPassAsync(ExecutionContext context, OpenAiChatRequest request,
         Func<string, string>? textProjection = null, bool retry = false,
         Func<CancellationToken, Task<OpenAiChatRequest>>? recompile = null, JsonArray? transcriptions = null,
-        Func<CancellationToken, Task<bool>>? reauthorize = null, JsonArray? priorSegments = null)
+        Func<CancellationToken, Task<bool>>? reauthorize = null, JsonArray? priorSegments = null,
+        ProviderTokenUsage? priorUsage = null, long? priorThoughtTimeMs = null)
     {
         var output = new ProviderOutputAccumulator(textProjection, request.ResponsesApi ? request.Endpoint.AbsoluteUri : null,
             request.ResponsesApi ? request.Payload.GetProperty("model").GetString() : null,
             request.Protocol == ProviderProtocol.Anthropic ? request.Endpoint.AbsoluteUri : null,
             request.Protocol == ProviderProtocol.Anthropic ? request.Payload.GetProperty("model").GetString() : null,
             request.Protocol == ProviderProtocol.Gemini ? request.Endpoint.AbsoluteUri : null,
-            request.Protocol == ProviderProtocol.Gemini ? request.Payload.GetProperty("model").GetString() : null);
+            request.Protocol == ProviderProtocol.Gemini ? request.Payload.GetProperty("model").GetString() : null,
+            priorUsage, priorThoughtTimeMs);
         output.PriorSegments = priorSegments;
         output.Transcriptions = transcriptions;
         if (request.HasDeepSeekSearch) output.DeepSeekEndpoint = request.Endpoint.AbsoluteUri;
@@ -30,18 +35,62 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             : client.StreamAsync(request, context.CancellationToken);
         bool hideSummary = request.ResponsesApi && request.Payload.TryGetProperty("reasoning", out var reasoning) &&
             reasoning.TryGetProperty("effort", out var effort) && effort.GetString() == "none";
-        await foreach (var item in events.ConfigureAwait(false))
+        bool checkpointed = false;
+        bool dirty = false;
+        long lastCheckpointAt = 0;
+        async Task CheckpointAsync()
         {
-            if (hideSummary && item is ProviderStreamEvent.ThoughtDelta) continue;
-            output.Accept(item);
-            if (item is ProviderStreamEvent.Completed or ProviderStreamEvent.Failed) continue;
+            checkpointed = true;
+            dirty = false;
+            lastCheckpointAt = Environment.TickCount64;
             if (!await context.CheckpointAsync(output.Status, output.Snapshot()).ConfigureAwait(false))
             {
                 context.CancellationToken.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("The Provider pass lost its checkpoint owner.");
             }
         }
+        await using var enumerator = events.GetAsyncEnumerator(context.CancellationToken);
+        Task<bool>? next = null;
+        while (true)
+        {
+            next ??= enumerator.MoveNextAsync().AsTask();
+            // A throttled streaming event still owes a write once the window opens, even
+            // when the Provider goes quiet afterwards. Wait for the window or the next
+            // event, then snapshot on this loop so checkpoint order matches stream order.
+            if (dirty)
+            {
+                long remaining = StreamingCheckpointIntervalMs - (Environment.TickCount64 - lastCheckpointAt);
+                if (remaining <= 0) await CheckpointAsync().ConfigureAwait(false);
+                else if (await Task.WhenAny(next, Task.Delay((int)remaining)).ConfigureAwait(false) != next)
+                {
+                    await CheckpointAsync().ConfigureAwait(false);
+                    continue;
+                }
+            }
+            if (!await next.ConfigureAwait(false)) break;
+            next = null;
+            var item = enumerator.Current;
+            if (hideSummary && item is ProviderStreamEvent.ThoughtDelta) continue;
+            output.Accept(item);
+            if (item is ProviderStreamEvent.Completed or ProviderStreamEvent.Failed) continue;
+            // Raw chunk metadata arrives with every provider payload and is folded into the
+            // next segment, so it never earns its own durable write.
+            if (item is ProviderStreamEvent.Metadata) continue;
+            // Streaming payload events share one time-gated checkpoint window. State
+            // transitions, tool readiness and terminal settlement remain immediate.
+            bool streaming = item is ProviderStreamEvent.TextDelta or ProviderStreamEvent.ThoughtDelta
+                or ProviderStreamEvent.ToolCallUpdate or ProviderStreamEvent.HostedTool
+                or ProviderStreamEvent.ProtocolItem or ProviderStreamEvent.Usage;
+            if (streaming)
+            {
+                dirty = true;
+                if (checkpointed && Environment.TickCount64 - lastCheckpointAt < StreamingCheckpointIntervalMs) continue;
+            }
+            await CheckpointAsync().ConfigureAwait(false);
+        }
+        if (dirty) await CheckpointAsync().ConfigureAwait(false);
         context.CancellationToken.ThrowIfCancellationRequested();
+        output.FinishRequest();
         return output;
     }
 
@@ -62,7 +111,8 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
 }
 
 internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjection = null, string? responseEndpoint = null, string? responseModel = null,
-    string? anthropicEndpoint = null, string? anthropicModel = null, string? geminiEndpoint = null, string? geminiModel = null)
+    string? anthropicEndpoint = null, string? anthropicModel = null, string? geminiEndpoint = null, string? geminiModel = null,
+    ProviderTokenUsage? priorUsage = null, long? priorThoughtTimeMs = null)
 {
     private readonly StringBuilder text = new();
     private readonly StringBuilder thoughts = new();
@@ -70,9 +120,24 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     private readonly Dictionary<string, JsonObject> tools = new(StringComparer.Ordinal);
     private readonly JsonArray responseItems = [];
     private readonly Dictionary<string, JsonObject> hosted = new(StringComparer.Ordinal);
-    private readonly JsonObject counters = [];
+    private ProviderTokenUsage? completedUsage = priorUsage;
+    private ProviderTokenUsage? currentUsage;
+    private readonly long? seedThoughtTimeMs = priorThoughtTimeMs;
     private JsonElement? metadata;
     private int retryAttempt;
+    private long generationFirst;
+    private long generationLast;
+    private long generationDurationMs;
+    private bool generationTiming;
+    private readonly GenerationThoughtTiming thoughtTiming = SeedTiming(priorThoughtTimeMs);
+    private JsonObject? currentThoughtSegment;
+
+    private static GenerationThoughtTiming SeedTiming(long? totalDurationMs)
+    {
+        var timing = new GenerationThoughtTiming();
+        if (totalDurationMs is { } total) timing.AdoptTotalDuration(total);
+        return timing;
+    }
     internal string? DeepSeekEndpoint { get; set; }
     internal JsonArray? PriorSegments { get; set; }
     internal JsonArray? Transcriptions { get; set; }
@@ -81,7 +146,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     public bool HasTools => tools.Count != 0;
     public IReadOnlyList<ProviderToolCall> ReadyTools { get; private set; } = [];
     public ProviderFailure? Failure { get; private set; }
-    public StoredMessageStatus Status { get; private set; } = StoredMessageStatus.Thinking;
+    public StoredMessageStatus Status { get; private set; } = StoredMessageStatus.Sending;
 
     public void Accept(ProviderStreamEvent item)
     {
@@ -94,25 +159,39 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
                 segments.Clear();
                 responseItems.Clear();
                 Status = StoredMessageStatus.Sending;
-                counters.Clear();
+                currentUsage = null;
                 metadata = null;
+                ResetGenerationTiming();
+                thoughtTiming.Reset();
+                if (seedThoughtTimeMs is { } seedTotal) thoughtTiming.AdoptTotalDuration(seedTotal);
+                currentThoughtSegment = null;
                 break;
             case ProviderStreamEvent.Metadata value:
                 retryAttempt = 0;
                 metadata = value.Data;
                 break;
             case ProviderStreamEvent.TextDelta value:
-                text.Append(value.Text);
-                Append("answer", value.Text);
-                Status = StoredMessageStatus.Thinking;
+                if (value.Text.Length != 0) ObserveGenerationContent();
+                // Mirrors GenerationOutputAccumulator: the first answer chunk after reasoning drops
+                // its leading whitespace, and the thought span settles before the answer starts.
+                string answerText = Status == StoredMessageStatus.Thinking ? value.Text.TrimStart() : value.Text;
+                if (Status == StoredMessageStatus.Thinking && string.IsNullOrWhiteSpace(answerText)) break;
+                if (Status == StoredMessageStatus.Thinking) FinishThoughtSpan();
+                text.Append(answerText);
+                Append("answer", answerText);
+                if (!string.IsNullOrWhiteSpace(answerText)) Status = StoredMessageStatus.Sending;
                 break;
             case ProviderStreamEvent.ThoughtDelta value:
+                if (value.Text.Length != 0) ObserveGenerationContent();
+                Status = StoredMessageStatus.Thinking;
+                thoughtTiming.EnsureStarted();
                 thoughts.Append(value.Text);
                 Append("thought", value.Text);
-                Status = StoredMessageStatus.Thinking;
+                currentThoughtSegment = segments[^1] as JsonObject;
                 break;
             case ProviderStreamEvent.ToolCallUpdate value:
                 UpdateTool(value.Call);
+                if (value.Call.Arguments.Length != 0) ObserveGenerationContent();
                 break;
             case ProviderStreamEvent.ToolCallsReady value:
                 ReadyTools = value.Calls;
@@ -122,9 +201,11 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
                 responseItems.Add(JsonNode.Parse(value.Data.GetRawText()));
                 break;
             case ProviderStreamEvent.HostedTool value:
+                PauseGeneration();
                 var id = value.Data.GetProperty("id").GetString()!;
                 if (!hosted.TryGetValue(id, out var hostedSegment))
                 {
+                    FinishThoughtSpan();
                     hostedSegment = new JsonObject { ["type"] = "hosted_tool", ["toolName"] = DeepSeekEndpoint != null ?
                         "deepseek_search" : geminiEndpoint is not null ?
                         (id.StartsWith("gemini_code", StringComparison.Ordinal) ? "gemini_code_execution" : "gemini_google_search") : "openai_search", ["streamKey"] = id };
@@ -138,18 +219,111 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
                 break;
             case ProviderStreamEvent.Usage value:
                 ReadUsage(value.Data);
+                // Mirrors the Android UsageUpdate branch: reasoning tokens reported before any
+                // answer mean the model is still in its thought phase.
+                if (text.Length == 0 && currentUsage?.ReasoningTokenCount is > 0)
+                {
+                    Status = StoredMessageStatus.Thinking;
+                    thoughtTiming.EnsureStarted();
+                }
                 break;
             case ProviderStreamEvent.Completed:
+                PauseGeneration();
+                FinishThoughtSpan();
+                if (Status == StoredMessageStatus.Thinking) Status = StoredMessageStatus.Sending;
                 retryAttempt = 0;
                 Completed = true;
                 break;
             case ProviderStreamEvent.Failed value:
+                PauseGeneration();
+                FinishThoughtSpan();
                 retryAttempt = 0;
                 Failure = value.Failure;
                 segments.Add(new JsonObject { ["type"] = "error", ["content"] = value.Failure.Message,
                     ["errorCode"] = "provider_" + value.Failure.Kind.ToString().ToLowerInvariant() });
                 break;
         }
+    }
+
+    private void ObserveGenerationContent()
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (!generationTiming)
+        {
+            generationTiming = true;
+            generationFirst = now;
+        }
+        generationLast = now;
+    }
+
+    private void PauseGeneration()
+    {
+        if (!generationTiming) return;
+        generationTiming = false;
+        if (generationLast > generationFirst)
+            generationDurationMs += (long)Stopwatch.GetElapsedTime(generationFirst, generationLast).TotalMilliseconds;
+    }
+
+    private void ResetGenerationTiming()
+    {
+        generationTiming = false;
+        generationFirst = generationLast = 0;
+        generationDurationMs = 0;
+    }
+
+    /// <summary>Closes the active provider request the same way GenerationManager's finally does.</summary>
+    internal void FinishRequest()
+    {
+        PauseGeneration();
+        FinishRequestUsage();
+        FinishThoughtSpan();
+        if (Status == StoredMessageStatus.Thinking) Status = StoredMessageStatus.Sending;
+    }
+
+    /// <summary>Completed usage of every finished provider request, including this one after FinishRequest.</summary>
+    internal ProviderTokenUsage? AggregateUsage => SnapshotUsage();
+    internal long? ThoughtTimeMs => thoughtTiming.TotalDurationMs;
+
+    private ProviderTokenUsage? SnapshotUsage()
+    {
+        if (completedUsage is null) return currentUsage;
+        if (currentUsage is null) return completedUsage;
+        return completedUsage.PlusRequest(currentUsage);
+    }
+
+    // RequestTokenUsageAccumulator.finishRequest: the final snapshot of one provider request is
+    // added once to the completed tool-round totals; providers that never reported usage add nothing.
+    private void FinishRequestUsage()
+    {
+        if (currentUsage is not { } usage) return;
+        var requestUsage = usage with
+        {
+            GenerationDurationMs = usage.GenerationDurationMs ??
+                (generationDurationMs > 0 ? generationDurationMs : null)
+        };
+        completedUsage = completedUsage is null ? requestUsage : completedUsage.PlusRequest(requestUsage);
+        currentUsage = null;
+    }
+
+    private void FinishThoughtSpan()
+    {
+        thoughtTiming.FinishCurrent();
+        if (currentThoughtSegment is not null)
+        {
+            if (thoughtTiming.CurrentDurationMs > 0) currentThoughtSegment["durationMs"] = thoughtTiming.CurrentDurationMs;
+            else currentThoughtSegment.Remove("durationMs");
+            currentThoughtSegment.Remove("durationSampledAtElapsedRealtimeMs");
+            currentThoughtSegment = null;
+        }
+        thoughtTiming.ResetCurrentDuration();
+    }
+
+    private void SampleLiveThought()
+    {
+        if (currentThoughtSegment is null) return;
+        if (thoughtTiming.LiveDurationMs() is { } duration) currentThoughtSegment["durationMs"] = duration;
+        if (thoughtTiming.IsRunning) currentThoughtSegment["durationSampledAtElapsedRealtimeMs"] = Environment.TickCount64;
+        else currentThoughtSegment.Remove("durationSampledAtElapsedRealtimeMs");
     }
 
     private void Append(string type, string delta)
@@ -165,6 +339,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     {
         if (!tools.TryGetValue(call.StreamKey, out var segment))
         {
+            FinishThoughtSpan();
             segment = new JsonObject { ["type"] = "tool", ["content"] = "", ["streamKey"] = call.StreamKey };
             tools.Add(call.StreamKey, segment);
             segments.Add(segment);
@@ -201,27 +376,14 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
 
     private void ReadUsage(JsonElement usage)
     {
-        Copy(usage, "prompt_tokens", "inputTokenCount");
-        Copy(usage, "completion_tokens", "outputTokenCount");
-        Copy(usage, "total_tokens", "tokenCount");
-        if (usage.TryGetProperty("prompt_tokens_details", out var prompt) && prompt.ValueKind == JsonValueKind.Object)
-            Copy(prompt, "cached_tokens", "cachedInputTokenCount");
-        if (usage.TryGetProperty("prompt_tokens_details", out var cache) && cache.ValueKind == JsonValueKind.Object)
-            Copy(cache, "cache_creation_tokens", "cacheWriteInputTokenCount");
-        if (usage.TryGetProperty("completion_tokens_details", out var completion) && completion.ValueKind == JsonValueKind.Object)
-            Copy(completion, "reasoning_tokens", "reasoningTokenCount");
-    }
-
-    private void Copy(JsonElement source, string sourceName, string targetName)
-    {
-        if (source.TryGetProperty(sourceName, out var value) && value.ValueKind == JsonValueKind.Number &&
-            value.TryGetInt64(out var count) && count >= 0) counters[targetName] = count;
+        currentUsage = ProviderTokenUsage.FromOpenAiUsage(usage);
     }
 
     public JsonObjectPayload PassSnapshot() => Snapshot(includePrior: false);
 
     public JsonObjectPayload Snapshot(bool includePrior = true)
     {
+        SampleLiveThought();
         var result = new JsonObject { ["text"] = textProjection?.Invoke(text.ToString()) ?? text.ToString(), ["thoughts"] = thoughts.ToString(),
             ["retryAttempt"] = retryAttempt, ["segments"] = segments.DeepClone() };
         if (Transcriptions is { Count: > 0 })
@@ -286,7 +448,8 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
             result["geminiEndpoint"] = geminiEndpoint;
             result["geminiModel"] = geminiModel;
         }
-        foreach (var counter in counters) result[counter.Key] = counter.Value?.DeepClone();
+        if (SnapshotUsage() is { } usage) usage.ApplyTo(result);
+        if (thoughtTiming.TotalDurationMs is { } thoughtTotal) result["thoughtTimeMs"] = thoughtTotal;
         if (Failure is not null)
         {
             result["errorCode"] = "provider_" + Failure.Kind.ToString().ToLowerInvariant();

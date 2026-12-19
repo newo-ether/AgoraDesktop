@@ -72,7 +72,7 @@ public class ToolLabelsTests
             type = "hosted_tool", toolName = "gemini_google_search", toolState = "completed",
             content = """{"grounding":{"webSearchQueries":["a","b"],"groundingChunks":[{},{}]}}"""
         });
-        Assert.Equal("Found 2 results for \"a, b\"", ToolLabels.Summary(gemini, "en"));
+        Assert.Equal("Found 2 results for \"a · b\"", ToolLabels.Summary(gemini, "en"));
     }
 
     [Fact]

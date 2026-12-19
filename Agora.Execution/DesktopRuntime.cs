@@ -50,9 +50,23 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         InitializeConchSettings();
         generation = new OpenAiChatGeneration(Store, MeteredClient());
         generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
+        // Nothing in this process owns a run yet, so every durable live row belongs to a
+        // process that is gone. Settle them before automation or the UI can read them.
+        RecoverOrphanedRuns();
         InitializeAutomation(clock);
         InitializeBackup(clock);
         InitializeAccounts(clock);
+    }
+
+    private void RecoverOrphanedRuns()
+    {
+        long at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var conversationId in Store.ReadGeneratingConversations())
+        {
+            if (Store.ReadSnapshot(conversationId) is not { } snapshot) continue;
+            foreach (var run in snapshot.Runs.Where(run => run.IsLive))
+                Store.RecoverOrphan(new RunRecoverySnapshot(conversationId, run.Id, run.CurrentPass, run.Status), at);
+        }
     }
 
     public async Task<DurableGraphSnapshot?> OpenAsync(string conversationId, CancellationToken token = default)
@@ -145,7 +159,15 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
 
     public static IReadOnlyList<StoredMessage> SelectedMessages(DurableGraphSnapshot graph)
     {
-        var byId = graph.Messages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var byId = new Dictionary<string, StoredMessage>(graph.Messages.Count, StringComparer.Ordinal);
+        var childrenByParent = new Dictionary<string, List<StoredMessage>>(graph.Messages.Count, StringComparer.Ordinal);
+        foreach (var row in graph.Messages)
+        {
+            byId[row.Id] = row;
+            string key = row.ParentId ?? "";
+            if (!childrenByParent.TryGetValue(key, out var siblings)) childrenByParent[key] = siblings = [];
+            siblings.Add(row);
+        }
         var branchBearing = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in graph.Messages)
         {
@@ -154,16 +176,22 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
             while (cursor is not null && branchBearing.Add(cursor))
                 cursor = byId.TryGetValue(cursor, out var current) ? current.ParentId : null;
         }
+        var selectionsByParent = new Dictionary<string, BranchSelection>(StringComparer.Ordinal);
+        foreach (var selection in graph.MessageSelections)
+        {
+            string key = selection.ParentId ?? "";
+            if (!selectionsByParent.TryAdd(key, selection))
+                throw new InvalidOperationException("Sequence contains more than one matching element.");
+        }
         var result = new List<StoredMessage>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        string? parent = null;
+        string parent = "";
         while (true)
         {
-            var children = graph.Messages.Where(m => m.ParentId == parent).ToArray();
-            if (children.Length == 0) break;
+            if (!childrenByParent.TryGetValue(parent, out var children) || children.Count == 0) break;
             var candidates = children.Where(m => branchBearing.Contains(m.Id)).ToArray();
             if (candidates.Length == 0) break;
-            var selection = graph.MessageSelections.SingleOrDefault(s => s.ParentId == parent);
+            selectionsByParent.TryGetValue(parent, out var selection);
             StoredMessage child;
             if (selection is null)
                 child = candidates.OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).First();

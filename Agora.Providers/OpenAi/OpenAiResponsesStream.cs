@@ -165,7 +165,8 @@ public sealed class OpenAiResponsesStream
     {
         var result = new JsonObject();
         foreach (var (source, target) in new[] { ("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"),
-            ("total_tokens", "total_tokens"), ("input_tokens_details", "prompt_tokens_details"), ("output_tokens_details", "completion_tokens_details") })
+            ("total_tokens", "total_tokens"), ("cache_write_tokens", "cache_write_tokens"),
+            ("input_tokens_details", "prompt_tokens_details"), ("output_tokens_details", "completion_tokens_details") })
             if (usage.TryGetProperty(source, out var field)) result[target] = JsonNode.Parse(field.GetRawText());
         return JsonSerializer.SerializeToElement(result);
     }

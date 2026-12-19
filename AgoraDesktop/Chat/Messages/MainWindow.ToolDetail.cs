@@ -43,7 +43,7 @@ public partial class MainWindow
             string kind = TextOf(detail, "kind"), device = TextOf(detail, "device");
             bool Changed(params string[] keys) => !Has(_previous) ||
                 keys.Any(key => !Same(Field(_previous, key), Field(detail, key)));
-            if (Changed("argumentsLabel", "arguments", "codeArgument"))
+            if (Changed("argumentsLabel", "arguments", "codeArgument", "searchProvider"))
             {
                 _request.Children.Clear();
                 var document = Field(detail, "arguments");
@@ -61,6 +61,12 @@ public partial class MainWindow
                         _request.Children.Add(Values(code, "rows").Any()
                             ? CodeRows(code, "rows") : Output(TextOf(code, "text")));
                     }
+                }
+                if (Field(detail, "searchProvider") is { ValueKind: JsonValueKind.String } provider)
+                {
+                    var providerLabel = Heading(provider.GetString() ?? "", false);
+                    if (_request.Children.Count > 0) providerLabel.Margin = new Thickness(0, 8, 0, 0);
+                    _request.Children.Add(providerLabel);
                 }
                 _request.Margin = new Thickness(0, 0, 0, _request.Children.Count == 0 ? 0 : 18);
             }

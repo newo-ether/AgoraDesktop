@@ -124,8 +124,9 @@ public sealed partial class WebUiService
         if (path == "/theme.css")
         {
             response.ContentType = "text/css; charset=utf-8";
-            await response.WriteAsync("@font-face{font-family:AgoraApp;src:url('/fonts/app') format('truetype');font-weight:100 900;font-display:swap}" +
-                ":root{--app-font:AgoraApp,system-ui,sans-serif}.interaction-trust{display:none!important}", context.RequestAborted).ConfigureAwait(false);
+            // The desktop shell publishes the app palette; the trailing rule stays here because the
+            // phone shows the shell-trust checkbox while the desktop never asks for it.
+            await response.WriteAsync(runtime.WebUiThemeCss + ".interaction-trust{display:none!important}", context.RequestAborted).ConfigureAwait(false);
             return;
         }
         string? key = path switch

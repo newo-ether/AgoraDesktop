@@ -82,7 +82,9 @@ public static partial class ToolLabels
         if (hosted)
         {
             raw ??= NotBlank(Text(segment, "content"));
-            if (wireState is "CALLING" or "RUNNING") { progress ??= raw; raw = null; }
+            // A running code execution keeps its content so the detail can show the code;
+            // the provider never streams output for it.
+            if (wireState is "CALLING" or "RUNNING" && name != "code_execution") { progress ??= raw; raw = null; }
         }
         else if (wireState == "RUNNING") progress ??= NotBlank(Text(segment, "content"));
 
@@ -96,11 +98,13 @@ public static partial class ToolLabels
             if (rawArgs == null && Field(Field(hostedData, "grounding"), "webSearchQueries")
                 is { ValueKind: JsonValueKind.Array } queries)
             {
-                var query = string.Join(", ", queries.EnumerateArray().Select(Primitive)
+                var query = string.Join(" · ", queries.EnumerateArray().Select(Primitive)
                     .Where(q => !string.IsNullOrWhiteSpace(q)));
                 if (query.Length > 0) rawArgs = JsonSerializer.Serialize(new { query });
             }
         }
+        if (hosted && rawArgs == null && name == "code_execution")
+            rawArgs = Payload(raw == null ? Parse(progress) : envelope, "code");
         string? ReadResult(string key) => Text(result, key) ?? Text(envelope, key);
         string? jobState = Shell(kind) ? Text(result, "state")?.ToLowerInvariant() : null;
         string? jobId = Text(envelope, "job_id") ?? Text(result, "job_id");
@@ -129,8 +133,11 @@ public static partial class ToolLabels
         bool transferFailed = transfer && (Text(result, "ok") == "false" || Text(result, "failed") == "true" ||
             Field(result, "error").ValueKind == JsonValueKind.Object || errorCode != null);
         bool declaredEmpty = !transfer && errorCode == "no_results";
+        string? codeOutcome = name == "code_execution" ? Text(Field(envelope, "result"), "outcome") : null;
+        bool codeFailed = codeOutcome != null &&
+            codeOutcome.ToUpperInvariant() is not ("OUTCOME_OK" or "OK" or "SUCCESS");
         bool failed = !declaredEmpty && (errorCode != null || wireState == "FAILED" || invalidReceipt ||
-            transferFailed || Text(result, "failed") == "true" || Text(envelope, "failed") == "true");
+            transferFailed || codeFailed || Text(result, "failed") == "true" || Text(envelope, "failed") == "true");
         bool empty = raw?.Length == 0 || count == 0 || declaredEmpty || kind switch
         {
             "TODO_READ" or "SUBAGENT_LIST" => result.ValueKind == JsonValueKind.Array && result.GetArrayLength() == 0,
@@ -179,8 +186,12 @@ public static partial class ToolLabels
             RawArguments = rawArgs, RawResult = raw, RawStructuredResult = structured, RawTextResult = plain,
             LiveOutput = progress, JobState = jobState, JobId = jobId, ExitCode = exit, ErrorMessage = error,
             Subject = Normalize(subject), Count = count,
-            Device = Text(envelope, "server") ?? Text(result, "server") ?? Text(segment, "toolTarget") ?? ReadArg("server"),
-            Provider = kind == "WEB_SEARCH" ? ReadResult("provider") : null,
+            // StreamingToolArgumentHints parity: the server hint stays readable while the
+            // arguments JSON is still an open prefix, e.g. when a long command streams first.
+            Device = Text(envelope, "server") ?? Text(result, "server") ?? Text(segment, "toolTarget") ??
+                HintContent(Hint(hints, "server")),
+            Provider = kind == "WEB_SEARCH" ? ReadResult("provider") ??
+                (name == "google_search" ? "Google" : name == "deepseek_search" ? "DeepSeek" : null) : null,
             Operation = ReadArg("operation")?.Trim().ToLowerInvariant(),
             Destination = Normalize(transfer ? Endpoint("destination", ReadArg, ReadResult) : ReadArg("new_name")),
             Outcome = kind switch

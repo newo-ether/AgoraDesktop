@@ -42,7 +42,12 @@ public sealed class AnthropicRuntimeTests
         Assert.Contains("stored", runtime.Memories.Read("anthropic.md"));
         var graph = runtime.Store.ReadSnapshot("c")!;
         var final = graph.Messages.Single(row => row.Role == StoredMessageRole.Model && row.Payload.Element.GetProperty("text").GetString() == "anthropic answer");
-        Assert.Equal(17, final.Payload.Element.GetProperty("tokenCount").GetInt32());
+        // Usage is the sum of both tool-round requests, matching RequestTokenUsageAccumulator.
+        // AnthropicStream.kt folds cache_creation_input_tokens and cache_read_input_tokens into
+        // prompt_tokens, so input sums 2 + (7 + 3 + 4).
+        Assert.Equal(22, final.Payload.Element.GetProperty("tokenCount").GetInt32());
+        Assert.Equal(16, final.Payload.Element.GetProperty("inputTokenCount").GetInt32());
+        Assert.Equal(6, final.Payload.Element.GetProperty("outputTokenCount").GetInt32());
         Assert.Equal(4, final.Payload.Element.GetProperty("cachedInputTokenCount").GetInt32());
         var toolResult = graph.Messages.Single(row => row.Id.StartsWith("result_", StringComparison.Ordinal));
         var switched = await OpenAiChatContext.CompileAsync(graph, toolResult.Id,

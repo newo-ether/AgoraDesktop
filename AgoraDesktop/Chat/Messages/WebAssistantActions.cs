@@ -12,6 +12,7 @@ public sealed class WebAssistantActions : Grid
     public StackPanel Information { get; } = new() { Name = "AssistantInformation" };
     private readonly Grid _tail = new() { Height = 32, Margin = new Thickness(0, 12, 0, 0),
         HorizontalAlignment = HorizontalAlignment.Left, Width = 11 };
+    private Control? _mounted;
     private bool? _visible;
     private bool? _reduced;
     private FrameTimer? _motion;
@@ -26,8 +27,20 @@ public sealed class WebAssistantActions : Grid
 
     public void Update(Control? actions, bool visible, bool answerTail, bool reduced)
     {
-        Information.Children.Clear();
-        if (actions is not null) Information.Children.Add(actions);
+        // Stream checkpoints must not remount the strip: a hovered button loses its
+        // pointer state the moment it leaves the tree, so keep the mounted control
+        // whenever the incoming one is the very same instance.
+        if (actions is null)
+        {
+            if (Information.Children.Count != 0) { Information.Children.Clear(); _mounted = null; }
+        }
+        else if (!ReferenceEquals(_mounted, actions))
+        {
+            if (_mounted is { } previous && previous.Parent is Panel previousParent) previousParent.Children.Remove(previous);
+            Information.Children.Clear();
+            Information.Children.Add(actions);
+            _mounted = actions;
+        }
         Information.IsHitTestVisible = visible;
         Information.IsEnabled = visible;
         AutomationProperties.SetAccessibilityView(Information, visible ? AccessibilityView.Default : AccessibilityView.Raw);

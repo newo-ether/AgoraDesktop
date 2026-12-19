@@ -33,7 +33,6 @@ public partial class MainWindow
                 var copy = MessageButton("CopyMessage", "Copy", CopyGeometry, iconSize: 16);
                 copy.Click += async (_, e) => { e.Handled = true; await CopyMessageAsync(row); };
                 actions.Children.Add(copy);
-                if (_voiceOutputAvailable) actions.Children.Add(ReadAloudButton(row));
             }
             var regenerate = MessageButton("RegenerateMessage", "Regenerate", RefreshGeometry, iconSize: 19);
             regenerate.Tag = row.Id; regenerate.IsEnabled = MessageCommandsEnabled(row);
@@ -52,6 +51,8 @@ public partial class MainWindow
             share.Tag = row.Id; share.IsEnabled = MessageMutationAllowed(row);
             share.Click += async (_, e) => { e.Handled = true; await ShareConversationDialogAsync(row.Id); };
             actions.Children.Add(share);
+            if (_voiceOutputAvailable && !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text")))
+                actions.Children.Add(ReadAloudButton(row));
             var more = MessageButton("AssistantMessageMore", "Options", MoreGeometry);
             more.Tag = row.Id;
             more.Click += (_, e) =>

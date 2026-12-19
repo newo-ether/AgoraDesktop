@@ -406,7 +406,8 @@ public sealed class AccountProviderTests
                                 {
                                     new JsonObject { ["currency"] = "CNY", ["balance"] = "10.129" },
                                     new JsonObject { ["currency"] = "CNY", ["balance"] = "5.00" },
-                                    new JsonObject { ["currency"] = "USD", ["balance"] = "2.50" }
+                                    new JsonObject { ["currency"] = "USD", ["balance"] = "2.50" },
+                                    new JsonObject { ["currency"] = "USD", ["balance"] = "0E-16" }
                                 },
                                 ["bonus_wallets"] = new JsonArray
                                 {

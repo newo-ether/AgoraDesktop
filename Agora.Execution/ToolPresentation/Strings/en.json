@@ -276,6 +276,7 @@
   "tool_save_memory_name": "Saved %1$s",
   "tool_saving_memory": "Saving %1$s…",
   "tool_search_conversations": "Search Conversations",
+  "tool_search_provider": "Provider: %1$s",
   "tool_search_failed": "Search failed",
   "tool_search_mcp_tools": "Search MCP Tools",
   "tool_searched_file": "Found %1$d matches",

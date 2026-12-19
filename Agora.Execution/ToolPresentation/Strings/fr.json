@@ -276,6 +276,7 @@
   "tool_save_memory_name": "%1$s enregistré",
   "tool_saving_memory": "Enregistrement de %1$s…",
   "tool_search_conversations": "Rechercher dans les conversations",
+  "tool_search_provider": "Fournisseur : %1$s",
   "tool_search_failed": "Échec de la recherche",
   "tool_search_mcp_tools": "Rechercher des outils MCP",
   "tool_searched_file": "%1$d correspondances trouvées",

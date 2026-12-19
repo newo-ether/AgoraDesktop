@@ -3501,6 +3501,32 @@
     "ar": "نسخ",
     "vi": "Sao chép"
   },
+  "Cut": {
+    "zh": "剪切",
+    "zh-Hant": "剪下",
+    "es": "Cortar",
+    "fr": "Couper",
+    "de": "Ausschneiden",
+    "ru": "Вырезать",
+    "pt-BR": "Recortar",
+    "ja": "切り取り",
+    "ko": "잘라내기",
+    "ar": "قص",
+    "vi": "Cắt"
+  },
+  "Paste": {
+    "zh": "粘贴",
+    "zh-Hant": "貼上",
+    "es": "Pegar",
+    "fr": "Coller",
+    "de": "Einfügen",
+    "ru": "Вставить",
+    "pt-BR": "Colar",
+    "ja": "貼り付け",
+    "ko": "붙여넣기",
+    "ar": "لصق",
+    "vi": "Dán"
+  },
   "Copy Invitation": {
     "zh": "复制邀请",
     "zh-Hant": "複製邀請",

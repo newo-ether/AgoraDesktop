@@ -17,6 +17,19 @@ public sealed partial class RuntimeHost : IAsyncDisposable
         this.store = store;
     }
 
+    // Process ownership is the only source of truth for a live run after startup; durable
+    // rows left by a killed process are recovered before anything can show them as running.
+    public IReadOnlySet<string> ReadActiveConversations()
+    {
+        lock (gate)
+        {
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (id, session) in sessions)
+                if (session.HasActiveRun) result.Add(id);
+            return result;
+        }
+    }
+
     public ConversationRuntime OpenConversation(string conversationId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);

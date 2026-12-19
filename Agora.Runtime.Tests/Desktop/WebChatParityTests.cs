@@ -217,7 +217,7 @@ public sealed class WebChatParityTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var input = new JsonObjectPayload("""{"text":"same","images":["a","b"],"attachmentMeta":"{\"items\":[{\"type\":\"pdf\"}]}"}""");
-        await queue.SendOrQueuePreparedAsync(input, _ => throw new InvalidOperationException(),
+        var first = await queue.SendOrQueuePreparedAsync(input, _ => throw new InvalidOperationException(),
             _ => throw new InvalidOperationException(), async () =>
             {
                 entered.TrySetResult();
@@ -227,11 +227,16 @@ public sealed class WebChatParityTests
         await entered.Task.WaitAsync(Token);
         try
         {
-            await queue.SendOrQueueAsync(input, _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), Token);
+            // The idle send stays hidden while its preparation runs.
+            Assert.Empty(await queue.ReadQueueAsync());
+            Assert.False(await queue.RemoveQueuedAsync(first.QueueId!));
+            var second = await queue.SendOrQueueAsync(input, _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), Token);
+            var third = await queue.SendOrQueueAsync(input, _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), Token);
             var rows = await queue.ReadQueueAsync();
             Assert.Equal(2, rows.Length);
             Assert.Equal(1, rows[0].AttachmentCount);
-            Assert.NotEqual(rows[0].Id, rows[1].Id);
+            Assert.Equal(second.QueueId, rows[0].Id);
+            Assert.Equal(third.QueueId, rows[1].Id);
             Assert.False(await host.OpenConversation("other").RemoveQueuedAsync(rows[0].Id));
             Assert.True(await queue.RemoveQueuedAsync(rows[0].Id));
             Assert.False(await queue.RemoveQueuedAsync(rows[0].Id));

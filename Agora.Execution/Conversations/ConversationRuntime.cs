@@ -32,6 +32,10 @@ public sealed partial class ConversationRuntime : IAsyncDisposable
     }
 
     public Task<RunState> ReadStateAsync() => InvokeAsync(() => state);
+
+    // The mailbox swaps one immutable RunState reference at a time, so a volatile read is
+    // safe outside it. Display reads this to decide which conversations belong to a live run.
+    public bool HasActiveRun => Volatile.Read(ref state) is not RunState.Idle;
     private Task<T> InvokeOwnedAsync<T>(Func<T> action) => InvokeAsync(action, internalWork: true);
 
     // Actions are synchronous mailbox-owned mutations, never external I/O or worker callbacks.

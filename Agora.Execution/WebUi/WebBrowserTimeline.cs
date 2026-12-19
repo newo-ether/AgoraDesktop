@@ -44,10 +44,11 @@ internal sealed partial class WebBrowserSession
             int first = detailIndex;
             detailIndex += members.Count;
             bool active = live && current;
-            var (title, liveBaseMs, icon) = ToolCards.Group(row, members, active, language);
+            var (title, liveBaseMs, icon, liveSampledAtMs) = ToolCards.Group(row, members, active, language);
             return new
             {
-                key = collapsed ? "thinking" : "group:" + first, title, liveBaseMs, icon = active ? "LOADING" : icon,
+                key = collapsed ? "thinking" : "group:" + first, title, liveBaseMs, liveSampledAtMs,
+                icon = active ? "LOADING" : icon,
                 autoExpansionActive = live && autoActive && !collapsed, precededByAnswer = afterAnswer,
                 imageDetailIndex = ToolCards.IsImage(members[^1]) ? detailIndex - 1 : (int?)null,
                 items = members.Select((s, i) => Detail(s, first + i, active && i == members.Count - 1, language, runtime.Paths.Root, members, i)).ToArray()

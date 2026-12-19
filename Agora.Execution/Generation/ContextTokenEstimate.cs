@@ -10,9 +10,20 @@ public static class ContextTokenEstimate
     {
         long count = 0;
         int run = 0;
-        foreach (var rune in text.EnumerateRunes())
+        for (int index = 0; index < text.Length; index++)
         {
-            if (rune.IsAscii && Rune.IsLetterOrDigit(rune)) { run++; continue; }
+            char current = text[index];
+            if (current < 128)
+            {
+                if (char.IsAsciiLetterOrDigit(current)) { run++; continue; }
+                count += (run + 3L) / 4;
+                run = 0;
+                if (!char.IsWhiteSpace(current)) count++;
+                continue;
+            }
+            Rune.DecodeFromUtf16(text.AsSpan(index), out var rune, out int consumed);
+            if (consumed <= 0) { consumed = 1; rune = Rune.ReplacementChar; }
+            index += consumed - 1;
             count += (run + 3L) / 4;
             run = 0;
             if (!Rune.IsWhiteSpace(rune)) count++;
