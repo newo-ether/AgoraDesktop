@@ -212,7 +212,7 @@ public static partial class ToolDetails
             return new
             {
                 title = Text(item, "title") ?? ToolStrings.Get(lang, "tool_web_result", i + 1),
-                url, safeUrl = AnswerCitations.SafeUrl(url)?.OriginalString,
+                url, safeUrl = CitationPolicy.SafeHttpUrl(url),
                 snippet = Text(item, "snippet") ?? Text(item, "description") ?? Text(item, "content") ?? Text(item, "body")
             };
         }).ToArray();

@@ -73,20 +73,22 @@ public partial class MainWindow
         return new WebUserMessage(bubble, hover);
     }
 
-    private Control ThinkingGroup(StoredMessage row, JsonElement[] segments, int index, bool current,
+    private Control ThinkingGroup(StoredMessage row, JsonElement[] segments, int index, bool current, bool streamItems,
         bool autoActive, bool autoExpand, bool afterAnswer, bool keepAttached = false)
     {
         string key = row.Id + ":" + index;
         bool expanded = ApplyGroupExpansion(key, autoActive, autoExpand);
-        var (title, liveBase, icon, liveSampledAt) = ToolCards.Group(row, segments, current, UiText.Language);
+        bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
+        var (title, liveBase, icon, liveSampledAt) =
+            ToolCards.Group(row, segments, live, current, true, UiText.Language);
+        bool loading = icon == "LOADING";
         string geometry = icon switch { "TOOL" => BuildGeometry, "IMAGE" => WebInfoItem.ImageGeometry, _ => ThoughtGeometry };
         int viewport = icon == "THINKING" ? 960 : 24;
-        bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
         var display = _runtime.Settings.Read().Element;
         bool sheet = StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet" &&
             StringValue(display, "toolCallDisplayMode") != "timeline";
         var items = segments.Select((segment, segmentIndex) => SegmentOption(row, segment, index + segmentIndex,
-            live && current && segmentIndex == segments.Length - 1, segments, segmentIndex)).ToArray();
+            streamItems && segmentIndex == segments.Length - 1, segments, segmentIndex)).ToArray();
         foreach (var item in items) ((WebInfoItem)((WebSegmentAppearance)item).Child!).SetCompact(true, new CornerRadius(18));
         Action<string>? open = sheet ? text => ShowGroupList(text, row, segments, index) : null;
         var cacheKey = (row.Id, index);
@@ -94,12 +96,12 @@ public partial class MainWindow
         {
             view = new WebInfoGroup(title, geometry, viewport,
                 items, expanded, ReducedMotion, value => _expandedGroups[key] = value, open,
-                _auxiliaryAppearances.Add("group:" + key) && live, current, liveBase, liveSampledAt);
+                _auxiliaryAppearances.Add("group:" + key) && live, loading, liveBase, liveSampledAt);
             _infoGroups.Add(cacheKey, view);
         }
         else
         {
-            view.Update(title, geometry, viewport, items, open, current, liveBase, liveSampledAt, ReducedMotion);
+            view.Update(title, geometry, viewport, items, open, loading, liveBase, liveSampledAt, ReducedMotion);
             if (view.Expanded != expanded) view.SetExpanded(expanded);
         }
         view.Margin = new Thickness(-4, afterAnswer ? 14 : 6, -4, 4);

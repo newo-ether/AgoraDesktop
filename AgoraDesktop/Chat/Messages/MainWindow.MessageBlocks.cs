@@ -30,7 +30,9 @@ public partial class MainWindow
         if ((mode == "compact" || sheet) && !visible.Any(ToolCards.IsImage))
         {
             var details = visible.Where(IsInfoSegment).ToArray();
-            if (details.Length > 0) content.Children.Add(ThinkingGroup(row, details, 0, live && IsInfoSegment(visible[^1]), false, false, false));
+            var presentation = MessagePresentation.Content(row, live, mode,
+                StringValue(display, "thinkingSegmentDisplayMode"), ToolStrings.Get(UiText.Language, "failed_to_generate"));
+            if (details.Length > 0) content.Children.Add(ThinkingGroup(row, details, 0, !presentation.HasAnswerContent, live, false, false, false));
             string answer = string.Concat(visible.Where(ToolCards.IsVisibleAnswer)
                 .Select(segment => StringValue(segment, "content")));
             if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0, live && !IsInfoSegment(visible[^1])));
@@ -74,7 +76,7 @@ public partial class MainWindow
             int startDetail = detail;
             detail += group.Count;
             content.Children.Add(ThinkingGroup(row, group.ToArray(), startDetail, live && end > lastVisible,
-                live && end == blocks.Count, autoExpand, previousVisibleWasAnswer));
+                live && end > lastVisible, live && end == blocks.Count, autoExpand, previousVisibleWasAnswer));
             previousVisibleWasAnswer = false;
             index = end - 1;
         }

@@ -190,13 +190,14 @@ public sealed class SettingsExtensionTests
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
         Assert.True(runtime.DesktopAutoUpdate);
         runtime.Settings.Update(s => s["desktopAutoUpdateCheck"] = false);
-        Assert.Null(await runtime.CheckDesktopReleaseAsync(true, Token));
+        Assert.Null(await runtime.CheckDesktopUpdateIfDueAsync("1.0.0", Token));
         Assert.Equal(0, handler.Count);
         runtime.Settings.Update(s => s["desktopAutoUpdateCheck"] = true);
-        Assert.Equal(new Version(2, 3, 4), await runtime.CheckDesktopReleaseAsync(true, Token));
-        Assert.Null(await runtime.CheckDesktopReleaseAsync(true, Token));
+        var due = await runtime.CheckDesktopUpdateIfDueAsync("1.0.0", Token);
+        Assert.Equal(new DesktopUpdateInfo("2.3.4", "https://github.com/newo-ether/AgoraDesktop/releases/tag/v2.3.4", "notes"), due);
+        Assert.Null(await runtime.CheckDesktopUpdateIfDueAsync("1.0.0", Token));
         Assert.Equal(1, handler.Count);
-        Assert.NotNull(await runtime.CheckDesktopReleaseAsync(false, Token));
+        Assert.NotNull(await runtime.CheckDesktopUpdateAsync("1.0.0", Token));
         Assert.Equal(2, handler.Count);
     }
 
@@ -207,8 +208,9 @@ public sealed class SettingsExtensionTests
         {
             Assert.Equal("api.github.com", request.RequestUri?.Host);
             Assert.Null(request.Headers.Authorization);
+            Assert.Contains("application/vnd.github+json", request.Headers.Accept.ToString());
             Count++;
-            return Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"tag_name":"v2.3.4"}""") });
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"tag_name":"v2.3.4","html_url":"https://github.com/newo-ether/AgoraDesktop/releases/tag/v2.3.4","body":"notes"}""") });
         }
     }
 

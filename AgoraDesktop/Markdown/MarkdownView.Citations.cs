@@ -16,16 +16,16 @@ namespace AgoraDesktop;
 public sealed partial class MarkdownView
 {
     private sealed record CitationTag(string Text);
-    private readonly Dictionary<int, AnswerSource[]> _afterClaim = new();
-    private readonly Dictionary<int, AnswerSource[]> _wrappers = new();
+    private readonly Dictionary<int, CitationRecord[]> _afterClaim = new();
+    private readonly Dictionary<int, CitationRecord[]> _wrappers = new();
     private readonly HashSet<int> _parentheses = new();
-    private AnswerSource[] _sources = [];
+    private CitationRecord[] _sources = [];
     private int _sourceOffset, _citationRevision;
     private bool _citationsChanged, _withholdWrapper;
     private string _citationKey = "";
-    private Action<AnswerSource[]>? _openSources;
+    private Action<CitationRecord[]>? _openSources;
 
-    internal void SetCitations(AnswerSource[] sources, int offset, Action<AnswerSource[]> click, bool withholdWrapper = false)
+    internal void SetCitations(CitationRecord[] sources, int offset, Action<CitationRecord[]> click, bool withholdWrapper = false)
     {
         _openSources = click;
         var key = sources.Length == 0 ? "" : offset + JsonSerializer.Serialize(sources, JsonSerializerOptions.Web);
@@ -78,7 +78,7 @@ public sealed partial class MarkdownView
         {
             var first = ordered[i++];
             int end = first.End;
-            var group = new HashSet<AnswerSource> { first.Source };
+            var group = new HashSet<CitationRecord> { first.Source };
             while (i < ordered.Length && ordered[i].Start == end)
             {
                 group.Add(ordered[i].Source);
@@ -90,19 +90,19 @@ public sealed partial class MarkdownView
         }
     }
 
-    internal static IEnumerable<(int Start, int End, AnswerSource Source)> CitationRuns(
-        IEnumerable<Block> blocks, string text, AnswerSource[] sources, int offset)
+    internal static IEnumerable<(int Start, int End, CitationRecord Source)> CitationRuns(
+        IEnumerable<Block> blocks, string text, CitationRecord[] sources, int offset)
     {
         var wrappers = blocks.SelectMany(b => b is LeafBlock leaf ? [leaf] : b.Descendants<LeafBlock>())
             .SelectMany(b => b.Inline?.Descendants<LinkInline>() ?? [])
             .Where(l => !l.IsImage && l.Span.Start > 0 && l.Span.End + 1 < text.Length &&
                 text[l.Span.Start - 1] == '(' && text[l.Span.End + 1] == ')')
-            .ToLookup(l => AnswerCitations.SafeUrl(l.Url)?.AbsoluteUri);
+            .ToLookup(l => CitationPolicy.SafeHttpUrl(l.Url));
         foreach (var source in sources)
         {
-            var links = wrappers[source.Url.AbsoluteUri].ToArray();
+            var links = wrappers[CitationPolicy.SafeHttpUrl(source.Url)].ToArray();
             var mapped = new HashSet<LinkInline>();
-            foreach (var anchor in source.Anchors)
+            foreach (var anchor in source.AnchorsOrEmpty)
             {
                 int start = anchor.StartIndex - offset, end = anchor.EndIndex - offset;
                 if (start < 0 || end > text.Length || !text.AsSpan(start, end - start).SequenceEqual(anchor.CitedText)) continue;
@@ -116,7 +116,7 @@ public sealed partial class MarkdownView
     }
 
     // Both the renderer and the selection/search map consume the same literal slices.
-    private IEnumerable<(string Text, int Start, AnswerSource[]? Chip)> LiteralParts(LiteralInline literal)
+    private IEnumerable<(string Text, int Start, CitationRecord[]? Chip)> LiteralParts(LiteralInline literal)
     {
         string value = literal.Content.ToString();
         int start = literal.Span.Start;
@@ -145,23 +145,24 @@ public sealed partial class MarkdownView
         if (from < value.Length) yield return (value[from..], start + from, null);
     }
 
-    private void InsertCitation(InlineCollection target, AnswerSource[] group, ref int position)
+    private void InsertCitation(InlineCollection target, CitationRecord[] group, ref int position)
     {
         if (group.Length == 0) return;
         var first = group[0];
+        string label = CitationMarkdownProjectionRules.CitationInlineLabel(first);
         string suffix = group.Length > 1 ? $" +{group.Length - 1}" : "";
         var labels = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        labels.Children.Add(new TextBlock { Text = first.Label, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis });
+        labels.Children.Add(new TextBlock { Text = label, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis });
         if (group.Length > 1) labels.Children.Add(new TextBlock { Text = suffix.TrimStart() });
-        foreach (TextBlock label in labels.Children)
+        foreach (TextBlock text in labels.Children)
         {
-            label.FontSize = 11; label.LineHeight = 12; label.FontWeight = FontWeight.SemiBold;
-            label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("CardInk"));
+            text.FontSize = 11; text.LineHeight = 12; text.FontWeight = FontWeight.SemiBold;
+            text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("CardInk"));
         }
-        string context = $"{first.Title}, {first.Label}";
+        string context = $"{first.Title}, {label}";
         var button = MainWindow.SourceButton(group.Length > 1 ? $"{group.Length} Sources, {context}" : context, labels);
         button.Name = "InlineCitation";
-        button.Tag = new CitationTag($"[{first.Label}{suffix}]");
+        button.Tag = new CitationTag($"[{label}{suffix}]");
         button.Height = 22; button.Padding = new Thickness(7, 0); button.Margin = new Thickness(2, 0);
         button.Click += (_, e) => { e.Handled = true; _openSources?.Invoke(group); };
         MainWindow.FadeSource(button);

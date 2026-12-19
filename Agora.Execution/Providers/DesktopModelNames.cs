@@ -34,6 +34,9 @@ public sealed class DesktopModelNames
 
     public string ProviderName(string key) => ProviderId.Replace(providerNames.GetValueOrDefault(key, key), "Custom");
 
+    // Android replaceCustomProviderIdsForDisplay: visible text, never stored names.
+    public string DisplayText(string text) => ReplaceIds(text);
+
     private string ReplaceIds(string text) => text.Contains("custom-provider-", StringComparison.OrdinalIgnoreCase)
         ? ProviderId.Replace(text, match => ProviderName(match.Value)) : text;
 

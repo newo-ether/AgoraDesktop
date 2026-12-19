@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Agora.Storage;
 
-public sealed record SelectedTextRow(string ChatId, string Title, string? MessageId, string Text);
+public sealed record SelectedTextRow(string ChatId, string Title, string? MessageId, string Text, int Role = 0);
 
 public sealed partial class SqliteConversationStore
 {
@@ -34,8 +34,10 @@ public sealed partial class SqliteConversationStore
         using var transaction = db.BeginTransaction(deferred: true);
         using var catalog = db.CreateCommand();
         catalog.Transaction = transaction;
+        // Android ChatSearchDao.HISTORY_MESSAGE_ELIGIBILITY: a subagent conversation is not
+        // searchable history, so its parent stands in for it.
         catalog.CommandText = conversation == null
-            ? "SELECT id,title FROM conversations WHERE id NOT IN sync_hidden ORDER BY last_updated DESC,id"
+            ? "SELECT id,title FROM conversations WHERE id NOT IN sync_hidden AND ifnull(json_extract(payload,'$.origin'),'')<>'subagent' ORDER BY last_updated DESC,id"
             : "SELECT id,title FROM conversations WHERE id=$id AND id NOT IN sync_hidden";
         if (conversation != null) catalog.Parameters.AddWithValue("$id", conversation);
 
@@ -55,9 +57,10 @@ public sealed partial class SqliteConversationStore
                 UNION ALL
                 SELECT r.id,s.position+1 FROM selected s JOIN ranked r ON r.parent_id=s.id AND r.choice=1
             )
-            SELECT m.id,coalesce(json_extract(m.payload,'$.text'),'')
+            SELECT m.id,coalesce(json_extract(m.payload,'$.text'),''),m.role
             FROM selected s JOIN messages m ON m.id=s.id AND m.conversation_id=$chat
-            WHERE m.id NOT GLOB 'tool_*' AND m.id NOT GLOB 'result_*'
+            WHERE m.id NOT GLOB 'tool_*' AND m.id NOT GLOB 'result_*' AND m.id NOT GLOB 'compact_*'
+              AND m.role IN (0,1)
               AND (m.role<>0 OR NOT EXISTS (
                 SELECT 1 FROM json_each(m.payload,'$.segments') part
                 WHERE CASE WHEN part.type='object' THEN json_type(part.value,'$.toolResult') IS NOT NULL END))
@@ -76,7 +79,7 @@ public sealed partial class SqliteConversationStore
             while (rows.Read())
             {
                 token.ThrowIfCancellationRequested();
-                yield return new(chat, title, rows.GetString(0), rows.GetString(1));
+                yield return new(chat, title, rows.GetString(0), rows.GetString(1), rows.GetInt32(2));
             }
         }
     }

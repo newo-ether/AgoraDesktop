@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Agora.Execution;
@@ -88,7 +89,9 @@ public partial class MainWindow
     private async Task CopyMessageAsync(StoredMessage row)
     {
         try { if (Clipboard is not null) await Clipboard.SetTextAsync(row.Role == StoredMessageRole.Model
-            ? AnswerCitations.Copy(row.Payload.Element) : StringValue(row.Payload.Element, "text")); }
+            ? CitationPolicy.CopyText(StringValue(row.Payload.Element, "text") ?? "",
+                CitationSegments.Read(row.Payload.Element))
+            : StringValue(row.Payload.Element, "text")); }
         catch (Exception error) { Notice("Could not copy text: " + error.GetType().Name); }
     }
     private async Task DeleteMessageAsync(StoredMessage row, StoredMessage anchor, DurableGraphSnapshot graph)
@@ -117,17 +120,28 @@ public partial class MainWindow
             dialog.CanDismiss = false; cancel.IsEnabled = confirm.IsEnabled = false;
             failure.IsVisible = false;
             confirm.Content = new WebCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
+            string? settlementTarget = null;
+            bool removedConversation = false;
             try
             {
                 if (scope != (IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null))
                     throw new InvalidOperationException();
-                await _runtime.DeleteBranchAsync(row.ConversationId, anchor, graph.MessageSelections);
-                if (_runtime.Store.ReadSnapshot(row.ConversationId) is null)
+                // Compose delete: beginTreeMutation covers the chat before the transaction, the
+                // dialog closes once the projection is committed, and the cover reveals only
+                // after the scroll target settles.
+                await CoverConversationMutationAsync(async () =>
                 {
-                    if (_conversationId == row.ConversationId) SelectConversation(null);
-                }
-                dialog.CanDismiss = true; dialog.Dismiss();
-                await ReloadAsync();
+                    await _runtime.DeleteBranchAsync(row.ConversationId, anchor, graph.MessageSelections);
+                    if (_runtime.Store.ReadSnapshot(row.ConversationId) is { } remaining)
+                        settlementTarget = DeleteSettlementTarget(graph, anchor, remaining);
+                    else
+                    {
+                        removedConversation = true;
+                        if (_conversationId == row.ConversationId) SelectConversation(null);
+                    }
+                    dialog.CanDismiss = true; dialog.Dismiss();
+                    if (_conversationId == row.ConversationId) await ReloadAsync();
+                }, () => removedConversation ? CoverLayoutSample() : CoverTargetSample(settlementTarget));
             }
             catch
             {
@@ -141,6 +155,40 @@ public partial class MainWindow
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, cancel);
     }
+    private static bool IsRealUserRow(StoredMessage row) =>
+        row.Role == StoredMessageRole.User && DesktopRuntime.IsVisibleMessage(row) &&
+        !row.Id.StartsWith("compact_", StringComparison.Ordinal);
+
+    // Compose deleteSettlementTargetMessageId: deleting one USER edit branch stays at that
+    // level when a sibling survives; everything else falls back to the nearest real USER
+    // ancestor, then to the first real USER on the remaining selected path.
+    private static string? DeleteSettlementTarget(
+        DurableGraphSnapshot before, StoredMessage deletedRoot, DurableGraphSnapshot after)
+    {
+        var remainingPath = DesktopRuntime.SelectedMessages(after).Where(DesktopRuntime.IsVisibleMessage).ToArray();
+        if (IsRealUserRow(deletedRoot) &&
+            remainingPath.FirstOrDefault(row => IsRealUserRow(row) && row.ParentId == deletedRoot.ParentId) is { } sibling)
+            return sibling.Id;
+        string? ancestor = NearestRealUserAncestor(before, deletedRoot.Id);
+        if (ancestor is not null && remainingPath.Any(row => row.Id == ancestor)) return ancestor;
+        return remainingPath.FirstOrDefault(IsRealUserRow)?.Id;
+    }
+
+    private static string? NearestRealUserAncestor(DurableGraphSnapshot graph, string messageId)
+    {
+        var byId = new Dictionary<string, StoredMessage>(StringComparer.Ordinal);
+        foreach (var row in graph.Messages) byId[row.Id] = row;
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        string? parentId = byId.TryGetValue(messageId, out var self) ? self.ParentId : null;
+        while (parentId is not null && visited.Add(parentId))
+        {
+            if (!byId.TryGetValue(parentId, out var parent)) return null;
+            if (IsRealUserRow(parent)) return parent.Id;
+            parentId = parent.ParentId;
+        }
+        return null;
+    }
+
     private static Button MessageButton(string name, string label, string geometry, int size = 32, int iconSize = 18)
     {
         var button = MaterialControls.IconButton(name, label, ChatIcon(geometry, iconSize), size);

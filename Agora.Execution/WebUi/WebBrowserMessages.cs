@@ -1,6 +1,5 @@
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using System.Text.Json.Nodes;
 using Agora.Storage;
 
 namespace Agora.Execution;
@@ -9,13 +8,14 @@ internal sealed partial class WebBrowserSession
 {
     private readonly Dictionary<string, (int Hash, StoredMessageStatus State)> lastPayloads = [];
     private string? lastStream;
-
+    // The frame this browser holds for the in-flight message; later frames of the same message
+    // travel as patches against it (Android WebUiSync.kt sentFrame).
+    private JsonObject? sentFrame;
     private static bool IsVisible(StoredMessage row) => DesktopRuntime.IsVisibleMessage(row);
     private static bool Live(StoredMessage row) => row.Status is not
         (StoredMessageStatus.Stopped or StoredMessageStatus.Success or StoredMessageStatus.Error);
     private static string Status(StoredMessage row) =>
         row.Status == StoredMessageStatus.ToolCalling ? "TOOL_CALLING" : row.Status.ToString().ToUpperInvariant();
-
     private static object[] PathEntries(DurableGraphSnapshot graph)
     {
         var selected = DesktopRuntime.SelectedMessages(graph).Where(IsVisible).ToArray();
@@ -37,7 +37,6 @@ internal sealed partial class WebBrowserSession
             };
         }).ToArray();
     }
-
     private async Task BodiesAsync(DurableGraphSnapshot graph)
     {
         foreach (string old in lastPayloads.Keys.Where(id => !watched.Contains(id) && id != lastStream).ToList()) lastPayloads.Remove(old);
@@ -51,84 +50,174 @@ internal sealed partial class WebBrowserSession
             var fingerprint = (display.Payload.Json.GetHashCode(StringComparison.Ordinal), row.Status);
             if (lastPayloads.TryGetValue(row.Id, out var prior) && prior == fingerprint) continue;
             lastPayloads[row.Id] = fingerprint;
-            await EmitAsync(new { type = live ? "streaming" : "payload", conversationId, seq, message = Message(display) });
+            if (live)
+            {
+                var frame = JsonSerializer.SerializeToNode(Message(display, true), JsonSerializerOptions.Web)!.AsObject();
+                if (sentFrame is { } baseFrame && baseFrame["id"]?.GetValue<string>() == row.Id)
+                {
+                    if (WebJsonPatch.Diff(baseFrame, frame) is { } patch)
+                        await EmitAsync(new { type = "streaming_patch", conversationId, seq, messageId = row.Id, patch });
+                }
+                else await EmitAsync(new { type = "streaming", conversationId, seq, message = frame });
+                sentFrame = frame;
+            }
+            else await EmitAsync(new { type = "payload", conversationId, seq, message = Message(display, false) });
         }
         if (lastStream != null && streaming == null)
+        {
             await EmitAsync(new { type = "streaming", conversationId, seq, message = (object?)null });
+            sentFrame = null;
+        }
         lastStream = streaming;
     }
-
-    internal object Message(StoredMessage row)
+    private string Language() => ToolStrings.Language(Text(runtime.Settings.Read().Element, "appLanguage"));
+    // Copy and edit consume the original source; rendered bodies live only in presentation.
+    private static object RawText(string raw) =>
+        new { markdown = raw, math = Array.Empty<object>(), sourceMap = Array.Empty<object>(), citations = Array.Empty<object>() };
+    private static int LoadTokens(JsonElement payload, string raw)
+    {
+        long total = ContextTokenEstimate.CountText(raw);
+        if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("segments", out var segments) &&
+            segments.ValueKind == JsonValueKind.Array)
+            foreach (var segment in segments.EnumerateArray())
+            {
+                string type = Text(segment, "type") ?? "";
+                if (type is "thought" or "transcription") total += ContextTokenEstimate.CountText(Text(segment, "content") ?? "");
+                else if (type is "tool" or "hosted_tool")
+                {
+                    total += ContextTokenEstimate.CountText(Text(segment, "toolArgs") ?? "");
+                    total += ContextTokenEstimate.CountText(Text(segment, "toolResult") ?? "");
+                }
+            }
+        return (int)Math.Clamp(total, 1L, int.MaxValue);
+    }
+    internal object Message(StoredMessage row, bool isStreaming)
     {
         var value = row.Payload.Element;
         string raw = Text(value, "text") ?? "";
         bool user = row.Role == StoredMessageRole.User;
-        var sources = user ? [] : AnswerCitations.Read(value);
-        var text = WebText(raw, sources);
+        var records = user ? [] : CitationSegments.Read(value);
         bool compact = row.Id.StartsWith("compact_", StringComparison.Ordinal);
-        var error = row.Status == StoredMessageStatus.Error
-            ? Text(value, "statusDetail") ?? Text(value, "error") ?? "Generation failed" : null;
-        var layout = user || compact ? null : Timeline(row, raw, sources);
-        var presentation = user ? null : new
-        {
-            useTimeline = layout?.Ordered ?? false, useThinkingSheet = layout?.Sheet ?? false,
-            blocks = layout?.Blocks ?? [], thinkingCard = layout?.ThinkingCard,
-            answer = layout?.Ordered == true ? null : text, inlineTerminalText = (string?)null, terminalFollowsCard = false,
-            errorBarText = error, compactDetailErrorText = compact ? error : null,
-            stoppedBar = row.Status == StoredMessageStatus.Stopped, answerTailVisible = Live(row),
-            inlineActivity = Live(row) && raw.Length == 0 && layout?.HasDetails == false ? new { kind = "dot" } : null,
-            sources = sources.Select((source, index) => new { id = (index + 1).ToString(), source.Title, url = source.Url.AbsoluteUri }),
-            sourcesTitle = "Sources", sourcesLabel = "Sources", copyText = AnswerCitations.Copy(value)
-        };
         return new
         {
             row.Id, row.ParentId, participant = row.Role.ToString().ToUpperInvariant(), status = Status(row), row.Timestamp,
-            row.ModelName, modelDisplay = row.ModelName, text, presentation, compact,
-            attachments = HistoryAttachments(row), loadTokens = (raw.Length + 3) / 4
+            row.ModelName, modelDisplay = string.IsNullOrEmpty(row.ModelName) ? null : runtime.ReadModelNames().Label(row.ModelName),
+            text = RawText(raw),
+            presentation = user ? null : Presentation(row, raw, records, isStreaming), compact,
+            // Android WebUiMessagePresentation.kt toWeb: where an automatic user message came from.
+            source = SourceProjection(value),
+            // Android WebUiMessagePresentation.kt toWeb: the phone's own usage projection, absent
+            // when no provider ever reported a figure for this row.
+            usage = MessageTokenUsage.FromPayload(value),
+            attachments = HistoryAttachments(row), loadTokens = LoadTokens(value, raw)
         };
     }
-
-    // Shield fenced/inline code before replacing TeX. The WebUI renderer uses an
-    // indexed placeholder and source offsets so search highlights survive math.
-    private static readonly Regex MathAndCode = new(
-        @"\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60[^\x60\n]*\x60|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|\$(?![\s$])[^$\n]+?(?<![\\\s])\$",
-        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-
-    private object WebText(string raw, AnswerSource[] sources, int sourceStart = 0)
+    // Android WebMessageSource: the kind is already the wire spelling, askUser and the compact
+    // Subagent display are omitted when empty, exactly like the phone's serialized frames.
+    private static JsonObject? SourceProjection(JsonElement value)
     {
-        var math = new List<object>();
-        var sourceMap = new List<int[]>();
-        var citations = new List<object>();
-        var body = new StringBuilder();
-        var positions = sources.SelectMany((source, i) => source.Anchors.Select(a => (EndIndex: a.EndIndex - sourceStart, source, i)))
-            .Where(entry => entry.EndIndex > 0 && entry.EndIndex <= raw.Length).ToLookup(entry => entry.EndIndex);
-        foreach (var batch in positions.OrderByDescending(group => group.Key))
+        if (!value.TryGetProperty("source", out var raw) || raw.ValueKind != JsonValueKind.String) return null;
+        if (MessageSource.Decode(raw.GetString()) is not { } source) return null;
+        var json = new JsonObject { ["kind"] = source.Kind };
+        if (source.AskUser is { Count: > 0 } items)
         {
-            string marker = "\uE002" + citations.Count + "\uE003";
-            citations.Add(new { token = marker, label = batch.First().source.Label,
-                sources = batch.Select(entry => new { id = (entry.i + 1).ToString(), entry.source.Title, url = entry.source.Url.AbsoluteUri }) });
-            body.Append(raw.AsSpan(0, batch.Key));
-            body.Append(marker);
-            raw = body.ToString() + raw[batch.Key..];
-            body.Clear();
-        }
-        int from = 0;
-        bool single = runtime.ReadAppearanceOptions().ParseInlineDollarMath;
-        try
-        {
-            foreach (Match match in MathAndCode.Matches(raw))
+            var array = new JsonArray();
+            foreach (var item in items)
             {
-                string part = match.Value;
-                if (part[0] == '\x60' || match.Index > 0 && raw[match.Index - 1] == '\\') continue;
-                int size = part.StartsWith('$') && !part.StartsWith("$$", StringComparison.Ordinal) ? 1 : 2;
-                if (size == 1 && !single || math.Count >= 512) continue;
-                body.Append(raw.AsSpan(from, match.Index - from)).Append('\uE000').Append(math.Count).Append('\uE001');
-                math.Add(new { tex = part[size..^size], display = part.StartsWith("$$") || part.StartsWith(@"\[") });
-                from = match.Index + match.Length;
-                sourceMap.Add([body.Length, from]);
+                var entry = new JsonObject { ["question"] = item.Question };
+                if (item.Answer is not null) entry["answer"] = item.Answer;
+                array.Add(entry);
+            }
+            json["askUser"] = array;
+        }
+        if (source.SubagentResultDisplay(Text(value, "text") ?? "") is { } snapshot)
+        {
+            var entry = new JsonObject { ["name"] = snapshot.Name, ["status"] = snapshot.Status };
+            if (snapshot.ErrorText is not null) entry["errorText"] = snapshot.ErrorText;
+            if (snapshot.ErrorCode is not null) entry["errorCode"] = snapshot.ErrorCode;
+            json["subagentResult"] = entry;
+        }
+        return json;
+    }
+    // Android WebUiMessagePresentation.kt webPresentation: the phone's own decisions, never a
+    // second renderer. Error copy, retry labels and bars all come from the shared presentation.
+    private object Presentation(StoredMessage row, string raw, List<CitationRecord> sources, bool isStreaming)
+    {
+        string language = Language();
+        var appearance = runtime.ReadAppearanceOptions();
+        var content = MessagePresentation.Content(row, isStreaming, appearance.ToolDisplay, appearance.ThinkingDisplay,
+            ToolStrings.Get(language, "failed_to_generate"));
+        string answerBody = content.AnswerBodyText ?? "";
+        string? retryText = MessagePresentation.RetryText(row, language);
+        var activity = MessagePresentation.InlineActivityPresentation(content, false, retryText);
+        string sourcesLabel = ToolStrings.Get(language, "citation_sources");
+        object blocks = content.UseTimelineSegments
+            ? TimelineBlocks(row, isStreaming, content, sources, language) : Array.Empty<object>();
+        object? thinkingCard = content.CompactVisible
+            ? ThinkingCard(row, isStreaming, content, appearance.ParseInlineDollarMath, language) : null;
+        object? answer = !content.UseTimelineSegments && answerBody.Length > 0
+            ? WebCitationText(answerBody, sources, isStreaming, appearance.ParseInlineDollarMath, language) : null;
+        object? inlineActivity = activity.Mode switch
+        {
+            AssistantInlineActivityMode.Retry => new { kind = "retry", retryText },
+            AssistantInlineActivityMode.Empty => new { kind = "dot", retryText = (string?)null },
+            _ => null
+        };
+        bool compact = row.Id.StartsWith("compact_", StringComparison.Ordinal);
+        return new
+        {
+            useTimeline = content.UseTimelineSegments, useThinkingSheet = content.UseThinkingSheet, blocks, thinkingCard,
+            answer,
+            inlineTerminalText = content.InlineTerminalText(row, isStreaming, ToolStrings.Get(language, "generation_stopped")),
+            terminalFollowsCard = content.TerminalImmediatelyFollowsCard(answerBody),
+            errorBarText = content is { ShowsErrorBar: true, ErrorContent: { } error } ? error.ErrorText : null,
+            stoppedBar = content.ShowsStoppedBar(row, isStreaming),
+            inlineActivity,
+            answerTailVisible = MessagePresentation.ShouldShowStreamingTailIndicator(row, isStreaming, false, language),
+            compactDetailErrorText = compact ? content.ErrorContent?.ErrorText : null,
+            sources = sources.Select(ToWebCitation).ToArray(),
+            sourcesTitle = $"{sources.Count} {sourcesLabel}", sourcesLabel,
+            copyText = CitationPolicy.CopyText(raw, sources)
+        };
+    }
+    // Android WebUiMessagePresentation.kt toWebCitation: null-safe url and anchor-first excerpt.
+    internal static WebCitation ToWebCitation(CitationRecord record) => new(
+        record.SourceId, record.Title, CitationPolicy.SafeHttpUrl(record.Url), record.FileName, record.Location,
+        record.Excerpt ?? record.AnchorsOrEmpty.FirstOrDefault()?.CitedText);
+    // Android WebUiMessagePresentation.kt webCitationText: projected markdown with the phone's
+    // citation capsules, remapped source positions and markers.
+    private WebTextData WebCitationText(string text, IReadOnlyList<CitationRecord> sources, bool streaming,
+        bool parseInlineDollarMath, string language)
+    {
+        var projection = CitationMarkdownProjectionRules.Project(text, sources, streaming, includeSourcePositions: true);
+        if (projection == null) return text.ToWebText(parseInlineDollarMath);
+        var mapped = projection.Markdown.ToWebText(parseInlineDollarMath);
+        var sourceMap = new List<int[]>();
+        int boundary = 0, projectedDelta = 0, previousDelta = 0;
+        for (int index = 0; index <= mapped.Markdown.Length; index++)
+        {
+            while (boundary < mapped.SourceMap.Length && mapped.SourceMap[boundary][0] <= index)
+            {
+                projectedDelta = mapped.SourceMap[boundary][1] - mapped.SourceMap[boundary][0];
+                boundary++;
+            }
+            int original = index + projectedDelta < projection.SourcePositions.Count
+                ? projection.SourcePositions[index + projectedDelta] : text.Length;
+            if (original - index != previousDelta)
+            {
+                sourceMap.Add([index, original]);
+                previousDelta = original - index;
             }
         }
-        catch (RegexMatchTimeoutException) { }
-        return new { markdown = body.Append(raw.AsSpan(from)).ToString(), math, sourceMap, citations };
+        string sourcesLabel = ToolStrings.Get(language, "citation_sources");
+        var markers = projection.Markers.Select(marker => new WebCitationMarker(
+            marker.Token.ToString(),
+            marker.Label,
+            marker.Sources.Select(ToWebCitation).ToArray(),
+            marker.Sources.Count > 1
+                ? $"{marker.Sources.Count} {sourcesLabel}: {marker.Label}"
+                : ToolStrings.Get(language, "citation_source_accessibility", marker.Number, marker.Source.Title)
+        )).ToArray();
+        return mapped with { SourceMap = sourceMap.ToArray(), Citations = markers };
     }
 }

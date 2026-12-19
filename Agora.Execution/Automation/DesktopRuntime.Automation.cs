@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agora.Runtime;
 using Agora.Storage;
 
@@ -175,7 +176,7 @@ public sealed partial class DesktopRuntime
                 return null;
             }
             var selected = configuration.WithSystemPrompt(_ => ValueTask.FromResult<string?>(task.SystemPrompt));
-            var request = BuildAutomationRequest(conversation, task.Prompt, selected);
+            var request = BuildAutomationRequest(conversation, task.Prompt, selected, "task");
             var instructions = task.SystemPromptId is null && task.SystemPrompt.Length > 0
                 ? ResolveInstructions(selected)
                 : ResolveInstructions(selected, conversation, task.SystemPromptId);
@@ -207,7 +208,7 @@ public sealed partial class DesktopRuntime
             try
             {
                 LoopChanged?.Invoke(loop.ConversationId);
-                var request = BuildAutomationRequest(loop.ConversationId, loop.Prompt, configuration);
+                var request = BuildAutomationRequest(loop.ConversationId, loop.Prompt, configuration, "loop");
                 var run = session.StartAutomation(request, context => generation.ExecuteAutomationAsync(context,
                     ResolveInstructions(configuration, loop.ConversationId), BuildTools(loop.ConversationId, configuration, automation: true)), automationStop.Token);
                 return ObserveAutomationAsync("loop", loop.ConversationId, loop.ConversationId, run, claimed);
@@ -221,9 +222,14 @@ public sealed partial class DesktopRuntime
         }).ConfigureAwait(false);
     }
 
-    private DirectSendRequest BuildAutomationRequest(string conversation, string prompt, OpenAiChatConfiguration configuration)
+    private DirectSendRequest BuildAutomationRequest(string conversation, string prompt, OpenAiChatConfiguration configuration,
+        string requestKind)
     {
-        var ordinary = BuildRequest(conversation, new JsonObjectPayload(JsonSerializer.Serialize(new { text = prompt })), configuration, null);
+        // Android TaskExecutionEngine: an automation prompt carries the source its run kind stamps.
+        var payload = new JsonObject { ["text"] = prompt };
+        if (MessageSource.Encode(MessageSource.ForAutomationRequestKind(requestKind)) is { } source)
+            payload["source"] = source;
+        var ordinary = BuildRequest(conversation, new JsonObjectPayload(payload.ToJsonString()), configuration, null);
         return new DirectSendRequest(conversation, ordinary.Input, configuration.Model, ordinary.ParentMessageId,
             ordinary.ParentRunId, ordinary.NewConversation, ordinary.ConversationModelId, touchConversation: false,
             expectedSelections: ordinary.ExpectedSelections);

@@ -178,7 +178,7 @@ public partial class MainWindow
                     container.BorderThickness = new Thickness(0, 1, 0, 0);
                     container.BorderBrush = Tint("OutlineVariant", .35);
                 }
-                if (Agora.Execution.AnswerCitations.SafeUrl(TextOf(row, "safeUrl")) is { } uri)
+                if (Agora.Execution.CitationPolicy.SafeHttpUrl(TextOf(row, "safeUrl")) is { } safe)
                 {
                     labels.IsHitTestVisible = false;
                     var link = new MaterialButton
@@ -189,7 +189,7 @@ public partial class MainWindow
                     };
                     link.Click += async (_, _) =>
                     {
-                        try { if (!await _window.Launcher.LaunchUriAsync(uri)) _window.Notice(url); }
+                        try { if (!await _window.Launcher.LaunchUriAsync(new Uri(safe))) _window.Notice(safe); }
                         catch (Exception e) { _window.Notice(e.Message); }
                     };
                     container.Child = link;

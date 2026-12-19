@@ -145,29 +145,16 @@ public partial class MainWindow
             bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
             // Error is still a settled generation boundary: Android shows the same assistant
             // actions on it and renders GenerationErrorBar above them.
+            var tail = MessagePresentation.StreamingTail(row, live,
+                _stoppingChats.Contains(_conversationId), UiText.Language);
             ((WebAssistantActions)host.Children[0]).Update(live ? null : AnswerActions(row), !live,
-                live && AnswerTailVisible(row), ReducedMotion);
+                tail.Visible, ReducedMotion);
         }
         else
         {
             host.Children.Clear();
             if (MessageActions(row) is { } actions) host.Children.Add(actions);
         }
-    }
-
-    // Mirrors Compose streamingTailPresentation: the tail dot belongs to the row only while its
-    // last visible segment is an answer. Tool calls, thinking, retries and status detail take the
-    // tail away so the inline activity owns the moment instead.
-    private bool AnswerTailVisible(StoredMessage row)
-    {
-        var payload = row.Payload.Element;
-        if (payload.TryGetProperty("statusDetail", out _)) return false;
-        if (payload.TryGetProperty("retryAttempt", out var retry) && retry.TryGetInt32(out int attempt) && attempt > 0) return false;
-        var blocks = AssistantBlocks(row);
-        var last = blocks.LastOrDefault(block => ToolCards.IsVisibleAnswer(block) || ToolCards.IsDetail(block));
-        return last.ValueKind != JsonValueKind.Undefined
-            ? ToolCards.IsVisibleAnswer(last)
-            : !string.IsNullOrWhiteSpace(StringValue(payload, "text"));
     }
 
     private MarkdownView AnswerMarkdown(StoredMessage row, string answer, int segment, bool streaming, int sourceOffset = 0)
@@ -180,8 +167,7 @@ public partial class MainWindow
         }
         if (view.Parent is Panel parent) parent.Children.Remove(view);
         bool active = row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped);
-        view.SetCitations(row.Payload.Json.Contains("citation", StringComparison.Ordinal)
-            ? AnswerCitations.Read(row.Payload.Element) : [], sourceOffset, OpenSources,
+        view.SetCitations(CitationSegments.Read(row.Payload.Element).ToArray(), sourceOffset, OpenSources,
             active && row.Payload.Json.Contains("deepSeekEndpoint", StringComparison.Ordinal));
         view.Update(answer, streaming);
         return view;
@@ -266,7 +252,7 @@ public partial class MainWindow
             {
                 if (panel.Children.Count != 3 || panel.Children[^3] is not WebInfoGroup ||
                     panel.Children[^2] is not MarkdownView groupView) return false;
-                ThinkingGroup(displayRow, details, 0, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
+                ThinkingGroup(displayRow, details, 0, false, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
                 groupView.Update(answer, row.Status != StoredMessageStatus.Success);
             }
             else
@@ -280,7 +266,7 @@ public partial class MainWindow
         // have started after it. Rebuilding updates the keyed cache in place; an answer
         // delta then flows through UpdateAnswerTail's own suffix check instead.
         if (details.Length == 0 || panel.Children.Count != 2 || panel.Children[^2] is not WebInfoGroup) return false;
-        ThinkingGroup(displayRow, details, 0, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
+        ThinkingGroup(displayRow, details, 0, live, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
         return true;
     }
 

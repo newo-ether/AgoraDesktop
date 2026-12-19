@@ -122,7 +122,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         return SendChatInputAsync(conversationId, input, configuration, null, token);
     }
 
-    private Task<SendReceipt> SendChatInputAsync(string id, JsonObjectPayload input, OpenAiChatConfiguration selected,
+    private async Task<SendReceipt> SendChatInputAsync(string id, JsonObjectPayload input, OpenAiChatConfiguration selected,
         DraftConsumption? consumption, CancellationToken token)
     {
         // Queue items carry input. Resolve the request and its worker together at mailbox claim,
@@ -142,9 +142,13 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
                 ResolveInstructions(config, id), Tools(id, config));
         }
 
-        return Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
+        var receipt = await Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
-            requiresExistingHistory: true);
+            requiresExistingHistory: true).ConfigureAwait(false);
+        // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
+        // user input increments the sent-message counter that gates the rating prompt.
+        if (receipt.Run is not null || receipt.Queued) IncrementMessagesSent();
+        return receipt;
     }
 
     private DirectSendRequest BuildRequest(string conversationId, JsonObjectPayload input,

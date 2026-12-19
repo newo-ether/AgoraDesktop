@@ -125,6 +125,11 @@ public sealed partial class DesktopRuntime
             return new SubagentSummary(chat.Id, chat.Title, chat.ModelId, parent, status, result?.ErrorText, result?.ErrorCode);
         }).ToArray();
 
+    // Android WebUiSubagents.forwardSubagents: a child conversation lists its siblings under the
+    // parent it belongs to, and a top-level conversation lists its own children.
+    internal static (string? Parent, string Owner) SubagentScope(StoredConversation conversation) =>
+        SqliteConversationStore.AgentParent(conversation) is { } parent ? (parent, parent) : (null, conversation.Id);
+
     private IEnumerable<AgentTool> SubagentTools(string id)
     {
         var models = AgentModels();
@@ -248,7 +253,9 @@ public sealed partial class DesktopRuntime
                     Child(id);
                     reserved |= Host.AgentSlots!.Reserve(parent, id);
                     target.OnSettled = _ => QueueAgentDelivery(parent);
-                    var body = new JsonObjectPayload(JsonSerializer.Serialize(new { text = input, source = "subagent" }));
+                    // Android SubagentMessageQueue: a child instruction carries the Subagent source.
+                    var body = new JsonObjectPayload(new JsonObject { ["text"] = input,
+                        ["source"] = MessageSource.Encode(MessageSource.Subagent)! }.ToJsonString());
                     var queueId = EnqueueAgentInput(target, model, body);
                     queued = true;
                     target.DrainAgentInput();
@@ -320,8 +327,14 @@ public sealed partial class DesktopRuntime
                 {
                     var text = "Subagent results:\n" + JsonSerializer.Serialize(new
                         { agent_id = child, result.Status, result.Text, error = result.ErrorText, error_code = result.ErrorCode }, ToolJson);
-                    var input = new JsonObjectPayload(JsonSerializer.Serialize(new { text, source = "subagent",
-                        subagentReceipts = new Dictionary<string, string> { [child] = result.Id } }));
+                    var title = Store.ReadChatHeader(child)?.Title ?? child;
+                    // Android SubagentCompletionQueueDelivery: the snapshot rides on the exact
+                    // completion receipt so the bubble never reads a status authority.
+                    var source = MessageSource.Encode(new MessageSource(MessageSource.SubagentKind,
+                        SubagentResults: new Dictionary<string, string> { [child] = result.Id },
+                        SubagentResult: new MessageSourceSubagentResult(title, result.Status, result.ErrorText, result.ErrorCode)))!;
+                    var input = new JsonObjectPayload(new JsonObject { ["text"] = text, ["source"] = source,
+                        ["subagentReceipts"] = new JsonObject { [child] = result.Id } }.ToJsonString());
                     added |= EnqueueAgentInput(session, config, input, child, result.Id) != null;
                 }
                 if (added) session.DrainAgentInput();

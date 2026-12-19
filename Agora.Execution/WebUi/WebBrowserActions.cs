@@ -5,16 +5,26 @@ namespace Agora.Execution;
 
 internal sealed partial class WebBrowserSession
 {
-    private object Advanced()
+    internal object Advanced()
     {
         var defaults = runtime.ReadGenerationDefaults();
         var overrides = runtime.ReadGenerationParameters(Target);
+        // Android WebUiSync.kt: the editor shows and labels the normalized budget, so a legacy
+        // logical-window value must never reach the sheet as it was stored.
+        var shownOverrides = overrides with
+        {
+            ContextWindow = overrides.ContextWindow is { } stored ? GenerationParameters.NormalizeContext(stored) : null
+        };
+        var shownDefaults = defaults with
+        {
+            ContextWindow = defaults.ContextWindow is { } configured ? GenerationParameters.NormalizeContext(configured) : null
+        };
         return new
         {
-            overrides, defaults, contextPresets = GenerationParameters.ContextPresets,
+            overrides = shownOverrides, defaults = shownDefaults, contextPresets = GenerationParameters.ContextPresets,
             contextLabels = GenerationParameters.ContextPresets.Select(value => ContextUsage.CompactLabel(value)),
-            contextOverrideLabel = overrides.ContextWindow is { } value ? ContextUsage.CompactLabel(value) : null,
-            contextDefaultLabel = ContextUsage.CompactLabel(defaults.ContextWindow ?? 262144),
+            contextOverrideLabel = shownOverrides.ContextWindow is { } context ? ContextUsage.CompactLabel(context) : null,
+            contextDefaultLabel = ContextUsage.CompactLabel(GenerationParameters.NormalizeContext(shownDefaults.ContextWindow ?? 0)),
             maxTokensPresets = GenerationParameters.OutputPresets
         };
     }
@@ -58,11 +68,44 @@ internal sealed partial class WebBrowserSession
         foreach (var request in runtime.Questions.Requests.Where(r => r.ConversationId == Target))
             items.AddRange(request.Questions.Select((question, i) => new
             {
-                kind = "question", id = request.Id + ":" + i, question.Question, question.Options, question.AllowMultiple
+                kind = "question", id = request.Id + ":" + i, question.Question, question.Options, question.AllowMultiple,
+                blocking = request.Blocking
             }));
         return EmitAsync(new { type = "interactions", conversationId, seq, actionId, items });
     }
 
+    // WebUiSync: every submitted answer must name a waiting question of this conversation
+    // and satisfy its options; one bad entry discards the whole submission.
+    private async Task SubmitQuestionsAsync(JsonElement answers)
+    {
+        if (answers.ValueKind != JsonValueKind.Object || !answers.EnumerateObject().Any()) return;
+        var visible = runtime.Questions.Requests.Where(request => request.ConversationId == Target).ToArray();
+        var parsed = new Dictionary<string, UserAnswer>(StringComparer.Ordinal);
+        foreach (var property in answers.EnumerateObject())
+        {
+            UserQuestion? question = null;
+            bool allowMultiple = false;
+            foreach (var request in visible)
+                for (int index = 0; index < request.Questions.Count; index++)
+                    if (request.Id + ":" + index == property.Name)
+                        (question, allowMultiple) = (request.Questions[index], request.Questions[index].AllowMultiple);
+            if (question is null || property.Value.ValueKind != JsonValueKind.Object) return;
+            var choices = Value(property.Value, "choices");
+            if (choices.ValueKind != JsonValueKind.Array || choices.EnumerateArray().Any(choice => choice.ValueKind != JsonValueKind.String))
+                return;
+            var picked = choices.EnumerateArray().Select(choice => choice.GetString()!).ToArray();
+            if (picked.Distinct(StringComparer.Ordinal).Count() != picked.Length ||
+                picked.Any(choice => !question.Options.Contains(choice, StringComparer.Ordinal)) ||
+                !allowMultiple && picked.Length > 1) return;
+            parsed[property.Name] = new UserAnswer(picked, Text(property.Value, "text"), Flag(property.Value, "answered"));
+        }
+        foreach (var request in visible)
+        {
+            var ids = Enumerable.Range(0, request.Questions.Count).Select(index => request.Id + ":" + index).ToArray();
+            if (!ids.All(parsed.ContainsKey)) continue;
+            await runtime.Questions.SubmitAsync(request.Id, ids.Select(id => parsed[id]).ToArray());
+        }
+    }
     private async Task ExtraAsync(JsonElement command, ChatModelState models)
     {
         switch (Text(command, "type"))
@@ -96,15 +139,14 @@ internal sealed partial class WebBrowserSession
                     await EmitAsync(new { type = "snackbar", message = "Unable to recompact this message." });
                 break;
             case "question_submit":
-                var answers = Value(command, "answers");
-                foreach (var request in runtime.Questions.Requests.Where(request => request.ConversationId == Target))
-                {
-                    var values = request.Questions.Select((_, i) => Value(answers, request.Id + ":" + i)).ToArray();
-                    if (values.Any(item => item.ValueKind != JsonValueKind.Object)) continue;
-                    await runtime.Questions.SubmitAsync(request.Id, values.Select(item =>
-                        new UserAnswer(Value(item, "choices").EnumerateArray().Select(c => c.GetString()!).ToArray(),
-                            Text(item, "text"), Flag(item, "answered"))).ToArray());
-                }
+                await SubmitQuestionsAsync(Value(command, "answers"));
+                break;
+            case "question_skip":
+                if (Text(command, "requestId") is { } skipped && runtime.Questions.Requests
+                    .FirstOrDefault(request => request.ConversationId == Target &&
+                        request.Questions.Select((_, i) => request.Id + ":" + i).Contains(skipped)) is { } dropped)
+                    await runtime.Questions.SubmitAsync(dropped.Id,
+                        dropped.Questions.Select(_ => new UserAnswer([], null, false)).ToArray());
                 break;
             case "shell_decision":
                 if (runtime.ShellConfirmation.Pending is { } pending && pending.ConversationId == Target &&

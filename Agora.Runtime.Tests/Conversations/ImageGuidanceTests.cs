@@ -71,6 +71,9 @@ public sealed class ImageGuidanceTests
     [InlineData("{\"text\":\"\",\"images\":[]}")]
     [InlineData("{\"text\":\"x\",\"images\":[null]}")]
     [InlineData("{\"text\":\"x\",\"segments\":[]}")]
+    [InlineData("{\"text\":\"x\",\"source\":3}")]
+    [InlineData("{\"text\":\"x\",\"source\":\"not json\"}")]
+    [InlineData("{\"text\":\"x\",\"source\":\"{\\\"kind\\\":\\\"bogus\\\"}\"}")]
     [InlineData("{\"text\":\"x\",\"images\":[\"a\"],\"attachmentMeta\":\"{\\\"items\\\":[{\\\"image_index\\\":2}]}\"}")]
     public async Task InvalidInputCannotEnterMailboxOrCreateConversation(string json)
     {

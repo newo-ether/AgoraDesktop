@@ -10,6 +10,50 @@ public sealed record DesktopThinkingOptions(bool Enabled = true, string Effort =
     public static readonly string[] Efforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
     public static readonly int[] BudgetPresets = [1024, 2048, 4096, 8192, 16384, 32768];
     public static readonly string[] ServiceTiers = ["auto", "default", "flex", "fast", "ultrafast"];
+    private static readonly HashSet<string> FlexModels =
+    [
+        "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+        "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+        "gpt-5.5", "gpt-5.5-pro",
+        "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.4-pro",
+        "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano",
+        "o3", "o4-mini"
+    ];
+    private static readonly HashSet<string> FastModels =
+    [
+        "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+        "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+        "gpt-5.5", "gpt-5.4", "gpt-5.4-mini",
+        "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini",
+        "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano",
+        "gpt-4o", "gpt-4o-2024-05-13", "gpt-4o-mini",
+        "o3", "o4-mini", "gpt-5.3-codex"
+    ];
+    private static readonly HashSet<string> StandardOnlyModels =
+    [
+        "gpt-5.2-pro", "gpt-5-pro", "o1", "o1-pro", "o3-pro", "o3-mini",
+        "gpt-4-turbo-2024-04-09", "gpt-4-0613", "gpt-3.5-turbo",
+        "gpt-3.5-turbo-0125", "gpt-3.5-turbo-1106", "gpt-3.5-turbo-instruct",
+        "davinci-002", "babbage-002"
+    ];
+    private const string UltrafastModel = "gpt-5.6-sol";
+
+    // Android OpenAiServiceTiers.availableTiers: a relay's model id is not proof of
+    // official model-tier availability, so anything unrecognised keeps every tier.
+    public static string[] AvailableServiceTiers(string? modelId, bool officialProvider)
+    {
+        if (!officialProvider) return ServiceTiers;
+        string model = modelId?.Trim().ToLowerInvariant() ?? "";
+        if (model.Length == 0 || !(FlexModels.Contains(model) || FastModels.Contains(model) ||
+            StandardOnlyModels.Contains(model))) return ServiceTiers;
+        return ServiceTiers.Where(tier => tier switch
+        {
+            "flex" => FlexModels.Contains(model),
+            "fast" => FastModels.Contains(model),
+            "ultrafast" => model == UltrafastModel,
+            _ => true
+        }).ToArray();
+    }
 
     internal static string NormalizeEffort(string? value) => value?.Trim().ToLowerInvariant() switch
     {

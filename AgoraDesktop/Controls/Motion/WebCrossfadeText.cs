@@ -12,14 +12,18 @@ public sealed class WebCrossfadeText : Panel
     private TextBlock? _outgoing;
     private FrameTimer? _clock;
     private string _text;
+    private readonly int _duration;
     public string Text => _text;
     public bool IsTransitioning => _outgoing is not null;
 
-    public WebCrossfadeText(string text, double size, double lineHeight, FontWeight weight, string? name = null)
+    public WebCrossfadeText(string text, double size, double lineHeight, FontWeight weight, string? name = null,
+        double letterSpacing = 0, int durationMs = 280)
     {
         _text = text;
+        _duration = durationMs;
         Current = new TextBlock { Name = name, Text = text, FontSize = size, LineHeight = lineHeight,
-            FontWeight = weight, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            FontWeight = weight, LetterSpacing = letterSpacing, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
         Children.Add(Current);
     }
 
@@ -36,15 +40,15 @@ public sealed class WebCrossfadeText : Panel
         Current.Opacity = 1;
         if (!crossfade || old.Length == 0 || text.Length == 0) return;
         _outgoing = new TextBlock { Text = old, FontSize = Current.FontSize, LineHeight = Current.LineHeight,
-            FontWeight = Current.FontWeight, Foreground = Current.Foreground, TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = Current.VerticalAlignment, IsHitTestVisible = false };
+            FontWeight = Current.FontWeight, LetterSpacing = Current.LetterSpacing, Foreground = Current.Foreground,
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = Current.VerticalAlignment, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(_outgoing, AccessibilityView.Raw);
         Children.Add(_outgoing);
         Current.Opacity = 0;
         var started = DateTime.UtcNow;
         _clock = new FrameTimer(this, () =>
         {
-            double progress = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / 280);
+            double progress = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / _duration);
             Current.Opacity = progress;
             if (_outgoing is not null) _outgoing.Opacity = 1 - progress;
             if (progress < 1) return;

@@ -50,10 +50,7 @@ public partial class MainWindow
         bool wasLive = sheet.Live;
         sheet.Row = current;
         sheet.Items = items;
-        bool lastIsDetail = IsInfoSegment(blocks.Last(block => IsInfoSegment(block) ||
-            StringValue(block, "type") == "answer" && !string.IsNullOrWhiteSpace(StringValue(block, "content"))));
-        sheet.Title = ToolCards.Group(current, items, sheet.Live && lastIsDetail &&
-            sheet.Start + items.Length == blocks.Count(IsInfoSegment), UiText.Language).Title;
+        sheet.Title = ToolCards.TitleState(current, items, true, UiText.Language).Title;
         if (sheet.Selected is not { } index)
         {
             UpdateDetailList(sheet);

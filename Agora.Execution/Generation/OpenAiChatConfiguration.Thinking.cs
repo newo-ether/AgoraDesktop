@@ -212,12 +212,16 @@ public sealed partial class OpenAiChatConfiguration
     internal static string MappedServiceTier(string tier, string model, bool official)
     {
         tier = DesktopThinkingOptions.NormalizeTier(tier);
-        if (!official || tier is "auto" or "default") return tier;
-        string[] flex = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.4-pro", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "o3", "o4-mini"];
-        string[] fast = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-4o-2024-05-13", "gpt-4o-mini", "o3", "o4-mini", "gpt-5.3-codex"];
-        string[] standard = ["gpt-5.2-pro", "gpt-5-pro", "o1", "o1-pro", "o3-pro", "o3-mini", "gpt-4-turbo-2024-04-09", "gpt-4-0613", "gpt-3.5-turbo", "gpt-3.5-turbo-0125", "gpt-3.5-turbo-1106", "gpt-3.5-turbo-instruct", "davinci-002", "babbage-002"];
-        if (!flex.Contains(model) && !fast.Contains(model) && !standard.Contains(model)) return tier;
-        return tier switch { "flex" => flex.Contains(model) ? tier : "default", "fast" => fast.Contains(model) ? tier : "default",
-            "ultrafast" => model == "gpt-5.6-sol" ? tier : fast.Contains(model) ? "fast" : "default", _ => tier };
+        // Android OpenAiServiceTiers.mappedTier: a tier the model cannot take falls back to
+        // the standard tier, and ultrafast degrades to fast when the model keeps that one.
+        string[] supported = DesktopThinkingOptions.AvailableServiceTiers(model, official);
+        if (supported.Contains(tier, StringComparer.Ordinal)) return tier;
+        return tier switch
+        {
+            "flex" => "default",
+            "ultrafast" => supported.Contains("fast", StringComparer.Ordinal) ? "fast" : "default",
+            "fast" => supported.Contains("ultrafast", StringComparer.Ordinal) ? "ultrafast" : "default",
+            _ => "default"
+        };
     }
 }

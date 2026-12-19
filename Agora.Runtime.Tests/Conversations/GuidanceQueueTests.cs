@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agora.Execution;
 using Agora.Runtime;
 using Agora.Storage;
@@ -125,5 +126,46 @@ public sealed class GuidanceQueueTests
         await host.DisposeAsync();
         var graph = store.ReadSnapshot("c")!;
         Assert.Equal("one\n\ntwo", graph.Messages.Single(m => m.Role == StoredMessageRole.User && m.RunId != first.Run.Identity.RunId).Payload.Element.GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task SourcedGuidanceKeepsItsOwnBubbleInsteadOfMerging()
+    {
+        using var store = new SqliteConversationStore(SqliteStorageSchemaTests.DatabasePath());
+        await using var host = new RuntimeHost(store);
+        var session = host.OpenConversation("c");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var continued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = await session.SendOrQueueAsync(Input("first"), input => Build(store, input), async context =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(context.CancellationToken);
+            return Answer();
+        }, TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.True((await session.SendOrQueueAsync(Input("typed"), input => Build(store, input), _ =>
+        {
+            continued.TrySetResult();
+            return Task.FromResult(Answer());
+        }, TestContext.Current.CancellationToken)).Queued);
+        var answer = new JsonObjectPayload(new JsonObject
+        {
+            ["text"] = "pick\nchosen",
+            ["source"] = MessageSource.Encode(MessageSource.AskUserAnswers([new MessageSourceAskUser("pick", "chosen")]))!
+        }.ToJsonString());
+        Assert.True((await session.SendOrQueueAsync(answer, input => Build(store, input), _ => Task.FromResult(Answer()),
+            TestContext.Current.CancellationToken)).Queued);
+        release.TrySetResult();
+        await continued.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await host.DisposeAsync();
+        var users = store.ReadSnapshot("c")!.Messages
+            .Where(m => m.Role == StoredMessageRole.User && m.RunId != first.Run!.Identity.RunId)
+            .OrderBy(m => m.RunSequence).ToArray();
+        Assert.Equal(new[] { "typed", "pick\nchosen" }, users.Select(m => m.Payload.Element.GetProperty("text").GetString()));
+        Assert.False(users[0].Payload.Element.TryGetProperty("source", out _));
+        var source = MessageSource.Decode(users[1].Payload.Element.GetProperty("source").GetString());
+        Assert.Equal(MessageSource.AskUserKind, source!.Kind);
+        Assert.Equal("chosen", Assert.Single(source.AskUser!).Answer);
     }
 }

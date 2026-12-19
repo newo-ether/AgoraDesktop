@@ -12,7 +12,7 @@ namespace AgoraDesktop;
 // Centered WebUI dialog: retained modal ownership includes its 150ms exit.
 public class WebPageDialog : Grid
 {
-    protected TextBlock Heading { get; }
+    public TextBlock Heading { get; }
     public Border Surface { get; }
     public StackPanel Section { get; } = new() { Margin = new Thickness(24) };
     public StackPanel Footer { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8,

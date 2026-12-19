@@ -81,6 +81,9 @@ internal sealed partial class WebBrowserSession
         return null;
     }
 
+    // Android WebUiMessagePresentation.kt toWeb attachments: every image occurrence first, then the
+    // file items at index images.size + file index. Storage preview is always available on Desktop
+    // (AttachmentStorage.canPreview is a constant true on Android too).
     private object[] HistoryAttachments(StoredMessage row)
     {
         if (row.Role != StoredMessageRole.User) return [];
@@ -96,22 +99,70 @@ internal sealed partial class WebBrowserSession
             catch (JsonException) { }
         }
         var entries = new List<object>();
-        foreach (var image in images)
+        for (int index = 0; index < images.Length; index++)
         {
-            int index = entries.Count;
-            var meta = metadata.FirstOrDefault(item => Value(item, "image_index").ValueKind == JsonValueKind.Number &&
-                Number(item, "image_index") <= index && index - Number(item, "image_index") < Math.Max(1, Number(item, "page_count")));
-            string? path = image.ValueKind == JsonValueKind.String ? image.GetString() : null;
-            entries.Add(new { index, type = Text(meta, "type") ?? "image", fileName = Path.GetFileName(Text(meta, "file_name") ?? path),
-                unavailable = Value(meta, "unavailable").ValueKind == JsonValueKind.True ||
-                    !WebUiService.ValidMediaPath(runtime.Paths.Root, path, out _) });
+            string? path = images[index].ValueKind == JsonValueKind.String ? images[index].GetString() : null;
+            var meta = FindMetaForIndex(metadata, index);
+            var occurrence = ArtifactOccurrence(meta, index);
+            bool unavailable = string.IsNullOrWhiteSpace(path) ||
+                Value(occurrence, "unavailable").ValueKind == JsonValueKind.True ||
+                Value(meta, "unavailable").ValueKind == JsonValueKind.True && Text(meta, "type") is not ("pdf" or "video");
+            entries.Add(new
+            {
+                index, type = ResolveAttachmentType(path, meta), fileName = Text(meta, "file_name") ?? Path.GetFileName(path ?? ""),
+                unavailable
+            });
         }
+        int fileIndex = 0;
         foreach (var file in metadata.Where(item => Text(item, "type") == "file"))
         {
             string? text = Text(file, "text_content");
-            entries.Add(new { index = entries.Count, type = "file", fileName = Path.GetFileName(Text(file, "file_name")),
-                unavailable = text == null, text });
+            entries.Add(new
+            {
+                index = images.Length + fileIndex++, type = "file", fileName = Text(file, "file_name") ?? "",
+                unavailable = Value(file, "unavailable").ValueKind == JsonValueKind.True, text
+            });
         }
         return entries.ToArray();
+    }
+
+    // AttachmentThumbnail.kt findMetaForIndex: an exact image_index match wins, then the item
+    // whose page range covers the index.
+    private static JsonElement FindMetaForIndex(List<JsonElement> items, int index)
+    {
+        foreach (var item in items)
+            if (Value(item, "image_index").ValueKind == JsonValueKind.Number && Number(item, "image_index") == index) return item;
+        foreach (var item in items)
+        {
+            if (Value(item, "image_index").ValueKind != JsonValueKind.Number) continue;
+            long start = Number(item, "image_index");
+            long count = Value(item, "page_count").ValueKind == JsonValueKind.Number ? Number(item, "page_count") : 1;
+            if (count > 0 && index >= start && index < start + count) return item;
+        }
+        return default;
+    }
+
+    // The measured artifact of one image occurrence, when the payload carries image_artifacts.
+    private static JsonElement ArtifactOccurrence(JsonElement meta, int index)
+    {
+        if (Value(meta, "image_index").ValueKind != JsonValueKind.Number ||
+            Value(meta, "image_artifacts") is not { ValueKind: JsonValueKind.Array } artifacts) return default;
+        long offset = index - Number(meta, "image_index");
+        return offset >= 0 && offset < artifacts.GetArrayLength() ? artifacts[(int)offset] : default;
+    }
+
+    // AttachmentThumbnail.kt resolveAttachmentType.
+    private static string ResolveAttachmentType(string? path, JsonElement meta)
+    {
+        if (Text(meta, "type") is { } declared) return declared;
+        string normalized = path ?? "";
+        int cut = normalized.IndexOfAny(['?', '#']);
+        if (cut >= 0) normalized = normalized[..cut];
+        normalized = normalized.ToLowerInvariant();
+        if (normalized.EndsWith(".pdf", StringComparison.Ordinal)) return "pdf";
+        if (normalized.EndsWith(".mp4", StringComparison.Ordinal) || normalized.EndsWith(".webm", StringComparison.Ordinal) ||
+            normalized.EndsWith(".mov", StringComparison.Ordinal) || normalized.EndsWith(".avi", StringComparison.Ordinal) ||
+            normalized.Contains("vid_original_", StringComparison.Ordinal)) return "video";
+        return "image";
     }
 }

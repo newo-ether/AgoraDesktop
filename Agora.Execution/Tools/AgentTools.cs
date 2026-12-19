@@ -14,7 +14,7 @@ public sealed record AgentToolResult(string Content, bool IsError = false, IRead
     internal string? ToolTarget { get; init; }
 }
 
-internal delegate Task ToolProgress(string text, int? percent = null);
+internal delegate Task ToolProgress(string? text, int? percent = null, string? target = null);
 
 public sealed class AgentTool
 {

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Agora.Execution;
 using Avalonia;
 using Avalonia.Automation;
@@ -79,35 +78,10 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group(Get("Language"), rows.ToArray()));
     }
 
-    private async System.Threading.Tasks.Task CheckReleaseAsync(bool automatic)
-    {
-        try
-        {
-            var latest = await _runtime.CheckDesktopReleaseAsync(automatic);
-            if (_windowClosed) return;
-            if (latest is null)
-            {
-                if (!automatic) Notice(Get("No published release found."));
-                return;
-            }
-            if (latest <= typeof(MainWindow).Assembly.GetName().Version)
-            {
-                if (!automatic) Notice(Get("You're up to date."));
-                return;
-            }
-            if (await ConfirmDestructiveActionAsync(Get("Update available: v%1$s").Replace("%1$s", latest.ToString()),
-                "newo-ether/AgoraDesktop", "Open", "Cancel"))
-                await Launcher.LaunchUriAsync(new Uri("https://github.com/newo-ether/AgoraDesktop/releases/latest"));
-        }
-        catch (Exception error) { if (!automatic && !_windowClosed) Notice(error.Message); }
-    }
-
     private void RenderAboutSettings(Page page)
     {
         const string project = "https://github.com/newo-ether/AgoraDesktop";
-        var assembly = typeof(MainWindow).Assembly;
-        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
-            ?? assembly.GetName().Version?.ToString() ?? "—";
+        string version = AppIdentity.VersionName;
         Button Link(string id, string title, string text, string glyph, string url) =>
             Page.Row("About" + id, Get(title), text, glyph, async () =>
             {
@@ -129,9 +103,37 @@ public partial class MainWindow
                 catch (Exception error) { Notice(error.Message); }
             });
         auto.MinHeight = 80;
-        page.Body.Children.Add(Page.Group("Updates",
-            Page.Row("AboutReleases", Get("Check for Updates"), Get("Check GitHub for the latest release"),
-                RoundedIcons.Download, async () => await CheckReleaseAsync(false)), auto));
+        var download = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.Download),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        download.Bind(WebIcon.ForegroundProperty, download.GetResourceObservable("Primary"));
+        var spinner = new WebCircularProgress(24, 2.5, ReducedMotion)
+        { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
+        var updateIcon = new WebCrossfade(download);
+        var updateLabel = new WebCrossfadeText(Get("Check for Updates"), 16, 20, FontWeight.Medium, "AboutUpdateLabel",
+            letterSpacing: .5, durationMs: 250);
+        bool checking = false;
+        string? updateStatus = null;
+        string UpdateText() => checking ? Get("Checking...") : updateStatus ?? Get("Check for Updates");
+        var updates = Page.Row("AboutReleases", Get("Check for Updates"), updateIcon, updateLabel,
+            Get("Check GitHub for the latest release"), async () =>
+            {
+                if (checking) return;
+                checking = true; updateIcon.Update(spinner); updateLabel.Update(UpdateText());
+                DesktopUpdateInfo? info = null;
+                try
+                {
+                    info = await _runtime.CheckDesktopUpdateAsync(AppIdentity.VersionName);
+                    if (info is null)
+                        updateStatus = Get("You're up to date (v%1$s)").Replace("%1$s", AppIdentity.VersionName);
+                }
+                catch (Exception error) { if (!_windowClosed) Notice(error.Message); }
+                checking = false;
+                if (_windowClosed) return;
+                updateIcon.Update(download); updateLabel.Update(UpdateText());
+                if (info is not null) await ShowUpdateDialogAsync(info);
+            });
+        page.Body.Children.Add(Page.Group("Updates", updates, auto));
         var docs = Page.Switch("SettingsDocumentation", "Show Documentation Links",
             "Display documentation button on settings pages", RoundedIcons.MenuBook, ShowDocumentation, () =>
             {
@@ -149,6 +151,18 @@ public partial class MainWindow
             Link("Contribute", "Contribute", "", RoundedIcons.VolunteerActivism, project + "/pulls"),
             Link("Privacy", "Privacy Policy", "", RoundedIcons.VerifiedUser, "https://github.com/newo-ether/Agora/blob/master/PRIVACY.md"),
             Link("Licenses", "License", "GNU GPLv3", RoundedIcons.Policy, project + "/blob/master/LICENSE")));
+        // Android SettingsAboutPage: the rating title and its card form one unit below the link groups.
+        var rateLabel = new TextBlock { Text = Get("Rate"), FontSize = 14, LineHeight = 20, LetterSpacing = .1,
+            FontWeight = FontWeight.Medium, Margin = new Thickness(16, 12, 16, 12) };
+        rateLabel.Bind(TextBlock.ForegroundProperty, rateLabel.GetResourceObservable("Primary"));
+        var ratingCard = new Border { Name = "AboutRatingCard", CornerRadius = new CornerRadius(28),
+            Padding = new Thickness(20),
+            Child = new RatingFormControl(_runtime, () => ReducedMotion, message =>
+            {
+                if (message is not null && !_windowClosed) _ = ShowSubmissionMessageAsync(message);
+            }) };
+        ratingCard.Bind(Border.BackgroundProperty, ratingCard.GetResourceObservable("Tonal1"));
+        page.Body.Children.Add(new StackPanel { Name = "AboutRating", Children = { rateLabel, ratingCard } });
     }
 
     private bool ShowDocumentation() =>

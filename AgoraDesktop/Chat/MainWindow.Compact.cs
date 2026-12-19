@@ -78,9 +78,15 @@ public partial class MainWindow
             confirm.Content = new WebCircularProgress(20, 3, ReducedMotion);
             try
             {
-                await _runtime.DeleteCompactAsync(row.ConversationId, row.Id);
-                dialog.CanDismiss = true; dialog.Dismiss();
-                await ReloadAsync();
+                // Compose deletes a Compact boundary with beginTreeMutation(scrollToTarget = false):
+                // the cover still runs, but the viewport keeps its position and only waits for the
+                // layout signature to stabilize.
+                await CoverConversationMutationAsync(async () =>
+                {
+                    await _runtime.DeleteCompactAsync(row.ConversationId, row.Id);
+                    dialog.CanDismiss = true; dialog.Dismiss();
+                    if (_conversationId == row.ConversationId) await ReloadAsync();
+                }, CoverLayoutSample);
             }
             catch
             {

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -16,19 +17,89 @@ public sealed partial class WebUiService
         .Where(asset => asset.key.StartsWith("WebUi/", StringComparison.Ordinal))
         .ToDictionary(asset => asset.key[6..], asset => asset.name, StringComparer.Ordinal);
 
-    private static bool SameSite(HttpContext context)
+    private bool SameSite(HttpContext context)
     {
         var request = context.Request;
         var host = request.Host;
-        // The browser uses one of the displayed numeric URLs. Reject DNS rebinding,
-        // cross-site subresources and ports other than the actual accepted endpoint.
-        if (host.Port != context.Connection.LocalPort ||
-            !(IPAddress.TryParse(host.Host, out var ip) && ip.Equals(context.Connection.LocalIpAddress)
-                || host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
-                   context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local))) return false;
+        // The browser uses one of the displayed numeric URLs, the machine name that resolves on
+        // the tailnet and LAN, or localhost. Reject DNS rebinding, cross-site subresources and
+        // ports other than the public endpoint. With the TLS front the connection arrives on a
+        // loopback backend port, so the accepted endpoint is the configured public port and the
+        // numeric match is against every address this machine owns.
+        if (host.Port != Port) return false;
+        bool numeric = IPAddress.TryParse(host.Host, out var ip) && localAddresses.Contains(ip);
+        bool loopback = host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
+            context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local);
+        bool machine = host.Host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        if (!(numeric || loopback || machine)) return false;
         if (request.Headers.TryGetValue("Sec-Fetch-Site", out var site) && site.ToString() is not ("none" or "same-origin")) return false;
         return !request.Headers.TryGetValue("Origin", out var origin) ||
             string.Equals(origin.ToString(), request.Scheme + "://" + host.Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// WebUiServer.WebUiHttpsGate: plaintext HTTP on the public port redirects to the same URL
+    /// over HTTPS. Only the plaintext backend runs it; the TLS backend never does. Requests that
+    /// cannot produce a safe Location (no single Host, a Host with userinfo/path/query/fragment
+    /// or another port, an absolute or fragment-bearing target) get 400 instead.
+    /// </summary>
+    private void RedirectToHttps(HttpContext context)
+    {
+        var response = context.Response;
+        var authorities = context.Request.Headers.Host;
+        var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? "";
+        if (authorities.Count != 1 || !TryHttpsOrigin(authorities[0] ?? "", out var origin) ||
+            target.Length == 0 || target[0] != '/' || target.StartsWith("//", StringComparison.Ordinal) ||
+            target.IndexOf('#') >= 0)
+        {
+            response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        response.StatusCode = StatusCodes.Status307TemporaryRedirect;
+        response.Headers.Location = origin + target;
+        response.Headers.CacheControl = "no-store";
+    }
+
+    private bool TryHttpsOrigin(string authority, out string origin)
+    {
+        origin = "";
+        if (authority.Length == 0) return false;
+        // A Host that would parse as userinfo, path, query, fragment or whitespace is refused.
+        foreach (var c in authority)
+            if (c is '/' or '\\' or '@' or '?' or '#' or ' ' or '\t' or '\r' or '\n') return false;
+        string host;
+        int port = -1;
+        if (authority[0] == '[')
+        {
+            int close = authority.IndexOf(']');
+            if (close < 0) return false;
+            if (!IPAddress.TryParse(authority[1..close], out var literal) ||
+                literal.AddressFamily != AddressFamily.InterNetworkV6) return false;
+            host = authority[..(close + 1)];
+            var rest = authority[(close + 1)..];
+            if (rest.Length > 0)
+            {
+                if (rest[0] != ':' || !int.TryParse(rest[1..], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out port)) return false;
+            }
+        }
+        else
+        {
+            int colon = authority.LastIndexOf(':');
+            if (colon >= 0)
+            {
+                if (!int.TryParse(authority[(colon + 1)..], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out port)) return false;
+                host = authority[..colon];
+            }
+            else host = authority;
+            if (host.Length == 0) return false;
+            foreach (var c in host)
+                if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')) return false;
+        }
+        if (port != -1 && port != Port) return false;
+        origin = "https://" + host + ":" + Port;
+        return true;
     }
 
     private static void SetCookie(HttpContext context, string token)
@@ -52,6 +123,11 @@ public sealed partial class WebUiService
         headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
             "connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
         var path = request.Path.Value ?? "";
+        if (!request.IsHttps && plainBackendPort is { } plain && context.Connection.LocalPort == plain)
+        {
+            RedirectToHttps(context);
+            return;
+        }
         if (!SameSite(context)) { response.StatusCode = 403; return; }
         if (request.Method is not ("GET" or "POST")) { response.StatusCode = 405; return; }
         string? session = request.Cookies[Cookie];

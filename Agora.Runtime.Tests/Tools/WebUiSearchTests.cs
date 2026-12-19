@@ -74,10 +74,20 @@ public sealed class WebUiSearchTests
             await first.Until("context", timeout.Token);
             first.Send(new { type = "search", revision = 7, text = "current" });
             first.Send(new { type = "search", revision = 6, text = "stale" });
+            var searching = await first.Until("search", timeout.Token);
+            Assert.Equal(7, searching.GetProperty("revision").GetInt32());
+            // Android WebUiSync.kt announces the scan before running it, so the browser can
+            // show its spinner without waiting for a slow store pass.
+            Assert.True(searching.GetProperty("searching").GetBoolean());
+            Assert.Empty(searching.GetProperty("items").EnumerateArray());
             var search = await first.Until("search", timeout.Token);
             Assert.Equal(7, search.GetProperty("revision").GetInt32());
+            Assert.False(search.GetProperty("searching").GetBoolean());
             first.Send(new { type = "search", revision = 8, text = "" });
-            Assert.Equal(8, (await first.Next(timeout.Token)).GetProperty("revision").GetInt32());
+            var blank = await first.Until("search", timeout.Token);
+            Assert.Equal(8, blank.GetProperty("revision").GetInt32());
+            Assert.False(blank.GetProperty("searching").GetBoolean());
+            Assert.Empty(blank.GetProperty("items").EnumerateArray());
         }
         finally
         {

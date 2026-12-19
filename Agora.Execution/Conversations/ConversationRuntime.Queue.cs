@@ -20,7 +20,10 @@ public sealed partial class ConversationRuntime
         // Hidden while its preparation decides whether a compact run is needed, so a normal
         // idle send never flashes through the queue UI before the run starts.
         public bool Preparing { get; set; }
-        public bool IsAgentInput => Input.Element.TryGetProperty("source", out var source) && source.ToString() == "subagent";
+        public string? SourceKind => Input.Element.TryGetProperty("source", out var source) &&
+            source.ValueKind == JsonValueKind.String ? MessageSource.Decode(source.GetString())?.Kind : null;
+        public bool HasSource => SourceKind is not null;
+        public bool IsAgentInput => SourceKind == MessageSource.SubagentKind;
         public string? ChildId { get; init; }
         public string? ResultId { get; init; }
         public QueuedMessage Preview()

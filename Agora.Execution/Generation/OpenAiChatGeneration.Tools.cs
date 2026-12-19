@@ -113,10 +113,11 @@ public sealed partial class OpenAiChatGeneration
             var acknowledgements = new HashSet<ShellAcknowledgement>();
             foreach (var call in output.ReadyTools)
             {
-                async Task Progress(string text, int? percent)
+                async Task Progress(string? text, int? percent, string? target)
                 {
                     context.CancellationToken.ThrowIfCancellationRequested();
-                    output.ToolProgress(call.StreamKey, text, percent);
+                    if (target is not null) output.ToolTarget(call.StreamKey, target);
+                    if (text is not null) output.ToolProgress(call.StreamKey, text, percent);
                     if (!await context.CheckpointAsync(StoredMessageStatus.ToolCalling, output.Snapshot()).ConfigureAwait(false))
                         throw new OperationCanceledException("Tool progress lost its execution owner.", context.CancellationToken);
                 }
@@ -146,6 +147,7 @@ public sealed partial class OpenAiChatGeneration
                 ["text"] = "",
                 ["thoughts"] = "",
                 ["retryAttempt"] = 0,
+                ["retryMaximum"] = 0,
                 ["segments"] = nextCommitted.DeepClone(),
                 ["responseItems"] = new JsonArray(),
                 ["anthropicBlocks"] = new JsonArray(),

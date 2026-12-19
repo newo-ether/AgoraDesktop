@@ -59,6 +59,8 @@ internal static class Program
 
     private static void Run(string[] args)
     {
+        CrashReports.Install();
+        CrashReports.Note("App.start");
         // Keep short render-thread waits accurate on high-refresh displays.
         bool highResolution = OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
         try

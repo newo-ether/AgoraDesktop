@@ -25,6 +25,8 @@ public partial class MainWindow
 
     internal bool FeedbackReducedMotion => ReducedMotion;
 
+    internal void ShowNotice(string text) => Notice(text);
+
     private void InitializeShellPresentation()
     {
         var settings = _runtime.Settings.Read().Element;

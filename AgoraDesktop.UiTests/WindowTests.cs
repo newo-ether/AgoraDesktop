@@ -406,5 +406,14 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => Lookup<Button>("SettingsNavabout") is { IsEffectivelyVisible: true }, "About navigation");
         Click("SettingsNavabout");
         await UntilAsync(() => Lookup<Border>("AboutSponsor") is { Focusable: false }, "Sponsor has no button semantics");
+        await UntilAsync(() => Lookup<Button>("AboutReleases") is { IsEffectivelyVisible: true }, "About update row");
+        await UntilAsync(() => Lookup<TextBlock>("AboutUpdateLabel") is { Text: "Check for Updates" }, "About update label");
+        await UntilAsync(() => Lookup<Border>("AboutRatingCard") is { IsEffectivelyVisible: true }, "About rating card");
+        await UntilAsync(() => Lookup<Button>("RatingSubmit") is { IsEffectivelyEnabled: true }, "Rating submit");
+        await UntilAsync(() => Lookup<TextBlock>("RatingCommentCount") is { Text: "0/10000" }, "Rating comment counter");
+        Geometry? StarData(string star) =>
+            Find<Button>(star).GetVisualDescendants().OfType<WebIcon>().FirstOrDefault()?.Data;
+        Click("RatingStar5");
+        await UntilAsync(() => StarData("RatingStar5") != StarData("RatingStar4"), "Rating star selection");
     }
 }

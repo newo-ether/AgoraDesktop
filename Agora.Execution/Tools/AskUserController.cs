@@ -10,10 +10,10 @@ public sealed record UserQuestionSet(string Id, string ConversationId, IReadOnly
 // Exact set identities own both blocking results and nonblocking FIFO delivery.
 public sealed class AskUserController
 {
-    private sealed class Pending(UserQuestionSet request, Func<string, Task> deliver)
+    private sealed class Pending(UserQuestionSet request, Func<MessageSource, Task> deliver)
     {
         public UserQuestionSet Request = request;
-        public Func<string, Task> Deliver { get; } = deliver;
+        public Func<MessageSource, Task> Deliver { get; } = deliver;
         public TaskCompletionSource<IReadOnlyList<UserAnswer>> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     private readonly object gate = new();
@@ -21,7 +21,7 @@ public sealed class AskUserController
     public event Action? Changed;
     public IReadOnlyList<UserQuestionSet> Requests { get { lock (gate) return pending.Select(p => p.Request).ToArray(); } }
 
-    public async Task<AgentToolResult> AskAsync(string conversationId, JsonElement arguments, Func<string, Task> deliver, CancellationToken token, TimeSpan? timeout = null)
+    public async Task<AgentToolResult> AskAsync(string conversationId, JsonElement arguments, Func<MessageSource, Task> deliver, CancellationToken token, TimeSpan? timeout = null)
     {
         token.ThrowIfCancellationRequested();
         bool blocking = !arguments.TryGetProperty("blocking", out var value) || value.GetBoolean();
@@ -76,9 +76,11 @@ public sealed class AskUserController
         {
             if (answers.Any(a => a.Answered))
             {
-                var text = string.Join("\n\n", request.Request.Questions.Select((question, index) =>
-                    question.Question + "\n" + (answers[index].Answered ? string.Join("\n", answers[index].Choices.Append(answers[index].Text ?? "").Where(s => !string.IsNullOrWhiteSpace(s))) : "[Unanswered]")));
-                await request.Deliver(text).ConfigureAwait(false);
+                // Android AskUserController.submitAll: each question keeps its answer body as the
+                // structured source, and the readable text is the same question/answer pairs.
+                var source = MessageSource.AskUserAnswers(request.Request.Questions.Select((question, index) =>
+                    new MessageSourceAskUser(question.Question, answers[index].Answered ? AnswerBody(answers[index]) : null)));
+                await request.Deliver(source).ConfigureAwait(false);
             }
             lock (gate) pending.Remove(request);
             Notify();
@@ -90,6 +92,15 @@ public sealed class AskUserController
             Notify();
             throw;
         }
+    }
+
+    // Android AskUserController.answerBody: picked options first, then whatever the user typed.
+    private static string AnswerBody(UserAnswer answer)
+    {
+        var parts = new List<string>();
+        if (answer.Choices.Count > 0) parts.Add(string.Join(", ", answer.Choices));
+        if (!string.IsNullOrWhiteSpace(answer.Text)) parts.Add(answer.Text!);
+        return string.Join("\n", parts);
     }
 
     private static object Format(UserQuestion question, UserAnswer answer, bool includeQuestion)
@@ -136,7 +147,7 @@ public sealed class AskUserController
             try { ((Action)handler)(); } catch { /* Presentation cannot change answer ownership. */ }
     }
 
-    public AgentTool Tool(string conversationId, Func<string, Task> deliver, Func<bool> enabled, Func<TimeSpan>? timeout = null) => new("ask_user",
+    public AgentTool Tool(string conversationId, Func<MessageSource, Task> deliver, Func<bool> enabled, Func<TimeSpan>? timeout = null) => new("ask_user",
         "Ask one question or up to five related questions. Blocking waits for explicit answers or Skip; nonblocking returns now and answers arrive through the ordinary user queue.",
         new JsonObjectPayload("""
         {"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}},"allow_multiple":{"type":"boolean"},"blocking":{"type":"boolean"},"questions":{"type":"array","maxItems":5,"items":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}},"allow_multiple":{"type":"boolean"}},"required":["question"]}}}}

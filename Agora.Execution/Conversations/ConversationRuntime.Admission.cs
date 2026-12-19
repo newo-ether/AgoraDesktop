@@ -80,9 +80,10 @@ public sealed partial class ConversationRuntime
                     : [new StoredMessage(modelId, ConversationId, request.ParentMessageId, runId, 0, StoredMessageRole.Model,
                         StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}"))]
             };
-            if (batch != null && batch.Any(g => g.IsAgentInput))
+            if (batch != null && batch.Any(g => g.HasSource))
             {
-                // Keep each origin and receipt on its own row. All share one fresh Run.
+                // Android QueuedGuidanceDrainExecutor: every queued send keeps its own bubble, so a
+                // message with a source keeps its origin instead of being merged into another.
                 var parent = request.ParentMessageId;
                 var rows = new List<StoredMessage>();
                 foreach (var item in batch)

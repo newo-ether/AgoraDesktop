@@ -1,0 +1,237 @@
+using System;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Media;
+using static AgoraDesktop.UiText;
+
+namespace AgoraDesktop;
+
+// Android MainApplicationDialogs: update dialog, pending crash report, one-time follow-up
+// messages and the rating prompt. Startup runs them in order: crash, rating prompt, update check.
+public partial class MainWindow
+{
+    private async Task RunStartupDialogsAsync()
+    {
+        if (_windowClosed) return;
+        await RunCrashReportAsync();
+        if (_windowClosed) return;
+        await RunRatingPromptAsync();
+        if (_windowClosed) return;
+        await CheckDesktopUpdateAtLaunchAsync();
+    }
+
+    private async Task CheckDesktopUpdateAtLaunchAsync()
+    {
+        var info = await _runtime.CheckDesktopUpdateIfDueAsync(AppIdentity.VersionName);
+        if (info is null || _windowClosed) return;
+        await ShowUpdateDialogAsync(info);
+    }
+
+    internal async Task ShowUpdateDialogAsync(DesktopUpdateInfo info)
+    {
+        string titleText = Get("Update available: v%1$s").Replace("%1$s", info.Version);
+        var dialog = new WebPageDialog(titleText, ReducedMotion);
+        dialog.Heading.IsVisible = false;
+        var icon = new WebIcon { Width = 32, Height = 32, Data = StreamGeometry.Parse(RoundedIcons.Download),
+            HorizontalAlignment = HorizontalAlignment.Center };
+        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+        dialog.Section.Children.Add(icon);
+        var title = new TextBlock { Text = titleText, FontSize = 23, LineHeight = 29, FontWeight = FontWeight.Bold,
+            HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
+        title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("OnSurface"));
+        dialog.Section.Children.Add(title);
+        var notes = new StackPanel();
+        var intro = new TextBlock { Text = Get("A new version of Agora is available on GitHub."), FontSize = 14,
+            LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+        intro.Bind(TextBlock.ForegroundProperty, intro.GetResourceObservable("OnSurface"));
+        notes.Children.Add(intro);
+        if (!string.IsNullOrWhiteSpace(info.Body))
+        {
+            notes.Children.Add(new Border { Height = 8 });
+            foreach (string raw in info.Body.Split('\n'))
+            {
+                string line = raw.TrimEnd('\r');
+                if (line.StartsWith("## ", StringComparison.Ordinal))
+                {
+                    var heading = new TextBlock { Text = line[3..], FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Bold,
+                        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 2) };
+                    heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("OnSurface"));
+                    notes.Children.Add(heading);
+                }
+                else if (line.StartsWith("- ", StringComparison.Ordinal))
+                {
+                    notes.Children.Add(NoteLine("•  " + line[2..], new Thickness(2, 3, 0, 0)));
+                }
+                else if (line.Trim().Length == 0) notes.Children.Add(new Border { Height = 4 });
+                else notes.Children.Add(NoteLine(line, new Thickness(0, 3, 0, 0)));
+            }
+        }
+        var text = new ScrollViewer { MaxHeight = 300, Margin = new Thickness(0, 16, 0, 0), Content = notes,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        dialog.Section.Children.Add(text);
+        var later = MaterialControls.DialogAction("Later", "UpdateLater");
+        var view = MaterialControls.DialogAction("View Release", "UpdateViewRelease");
+        later.Click += (_, _) => dialog.Dismiss();
+        view.Click += async (_, _) =>
+        {
+            dialog.Dismiss("open");
+            try { if (!await Launcher.LaunchUriAsync(new Uri(info.Url))) Notice(info.Url); }
+            catch (Exception error) { Notice(error.Message); }
+        };
+        dialog.Footer.Children.Add(later);
+        dialog.Footer.Children.Add(view);
+        dialog.Section.Children.Add(dialog.Footer);
+        await OpenPageDialogAsync(dialog, later);
+    }
+
+    private static TextBlock NoteLine(string text, Thickness margin)
+    {
+        var line = new TextBlock { Text = text, FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap, Margin = margin };
+        line.Bind(TextBlock.ForegroundProperty, line.GetResourceObservable("Muted"));
+        return line;
+    }
+
+    // Android MainApplicationDialogs pending crash report: opt-in, shown once on the first launch
+    // after an unexpected exit; the report leaves the disk only after Submit report is accepted.
+    private async Task RunCrashReportAsync()
+    {
+        var reporter = new DesktopCrashReporter(_runtime.Paths.Root);
+        string? report = reporter.PendingReport();
+        if (report is null) return;
+        string trace = DesktopCrashReporter.TraceOf(report);
+        var dialog = new WebPageDialog(Get("Agora quit unexpectedly"), ReducedMotion);
+        dialog.Heading.IsVisible = false;
+        var icon = new WebIcon { Width = 40, Height = 40, Data = StreamGeometry.Parse(RoundedIcons.BugReport),
+            HorizontalAlignment = HorizontalAlignment.Center };
+        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Error"));
+        dialog.Section.Children.Add(icon);
+        var title = new TextBlock { Text = Get("Agora quit unexpectedly"), FontSize = 23, LineHeight = 29,
+            FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
+        title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("OnSurface"));
+        dialog.Section.Children.Add(title);
+        var message = new TextBlock { Text = Get("Sorry about that. You can help fix this by sending an anonymous crash report."),
+            FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
+        message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("OnSurface"));
+        dialog.Section.Children.Add(message);
+
+        var privacyRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        var lockIcon = new WebIcon { Width = 15, Height = 15, Data = StreamGeometry.Parse(WebUiIcons.Lock),
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0) };
+        lockIcon.Bind(WebIcon.ForegroundProperty, lockIcon.GetResourceObservable("Muted"));
+        privacyRow.Children.Add(lockIcon);
+        var privacyText = new TextBlock { Text = Get("Only the crash log is sent to newoether.com. No other information is collected."),
+            FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 0, 0, 0) };
+        privacyText.Bind(TextBlock.ForegroundProperty, privacyText.GetResourceObservable("Muted"));
+        Grid.SetColumn(privacyText, 1);
+        privacyRow.Children.Add(privacyText);
+        var privacy = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10),
+            Margin = new Thickness(0, 14, 0, 0), Child = privacyRow };
+        privacy.Bind(Border.BackgroundProperty, privacy.GetResourceObservable("BranchSurface"));
+        dialog.Section.Children.Add(privacy);
+
+        if (!string.IsNullOrWhiteSpace(trace))
+        {
+            var logRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 12, 0, 0) };
+            var logLabel = new TextBlock { Text = Get("Crash Log"), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
+                LetterSpacing = .1, VerticalAlignment = VerticalAlignment.Center };
+            logLabel.Bind(TextBlock.ForegroundProperty, logLabel.GetResourceObservable("OnSurface"));
+            logRow.Children.Add(logLabel);
+            var copyIcon = new WebIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse(RoundedIcons.ContentCopy),
+                VerticalAlignment = VerticalAlignment.Center };
+            copyIcon.Bind(WebIcon.ForegroundProperty, copyIcon.GetResourceObservable("ActionInk"));
+            var copy = MaterialControls.IconButton("CrashCopy", Get("Copy"), copyIcon, 32);
+            copy.VerticalAlignment = VerticalAlignment.Center;
+            copy.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                if (Clipboard is null) return;
+                try { await Clipboard.SetTextAsync(trace); }
+                catch (Exception) { }
+            };
+            Grid.SetColumn(copy, 1);
+            logRow.Children.Add(copy);
+            dialog.Section.Children.Add(logRow);
+
+            var traceText = new SelectableTextBlock { Name = "CrashTrace", Text = _runtime.ReadModelNames().DisplayText(trace),
+                FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"), FontSize = 12,
+                LineHeight = 16, TextWrapping = TextWrapping.Wrap };
+            traceText.Bind(TextBlock.ForegroundProperty, traceText.GetResourceObservable("Muted"));
+            var traceScroll = new ScrollViewer { Padding = new Thickness(12), Content = traceText,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var traceBox = new Border { CornerRadius = new CornerRadius(10), MaxHeight = 200,
+                Margin = new Thickness(0, 6, 0, 0), Child = traceScroll };
+            traceBox.Bind(Border.BackgroundProperty, traceBox.GetResourceObservable("SurfaceHighest"));
+            dialog.Section.Children.Add(traceBox);
+        }
+
+        var dismiss = MaterialControls.DialogAction("Don't send", "CrashDismiss");
+        var submit = MaterialControls.DialogAction("Submit report", "CrashSubmit");
+        dismiss.Click += (_, _) => dialog.Dismiss();
+        submit.Click += (_, _) => dialog.Dismiss("submit");
+        dialog.Footer.Children.Add(dismiss);
+        dialog.Footer.Children.Add(submit);
+        dialog.Section.Children.Add(dialog.Footer);
+        string? result = await OpenPageDialogAsync(dialog, dismiss);
+        if (_windowClosed) return;
+        if (result != "submit") { reporter.Clear(); return; }
+        var response = await _runtime.SubmitCrashReportAsync(reporter, report, AppIdentity.Name);
+        if (response.Accepted) reporter.Clear();
+        if (_windowClosed) return;
+        SubmissionMessage? follow = null;
+        if (response.Message is { } received)
+            try { if (_runtime.ClaimSubmissionMessage(received.Id)) follow = received; }
+            catch (Exception) { follow = null; }
+        if (follow is not null) await ShowSubmissionMessageAsync(follow);
+        else if (response.Accepted) Notice(Get("Crash report sent. Thank you!"));
+    }
+
+    private async Task ShowSubmissionMessageAsync(SubmissionMessage message)
+    {
+        var dialog = new WebPageDialog(message.Title, ReducedMotion);
+        var body = new TextBlock { Text = message.Body, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+        body.Bind(TextBlock.ForegroundProperty, body.GetResourceObservable("OnSurface"));
+        var scroll = new ScrollViewer { MaxHeight = 300, Content = body,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        dialog.Section.Children.Add(scroll);
+        var ok = MaterialControls.DialogAction(message.ButtonText ?? "OK", "SubmissionMessageOk");
+        ok.Click += (_, _) => dialog.Dismiss();
+        dialog.Footer.Children.Add(ok);
+        dialog.Section.Children.Add(dialog.Footer);
+        await OpenPageDialogAsync(dialog, ok);
+    }
+
+    // Android MainApplicationDialogs rating prompt: only shown on a later launch once enough
+    // messages were sent and a week has passed since the first launch.
+    private async Task RunRatingPromptAsync()
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (!_runtime.CheckRatingPrompt(now)) return;
+        WebPageDialog? dialog = null;
+        SubmissionMessage? submitted = null;
+        var form = new RatingFormControl(_runtime, () => ReducedMotion, message =>
+        {
+            submitted = message;
+            dialog?.Dismiss("submitted");
+        });
+        dialog = new WebPageDialog("", ReducedMotion);
+        dialog.Heading.IsVisible = false;
+        dialog.Section.Margin = new Thickness(24, 20, 24, 20);
+        dialog.Section.Children.Add(form);
+        dialog.PreferredWidth = 400;
+        string? result = await OpenPageDialogAsync(dialog);
+        if (_windowClosed) return;
+        if (result != "submitted") { _runtime.MarkRatingPromptDismissed(); return; }
+        _runtime.MarkRatingPromptSubmitted();
+        if (submitted is not null) await ShowSubmissionMessageAsync(submitted);
+    }
+}

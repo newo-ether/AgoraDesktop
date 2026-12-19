@@ -11,7 +11,7 @@ namespace Agora.Execution;
 internal sealed class WebUiIdentity
 {
     internal sealed record Preferences(int Port = 8686, bool Https = true, string? Salt = null, string? Hash = null,
-        string[]? Sessions = null, long LockedUntil = 0, int Failures = 0);
+        string[]? Sessions = null, long LockedUntil = 0, int Failures = 0, bool Enabled = false);
     private readonly object gate = new();
     private readonly SemaphoreSlim loginGate = new(1, 1);
     private readonly string file;
@@ -69,6 +69,11 @@ internal sealed class WebUiIdentity
     {
         if (port is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         lock (gate) Save(settings with { Port = port, Https = https });
+    }
+
+    internal void SetEnabled(bool enabled)
+    {
+        lock (gate) Save(settings with { Enabled = enabled });
     }
 
     internal async Task SetPasswordAsync(string password)
@@ -145,11 +150,14 @@ internal sealed class WebUiIdentity
 
     internal X509Certificate2 Certificate(IReadOnlyList<IPAddress> addresses, bool regenerate)
     {
+        // The machine name resolves on the tailnet and LAN, so the certificate must name it too.
+        string host = Environment.MachineName.ToLowerInvariant();
         var secret = vault?.Get(vaultKey);
         if (!regenerate && File.Exists(certificatePath))
         {
             var loaded = X509CertificateLoader.LoadPkcs12FromFile(certificatePath, secret, KeyFlags);
-            if (loaded.NotAfter.ToUniversalTime() > clock.GetUtcNow().UtcDateTime && loaded.HasPrivateKey) return loaded;
+            if (loaded.NotAfter.ToUniversalTime() > clock.GetUtcNow().UtcDateTime && loaded.HasPrivateKey &&
+                (host.Length == 0 || loaded.MatchesHostname(host))) return loaded;
             loaded.Dispose();
         }
         if (secret is null && vault is not null)
@@ -161,6 +169,7 @@ internal sealed class WebUiIdentity
         var request = new CertificateRequest("CN=Agora Desktop", key, HashAlgorithmName.SHA256);
         var san = new SubjectAlternativeNameBuilder();
         san.AddDnsName("localhost");
+        if (host.Length > 0) san.AddDnsName(host);
         foreach (var ip in addresses) san.AddIpAddress(ip);
         request.CertificateExtensions.Add(san.Build());
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));

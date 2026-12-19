@@ -20,7 +20,7 @@ public sealed partial class DesktopRuntime
         Store.SearchHistory(query, limit, filter, payload =>
         {
             using var doc = JsonDocument.Parse(payload);
-            return AnswerCitations.Read(doc.RootElement).Any(c => c.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+            return CitationSegments.Read(doc.RootElement).Any(c => c.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
         }, token);
 
     private bool CanReadHistory(string caller) => AccessPastConversations && !Store.IsAgent(caller) &&

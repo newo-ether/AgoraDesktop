@@ -9,14 +9,21 @@ internal sealed partial class WebBrowserSession
     private Task DisplayAsync()
     {
         var appearance = runtime.ReadAppearanceOptions();
+        // Android WebDisplayContext.toEvent: the phone's own live-timer templates in the app
+        // language; the browser formats the running seconds.
+        string language = Language();
         return EmitAsync(new
         {
             type = "display", toolCallDisplayMode = appearance.ToolDisplay,
             thinkingSegmentDisplayMode = appearance.ThinkingDisplay, autoExpandActiveGroup = appearance.AutoExpand,
             appearance.AutoWrapCodeBlocks, blurEffectsEnabled = appearance.Blur, appearance.ReduceMotion,
             appearance.StickToBottom, subagentCapsuleDisplayMode = runtime.GroupSubagents ? "grouped" : "individual",
-            liveThinking = new { seconds = "Thinking for %1$d s…", minutes = "Thinking for %1$d min %2$d s…",
-                hours = "Thinking for %1$d h %2$d min %3$d s…" }
+            liveThinking = new
+            {
+                seconds = ToolStrings.Get(language, "thinking_for_seconds_ellipsis"),
+                minutes = ToolStrings.Get(language, "thinking_for_minutes_ellipsis"),
+                hours = ToolStrings.Get(language, "thinking_for_hours_ellipsis")
+            }
         });
     }
 
@@ -24,15 +31,48 @@ internal sealed partial class WebBrowserSession
     {
         var rows = runtime.Store.ReadConversations();
         var running = runtime.ReadGeneratingConversations();
+        var interactions = DrawerInteractions(rows);
         return EmitAsync(new
         {
             type = "conversations", limit = listLimit, hasMore = rows.Count > listLimit,
             items = rows.Take(listLimit).Select(row => new
             {
                 row.Id, row.Title, generating = running.Contains(row.Id), unread = row.HasUnreadGeneration,
-                isPinned = Value(row.Payload.Element, "isPinned").ValueKind == JsonValueKind.True
+                isPinned = Value(row.Payload.Element, "isPinned").ValueKind == JsonValueKind.True,
+                interaction = DrawerInteraction(interactions, row.Id)
             })
         });
+    }
+    // Android DrawerConversationIndicator.observeDrawerInteractions + drawerInteraction: pending
+    // questions and shell approvals mark their conversation, a pending child marks its visible
+    // parent, and an approval outranks a question. A request with no conversation marks every row.
+    private (Dictionary<string, string> ByConversation, string? Global) DrawerInteractions(
+        IReadOnlyList<StoredConversation> rows)
+    {
+        var byConversation = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? global = null;
+        void Put(string conversationId, string kind)
+        {
+            if (conversationId.Length == 0) global = kind;
+            else byConversation[conversationId] = kind;
+        }
+        foreach (var request in runtime.Questions.Requests) Put(request.ConversationId, "question");
+        if (runtime.ShellConfirmation.Pending is { } shell) Put(shell.ConversationId, "approval");
+        if (byConversation.Count == 0) return (byConversation, global);
+        foreach (var id in byConversation.Keys.ToArray())
+        {
+            var chat = rows.FirstOrDefault(row => row.Id == id) ?? runtime.Store.ReadChatHeader(id);
+            var parent = SqliteConversationStore.AgentParent(chat);
+            if (parent is not null && byConversation.GetValueOrDefault(parent) != "approval")
+                byConversation[parent] = byConversation[id];
+        }
+        return (byConversation, global);
+    }
+    private static string? DrawerInteraction((Dictionary<string, string> ByConversation, string? Global) kinds, string id)
+    {
+        bool ownApproval = kinds.ByConversation.GetValueOrDefault(id) == "approval";
+        if (ownApproval || kinds.Global == "approval") return "approval";
+        return kinds.ByConversation.GetValueOrDefault(id) ?? kinds.Global;
     }
 
     private HashSet<string> activeChildren = [];
@@ -77,13 +117,17 @@ internal sealed partial class WebBrowserSession
         }
         var plan = DesktopRuntime.ReadPlan(graph?.Conversation);
         await EmitAsync(new { type = "todo", conversationId, seq, items = plan.Todos, plan.Goal });
-        var agents = graph == null ? [] : runtime.Store.ReadAgents(Target);
+        // Android WebUiSubagents.forwardSubagents: a child conversation lists its siblings,
+        // naming the parent it belongs to; a top-level conversation lists its own children.
+        string? agentParent = null;
+        string agentOwner = Target;
+        if (graph != null) (agentParent, agentOwner) = DesktopRuntime.SubagentScope(graph.Conversation);
+        var agents = graph == null ? [] : runtime.Store.ReadAgents(agentOwner);
         Volatile.Write(ref activeChildren, agents.Select(agent => agent.Id).ToHashSet(StringComparer.Ordinal));
         await EmitAsync(new
         {
-            type = "subagents", conversationId, seq,
-            parentConversationId = graph == null ? null : SqliteConversationStore.AgentParent(graph.Conversation),
-            items = graph == null ? [] : DesktopRuntime.AgentSummaries(Target, agents, running)
+            type = "subagents", conversationId, seq, parentConversationId = agentParent,
+            items = graph == null ? [] : DesktopRuntime.AgentSummaries(agentOwner, agents, running)
         });
         await InteractionsAsync();
         if (!generating || contextTarget != Target) await ContextAsync(config);
@@ -100,19 +144,30 @@ internal sealed partial class WebBrowserSession
             if (config != null && conversationId != null) usage = await runtime.EstimateContextAsync(Target, config, token);
         }
         catch (Exception e) when (e is not OperationCanceledException) { failed = true; }
+        // Android WebUiContextAccounting.contextAccountingEvent: a failed projection has no figure and
+        // no parts, and overCompactThreshold is only true against a real figure. Desktop prices
+        // synchronously, so loading is always false.
+        object[] parts = failed ? [] : usage.Parts.Select(part => (object)new { part.Key, part.Tokens, part.Label }).ToArray();
         await EmitAsync(new
         {
-            type = "context", conversationId, seq, usage.TokenBudget, budgetLabel = ContextUsage.CompactLabel(usage.TokenBudget),
-            usage.EstimatedTokens, estimatedLabel = ContextUsage.CompactLabel(usage.EstimatedTokens), usage.Parts,
-            usage.CompactThresholdPercent, usage.CompactEnabled, usage.OverCompactThreshold, failed
+            type = "context", conversationId, seq, tokenBudget = usage.TokenBudget,
+            budgetLabel = ContextUsage.CompactLabel(usage.TokenBudget),
+            estimatedTokens = failed ? (long?)null : usage.EstimatedTokens,
+            estimatedLabel = failed ? null : ContextUsage.CompactLabel(usage.EstimatedTokens),
+            parts, compactThresholdPercent = usage.CompactThresholdPercent, compactEnabled = usage.CompactEnabled,
+            overCompactThreshold = !failed && usage.OverCompactThreshold, loading = false, failed
         });
     }
 
-    private object Controls(OpenAiChatConfiguration? config)
+    internal object Controls(OpenAiChatConfiguration? config)
     {
         var selected = runtime.ReadChatThinking(Target);
         var capabilities = config?.ControlsFor(selected) ?? ModelControls.Unavailable;
         var thinking = config?.DisplayThinking(selected) ?? new DesktopThinkingOptions(Enabled: false);
+        // Android WebUiSync.kt: tiers and the displayed tier both run through the model's
+        // published list, which only an official OpenAI endpoint can prove.
+        string model = config?.ApiModel ?? "";
+        bool official = config is not null && config.ThinkingFamily() == ThinkingProviderFamily.OpenAi;
         // The bundled browser opens the settings sheet only for non-empty effort lists.
         // A single, disabled tick keeps the budget slider reachable on budget-only models.
         string[] efforts = capabilities.Budget && capabilities.Efforts.Length == 0 ? [thinking.Effort] : capabilities.Efforts;
@@ -123,8 +178,13 @@ internal sealed partial class WebBrowserSession
             displayedThinkingEnabled = thinking.Enabled, displayedThinkingLevel = thinking.Effort,
             thinkingEfforts = efforts, displayedThinkingBudgetEnabled = thinking.BudgetEnabled,
             displayedThinkingBudgetTokens = thinking.BudgetTokens, thinkingBudgetPresets = DesktopThinkingOptions.BudgetPresets,
-            serviceTiers = DesktopThinkingOptions.ServiceTiers, displayedServiceTier = thinking.ServiceTier,
+            serviceTiers = DesktopThinkingOptions.AvailableServiceTiers(model, official),
+            displayedServiceTier = OpenAiChatConfiguration.MappedServiceTier(selected.ServiceTier, model, official),
             openAiServiceTierAvailable = capabilities.ServiceTier, openAiServiceTierEnabled = thinking.ServiceTierEnabled,
+            thinkingEnabled = selected.Enabled, thinkingLevel = selected.Effort,
+            thinkingBudgetEnabled = selected.BudgetEnabled, thinkingBudgetTokens = selected.BudgetTokens,
+            openAiServiceTier = selected.ServiceTier,
+            contextWindow = runtime.EffectiveContextWindow(Target),
             isGemini = config?.Protocol == ProviderProtocol.Gemini,
             googleSearchEnabled = runtime.ChatSwitch(Target, "googleSearchEnabled"),
             codeExecutionEnabled = runtime.ChatSwitch(Target, "codeExecutionEnabled"),
@@ -135,21 +195,58 @@ internal sealed partial class WebBrowserSession
         };
     }
 
+    private long toolRevision;
+    private (string Target, long Sequence, long Revision, ChatToolGroup[] Groups, HashSet<string> Enabled)? toolCatalog;
+
+    private Task EmitToolsAsync(ChatToolGroup[] groups, HashSet<string> enabled, long revision, bool failed,
+        OpenAiChatConfiguration config)
+    {
+        List<object> items = [];
+        if (!failed)
+            foreach (var group in groups)
+                items.Add(new
+                {
+                    id = group.Id, tokens = group.Tools.Sum(t => t.Tokens), unavailable = group.Unavailable,
+                    tools = group.Tools.Select(t => new { name = t.Name, description = t.Description, tokens = t.Tokens }).ToArray()
+                });
+        return EmitAsync(new
+        {
+            type = "session_tools", connectionId = Id, conversationId, seq, revision, failed, groups = items,
+            enabledGroups = failed ? Array.Empty<string>() : groups.Where(g => enabled.Contains(g.Id)).Select(g => g.Id).ToArray(),
+            // Android SessionToolCatalog.build: the tool-use preamble the provider charges once
+            // per request that carries tools. Group and tool figures exclude it.
+            toolSetTokens = failed ? 0 : AnthropicEnvelope.ToolSetOverheadTokens(config.ApiModel)
+        });
+    }
+
     private async Task SessionToolsAsync(JsonElement command, OpenAiChatConfiguration config)
     {
-        var groups = runtime.ChatTools(Target, config);
+        long revision = Number(command, "revision");
         if (Text(command, "type") == "session_tool_toggle")
         {
-            var group = groups.Single(g => g.Id == Text(command, "toolGroup"));
-            await runtime.SetChatToolGroupAsync(Target, group.Id, Flag(command, "enabled"));
-            groups = runtime.ChatTools(Target, config);
+            string? id = Text(command, "toolGroup");
+            // WebUiSessionToolsController.toggle: a reply answers the catalog revision it edits,
+            // and only a carried group may be switched.
+            if (toolCatalog is not { } catalog || catalog.Target != Target || catalog.Sequence != seq ||
+                catalog.Revision != revision || catalog.Revision != toolRevision ||
+                catalog.Groups.FirstOrDefault(g => g.Id == id) is not { } group || group.Unavailable is not null)
+                return;
+            bool enabled = Flag(command, "enabled");
+            await runtime.SetChatToolGroupAsync(Target, group.Id, enabled);
+            var next = new HashSet<string>(catalog.Enabled, StringComparer.Ordinal);
+            if (enabled) next.Add(group.Id); else next.Remove(group.Id);
+            toolCatalog = catalog with { Enabled = next };
+            await EmitToolsAsync(catalog.Groups, next, revision, false, config);
+            return;
         }
-        await EmitAsync(new
-        {
-            type = "session_tools", connectionId = Id, conversationId, seq, revision = Number(command, "revision"),
-            groups = groups.Select(g => new { g.Id, tokens = g.Tools.Sum(t => t.Tokens), g.Tools }),
-            enabledGroups = groups.Where(g => g.Enabled).Select(g => g.Id),
-            toolSetTokens = groups.Where(g => g.Enabled).SelectMany(g => g.Tools).Sum(t => t.Tokens)
-        });
+        if (revision <= toolRevision) return;
+        toolRevision = revision;
+        ChatToolGroup[] groups = [];
+        bool failed = false;
+        try { groups = runtime.ChatTools(Target, config); }
+        catch (Exception e) when (e is not OperationCanceledException) { failed = true; }
+        HashSet<string> enabledGroups = failed ? [] : groups.Where(g => g.CatalogEnabled).Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+        toolCatalog = failed ? null : (Target, seq, revision, groups, enabledGroups);
+        await EmitToolsAsync(groups, enabledGroups, revision, failed, config);
     }
 }

@@ -41,7 +41,7 @@ public sealed class DeepSeekSearchTests
         Assert.Equal("deepseek_search", search.GetProperty("toolName").GetString());
         Assert.Contains("example.org", search.GetProperty("content").GetString());
         Assert.DoesNotContain("javascript", search.GetProperty("content").GetString());
-        var citation = Assert.Single(Assert.Single(AnswerCitations.Read(payload)).Anchors);
+        var citation = Assert.Single(Assert.Single(CitationSegments.Read(payload)).AnchorsOrEmpty);
         Assert.Equal(2, citation.StartIndex);
         Assert.Equal(5, citation.EndIndex);
         Assert.Single(payload.GetProperty("segments").EnumerateArray(), s => s.GetProperty("type").GetString() == "citation");

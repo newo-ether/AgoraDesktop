@@ -16,6 +16,13 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    // WebUiController.startIfEnabled runs on every launch: the switch survives restarts.
+    private async Task RestoreWebUiAsync()
+    {
+        try { await _runtime.WebUi.RestoreAsync(); }
+        catch (Exception) { }
+    }
+
     private void RenderWebUiSettings(Page page)
     {
         var service = _runtime.WebUi;

@@ -127,6 +127,6 @@ public partial class MainWindow
         DetailSurface.IsHitTestVisible = true; UpdateDrawer();
         if (_detailFocusReturn is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } control) control.Focus();
         else DraftInput.Focus();
-        if (_pendingCitation is { } url) { _pendingCitation = null; OpenCitation(url); }
+        if (_pendingCitation is { } source) { _pendingCitation = null; OpenCitation(source); }
     }
 }

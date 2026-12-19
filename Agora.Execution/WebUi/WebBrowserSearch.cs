@@ -1,11 +1,21 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using Agora.Storage;
+using Markdig;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 
 namespace Agora.Execution;
 
 internal sealed partial class WebBrowserSession
 {
+    // Android WebUiSync.kt search: one bounded message scan, newest conversations first.
+    private const int SearchMessageLimit = 20;
+    private const int SearchSnippetRadius = 20;
+
+    private static readonly MarkdownPipeline SearchPipeline = new MarkdownPipelineBuilder()
+        .UseAutoLinks().UsePipeTables().UseEmphasisExtras().UseTaskLists().Build();
+
     // Searches use independent latest-only queues. Only the socket actor publishes results.
     private readonly SearchSlot globalSearch = new();
     private readonly SearchSlot localSearch = new();
@@ -30,14 +40,19 @@ internal sealed partial class WebBrowserSession
             revision = -1;
         }
 
-        public void Schedule(JsonElement command, string? chat, long sequence, CancellationToken token)
+        // Android WebUiSync.kt: only a newer revision is admitted. A blank query answers at once,
+        // so no scan is scheduled and whatever was still running is cancelled here.
+        public bool Accept(JsonElement command, string? chat, long sequence, CancellationToken token)
         {
             long next = Number(command, "revision");
-            if (next <= revision) return;
+            if (next <= revision) return false;
             Reset();
             revision = next;
+            string query = Text(command, "text") ?? "";
+            if (string.IsNullOrWhiteSpace(query)) return true;
             stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-            Pending.Writer.TryWrite(new(Text(command, "text") ?? "", chat, sequence, next, stop.Token));
+            Pending.Writer.TryWrite(new(query, chat, sequence, next, stop.Token));
+            return true;
         }
     }
 
@@ -64,6 +79,22 @@ internal sealed partial class WebBrowserSession
         catch (ChannelClosedException) { }
     }
 
+    // Android WebUiSync.kt: the searching frame travels on the connection actor before the scan
+    // starts, so the browser cannot see a result ahead of the query that asked for it.
+    private async Task StartSearchAsync(SearchSlot slot, JsonElement command, string? chat)
+    {
+        if (!slot.Accept(command, chat, seq, token)) return;
+        long revision = Number(command, "revision");
+        string query = Text(command, "text") ?? "";
+        bool searching = !string.IsNullOrWhiteSpace(query);
+        if (slot == localSearch)
+            await EmitAsync(new { type = "conversation_search", connectionId = Id, conversationId, seq,
+                revision, query, searching, failed = false, matches = Array.Empty<object>() });
+        else
+            await EmitAsync(new { type = "search", connectionId = Id, revision, query,
+                searching, failed = false, items = Array.Empty<object>() });
+    }
+
     private Task PublishSearchAsync(SearchResult result)
     {
         var request = result.Request;
@@ -72,10 +103,10 @@ internal sealed partial class WebBrowserSession
         {
             if (request.Sequence != seq || request.Chat != conversationId) return Task.CompletedTask;
             return EmitAsync(new { type = "conversation_search", connectionId = Id, conversationId, seq,
-                request.Revision, request.Query, searching = false, result.Failed, matches = result.Hits });
+                revision = request.Revision, query = request.Query, searching = false, failed = result.Failed, matches = result.Hits });
         }
-        return EmitAsync(new { type = "search", connectionId = Id, request.Revision, request.Query,
-            searching = false, result.Failed, items = result.Hits });
+        return EmitAsync(new { type = "search", connectionId = Id, revision = request.Revision, query = request.Query,
+            searching = false, failed = result.Failed, items = result.Hits });
     }
 
     internal static List<object> Search(SqliteConversationStore store, string query, string? chat, CancellationToken token)
@@ -85,10 +116,11 @@ internal sealed partial class WebBrowserSession
         string? id = null;
         string title = "";
         List<object> snippets = [];
+        int matched = 0;
         void FinishChat()
         {
             if (chat == null && id != null && (snippets.Count > 0 || title.Contains(query, StringComparison.OrdinalIgnoreCase)))
-                results.Add(new { id, title, score = snippets.Count, snippets });
+                results.Add(new { id, title, score = 0, snippets });
         }
         foreach (var row in store.ReadSelectedText(chat, token))
         {
@@ -102,23 +134,117 @@ internal sealed partial class WebBrowserSession
                 snippets = [];
                 continue;
             }
-            if (snippets.Count >= 2) continue;
-            int cursor = 0, occurrence = 0;
-            while (row.Text.IndexOf(query, cursor, StringComparison.OrdinalIgnoreCase) is >= 0 and var start)
+            if (chat == null)
             {
-                token.ThrowIfCancellationRequested();
-                int endExclusive = start + query.Length;
-                if (chat == null)
+                if (snippets.Count >= 2) continue;
+                int index = row.Text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+                if (index < 0) continue;
+                int start = Math.Max(0, index - SearchSnippetRadius);
+                int end = Math.Min(row.Text.Length, index + query.Length + SearchSnippetRadius);
+                snippets.Add(new
                 {
-                    snippets.Add(new { text = row.Text[Math.Max(0, start - 20)..Math.Min(row.Text.Length, endExclusive + 20)] });
-                    break;
-                }
-                results.Add(new { row.MessageId, start, endExclusive, occurrence, key = row.MessageId + ":" + occurrence++ });
-                cursor = endExclusive;
-                if (results.Count >= 10000) return results;
+                    role = row.Role == 0 ? "USER" : "MODEL",
+                    text = (start > 0 ? "…" : "") + row.Text[start..end] + (end < row.Text.Length ? "…" : "")
+                });
+                if (++matched >= SearchMessageLimit) { FinishChat(); return results; }
+                continue;
             }
+            int occurrence = 0;
+            foreach (var (start, endExclusive) in ConversationSearchRanges(row.Text, query, row.Role == 0))
+                results.Add(new { row.MessageId, start, endExclusive, occurrence = occurrence++,
+                    key = row.MessageId + ":" + start + ":" + endExclusive });
         }
         FinishChat();
         return results;
+    }
+
+    // Android ui/chat/ConversationSearch.kt conversationSearchMatchRanges: markdown rendering
+    // inserts a few protective characters without changing occurrence order, so the visible
+    // prepared-source occurrences pair back to persisted-source ranges by position. Matches
+    // inside a hidden link destination, reference definition, image or fence language drop out.
+    private static List<(int Start, int EndExclusive)> ConversationSearchRanges(string text, string query, bool user)
+    {
+        var source = CaseInsensitiveRanges(text, query);
+        if (user || source.Count == 0) return source;
+        string prepared = LatexText.EscapeDollarForMarkdown(text);
+        var preparedMatches = CaseInsensitiveRanges(prepared, query);
+        if (preparedMatches.Count == 0) return [];
+        var hidden = HiddenMarkdownRanges(prepared);
+        var ranges = new List<(int, int)>();
+        for (int index = 0; index < preparedMatches.Count; index++)
+        {
+            var match = preparedMatches[index];
+            bool visible = !hidden.Any(range => match.Start >= range.Start && match.EndExclusive <= range.EndExclusive);
+            if (visible && index < source.Count) ranges.Add(source[index]);
+        }
+        return ranges;
+    }
+
+    // Android ConversationSearch.caseInsensitiveMatchRanges: non-overlapping, advancing past
+    // each match by the query length.
+    private static List<(int Start, int EndExclusive)> CaseInsensitiveRanges(string text, string query)
+    {
+        var ranges = new List<(int, int)>();
+        int from = 0;
+        while (from <= text.Length - query.Length)
+        {
+            int index = text.IndexOf(query, from, StringComparison.OrdinalIgnoreCase);
+            if (index < 0) break;
+            ranges.Add((index, index + query.Length));
+            from = index + query.Length;
+        }
+        return ranges;
+    }
+
+    // Android ConversationSearch.visibleMarkdownMatchRanges: the IntelliJ parser marks a link
+    // destination, a link definition, an image and a fence language as hidden markdown.
+    private static List<(int Start, int EndExclusive)> HiddenMarkdownRanges(string content)
+    {
+        try
+        {
+            var ranges = new List<(int, int)>();
+            void Add(int start, int endExclusive)
+            {
+                if (endExclusive > start && start >= 0 && endExclusive <= content.Length) ranges.Add((start, endExclusive));
+            }
+            foreach (var node in Markdown.Parse(content, SearchPipeline).Descendants())
+            {
+                switch (node)
+                {
+                    case LinkInline { IsImage: true } image:
+                        Add(image.Span.Start, image.Span.End + 1);
+                        break;
+                    case LinkInline link when !link.IsAutoLink && link.Reference is null:
+                        Add(link.UrlSpan.Start, link.UrlSpan.End + 1);
+                        break;
+                    case LinkReferenceDefinition definition:
+                        Add(definition.Span.Start, definition.Span.End + 1);
+                        break;
+                    case FencedCodeBlock fence:
+                        AddFenceLanguage(content, fence, Add);
+                        break;
+                }
+            }
+            return ranges;
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    private static void AddFenceLanguage(string content, FencedCodeBlock fence, Action<int, int> add)
+    {
+        int lineStart = fence.Span.Start;
+        int lineEnd = content.IndexOf('\n', lineStart);
+        if (lineEnd < 0) lineEnd = content.Length;
+        int index = lineStart;
+        while (index < lineEnd && content[index] is ' ' or '\t' or '>') index++;
+        while (index < lineEnd && content[index] is '`' or '~') index++;
+        int start = index;
+        while (start < lineEnd && char.IsWhiteSpace(content[start])) start++;
+        int end = lineEnd;
+        while (end > start && char.IsWhiteSpace(content[end - 1])) end--;
+        add(start, end);
     }
 }

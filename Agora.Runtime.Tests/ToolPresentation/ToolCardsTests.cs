@@ -19,6 +19,7 @@ public sealed class ToolCardsTests
             thoughts = "prepare",
             segments = new object[]
             {
+                new { type = "thought", content = "prepare" },
                 new { type = "tool", toolName = "file_view_image", toolImages = new[] { new { path = "original" } } },
                 new { type = "answer", content = "first" },
                 new { type = "hosted_tool", toolName = "image_generate", toolImages = new object[]
@@ -59,9 +60,9 @@ public sealed class ToolCardsTests
         Assert.Equal(3, parts.Length);
         var group = ToolCards.SheetGroup(parts, 0);
         Assert.Equal(2, group.Length);
-        Assert.Equal(2460, ToolCards.Group(message, group, true, "en").LiveBase);
-        Assert.Equal(9000, ToolCards.Group(message, group, true, "en").LiveSampledAt);
-        Assert.Equal("Thought for 2s, called 1 tools", ToolCards.Group(message, group, false, "en").Title);
+        Assert.Equal(2460, ToolCards.Group(message, group, true, true, true, "en").LiveBase);
+        Assert.Equal(9000, ToolCards.Group(message, group, true, true, true, "en").LiveSampledAt);
+        Assert.Equal("Thought for 2s, called 1 tools", ToolCards.Group(message, group, false, false, false, "en").Title);
     }
 
     [Fact]

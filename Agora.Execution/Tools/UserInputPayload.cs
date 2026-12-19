@@ -11,8 +11,11 @@ internal static class UserInputPayload
     {
         var value = input.Element;
         if (!value.TryGetProperty("text", out var text) || text.ValueKind != JsonValueKind.String ||
-            value.EnumerateObject().Any(property => property.Name is not ("text" or "images" or "attachmentMeta")))
+            value.EnumerateObject().Any(property => property.Name is not ("text" or "images" or "attachmentMeta" or "source")))
             throw new ArgumentException("Input requires text and optional image attachment fields.", nameof(input));
+        if (value.TryGetProperty("source", out var source) &&
+            (source.ValueKind != JsonValueKind.String || MessageSource.Decode(source.GetString()) is null))
+            throw new ArgumentException("Input source must be a readable automatic message source.", nameof(input));
         bool hasImages = false;
         if (value.TryGetProperty("images", out var images))
         {
@@ -54,6 +57,10 @@ internal static class UserInputPayload
     {
         var batch = inputs.ToArray();
         var merged = new JsonObject { ["text"] = string.Join("\n\n", batch.Select(input => input.Element.GetProperty("text").GetString())) };
+        // A merged message has no single origin once several sends combine; only a one-item batch
+        // keeps its source.
+        if (batch.Length == 1 && batch[0].Element.TryGetProperty("source", out var only) && only.ValueKind == JsonValueKind.String)
+            merged["source"] = only.GetString();
         var images = new JsonArray(); var items = new JsonArray();
         foreach (var input in batch)
         {

@@ -44,6 +44,10 @@ public sealed partial class DesktopRuntime
     private int ContextBudgetFor(string? conversationId) => conversationId is not null && ReadGenerationParameters(conversationId).ContextWindow is { } budget
         ? GenerationParameters.NormalizeContext(budget) : ReadGenerationDefaults().ContextWindow ?? 262144;
 
+    // Android EffectiveConversationControls.contextWindow: the normalized budget this
+    // conversation actually sends, global default included.
+    public int EffectiveContextWindow(string? conversationId) => ContextBudgetFor(conversationId);
+
     private OpenAiChatConfiguration ResolveGenerationParameters(OpenAiChatConfiguration configuration, string? conversationId)
     {
         var values = (conversationId is null ? new GenerationParameters() : ReadGenerationParameters(conversationId)).Inherit(ReadGenerationDefaults());

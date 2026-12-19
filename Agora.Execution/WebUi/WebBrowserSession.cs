@@ -44,7 +44,10 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
 
     private void SyncPolicyChanged() => Invalidate(Invalidation.Draft);
     private long seq = -1, actionId, editRevision, acceptedVersion;
-    private int dirty, listLimit = 50;
+    // Android WebUiSync.DRAWER_PAGE_SIZE: the drawer asks for the next page when the browser reports
+    // the limit it is showing.
+    private const int DrawerPageSize = 80;
+    private int dirty, listLimit = DrawerPageSize;
     private readonly HashSet<string> watched = [];
     private string Target => conversationId ?? newId;
     private string Owner => draftPrefix + (conversationId ?? "draft");
@@ -211,6 +214,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         watched.Clear();
         lastPayloads.Clear();
         lastStream = null;
+        sentFrame = null;
         editRevision = 0;
         Volatile.Write(ref current, new TargetSnapshot(seq, owner, epoch, id));
         runtime.OpenComposerDraft(Owner);
@@ -230,10 +234,10 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 if (request > seq) { seq = request; await OpenAsync(id); }
                 return;
             case "list_more":
-                listLimit = Math.Min(100000, listLimit + 50);
+                if (Number(command, "tokens") == listLimit) listLimit += DrawerPageSize;
                 await CatalogAsync();
                 return;
-            case "search": globalSearch.Schedule(command, null, seq, token); return;
+            case "search": await StartSearchAsync(globalSearch, command, null); return;
             case "conversation_delete_preview": case "conversation_delete":
                 await ConversationDeleteAsync(command);
                 return;
@@ -250,7 +254,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 return;
             case "watch":
                 watched.Clear();
-                foreach (var item in Value(command, "messageIds").EnumerateArray().Take(200))
+                foreach (var item in Value(command, "messageIds").EnumerateArray())
                     if (item.GetString() is { } message) watched.Add(message);
                 if (conversationId != null && runtime.Store.ReadSnapshot(conversationId) is { } graph)
                     await BodiesAsync(graph);
@@ -264,7 +268,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         }
         if (type == "conversation_search")
         {
-            if (conversationId != null) localSearch.Schedule(command, conversationId, seq, token);
+            if (conversationId != null) await StartSearchAsync(localSearch, command, conversationId);
             return;
         }
         string Scope() => conversationId == null && Value(command, "syncEnabled").ValueKind == JsonValueKind.True
@@ -366,8 +370,10 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         var target = rows.SingleOrDefault(row => row.Id == Text(command, "messageId"));
         if (type == "share")
         {
-            string transcript = string.Join("\n\n", rows.Where(IsVisible).Select(row => row.Role + "\n" +
-                (row.Role == StoredMessageRole.User ? Text(row.Payload.Element, "text") : AnswerCitations.Copy(row.Payload.Element))));
+            // Android WebUiSync.kt: a row's Share names its own message, the top bar shares the
+            // whole conversation; both use formatShareText.
+            string? messageId = Text(command, "messageId");
+            string transcript = runtime.ShareConversation(Target, messageId);
             await SettleAsync(command, true, transcript);
             return;
         }

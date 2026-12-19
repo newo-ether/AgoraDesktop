@@ -30,8 +30,9 @@ public static class ConversationSearchIndex
             {
                 var document = Markdown.Parse(source, Pipeline);
                 Visit(document, source, hidden);
-                if (row.Payload.Json.Contains("citation", StringComparison.Ordinal))
-                    foreach (var run in MarkdownView.CitationRuns(document, source, AnswerCitations.Read(row.Payload.Element), 0))
+                var citations = CitationSegments.Read(row.Payload.Element).ToArray();
+                if (citations.Length > 0)
+                    foreach (var run in MarkdownView.CitationRuns(document, source, citations, 0))
                         if (run.Start < run.End) hidden.Add((run.Start, run.End));
             }
             int from = 0;

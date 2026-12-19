@@ -59,7 +59,18 @@ public sealed class ConversationHistoryTests
         Insert("INSERT INTO messages VALUES('tool_1','other','other0','other',1,NULL,1,4,0,NULL,'{\"text\":\"sample tool\"}')");
         Insert("INSERT INTO messages VALUES('toolResult','other','tool_1','other',2,NULL,0,4,0,NULL,'{\"text\":\"sample tool result\",\"segments\":[{\"toolResult\":{}}]}')");
         Insert("UPDATE messages SET payload=$0 WHERE id='main3'", JsonSerializer.Serialize(new
-            { text = "item 3", citations = new[] { new { title = "Published handbook", url = "https://example.invalid/ref" } } }));
+        {
+            text = "item 3",
+            segments = new[]
+            {
+                new
+                {
+                    type = "citation",
+                    content = CitationPolicy.Encode(CitationPolicy.Create("test", "url",
+                        "Published handbook", "https://example.invalid/ref")!)
+                }
+            }
+        }));
         tx.Commit();
         return runtime;
     }

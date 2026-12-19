@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Agora.Storage;
 
 namespace Agora.Execution;
@@ -12,6 +11,8 @@ public enum SegmentGroupPosition
     Last
 }
 
+public sealed record CompactSegmentTitleState(string Title, long? LiveBase, long? LiveSampledAt);
+
 /// <summary>The same visible detail ordinals back inline cards, sheets and WebUI media URLs.</summary>
 public static class ToolCards
 {
@@ -19,91 +20,32 @@ public static class ToolCards
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) &&
         value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
+    private static string? OptionalField(JsonElement item, string key) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
     private static long? LongField(JsonElement item, string key) =>
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) &&
         value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number) ? number : null;
 
-    public static bool IsThought(JsonElement item) => Field(item, "type") is "thought" or "thinking" or "reasoning";
+    private static string Type(JsonElement item) => Field(item, "type");
+
+    public static bool IsThought(JsonElement item) => Type(item) == "thought";
     public static bool IsHidden(JsonElement item) =>
-        Field(item, "type") == "citation" ||
-        (Field(item, "type") == "tool" && Field(item, "toolName") == "google_search");
-    public static bool IsVisibleAnswer(JsonElement item) =>
-        Field(item, "type") == "answer" && !string.IsNullOrWhiteSpace(Field(item, "content"));
-    public static bool IsTool(JsonElement item) => Field(item, "type") is "tool" or "hosted_tool";
-    public static bool IsImage(JsonElement item) => IsTool(item) && ToolLabels.Kind(item) == "IMAGE_GENERATE";
-    public static bool IsDetail(JsonElement item) => !IsHidden(item) && Field(item, "type") switch
-    {
-        "thought" or "thinking" or "reasoning" => !string.IsNullOrWhiteSpace(Field(item, "content")),
-        "tool" or "hosted_tool" or "transcription" => true,
-        _ => false
-    };
+        Type(item) == "citation" ||
+        (Type(item) == "tool" && Field(item, "toolName") == "google_search");
+    public static bool IsVisibleAnswer(JsonElement item) => MessagePresentation.IsVisibleAnswerSegment(item);
+    public static bool IsTool(JsonElement item) => MessagePresentation.IsToolSegment(item);
+    public static bool IsImage(JsonElement item) => MessagePresentation.IsImageGenerationSegment(item);
+    public static bool IsDetail(JsonElement item) => !IsHidden(item) && MessagePresentation.IsInfoSegment(item);
 
-    private static JsonElement MergeSegments(JsonElement first, JsonElement second, bool isThought)
-    {
-        var merged = JsonNode.Parse(first.GetRawText()) as JsonObject ?? new JsonObject();
-        merged["content"] = Field(first, "content") + Field(second, "content");
-        if (isThought)
-        {
-            long totalDuration = (LongField(first, "durationMs") ?? 0L) + (LongField(second, "durationMs") ?? 0L);
-            if (totalDuration > 0L) merged["durationMs"] = totalDuration;
-            else merged.Remove("durationMs");
-
-            var sampled = LongField(second, "durationSampledAtElapsedRealtimeMs")
-                ?? LongField(first, "durationSampledAtElapsedRealtimeMs");
-            if (sampled.HasValue) merged["durationSampledAtElapsedRealtimeMs"] = sampled.Value;
-        }
-        bool hasFirstDeltas = first.TryGetProperty("streamingTextDeltas", out var firstDeltas) && firstDeltas.ValueKind == JsonValueKind.Array;
-        bool hasSecondDeltas = second.TryGetProperty("streamingTextDeltas", out var secondDeltas) && secondDeltas.ValueKind == JsonValueKind.Array;
-        if (hasFirstDeltas || hasSecondDeltas)
-        {
-            var deltas = new JsonArray();
-            if (hasFirstDeltas)
-                foreach (var entry in firstDeltas.EnumerateArray()) deltas.Add(JsonNode.Parse(entry.GetRawText()));
-            if (hasSecondDeltas)
-                foreach (var entry in secondDeltas.EnumerateArray()) deltas.Add(JsonNode.Parse(entry.GetRawText()));
-            merged["streamingTextDeltas"] = deltas;
-        }
-        return JsonSerializer.SerializeToElement(merged);
-    }
-
-    public static JsonElement[] MergeAdjacentSegments(IEnumerable<JsonElement> segments)
-    {
-        var merged = new List<JsonElement>();
-        foreach (var seg in segments)
-        {
-            if (seg.ValueKind != JsonValueKind.Object || IsHidden(seg)) continue;
-            if (merged.Count > 0)
-            {
-                var last = merged[^1];
-                bool bothAnswers = Field(last, "type") == "answer" && Field(seg, "type") == "answer";
-                bool bothThoughts = IsThought(last) && IsThought(seg);
-                // Only continuous answer/reasoning text is merged into one flowing block.
-                // Transcriptions stay separate so each image keeps a 1:1 block correspondence.
-                if (bothAnswers || bothThoughts)
-                {
-                    merged[^1] = MergeSegments(last, seg, bothThoughts);
-                    continue;
-                }
-            }
-            merged.Add(seg);
-        }
-        // Drop content-less thought segments AFTER merging so blank streamed fragments can
-        // concatenate into real content before filtering.
-        return merged.Where(seg => !(IsThought(seg) && string.IsNullOrWhiteSpace(Field(seg, "content")))).ToArray();
-    }
+    public static JsonElement[] MergeAdjacentSegments(IEnumerable<JsonElement> segments) =>
+        MessagePresentation.MergeAdjacentSegments(segments);
 
     public static IEnumerable<JsonElement> Parts(StoredMessage row)
     {
-        var body = row.Payload.Element;
-        JsonElement[] rawParts = body.TryGetProperty("segments", out var list) && list.ValueKind == JsonValueKind.Array
-            ? list.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object).ToArray() : [];
-        var raw = new List<JsonElement>(rawParts.Length + 2);
-        if (!rawParts.Any(IsThought) && Field(body, "thoughts") is { Length: > 0 } thoughts)
-            raw.Add(JsonSerializer.SerializeToElement(new { type = "thought", content = thoughts }));
-        raw.AddRange(rawParts);
-        if (!rawParts.Any(IsVisibleAnswer) && Field(body, "text") is { Length: > 0 } answer)
-            raw.Add(JsonSerializer.SerializeToElement(new { type = "answer", content = answer }));
-        return MergeAdjacentSegments(raw);
+        var projected = MessagePresentation.ProjectedSegments(row, out _);
+        return projected.Where(segment => !IsHidden(segment));
     }
 
     public static int GroupedInfoBlockEndExclusive(IReadOnlyList<JsonElement> segments, int startIndex)
@@ -179,13 +121,21 @@ public static class ToolCards
     public static string Title(JsonElement item, string language, IReadOnlyList<JsonElement>? items = null, int index = 0)
     {
         if (IsTool(item)) return ToolLabels.Title(item, language);
-        if (Field(item, "type") != "transcription") return ToolStrings.Get(language, "tool_thinking");
-        bool Image(JsonElement s) => Field(s, "type") == "transcription";
-        return items != null && items.Count(Image) > 1
-            ? ToolStrings.Get(language, "transcription_label_numbered", items.Take(index + 1).Count(Image))
-            : ToolStrings.Get(language, "transcription_label");
+        if (Type(item) != "transcription") return ToolStrings.Get(language, "tool_thinking");
+        return TranscriptionLabel(items ?? [item], index, language);
     }
 
+    private static string TranscriptionLabel(IReadOnlyList<JsonElement> segments, int index, string language)
+    {
+        int total = segments.Count(segment => Type(segment) == "transcription");
+        if (total <= 1) return ToolStrings.Get(language, "transcription_label");
+        int ordinal = 0;
+        for (int i = 0; i <= index && i < segments.Count; i++)
+            if (Type(segments[i]) == "transcription") ordinal++;
+        return ToolStrings.Get(language, "transcription_label_numbered", ordinal);
+    }
+
+    /// <summary>Compose thinkingDurationBreakdownTitle: live or finished duration title.</summary>
     public static string Duration(long ms, bool live, string language, int tools = 0)
     {
         long seconds = ms / 1000;
@@ -196,43 +146,109 @@ public static class ToolCards
             : ToolStrings.Get(language, id, seconds, tools);
     }
 
-    public static (string Title, long? LiveBase, string Icon, long? LiveSampledAt) Group(StoredMessage row,
-        IReadOnlyList<JsonElement> items, bool current, string language)
+    private static long? ThoughtDurationMs(IReadOnlyList<JsonElement> segments, long? fallbackMs)
     {
-        static long Time(JsonElement item, string key) =>
-            item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
-            value.TryGetInt64(out long ms) && ms is > 0 and <= 315537897599999 ? ms : 0;
-        var payload = row.Payload.Element;
-        var thoughts = items.Where(s => Field(s, "type") is "thought" or "thinking" or "reasoning").ToArray();
-        long duration = thoughts.Sum(s => Time(s, "durationMs"));
-        if (duration == 0 && thoughts.Length > 0) duration = Time(payload, "thoughtTimeMs");
-        int count = items.Count(IsTool);
-        string icon = count > 0 && duration == 0 ? "TOOL" : thoughts.Length == 0 ? "IMAGE" : "THINKING";
-        string custom = Field(payload, "thoughtTitle");
-        if (current && row.Status == StoredMessageStatus.Thinking && thoughts.Length > 0)
+        var thoughts = segments.Where(IsThought).ToArray();
+        if (thoughts.Length == 0) return null;
+        long total = thoughts.Sum(segment => LongField(segment, "durationMs") ?? 0L);
+        return total > 0L ? total : fallbackMs is > 0L ? fallbackMs : null;
+    }
+
+    private static bool UsesDefaultThinkingTitle(StoredMessage row, string language)
+    {
+        string? title = OptionalField(row.Payload.Element, "thoughtTitle");
+        return string.IsNullOrWhiteSpace(title) ||
+            title == ToolStrings.Get(language, "thinking_ellipsis");
+    }
+
+    private static string ThoughtDurationTitle(long? thoughtMs, int toolCount, string language)
+    {
+        if (thoughtMs == null)
+            return toolCount > 0
+                ? ToolStrings.Get(language, "thought_for_a_while_called_tools", toolCount)
+                : ToolStrings.Get(language, "thought_for_a_while");
+        return Duration(thoughtMs.Value, false, language, toolCount > 0 ? toolCount : 0);
+    }
+
+    private static string CompactSegmentTitle(StoredMessage row, IReadOnlyList<JsonElement> segments,
+        bool useLiveStatus, string language)
+    {
+        if (segments.Count == 0) return "";
+        var last = segments[^1];
+        bool isLastTool = IsTool(last);
+        bool isToolInProgress = useLiveStatus && isLastTool &&
+            ToolLabels.State(last) is "CALLING" or "RUNNING";
+        bool isThinking = useLiveStatus && row.Status == StoredMessageStatus.Thinking;
+        bool isToolCalling = useLiveStatus && row.Status == StoredMessageStatus.ToolCalling;
+        bool isTranscribing = useLiveStatus && row.Status == StoredMessageStatus.Transcribing;
+        int toolCount = segments.Count(IsTool);
+        long? thoughtMs = ThoughtDurationMs(segments, LongField(row.Payload.Element, "thoughtTimeMs"));
+        bool hasThought = segments.Any(IsThought);
+        string? thoughtTitle = OptionalField(row.Payload.Element, "thoughtTitle");
+        if (isThinking) return thoughtTitle ?? ToolStrings.Get(language, "thinking_ellipsis");
+        if (isTranscribing) return thoughtTitle ?? ToolStrings.Get(language, "transcription_ellipsis");
+        if (isToolCalling || isToolInProgress)
         {
-            if (!string.IsNullOrWhiteSpace(custom) && custom != "Thinking..." &&
-                custom != ToolStrings.Get(language, "thinking_ellipsis")) return (custom, null, "THINKING", null);
-            // The live timer resumes from the snapshot's monotonic anchor, like Compose's
-            // CompactSegmentTitleState.liveSampledAtElapsedRealtimeMs.
-            return (Duration(duration, true, language), duration, "THINKING",
-                LongField(thoughts[^1], "durationSampledAtElapsedRealtimeMs"));
+            int lastTranscription = -1;
+            for (int i = 0; i < segments.Count; i++)
+                if (Type(segments[i]) == "transcription") lastTranscription = i;
+            return lastTranscription >= 0
+                ? TranscriptionLabel(segments, lastTranscription, language)
+                : ToolLabels.Title(last, language);
         }
-        if (current && row.Status == StoredMessageStatus.Transcribing)
-            return (custom.Length > 0 ? custom : ToolStrings.Get(language, "transcription_ellipsis"), null, "IMAGE", null);
-        int last = items.Count - 1;
-        if (last < 0) return ("", null, icon, null);
-        if (current && (row.Status == StoredMessageStatus.ToolCalling ||
-            IsTool(items[last]) && ToolLabels.State(items[last]) is "CALLING" or "RUNNING"))
+        if (hasThought) return ThoughtDurationTitle(thoughtMs, toolCount, language);
+        if (toolCount > 0) return ToolStrings.Get(language, "called_n_tools", toolCount);
+        for (int i = segments.Count - 1; i >= 0; i--)
+            if (Type(segments[i]) == "transcription")
+                return TranscriptionLabel(segments, i, language);
+        return "";
+    }
+
+    /// <summary>Compose compactSegmentTitleState: collapsed header title and live timer anchor.</summary>
+    public static CompactSegmentTitleState TitleState(StoredMessage row, IReadOnlyList<JsonElement> segments,
+        bool useLiveStatus, string language)
+    {
+        long? thoughtMs = ThoughtDurationMs(segments, LongField(row.Payload.Element, "thoughtTimeMs"));
+        bool liveGroup = useLiveStatus && row.Status == StoredMessageStatus.Thinking &&
+            segments.Any(IsThought) && UsesDefaultThinkingTitle(row, language);
+        if (liveGroup)
         {
-            int focus = last;
-            for (int i = last; i >= 0; i--)
-                if (Field(items[i], "type") == "transcription") { focus = i; break; }
-            return (Title(items[focus], language, items, focus), null, icon, null);
+            long liveBase = thoughtMs ?? 0L;
+            var lastThought = segments.LastOrDefault(IsThought);
+            long? sampled = lastThought.ValueKind == JsonValueKind.Object
+                ? LongField(lastThought, "durationSampledAtElapsedRealtimeMs") : null;
+            return new CompactSegmentTitleState(Duration(liveBase, true, language), liveBase, sampled);
         }
-        if (thoughts.Length == 0)
-            return (count > 0 ? ToolStrings.Get(language, "called_n_tools", count) : Title(items[last], language, items, last), null, icon, null);
-        return (duration > 0 ? Duration(duration, false, language, count)
-            : ToolStrings.Get(language, count > 0 ? "thought_for_a_while_called_tools" : "thought_for_a_while", count), null, icon, null);
+        return new CompactSegmentTitleState(CompactSegmentTitle(row, segments, useLiveStatus, language), null, null);
+    }
+
+    /// <summary>Compose compactSegmentUsesLiveStatus: only the current card of an active generation is live.</summary>
+    public static bool UsesLiveStatus(bool generationActive, bool isCurrentCard, bool useLiveStatus) =>
+        generationActive && isCurrentCard && useLiveStatus;
+
+    /// <summary>Compose compactSegmentIcon: LOADING, TOOL, IMAGE or THINKING.</summary>
+    public static string Icon(StoredMessage row, IReadOnlyList<JsonElement> segments, bool generationActive,
+        bool isCurrentCard, bool cardUsesLiveStatus, string collapsedTitle)
+    {
+        bool isThinking = cardUsesLiveStatus && row.Status == StoredMessageStatus.Thinking &&
+            segments.Any(IsThought);
+        bool isTranscribing = cardUsesLiveStatus && row.Status == StoredMessageStatus.Transcribing;
+        int toolCount = segments.Count(IsTool);
+        long? thoughtMs = ThoughtDurationMs(segments, LongField(row.Payload.Element, "thoughtTimeMs"));
+        bool hasThought = thoughtMs != null && thoughtMs > 0L;
+        if (generationActive && isCurrentCard) return "LOADING";
+        if (!isThinking && !hasThought && toolCount > 0) return "TOOL";
+        if (isTranscribing || collapsedTitle == "Image Transcription") return "IMAGE";
+        return "THINKING";
+    }
+
+    public static (string Title, long? LiveBase, string Icon, long? LiveSampledAt) Group(StoredMessage row,
+        IReadOnlyList<JsonElement> segments, bool generationActive, bool isCurrentCard, bool useLiveStatus,
+        string language)
+    {
+        bool cardUsesLiveStatus = UsesLiveStatus(generationActive, isCurrentCard, useLiveStatus);
+        var state = TitleState(row, segments, cardUsesLiveStatus, language);
+        string icon = Icon(row, segments, generationActive, isCurrentCard, cardUsesLiveStatus, state.Title);
+        return (state.Title, state.LiveBase, icon, state.LiveSampledAt);
     }
 }

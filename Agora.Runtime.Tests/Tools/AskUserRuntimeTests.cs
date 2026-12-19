@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Agora.Execution;
+using Agora.Storage;
 using Xunit;
 
 namespace Agora.Runtime.Tests;
@@ -61,11 +62,11 @@ public sealed class AskUserRuntimeTests
         var controller = new AskUserController();
         using var args = JsonDocument.Parse("{\"blocking\":false,\"questions\":[{\"question\":\"first\"},{\"question\":\"second\"}]}");
         int attempts = 0;
-        string? delivered = null;
-        var result = await controller.AskAsync("c", args.RootElement, text =>
+        MessageSource? delivered = null;
+        var result = await controller.AskAsync("c", args.RootElement, source =>
         {
             if (++attempts == 1) throw new IOException("injected queue refusal");
-            delivered = text;
+            delivered = source;
             return Task.CompletedTask;
         }, TestContext.Current.CancellationToken);
         Assert.Contains("queued", result.Content);
@@ -74,8 +75,27 @@ public sealed class AskUserRuntimeTests
         await Assert.ThrowsAsync<IOException>(() => controller.SubmitAsync(request.Id, answers));
         Assert.False(Assert.Single(controller.Requests).Delivering);
         Assert.True(await controller.SubmitAsync(request.Id, answers));
-        Assert.Equal("first\nchosen\n\nsecond\n[Unanswered]", delivered);
+        var source = Assert.IsType<MessageSource>(delivered);
+        Assert.Equal(MessageSource.AskUserKind, source.Kind);
+        Assert.Equal(new[] { new MessageSourceAskUser("first", "chosen"), new MessageSourceAskUser("second", null) }, source.AskUser);
+        Assert.Equal("first\nchosen\n\nsecond\n(No answer)", source.AskUserReadableText());
         Assert.False(await controller.SubmitAsync(request.Id, answers));
         Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task NonblockingAnswerBodyJoinsChoicesThenTypedText()
+    {
+        var controller = new AskUserController();
+        using var args = JsonDocument.Parse("{\"blocking\":false,\"questions\":[{\"question\":\"pick\",\"options\":[\"one\",\"two\"],\"allow_multiple\":true}]}");
+        MessageSource? delivered = null;
+        await controller.AskAsync("c", args.RootElement, source => { delivered = source; return Task.CompletedTask; },
+            TestContext.Current.CancellationToken);
+        var request = Assert.Single(controller.Requests);
+        Assert.True(await controller.SubmitAsync(request.Id, [new(["one", "two"], "and a note", true)]));
+        var source = Assert.IsType<MessageSource>(delivered);
+        var item = Assert.Single(source.AskUser!);
+        Assert.Equal("one, two\nand a note", item.Answer);
+        Assert.Equal("pick\none, two\nand a note", source.AskUserReadableText());
     }
 }

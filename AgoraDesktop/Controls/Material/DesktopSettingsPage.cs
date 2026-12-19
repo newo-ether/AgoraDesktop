@@ -220,6 +220,29 @@ public sealed class DesktopSettingsPage : Grid
         return row;
     }
 
+    /// <summary>A SettingsItem whose leading glyph and headline are live controls, e.g. the
+    /// About update row that swaps its spinner and crossfades its label.</summary>
+    public static Button Row(string name, string title, Control leading, Control headline, string summary, Action action, bool tonal = true)
+    {
+        var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(headline);
+        var description = new TextBlock { Name = name + "Description", Text = summary, FontSize = 13,
+            LineHeight = 17, LetterSpacing = .25, FontWeight = FontWeight.Normal, TextWrapping = TextWrapping.Wrap,
+            IsVisible = !string.IsNullOrWhiteSpace(summary) };
+        description.Bind(TextBlock.ForegroundProperty, description.GetResourceObservable("Muted"));
+        labels.Children.Add(description);
+        leading.VerticalAlignment = VerticalAlignment.Center;
+        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,Auto") };
+        content.Children.Add(leading);
+        Grid.SetColumn(labels, 2); content.Children.Add(labels);
+        var row = new MaterialButton { Name = name, Content = content, Padding = new Thickness(16, 16, 16, 16),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        if (tonal) row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
+        AutomationProperties.SetName(row, title);
+        row.Click += (_, _) => action();
+        return row;
+    }
+
     public static Border Information(string name, string title, string summary, string path)
     {
         var row = new Border

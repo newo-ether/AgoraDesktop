@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Agora.Providers;
+using Agora.Storage;
 
 namespace Agora.Execution;
 
 public sealed record ChatTool(string Name, string Description, int Tokens);
-public sealed record ChatToolGroup(string Id, string Label, bool Enabled, IReadOnlyList<ChatTool> Tools, bool FeatureOff = false);
+public sealed record ChatToolGroup(string Id, string Label, bool Enabled, IReadOnlyList<ChatTool> Tools,
+    bool FeatureOff = false, string? Unavailable = null, bool CatalogEnabled = false);
 
 public sealed partial class DesktopRuntime
 {
@@ -99,9 +101,17 @@ public sealed partial class DesktopRuntime
 
     public Task SetChatToolGroupAsync(string id, string group, bool enabled) => ChangeControlAsync(id, settings =>
     {
-        if (group == "web") return new JsonObject { ["webSearchEnabled"] = enabled };
-        if (group == "terminal") return new JsonObject { ["shellEnabled"] = enabled };
         var disabled = DisabledGroups(settings);
+        // Linked groups follow their own feature switch; ids older builds stored for them are dropped.
+        if (group is "web" or "terminal")
+        {
+            disabled.Remove("web"); disabled.Remove("terminal");
+            return new JsonObject
+            {
+                [group == "web" ? "webSearchEnabled" : "shellEnabled"] = enabled,
+                ["disabledToolGroups"] = new JsonArray(disabled.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray())
+            };
+        }
         if (enabled) disabled.Remove(group); else disabled.Add(group);
         return new JsonObject { ["disabledToolGroups"] = new JsonArray(disabled.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()) };
     });
@@ -132,9 +142,12 @@ public sealed partial class DesktopRuntime
             yield return new("automation", "Automation", !disabled.Contains("automation"),
                 AutomationToolsEnabled ? [.. AutomationTools(id, config)] : []);
         yield return new("ask_user", "Interaction", !disabled.Contains("ask_user"), ReadSwitch("askUserEnabled", true)
-            ? [Questions.Tool(id, async text =>
+            ? [Questions.Tool(id, async source =>
             {
-                var receipt = await SendOrQueueAsync(id, text, config).ConfigureAwait(false);
+                // Android DeferredAnswer: the readable text rides with its structured source.
+                var payload = new JsonObjectPayload(new JsonObject { ["text"] = source.AskUserReadableText(),
+                    ["source"] = MessageSource.Encode(source) }.ToJsonString());
+                var receipt = await SendInputOrQueueAsync(id, payload, config).ConfigureAwait(false);
                 if (receipt.Run is null && !receipt.Queued) throw new InvalidOperationException("Question answer was not accepted.");
             }, () => ReadSwitch("askUserEnabled", true), () => TimeSpan.FromMinutes(QuestionTimeoutMinutes))] : []);
         yield return new("mcp", "MCP", !disabled.Contains("mcp"), [.. McpDirectoryTools(id)]);
@@ -159,11 +172,26 @@ public sealed partial class DesktopRuntime
             "mcp" => !McpToolsEnabled,
             _ => false
         };
-        return ToolGroups(id, config, false, ChatSettings(id)).Select(group => new ChatToolGroup(group.Id, group.Label,
-            group.Enabled && group.Entries.Length > 0, group.Entries.Select(t => new ChatTool(t.Name,
+        var settings = ChatSettings(id);
+        var disabled = DisabledGroups(settings);
+        return ToolGroups(id, config, false, settings).Select(group =>
+        {
+            var tools = group.Entries.Select(t => new ChatTool(t.Name,
                 t.Definition.Element.GetProperty("function").GetProperty("description").GetString() ?? "",
-                16 + ContextTokenEstimate.CountText(t.Definition.Json))).ToArray(),
-            group.Entries.Length == 0 && FeatureOff(group.Id))).ToArray();
+                16 + ContextTokenEstimate.CountText(t.Definition.Json))).ToArray();
+            bool off = FeatureOff(group.Id);
+            // SessionToolCatalog parity: switch_off wins over no_tools, and a linked group
+            // follows its own feature switch inside enabledGroups.
+            string? unavailable = off ? "switch_off" : tools.Length == 0 ? "no_tools" : null;
+            bool catalogEnabled = group.Id switch
+            {
+                "web" => WebSearchEnabled && group.Enabled,
+                "terminal" => ShellEnabled && group.Enabled,
+                _ => !disabled.Contains(group.Id)
+            };
+            return new ChatToolGroup(group.Id, group.Label, group.Enabled && tools.Length > 0, tools,
+                tools.Length == 0 && off, unavailable, catalogEnabled);
+        }).ToArray();
     }
 
     internal AgentToolRegistry BuildTools(string conversationId, OpenAiChatConfiguration configuration, bool automation)

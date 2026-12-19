@@ -322,9 +322,9 @@ public sealed class ShellParityTests
             workdir = runtime.Paths.Root, timeout_ms = 15000
         }), JsonSerializer.SerializeToElement(new { }));
         var previews = new List<string>();
-        var final = await tools.ExecuteAsync(command, Token, null, (text, _) =>
+        var final = await tools.ExecuteAsync(command, Token, null, (text, _, _) =>
         {
-            previews.Add(text);
+            if (text is not null) previews.Add(text);
             return Task.CompletedTask;
         });
         Assert.Contains(previews, text => text.Contains("one") && !text.Contains("two"));
@@ -337,13 +337,33 @@ public sealed class ShellParityTests
             destination_server = LocalShellTools.ServerName, destination_path = path + ".copy"
         }), JsonSerializer.SerializeToElement(new { }));
         var reports = new List<int>();
-        var copied = await tools.ExecuteAsync(transfer, Token, null, (_, percent) =>
+        var copied = await tools.ExecuteAsync(transfer, Token, null, (_, percent, _) =>
         {
-            reports.Add(percent!.Value);
+            if (percent is not null) reports.Add(percent.Value);
             return Task.CompletedTask;
         });
         Assert.False(copied.IsError);
         Assert.Equal(new[] { 0, 25, 50, 74, 99 }, reports);
+    }
+
+    [Fact]
+    public async Task ShellTargetResolvesBeforeCompletionWithoutServerArgument()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var tools = Tools(runtime);
+        var command = new ProviderToolCall("c1", "c1", "shell_exec", JsonSerializer.Serialize(new
+        {
+            command = "Write-Output 'target'",
+            workdir = runtime.Paths.Root, timeout_ms = 15000
+        }), JsonSerializer.SerializeToElement(new { }));
+        var targets = new List<string>();
+        var final = await tools.ExecuteAsync(command, Token, null, (_, _, target) =>
+        {
+            if (target is not null) targets.Add(target);
+            return Task.CompletedTask;
+        });
+        Assert.False(final.IsError, final.Content);
+        Assert.Equal(new[] { LocalShellTools.ServerName }, targets);
     }
 
     [Fact]

@@ -100,7 +100,9 @@ public partial class MainWindow : Window
         {
             await ReloadAsync();
             await RestorePeerSyncAsync();
-            if (!_windowClosed && _runtime.DesktopAutoUpdate) await CheckReleaseAsync(true);
+            _ = RestoreWebUiAsync();
+            CrashReports.Note("Window.opened");
+            await RunStartupDialogsAsync();
         };
         SelectConversation(null);
         UpdateDrawer();

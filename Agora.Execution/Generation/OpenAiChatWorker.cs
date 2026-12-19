@@ -154,6 +154,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     private readonly long? seedThoughtTimeMs = priorThoughtTimeMs;
     private JsonElement? metadata;
     private int retryAttempt;
+    private int retryMaximum;
     private long generationFirst;
     private long generationLast;
     private long generationDurationMs;
@@ -183,6 +184,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
         {
             case ProviderStreamEvent.Retrying value:
                 retryAttempt = value.Attempt;
+                retryMaximum = value.Maximum;
                 text.Clear();
                 thoughts.Clear();
                 segments.Clear();
@@ -197,6 +199,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
                 break;
             case ProviderStreamEvent.Metadata value:
                 retryAttempt = 0;
+                retryMaximum = 0;
                 metadata = value.Data;
                 break;
             case ProviderStreamEvent.TextDelta value:
@@ -261,12 +264,14 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
                 FinishThoughtSpan();
                 if (Status == StoredMessageStatus.Thinking) Status = StoredMessageStatus.Sending;
                 retryAttempt = 0;
+                retryMaximum = 0;
                 Completed = true;
                 break;
             case ProviderStreamEvent.Failed value:
                 PauseGeneration();
                 FinishThoughtSpan();
                 retryAttempt = 0;
+                retryMaximum = 0;
                 Failure = value.Failure;
                 segments.Add(new JsonObject { ["type"] = "error", ["content"] = value.Failure.Message,
                     ["errorCode"] = "provider_" + value.Failure.Kind.ToString().ToLowerInvariant() });
@@ -381,11 +386,21 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
         Status = StoredMessageStatus.ToolCalling;
     }
 
-    public void ToolProgress(string streamKey, string text, int? percent)
+    // TargetResolved parity: the resolved device is written as soon as execution picks it,
+    // so the label no longer waits for the result envelope or a model-supplied server argument.
+    public void ToolTarget(string streamKey, string target)
+    {
+        if (tools.TryGetValue(streamKey, out var segment)) segment["toolTarget"] = target;
+    }
+
+    public void ToolProgress(string streamKey, string? text, int? percent)
     {
         if (!tools.TryGetValue(streamKey, out var segment)) return;
-        segment["toolState"] = "running";
-        segment["content"] = text;
+        if (text is not null)
+        {
+            segment["toolState"] = "running";
+            segment["content"] = text;
+        }
         if (percent.HasValue) segment["toolProgressPercent"] = Math.Clamp(percent.Value, 0, 100);
     }
 
@@ -414,7 +429,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
     {
         SampleLiveThought();
         var result = new JsonObject { ["text"] = textProjection?.Invoke(text.ToString()) ?? text.ToString(), ["thoughts"] = thoughts.ToString(),
-            ["retryAttempt"] = retryAttempt, ["segments"] = segments.DeepClone() };
+            ["retryAttempt"] = retryAttempt, ["retryMaximum"] = retryMaximum, ["segments"] = segments.DeepClone() };
         if (Transcriptions is { Count: > 0 })
         {
             var all = result["segments"]!.AsArray();

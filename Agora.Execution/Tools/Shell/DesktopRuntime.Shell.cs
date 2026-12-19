@@ -79,6 +79,9 @@ public sealed partial class DesktopRuntime
         if (name == "file_transfer") return await TransferAsync(id, devices, data, token, progress).ConfigureAwait(false);
         var target = SelectTarget(devices, Field("server"), name.StartsWith("shell_job_") || name == "file_view_image");
         CheckShellTarget(id, target, token);
+        // Report the resolved device the same way Compose's TargetResolved event does,
+        // even when the model omitted the optional server argument.
+        if (progress is not null) await progress(null, null, target.Name).ConfigureAwait(false);
         data.Remove("server");
         if (name == "file_view_image")
         {

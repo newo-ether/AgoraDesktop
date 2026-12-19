@@ -58,7 +58,7 @@ public partial class MainWindow
         var tonal = Mix(primary, surface, .069); Resources["Tonal2Color"] = tonal;
         Resources["ComposerExpandBackground"] = new RadialGradientBrush { Center = RelativePoint.Center, GradientOrigin = RelativePoint.Center,
             GradientStops = new GradientStops { new(tonal, 0), new(Alpha(tonal, .5), .5), new(Alpha(tonal, 0), 1) } };
-        foreach (var (name, alpha) in new[] { ("SubtitleInk", .7), ("ActionInk", .6), ("DisabledActionInk", .3), ("DisclosureInk", .5), ("HandleInk", .3), ("FaintInk", .55), ("Hover", .08), ("DisabledMenuIcon", .38), ("CompactErrorInk", .8), ("PlaceholderInk", .6), ("EmptyIconInk", .4) }) Brush(name, Alpha(muted, alpha));
+        foreach (var (name, alpha) in new[] { ("SubtitleInk", .7), ("ActionInk", .6), ("DisabledActionInk", .3), ("DisclosureInk", .5), ("HandleInk", .3), ("FaintInk", .55), ("Hover", .08), ("DisabledMenuIcon", .38), ("CompactErrorInk", .8), ("PlaceholderInk", .6), ("EmptyIconInk", .4), ("StarIdleInk", .35) }) Brush(name, Alpha(muted, alpha));
         foreach (var (name, alpha) in new[] { ("InvalidModelInk", .5), ("DisabledInk", .38), ("DisabledFill", .12), ("ChoiceOutline", .55), ("TableSurface", .02) }) Brush(name, Alpha(ink, alpha));
         Brush("BranchSurface", Alpha(variant, .5)); Brush("DetailRowFill", Alpha(variant, .25)); Brush("CompactErrorFill", Alpha(variant, .4));
         Brush("CardInk", Alpha(primary, .7)); Brush("DisabledErrorInk", Alpha(error, .38));

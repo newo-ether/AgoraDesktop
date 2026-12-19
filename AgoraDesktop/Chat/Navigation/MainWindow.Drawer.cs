@@ -186,9 +186,23 @@ public partial class MainWindow
             try
             {
                 if (IsSharedChat(conversation.Id)) throw new InvalidOperationException();
-                await DeleteChatAndDraftsAsync(conversation);
-                dialog.CanDismiss = true; dialog.Dismiss();
-                await ReloadAsync();
+                bool selected = (_agentParent ?? _conversationId) == conversation.Id;
+                if (selected)
+                {
+                    // Compose delete: beginTreeMutation(scrollToTarget = false) covers the selected
+                    // chat while the delete runs; the destination selection owns the next transition.
+                    await CoverConversationMutationAsync(async () =>
+                    {
+                        await DeleteChatAndDraftsAsync(conversation);
+                        dialog.CanDismiss = true; dialog.Dismiss();
+                    }, CoverLayoutSample);
+                }
+                else
+                {
+                    await DeleteChatAndDraftsAsync(conversation);
+                    dialog.CanDismiss = true; dialog.Dismiss();
+                    await ReloadAsync();
+                }
             }
             catch (Exception error)
             {

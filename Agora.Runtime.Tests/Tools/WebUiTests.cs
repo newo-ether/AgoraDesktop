@@ -93,6 +93,62 @@ public sealed class WebUiTests
     }
 
     [Fact]
+    public async Task WebUiPlainHttpOnTheHttpsPortRedirectsToHttps()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        using var provider = new HttpClient(new FakeProvider());
+        await using var runtime = new DesktopRuntime(paths, provider);
+        var service = runtime.WebUi;
+        var url = await StartAsync(service, https: true);
+        using var plain = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+            { BaseAddress = new Uri(url.Replace("https:", "http:")) };
+        using var redirected = await plain.GetAsync("assets/main.js?v=1", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, redirected.StatusCode);
+        Assert.Equal(url + "assets/main.js?v=1", redirected.Headers.Location?.ToString());
+        Assert.Contains("no-store", redirected.Headers.CacheControl?.ToString());
+        Assert.Empty(await redirected.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+        using var named = new HttpRequestMessage(HttpMethod.Get, "/theme.css");
+        named.Headers.Host = Environment.MachineName.ToLowerInvariant() + ":" + service.Port;
+        using var namedRedirect = await plain.SendAsync(named, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, namedRedirect.StatusCode);
+        Assert.Equal($"https://{Environment.MachineName.ToLowerInvariant()}:{service.Port}/theme.css", namedRedirect.Headers.Location?.ToString());
+        using var otherPort = new HttpRequestMessage(HttpMethod.Get, "api/session");
+        otherPort.Headers.Host = "example.invalid:1";
+        Assert.Equal(HttpStatusCode.BadRequest, (await plain.SendAsync(otherPort, TestContext.Current.CancellationToken)).StatusCode);
+        // The gate only exists while HTTPS is on; plain HTTP then serves the app directly.
+        await service.SetHttpsAsync(false);
+        var http = Assert.Single(service.Addresses);
+        Assert.StartsWith("http://127.0.0.1:", http);
+        using var serving = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+        using var page = await serving.GetAsync(http, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+    }
+
+    [Fact]
+    public async Task WebUiEnabledSwitchSurvivesRestart()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        using var provider = new HttpClient(new FakeProvider());
+        string url;
+        await using (var runtime = new DesktopRuntime(paths, provider))
+        {
+            url = await StartAsync(runtime.WebUi);
+        }
+        await using (var reopened = new DesktopRuntime(paths, provider))
+        {
+            Assert.False(reopened.WebUi.Enabled);
+            await reopened.WebUi.RestoreAsync();
+            Assert.True(reopened.WebUi.Enabled);
+            Assert.Equal(url, Assert.Single(reopened.WebUi.Addresses));
+            await reopened.WebUi.SetEnabledAsync(false);
+            Assert.False(reopened.WebUi.Enabled);
+        }
+        await using var offAgain = new DesktopRuntime(paths, provider);
+        await offAgain.WebUi.RestoreAsync();
+        Assert.False(offAgain.WebUi.Enabled);
+    }
+
+    [Fact]
     public async Task WebUiEnforcesHostOriginSessionsAndPasswordRevocation()
     {
         var paths = DesktopRuntimeTests.Paths();
@@ -113,6 +169,9 @@ public sealed class WebUiTests
         using var rebinding = new HttpRequestMessage(HttpMethod.Get, "api/session");
         rebinding.Headers.Host = "example.invalid:" + service.Port;
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.SendAsync(rebinding, TestContext.Current.CancellationToken)).StatusCode);
+        using var machineName = new HttpRequestMessage(HttpMethod.Get, "api/session");
+        machineName.Headers.Host = Environment.MachineName.ToLowerInvariant() + ":" + service.Port;
+        Assert.True((await browser.SendAsync(machineName, TestContext.Current.CancellationToken)).IsSuccessStatusCode);
         var wrong = await browser.PostAsJsonAsync("api/login", new { password = "wrong" }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
         Assert.Equal(9, (await wrong.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("attemptsLeft").GetInt32());
@@ -226,8 +285,19 @@ public sealed class WebUiTests
         string? rowId = answer.GetProperty("messages")[1].GetProperty("id").GetString();
         await Send(new { type = "watch", messageIds = new[] { rowId } });
         var payload = (await Read("payload")).GetProperty("message");
+        // Copy and edit consume the original source; rendered bodies live only in presentation.
         Assert.Contains("Synthetic **answer**", payload.GetProperty("text").GetProperty("markdown").GetString());
-        Assert.Equal("x+1", payload.GetProperty("text").GetProperty("math")[0].GetProperty("tex").GetString());
+        Assert.Equal(0, payload.GetProperty("text").GetProperty("math").GetArrayLength());
+        var presentation = payload.GetProperty("presentation");
+        JsonElement rendered;
+        if (presentation.GetProperty("useTimeline").GetBoolean())
+        {
+            Assert.Equal("answer", presentation.GetProperty("blocks")[0].GetProperty("type").GetString());
+            rendered = presentation.GetProperty("blocks")[0].GetProperty("text");
+        }
+        else rendered = presentation.GetProperty("answer");
+        Assert.Contains("Synthetic **answer**", rendered.GetProperty("markdown").GetString());
+        Assert.Equal("x+1", rendered.GetProperty("math")[0].GetProperty("tex").GetString());
         Assert.NotNull(runtime.Store.ReadSnapshot(id));
         // No command is executed. Exercise only the desktop approval controller:
         // a guessed ID and an old challenge must never approve a later prompt.
@@ -251,7 +321,8 @@ public sealed class WebUiTests
         await Send(new { type = "open", seq = 2 });
         await Send(new { type = "send", text = "stale", seq = 0, actionId = 6 });
         await Send(new { type = "search", revision = 1, text = "Synthetic", connectionId = connection });
-        Assert.Equal(id, (await Read("search")).GetProperty("items")[0].GetProperty("id").GetString());
+        Assert.Equal(id, (await Read("search", frame => !frame.GetProperty("searching").GetBoolean()))
+            .GetProperty("items")[0].GetProperty("id").GetString());
         Assert.Equal(1, handler.Count);
         Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync(path, attachment, TestContext.Current.CancellationToken)).StatusCode);
         // Exercise the browser's own draft with a fake pair and no listener.

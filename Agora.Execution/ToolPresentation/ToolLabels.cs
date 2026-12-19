@@ -186,10 +186,10 @@ public static partial class ToolLabels
             RawArguments = rawArgs, RawResult = raw, RawStructuredResult = structured, RawTextResult = plain,
             LiveOutput = progress, JobState = jobState, JobId = jobId, ExitCode = exit, ErrorMessage = error,
             Subject = Normalize(subject), Count = count,
-            // StreamingToolArgumentHints parity: the server hint stays readable while the
-            // arguments JSON is still an open prefix, e.g. when a long command streams first.
+            // Same order as Compose: envelope, result object, resolved target, arguments,
+            // then the streaming hint for an open arguments prefix.
             Device = Text(envelope, "server") ?? Text(result, "server") ?? Text(segment, "toolTarget") ??
-                HintContent(Hint(hints, "server")),
+                ReadArg("server"),
             Provider = kind == "WEB_SEARCH" ? ReadResult("provider") ??
                 (name == "google_search" ? "Google" : name == "deepseek_search" ? "DeepSeek" : null) : null,
             Operation = ReadArg("operation")?.Trim().ToLowerInvariant(),
