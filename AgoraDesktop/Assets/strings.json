@@ -12337,6 +12337,32 @@
     "zh": "切换到日期输入",
     "zh-Hant": "切換到日期輸入"
   },
+  "Shared only": {
+    "ar": "المشتركة فقط",
+    "de": "Nur geteilte",
+    "es": "Solo compartidas",
+    "fr": "Partagées",
+    "ja": "共有中のみ",
+    "ko": "공유한 대화만",
+    "pt-BR": "Só compartilhadas",
+    "ru": "Только общие",
+    "vi": "Chỉ đã chia sẻ",
+    "zh": "仅看已共享",
+    "zh-Hant": "僅看已分享"
+  },
+  "Device sync paused": {
+    "ar": "مزامنة الجهاز متوقفة مؤقتًا",
+    "de": "Gerätesynchronisierung pausiert",
+    "es": "Sincronización del dispositivo en pausa",
+    "fr": "Synchronisation de l’appareil en pause",
+    "ja": "デバイス同期は一時停止中",
+    "ko": "기기 동기화 일시중지됨",
+    "pt-BR": "Sincronização do dispositivo pausada",
+    "ru": "Синхронизация устройства приостановлена",
+    "vi": "Đã tạm dừng đồng bộ thiết bị",
+    "zh": "设备同步已暂停",
+    "zh-Hant": "裝置同步已暫停"
+  },
   "Sync Chat": {
     "ar": "مزامنة المحادثة",
     "de": "Chat synchronisieren",

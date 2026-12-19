@@ -83,15 +83,14 @@ public partial class MainWindow
         if (_pageDialog != null || service != _peer || item.Purged || item.Id.Length == 0) return;
         if (!item.Evicted && !item.Recovery && item.Deleted == 0)
         {
-            await ShowPeerDetailsAsync(service, item.Id, PeerTitle(item));
+            await ShowPeerDetailsAsync(service, item.Id);
             return;
         }
-        var dialog = new WebPageDialog(Get(item.Recovery ? "Recovered Changes" :
-            item.Evicted ? "Removed from This Device" : "Shared Trash"), ReducedMotion, scaleFromCenter: true);
-        var text = new TextBlock { Text = PeerTitle(item) + "\n" + ManagedSummary(item, service),
+        var dialog = PeerSheet(PeerTitle(item));
+        var text = new TextBlock { Text = ManagedSummary(item, service),
             TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 21 };
         text.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-        dialog.Section.Children.Add(text);
+        dialog.Section.Children.Add(PeerCard(text));
         AddPeerActions(dialog, item);
         var close = MaterialControls.DialogAction("Close", "CloseManagedChat");
         close.Click += (_, _) => dialog.Dismiss();
@@ -134,7 +133,7 @@ public partial class MainWindow
             Add(PeerAction.Trash, TrashAction, RoundedIcons.Delete);
         }
         var actions = Page.Group(null, rows.ToArray());
-        actions.Margin = new Thickness(0, 16, 0, 0);
+        actions.Margin = new Thickness(24, 16, 24, 0);
         dialog.Section.Children.Add(actions);
     }
 

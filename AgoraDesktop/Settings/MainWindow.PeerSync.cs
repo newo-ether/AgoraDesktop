@@ -29,6 +29,7 @@ public partial class MainWindow
     private bool _peerRestoring;
     private string? _peerHost;
     private string _peerFilter = "";
+    private string? _peerSharedOnlyPair;
     private int _peerPageVersion;
     private Action? _refreshSharedChats;
     private Action? _refreshPeerLabels;
@@ -74,6 +75,7 @@ public partial class MainWindow
         _refreshSharedChats = null;
         _refreshPeerLabels = null;
         _peerFilter = "";
+        _peerSharedOnlyPair = null;
     }
 
     private void PeerHistoryChanged()
@@ -94,7 +96,11 @@ public partial class MainWindow
             RenderPeerSync(page);
         else
         {
-            if (_peerStatus != null) _peerStatus.Text = PeerStatusText(service.Status);
+            if (_peerStatus != null)
+            {
+                _peerStatus.Text = PeerStatusText(service.Status);
+                TintPeerLabel(_peerStatus, service.Status);
+            }
             _refreshPeerLabels?.Invoke();
         }
     });
@@ -196,6 +202,7 @@ public partial class MainWindow
                     else await service.ResumeAsync();
                 }), translate: false, action: forget);
             _peerStatus = PeerSummary(enabled);
+            if (_peerStatus != null) TintPeerLabel(_peerStatus, service.Status);
             controls.Add(enabled);
         }
         else if (comparison != null)
@@ -297,12 +304,44 @@ public partial class MainWindow
 
     private enum PeerScope { Local, Full }
 
-    private static string PeerSubtitle(PeerSyncService service, string id, PeerScope scope)
+    private static string PeerStateLabel(PeerChatDetails? state) => state?.Status switch
     {
-        if (scope == PeerScope.Local) return Get("On this device");
-        string status = service.ChatStatus(id);
-        if (string.IsNullOrEmpty(status) || status == "Some chats pending") status = "Pending";
-        return Get("Full conversation") + " · " + Get(status);
+        "Paused" when state.DevicePaused => "Device sync paused",
+        "Some chats pending" or "Sync blocked" => state.Failure switch
+        {
+            "busy" => "Waiting for generation to finish",
+            "media" => "Attachment unavailable",
+            "limit" => "Chat exceeds sync limits",
+            "unsupported" => "Unsupported chat history",
+            _ => state.Status == "Sync blocked" ? state.Status : "Pending"
+        },
+        null or "" => "Pending",
+        _ => state.Status
+    };
+
+    private static void TintPeerLabel(TextBlock label, string status, bool highlightSuccess = false)
+    {
+        string key = status switch
+        {
+            "Attachment unavailable" or "Chat exceeds sync limits" or "Unsupported chat history" or
+            "Sync blocked" or "Connection failed" or "Storage unavailable" => "Error",
+            "Syncing" or "Transferring attachments" or "Connecting" => "Primary",
+            "Synced" when highlightSuccess => "Primary",
+            _ => "Muted"
+        };
+        if (label.Tag as string == key) return;
+        label.Tag = key;
+        label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable(key));
+    }
+
+    private static string PeerSubtitle(string status) => status == "Synced"
+        ? Get("Full conversation") + " · " + Get(status) : Get(status);
+
+    private static void UpdatePeerSubtitle(Button row, string status)
+    {
+        if (PeerSummary(row) is not { } label) return;
+        label.Text = PeerSubtitle(status);
+        TintPeerLabel(label, status);
     }
 
     private void RenderPeerChatList(Page page, PeerSyncService service, int version)
@@ -315,42 +354,70 @@ public partial class MainWindow
         var group = Page.Group("Conversations", search, list);
         page.Body.Children.Add(group);
         var shared = new HashSet<string>();
-        var chats = _conversations;
+        var pair = _runtime.Store.NewChatSync.Pair;
+        Agora.Storage.StoredConversation[]? chats = null;
         var busy = new HashSet<string>();
         int generation = 0;
+        bool sharedOnly = pair != null && _peerSharedOnlyPair == pair;
+        var filter = new MaterialSelectionPill(Get("Shared only"), ReducedMotion)
+        {
+            Name = "PeerSharedOnly", IsEnabled = false, MinHeight = 34,
+            Margin = new Thickness(0, 4, 8, 8), HorizontalAlignment = HorizontalAlignment.Right
+        };
+        filter.SetSelected(sharedOnly);
+        filter.Click += (_, _) =>
+        {
+            if (version != _peerPageVersion || chats == null) return;
+            sharedOnly = !sharedOnly;
+            _peerSharedOnlyPair = sharedOnly ? pair : null;
+            filter.SetSelected(sharedOnly);
+            filter.IsEnabled = sharedOnly || chats.Any(c => shared.Contains(c.Id));
+            Draw();
+        };
+        var heading = (TextBlock)group.Children[0];
+        heading.TextWrapping = TextWrapping.Wrap;
+        group.Children.RemoveAt(0);
+        DockPanel.SetDock(filter, Dock.Right);
+        group.Children.Insert(0, new DockPanel { Children = { filter, heading } });
         bool atEnd = false;
         PeerScope Scope(string id) => shared.Contains(id) ? PeerScope.Full : PeerScope.Local;
+        string Status(string id) => shared.Contains(id) ? PeerStateLabel(service.Details(id)) : "On this device";
         async Task Refresh()
         {
             int current = ++generation;
             try
             {
+                if (pair == null || _runtime.Store.NewChatSync.Pair != pair) return;
                 var result = await Task.Run(() => (Ids: service.Shared().Keys.ToHashSet(),
                     Chats: _runtime.Store.ReadConversations(creationOrder: true)));
-                var pair = _runtime.Store.NewChatSync.Pair;
-                if (pair == null) return;
                 var records = await service.ManagedChatsAsync(pair);
-                if (_peerPageVersion != version || current != generation) return;
+                if (_peerPageVersion != version || current != generation || _runtime.Store.NewChatSync.Pair != pair) return;
                 RenderManagedGroups(managed, service, pair, records);
                 shared = result.Ids;
                 chats = result.Chats.Where(c => Agora.Storage.SqliteConversationStore.AgentParent(c) == null)
                     .OrderByDescending(c => c.LastUpdated).ToArray();
+                int count = chats.Count(c => shared.Contains(c.Id));
+                filter.SetLabel(Get("Shared only") + " · " + count);
+                filter.IsEnabled = count != 0 || sharedOnly;
                 Draw();
             }
             catch (Exception) { if (_peerPageVersion == version) Notice(Get("Storage unavailable")); }
         }
         void Draw()
         {
+            if (chats == null) return;
             var query = _peerFilter.Trim();
-            var items = chats.Where(c => c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-                    c.Id.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var items = chats.Where(c => (!sharedOnly || shared.Contains(c.Id)) &&
+                (c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+                 c.Id.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
             var rows = items.Select((chat, index) =>
             {
                 string title = string.IsNullOrWhiteSpace(chat.Title) ? Get("New Chat") : chat.Title;
                 var scope = Scope(chat.Id);
                 async Task ToggleShare()
                 {
-                    if (version != _peerPageVersion || scope != Scope(chat.Id) || !busy.Add(chat.Id)) return;
+                    if (version != _peerPageVersion || pair != _runtime.Store.NewChatSync.Pair ||
+                        scope != Scope(chat.Id) || !busy.Add(chat.Id)) return;
                     try
                     {
                         if (scope == PeerScope.Local) await service.ShareAsync(chat.Id);
@@ -364,7 +431,7 @@ public partial class MainWindow
                 return new WebDrawerEntry($"{chat.Id}:{scope}:{index}:{corners}:{title}", 74, () =>
                 {
                     string name = "PeerShare" + index;
-                    string subtitle = PeerSubtitle(service, chat.Id, scope);
+                    string status = Status(chat.Id);
                     Button? details = null;
                     if (scope == PeerScope.Full)
                     {
@@ -374,12 +441,13 @@ public partial class MainWindow
                         details.Click += async (_, e) =>
                         {
                             e.Handled = true;
-                            await ShowPeerDetailsAsync(service, chat.Id, title);
+                            await ShowPeerDetailsAsync(service, chat.Id);
                         };
                     }
-                    var action = Page.SwitchAsync(name, title, subtitle, SettingsSymbols.ChatBubbleOutline,
+                    var action = Page.SwitchAsync(name, title, PeerSubtitle(status), SettingsSymbols.ChatBubbleOutline,
                             () => shared.Contains(chat.Id), ToggleShare, translate: false, action: details, iconColor: "Muted");
                     action.Tag = chat.Id;
+                    UpdatePeerSubtitle(action, status);
                     action.CornerRadius = corners;
                     if (action.Content is Control content)
                         foreach (var text in content.GetVisualDescendants().OfType<TextBlock>())
@@ -417,8 +485,8 @@ public partial class MainWindow
         _refreshPeerLabels = () =>
         {
             foreach (var container in list.Children.OfType<Border>())
-                if (container.Child is Button { Tag: string id } row && PeerSummary(row) is { } label)
-                    label.Text = PeerSubtitle(service, id, Scope(id));
+                if (container.Child is Button { Tag: string id } row)
+                    UpdatePeerSubtitle(row, Status(id));
         };
         _refreshSharedChats = () => _ = Refresh();
         _ = Refresh();

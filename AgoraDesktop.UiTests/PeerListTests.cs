@@ -117,12 +117,24 @@ internal sealed partial class WindowTests
         Check(Find<ToggleButton>("PeerShare0").IsChecked == false, "Enabling the preference never shares older chats");
         Click("PeerShare0");
         await UntilAsync(() => Lookup<TextBlock>("PeerShare0Description")?.Text?.Contains(
-            narrow ? "已暂停" : "Paused") == true, "One click enables full sharing without a dialog");
+            narrow ? "设备同步已暂停" : "Device sync paused") == true, "One click enables full sharing without a dialog");
+        await Snapshot("device-sync");
         Click("PeerShare0Details");
         await UntilAsync(() => Lookup<Button>("ClosePeerDetails") is { IsLoaded: true }, "Open per-chat sync details");
+        await Snapshot("sync-details");
+        Check(Find<TextBlock>("PageDialogTitle").Text == "Result 0" &&
+            Find<TextBlock>("PeerDelivery").Text == (narrow ? "设备同步已暂停" : "Device sync paused") &&
+            !Find<Button>("RetryPeerChat").IsVisible, "Paused chat uses its own title and has no retry action");
+        Check(Find<Border>("SheetHandle").IsVisible && Find<Border>("PeerSummaryCard").Margin.Left == 24,
+            "Device and delivery use the shared bottom sheet layout");
         Click("ClosePeerDetails");
         await UntilAsync(() => Lookup<Button>("ClosePeerDetails") == null, "Close sync details");
         Check(Find<ToggleButton>("PeerShare0").IsChecked == true, "Details leave sharing unchanged");
+        Click("PeerSharedOnly");
+        await UntilAsync(() => list.TotalHeight == 2 * 74, "Only shared chats including paused devices");
+        Check(Find<Button>("PeerShare1").Tag as string == "test-240", "Shared filter preserves conversation identity");
+        Click("PeerSharedOnly");
+        await UntilAsync(() => list.TotalHeight == 241 * 74, "All conversations restored without changing scope");
         await ReachEnd(240);
         viewport.ScrollToHome();
         await UntilAsync(() => Lookup<Button>("PeerShare0") != null, "First row remounted");
@@ -176,7 +188,7 @@ internal sealed partial class WindowTests
             await UntilAsync(() => Lookup<Button>("PeerShare" + index)?.Tag as string == "test-240",
                 "Last chat reachable");
             await UntilAsync(() => Lookup<TextBlock>($"PeerShare{index}Description")?.Text?.Contains(
-                narrow ? "已暂停" : "Paused") == true, "Last chat shows paused status");
+                narrow ? "设备同步已暂停" : "Device sync paused") == true, "Last chat shows paused status");
         }
     }
 }

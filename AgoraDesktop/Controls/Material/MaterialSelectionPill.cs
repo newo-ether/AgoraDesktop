@@ -12,10 +12,11 @@ namespace AgoraDesktop;
 internal sealed class MaterialSelectionPill : MaterialButton
 {
     private readonly CheckMark mark;
+    private readonly TextBlock caption = new() { FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium };
 
     public MaterialSelectionPill(string label, bool reduced)
     {
-        AutomationProperties.SetName(this, label);
+        SetLabel(label);
         CornerRadius = new CornerRadius(22);
         BorderThickness = new Thickness(1);
         Padding = new Thickness(10, 0);
@@ -24,10 +25,16 @@ internal sealed class MaterialSelectionPill : MaterialButton
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
-            Children = { mark, new TextBlock { Text = label, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium } }
+            Children = { mark, caption }
         };
         SetSelected(false);
         Transitions = new Transitions { Fade(BackgroundProperty), Fade(ForegroundProperty), Fade(BorderBrushProperty) };
+    }
+
+    public void SetLabel(string label)
+    {
+        caption.Text = label;
+        AutomationProperties.SetName(this, label);
     }
 
     private static BrushTransition Fade(AvaloniaProperty property) => new()

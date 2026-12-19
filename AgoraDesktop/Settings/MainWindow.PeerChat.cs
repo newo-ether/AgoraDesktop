@@ -43,7 +43,7 @@ public partial class MainWindow
         }
         if (policy.Pair == null || _peer is not { } peer || SqliteConversationStore.AgentParent(chat) != null) yield break;
         bool shared = peer.ChatStatus(chat.Id).Length > 0;
-        yield return new("ConversationSync", Get(shared ? "Stop Syncing" : "Sync Chat"), SettingsSymbols.SyncDesktop,
+        yield return new("ConversationSync", Get("Sync Chat"), SettingsSymbols.SyncDesktop,
             async () =>
             {
                 if (_peer != peer || _runtime.Store.NewChatSync.Pair != policy.Pair ||
@@ -55,30 +55,61 @@ public partial class MainWindow
                     UpdateDrawerSyncLabels();
                 }
                 catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
-            }, enabled);
+            }, enabled, ReadChecked: () => shared, SupportingText: _ => policy.Device!);
         if (shared)
             yield return new("ConversationSyncDetails", Get("Sync Details"), RoundedIcons.Info,
-                async () => await ShowPeerDetailsAsync(peer, chat.Id, chat.Title));
+                async () => await ShowPeerDetailsAsync(peer, chat.Id));
     }
 
-    private async Task ShowPeerDetailsAsync(PeerSyncService service, string id, string title)
+    private MaterialBottomSheet PeerSheet(string title)
+    {
+        var sheet = new MaterialBottomSheet("Sync Details", ReducedMotion);
+        sheet.Heading.Text = title;
+        sheet.Heading.TextWrapping = TextWrapping.Wrap;
+        sheet.Heading.MaxLines = 2;
+        sheet.Heading.TextTrimming = TextTrimming.CharacterEllipsis;
+        sheet.Footer.Margin = new Thickness(24, 16, 24, 0);
+        return sheet;
+    }
+
+    private static Border PeerCard(Control content)
+    {
+        var card = new Border { Name = "PeerSummaryCard", Margin = new Thickness(24, 0),
+            Padding = new Thickness(16, 12), CornerRadius = new CornerRadius(16), Child = content };
+        card.Bind(Border.BackgroundProperty, card.GetResourceObservable("SurfaceHigh"));
+        return card;
+    }
+
+    private async Task ShowPeerDetailsAsync(PeerSyncService service, string id)
     {
         if (_pageDialog != null || service != _peer || _runtime.Store.NewChatSync.Pair is not { } pair) return;
         SyncItem item;
         try { item = (await service.ManagedChatsAsync(pair)).Single(x => x.Id == id); }
         catch (Exception) { Notice(Get("Storage unavailable")); return; }
-        if (_pageDialog != null || service != _peer || item.Deleted > 0 || item.Evicted) return;
-        var dialog = new WebPageDialog(Get("Sync Details"), ReducedMotion, scaleFromCenter: true);
-        var description = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 22 };
+        if (_pageDialog != null || service != _peer || item.Deleted > 0 || item.Evicted ||
+            _runtime.Store.NewChatSync.Pair != pair || service.Details(id) == null) return;
+        var dialog = PeerSheet(PeerTitle(item));
+        var device = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
+            Margin = new Thickness(0, 0, 16, 0) };
+        device.Children.Add(SettingsControls.Glyph(VoiceIcons.PhoneAndroid, 18));
+        device.Children.Add(new TextBlock { Text = _runtime.Store.NewChatSync.Device, FontSize = 14,
+            FontWeight = FontWeight.Medium, LineHeight = 20 });
+        var status = new TextBlock { Name = "PeerDelivery", FontSize = 14, LineHeight = 20,
+            FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
+        var spinner = new WebCircularProgress(14, 2, ReducedMotion) { Margin = new Thickness(0, 0, 6, 0) };
+        spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        var check = SettingsControls.Glyph(RoundedIcons.Check, 16);
+        check.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
+        check.Margin = new Thickness(0, 0, 4, 0);
+        var delivery = new DockPanel { Children = { check, spinner, status } };
+        var header = new WrapPanel { Children = { device, delivery } };
+        var description = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20 };
         description.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
+        dialog.Section.Children.Add(PeerCard(new StackPanel { Spacing = 6, Children = { header, description } }));
         var retry = MaterialControls.DialogAction(Get("Retry"), "RetryPeerChat");
         var done = MaterialControls.DialogAction(Get("Close"), "ClosePeerDetails");
         done.Click += (_, _) => dialog.Dismiss();
         retry.Click += (_, _) => service.Retry(id);
-        dialog.Section.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.Medium,
-            TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 8) });
-        dialog.Section.Children.Add(description);
         AddPeerActions(dialog, item);
         dialog.Footer.Children.Add(retry);
         dialog.Footer.Children.Add(done);
@@ -86,29 +117,26 @@ public partial class MainWindow
         void Refresh()
         {
             var state = service.Details(id);
-            retry.IsVisible = state != null && service.Enabled && state.Status is not ("Paused" or "Synced" or "Syncing" or "Transferring attachments");
-            if (state == null) { description.Text = Get("On this device"); return; }
-            var lines = new List<string>
+            if (state == null || service != _peer || _runtime.Store.NewChatSync.Pair != pair)
             {
-                _runtime.Store.NewChatSync.Device ?? "",
-                PeerSubtitle(service, id, PeerScope.Full)
-            };
+                dialog.Dismiss();
+                return;
+            }
+            retry.IsVisible = service.Enabled && state.CanRetry;
+            check.IsVisible = state.Status == "Synced";
+            spinner.IsVisible = state.Status is "Syncing" or "Transferring attachments";
+            string label = PeerStateLabel(state);
+            status.Text = Get(label);
+            TintPeerLabel(status, label, highlightSuccess: true);
+            var lines = new List<string>();
             if (state.LastSynced is { } time)
                 lines.Add(Get("Last confirmed: %1$s").Replace("%1$s", time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
             if (state.Files is > 0 && state.Bytes is long bytes)
-                lines.Add(Get("Attachments") + $" · {state.Files} · {bytes / 1048576d:0.##} MiB");
-            string? issue = state.Failure switch
-            {
-                "busy" => "Waiting for generation to finish",
-                "media" => "Attachment unavailable",
-                "limit" => "Chat exceeds sync limits",
-                "unsupported" => "Unsupported chat history",
-                _ when state.Status == "Sync blocked" => "Could not update sharing. Check that the chat has finished and all files are available.",
-                _ when state.Status == "Waiting for phone" => "Waiting for phone",
-                _ => null
-            };
-            if (issue != null && Get(issue) != Get(state.Status)) lines.Add(Get(issue));
+                lines.Add(Get("Attachments") + $" · {state.Files} · {StorageBytes(bytes)}");
+            if (label == "Sync blocked")
+                lines.Add(Get("Could not update sharing. Check that the chat has finished and all files are available."));
             description.Text = string.Join("\n", lines);
+            description.IsVisible = lines.Count > 0;
         }
         void Changed() => Dispatcher.UIThread.Post(() => { if (_pageDialog == dialog) Refresh(); });
         service.Changed += Changed;

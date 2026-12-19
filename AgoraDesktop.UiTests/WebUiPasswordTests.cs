@@ -11,17 +11,18 @@ internal sealed partial class WindowTests
     [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     private static extern bool PostMessage(nint hwnd, uint message, nuint key, nint data);
 
+    private async Task Snapshot(string label)
+    {
+        if (Environment.GetEnvironmentVariable("AGORA_UI_SCREENSHOTS") is not { Length: > 0 } directory) return;
+        await Task.Delay(450);
+        Directory.CreateDirectory(directory);
+        using var snapshot = new RenderTargetBitmap(PixelSize.FromSize(window.Bounds.Size, 1));
+        snapshot.Render(window);
+        snapshot.Save(Path.Combine(directory, $"{label}-{window.Width}.png"), PngBitmapEncoderOptions.Default);
+    }
+
     private async Task WebUiPasswordAsync(bool narrow)
     {
-        async Task Snapshot(string label)
-        {
-            if (Environment.GetEnvironmentVariable("AGORA_UI_SCREENSHOTS") is not { Length: > 0 } directory) return;
-            await Task.Delay(450);
-            Directory.CreateDirectory(directory);
-            using var snapshot = new RenderTargetBitmap(PixelSize.FromSize(window.Bounds.Size, 1));
-            snapshot.Render(window);
-            snapshot.Save(Path.Combine(directory, $"{label}-{window.Width}.png"), PngBitmapEncoderOptions.Default);
-        }
         await UntilAsync(() => !Find<DesktopSettingsNavigation>("SettingsNavigation").IsTransitioning, "Sync page settled");
         if (narrow) Click("SettingsBack");
         string nav = narrow ? "SettingsHomewebui" : "SettingsNavwebui";
