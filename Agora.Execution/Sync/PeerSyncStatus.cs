@@ -43,6 +43,7 @@ public sealed partial class PeerSyncService
             {
                 var grant = x.Value;
                 string status = !Enabled || grant.Paused ? "Paused" :
+                    Status == "Update both devices to sync" ? Status :
                     offline && grant.State is not ("Transferring attachments" or "Syncing")
                         ? "Waiting for phone" : grant.State == "Synced" && lifePending.Contains(grant.Root)
                             ? "Some chats pending" : grant.State;

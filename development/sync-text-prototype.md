@@ -136,9 +136,10 @@ the older session format cannot exchange chats with the updated application.
   subagent conversations, automation ownership and active workers remain local.
   New shares and edits preserve tool arguments and results, including paths
   or secrets embedded in the text. Runtime logs, independent credentials and
-  request headers stay local. Previously filtered publications keep their
-  original identities and content until edited. Update both endpoints before
-  sharing raw traces because older readers may reject them.
+  request headers stay local. Previously filtered publications retain their
+  identity. A surviving original can enrich them only when its legacy
+  projection matches the committed version exactly. Both commitments survive
+  branch deletion so delayed copies cannot resurrect or fork the old message.
 - Existing branch selection,
   credentials, drafts, prompts, attachment paths, provider continuation data, model
   configuration and execution state stay local. All selected text, including
@@ -149,9 +150,11 @@ the older session format cannot exchange chats with the updated application.
   Removed branches and their late descendants stay hidden on replay.
   Other branches can continue syncing.
 
-## Prototype exchange
+## Two-device CRDT exchange
 
-The signed session transcript uses hello version 2. Each side exchanges
+The signed session transcript uses hello version 3. A different version
+stops the session before either side can exchange or apply changes. Both
+devices must update. The existing enrollment stays valid. Each side exchanges
 lifecycle records before either history stream, Android first. Within the
 authenticated channel frame 11 requests a page of explicitly reopened roots.
 Frame 12 carries a signed record of kind 8 binding roster, root and SHA-256
@@ -164,7 +167,7 @@ lost on restart. A new root requires a committed history before its active
 metadata can be acknowledged. Deletion evidence can arrive before history.
 
 The two-member roster hash identifies the pair. The current implementation
-uses restricted direct exchange with a complete signed snapshot per sender.
+uses direct exchange with a signed generation inventory per changed root.
 Each side signs its own two-reader scope assertion for that root. There is
 no scope change, ancestry reconciliation or forwarding in this profile.
 These assertions cannot be used as a multi-device grant chain. The Android
@@ -192,7 +195,55 @@ root, format and graph. State 1 is returned after a successful store commit
 or verified duplicate. A rejected root remains pending. A new transport
 session can repeat the exchange without replaying any user action.
 
-Format 1 in this test profile uses deterministic CBOR arrays. Identifiers
+### Immutable changes
+
+The journal consists of committed native runs and messages, portable identity
+commitments, structured details and retained removal facts. The durable
+frontier is the set of present facts, never the maximum observed counter.
+A restart can reconstruct that set and re-advertise it without a second copy
+of the chat database. The delivery cursor and cached acknowledgments are
+disposable. Every local revision changes its own record digest. A different
+message under a sealed identity fails validation except for verified legacy
+enrichment. A real edit creates a new generation identity.
+
+The signed kind 3 record commits to the format 3 inventory by length and
+digest. Each immutable record consists of a run and its messages sorted by
+portable ID. The exact body and structured detail bytes participate in its
+digest. The inventory lists these records by portable run ID. File entries
+are ordered by digest. Zero in the encoded length field means that an old
+missing file has no known length. Otherwise the field is the byte count plus
+one, including for empty files.
+
+```cddl
+inventory = [3, root: id, title: tstr, changes: [1*4096 [id, uint]],
+             media: [*1024 [id, uint, bool]]]
+change = [run, [*8192 detailed-message]]
+request = [14, signed-edit-id: id, [1*128 id]]
+```
+
+Request only missing digests from the authorized offer, once each. Frame 10
+carries contiguous chunks keyed by the requested digest. Recheck access for
+each chunk. Reuse exact local records under the same root. A bounded private
+inbox stages incomplete pages for one transfer per pair. Retain only a
+verified prefix after interruption and require a fresh signed offer on resume.
+Reassemble and validate both dependency graphs before committing the join.
+Arrival order does not select a branch. The receiver may commit a complete
+history before the files arrive. Missing content never satisfies a file
+request. A subsequent offer can repair file bindings without rewriting the
+conversation or creating another generation. Failure 9/3 keeps the item
+pending for repair. A full receipt requires all offered files.
+
+Title and pin are independent multi-value registers. Keep non-dominated
+candidate writes with their original two-device clocks. The projected clock
+is only used to create later writes. An automatic title cannot retire a
+manual candidate. Among concurrent manual names choose the ordinal minimum
+and retain the alternative. Concurrent unpin wins. A later user action
+observing the alternatives resolves them. A legacy aggregate without
+candidates is one compacted event.
+
+### Row encoding
+
+Format 1 in the historical profile uses deterministic CBOR arrays. Identifiers
 are 32-byte strings. Rows sort by unsigned ID bytes. Text bodies are strict
 UTF-8 byte strings. Times are epoch milliseconds. Integers use the shortest
 unsigned representation.
@@ -209,16 +260,11 @@ Run status values in order are completed, stopped and failed. Message
 roles are user, model and error. Message statuses are success, stopped and
 error. Run and message parent graphs are checked independently. The database
 maps wire IDs to fresh local IDs and persists commitments to immutable fields.
-The existing conversation plus its binding supplies pending additions after
-restart. There is no separate incremental outbox yet. Crash-safe multipart
-delivery and signed incremental edit history must precede wider rollout.
-Do not silently reinterpret prototype payloads when extending this format.
 
-## Full-tree exchange and ongoing delivery
+## Materialization and ongoing delivery
 
-Format 2 uses a separate inventory discriminator (3). The signed edit binds
-the pair, root, scope and a deterministic CBOR descriptor with the SHA-256
-and length of the tree. A full tree uses the format 1 row layout with a
+The local graph validator reconstructs format 2 from the format 3 records.
+A full tree uses the format 1 row layout with a
 nullable UTF-8 detail byte string appended to each message, a leading
 version 2 and a final ordered list of file digest and size pairs. Details
 use allowlisted JSON with portable message links and media references

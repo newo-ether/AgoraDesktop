@@ -324,6 +324,7 @@ public partial class MainWindow
         string key = status switch
         {
             "Attachment unavailable" or "Chat exceeds sync limits" or "Unsupported chat history" or
+            "Update both devices to sync" or
             "Check sharing on the other device" or "The other device could not apply this chat" or
             "Sync blocked" or "Connection failed" or "Storage unavailable" => "Error",
             "Syncing" or "Transferring attachments" or "Connecting" => "Primary",

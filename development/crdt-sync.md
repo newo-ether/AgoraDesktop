@@ -211,7 +211,7 @@ encrypted backup profile. Ordinary exports keep their existing behavior.
 | Todo, Goal, plan and Compact | Sync conversation state and immutable historical snapshots. Keep each summary bound to its exact source path and covered inputs. |
 | Attachments and tool results | Automatically sync text, permitted thumbnails and small attachments. Fetch large originals on demand. Let the user configure download policy. A preview never proves the original is available. Never send a device-local path as a transferable attachment. |
 | Open branch, scroll, unread, drafts, local indexes and embeddings | Device-local. An explicit handoff can point at a path without changing another device's current view. |
-| Credentials, device paths, execution grants, Shell confirmation, pending tool calls, task triggers and live workers | Stay with their owner. Historical descriptions and outcomes cannot restore authority. |
+| Independent credentials, runtime file handles, execution grants, Shell confirmation, pending actions, task triggers and live workers | Stay with their owner. Historical descriptions and outcomes cannot restore authority. |
 | Presence, streaming previews and progress | Transient, read-only and replaceable. Discard stale previews after terminal history arrives. |
 
 Sharing must not silently export a larger resource through an indirect reference.
@@ -220,6 +220,39 @@ the recipient access to that resource. Before sharing, distinguish referenced
 resources from content already embedded in the conversation. Explain any
 unavailable content. Opening history remains possible when a model is absent.
 If an input required for a new request is missing, stop and offer a choice.
+
+### Native agent trace invariant
+
+For every shared branch, the receiver must store the full settled agent trace
+using the same native conversation, run, message, segment and attachment
+records as a locally generated turn. The chat renderer, tool detail sheet,
+search and subsequent context builder must consume the ordinary local records.
+No sync-only transcript renderer, synthetic assistant paragraph, flattened tool
+summary or imported-message badge may substitute for these records.
+
+Preserve the order and identity relationships of inputs, candidates, thoughts,
+reasoning titles, assistant segments, tool rounds, call identifiers, display
+targets, names, arguments, structured and plain results, summaries, errors,
+timings, transcriptions, citations, generated media, compact boundaries and
+attachments. Preserve the actual text, including whitespace, JSON strings,
+paths and credential-like substrings inside shared content. Never redact,
+truncate or paraphrase it on the synchronization path. A user choosing to
+share a conversation also shares sensitive text that appears inside its trace.
+Never guess missing content from an older filtered record.
+
+Local row IDs, managed file locations and indexes may differ. Remap every
+reference consistently. Preserve the original file bytes and verify the
+digest before binding them. A missing file can remain pending independently
+of the trace. A path in historical text grants no filesystem access.
+Do not replicate request headers, separate credentials, diagnostic logs,
+provider session secrets or executable permissions. Replaying history can
+never resume an agent or execute a tool.
+
+For acceptance, compare a native turn with the same turn after Android to
+Windows and Windows to Android transfer, restart and replay. Normalize only
+local identities, storage locations and device-local state. Compare all
+portable fields and file digests. A missing field, changed argument, duplicate
+branch or new execution fails the check.
 
 ## 5. Conflict rules
 

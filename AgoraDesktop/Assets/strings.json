@@ -12480,6 +12480,19 @@
     "zh": "另一台设备未能合并此对话",
     "zh-Hant": "另一部裝置未能合併此對話"
   },
+  "Update both devices to sync": {
+    "ar": "حدّث التطبيق على كلا الجهازين للمزامنة",
+    "de": "Zum Synchronisieren beide Geräte aktualisieren",
+    "es": "Actualiza ambos dispositivos para sincronizar",
+    "fr": "Mettez à jour les deux appareils pour synchroniser",
+    "ja": "両方の端末のアプリを更新してください",
+    "ko": "동기화하려면 두 기기의 앱을 업데이트하세요",
+    "pt-BR": "Atualize os dois dispositivos para sincronizar",
+    "ru": "Обновите приложение на обоих устройствах для синхронизации",
+    "vi": "Cập nhật cả hai thiết bị để đồng bộ",
+    "zh": "请更新两台设备上的应用以继续同步",
+    "zh-Hant": "請更新兩部裝置上的應用程式以繼續同步"
+  },
   "Shared only": {
     "ar": "المشتركة فقط",
     "de": "Nur geteilte",

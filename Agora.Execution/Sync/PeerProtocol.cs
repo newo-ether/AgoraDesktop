@@ -7,6 +7,8 @@ using static Agora.Execution.Sync.Wire;
 
 namespace Agora.Execution.Sync;
 
+internal sealed class PeerUpgradeRequired() : Exception("Update both devices to sync");
+
 internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream, CancellationToken token,
     string? staging = null, Action<string, string>? progress = null,
     Func<string, SyncChat?>? cached = null, Func<string, bool>? canReceiveFull = null, PeerInventory? inventory = null,
@@ -72,8 +74,9 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
     internal async Task AuthenticateSession()
     {
         var hello = ArrayOf(await Next(), 7);
-        Expect(hello, new object[] { 1, 2, 0, owner, remote, Bytes(hello[5]), roster });
-        object[] reply = [1, 2, 1, owner, local, PeerIdentity.Random(), roster];
+        if (Number(hello[1]) != 3) throw new PeerUpgradeRequired();
+        Expect(hello, new object[] { 1, 3, 0, owner, remote, Bytes(hello[5]), roster });
+        object[] reply = [1, 3, 1, owner, local, PeerIdentity.Random(), roster];
         await Send(reply);
         var session = Hash(Domain("session", hello, reply));
         var proof = ArrayOf(await Next(), 2);
@@ -100,16 +103,20 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             if (chat is null) { progress?.Invoke(key, unavailable(key)); complete = false; continue; }
             if (!allowed(chat.Root)) { complete = false; continue; }
             byte[] payload;
-            try { payload = TextPayload.Serialize(chat); }
+            RunJournal journal;
+            try
+            {
+                journal = RunJournal.Capture(chat);
+                payload = journal.Manifest();
+            }
             catch (InvalidDataException) { progress?.Invoke(key, "Sync blocked"); complete = false; continue; }
             var root = Convert.FromHexString(chat.Root);
             var scope = identity.Record(Scope(root));
             var scopeId = Hash(Pack(scope));
-            var edit = identity.Record(3, root, scopeId, Array.Empty<object>(), chat.Full ? 2 : 1,
-                chat.Full ? Encode(Hash(payload), payload.Length) : payload);
+            var edit = identity.Record(3, root, scopeId, Array.Empty<object>(), 3, Encode(Hash(payload), payload.Length));
             var editId = Hash(Pack(edit));
             await Send(5, 1, root, new object[] { scopeId });
-            await Send(5, chat.Full ? 3 : 2, root, new object[] { editId });
+            await Send(5, 3, root, new object[] { editId });
             var response = await Next();
             bool requested = response.Length == 2 && Number(response[0]) == 6;
             if (requested)
@@ -119,18 +126,16 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                 progress?.Invoke(key, "Syncing");
                 await Send(7, scope);
                 await Send(7, edit);
-                if (chat.Full)
-                {
-                    await SendTree(editId, payload, () => allowed(key));
-                    response = await ServeFiles(chat, editId, () => allowed(key));
-                }
-                else response = await Next();
+                await SendTree(editId, payload, () => allowed(key));
+                response = await ServeChanges(chat, journal, editId, () => allowed(key));
             }
             if (Number(response[0]) == 9)
             {
-                bool refused = Number(response[1]) == 2;
-                Expect(response, new object[] { 9, refused ? 2 : 1, editId });
-                progress?.Invoke(key, refused ? "Peer not sharing" : requested ? "Peer rejected" : "Generation active");
+                var code = Number(response[1]);
+                Check(code is 1 or 2 || code == 3 && requested);
+                Expect(response, new object[] { 9, code, editId });
+                progress?.Invoke(key, code == 3 ? "Missing attachment" : code == 2 ? "Peer not sharing" :
+                    requested ? "Peer rejected" : "Generation active");
                 complete = false;
                 continue;
             }
@@ -167,9 +172,8 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             Expect(header, new object[] { 5, 1, root, new object[] { scopeId } });
             var offer = ArrayOf(await Next(), 4);
             var id = Bytes(ArrayOf(offer[3], 1)[0]);
-            bool full = Number(offer[1]) == 3;
-            Expect(offer, new object[] { 5, full ? 3 : 2, root, new object[] { id } });
-            if (full && canReceiveFull?.Invoke(key) != true)
+            Expect(offer, new object[] { 5, 3, root, new object[] { id } });
+            if (canReceiveFull?.Invoke(key) != true)
             {
                 await Send(9, 2, id);
                 progress?.Invoke(key, "Sync blocked");
@@ -191,18 +195,13 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                 Expect(await Transfer(scopeId), Scope(root));
                 var edit = ArrayOf(await Transfer(id), 6);
                 var body = Bytes(edit[5], -1);
-                Expect(edit, new object[] { 3, root, scopeId, Array.Empty<object>(), full ? 2 : 1, body });
-                if (full) body = await ReceiveTree(id, body);
+                Expect(edit, new object[] { 3, root, scopeId, Array.Empty<object>(), 3, body });
+                body = await ReceiveTree(id, body);
                 bool accepted;
                 string reason = "Sync blocked";
                 try
                 {
-                    var incoming = await FetchFiles(TextPayload.Parse(body, root, full), id);
-                    try { accepted = apply(incoming); }
-                    finally
-                    {
-                        foreach (var file in incoming.Blobs ?? []) File.Delete(file.Path);
-                    }
+                    accepted = await ReceiveChanges(root, id, body, apply);
                 }
                 catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or ArgumentException)
                 {
@@ -219,7 +218,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                 if (!accepted)
                 {
                     progress?.Invoke(key, reason);
-                    await Send(9, 1, id);
+                    await Send(9, reason == "Missing attachment" ? 3 : 1, id);
                     complete = false;
                     continue;
                 }

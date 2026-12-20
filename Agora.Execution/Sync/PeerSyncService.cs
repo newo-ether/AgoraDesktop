@@ -223,6 +223,7 @@ public sealed partial class PeerSyncService : IDisposable
                 {
                     await Exchange(client, identity, inventory, deadline.Token);
                 }
+                catch (PeerUpgradeRequired) { Publish(token, "Update both devices to sync"); }
                 catch (Exception) when (!token.IsCancellationRequested)
                 {
                     Publish(token, "Connection failed");
@@ -293,7 +294,7 @@ public sealed partial class PeerSyncService : IDisposable
         Agora.Runtime.Sync.SyncChat? Export(string root)
         {
             string? reason = null;
-            var tree = store.ExportSyncRoot(pair, root, code => reason = code);
+            var tree = store.ExportSyncRoot(pair, root, code => reason = code, allowPendingMedia: true);
             exchange.RecordExport(root, tree, reason);
             return tree;
         }
@@ -311,7 +312,7 @@ public sealed partial class PeerSyncService : IDisposable
             {
                 token.ThrowIfCancellationRequested();
                 if (!store.CanSyncRoot(pair, chat.Root)) return false;
-                changed = store.ApplySync(pair, chat.Full ? chat : chat with { Full = true });
+                changed = store.ApplySync(pair, chat, allowPendingMedia: true);
             }
             if (changed) HistoryChanged?.Invoke();
             return true;

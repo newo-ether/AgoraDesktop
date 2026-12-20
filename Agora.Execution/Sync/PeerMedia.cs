@@ -38,12 +38,26 @@ internal sealed partial class PeerProtocol
         return body;
     }
 
-    private async Task<object?[]> ServeFiles(SyncChat chat, byte[] edit, Func<bool> allowed)
+    private async Task<object?[]> ServeChanges(SyncChat chat, RunJournal journal, byte[] edit, Func<bool> allowed)
     {
-        var files = (chat.Blobs ?? []).ToDictionary(f => f.Hash);
+        var files = (chat.Blobs ?? []).Where(f => f.Path.Length > 0).ToDictionary(f => f.Hash);
+        var offered = journal.Records;
         while (true)
         {
             var request = await Next();
+            if (Number(request[0]) == 14)
+            {
+                Expect(ArrayOf(request, 3)[1], edit);
+                var changes = ArrayOf(request[2]);
+                Check(changes.Length is > 0 and <= PeerInventory.PageSize);
+                foreach (var value in changes)
+                {
+                    var key = Bytes(value);
+                    if (!offered.Remove(Hex(key), out var data)) throw Bad();
+                    await SendTree(key, data, allowed);
+                }
+                continue;
+            }
             if (Number(request[0]) != 11) return request;
             var digest = Bytes(ArrayOf(request, 3)[2]);
             Expect(request, new object[] { 11, edit, digest });
@@ -106,6 +120,11 @@ internal sealed partial class PeerProtocol
     internal static void PruneIncoming(string directory, IReadOnlySet<string>? keep = null)
     {
         if (!Directory.Exists(directory) || File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint)) return;
+        if (keep == null)
+        {
+            try { File.Delete(Path.Combine(directory, ChangeInbox.Name)); }
+            catch (IOException) { /* An active worker still owns this inbox. */ }
+        }
         foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.part"))
         {
             if (file.Name.Length != 69 || !file.Name[..64].All(char.IsAsciiHexDigitLower) ||
@@ -113,6 +132,47 @@ internal sealed partial class PeerProtocol
             try { file.Delete(); }
             catch (IOException) { /* An exchange may still be unwinding after a pause. */ }
         }
+    }
+
+    private async Task<bool> ReceiveChanges(byte[] root, byte[] edit, byte[] manifest, Func<SyncChat, bool> apply)
+    {
+        var local = cached?.Invoke(Hex(root));
+        var journal = RunJournal.Open(manifest, root, local);
+        using (var inbox = journal.Missing().Length > 1 ? new ChangeInbox(staging ?? throw Bad(), root, journal) : null)
+        {
+            foreach (var page in journal.Missing().Chunk(PeerInventory.PageSize))
+            {
+                await Send(14, edit, page.Select(n => Convert.FromHexString(n.Hash)).ToArray());
+                foreach (var need in page)
+                {
+                    var key = Convert.FromHexString(need.Hash);
+                    var data = await ReceiveTree(key, Encode(key, need.Length));
+                    journal.Receive(need, data);
+                    inbox?.Append(data);
+                }
+                inbox?.Checkpoint();
+            }
+            inbox?.Complete();
+        }
+        var history = journal.Materialize();
+        if (!apply(history)) return false;
+        var have = (local?.Blobs ?? []).Where(b => b.Path.Length > 0).Select(b => b.Hash).ToHashSet();
+        var missing = history.Blobs!.Where(b => !have.Contains(b.Hash) && journal.Available.Contains(b.Hash)).ToArray();
+        if (missing.Length > 0)
+        {
+            // History is already durable. The peer can resume interrupted file transfers independently.
+            var received = await FetchFiles(history with { Blobs = missing }, edit);
+            try
+            {
+                var ready = received.Blobs!.ToDictionary(b => b.Hash);
+                if (!apply(history with { Blobs = history.Blobs!.Select(b => ready.GetValueOrDefault(b.Hash, b)).ToArray() }))
+                    return false;
+            }
+            finally { foreach (var file in received.Blobs!) File.Delete(file.Path); }
+        }
+        if (history.Blobs!.Any(b => !journal.Available.Contains(b.Hash)))
+            throw new Agora.Storage.SqliteConversationStore.SyncUnavailableException("Pending sync file.", "media");
+        return true;
     }
 
     private async Task<SyncChat> FetchFiles(SyncChat chat, byte[] edit)
@@ -124,7 +184,6 @@ internal sealed partial class PeerProtocol
         Check(!File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint));
         PruneIncoming(directory, chat.Blobs.Select(b => b.Hash + ".part").ToHashSet());
         var result = new List<SyncBlob>();
-        var existing = cached?.Invoke(chat.Root)?.Blobs?.ToDictionary(b => b.Hash);
         foreach (var blob in chat.Blobs)
         {
             token.ThrowIfCancellationRequested();
@@ -132,12 +191,6 @@ internal sealed partial class PeerProtocol
             if (File.Exists(path)) Check(!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint));
             using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             var digest = Convert.FromHexString(blob.Hash);
-            if (file.Length != blob.Size && existing?.TryGetValue(blob.Hash, out var local) == true &&
-                local.Size == blob.Size && File.Exists(local.Path))
-            {
-                using var source = File.OpenRead(local.Path);
-                if (source.Length == blob.Size) await source.CopyToAsync(file, token);
-            }
             file.Position = 0;
             if (file.Length != blob.Size || !Same(await SHA256.HashDataAsync(file, token), digest))
             {

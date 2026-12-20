@@ -117,6 +117,7 @@ public sealed class WebConversationRow : Grid
     }
 
     private bool IsFailure => _syncState is "Sync blocked" or "Attachment unavailable" or
+        "Update both devices to sync" or
         "Check sharing on the other device" or "The other device could not apply this chat" or
         "Unsupported chat history" or "Chat exceeds sync limits" or "Storage unavailable";
 
