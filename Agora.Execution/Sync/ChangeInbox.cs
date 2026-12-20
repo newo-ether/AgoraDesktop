@@ -24,7 +24,7 @@ internal sealed class ChangeInbox : IDisposable
             var missing = journal.Missing().ToDictionary(n => n.Hash);
             var header = new byte[32];
             long keep = 0;
-            if (file.Length >= 32 && file.Length <= TreeLimit + 4 * 4096 + 32)
+            if (file.Length >= 32 && file.Length <= RunJournal.JournalLimit + 4 * 4096 + 32)
             {
                 file.ReadExactly(header);
                 if (Same(header, root))
@@ -35,7 +35,7 @@ internal sealed class ChangeInbox : IDisposable
                     {
                         file.ReadExactly(prefix);
                         int length = BinaryPrimitives.ReadInt32BigEndian(prefix);
-                        if (length <= 0 || length > file.Length - file.Position) break;
+                        if (length <= 0 || length > TreeLimit || length > file.Length - file.Position) break;
                         var data = new byte[length];
                         file.ReadExactly(data);
                         if (!missing.Remove(Hex(Hash(data)), out var need) || need.Length != length) break;

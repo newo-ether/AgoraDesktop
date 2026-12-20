@@ -314,7 +314,7 @@ public sealed partial class SqliteConversationStore
             !chat.Full && chat.Blobs is { Count: > 0 })
             throw new InvalidDataException("Invalid sync profile or history size.");
 
-        int remaining = chat.Full ? 12 * 1024 * 1024 : 384 * 1024;
+        int remaining = chat.Full ? 160 * 1024 * 1024 : 384 * 1024;
         void Count(string text, int limit)
         {
             int size = text is null || text.Length > limit ? limit + 1 : Encoding.UTF8.GetByteCount(text);

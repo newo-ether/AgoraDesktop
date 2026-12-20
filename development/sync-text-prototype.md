@@ -125,7 +125,7 @@ the older session format cannot exchange chats with the updated application.
   requires both pinned certificates, matching roster IDs and fresh signed
   session proofs. A missing ALPN result is a hard failure.
 - A pair can have more than 128 active roots. Each shared tree allows 4,096
-  terminal runs, 8,192 messages and 12 MiB of UTF-8 text and detail. Titles
+  terminal runs, 8,192 messages and 160 MiB of UTF-8 text, detail and Plan data. Titles
   and model labels each allow 4,096 UTF-8 bytes. Android additionally checks
   the materialized row size and the persisted segment budget.
 - The full profile carries settled messages, tool calls and results, portable
@@ -154,7 +154,7 @@ the older session format cannot exchange chats with the updated application.
 
 ## Two-device CRDT exchange
 
-The signed session transcript uses hello version 4. The generation manifest includes the [family records](sync-conversation-family.md). A different version
+The signed session transcript uses hello version 5. The generation manifest includes the [family records](sync-conversation-family.md). A different version
 stops the session before either side can exchange or apply changes. Both
 devices must update. The existing enrollment stays valid. Each side exchanges
 lifecycle records before either history stream, Android first. Within the
@@ -217,7 +217,7 @@ ancestors through both run and message links. Their verified portable IDs
 are rebound to fresh local rows in the same transaction. Explicit removals
 and their descendants remain excluded even when a late reply names them.
 
-The signed kind 3 record commits to the format 3 inventory by length and
+The signed kind 3 record commits to the format 5 inventory by length and
 digest. Each immutable record consists of a run and its messages sorted by
 portable ID. The exact body and structured detail bytes participate in its
 digest. The inventory lists these records by portable run ID. File entries
@@ -226,8 +226,10 @@ missing file has no known length. Otherwise the field is the byte count plus
 one, including for empty files.
 
 ```cddl
-inventory = [3, root: id, title: tstr, changes: [1*4096 [id, uint]],
-             media: [*1024 [id, uint, bool]]]
+inventory = [5, root: id, title: tstr, changes: [1*4096 [id, uint]],
+             media: [*1024 [id, uint, bool]],
+             members: [*256 [id, id / null, tstr, [*4096 id], bstr]],
+             snapshots: [*8192 [id, bstr]]]
 change = [run, [*8192 detailed-message]]
 request = [14, signed-edit-id: id, [1*128 id]]
 ```
@@ -274,7 +276,7 @@ maps wire IDs to fresh local IDs and persists commitments to immutable fields.
 
 ## Materialization and ongoing delivery
 
-The local graph validator reconstructs format 2 from the format 3 records.
+The local graph validator joins Run objects directly without serializing the full tree.
 A full tree uses the format 1 row layout with a
 nullable UTF-8 detail byte string appended to each message, a leading
 version 2 and a final ordered list of file digest and size pairs. Details
@@ -283,8 +285,21 @@ of the form `agora-media:<sha256>`. Managed storage paths stay inside the local
 adapter. Paths written into arguments, results or other trace text are literal
 content and survive unchanged, as required by the
 [native trace invariant](crdt-sync.md#native-agent-trace-invariant).
-Rows sort by portable ID and files by digest. The serialized tree is at most
-16 MiB. Individual transport frames still have a 1 MiB maximum.
+Rows sort by portable ID and files by digest. A Run and the manifest each
+have a 16 MiB ceiling. The combined encoded Run budget is 164 MiB including
+framing. Requests target 4 MiB per page, allowing one larger Run alone.
+Individual transport frames have a 1 MiB maximum and chunks carry up to 256 KiB.
+
+Each pair keeps replaceable per-root sent and received indexes in private
+staging. Each binds an authenticated edit ID to local revision stamps and
+wire digests and lengths. All exact message and Run fields participate.
+Confirm sent data only after verifying the signed receipt. Confirm received
+data only after the join and successful media handling. A matching received
+edit can skip a repeated join after restart only when the authorized live
+manifest matches byte for byte and no files are missing. Damaged or absent
+checkpoints cause recomputation. They never suppress a fresh request or
+replace local facts, removal barriers or authorization. No wall-clock
+cutoff or cached conversation body is needed.
 
 This two-party prototype uses direct requests on the authenticated session.
 A receiver can request each declared file once per offer. Each signed file

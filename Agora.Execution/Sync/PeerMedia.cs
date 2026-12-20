@@ -41,7 +41,6 @@ internal sealed partial class PeerProtocol
     private async Task<object?[]> ServeChanges(SyncChat chat, RunJournal journal, byte[] edit, Func<bool> allowed)
     {
         var files = (chat.Blobs ?? []).Where(f => f.Path.Length > 0).ToDictionary(f => f.Hash);
-        var offered = journal.Records;
         while (true)
         {
             var request = await Next();
@@ -53,7 +52,7 @@ internal sealed partial class PeerProtocol
                 foreach (var value in changes)
                 {
                     var key = Bytes(value);
-                    if (!offered.Remove(Hex(key), out var data)) throw Bad();
+                    var data = journal.Take(Hex(key));
                     await SendTree(key, data, allowed);
                 }
                 continue;
@@ -122,6 +121,13 @@ internal sealed partial class PeerProtocol
         if (!Directory.Exists(directory) || File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint)) return;
         if (keep == null)
         {
+            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.ack"))
+            {
+                if (file.Name.Length < 64 || file.Name[64..] is not (".received.ack" or ".sent.ack") ||
+                    !file.Name[..64].All(char.IsAsciiHexDigitLower) || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                try { file.Delete(); }
+                catch (IOException) { /* An active exchange may still own this checkpoint. */ }
+            }
             try { File.Delete(Path.Combine(directory, ChangeInbox.Name)); }
             catch (IOException) { /* An active worker still owns this inbox. */ }
         }
@@ -137,10 +143,12 @@ internal sealed partial class PeerProtocol
     private async Task<bool> ReceiveChanges(byte[] root, byte[] edit, byte[] manifest, Func<SyncChat, bool> apply)
     {
         var local = cached?.Invoke(Hex(root));
-        var journal = RunJournal.Open(manifest, root, local);
+        var checkpoint = new RunCheckpoint(staging, Hex(root), sent: false);
+        var journal = RunJournal.Open(manifest, root, local, checkpoint, edit);
+        if (journal.ConfirmedLocal) return true;
         using (var inbox = journal.Missing().Length > 1 ? new ChangeInbox(staging ?? throw Bad(), root, journal) : null)
         {
-            foreach (var page in journal.Missing().Chunk(PeerInventory.PageSize))
+            foreach (var page in journal.Pages())
             {
                 await Send(14, edit, page.Select(n => Convert.FromHexString(n.Hash)).ToArray());
                 foreach (var need in page)
@@ -172,6 +180,7 @@ internal sealed partial class PeerProtocol
         }
         if (history.Blobs!.Any(b => !journal.Available.Contains(b.Hash)))
             throw new Agora.Storage.SqliteConversationStore.SyncUnavailableException("Pending sync file.", "media");
+        journal.Confirm(checkpoint, edit);
         return true;
     }
 

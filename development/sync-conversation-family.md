@@ -1,8 +1,8 @@
 # Root conversation, subagents and Plan history
 
-**Two-device profile v4 · 2026-12-20 · Android, Desktop and their WebUI hosts**
+**Two-device profile v5 · 2026-12-20 · Android, Desktop and their WebUI hosts**
 
-The v4 signed hello carries the [generation inventory](sync-text-prototype.md)
+The v5 signed hello carries the [generation inventory](sync-text-prototype.md)
 plus member ownership, causal Plan heads and immutable Plan snapshots.
 Existing credentials, logs, runtime ownership and tool permissions
 remain outside shared history. No change to the one-phone, one-computer limit.
@@ -216,7 +216,7 @@ attachment reference while any retained history still depends on it.
    Reject incompatible older writers after migration. Rollback disables new
    exchanges and retains the new data for an upgraded reader.
 5. Apply v3 aggregate limits across the **whole tree** at first, including
-   4,096 settled runs, 8,192 messages, 12 MiB text and detail including Plan
+   4,096 settled runs, 8,192 messages, 160 MiB text and detail including Plan
    records, 1,024 unique files, 128 MiB per file and 512 MiB total media.
    Proposed initial bounds are 256 members including the root and 16 parent
    edges in a path, subject to both clients' resource tests. These bounds

@@ -74,9 +74,9 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
     internal async Task AuthenticateSession()
     {
         var hello = ArrayOf(await Next(), 7);
-        if (Number(hello[1]) != 4) throw new PeerUpgradeRequired();
-        Expect(hello, new object[] { 1, 4, 0, owner, remote, Bytes(hello[5]), roster });
-        object[] reply = [1, 4, 1, owner, local, PeerIdentity.Random(), roster];
+        if (Number(hello[1]) != 5) throw new PeerUpgradeRequired();
+        Expect(hello, new object[] { 1, 5, 0, owner, remote, Bytes(hello[5]), roster });
+        object[] reply = [1, 5, 1, owner, local, PeerIdentity.Random(), roster];
         await Send(reply);
         var session = Hash(Domain("session", hello, reply));
         var proof = ArrayOf(await Next(), 2);
@@ -104,9 +104,10 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             if (!allowed(chat.Root)) { complete = false; continue; }
             byte[] payload;
             RunJournal journal;
+            var checkpoint = new RunCheckpoint(staging, chat.Root, sent: true);
             try
             {
-                journal = RunJournal.Capture(chat);
+                journal = RunJournal.Capture(chat, checkpoint);
                 payload = journal.Manifest();
             }
             catch (InvalidDataException) { progress?.Invoke(key, "Sync blocked"); complete = false; continue; }
@@ -143,6 +144,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             }
             Expect(ArrayOf(response, 2)[0], 7);
             Expect(identity.Verified(ArrayOf(response[1], 2)), new object[] { 5, local, editId, 1 });
+            journal.Confirm(checkpoint, editId);
             progress?.Invoke(key, "Synced");
         }
         await Send(End);

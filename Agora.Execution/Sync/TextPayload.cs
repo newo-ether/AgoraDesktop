@@ -5,7 +5,7 @@ namespace Agora.Execution.Sync;
 
 internal static class TextPayload
 {
-    private static byte[] Id(string value)
+    internal static byte[] Id(string value)
     {
         var result = Convert.FromHexString(value);
         Check(result.Length == 32 && Hex(result) == value);
@@ -51,21 +51,8 @@ internal static class TextPayload
         Expect(fields[0], full ? 2 : 1);
         Expect(fields[1], root);
         var title = Str(fields[2]);
-        var runs = ArrayOf(fields[3]).Select(item =>
-        {
-            var r = ArrayOf(item, 5);
-            var state = Number(r[2]);
-            Check(state is >= 2 and <= 4);
-            return new SyncRun(Hex(Bytes(r[0])), OptionalId(r[1]), (int)state, Number(r[3]), Number(r[4]));
-        }).ToArray();
-        var messages = ArrayOf(fields[4]).Select(item =>
-        {
-            var m = ArrayOf(item, full ? 10 : 9);
-            Check(Number(m[4]) <= 2 && Number(m[5]) is >= 4 and <= 6);
-            return new SyncMessage(Hex(Bytes(m[0])), OptionalId(m[1]), Hex(Bytes(m[2])), Number(m[3]),
-                (int)Number(m[4]), (int)Number(m[5]), Number(m[6]), Utf8.GetString(Bytes(m[7], -1)),
-                m[8] is null ? null : Str(m[8]), !full || m[9] is null ? null : Utf8.GetString(Bytes(m[9], -1)));
-        }).ToArray();
+        var runs = ArrayOf(fields[3]).Select(ParseRun).ToArray();
+        var messages = ArrayOf(fields[4]).Select(item => ParseMessage(item, full)).ToArray();
         var blobs = full ? ArrayOf(fields[5]).Select(item =>
         {
             var entry = ArrayOf(item, 2);
@@ -78,5 +65,22 @@ internal static class TextPayload
         var chat = new SyncChat(Hex(root), title, runs, messages, full, blobs);
         Check(Same(Serialize(chat), body));
         return chat;
+    }
+
+    internal static SyncRun ParseRun(object? item)
+    {
+        var r = ArrayOf(item, 5);
+        var state = Number(r[2]);
+        Check(state is >= 2 and <= 4);
+        return new SyncRun(Hex(Bytes(r[0])), OptionalId(r[1]), (int)state, Number(r[3]), Number(r[4]));
+    }
+
+    internal static SyncMessage ParseMessage(object? item, bool full)
+    {
+        var m = ArrayOf(item, full ? 10 : 9);
+        Check(Number(m[4]) <= 2 && Number(m[5]) is >= 4 and <= 6);
+        return new SyncMessage(Hex(Bytes(m[0])), OptionalId(m[1]), Hex(Bytes(m[2])), Number(m[3]),
+            (int)Number(m[4]), (int)Number(m[5]), Number(m[6]), Utf8.GetString(Bytes(m[7], -1)),
+            m[8] is null ? null : Str(m[8]), !full || m[9] is null ? null : Utf8.GetString(Bytes(m[9], -1)));
     }
 }

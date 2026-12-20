@@ -9,7 +9,41 @@ namespace Agora.Execution.Sync;
 internal sealed class RunJournal
 {
     internal readonly record struct Need(string Hash, long Length);
-    internal readonly Dictionary<string, byte[]> Records = new(StringComparer.Ordinal);
+    internal const long JournalLimit = 164L * 1024 * 1024;
+    private sealed class Revision(SyncRun run, SyncMessage[] rows)
+    {
+        public SyncRun Run => run;
+        public SyncMessage[] Rows => rows;
+        private string? stamp;
+        public string Stamp => stamp ??= Hex(Hash(Data(true)));
+
+        public byte[] Data(bool compact = false)
+        {
+            byte[] Field(string value)
+            {
+                var bytes = Utf8.GetBytes(value);
+                return compact ? Hash(bytes) : bytes;
+            }
+            static byte[]? Parent(string? value) => value == null ? null : TextPayload.Id(value);
+            object?[] header = [TextPayload.Id(run.Id), Parent(run.ParentId), run.Status, run.StartedAt, run.EndedAt];
+            return Pack(new object[] { header, rows.Select(m => new object?[] {
+                TextPayload.Id(m.Id), Parent(m.ParentId), TextPayload.Id(m.RunId), m.Sequence,
+                m.Role, m.Status, m.Timestamp, Field(m.Text), m.Model, m.Detail == null ? null : Field(m.Detail)
+            }).ToArray() }, true);
+        }
+    }
+
+    private readonly Dictionary<string, Revision> records = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Need> index = new(StringComparer.Ordinal);
+    private int receivedRows;
+    internal int EncodedCount { get; private set; }
+    internal void Confirm(RunCheckpoint checkpoint, byte[] edit)
+    {
+        Check(index.Count == order.Count);
+        checkpoint.Confirm(edit, index);
+    }
+    internal byte[] Record(string key) => records[key].Data();
+    internal byte[] Take(string key) => records.Remove(key, out var value) ? value.Data() : throw Bad();
     private readonly List<Need> order = [];
     private readonly List<SyncBlob> files = [];
     internal HashSet<string> Available { get; } = new(StringComparer.Ordinal);
@@ -19,27 +53,33 @@ internal sealed class RunJournal
     private readonly string title;
     private RunJournal(string root, string title) => (this.root, this.title) = (root, title);
 
-    public static RunJournal Capture(SyncChat chat)
+    public static RunJournal Capture(SyncChat chat, RunCheckpoint? checkpoint = null)
     {
-        Check(chat.Full);
+        Check(chat.Full && chat.Runs.Count is > 0 and <= 4096 && chat.Messages.Count is > 0 and <= 8192);
         var journal = new RunJournal(chat.Root, chat.Title)
         {
             members = (chat.Members ?? []).OrderBy(m => m.Id, StringComparer.Ordinal).ToArray(),
             snapshots = chat.Snapshots?.ToDictionary() ?? []
         };
-        var graph = Decode(TextPayload.Serialize(chat with { Blobs = [] }), true);
-        var messages = ArrayOf(graph[4]).Select(x => ArrayOf(x, 10)).ToLookup(x => Hex(Bytes(x[2])));
-        int count = 0;
-        foreach (var run in ArrayOf(graph[3]))
+        var known = checkpoint?.Load() ?? [];
+        var messages = chat.Messages.OrderBy(m => m.Id, StringComparer.Ordinal)
+            .GroupBy(m => m.RunId).ToDictionary(g => g.Key, g => g.ToArray());
+        foreach (var run in chat.Runs.OrderBy(r => r.Id, StringComparer.Ordinal))
         {
-            var rows = messages[Hex(Bytes(ArrayOf(run, 5)[0]))].ToArray();
-            count += rows.Length;
-            var payload = Pack(new object?[] { run, rows }, true);
-            var digest = Hex(Hash(payload));
-            Check(journal.Records.TryAdd(digest, payload));
-            journal.order.Add(new(digest, payload.Length));
+            if (!messages.Remove(run.Id, out var rows)) throw Bad();
+            Check(rows.Sum(m => (long)m.Text.Length + (m.Detail?.Length ?? 0) + (m.Model?.Length ?? 0)) <= TreeLimit);
+            var revision = new Revision(run, rows);
+            if (!known.TryGetValue(revision.Stamp, out var need))
+            {
+                var payload = revision.Data();
+                need = new(Hex(Hash(payload)), payload.Length);
+                journal.EncodedCount++;
+            }
+            Check(journal.records.TryAdd(need.Hash, revision));
+            journal.index.Add(revision.Stamp, need);
+            journal.order.Add(need);
         }
-        Check(count == chat.Messages.Count);
+        Check(messages.Count == 0);
         foreach (var file in (chat.Blobs ?? []).OrderBy(b => b.Hash, StringComparer.Ordinal))
         {
             if (file.Path.Length > 0) journal.Available.Add(file.Hash);
@@ -52,13 +92,13 @@ internal sealed class RunJournal
     private void Validate()
     {
         Check(order.Count is > 0 and <= 4096 && order.All(n => n.Length is > 0 and <= TreeLimit) &&
-            order.Sum(n => n.Length) <= TreeLimit && order.DistinctBy(n => n.Hash).Count() == order.Count);
+            order.Sum(n => n.Length) <= JournalLimit && order.DistinctBy(n => n.Hash).Count() == order.Count);
         Check(files.Count <= 1024 && files.All(b => b.Size is >= -1 and <= 134217728 &&
                 (b.Size >= 0 || !Available.Contains(b.Hash))) &&
             files.Sum(b => Math.Max(0, b.Size)) <= 536870912 && files.DistinctBy(b => b.Hash).Count() == files.Count);
     }
 
-    public byte[] Manifest() => Pack(new object[] { 4, Convert.FromHexString(root), title,
+    public byte[] Manifest() => Pack(new object[] { 5, Convert.FromHexString(root), title,
         order.Select(n => new object[] { Convert.FromHexString(n.Hash), n.Length }).ToArray(),
         files.Select(b => new object[] { Convert.FromHexString(b.Hash), b.Size + 1, Available.Contains(b.Hash) }).ToArray(),
         members.Select(m => new object?[] { Convert.FromHexString(m.Id),
@@ -68,10 +108,13 @@ internal sealed class RunJournal
             new object[] { Convert.FromHexString(s.Key), Utf8.GetBytes(s.Value) }).ToArray()
     }, true);
 
-    public static RunJournal Open(byte[] manifest, byte[] root, SyncChat? local)
+    internal bool ConfirmedLocal { get; private set; }
+
+    public static RunJournal Open(byte[] manifest, byte[] root, SyncChat? local,
+        RunCheckpoint? checkpoint = null, byte[]? edit = null)
     {
         var header = ArrayOf(Decode(manifest, true), 7);
-        Expect(header[0], 4);
+        Expect(header[0], 5);
         Expect(header[1], root);
         var journal = new RunJournal(Hex(root), Str(header[2]));
         foreach (var item in ArrayOf(header[3]))
@@ -102,46 +145,79 @@ internal sealed class RunJournal
         journal.Validate();
         if (local is { Full: true } && local.Root == journal.root)
         {
-            var known = Capture(local).Records;
+            var known = Capture(local, checkpoint);
+            // Require an exact fresh projection, including plan state and actual media availability.
+            journal.ConfirmedLocal = edit != null && checkpoint?.Matches(edit) == true &&
+                (local.Blobs ?? []).All(b => b.Path.Length > 0) && Same(known.Manifest(), manifest);
             foreach (var n in journal.order)
-                if (known.TryGetValue(n.Hash, out var record) && record.Length == n.Length)
-                    journal.Records.Add(n.Hash, record);
+            {
+                if (!known.records.TryGetValue(n.Hash, out var revision)) continue;
+                Check(known.index[revision.Stamp] == n);
+                journal.receivedRows += revision.Rows.Length;
+                journal.records.Add(n.Hash, revision);
+                journal.index.Add(revision.Stamp, n);
+            }
         }
         return journal;
     }
 
-    public Need[] Missing() => order.Where(n => !Records.ContainsKey(n.Hash)).ToArray();
+    internal IEnumerable<List<Need>> Pages()
+    {
+        var page = new List<Need>();
+        long total = 0;
+        foreach (var need in Missing())
+        {
+            if (page.Count == PeerInventory.PageSize || (page.Count > 0 && total + need.Length > 4 * 1024 * 1024))
+            {
+                yield return page;
+                page = [];
+                total = 0;
+            }
+            total += need.Length;
+            page.Add(need);
+        }
+        if (page.Count > 0) yield return page;
+    }
+
+    public Need[] Missing() => order.Where(n => !records.ContainsKey(n.Hash)).ToArray();
 
     public void Receive(Need need, byte[] data)
     {
-        Check(data.Length == need.Length && need.Hash == Hex(Hash(data)));
-        Check(Records.TryAdd(need.Hash, data) || Same(Records[need.Hash], data));
+        Check(data.Length == need.Length && need.Hash == Hex(Hash(data)) && order.Contains(need));
+        if (records.ContainsKey(need.Hash)) return;
+        var entry = ArrayOf(Decode(data, true), 2);
+        var run = TextPayload.ParseRun(entry[0]);
+        var raw = ArrayOf(entry[1]);
+        Check(raw.Length > 0 && receivedRows + raw.Length <= 8192);
+        var rows = raw.Select(item => TextPayload.ParseMessage(item, true)).ToArray();
+        for (int i = 0; i < rows.Length; i++)
+            Check(rows[i].RunId == run.Id && (i == 0 || string.CompareOrdinal(rows[i - 1].Id, rows[i].Id) < 0));
+        var revision = new Revision(run, rows);
+        Check(Same(revision.Data(), data));
+        receivedRows += rows.Length;
+        records.Add(need.Hash, revision);
+        index[revision.Stamp] = need;
     }
 
     public SyncChat Materialize()
     {
-        var runs = new List<object?>();
-        var messages = new List<object?[]>();
-        string? previous = null;
+        var runs = new List<SyncRun>();
+        var messages = new List<SyncMessage>();
+        var nodes = new List<HistoryNode>();
         foreach (var need in order)
         {
-            if (!Records.TryGetValue(need.Hash, out var data)) throw Bad();
-            var entry = ArrayOf(Decode(data, true), 2);
-            var id = Hex(Bytes(ArrayOf(entry[0], 5)[0]));
-            Check(string.CompareOrdinal(previous, id) < 0);
-            previous = id;
-            runs.Add(entry[0]);
-            foreach (var row in ArrayOf(entry[1]))
-            {
-                var message = ArrayOf(row, 10);
-                Check(id == Hex(Bytes(message[2])) && messages.Count < 8192);
-                messages.Add(message);
-            }
+            if (!records.TryGetValue(need.Hash, out var revision)) throw Bad();
+            Check(string.CompareOrdinal(runs.LastOrDefault()?.Id, revision.Run.Id) < 0);
+            Check(messages.Count + revision.Rows.Length <= 8192);
+            runs.Add(revision.Run);
+            messages.AddRange(revision.Rows);
+            nodes.AddRange(revision.Rows.Select(m => new HistoryNode(m.Id, m.ParentId, need.Hash)));
         }
-        var key = Convert.FromHexString(root);
-        var body = Pack(new object[] { 2, key, title, runs.ToArray(),
-            messages.OrderBy(m => Hex(Bytes(m[0])), StringComparer.Ordinal).ToArray(), Array.Empty<object>() }, true);
-        return TextPayload.Parse(body, key, true) with { Blobs = files.ToArray(),
-            Members = members.Length == 0 ? null : members, Snapshots = snapshots.Count == 0 ? null : snapshots };
+        Check(messages.Count > 0);
+        var graph = new HistoryReplica(root, nodes);
+        Check(graph.Project().Visible.Count == messages.Count);
+        return new SyncChat(root, title, runs, messages.OrderBy(m => m.Id, StringComparer.Ordinal).ToArray(),
+            true, files.ToArray(), Members: members.Length == 0 ? null : members,
+            Snapshots: snapshots.Count == 0 ? null : snapshots);
     }
 }
