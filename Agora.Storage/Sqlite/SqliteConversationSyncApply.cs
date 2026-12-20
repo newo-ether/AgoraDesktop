@@ -174,7 +174,7 @@ public sealed partial class SqliteConversationStore
                 }
                 if (row.Detail != null)
                     RememberDetail(tx, row.Id, row.Detail,
-                        ExportDetail(message, key => remoteIds.GetValueOrDefault(key), exported.Map));
+                        ExportDetail(message, key => remoteIds.GetValueOrDefault(key), exported.Map), row.Text);
             }
 
             // Never take the cursor from a local sibling. Even an implicit selection

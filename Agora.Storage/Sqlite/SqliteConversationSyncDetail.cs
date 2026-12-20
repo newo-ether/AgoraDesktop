@@ -38,9 +38,10 @@ public sealed partial class SqliteConversationStore
 
     // Keep the original validated representation, including the other encoder's JSON
     // escaping. Only reuse it while the local projection still matches the seal.
-    private void RememberDetail(SqliteTransaction tx, string portable, string wire, string? local) =>
+    private void RememberDetail(SqliteTransaction tx, string portable, string wire, string? local, string text) =>
         Execute(tx, "INSERT INTO sync_details(portable,wire,commitment) VALUES($p,$w,$c)",
-            ("$p", portable), ("$w", wire), ("$c", Commitment(local)));
+            ("$p", portable), ("$w", wire),
+            ("$c", HasTracePlaceholder(text, local) ? TraceSeal(text, local) : Commitment(local)));
 
     // A removed or replaced branch keeps its opaque binding to block resurrection,
     // but no longer needs a second copy of the deleted message's private content.

@@ -108,10 +108,10 @@ public sealed partial class SqliteConversationStore
         RetireSync(pair, conversationId);
     }
 
-    public void ForgetSync(string pair)
+    public void ForgetSync(string pair, bool clearLocalTrash = false)
     {
         ExpireSyncTrash(pair);
-        RetireSync(pair, null);
+        RetireSync(pair, null, clearLocalTrash);
     }
 
     // Only after explicit Forget on an unreadable single-pair profile. Keep the original
@@ -136,14 +136,33 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private void RetireSync(string pair, string? conversationId)
+    private void RetireSync(string pair, string? conversationId, bool clearLocalTrash = false)
     {
         CheckSyncId(pair);
         lock (gate)
         {
             using var tx = connection.BeginTransaction();
+            var cleanup = new List<Action>();
             if (conversationId == null)
             {
+                if (clearLocalTrash)
+                {
+                    var trash = new List<string>();
+                    using (var command = Command(tx, """
+                        SELECT conversation_id FROM sync_roots JOIN sync_states USING(root)
+                        WHERE pair=$p AND conversation_id IS NOT NULL AND json_extract(state,'$.deleted')>0
+                        """, ("$p", pair)))
+                    using (var reader = command.ExecuteReader())
+                        while (reader.Read()) trash.Add(reader.GetString(0));
+                    foreach (var id in trash)
+                    {
+                        RequireIdleSync(tx, id, guardDraft: true);
+                        cleanup.Add(StageConversationDeletion(tx, id));
+                    }
+                    // Release recovered conversations as ordinary local copies.
+                    Execute(tx, "DELETE FROM sync_recovery WHERE root IN (SELECT root FROM sync_roots WHERE pair=$p)",
+                        ("$p", pair));
+                }
                 if (ScalarLong(tx, """
                     SELECT EXISTS(SELECT 1 FROM sync_recovery JOIN sync_roots USING(root) WHERE pair=$p)
                         OR EXISTS(SELECT 1 FROM sync_roots JOIN sync_states USING(root) WHERE pair=$p
@@ -182,6 +201,7 @@ public sealed partial class SqliteConversationStore
                     AND ($id IS NULL OR conversation_id=$id)
                 """, ("$pair", pair), ("$id", conversationId));
             tx.Commit();
+            foreach (var finish in cleanup) finish();
         }
     }
 
@@ -257,9 +277,8 @@ public sealed partial class SqliteConversationStore
         : SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value));
 
     // The seal covers the whole detail, but only the attachment references are
-    // immutable between two projections of one message. A text-only drift (for
-    // example a tool result that stopped being redacted) keeps the same
-    // references and may be reissued as a new generation.
+    // immutable between two projections of one message. A real text-only
+    // edit can be reissued as a new generation without reauthorizing files.
     private static HashSet<string> MediaReferences(string? wire)
     {
         var references = new HashSet<string>(StringComparer.Ordinal);
@@ -370,7 +389,7 @@ public sealed partial class SqliteConversationStore
 
         var edited = new HashSet<string>();
         var additions = new List<(int Kind, string Local, byte[] Seal)>();
-        var newDetails = new List<(string Key, string Detail)>();
+        var newDetails = new List<(string Key, string Detail, string Text)>();
         void Bind<T>(int kind, string local, T value, string owner)
         {
             var seal = Commitment(value);
@@ -396,15 +415,16 @@ public sealed partial class SqliteConversationStore
         }).OrderBy(run => run.Id, StringComparer.Ordinal).ToArray();
         var files = new OutgoingFiles(media);
         var details = ReadDetails(tx, root);
+        var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var outgoingMessages = rows.Select(row =>
         {
             var detail = full ? ExportDetail(row, key => portable.GetValueOrDefault((1, key)), files.Map) : null;
             var entry = MessageFact(row, portable[(1, row.Id)],
                 row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)], full);
-            Bind(1, row.Id, entry, row.RunId);
             if (details.TryGetValue(entry.Id, out var stored))
             {
-                if (!full || !Commitment(detail).SequenceEqual(stored.Seal))
+                if (!full || !MatchesTrace(tx, row, callParents.Contains((row.Id, row.RunId)), ref entry,
+                        detail, map[(1, row.Id)].Commitment, stored.Seal))
                 {
                     if (!MediaReferences(stored.Wire).SetEquals(MediaReferences(detail)))
                         throw new SyncUnavailableException("A previously shared attachment changed.", "media");
@@ -412,7 +432,8 @@ public sealed partial class SqliteConversationStore
                 }
                 detail = stored.Wire;
             }
-            else if (detail is not null) newDetails.Add((entry.Id, detail));
+            else if (detail is not null) newDetails.Add((entry.Id, detail, entry.Text));
+            Bind(1, row.Id, entry, row.RunId);
             return entry with { Detail = detail };
         }).OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
         if (edited.Count != 0)
@@ -423,7 +444,7 @@ public sealed partial class SqliteConversationStore
         }
         foreach (var (kind, local, seal) in additions)
             AddBinding(tx, root, id, kind, local, portable[(kind, local)], seal);
-        foreach (var (key, detail) in newDetails) RememberDetail(tx, key, detail, detail);
+        foreach (var (key, detail, text) in newDetails) RememberDetail(tx, key, detail, detail, text);
         var result = new SyncChat(root, chat.Title, outgoingRuns, outgoingMessages, full, files.Manifest);
         try { ValidateSyncChat(result); }
         catch (InvalidDataException e) { throw new SyncUnavailableException(e.Message); }
