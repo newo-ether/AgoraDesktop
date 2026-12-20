@@ -12,11 +12,20 @@ internal sealed class FakeProvider : HttpMessageHandler
     private readonly Channel<Response> responses = Channel.CreateUnbounded<Response>();
     private int requests;
     internal int Requests => Volatile.Read(ref requests);
+    internal int GoCatalogRequests { get; private set; }
 
     internal Task<Response> NextAsync() => responses.Reader.ReadAsync().AsTask();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
+        if (request.RequestUri?.AbsoluteUri == "https://opencode.ai/inference/go/v1/models" && request.Method == HttpMethod.Get)
+        {
+            GoCatalogRequests++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"data":[{"type":"chat","id":"fixture-chat"}]}""")
+            };
+        }
         using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
         if (body.RootElement.GetProperty("model").GetString() != WindowTests.Model)
             throw new InvalidOperationException("Unexpected model");

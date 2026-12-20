@@ -142,6 +142,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 {
                     runtime.Settings.Update(root => root["localShellEnabled"] = true);
                     await tests.AttachmentDefaultsAsync(runtime);
+                    await tests.OpenCodeAsync(runtime);
                     await tests.AboutAsync();
                 }
                 Check(provider.Requests == 4, "only the expected model requests were made");

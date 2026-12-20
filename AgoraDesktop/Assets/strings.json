@@ -15233,5 +15233,70 @@
     "ru": "Не удалось экспортировать HTML",
     "ar": "تعذر تصدير HTML",
     "pt-BR": "Não foi possível exportar o HTML"
+  },
+  "Sign in with an OpenCode Go subscription.": {
+    "zh": "在浏览器中使用 OpenCode Go 订阅登录。",
+    "zh-Hant": "在瀏覽器中使用 OpenCode Go 訂閱登入。",
+    "es": "Inicia sesión en el navegador con una suscripción a OpenCode Go.",
+    "fr": "Connectez-vous dans votre navigateur avec un abonnement OpenCode Go.",
+    "de": "Melde dich im Browser mit einem OpenCode Go-Abo an.",
+    "ru": "Войдите в браузере с подпиской OpenCode Go.",
+    "pt-BR": "Entre pelo navegador com uma assinatura do OpenCode Go.",
+    "ja": "OpenCode Go のサブスクリプションでブラウザからログインします。",
+    "ko": "브라우저에서 OpenCode Go 구독 계정으로 로그인하세요.",
+    "ar": "سجّل الدخول عبر المتصفح باستخدام اشتراك OpenCode Go.",
+    "vi": "Đăng nhập trong trình duyệt bằng gói OpenCode Go."
+  },
+  "OpenCode sign-in failed. Please try again.": {
+    "zh": "无法登录 OpenCode Go，请重试。",
+    "zh-Hant": "無法登入 OpenCode Go，請重試。",
+    "es": "No se pudo iniciar sesión en OpenCode Go. Inténtalo de nuevo.",
+    "fr": "Échec de la connexion à OpenCode Go. Réessayez.",
+    "de": "Anmeldung bei OpenCode Go fehlgeschlagen. Versuche es erneut.",
+    "ru": "Не удалось войти в OpenCode Go. Повторите попытку.",
+    "pt-BR": "Não foi possível entrar no OpenCode Go. Tente novamente.",
+    "ja": "OpenCode Go にログインできませんでした。もう一度お試しください。",
+    "ko": "OpenCode Go에 로그인할 수 없습니다. 다시 시도하세요.",
+    "ar": "تعذّر تسجيل الدخول إلى OpenCode Go. حاول مجددًا.",
+    "vi": "Không thể đăng nhập vào OpenCode Go. Hãy thử lại."
+  },
+  "OpenCode authorization expired. Sign in again.": {
+    "zh": "授权已过期，请重新登录。",
+    "zh-Hant": "授權已到期，請重新登入。",
+    "es": "La autorización ha caducado. Vuelve a iniciar sesión.",
+    "fr": "L’autorisation a expiré. Reconnectez-vous.",
+    "de": "Autorisierung abgelaufen. Melde dich erneut an.",
+    "ru": "Срок авторизации истёк. Войдите снова.",
+    "pt-BR": "A autorização expirou. Entre novamente.",
+    "ja": "認証の有効期限が切れました。再度ログインしてください。",
+    "ko": "인증이 만료되었습니다. 다시 로그인하세요.",
+    "ar": "انتهت صلاحية التفويض. سجّل الدخول مجددًا.",
+    "vi": "Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại."
+  },
+  "Enter code {0}": {
+    "zh": "输入验证码 {0}",
+    "zh-Hant": "輸入驗證碼 {0}",
+    "es": "Introduce el código {0}",
+    "fr": "Saisissez le code {0}",
+    "de": "Code {0} eingeben",
+    "ru": "Введите код {0}",
+    "pt-BR": "Insira o código {0}",
+    "ja": "コード {0} を入力",
+    "ko": "코드 {0} 입력",
+    "ar": "أدخل الرمز {0}",
+    "vi": "Nhập mã {0}"
+  },
+  "OpenCode sign-out failed. Please try again.": {
+    "zh": "退出 OpenCode 登录失败，请重试。",
+    "zh-Hant": "登出 OpenCode 失敗，請重試。",
+    "es": "No se pudo cerrar sesión en OpenCode. Inténtalo de nuevo.",
+    "fr": "Échec de la déconnexion d’OpenCode. Réessayez.",
+    "de": "Abmeldung von OpenCode fehlgeschlagen. Versuche es erneut.",
+    "ru": "Не удалось выйти из OpenCode. Повторите попытку.",
+    "pt-BR": "Não foi possível sair do OpenCode. Tente novamente.",
+    "ja": "OpenCode からログアウトできませんでした。もう一度お試しください。",
+    "ko": "OpenCode에서 로그아웃할 수 없습니다. 다시 시도하세요.",
+    "ar": "تعذّر تسجيل الخروج من OpenCode. حاول مجددًا.",
+    "vi": "Không thể đăng xuất khỏi OpenCode. Hãy thử lại."
   }
 }

@@ -21,5 +21,6 @@
     <EmbeddedResource Include="WebUi/Assets/**/*" LogicalName="WebUi/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../AgoraDesktop/Assets/Fonts/*.ttf" LogicalName="WebUi/Fonts/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Agora.Runtime.Tests" />
+    <InternalsVisibleTo Include="AgoraDesktop.UiTests" />
   </ItemGroup>
 </Project>
