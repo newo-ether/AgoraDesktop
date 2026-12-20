@@ -55,7 +55,7 @@ public partial class MainWindow
     private IDisposable? _stopQuietInk, _stopLiveInk;
     private CancellationTokenSource? _voiceCapture, _voiceRead, _voiceTest;
     private string? _voiceReadingId;
-    private bool _voiceTranscribing, _voiceSendPending;
+    private bool _voiceTranscribing, _voiceSendPending, _voiceInputStarting, _voiceReadingLoading;
     private volatile bool _voiceFinishRequested;
     private VoiceSendDraft? _voiceSendDraft;
 
@@ -185,13 +185,19 @@ public partial class MainWindow
         _voiceInputAvailable = _runtime.ReadVoice(false).Usable;
         if (!_voiceInputAvailable) _voiceCapture?.Cancel();
         if (!_voiceOutputAvailable) _voiceRead?.Cancel();
-        if (!_voiceInputAvailable || !_voiceOutputAvailable) _voiceCall?.Stop.Cancel();
+        if (!_voiceInputAvailable || !_voiceOutputAvailable) { _voiceConnecting?.Cancel(); _voiceCall?.Stop.Cancel(); }
         if (wasOutput != _voiceOutputAvailable) RefreshReadActions();
         UpdateCommands();
     }
 
-    private void RefreshReadActions()
+    private void RefreshReadActions(string? id = null)
     {
+        if (id != null)
+        {
+            if (_messageActionHosts.TryGetValue(id, out var host) && _messageRows.TryGetValue(id, out var message))
+                UpdateMessageActions(host, message.Row);
+            return;
+        }
         foreach (var pair in _messageActionHosts)
             if (_messageRows.TryGetValue(pair.Key, out var entry) && entry.Row.Role == StoredMessageRole.Model)
                 UpdateMessageActions(pair.Value, entry.Row);
@@ -201,6 +207,11 @@ public partial class MainWindow
     // VOICE or SEND; while a capture owns the composer it carries the voice action instead.
     private SendButtonState ResolveSendButton(bool busy, bool waiting, bool stop, bool enabled, bool ready)
     {
+        if (_voiceConnecting != null)
+        {
+            _voiceChatEntry = false;
+            return new(false, ComposerGlyph.Busy, "Start voice chat");
+        }
         if (_voiceCall != null)
         {
             _voiceChatEntry = false;
@@ -211,7 +222,7 @@ public partial class MainWindow
             _voiceChatEntry = false;
             bool transcribing = _voiceTranscribing;
             bool sendPending = transcribing && _voiceSendPending;
-            bool actionable = !transcribing && ready && _configuration is not null;
+            bool actionable = !_voiceInputStarting && !transcribing && ready && _configuration is not null;
             return new(actionable, sendPending ? ComposerGlyph.Busy : ComposerGlyph.Send, "Send");
         }
         bool voiceChat = _voiceInputAvailable && _voiceOutputAvailable && ready && _configuration is not null &&
@@ -226,19 +237,19 @@ public partial class MainWindow
     {
         if (_voiceMicrophone is null || _voiceOverlayCancel is null || _voiceStop is null ||
             _voiceHistory is null || _voiceTimer is null) return;
-        var call = _voiceCall;
+        var call = _voiceConnecting == null ? _voiceCall : null;
         bool active = _voiceCapture != null;
         bool transcribing = active && _voiceTranscribing;
         VoiceCapsule.Reserve = _voiceInputAvailable ? VoiceMicReserve : 0;
         SendButton.Margin = new Thickness(_voiceInputAvailable ? VoiceMicSendGap : VoiceCapsuleSendGap, 0, 0, 0);
         SetCapsuleTarget(active && call == null ? 1 : 0);
         SetMicTarget(_voiceInputAvailable && call == null && !active ? 1 : 0);
-        _voiceMicrophone.IsEnabled = ready && !active && call == null;
+        _voiceMicrophone.IsEnabled = ready && !active && call == null && _voiceConnecting == null;
         UpdateVoiceBar(call);
         // Stop spins while the transcript is being made, dims while a send from the composer is
         // in flight, and stays solid while merely recording.
-        bool stopLoading = transcribing && !_voiceSendPending;
-        _voiceStop.IsEnabled = !transcribing;
+        bool stopLoading = _voiceInputStarting || transcribing && !_voiceSendPending;
+        _voiceStop.IsEnabled = !_voiceInputStarting && !transcribing;
         _voiceStopDim!.Opacity = transcribing && _voiceSendPending ? 0.38 : 1;
         _voiceStopSquare!.Opacity = stopLoading ? 0 : 1;
         _voiceStopSpinner!.Opacity = stopLoading ? 1 : 0;
@@ -324,12 +335,13 @@ public partial class MainWindow
         if (_voiceHistory is not null) _voiceHistory.Alpha = progress;
         if (_voiceTimer is not null) _voiceTimer.Opacity = progress;
         _voiceMicrophone.Opacity = _micAlpha;
-        _voiceMicrophone.IsVisible = _voiceInputAvailable && _voiceCall == null && _micAlpha > 0.01;
+        _voiceMicrophone.IsVisible = _voiceInputAvailable && (_voiceCall == null || _voiceConnecting != null) && _micAlpha > 0.01;
     }
 
     private bool InterceptVoiceSend(object? sender)
     {
         if (sender == this) return false;
+        if (_voiceConnecting != null || _voiceInputStarting) return true;
         if (_voiceCall is { } call)
         {
             if (sender == SendButton) call.Stop.Cancel();
@@ -353,6 +365,7 @@ public partial class MainWindow
     private void StopVoiceSession()
     {
         StopVoiceVision();
+        _voiceConnecting?.Cancel();
         _voiceCall?.Stop.Cancel();
         _voiceCapture?.Cancel();
         _voiceRead?.Cancel();
@@ -371,7 +384,8 @@ public partial class MainWindow
 
     private async Task DictateAsync()
     {
-        if (_voiceCapture != null || _voiceCall != null || _runtime.ReadVoice(false) is not { Enabled: true, Active: { } profile } input) return;
+        if (_voiceCapture != null || _voiceCall != null || _voiceConnecting != null) return;
+        _voiceInputStarting = true;
         _voiceRead?.Cancel();
         _voiceTranscribing = _voiceFinishRequested = _voiceSendPending = false;
         using var source = _voiceCapture = new CancellationTokenSource();
@@ -379,23 +393,32 @@ public partial class MainWindow
         long epoch = _selectionEpoch;
         VoiceSendDraft? authorized = null;
         if (_voiceTimer is not null) _voiceTimer.Text = "0:00";
-        _voiceRecorder.Start();
         _voiceHistory?.Sync();
         UpdateCommands();
         try
         {
+            var input = await Task.Run(() => _runtime.ReadVoice(false), token);
+            token.ThrowIfCancellationRequested();
+            if (input is not { Enabled: true, Active: { } profile }) return;
             using var pcm = new MemoryStream();
             await WindowsVoiceAudio.CaptureAsync(input.InputDevice, frame =>
             {
                 _voiceRecorder.AddPeak(SpeechLevelRecorder.FrameLevel(frame));
                 pcm.Write(frame);
                 return !_voiceFinishRequested && pcm.Length < profile.MaxSeconds * VoiceAudio.Rate * 2;
-            }, token);
+            }, token, () => Dispatcher.UIThread.Post(() =>
+            {
+                if (_windowClosed || _voiceCapture != source || token.IsCancellationRequested || _voiceTranscribing) return;
+                _voiceInputStarting = false;
+                _voiceRecorder.Start();
+                UpdateCommands();
+            }));
             token.ThrowIfCancellationRequested();
+            _voiceInputStarting = false;
             _voiceTranscribing = true;
             _voiceRecorder.Stop();
             UpdateCommands();
-            var transcript = (await WindowsVoiceAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token)).Trim();
+            var transcript = (await Task.Run(() => WindowsVoiceAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token), token)).Trim();
             token.ThrowIfCancellationRequested();
             if (epoch != _selectionEpoch || _windowClosed) return;
             if (!VoiceTurnDetector.IsSpeech(transcript)) { Notice(Get("No speech recognized")); return; }
@@ -424,7 +447,7 @@ public partial class MainWindow
             Notice(Get("Unable to record audio"));
             return;
         }
-        finally { _voiceCapture = null; _voiceSendDraft = null; _voiceTranscribing = false; _voiceSendPending = false; UpdateCommands(); }
+        finally { _voiceInputStarting = false; _voiceCapture = null; _voiceSendDraft = null; _voiceTranscribing = false; _voiceSendPending = false; UpdateCommands(); }
         if (authorized != null && !token.IsCancellationRequested && SendButton.IsEnabled && !ShouldStop)
             await SubmitComposerAsync(dictation: authorized);
     }
@@ -432,26 +455,60 @@ public partial class MainWindow
     private Button ReadAloudButton(StoredMessage row)
     {
         bool active = _voiceReadingId == row.Id;
-        var action = MessageButton("ReadAloud", Get(active ? "Stop reading" : "Read aloud"), active ? VoiceIcons.Stop : VoiceIcons.VolumeUp);
+        var action = MessageButton("ReadAloud", Get(active ? "Stop reading" : "Read aloud"), active ? RoundedIcons.StopCircle : VoiceIcons.VolumeUp);
+        if (active)
+        {
+            action.Bind(ForegroundProperty, action.GetResourceObservable("Primary"));
+            if (_voiceReadingLoading)
+            {
+                var spinner = new WebCircularProgress(16, 2, ReducedMotion);
+                spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
+                action.Content = spinner;
+            }
+        }
         action.Click += async (_, e) =>
         {
             e.Handled = true;
-            if (_voiceCall != null || _voiceCapture != null) return;
+            if (_voiceCall != null || _voiceConnecting != null || _voiceCapture != null) return;
             _voiceRead?.Cancel();
-            if (_voiceReadingId == row.Id || _runtime.ReadVoice(true) is not { Enabled: true, Active: { } profile }) return;
+            if (_voiceReadingId == row.Id) return;
+            var previous = _voiceReadingId;
             using var source = _voiceRead = new CancellationTokenSource();
             _voiceReadingId = row.Id;
-            RefreshReadActions();
+            _voiceReadingLoading = true;
+            if (previous != null) RefreshReadActions(previous);
+            RefreshReadActions(row.Id);
             try
             {
-                var plain = VoiceSpeechText.Clean(StringValue(row.Payload.Element, "text"));
-                int cursor = 0;
-                if (!VoiceSpeechText.HasSpeech(plain)) { Notice(Get("Nothing to read aloud")); return; }
-                foreach (var sentence in VoiceSpeechText.Chunks(plain, ref cursor, true, false))
+                var token = source.Token;
+                await Task.Run(async () =>
                 {
-                    await WindowsVoiceAudio.SpeakAsync(_runtime, profile, sentence, Task.CompletedTask,
-                        static () => { }, null, null, source.Token);
-                }
+                    if (_runtime.ReadVoice(true) is not { Enabled: true, Active: { } profile }) return;
+                    var plain = VoiceSpeechText.Clean(StringValue(row.Payload.Element, "text"));
+                    token.ThrowIfCancellationRequested();
+                    int cursor = 0;
+                    if (!VoiceSpeechText.HasSpeech(plain))
+                    {
+                        await Dispatcher.UIThread.InvokeAsync(() => { if (!token.IsCancellationRequested) Notice(Get("Nothing to read aloud")); });
+                        return;
+                    }
+                    bool first = true;
+                    foreach (var sentence in VoiceSpeechText.Chunks(plain, ref cursor, true, false))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        await WindowsVoiceAudio.SpeakAsync(_runtime, profile, sentence, Task.CompletedTask, () =>
+                        {
+                            if (!first) return;
+                            first = false;
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                if (_windowClosed || _voiceRead != source || token.IsCancellationRequested) return;
+                                _voiceReadingLoading = false;
+                                RefreshReadActions(row.Id);
+                            });
+                        }, null, null, token);
+                    }
+                }, token);
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested) { }
             catch (Exception) { Notice(Get("Unable to play speech")); }
@@ -460,7 +517,8 @@ public partial class MainWindow
                 if (_voiceRead == source)
                 {
                     _voiceReadingId = null; _voiceRead = null;
-                    if (!_windowClosed) RefreshReadActions();
+                    _voiceReadingLoading = false;
+                    if (!_windowClosed) RefreshReadActions(row.Id);
                 }
             }
         };

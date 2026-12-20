@@ -74,7 +74,12 @@ public sealed class VoiceTurnDetector(VoiceCallPreferences preferences, int maxS
         if (frame.Length != VoiceAudio.FrameBytes) throw new ArgumentException("Expected a 20 ms audio frame.");
         if (playback && !preferences.BargeIn) { Reset(); return null; }
         var level = VoiceAudio.Level(frame);
-        bool voiced = level > Math.Max(playback ? -37 : -51, floor + (playback ? preferences.MarginDb : 8));
+        // Raise both playback gates by 4 dB, including in quiet rooms where the
+        // absolute threshold dominates. Preserve brief, intentional stop cues.
+        double threshold = playback
+            ? Math.Max(-37, floor + preferences.MarginDb) + 4
+            : Math.Max(-51, floor + 8);
+        bool voiced = level > threshold;
         if (!Speaking)
         {
             before.Enqueue(frame.ToArray());

@@ -69,15 +69,36 @@ public partial class MainWindow
     }
 
     private VoiceCall? _voiceCall;
+    private CancellationTokenSource? _voiceConnecting;
 
     private async Task RunVoiceCallAsync()
     {
-        if (_voiceCall != null || _voiceCapture != null || !string.IsNullOrWhiteSpace(DraftInput.Text) ||
-            _graph?.Runs.Any(r => r.IsLive) == true || _queued.Length > 0 ||
-            _configuration == null || _runtime.ReadVoice(false) is not { Enabled: true, Active: { } input } stt ||
-            _runtime.ReadVoice(true) is not { Enabled: true, Active: { } output }) return;
+        if (_voiceConnecting != null || _voiceCall != null || _voiceCapture != null || !EmptyComposer ||
+            _graph?.Runs.Any(r => r.IsLive) == true || _queued.Length > 0 || _configuration == null) return;
         _voiceRead?.Cancel();
-        var call = _voiceCall = new VoiceCall(input, output, _runtime.ReadVoiceCall());
+        using var connecting = _voiceConnecting = new CancellationTokenSource();
+        UpdateCommands();
+        try
+        {
+            var (stt, tts, preferences) = await Task.Run(() =>
+                (_runtime.ReadVoice(false), _runtime.ReadVoice(true), _runtime.ReadVoiceCall()), connecting.Token);
+            if (connecting.IsCancellationRequested || _windowClosed || !EmptyComposer || _configuration == null ||
+                _graph?.Runs.Any(r => r.IsLive) == true || _queued.Length > 0 ||
+                stt is not { Enabled: true, Active: { } input } || tts is not { Enabled: true, Active: { } output }) return;
+            await CaptureVoiceCallAsync(new VoiceCall(input, output, preferences), stt.InputDevice);
+        }
+        catch (OperationCanceledException) when (connecting.IsCancellationRequested) { }
+        catch (Exception) { if (!_windowClosed) Notice(Get("Unable to record audio")); }
+        finally
+        {
+            _voiceConnecting = null;
+            if (!_windowClosed) UpdateCommands();
+        }
+    }
+
+    private async Task CaptureVoiceCallAsync(VoiceCall call, string device)
+    {
+        _voiceCall = call;
         call.Turns = new VoiceTurnCollector(
             (wave, token) => WindowsVoiceAudio.RecognizeAsync(_runtime, call.Input, wave, token),
             (text, interrupted, token) =>
@@ -89,7 +110,7 @@ public partial class MainWindow
         UpdateCommands();
         try
         {
-            await WindowsVoiceAudio.CaptureAsync(stt.InputDevice, (frame, epoch) =>
+            await WindowsVoiceAudio.CaptureAsync(device, (frame, epoch) =>
             {
                 lock (call.Detector)
                 {
@@ -112,7 +133,12 @@ public partial class MainWindow
                     });
                 }
                 return true;
-            }, call.Stop.Token, () => call.CaptureEpoch);
+            }, call.Stop.Token, () => call.CaptureEpoch, () => Dispatcher.UIThread.Post(() =>
+            {
+                if (_windowClosed || _voiceCall != call || call.Stop.IsCancellationRequested) return;
+                _voiceConnecting = null;
+                UpdateCommands();
+            }));
         }
         catch (OperationCanceledException) when (call.Stop.IsCancellationRequested) { }
         catch (Exception) { if (!call.Stop.IsCancellationRequested) Notice(Get("Unable to record audio")); }
@@ -125,7 +151,6 @@ public partial class MainWindow
             _voiceCall = null;
             _runtime.SetVoiceCall(null);
             call.Stop.Dispose();
-            UpdateCommands();
         }
     }
 

@@ -84,6 +84,22 @@ public sealed class VoiceCallTests
         Assert.Empty(reader.Update(Row("Do not read.", StoredMessageStatus.Error, "error")));
     }
 
+    [Theory]
+    [InlineData("LOW")]
+    [InlineData("MEDIUM")]
+    [InlineData("HIGH")]
+    public void QuietPlaybackSpillDoesNotInterrupt(string sensitivity)
+    {
+        var detector = new VoiceTurnDetector(new(true, sensitivity, "FAST", "OFF", 1500, "AUTO"), 60);
+        var frame = new byte[VoiceAudio.FrameBytes];
+        for (int i = 0; i < frame.Length; i += 2) BitConverter.TryWriteBytes(frame.AsSpan(i), (short)580);
+        Assert.InRange(VoiceAudio.Level(frame), -36, -34);
+        for (int i = 0; i < 20; i++) detector.Push(frame, true);
+        Assert.False(detector.Speaking);
+        for (int i = 0; i < 6; i++) detector.Push(frame, false);
+        Assert.True(detector.Speaking);
+    }
+
     [Fact]
     public void BriefStopCueReachesRecognitionDuringPlayback()
     {
