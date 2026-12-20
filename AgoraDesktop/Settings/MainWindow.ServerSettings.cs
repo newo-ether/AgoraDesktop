@@ -189,7 +189,7 @@ public partial class MainWindow
 
     private async Task<bool> McpConfirmAsync(string title, string body, string cancelText, string confirmText)
     {
-        var dialog = new WebPageDialog(title, ReducedMotion, scaleFromCenter: true);
+        var dialog = new WebPageDialog(title, ReducedMotion);
         var message = new TextBlock { Text = body, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("Muted"));
         var cancel = MaterialControls.DialogAction(cancelText, "CancelMcp" + confirmText);

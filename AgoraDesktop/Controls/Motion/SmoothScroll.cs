@@ -53,6 +53,22 @@ public static class SmoothScroll
         }, RoutingStrategies.Tunnel, true);
     }
 
+    // ScrollContentPresenter may not have materialized nested lists when the
+    // dialog opens. Resolve the actual viewport from the live route on each tick.
+    internal static void DialogWheel(Control dialog, PointerWheelEventArgs e, Func<bool> reduced)
+    {
+        if (e.Handled || e.Delta.Y == 0 || Native(e)) return;
+        for (var node = e.Source as Visual; node != null && node != dialog; node = node.GetVisualParent())
+        {
+            if (node is not ScrollViewer viewer || Maximum(viewer) <= 0 ||
+                viewer.VerticalScrollBarVisibility == Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled) continue;
+            Attach(viewer, reduced);
+            NudgeWheel(viewer, e.Delta, reduced);
+            e.Handled = true;
+            return;
+        }
+    }
+
     internal static bool OwnsVerticalWheel(ScrollViewer viewer, PointerWheelEventArgs e)
     {
         if (e.Delta.Y == 0 || Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y)) return false;

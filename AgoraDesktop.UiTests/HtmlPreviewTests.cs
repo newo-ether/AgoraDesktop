@@ -57,6 +57,7 @@ internal sealed partial class WindowTests
             HtmlCanvas? Canvas() => Child<HtmlCanvas>("HtmlPreviewCanvas");
             async Task<HtmlCanvas> Loaded()
             {
+                if (!window.IsActive) window.Activate();
                 var canvas = Canvas() ?? throw new InvalidDataException("No HTML canvas");
                 var start = Environment.TickCount64;
                 while (!canvas.Ready && canvas.Failure == null && Environment.TickCount64 - start < 24000)
@@ -65,6 +66,27 @@ internal sealed partial class WindowTests
                 return canvas;
             }
             const string html = "<main id='label'>before</main><script>document.querySelector('#label').textContent='after'</script>";
+            await Render("~~~cs\nint size;\n~~~");
+            view.SetDisplayOptions(new(CodeBlockFontSizeSp: 20));
+            await view.RenderCompletion;
+            window.UpdateLayout();
+            Check(Child<WebSearchText>("MarkdownCode") is { FontSize: 20, LineHeight: > 31 and < 33 }, "Code font and line height update in place");
+            view.SetDisplayOptions(new());
+            await view.RenderCompletion;
+            window.UpdateLayout();
+            Check(Child<WebSearchText>("MarkdownCode") is { FontSize: 14, LineHeight: 22 }, "Default code metrics restored");
+            foreach (string language in new[] { "html", "csharp", "html-preview" })
+            {
+                foreach (int count in new[] { 1, 2, 14, 30 })
+                {
+                    var lines = string.Join("\n", Enumerable.Range(1, count).Select(i => $"<div>line {i}</div>"));
+                    await Render($"~~~{language}\n{lines}", true);
+                    var body = Child<WebSearchText>("MarkdownCode");
+                    Check(body?.Text == lines && body.Bounds.Height >= count * 20 &&
+                        Child<Border>("MarkdownCodeBlock")!.Margin.Bottom < 16 && Canvas() == null,
+                        $"Live {language} fence renders {count} lines without blank tail");
+                }
+            }
             string start = "~~~html-preview\n" + html;
             await Render(start);
             Check(Canvas() == null && Action("Run") == null, "Unclosed HTML never runs");

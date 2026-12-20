@@ -518,6 +518,7 @@ public partial class MainWindow
             else _ = OpenRenameModelDialogAsync(provider, model); };
         var check = new MaterialCheckBox(compact: false) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(check, (on ? "Disable " : "Enable ") + provider.Name + " " + model);
+        if (_changingModel == reference.Prefixed) check.AnimateMark(on);
         check.IsCheckedChanged += (_, _) => ToggleEnabledModel(provider, model, check.IsChecked == true);
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         trailing.Children.Add(edit); trailing.Children.Add(check);
@@ -526,6 +527,8 @@ public partial class MainWindow
         row.CornerRadius = default;
         return row;
     }
+
+    private string? _changingModel;
 
     private void ToggleEnabledModel(DesktopProviderInfo provider, string model, bool enable)
     {
@@ -544,7 +547,9 @@ public partial class MainWindow
             if (enabled.Count > 0 && _runtime.GetProvider(enabled[0].Provider) is { } next)
                 ApplyProviderModel(next, enabled[0].Model);
         }
-        RenderModelsSettings();
+        _changingModel = ReducedMotion ? null : reference.Prefixed;
+        try { RenderModelsSettings(); }
+        finally { _changingModel = null; }
     }
 
     private async Task OpenDefaultModelPickerAsync()
@@ -561,13 +566,7 @@ public partial class MainWindow
         {
             bool selected = string.Equals(reference.Provider, activeProvider, StringComparison.Ordinal)
                 && string.Equals(reference.Model, activeModel, StringComparison.Ordinal);
-            var labels = new StackPanel { Spacing = 3 };
-            var title = new TextBlock { Text = names.Alias(reference), FontSize = 15, LineHeight = 22,
-                FontWeight = selected ? FontWeight.Bold : FontWeight.Medium };
-            title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("OnSurface"));
-            var supporting = new TextBlock { Text = reference.Provider, FontSize = 13, LineHeight = 18 };
-            supporting.Bind(TextBlock.ForegroundProperty, supporting.GetResourceObservable("Muted"));
-            labels.Children.Add(title); labels.Children.Add(supporting);
+            var labels = MaterialModelChoice.Labels(names, reference.Prefixed, selected, "");
             var radio = new MaterialRadioButton { Name = "DefaultModelChoice" + SafeName(reference.Prefixed), GroupName = "default-model",
                 IsChecked = selected,
                 Content = labels, Padding = new Thickness(0, 8) };

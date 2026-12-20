@@ -164,7 +164,9 @@ internal sealed class RatingFormControl : StackPanel
             LineHeight = 20, FontWeight = FontWeight.Medium, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center };
         submitContent = new WebCrossfade(submitLabel);
-        submit = new MaterialButton { Name = "RatingSubmit", Height = 52, MinHeight = 52, CornerRadius = new CornerRadius(26),
+        // AnimateColors already interpolates each frame. A second brush transition
+        // from the common Button style would restart on every frame.
+        submit = new MaterialButton { Name = "RatingSubmit", Transitions = null, Height = 52, MinHeight = 52, CornerRadius = new CornerRadius(26),
             Padding = new Thickness(20, 0), HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
             Content = submitContent };

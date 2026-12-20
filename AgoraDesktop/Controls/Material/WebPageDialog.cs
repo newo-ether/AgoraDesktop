@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,11 +17,9 @@ public class WebPageDialog : Grid
     public StackPanel Footer { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         Margin = new Thickness(0, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
     protected readonly Border _scrim = new() { Background = new SolidColorBrush(Color.FromArgb(82, 0, 0, 0)) };
-    private readonly TranslateTransform _translation = new();
-    private readonly ScaleTransform? _scale;
+    private readonly MaterialDialogMotion _motion;
     protected readonly bool _reduced;
     private readonly TaskCompletionSource<string?> _completion = new();
-    private FrameTimer? _motion;
     protected bool IsClosing { get; private set; }
     public Task<string?> Completion => _completion.Task;
     public bool CanDismiss { get; set; } = true;
@@ -33,21 +30,22 @@ public class WebPageDialog : Grid
         set { _preferredWidth = value; Resize(); }
     }
 
-    public WebPageDialog(string title, bool reduced, bool scaleFromCenter = false)
+    public WebPageDialog(string title, bool reduced)
     {
         Name = "PageDialogLayer";
         Focusable = true;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         _reduced = reduced;
-        if (scaleFromCenter && !reduced) _scale = new ScaleTransform(.9, .9);
+        AddHandler(PointerWheelChangedEvent, (_, e) => SmoothScroll.DialogWheel(this, e, () => _reduced),
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Heading = new TextBlock { Name = "PageDialogTitle", Text = title, FontSize = 23, LineHeight = 29,
             FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 16) };
         Section.Children.Add(Heading);
         Surface = new Border { Name = "PageDialogSurface", CornerRadius = new CornerRadius(28), ClipToBounds = true,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Child = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = Section },
-            RenderTransform = _scale is null ? _translation : _scale };
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = Section } };
+        _motion = new MaterialDialogMotion(this, Surface, _scrim, reduced);
         Surface.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
         Children.Add(_scrim); Children.Add(Surface);
         _scrim.PointerPressed += (_, e) => { Dismiss(); e.Handled = true; };
@@ -56,7 +54,7 @@ public class WebPageDialog : Grid
         KeyDown += (_, e) => { if (e.Key == Key.Escape) { Dismiss(); e.Handled = true; } };
         SizeChanged += (_, _) => Resize();
         AttachedToVisualTree += (_, _) => { Resize(); Animate(false); };
-        DetachedFromVisualTree += (_, _) => _motion?.Stop();
+        DetachedFromVisualTree += (_, _) => _motion.Stop();
     }
 
     protected virtual void Resize()
@@ -74,28 +72,5 @@ public class WebPageDialog : Grid
         Animate(true, () => _completion.TrySetResult(result));
     }
 
-    protected virtual void Animate(bool closing, Action? finish = null)
-    {
-        _motion?.Stop();
-        if (_reduced) { Surface.Opacity = _scrim.Opacity = closing ? 0 : 1; _translation.Y = 0; finish?.Invoke(); return; }
-        double fromAlpha = closing ? Surface.Opacity : 0, fromY = closing ? _translation.Y : 20;
-        double scrimAlpha = closing ? _scrim.Opacity : 0;
-        Surface.Opacity = fromAlpha; _scrim.Opacity = scrimAlpha; _translation.Y = fromY;
-        var ease = closing ? MotionClock.Bezier(.3, 0, 1, 1) : MotionClock.Bezier(.2, 0, 0, 1);
-        double fromScale = _scale?.ScaleX ?? 1;
-        long started = Stopwatch.GetTimestamp();
-        _motion = new FrameTimer(this, () =>
-        {
-            double elapsed = Math.Min(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds / (closing ? 150 : 220));
-            double progress = ease.Ease(elapsed);
-            Surface.Opacity = fromAlpha + ((closing ? 0 : 1) - fromAlpha) * progress;
-            _scrim.Opacity = scrimAlpha + ((closing ? 0 : 1) - scrimAlpha) * progress;
-            if (_scale is not null)
-                _scale.ScaleX = _scale.ScaleY = fromScale + ((closing ? .94 : 1) - fromScale) * progress;
-            else _translation.Y = fromY + ((closing ? -10 : 0) - fromY) * progress;
-            if (elapsed < 1) return;
-            _motion?.Stop(); finish?.Invoke();
-        });
-        _motion.Start();
-    }
+    protected virtual void Animate(bool closing, Action? finish = null) => _motion.Animate(closing, finish);
 }

@@ -82,7 +82,7 @@ public partial class MainWindow
     }
 
     private static string SearchSignature(DurableGraphSnapshot graph) => string.Join("\n", Agora.Execution.DesktopRuntime.SelectedMessages(graph)
-        .Select(row => row.Id + ":" + StringValue(row.Payload.Element, "text")));
+        .Select(row => row.Id + ":" + (row.Role == StoredMessageRole.Model ? ConversationSearchIndex.AnswerSource(row) : StringValue(row.Payload.Element, "text"))));
 
     private void RefreshThreadSearch()
     {
@@ -144,7 +144,7 @@ public partial class MainWindow
             yield break;
         }
         int offset = 0;
-        foreach (var pair in _markdownBodies.Where(pair => pair.Key.Row == rowId).OrderBy(pair => pair.Key.Segment))
+        foreach (var pair in _markdownBodies.Where(pair => pair.Key.Row == rowId && cached.Control.IsVisualAncestorOf(pair.Value)).OrderBy(pair => pair.Key.Segment))
         {
             foreach (var text in pair.Value.GetVisualDescendants().OfType<WebSearchText>()) yield return (text, offset);
             offset += pair.Value.Source.Length;

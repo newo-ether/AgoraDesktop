@@ -28,7 +28,10 @@ public sealed class WebUiPresentationTests
     public async Task PreserveSegmentOrderAndDetailIdentity(string mode, string thinking, int count)
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        runtime.ConfigureAppearance(new(ToolDisplay: mode, ThinkingDisplay: thinking));
+        if (mode == "compact")
+            runtime.Settings.Update(settings => settings["toolCallDisplayMode"] = mode); // Legacy installation.
+        else
+            runtime.ConfigureAppearance(new(ToolDisplay: mode, ThinkingDisplay: thinking));
         using var socket = new ClientWebSocket();
         var session = new WebBrowserSession(runtime, socket, "fixture");
         var message = JsonSerializer.SerializeToElement(session.Message(Row("m", Sample), false), JsonSerializerOptions.Web);

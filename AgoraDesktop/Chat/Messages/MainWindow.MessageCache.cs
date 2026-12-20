@@ -205,7 +205,7 @@ public partial class MainWindow
         string before = StringValue(prior[last], "content");
         if (string.IsNullOrWhiteSpace(before) || string.IsNullOrWhiteSpace(answer) ||
             !view.Source.EndsWith(before, StringComparison.Ordinal)) return false;
-        // Compact mode merges earlier answer segments in the same presenter.
+        // Bottom sheet mode merges earlier answer segments in the same presenter.
         view.Update(view.Source[..^before.Length] + answer, row.Status != StoredMessageStatus.Success);
         return true;
     }
@@ -239,18 +239,17 @@ public partial class MainWindow
         for (int i = 0; i < blocks.GetArrayLength() - 1; i++)
             if (!JsonElement.DeepEquals(prior[i], blocks[i])) return false;
         var display = _runtime.Settings.Read().Element;
-        string mode = StringValue(display, "toolCallDisplayMode");
-        if (mode is not ("compact" or "timeline")) mode = "grouped_timeline";
+        string mode = MessagePresentation.NormalizeToolCallDisplayMode(StringValue(display, "toolCallDisplayMode"));
         if (mode == "timeline") return false;
         bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
-        bool compactMode = mode == "compact" || sheet;
+        bool compactMode = sheet;
         bool autoExpand = mode == "grouped_timeline" && !sheet &&
             (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
         bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         var visible = blocks.EnumerateArray()
             .Where(segment => IsInfoSegment(segment) || ToolCards.IsVisibleAnswer(segment)).ToArray();
         var details = visible.Where(IsInfoSegment).ToArray();
-        if ((mode == "compact" || sheet) && !visible.Any(ToolCards.IsImage))
+        if (sheet && !visible.Any(ToolCards.IsImage))
         {
             // The compact presenter keeps the group and one merged answer body mounted.
             string answer = string.Concat(visible.Where(ToolCards.IsVisibleAnswer).Select(segment => StringValue(segment, "content")));

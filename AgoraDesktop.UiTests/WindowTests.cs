@@ -129,7 +129,11 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 var tests = new WindowTests(window, provider);
                 await tests.CrashPreviewAsync(reporter);
                 await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
-                if (!narrow) await tests.IdleSpinnersAsync();
+                if (!narrow)
+                {
+                    await tests.IdleSpinnersAsync();
+                    await tests.DialogMotionAsync();
+                }
                 await tests.VoiceBarAsync();
                 await tests.ComposerAsync();
                 tests.CheckComposerEdges();
@@ -149,6 +153,28 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                     await tests.AboutAsync();
                 }
                 Check(provider.Requests == 4, "only the expected model requests were made");
+                if (!narrow)
+                {
+                    runtime.Settings.Update(root => root["titleGenerationEnabled"] = true);
+                    var config = runtime.ReadChatModels("OpenAI:" + Model).Configuration!;
+                    var run = await runtime.SendAsync("auto-title", "A first message", config);
+                    await (await provider.NextAsync().WaitAsync(Limit)).FinishAsync("A first reply");
+                    await run!.Completion.WaitAsync(Limit);
+                    await (await provider.NextAsync().WaitAsync(Limit)).FinishAsync("Fixture title");
+                    await tests.UntilAsync(() => runtime.Store.ReadChatHeader("auto-title")?.Title == "Fixture title",
+                        "first persisted reply automatically generates its title");
+                    if (OperatingSystem.IsWindows())
+                    {
+                        await Task.Run(() =>
+                        {
+                            if (!OperatingSystem.IsWindows()) return;
+                            WindowsNotifications.Deliver("fixture", "A & B", validateOnly: true);
+                            WindowsNotifications.Deliver("fixture", null, validateOnly: true);
+                        });
+                        Check(WindowsNotifications.Group("a") != WindowsNotifications.Group("b"),
+                            "Windows creates separate toast groups without showing or removing a real notification");
+                    }
+                }
             }
             finally { window.Close(); }
         }
@@ -209,8 +235,40 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         Check(provider.Requests == 0, "viewing and declining did not post a report");
     }
 
+    private async Task DialogMotionAsync()
+    {
+        var dialog = new WebPageDialog("Nested list", false);
+        var host = new Window { Content = dialog, Width = 520, Height = 420, ShowInTaskbar = false };
+        host.Show(window);
+        try
+        {
+            var rows = new StackPanel();
+            var viewport = new ScrollViewer { Height = 180, Content = rows };
+            dialog.Section.Children.Add(viewport);
+            var label = new WebCrossfadeText("Before", 14, 20, FontWeight.Medium);
+            rows.Children.Add(label);
+            var check = new MaterialCheckBox(false) { Classes = { "modelCheck" }, IsChecked = true };
+            check.AnimateMark(true);
+            rows.Children.Add(check);
+            rows.Children.Add(new Border { Height = 900 });
+            await UntilAsync(() => viewport.Extent.Height > 800, "late dialog list laid out");
+            label.Update("After");
+            await UntilAsync(() => label.Children.OfType<Image>().Any(image => image.Source != null),
+                "crossfade uses one blended text layer");
+            rows.RaiseEvent(new PointerWheelEventArgs(rows, new Pointer(121, PointerType.Mouse, true), host,
+                default, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+                KeyModifiers.None, new Vector(0, -1)));
+            Check(viewport.Offset.Y == 0, "dialog wheel defers displacement to frames");
+            await UntilAsync(() => viewport.Offset.Y > 0 && !label.IsTransitioning, "dialog wheel moves nested list");
+        }
+        finally { host.Close(); }
+    }
+
     private async Task ComposerAsync()
     {
+        var pixels = new byte[4];
+        WebCrossfadeText.Mix([20, 64, 100, 255], [100, 64, 200, 255], pixels, .5);
+        Check(pixels.SequenceEqual(new byte[] {60, 64, 150, 255}), "weighted midpoint preserves opaque ink");
         var area = Find<Control>("ComposerTravel");
         var expand = Find<Button>("ExpandComposer");
         await UntilAsync(() => area.Bounds.Height > 0, "input layout");
@@ -225,6 +283,18 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => area.Bounds.Height > initial && area.Bounds.Height < expanded &&
             expand.Opacity is > 0 and < 1, "input height and icon opacity animate together");
         await UntilAsync(() => area.Bounds.Height == initial && expand.Opacity == 1, "collapsed");
+        var draft = Find<TextBox>("DraftInput");
+        draft.Text = string.Concat(Enumerable.Repeat("A very long draft line\n", 120));
+        await UntilAsync(() => draft.Bounds.Height >= 161, "long draft scrolls");
+        Click("ExpandComposer");
+        await UntilAsync(() => draft.Bounds.Height > 200 && Find<Control>("ComposerOuterSpacer").Height == 0, "expanded long draft");
+        var controls = Find<Control>("VoiceComposerHost");
+        Check(controls.TranslatePoint(default, window)!.Value.Y + controls.Bounds.Height <= window.ClientSize.Height,
+            "expanded action row remains inside the window");
+        Click("CollapseComposer");
+        await UntilAsync(() => draft.Bounds.Height > 162 && expand.Opacity is > 0 and < 1, "draft shrinks with its card");
+        await UntilAsync(() => draft.MaxHeight == 162 && draft.Bounds.Height <= 162, "long draft collapsed");
+        draft.Text = "";
     }
     private async Task TextFieldMenuAsync()
     {
@@ -491,7 +561,11 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => Lookup<TextBlock>("RatingCommentCount") is { Text: "0/10000" }, "Rating comment counter");
         Geometry? StarData(string star) =>
             Find<Button>(star).GetVisualDescendants().OfType<WebIcon>().FirstOrDefault()?.Data;
+        var submit = Find<Button>("RatingSubmit");
+        Check(submit.Transitions is not { Count: > 0 }, "Submit has only the rating color clock");
+        var idleColor = (submit.Background as ISolidColorBrush)?.Color;
         Click("RatingStar5");
+        await UntilAsync(() => (submit.Background as ISolidColorBrush)?.Color != idleColor, "Submit responds to rating");
         await UntilAsync(() => StarData("RatingStar5") != StarData("RatingStar4"), "Rating star selection");
     }
 }

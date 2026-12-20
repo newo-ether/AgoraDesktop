@@ -121,34 +121,55 @@ public partial class MainWindow
 
         private readonly Dictionary<Control, FrameTimer> motions = new();
 
+        // Clip the fully measured fields from the top. Setting MaxHeight on the
+        // row itself reflows its children and cannot shrink below MinHeight.
+        private sealed class Reveal : Decorator
+        {
+            public double Amount = 1;
+            protected override Size MeasureOverride(Size availableSize)
+            {
+                var full = base.MeasureOverride(availableSize);
+                return new Size(full.Width, full.Height * Amount);
+            }
+
+            protected override Size ArrangeOverride(Size finalSize)
+            {
+                Child?.Arrange(new Rect(0, 0, finalSize.Width, Child.DesiredSize.Height));
+                return finalSize;
+            }
+        }
+
         // Removed fields leave the draft immediately, even if Save is pressed mid-transition.
         private void Transition(Control row, bool entering)
         {
             bool interrupted = motions.Remove(row, out var existing);
             existing?.Stop();
-            if (entering && !Group.Children.Contains(row))
-                Group.Children.Insert(row == empty ? 1 : Group.Children.IndexOf(add), row);
+            var clip = row.Parent as Reveal;
+            if (clip == null)
+            {
+                int index = Group.Children.IndexOf(row);
+                if (index >= 0) Group.Children.RemoveAt(index);
+                else index = row == empty ? 1 : Group.Children.IndexOf(add);
+                clip = new Reveal { Child = row, ClipToBounds = true };
+                Group.Children.Insert(index, clip);
+            }
             row.IsHitTestVisible = entering && row != empty;
             row.IsEnabled = entering;
-            if (reduced && !entering) { Group.Children.Remove(row); return; }
-            double from = interrupted ? row.Opacity : entering ? 0 : 1;
-            row.Opacity = from;
-            row.MaxHeight = double.PositiveInfinity;
-            row.Measure(new Size(Math.Max(Group.Bounds.Width, 100), double.PositiveInfinity));
-            double full = row.DesiredSize.Height;
-            if (!reduced) row.MaxHeight = full * from;
-            row.ClipToBounds = true;
+            if (reduced && !entering) { Group.Children.Remove(clip); clip.Child = null; return; }
+            double from = interrupted ? clip.Opacity : entering ? 0 : 1;
+            clip.Opacity = from;
+            clip.Amount = reduced ? 1 : from;
+            clip.InvalidateMeasure();
             var start = Stopwatch.GetTimestamp();
-            var timer = new FrameTimer(row, () =>
+            var timer = new FrameTimer(Group, () =>
             {
                 double fraction = Math.Min(1, Stopwatch.GetElapsedTime(start).TotalMilliseconds / 250);
                 double amount = from + ((entering ? 1 : 0) - from) * MotionClock.Standard.Ease(fraction);
-                row.Opacity = amount;
-                if (!reduced) row.MaxHeight = full * amount;
+                clip.Opacity = amount;
+                if (!reduced) { clip.Amount = amount; clip.InvalidateMeasure(); }
                 if (fraction < 1) return;
                 if (motions.Remove(row, out var clock)) clock.Stop();
-                if (!entering) Group.Children.Remove(row);
-                row.MaxHeight = double.PositiveInfinity;
+                if (!entering) { Group.Children.Remove(clip); clip.Child = null; }
             });
             motions.Add(row, timer);
             timer.Start();

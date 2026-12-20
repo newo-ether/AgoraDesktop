@@ -68,7 +68,7 @@ public partial class MainWindow
                     else if (month)
                     {
                         var days = Enumerable.Range(1, 31).Select(day => new TaskOption(day.ToString(), Get("Day %1$d").Replace("%1$d", day.ToString())));
-                        if (await TaskOptionsAsync("Day of Month", days, draft.Date.Day.ToString(), picker: true) is not { } picked) return;
+                        if (await TaskOptionsAsync("Day of Month", days, draft.Date.Day.ToString()) is not { } picked) return;
                         draft.Date = new DateOnly(2000, 1, int.Parse(picked));
                     }
                     else

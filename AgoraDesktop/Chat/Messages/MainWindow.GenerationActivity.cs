@@ -22,8 +22,7 @@ public partial class MainWindow
     {
         string language = UiText.Language;
         var display = _runtime.Settings.Read().Element;
-        string mode = StringValue(display, "toolCallDisplayMode");
-        if (mode is not ("compact" or "timeline")) mode = "grouped_timeline";
+        string mode = MessagePresentation.NormalizeToolCallDisplayMode(StringValue(display, "toolCallDisplayMode"));
         bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         var presented = _graph is null ? row : DesktopRuntime.ResolveDisplayMessage(_graph, row);
         var presentation = MessagePresentation.Content(presented, live, mode,
@@ -40,7 +39,7 @@ public partial class MainWindow
                 precededByCard ? 12 : 0);
             // Compose draws the slot after the timeline block and before the compact answer body.
             bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
-            bool compactBody = (mode == "compact" || sheet) && !blocks.Any(ToolCards.IsImage);
+            bool compactBody = sheet && !blocks.Any(ToolCards.IsImage);
             if (compactBody && content.Children.Count > 0 && content.Children[^1] is MarkdownView)
                 content.Children.Insert(content.Children.Count - 1, slot);
             else content.Children.Add(slot);

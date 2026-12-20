@@ -11,8 +11,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    internal bool FindCodeWrapping() => _runtime.ReadAppearanceOptions().AutoWrapCodeBlocks;
-    internal bool FindInlineDollarMath() => _runtime.ReadAppearanceOptions().ParseInlineDollarMath;
+    internal Agora.Execution.DesktopAppearanceOptions MarkdownOptions { get; private set; } = new();
 
     private void InitializeAppearance()
     {
@@ -22,14 +21,14 @@ public partial class MainWindow
 
     private void ApplyAppearance(bool refreshMessages = true)
     {
-        var options = _runtime.ReadAppearanceOptions();
+        var options = MarkdownOptions = _runtime.ReadAppearanceOptions();
         RequestedThemeVariant = options.ThemeMode switch { "LIGHT" => ThemeVariant.Light, "DARK" => ThemeVariant.Dark, _ => ThemeVariant.Default };
         ApplyPalette(); TopBlur.IsVisible = options.Blur;
         _messageScrollMotion?.SetStickToBottom(options.StickToBottom);
         ConfigureShellMotion();
         foreach (var row in ConversationList.Children.OfType<WebConversationRow>()) row.SetReducedMotion(options.ReduceMotion);
         foreach (var markdown in this.GetVisualDescendants().OfType<MarkdownView>())
-        { markdown.SetCodeWrapping(options.AutoWrapCodeBlocks); markdown.SetInlineDollarMath(options.ParseInlineDollarMath); }
+            markdown.SetDisplayOptions(options);
         if (!refreshMessages || _graph is null) return;
         foreach (var cached in _messageRows.Values.ToArray())
         {
@@ -45,7 +44,7 @@ public partial class MainWindow
         var colors = DesktopPalette.Read(options.ColorScheme, options.SchemeStyle, dark);
         for (int index = 0; index < DesktopPalette.RoleNames.Count; index++) Resources[DesktopPalette.RoleNames[index]] = new SolidColorBrush(colors[index]);
         Color surface = options.Amoled ? dark ? Colors.Black : Colors.White : colors[0], ink = colors[1], muted = colors[2], primary = colors[3], variant = colors[7], error = colors[17];
-        _runtime.PublishWebUiTheme(DesktopWebUiTheme.BuildCss(colors, surface, dark));
+        _runtime.PublishWebUiTheme(DesktopWebUiTheme.BuildCss(colors, surface, dark) + MarkdownView.CodeCss(options.CodeBlockFontSizeSp));
         void Brush(string name, Color color) => Resources[name] = new SolidColorBrush(color);
         Color Alpha(Color color, double opacity) => Color.FromArgb((byte)Math.Round(255 * opacity), color.R, color.G, color.B);
         Color Mix(Color color, Color background, double ratio) => Color.FromRgb((byte)Math.Round(color.R * ratio + background.R * (1 - ratio)),

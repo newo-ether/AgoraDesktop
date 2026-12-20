@@ -148,6 +148,6 @@ public partial class MainWindow
             e.Pointer.Capture(null);
             SwitchUnit(false);
         };
-        return await ShowFieldDialogAsync("At", panel, picker: true) ? new TimeOnly(hour, minute) : null;
+        return await ShowFieldDialogAsync("At", panel) ? new TimeOnly(hour, minute) : null;
     }
 }

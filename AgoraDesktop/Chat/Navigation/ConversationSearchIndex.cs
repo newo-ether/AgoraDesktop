@@ -28,6 +28,9 @@ public static class ConversationSearchIndex
             var hidden = new List<(int Start, int End)>();
             if (row.Role == StoredMessageRole.Model)
             {
+                // Payload.text can contain a different projection (e.g. after
+                // multiple tool rounds). Index exactly the rendered answers.
+                source = AnswerSource(row);
                 var document = Markdown.Parse(source, Pipeline);
                 Visit(document, source, hidden);
                 var citations = CitationSegments.Read(row.Payload.Element).ToArray();
@@ -47,6 +50,9 @@ public static class ConversationSearchIndex
         }
         return result;
     }
+
+    internal static string AnswerSource(StoredMessage row) => string.Concat(ToolCards.Parts(row)
+        .Where(ToolCards.IsVisibleAnswer).Select(part => part.GetProperty("content").GetString()));
 
     private static void Visit(MarkdownObject node, string source, List<(int Start, int End)> hidden)
     {

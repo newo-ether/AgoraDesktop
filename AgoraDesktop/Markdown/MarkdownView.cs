@@ -33,6 +33,7 @@ public sealed partial class MarkdownView : StackPanel
     private string _source = "";
     private bool _streaming;
     private bool _wrapCode = true;
+    private int _codeSize = 14;
     private bool _inlineDollar;
     public void SetInlineDollarMath(bool enabled)
     {
@@ -40,10 +41,14 @@ public sealed partial class MarkdownView : StackPanel
         _inlineDollar = enabled; _blocks.Clear(); _revision++;
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
-    public void SetCodeWrapping(bool wrap)
+    internal void SetDisplayOptions(Agora.Execution.DesktopAppearanceOptions options)
     {
-        if (_wrapCode == wrap) return;
-        _wrapCode = wrap; _blocks.Clear(); _revision++;
+        if (_wrapCode == options.AutoWrapCodeBlocks && _codeSize == options.CodeBlockFontSizeSp &&
+            _inlineDollar == options.ParseInlineDollarMath) return;
+        _wrapCode = options.AutoWrapCodeBlocks;
+        _codeSize = options.CodeBlockFontSizeSp;
+        _inlineDollar = options.ParseInlineDollarMath;
+        _blocks.Clear(); _revision++;
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
     private bool _parsing;
@@ -65,7 +70,7 @@ public sealed partial class MarkdownView : StackPanel
             if (_fading.Count > 0) _fadeClock.Start();
             AttachSelection();
             if ((TopLevel.GetTopLevel(this) as MainWindow) is { } window)
-            { SetCodeWrapping(window.FindCodeWrapping()); SetInlineDollarMath(window.FindInlineDollarMath()); }
+                SetDisplayOptions(window.MarkdownOptions);
         };
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         Classes.Add(thought ? "thoughtMarkdown" : "answerMarkdown");
@@ -152,14 +157,19 @@ public sealed partial class MarkdownView : StackPanel
                     _definitions = definitions;
                     return document.Where(block => !MetadataOnly(block, metadata)).Select(block =>
                     {
+                        // Markdig reports just the opening marker for an unfinished fence.
+                        // Its body participates in both layout and identity as the stream grows.
+                        bool openFence = block is FencedCodeBlock { ClosingFencedCharCount: 0 };
+                        if (openFence && block == document[document.Count - 1])
+                            block.Span = new SourceSpan(block.Span.Start, source.Length - 1);
                         var key = (block.Span.Start, block.Span.End);
-                        if (reuseSignatures && signatures.TryGetValue(key, out var cached)) return (Block: block, Signature: cached);
+                        if (!openFence && reuseSignatures && signatures.TryGetValue(key, out var cached)) return (Block: block, Signature: cached);
                         using var writer = new StringWriter();
                         var renderer = new HtmlRenderer(writer);
                         pipeline.Setup(renderer);
                         renderer.Render(block);
                         var signature = $"{block.Span.Start}:{block.Span.End}:{Slice(source, block.Span.Start, block.Span.End)}:{writer}";
-                        signatures[key] = signature;
+                        if (!openFence) signatures[key] = signature;
                         return (Block: block, Signature: signature);
                     }).ToArray();
                 });

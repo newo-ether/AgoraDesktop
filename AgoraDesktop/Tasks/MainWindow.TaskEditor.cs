@@ -91,18 +91,19 @@ public partial class MainWindow
         var modelRow = EditRow("TaskModel", "Model", RoundedIcons.Layers, ModelLabel, async () =>
         {
             var names = _runtime.ReadModelNames();
-            var choices = _runtime.ReadEnabledModels().Select(m => new TaskOption(m.Prefixed, names.Alias(m), m.Provider))
+            var choices = _runtime.ReadEnabledModels().Select(m => new TaskOption(m.Prefixed, names.Alias(m), names.ProviderName(m.Provider)))
                 .Prepend(new("", Get("App Default")));
             model = await TaskOptionsAsync("Model", choices, model) ?? model;
         });
         var systemRow = EditRow("TaskSystemPrompt", "System Prompt", RoundedIcons.Psychology, SystemLabel, async () =>
         {
-            var choices = prompts.Select(p => new TaskOption(p.Id, p.Title)).Prepend(new("", global));
-            if (await TaskOptionsAsync("System Prompt", choices, promptId ?? "", confirm: true) is { } picked)
+            await SystemPromptSelectorAsync(promptId, picked =>
             {
-                promptId = picked.Length == 0 ? null : picked;
+                prompts = _runtime.ReadSystemPrompts();
+                promptId = picked;
                 legacy = "";
-            }
+                return Task.CompletedTask;
+            });
         });
         page.Body.Children.Add(Page.Group("Details", nameRow, promptRow, modelRow, systemRow));
         page.Body.Children.Add(TaskScheduleEditor(schedule, ok => { valid = ok; Refresh(); }));

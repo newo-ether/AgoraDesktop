@@ -20,14 +20,13 @@ public partial class MainWindow
     private void RenderAssistantBlocks(StackPanel content, StoredMessage row, List<JsonElement> blocks)
     {
         var display = _runtime.Settings.Read().Element;
-        string mode = StringValue(display, "toolCallDisplayMode");
-        if (mode is not ("compact" or "timeline")) mode = "grouped_timeline";
+        string mode = MessagePresentation.NormalizeToolCallDisplayMode(StringValue(display, "toolCallDisplayMode"));
         bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
         bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         bool autoExpand = mode == "grouped_timeline" && !sheet &&
             (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
         var visible = blocks.Where(segment => IsInfoSegment(segment) || ToolCards.IsVisibleAnswer(segment)).ToArray();
-        if ((mode == "compact" || sheet) && !visible.Any(ToolCards.IsImage))
+        if (sheet && !visible.Any(ToolCards.IsImage))
         {
             var details = visible.Where(IsInfoSegment).ToArray();
             var presentation = MessagePresentation.Content(row, live, mode,

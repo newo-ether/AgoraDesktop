@@ -172,7 +172,7 @@ public partial class MainWindow
                 catch (FileNotFoundException) when (active) { }
                 catch (DirectoryNotFoundException) when (active) { }
             if (page is null || !InstructionPageCurrent(page, skills, epoch) || _pageDialog is not null) return;
-            var dialog = new WebPageDialog(UiText.Get(active ? "Edit Active Memory" : name is null ? skills ? "Add Skill" : "Add Memory" : skills ? "Edit Skill" : "Edit Memory"), ReducedMotion, scaleFromCenter: true);
+            var dialog = new WebPageDialog(UiText.Get(active ? "Edit Active Memory" : name is null ? skills ? "Add Skill" : "Add Memory" : skills ? "Edit Skill" : "Edit Memory"), ReducedMotion);
             var fields = new StackPanel { Spacing = skills ? 4 : 12 };
             if (active)
             {
@@ -251,7 +251,7 @@ public partial class MainWindow
         _instructionOperation = true;
         try
         {
-            var dialog = new WebPageDialog(UiText.Get(skills ? "Delete Skill?" : "Delete Memory?"), ReducedMotion, scaleFromCenter: true);
+            var dialog = new WebPageDialog(UiText.Get(skills ? "Delete Skill?" : "Delete Memory?"), ReducedMotion);
             var message = new TextBlock { Text = UiText.Get("Are you sure you want to delete '%1$s'? This cannot be undone.").Replace("%1$s", name), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
             var cancel = MaterialControls.DialogAction("Cancel", "CancelInstructionDelete");
             var delete = MaterialControls.DialogAction("Delete", "ConfirmInstructionDelete"); delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));

@@ -12,7 +12,7 @@ public sealed class DesktopAppearanceSettingsTests
     public async Task DefaultsAreReadOnlyAndConfigurationSurvivesReopenAndPortableCapture()
     {
         var paths = DesktopRuntimeTests.Paths();
-        var desired = new DesktopAppearanceOptions("DARK", true, "OCEAN", "VIBRANT", false, true, false, false, "timeline", "bottom_sheet", false, ParseInlineDollarMath: true);
+        var desired = new DesktopAppearanceOptions("DARK", true, "OCEAN", "VIBRANT", false, true, false, false, "timeline", "bottom_sheet", false, ParseInlineDollarMath: true, CodeBlockFontSizeSp: 18);
         await using (var runtime = new DesktopRuntime(paths))
         {
             Assert.Equal(new(), runtime.ReadAppearanceOptions()); Assert.False(File.Exists(paths.Settings));
@@ -23,6 +23,7 @@ public sealed class DesktopAppearanceSettingsTests
             Assert.Equal("DARK", captured["themeMode"]!.GetValue<string>()); Assert.True(captured["amoledEnabled"]!.GetValue<bool>());
             Assert.Equal("OCEAN", captured["colorScheme"]!.GetValue<string>()); Assert.Equal("VIBRANT", captured["schemeStyle"]!.GetValue<string>());
             Assert.False(captured["stickToBottom"]!.GetValue<bool>()); Assert.False(captured["autoWrapCodeBlocks"]!.GetValue<bool>());
+            Assert.Equal(18, captured["codeBlockFontSizeSp"]!.GetValue<int>());
             Assert.True(captured["parseInlineDollarMath"]!.GetValue<bool>());
         }
         await using var reopened = new DesktopRuntime(paths); Assert.Equal(desired, reopened.ReadAppearanceOptions());
@@ -33,9 +34,9 @@ public sealed class DesktopAppearanceSettingsTests
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths()); var before = runtime.Settings.Read();
         foreach (var invalid in new[] { new DesktopAppearanceOptions(ThemeMode: "invalid"), new(ColorScheme: "invalid"), new(SchemeStyle: "invalid"),
-            new(ToolDisplay: "invalid"), new(ThinkingDisplay: "invalid") })
+            new(ToolDisplay: "compact"), new(CodeBlockFontSizeSp: 9), new(CodeBlockFontSizeSp: 21), new(ToolDisplay: "invalid"), new(ThinkingDisplay: "invalid") })
         { Assert.Throws<ArgumentException>(() => runtime.ConfigureAppearance(invalid)); Assert.Equal(before, runtime.Settings.Read()); }
-        runtime.Settings.Update(settings => { settings["themeMode"] = 42; settings["colorScheme"] = "invalid"; settings["schemeStyle"] = "invalid"; });
+        runtime.Settings.Update(settings => { settings["toolCallDisplayMode"] = "compact"; settings["themeMode"] = 42; settings["colorScheme"] = "invalid"; settings["schemeStyle"] = "invalid"; });
         before = runtime.Settings.Read(); Assert.Equal(new(), runtime.ReadAppearanceOptions()); Assert.Equal(before, runtime.Settings.Read());
     }
 

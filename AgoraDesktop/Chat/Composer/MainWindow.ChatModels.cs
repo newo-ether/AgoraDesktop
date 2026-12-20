@@ -31,10 +31,11 @@ public partial class MainWindow
         var owner = _graph?.Conversation;
         long epoch = _selectionEpoch;
         RefreshChatModel(owner?.ModelId ?? _newChatModel);
+        var names = _runtime.ReadModelNames();
         var entries = _chatModels.Choices
-            .Select((choice, index) => new WebMenuItem("ChatModel" + index, choice.Label, "",
+            .Select((choice, index) => MaterialModelChoice.MenuItem(names, choice.Reference.Prefixed, "ChatModel" + index,
                 async () => await SelectChatModelAsync(epoch, owner, choice.Reference),
-                Selected: choice == _chatModels.Selected)).ToList();
+                selected: choice == _chatModels.Selected)).ToList();
         if (entries.Count == 0) entries.Add(new("NoChatModels", UiText.Get("No models added"), "", () => { }, false));
         OpenMessageMenu(ModelButton, entries, above: true);
     }

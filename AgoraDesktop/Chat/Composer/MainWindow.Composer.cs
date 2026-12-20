@@ -15,11 +15,16 @@ public partial class MainWindow
     private bool _composerExpanded;
     private FrameTimer? _composerMotion;
     private bool _composerOpening;
+    private bool _composerClosing;
+    private double _collapsedHeight;
 
     private void InitializeComposer()
     {
         InitializeLoopBackdrop();
         ComposerHost.SizeChanged += (_, _) => PositionComposerLayers();
+        ComposerAttachmentScroll.SizeChanged += (_, _) => PositionComposerLayers();
+        QueueHost.SizeChanged += (_, _) => PositionComposerLayers();
+        LoopRise.SizeChanged += (_, _) => PositionComposerLayers();
         Chat.SizeChanged += (_, _) => PositionComposerLayers();
         DraftInput.AddHandler(KeyDownEvent, ComposerKeyDown, RoutingStrategies.Tunnel);
         DraftInput.AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) _enterDown = false; }, RoutingStrategies.Tunnel, true);
@@ -57,7 +62,10 @@ public partial class MainWindow
     {
         if (_composerExpanded == expanded || _composerOpening) return;
         _composerMotion?.Stop();
-        ComposerTravel.SetExpanded(expanded);
+        double fromHeight = DraftInput.Bounds.Height;
+        _composerClosing = !expanded && !ReducedMotion;
+        ComposerTravel.SetExpanded(expanded || _composerClosing);
+        DraftInput.Height = double.NaN;
         _composerExpanded = expanded;
         ComposerHost.VerticalAlignment = expanded ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
         ComposerHost.Margin = expanded ? new Thickness(0, 68, 0, 0) : default;
@@ -66,6 +74,14 @@ public partial class MainWindow
         ComposerLayout.RowDefinitions = new RowDefinitions(expanded ? "Auto,Auto,*,Auto" : "Auto,Auto,Auto,Auto");
         ComposerField.RowDefinitions = new RowDefinitions(expanded ? "Auto,*" : "Auto,Auto");
         DraftInput.MaxHeight = expanded ? double.PositiveInfinity : 162;
+        double toHeight = 0;
+        if (_composerClosing)
+        {
+            DraftInput.Measure(new Size(Math.Max(1, DraftInput.Bounds.Width), double.PositiveInfinity));
+            toHeight = DraftInput.DesiredSize.Height;
+            DraftInput.MaxHeight = double.PositiveInfinity;
+            DraftInput.Height = fromHeight;
+        }
         ExpandComposer.IsVisible = !expanded;
         ExpandComposer.Opacity = 0;
         CollapseComposer.IsVisible = true;
@@ -95,19 +111,29 @@ public partial class MainWindow
         {
             double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             double fade = fading.Ease(Math.Min(1, elapsed / 250));
-            if (expanded) ComposerOuterSpacer.Height = 44 * (1 - expansion.Ease(Math.Min(1, elapsed / 400)));
+            if (expanded) { ComposerOuterSpacer.Height = 44 * (1 - expansion.Ease(Math.Min(1, elapsed / 400))); PositionComposerLayers(); }
             else
             {
-                ComposerHeaderSpacer.Height = headerFrom * (1 - fade);
+                double shrink = fading.Ease(Math.Min(1, elapsed / 400));
+                DraftInput.Height = fromHeight + (toHeight - fromHeight) * shrink;
+                ComposerHeaderSpacer.Height = headerFrom * (1 - shrink);
                 ExpandComposer.Opacity = fade;
             }
             CollapseComposer.Opacity = collapseFrom + ((expanded ? 1 : 0) - collapseFrom) * fade;
-            if (elapsed < (expanded ? 400 : 250)) return;
+            if (elapsed < 400) return;
+            if (!expanded)
+            {
+                _composerClosing = false;
+                DraftInput.Height = double.NaN;
+                DraftInput.MaxHeight = 162;
+                ComposerTravel.SetExpanded(false);
+            }
             _composerMotion?.Stop();
             _composerOpening = false;
             ComposerOuterSpacer.Height = 0;
             ComposerHeaderSpacer.Height = expanded ? 44 : 0;
             CollapseComposer.IsVisible = expanded;
+            PositionComposerLayers();
         });
         _composerMotion.Start();
         PositionComposerLayers();
@@ -118,13 +144,26 @@ public partial class MainWindow
     {
         if (ComposerHost is null || MessageColumn is null) return;
         bool expanded = _composerExpanded;
-        double top = TitleCapsule.TranslatePoint(default, Chat)?.Y + TitleCapsule.Bounds.Height + 8 ?? 68;
-        if (expanded) ComposerHost.Margin = new Thickness(0, top, 0, 0);
+        double top = TopBar.Bounds.Bottom > 0 ? TopBar.Bounds.Bottom + 8 : 68;
+        if (expanded)
+        {
+            ComposerHost.Margin = new Thickness(0, top, 0, 0);
+            double rows = ComposerHost.Padding.Top + ComposerHost.Padding.Bottom + ComposerCard.Padding.Top + ComposerCard.Padding.Bottom +
+                ComposerHeaderSpacer.Height + ComposerOuterSpacer.Height + QueueHost.Bounds.Height +
+                (LoopRise.IsVisible ? LoopRise.Bounds.Height : 0) +
+                (ComposerAttachmentScroll.IsVisible ? ComposerAttachmentScroll.Bounds.Height : 0) +
+                VoiceComposerHost.Margin.Top + VoiceComposerHost.Margin.Bottom + Math.Max(48, VoiceComposerHost.Bounds.Height);
+            DraftInput.MaxHeight = Math.Max(DraftInput.MinHeight, Chat.Bounds.Height - top - rows);
+        }
+        bool covering = expanded || _composerClosing;
+        if (!covering) _collapsedHeight = ComposerHost.Bounds.Height;
+        InteractionHost.ZIndex = covering ? 0 : 3;
+        ScrollBottomSlot.ZIndex = covering ? 0 : 2;
         ComposerBackdrop.Margin = new Thickness(0, top, 0, 0);
-        double bottom = expanded ? 8 : ComposerHost.Bounds.Height + 8;
+        double bottom = _collapsedHeight + 8;
         MessageColumn.Margin = new Thickness(8, 140, 8, bottom + InteractionHost.Inset);
         Snackbar.Margin = new Thickness(0, 0, 0, bottom - 8 + 2);
-        InteractionHost.Margin = new Thickness(4, 0, 4, Math.Max(0, ComposerHost.Bounds.Height - 12));
+        InteractionHost.Margin = new Thickness(4, 0, 4, Math.Max(0, _collapsedHeight - 12));
         // ChatWelcomeContent positions the top of the headline using half the 64dp app bar.
         double welcomeTop = Math.Max(0, (Chat.Bounds.Height + 32 - ComposerHost.Bounds.Height) / 2);
         Welcome.Margin = new Thickness(24, welcomeTop, 24, 0);

@@ -70,8 +70,7 @@ public partial class MainWindow
         string toolSummary = options.ToolDisplay switch
         {
             "timeline" => "Show answer, thinking, and tool blocks in chronological order",
-            "grouped_timeline" => "Keep timeline order but merge consecutive thinking, tool, and image blocks",
-            _ => "How thinking and tool calls appear"
+            _ => "Keep timeline order but merge consecutive thinking, tool, and image blocks"
         };
         body.Children.Add(DesktopSettingsPage.Group("Theme & Color",
             Choice("SettingsThemeMode", "Theme Mode", themeLabels[Array.IndexOf(themeValues, options.ThemeMode)], options.ThemeMode, themeValues, themeLabels, (current, value) => current with { ThemeMode = value }, themeIcon),
@@ -86,7 +85,10 @@ public partial class MainWindow
             Switch("SettingsBlur", "Blur Effects", "Blur the top of the chat list under the toolbar. Turn off to save performance.", BlurModeIcon, value => value.Blur, current => current with { Blur = !current.Blur }),
             Switch("SettingsInlineDollarMath", "Parse $…$ as Inline Math", "When disabled, single-dollar expressions such as $ x $ remain ordinary text. Other math delimiters are unchanged.", FunctionsIcon, value => value.ParseInlineDollarMath, current => current with { ParseInlineDollarMath = !current.ParseInlineDollarMath }),
             Switch("SettingsCodeWrap", "Auto Wrap Code Blocks", "Wrap long lines inside code blocks instead of scrolling them horizontally.", WrapModeIcon, value => value.AutoWrapCodeBlocks, current => current with { AutoWrapCodeBlocks = !current.AutoWrapCodeBlocks }),
-            Choice("SettingsToolDisplay", "Thinking & Tool Blocks", toolSummary, options.ToolDisplay, ["timeline", "grouped_timeline", "compact"], ["Timeline", "Grouped", "Compact"], (current, value) => current with { ToolDisplay = value }, ToolDisplayIcon)
+            new DesktopSettingsSlider("SettingsCodeFontSize", "Code Font Size", "Adjust text size inside standalone code blocks in chat.",
+                RoundedIcons.Code, 10, 20, options.CodeBlockFontSizeSp, true, ReducedMotion, value => $"{value:0} sp",
+                value => ApplyAppearanceChange(current => current with { CodeBlockFontSizeSp = (int)Math.Round(value) }, render: false)),
+            Choice("SettingsToolDisplay", "Thinking & Tool Blocks", toolSummary, options.ToolDisplay, ["timeline", "grouped_timeline"], ["Timeline", "Grouped"], (current, value) => current with { ToolDisplay = value }, ToolDisplayIcon)
         };
         if (options.ToolDisplay != "timeline") rows.Add(Choice("SettingsThinkingDisplay", "Thinking Segments", "Choose where thinking segments open", options.ThinkingDisplay,
             ["card", "bottom_sheet"], ["Card", "Bottom Sheet"], (current, value) => current with { ThinkingDisplay = value }, ThinkingDisplayIcon));

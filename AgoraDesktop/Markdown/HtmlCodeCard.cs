@@ -91,8 +91,9 @@ internal sealed class HtmlCodeCard : Border
 
     private static Button Action(string label, string path, Action callback)
     {
-        var button = MaterialControls.IconButton("Html" + label.Replace(" ", ""), UiText.Get(label),
-            SettingsControls.Glyph(path, 20), 40);
+        var icon = new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(path) };
+        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+        var button = MaterialControls.IconButton("Html" + label.Replace(" ", ""), UiText.Get(label), icon, 40);
         button.Click += (_, e) => { e.Handled = true; callback(); };
         return button;
     }

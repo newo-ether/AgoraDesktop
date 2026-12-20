@@ -89,7 +89,7 @@ public partial class MainWindow
         {
             var choice = new MaterialRadioButton { Name = id is null ? "CompactSettingCurrentModel" : "CompactSettingModel", Tag = id, GroupName = "compact-setting-model",
                 Classes = { "promptChoice" }, IsChecked = selected == id,
-                Content = new TextBlock { Text = id is null ? "Use Current Model" : names.Label(id), FontSize = 16, LineHeight = 24, TextWrapping = TextWrapping.Wrap } };
+                MinHeight = id == null ? 48 : 64, Content = MaterialModelChoice.Labels(names, id, id == selected, UiText.Get("Use Current Model")) };
             choice.IsCheckedChanged += (_, _) =>
             {
                 if (restoring || choice.IsChecked != true) return;

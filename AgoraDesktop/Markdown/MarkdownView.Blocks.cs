@@ -14,6 +14,20 @@ namespace AgoraDesktop;
 
 public sealed partial class MarkdownView
 {
+    private static (int Size, double Height) CodeMetrics(int size, bool thought)
+    {
+        if (thought) size = Math.Max(9, size - 2);
+        double height = thought ? size * 17.0 / 12 : size * 20.0 / 14;
+        return (size, Math.Round(height, MidpointRounding.AwayFromZero) * 1.1);
+    }
+
+    internal static string CodeCss(int size)
+    {
+        var normal = CodeMetrics(size, false);
+        var thought = CodeMetrics(size, true);
+        return FormattableString.Invariant($".markdown .code-block pre code{{font-size:{normal.Size}px;line-height:{normal.Height:0.#}px}}.markdown.thought .code-block pre code{{font-size:{thought.Size}px;line-height:{thought.Height:0.#}px}}");
+    }
+
     private Control CodeControl(CodeBlock code)
     {
         string value = code.Lines.ToString();
@@ -27,7 +41,7 @@ public sealed partial class MarkdownView
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted")); header.Children.Add(label);
         var copy = new MaterialButton { Name = "CopyCode", Width = 40, Height = 40, Padding = default, CornerRadius = new CornerRadius(20),
             Content = new WebIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse("M15 20 H5 V7 C5 6.45 4.55 6 4 6 H4 C3.45 6 3 6.45 3 7 V20 C3 21.1 3.9 22 5 22 H15 C15.55 22 16 21.55 16 21 V21 C16 20.45 15.55 20 15 20 z M20 16 V4 C20 2.9 19.1 2 18 2 H9 C7.9 2 7 2.9 7 4 V16 C7 17.1 7.9 18 9 18 H18 C19.1 18 20 17.1 20 16 z M18 16 H9 V4 H18 V16 z") } };
-        copy.Bind(Button.ForegroundProperty, this.GetResourceObservable("Muted"));
+        copy.Bind(Button.ForegroundProperty, this.GetResourceObservable("Primary"));
         Avalonia.Automation.AutomationProperties.SetName(copy, "Copy code");
         copy.Click += async (_, e) =>
         {
@@ -50,7 +64,7 @@ public sealed partial class MarkdownView
         }
         body.SetSourcePositions(positions);
         body.Name = "MarkdownCode"; body.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono");
-        body.FontSize = _thought ? 12 : 14; body.LineHeight = _thought ? 18.7 : 22;
+        (body.FontSize, body.LineHeight) = CodeMetrics(_codeSize, _thought);
         body.TextWrapping = _wrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap;
         var scroll = new ScrollViewer { Content = body, Padding = new Thickness(8),
             HorizontalScrollBarVisibility = _wrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };

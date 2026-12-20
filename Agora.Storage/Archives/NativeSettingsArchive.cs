@@ -27,7 +27,7 @@ public static class NativeSettingsArchive
         textToSpeechActiveId speechRecognitionActiveId subagentRecommendedModel contextCompactModel titleGenerationModel activeRemoteEmbeddingModelId imageGenModel imageTranscriptionModel activeSystemPromptId
         """);
     private static readonly HashSet<string> Integers = Words("""
-        contextTokenBudget contextCompactRetainCount contextCompactThresholdPercent thinkingBudgetTokens webSearchNumResults
+        codeBlockFontSizeSp contextTokenBudget contextCompactRetainCount contextCompactThresholdPercent thinkingBudgetTokens webSearchNumResults
         imageQualityMaxLongEdge imageQualityJpegQuality subagentMaxTotal subagentMaxConcurrent searchContextWindow searchMatchLimit imageTranscriptionBatchSize
         """);
     private static readonly HashSet<string> Numbers = Words("ragThreshold");
@@ -57,7 +57,7 @@ public static class NativeSettingsArchive
         subagentMaxTotal subagentMaxConcurrent subagentCapsuleDisplayMode subagentEnabledModels subagentRecommendedModel
         accessSavedMemories accessActiveMemory accessSkills shellEnabled shellConfirmEnabled automationToolsEnabled askUserEnabled
         visualizeContextRollout blurEffectsEnabled reduceMotion toolCallDisplayMode thinkingSegmentDisplayMode autoExpandActiveGroup activeSystemPromptId
-        themeMode showDocumentationFab amoledEnabled colorScheme schemeStyle stickToBottom autoWrapCodeBlocks parseInlineDollarMath
+        themeMode showDocumentationFab amoledEnabled colorScheme schemeStyle stickToBottom autoWrapCodeBlocks codeBlockFontSizeSp parseInlineDollarMath
         defaultTemperature defaultMaxTokens defaultTopP defaultFrequencyPenalty defaultPresencePenalty
         thinkingEnabled replayReasoningInHistory thinkingLevel thinkingBudgetEnabled thinkingBudgetTokens openAiServiceTierEnabled openAiServiceTier
         """);

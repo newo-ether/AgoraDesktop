@@ -6,7 +6,7 @@ namespace Agora.Execution;
 public sealed record DesktopAppearanceOptions(string ThemeMode = "FOLLOW_DEVICE", bool Amoled = false, string ColorScheme = "FOREST",
     string SchemeStyle = "TONAL_SPOT", bool Blur = true, bool ReduceMotion = false, bool StickToBottom = true,
     bool AutoWrapCodeBlocks = true, string ToolDisplay = "grouped_timeline", string ThinkingDisplay = "card", bool AutoExpand = true,
-    bool ParseInlineDollarMath = false);
+    bool ParseInlineDollarMath = false, int CodeBlockFontSizeSp = 14);
 
 public sealed partial class DesktopRuntime
 {
@@ -22,8 +22,10 @@ public sealed partial class DesktopRuntime
         return new(Choice("themeMode", "FOLLOW_DEVICE", "FOLLOW_DEVICE", "LIGHT", "DARK"), Flag("amoledEnabled", false),
             Choice("colorScheme", "FOREST", AppearancePresets.ToArray()), Choice("schemeStyle", "TONAL_SPOT", AppearanceStyles.ToArray()),
             Flag("blurEffectsEnabled", true), Flag("reduceMotion", false), Flag("stickToBottom", true), Flag("autoWrapCodeBlocks", true),
-            Choice("toolCallDisplayMode", "grouped_timeline", "timeline", "grouped_timeline", "compact"),
-            Choice("thinkingSegmentDisplayMode", "card", "card", "bottom_sheet"), Flag("autoExpandActiveGroup", true), Flag("parseInlineDollarMath", false));
+            Choice("toolCallDisplayMode", "grouped_timeline", "timeline", "grouped_timeline"),
+            Choice("thinkingSegmentDisplayMode", "card", "card", "bottom_sheet"), Flag("autoExpandActiveGroup", true), Flag("parseInlineDollarMath", false),
+            value.TryGetProperty("codeBlockFontSizeSp", out var size) && size.ValueKind == JsonValueKind.Number &&
+                size.TryGetInt32(out int sp) ? Math.Clamp(sp, 10, 20) : 14);
     }
 
     internal event Action? AppearanceChanged;
@@ -32,7 +34,7 @@ public sealed partial class DesktopRuntime
     {
         ArgumentNullException.ThrowIfNull(value);
         if (value.ThemeMode is not ("FOLLOW_DEVICE" or "LIGHT" or "DARK") || !AppearancePresets.Contains(value.ColorScheme, StringComparer.Ordinal) ||
-            !AppearanceStyles.Contains(value.SchemeStyle, StringComparer.Ordinal) || value.ToolDisplay is not ("timeline" or "grouped_timeline" or "compact") ||
+            !AppearanceStyles.Contains(value.SchemeStyle, StringComparer.Ordinal) || value.ToolDisplay is not ("timeline" or "grouped_timeline") || value.CodeBlockFontSizeSp is < 10 or > 20 ||
             value.ThinkingDisplay is not ("card" or "bottom_sheet")) throw new ArgumentException("Unknown appearance choice.", nameof(value));
         Settings.Update(settings =>
         {
@@ -40,6 +42,7 @@ public sealed partial class DesktopRuntime
             settings["colorScheme"] = value.ColorScheme; settings["schemeStyle"] = value.SchemeStyle;
             settings["blurEffectsEnabled"] = value.Blur; settings["reduceMotion"] = value.ReduceMotion;
             settings["stickToBottom"] = value.StickToBottom; settings["autoWrapCodeBlocks"] = value.AutoWrapCodeBlocks;
+            settings["codeBlockFontSizeSp"] = value.CodeBlockFontSizeSp;
             settings["toolCallDisplayMode"] = value.ToolDisplay; settings["thinkingSegmentDisplayMode"] = value.ThinkingDisplay;
             settings["autoExpandActiveGroup"] = value.AutoExpand;
             settings["parseInlineDollarMath"] = value.ParseInlineDollarMath;

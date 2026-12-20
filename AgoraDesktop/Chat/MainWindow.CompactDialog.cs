@@ -44,7 +44,7 @@ public partial class MainWindow
             if (modelMenu is not null) { modelMenu.Close(); return; }
             dialog.CanDismiss = false; modelField!.SetExpanded(true);
             arrow.RenderTransform = new RotateTransform(180);
-            modelMenu = new WebMoreMenu(modelButton, models.Select(id => new WebMenuItem("CompactModelChoice", names.Label(id), "", () => { model = id; modelText.Text = names.Label(id); })),
+            modelMenu = new WebMoreMenu(modelButton, models.Select(id => MaterialModelChoice.MenuItem(names, id, "CompactModelChoice", () => { model = id; modelText.Text = names.Label(id); })),
                 ReducedMotion, action =>
                 {
                     if (modelMenu is not null) Shell.Children.Remove(modelMenu);

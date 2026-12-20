@@ -53,7 +53,7 @@ public partial class MainWindow
         Action<string>? choose, Action<string[]>? add, bool imagesOnly, string? emptyChoice)
     {
         if (_pageDialog is not null) return;
-        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion, scaleFromCenter: true);
+        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
         var names = _runtime.ReadModelNames();
         var all = models.DistinctBy(model => model.Prefixed).ToArray();
         if (imagesOnly || add is not null) all = all.OrderBy(m => m.Prefixed, StringComparer.Ordinal).ToArray();
@@ -63,18 +63,8 @@ public partial class MainWindow
         {
             string id = model?.Prefixed ?? "";
             bool active = (selected ?? "") == id && add is null;
-            var label = model is null ? UiText.Get(emptyChoice ?? "") : names.Alias(model);
-            var labels = new StackPanel { Margin = new Thickness(28, 0, 0, 0) };
-            labels.Children.Add(new TextBlock { Text = label, FontSize = 16, LineHeight = 24,
-                FontWeight = active ? FontWeight.Bold : add is null ? FontWeight.Normal : FontWeight.Medium,
-                TextWrapping = TextWrapping.Wrap });
-            if (model is not null)
-            {
-                var provider = new TextBlock { Text = names.ProviderName(model.Provider), FontSize = 12, LineHeight = 16,
-                    TextWrapping = TextWrapping.Wrap };
-                provider.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-                labels.Children.Add(provider);
-            }
+            var labels = MaterialModelChoice.Labels(names, model?.Prefixed, active, UiText.Get(emptyChoice ?? ""));
+            labels.Margin = new Thickness(28, 0, 0, 0);
             ToggleButton choice;
             if (add is null)
             {
@@ -96,7 +86,7 @@ public partial class MainWindow
             choice.Padding = new Thickness(28, model is null ? 12 : 16, 16, model is null ? 12 : 16);
             choice.MinHeight = model is null ? 72 : 80;
             choice.HorizontalAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetName(choice, label);
+            AutomationProperties.SetName(choice, model is null ? UiText.Get(emptyChoice ?? "") : names.Label(model));
             return choice;
         }
 

@@ -33,8 +33,6 @@ public sealed class WebComposerTravel : Decorator
     {
         Reset();
         _expanded = expanded;
-        if (!expanded && Bounds.Height > 0)
-            _height = _target = Bounds.Height;
         InvalidateMeasure();
     }
 

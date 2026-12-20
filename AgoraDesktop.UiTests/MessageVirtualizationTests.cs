@@ -73,7 +73,10 @@ internal sealed partial class WindowTests
                 120 => "UniqueSearchPosition",
                 _ => $"Message {n}: " + string.Concat(Enumerable.Repeat("variable height ", n % 19 + 1))
             };
-            payload.Value = JsonSerializer.Serialize(new { text, segments = new[] { new { type = "text", content = text } } });
+            payload.Value = n == 120
+                ? JsonSerializer.Serialize(new { text = "UniqueSearchPosition", segments = new[] {
+                    new { type = "text", content = "**Excluded** Phone Use\n\nThe final Markdown report is " + text } } })
+                : JsonSerializer.Serialize(new { text, segments = new[] { new { type = "text", content = text } } });
             cmd.ExecuteNonQuery();
         }
         transaction.Commit();
@@ -130,6 +133,11 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Visible("r120") && Row("r120")?.TranslatePoint(default, scroll)?.Y is > 225 and < 420 &&
             Find<TextBlock>("ThreadSearchCount").Text == "1/1",
             "search jumps to a previously unrealized row");
+        var highlighted = Row("r120")!.GetVisualDescendants().OfType<WebSearchText>()
+            .SelectMany(t => t.Inlines?.OfType<Avalonia.Controls.Documents.Run>() ?? [])
+            .Where(run => run.Background is Avalonia.Media.ISolidColorBrush ink && ink.Color.R == 255)
+            .Select(run => run.Text);
+        Check(string.Concat(highlighted) == "UniqueSearchPosition", "highlight matches rendered answer despite stale payload text");
         Click("ThreadSearchBack");
         await UntilAsync(() => Lookup<TextBox>("ThreadSearchField") == null, "leave thread search");
         window.Width = 540;

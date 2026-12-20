@@ -17,9 +17,9 @@ public partial class MainWindow
 {
     private sealed record TaskOption(string Id, string Label, string? Description = null);
 
-    private async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string selected, bool confirm = false, bool picker = false)
+    private async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string selected, bool confirm = false)
     {
-        var dialog = new WebPageDialog(Get(title), ReducedMotion, scaleFromCenter: picker);
+        var dialog = new WebPageDialog(Get(title), ReducedMotion);
         var list = new StackPanel();
         var viewport = new ScrollViewer { Content = list, MaxHeight = Math.Max(120, ClientSize.Height - 260),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -28,15 +28,8 @@ public partial class MainWindow
         {
             var radio = new MaterialRadioButton(compact: false) { GroupName = "TaskChoice", IsChecked = selected == option.Id, IsHitTestVisible = false,
                 Focusable = false, VerticalAlignment = VerticalAlignment.Center, Width = 48, Padding = new Thickness(14, 0) };
-            var caption = new TextBlock { Text = option.Label, FontSize = 16, LineHeight = 23, LetterSpacing = .5,
-                FontWeight = selected == option.Id ? FontWeight.Bold : FontWeight.Normal, TextWrapping = TextWrapping.Wrap };
-            var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { caption } };
-            if (option.Description is { } description)
-            {
-                var provider = new TextBlock { Text = description, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Opacity = .7 };
-                provider.Bind(TextBlock.ForegroundProperty, provider.GetResourceObservable("Muted"));
-                labels.Children.Add(provider);
-            }
+            var labels = MaterialModelChoice.Labels(option.Label, option.Description, selected == option.Id);
+            var caption = (TextBlock)labels.Children[0];
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("48,16,*"), Children = { radio, labels } };
             Grid.SetColumn(labels, 2);
             var row = new MaterialButton { Name = "TaskChoice" + list.Children.Count, Tag = option.Id, Content = grid, Padding = new Thickness(16, option.Description is null ? 12 : 16), CornerRadius = new CornerRadius(16),
@@ -78,6 +71,6 @@ public partial class MainWindow
         }
         int[] Days() => list.Children.OfType<CheckBox>().Where(box => box.IsChecked == true).Select(box => (int)box.Tag!).ToArray();
         var scroll = new ScrollViewer { MaxHeight = Math.Max(120, ClientSize.Height - 260), Content = list };
-        return await ShowFieldDialogAsync("Days of Week", scroll, () => Days().Length > 0, picker: true) ? Days() : null;
+        return await ShowFieldDialogAsync("Days of Week", scroll, () => Days().Length > 0) ? Days() : null;
     }
 }

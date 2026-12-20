@@ -18,10 +18,12 @@ public partial class MainWindow
     {
         var dialog = new WebPageDialog(title, ReducedMotion);
         var list = new StackPanel();
+        var names = _runtime.ReadModelNames();
         void Choice(string? id, string label)
         {
-            var item = new MaterialRadioButton { Name = "SettingsModelChoice", Content = label, Tag = id, IsChecked = id == selected,
-                MinHeight = 48, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var item = new MaterialRadioButton { Name = "SettingsModelChoice",
+                Content = MaterialModelChoice.Labels(names, id, id == selected, UiText.Get(label)), Tag = id, IsChecked = id == selected,
+                MinHeight = id == null ? 48 : 64, HorizontalAlignment = HorizontalAlignment.Stretch };
             item.Click += (_, _) => dialog.Dismiss(id ?? "");
             list.Children.Add(item);
         }

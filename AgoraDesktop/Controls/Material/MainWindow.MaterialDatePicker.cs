@@ -109,6 +109,6 @@ public partial class MainWindow
             pages.Show(days);
         }
         ShowMonth();
-        return await ShowFieldDialogAsync(yearly ? "Select Month and Day" : "On", panel, picker: true) ? date : null;
+        return await ShowFieldDialogAsync(yearly ? "Select Month and Day" : "On", panel) ? date : null;
     }
 }

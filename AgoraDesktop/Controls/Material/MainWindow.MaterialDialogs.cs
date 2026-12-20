@@ -23,8 +23,6 @@ public partial class MainWindow
         dialog.ZIndex = 20;
         Grid.SetRow(dialog, 1);
         Shell.Children.Add(dialog);
-        foreach (var scroll in dialog.GetVisualDescendants().OfType<ScrollViewer>())
-            if (scroll.TemplatedParent is null) SmoothScroll.Attach(scroll, () => ReducedMotion);
         dialog.Focus();
         Dispatcher.UIThread.Post(() =>
         {
@@ -41,9 +39,9 @@ public partial class MainWindow
         }
     }
 
-    private async Task<bool> ShowFieldDialogAsync(string title, Control field, Func<bool>? valid = null, string action = "OK", bool picker = false)
+    private async Task<bool> ShowFieldDialogAsync(string title, Control field, Func<bool>? valid = null, string action = "OK")
     {
-        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion, scaleFromCenter: picker);
+        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelTaskField");
         var save = MaterialControls.DialogAction(action, "SaveTaskField");
         void Validate() => save.IsEnabled = valid?.Invoke() ?? true;

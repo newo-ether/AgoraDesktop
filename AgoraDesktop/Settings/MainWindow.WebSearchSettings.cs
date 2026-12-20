@@ -150,7 +150,7 @@ public partial class MainWindow
 
     private async Task ChooseWebProviderAsync(Page page, string current)
     {
-        var dialog = new WebPageDialog(Get("Select Search Provider"), ReducedMotion, scaleFromCenter: true) { PreferredWidth = 560 };
+        var dialog = new WebPageDialog(Get("Select Search Provider"), ReducedMotion) { PreferredWidth = 560 };
         var options = new StackPanel();
         foreach (var provider in DesktopRuntime.WebProviders)
         {

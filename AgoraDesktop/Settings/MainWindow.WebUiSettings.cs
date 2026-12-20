@@ -117,7 +117,7 @@ public partial class MainWindow
             const string message = "Creates a new certificate. Every browser has to accept it again.";
             security.Add(Page.Row("WebUiRegenerate", Get(title), Get(message), RoundedIcons.Refresh, async () =>
             {
-                var dialog = new WebPageDialog(Get(title), ReducedMotion, scaleFromCenter: true);
+                var dialog = new WebPageDialog(Get(title), ReducedMotion);
                 var cancel = MaterialControls.DialogAction("Cancel", "CancelWebUiRegenerate");
                 var confirm = MaterialControls.DialogAction("Regenerate", "ConfirmWebUiRegenerate");
                 cancel.Click += (_, _) => dialog.Dismiss();
@@ -148,7 +148,7 @@ public partial class MainWindow
 
     private async Task<string?> WebUiPasswordAsync(string title)
     {
-        var dialog = new WebPageDialog(title, ReducedMotion, scaleFromCenter: true);
+        var dialog = new WebPageDialog(title, ReducedMotion);
         var password = Fields.Input("WebUiPasswordNew");
         var repeat = Fields.Input("WebUiPasswordRepeat");
         password.MaxLength = repeat.MaxLength = 512;

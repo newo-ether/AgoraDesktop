@@ -40,10 +40,10 @@ public sealed class WebCrossfade : Panel
         Children.Insert(0, previous);
         _outgoing = previous;
         content.Opacity = 0;
-        var started = DateTime.UtcNow;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         _clock = new FrameTimer(this, () =>
         {
-            double progress = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / _duration);
+            double progress = Math.Min(1, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds / _duration);
             if (_current is not null) _current.Opacity = progress;
             if (_outgoing is not null) _outgoing.Opacity = 1 - progress;
             if (progress < 1) return;
