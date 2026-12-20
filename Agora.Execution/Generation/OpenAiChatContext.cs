@@ -44,6 +44,13 @@ public static partial class OpenAiChatContext
         }
 
         var headers = new Dictionary<string, string>(configuration.Headers, StringComparer.OrdinalIgnoreCase);
+        if (transport.IsOpenCodeAccount)
+        {
+            if (configuration.Endpoint.AbsoluteUri != OpenCodeAccount.GoBaseUrl + "/chat/completions")
+                throw new InvalidOperationException("OpenCode Account requires the Go chat endpoint.");
+            headers["x-opencode-session"] = ChatGptResponsesAdapter.IsValidSessionHeader(sessionId)
+                ? sessionId! : Guid.NewGuid().ToString("N");
+        }
         foreach (var (key, value) in await transport.ResolveHeadersAsync(cancellationToken).ConfigureAwait(false))
             headers[key] = value;
 

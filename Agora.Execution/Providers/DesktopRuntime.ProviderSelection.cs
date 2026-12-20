@@ -50,7 +50,8 @@ public sealed partial class DesktopRuntime
             if (account is null || !account.SignedIn) return null;
             bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
             var protocol = isChatGpt ? Agora.Providers.ProviderProtocol.OpenAiResponses : Agora.Providers.ProviderProtocol.OpenAiChat;
-            string baseUrl = string.IsNullOrWhiteSpace(provider.BaseUrl)
+            bool isOpenCode = account is OpenCodeAccount;
+            string baseUrl = isOpenCode ? OpenCodeAccount.GoBaseUrl : string.IsNullOrWhiteSpace(provider.BaseUrl)
                 ? (isChatGpt ? "https://api.openai.com/v1" : "https://api.deepseek.com")
                 : provider.BaseUrl;
             var accountEndpoint = DesktopProviderCatalog.BuildEndpoint(baseUrl, reference.Model, protocol);
@@ -62,7 +63,8 @@ public sealed partial class DesktopRuntime
                     ct => ResolveAccountHeadersAsync(providerName, ct),
                     ct => ReauthorizeAccountAsync(providerName, ct),
                     IsChatGptAccount: isChatGpt,
-                    RetryRateLimit: !isChatGpt)
+                    RetryRateLimit: !isChatGpt,
+                    IsOpenCodeAccount: isOpenCode)
             };
         }
         var key = ActiveKey(root, provider.Name);

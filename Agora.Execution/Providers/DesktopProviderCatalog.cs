@@ -37,6 +37,7 @@ public static class DesktopProviderCatalog
         ("Anthropic", "https://api.anthropic.com/v1", ProviderProtocol.Anthropic, null),
         ("DeepSeek", "https://api.deepseek.com", ProviderProtocol.OpenAiChat, null),
         ("DeepSeek Account", "https://api.deepseek.com", ProviderProtocol.OpenAiChat, null),
+        (OpenCodeAccount.ProviderDisplayName, OpenCodeAccount.GoBaseUrl, ProviderProtocol.OpenAiChat, null),
         ("Qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", ProviderProtocol.OpenAiChat, null),
         ("Groq", "https://api.groq.com/openai/v1", ProviderProtocol.OpenAiChat, null),
         ("Ollama", "", ProviderProtocol.Ollama, null),
@@ -54,7 +55,8 @@ public static class DesktopProviderCatalog
 
     public static bool IsAccountProvider(string? name) =>
         string.Equals(name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal) ||
-        string.Equals(name, DeepSeekAccount.ProviderDisplayName, StringComparison.Ordinal);
+        string.Equals(name, DeepSeekAccount.ProviderDisplayName, StringComparison.Ordinal) ||
+        name == OpenCodeAccount.ProviderDisplayName;
 
     /// <summary>Only what the archive carries; an empty archive yields no presets.</summary>
     public static IReadOnlyList<DesktopProviderPreset> Read(JsonObject portable) => Imported(portable);
@@ -130,6 +132,7 @@ public static class DesktopProviderCatalog
                 "Google" => ("https://generativelanguage.googleapis.com/v1beta", ProviderProtocol.Gemini),
                 "DeepSeek" => ("https://api.deepseek.com", ProviderProtocol.OpenAiChat),
                 "DeepSeek Account" => ("https://api.deepseek.com", ProviderProtocol.OpenAiChat),
+                OpenCodeAccount.ProviderDisplayName => (OpenCodeAccount.GoBaseUrl, ProviderProtocol.OpenAiChat),
                 "Qwen" => ("https://dashscope-intl.aliyuncs.com/compatible-mode/v1", ProviderProtocol.OpenAiChat),
                 "Groq" => ("https://api.groq.com/openai/v1", ProviderProtocol.OpenAiChat),
                 "Open Router" => ("https://openrouter.ai/api/v1", ProviderProtocol.OpenAiChat),
@@ -138,7 +141,8 @@ public static class DesktopProviderCatalog
                 _ => ("", ProviderProtocol.OpenAiChat)
             };
             protocol = builtin.Item2;
-            baseUrl = Text(portable["providerBaseUrls"] as JsonObject, providerName) ?? builtin.Item1;
+            baseUrl = providerName == OpenCodeAccount.ProviderDisplayName
+                ? OpenCodeAccount.GoBaseUrl : Text(portable["providerBaseUrls"] as JsonObject, providerName) ?? builtin.Item1;
             if (builtin.Item1.Length == 0 && providerName != "Ollama")
                 unavailable = providerName == "Local" ? "Local model execution is not supported on this desktop." : "The imported model has no supported Provider identity.";
             if (protocol == ProviderProtocol.Anthropic && Flag(portable, "anthropicCacheEnabled", true))

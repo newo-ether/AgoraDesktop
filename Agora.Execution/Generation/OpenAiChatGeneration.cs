@@ -9,7 +9,8 @@ internal sealed record AccountTransportOptions(
     Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> ResolveHeadersAsync,
     Func<CancellationToken, Task<bool>> ReauthorizeAsync,
     bool IsChatGptAccount,
-    bool RetryRateLimit);
+    bool RetryRateLimit,
+    bool IsOpenCodeAccount = false);
 
 public sealed partial class OpenAiChatConfiguration
 {

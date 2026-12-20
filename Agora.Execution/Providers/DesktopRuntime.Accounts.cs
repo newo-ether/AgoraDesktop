@@ -8,6 +8,7 @@ public sealed partial class DesktopRuntime
     private readonly Dictionary<string, (CancellationTokenSource Stop, Task Running)> accountActions = new(StringComparer.Ordinal);
     private ChatGptAccount chatGptAccount = null!;
     private DeepSeekAccount deepSeekAccount = null!;
+    private OpenCodeAccount openCodeAccount = null!;
 
     public event Action<string, OAuthAccountState>? AccountStateChanged;
 
@@ -16,11 +17,13 @@ public sealed partial class DesktopRuntime
         string appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "1.0.0";
         chatGptAccount = new ChatGptAccount(new DpapiOAuthCredentialStore(Paths.Root, "chatgpt"), http, clock);
         deepSeekAccount = new DeepSeekAccount(new DpapiOAuthCredentialStore(Paths.Root, "deepseek"), http, appVersion);
+        openCodeAccount = new OpenCodeAccount(new DpapiOAuthCredentialStore(Paths.Root, "opencode"), http, clock);
         AttachAccountEvents(chatGptAccount);
         AttachAccountEvents(deepSeekAccount);
+        AttachAccountEvents(openCodeAccount);
     }
 
-    internal void SetAccountsForTest(ChatGptAccount? chatGpt = null, DeepSeekAccount? deepSeek = null)
+    internal void SetAccountsForTest(ChatGptAccount? chatGpt = null, DeepSeekAccount? deepSeek = null, OpenCodeAccount? openCode = null)
     {
         if (chatGpt is not null)
         {
@@ -31,6 +34,11 @@ public sealed partial class DesktopRuntime
         {
             deepSeekAccount = deepSeek;
             AttachAccountEvents(deepSeekAccount);
+        }
+        if (openCode is not null)
+        {
+            openCodeAccount = openCode;
+            AttachAccountEvents(openCodeAccount);
         }
         RefreshProviderBindings();
     }
@@ -52,6 +60,7 @@ public sealed partial class DesktopRuntime
     {
         ChatGptAccount.ProviderDisplayName => chatGptAccount,
         DeepSeekAccount.ProviderDisplayName => deepSeekAccount,
+        OpenCodeAccount.ProviderDisplayName => openCodeAccount,
         _ => null
     };
 
@@ -181,6 +190,8 @@ public sealed partial class DesktopRuntime
                 ["User-Agent"] = deepSeekAccount.UserAgent
             };
         }
+        if (providerName == OpenCodeAccount.ProviderDisplayName)
+            return await openCodeAccount.HeadersAsync(cancellationToken).ConfigureAwait(false);
         throw new InvalidOperationException("Unknown account provider: " + providerName);
     }
 

@@ -24,7 +24,8 @@ internal sealed record ModelCapacity(int? Input, int? Context)
     public static ModelCapacity? FromCatalog(JsonObject model)
     {
         int? input = Positive(model["inputTokenLimit"]) ?? Positive(model["max_input_tokens"]);
-        int? context = Positive(model["context_length"]) ?? Positive(model["context_window"]);
+        int? context = Positive(model["context_length"]) ?? Positive(model["context_window"])
+            ?? Positive((model["limit"] as JsonObject)?["context"]);
         return input == null && context == null ? null : new(input, context);
     }
 

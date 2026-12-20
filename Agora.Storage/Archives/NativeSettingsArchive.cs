@@ -188,7 +188,8 @@ public static class NativeSettingsArchive
         {
             string name = Text(record, "name")?.Trim() ?? "";
             if (name.Length == 0 || !seen.Add(name) || Words("Google OpenAI Anthropic DeepSeek Qwen Groq Ollama Local").Any(reserved => reserved.Equals(name, StringComparison.OrdinalIgnoreCase)) ||
-                name.Equals("Open Router", StringComparison.OrdinalIgnoreCase) || name.Equals("OpenCode Go", StringComparison.OrdinalIgnoreCase))
+                name.Equals("Open Router", StringComparison.OrdinalIgnoreCase) || name.Equals("OpenCode Go", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("OpenCode Account", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Invalid or duplicate custom Provider name.");
             string? id = Text(record, "id");
             bool stable = id is not null && System.Text.RegularExpressions.Regex.IsMatch(id,

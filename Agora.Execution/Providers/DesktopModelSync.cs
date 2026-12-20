@@ -98,8 +98,10 @@ public static class DesktopModelSync
         CancellationToken cancellationToken = default)
     {
         bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
+        bool isOpenCode = provider.Name == OpenCodeAccount.ProviderDisplayName;
         string fallbackBase = isChatGpt ? "https://api.openai.com/v1" : "https://api.deepseek.com";
-        string baseUrl = string.IsNullOrWhiteSpace(provider.BaseUrl) ? fallbackBase : provider.BaseUrl.Trim().TrimEnd('/');
+        string baseUrl = isOpenCode ? OpenCodeAccount.GoBaseUrl
+            : string.IsNullOrWhiteSpace(provider.BaseUrl) ? fallbackBase : provider.BaseUrl.Trim().TrimEnd('/');
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) || baseUri.Scheme is not ("http" or "https"))
             return new(null, "Set a valid base URL for this Provider.");
         string url = baseUrl + "/models";
@@ -156,7 +158,9 @@ public static class DesktopModelSync
 
                 if (parsed["data"] is not JsonArray array)
                     return new(null, "The Provider did not return a model list.");
-                var ids = array.OfType<JsonObject>()
+                var entries = array.OfType<JsonObject>()
+                    .Where(item => !isOpenCode || OAuthHelpers.JsonString(item, "type") == "chat");
+                var ids = entries
                     .Select(item => item["id"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "")
                     .Where(id => !string.IsNullOrWhiteSpace(id))
                     .Distinct(StringComparer.Ordinal)
@@ -164,7 +168,7 @@ public static class DesktopModelSync
                     .ToList();
                 if (ids.Count == 0) return new(null, "The Provider did not return a model list.");
                 var capacities = new Dictionary<string, ModelCapacity>(StringComparer.Ordinal);
-                foreach (var item in array.OfType<JsonObject>())
+                foreach (var item in entries)
                 {
                     if (item["id"] is JsonValue v && v.TryGetValue<string>(out var id) && !string.IsNullOrWhiteSpace(id)
                         && ModelCapacity.FromCatalog(item) is { } capacity)

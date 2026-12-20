@@ -269,6 +269,8 @@ public sealed partial class DesktopRuntime
         IReadOnlyList<string> models = value["models"] is JsonArray array
             ? [.. array.OfType<JsonValue>().Select(item => item.GetValue<string>()).Where(model => !string.IsNullOrWhiteSpace(model))]
             : [];
+        if (name == OpenCodeAccount.ProviderDisplayName && value["builtIn"]?.GetValue<bool>() == true)
+            return new(name, ProviderProtocol.OpenAiChat, OpenCodeAccount.GoBaseUrl, true, models);
         return new(name, ParseProtocol(Text(value, "protocol")), Text(value, "baseUrl") ?? "",
             value["builtIn"]?.GetValue<bool>() ?? false, models);
     }

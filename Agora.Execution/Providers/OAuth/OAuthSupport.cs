@@ -29,7 +29,8 @@ public sealed record OAuthAccountState(
     bool Busy = false,
     string? Error = null,
     IReadOnlyList<AccountDetail>? Details = null,
-    bool PlanAccessGranted = false)
+    bool PlanAccessGranted = false,
+    string? DeviceCode = null)
 {
     public IReadOnlyList<AccountDetail> Details { get; init; } = Details ?? [];
 }

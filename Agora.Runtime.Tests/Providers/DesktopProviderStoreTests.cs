@@ -17,7 +17,7 @@ public sealed class DesktopProviderStoreTests
         await using var runtime = new DesktopRuntime(paths);
         var providers = runtime.ReadProviders();
         Assert.Equal(
-            ["Google", "OpenAI", "ChatGPT Account", "Anthropic", "DeepSeek", "DeepSeek Account", "Qwen", "Groq", "Ollama", "Open Router", "OpenCode Go"],
+            ["Google", "OpenAI", "ChatGPT Account", "Anthropic", "DeepSeek", "DeepSeek Account", "OpenCode Account", "Qwen", "Groq", "Ollama", "Open Router", "OpenCode Go"],
             providers.Select(provider => provider.Name).ToArray());
         Assert.All(providers, provider => Assert.True(provider.BuiltIn));
         Assert.False(runtime.Settings.Read().Element.TryGetProperty("providers", out _));
