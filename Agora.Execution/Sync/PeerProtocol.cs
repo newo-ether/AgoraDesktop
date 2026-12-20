@@ -9,7 +9,8 @@ namespace Agora.Execution.Sync;
 
 internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream, CancellationToken token,
     string? staging = null, Action<string, string>? progress = null,
-    Func<string, SyncChat?>? cached = null, Func<string, bool>? canReceiveFull = null, PeerInventory? inventory = null)
+    Func<string, SyncChat?>? cached = null, Func<string, bool>? canReceiveFull = null, PeerInventory? inventory = null,
+    Func<string, bool>? generationActive = null)
 {
     private readonly byte[] local = identity.Id;
     private readonly byte[] remote = identity.RemoteId!;
@@ -110,7 +111,8 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             await Send(5, 1, root, new object[] { scopeId });
             await Send(5, chat.Full ? 3 : 2, root, new object[] { editId });
             var response = await Next();
-            if (response.Length == 2 && Number(response[0]) == 6)
+            bool requested = response.Length == 2 && Number(response[0]) == 6;
+            if (requested)
             {
                 Expect(response, Want(scopeId, editId));
                 Check(allowed(chat.Root));
@@ -128,7 +130,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             {
                 bool refused = Number(response[1]) == 2;
                 Expect(response, new object[] { 9, refused ? 2 : 1, editId });
-                progress?.Invoke(key, "Sync blocked");
+                progress?.Invoke(key, refused ? "Peer not sharing" : requested ? "Peer rejected" : "Generation active");
                 complete = false;
                 continue;
             }
@@ -176,6 +178,14 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
             }
             if (!applied.TryGetValue(key, out var previous) || previous != Hex(id) || !stillShared(key))
             {
+                // Defer before WANT to avoid fetching a tree and files that cannot yet be applied.
+                if (generationActive?.Invoke(key) == true)
+                {
+                    await Send(9, 1, id);
+                    progress?.Invoke(key, "Generation active");
+                    complete = false;
+                    continue;
+                }
                 progress?.Invoke(key, "Syncing");
                 await Send(Want(scopeId, id));
                 Expect(await Transfer(scopeId), Scope(root));
@@ -184,6 +194,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                 Expect(edit, new object[] { 3, root, scopeId, Array.Empty<object>(), full ? 2 : 1, body });
                 if (full) body = await ReceiveTree(id, body);
                 bool accepted;
+                string reason = "Sync blocked";
                 try
                 {
                     var incoming = await FetchFiles(TextPayload.Parse(body, root, full), id);
@@ -195,11 +206,19 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                 }
                 catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or ArgumentException)
                 {
+                    if (ex is Agora.Storage.SqliteConversationStore.SyncUnavailableException failure)
+                        reason = failure.Code switch
+                        {
+                            "busy" => "Generation active",
+                            "media" => "Missing attachment",
+                            "limit" => "History limit",
+                            _ => "Unsupported history"
+                        };
                     accepted = false;
                 }
                 if (!accepted)
                 {
-                    progress?.Invoke(key, "Sync blocked");
+                    progress?.Invoke(key, reason);
                     await Send(9, 1, id);
                     complete = false;
                     continue;

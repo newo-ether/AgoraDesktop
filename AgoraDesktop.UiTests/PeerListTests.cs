@@ -72,22 +72,28 @@ internal sealed partial class WindowTests
     {
         var row = new WebConversationRow("layout", () => { }, _ => { }, true);
         var body = (Grid)row.Row.Content!;
-        var label = body.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ConversationSyncStatus");
-        foreach (var (text, generating) in new[] { ("Pending", true), ("Synced", false), ("同步中", true) })
+        var icon = body.GetVisualDescendants().OfType<WebIcon>().Single(t => t.Name == "ConversationSyncStatus");
+        foreach (var (status, generating, unread, interaction, used) in new[]
         {
-            row.Update("Title", false, generating, !generating);
-            row.SetPeerStatus(text);
-            // Detached controls have no layout manager to propagate child invalidations.
+            ("Pending", true, false, (string?)null, 48), ("Synced", false, true, null, 38),
+            ("Paused", false, false, "Question", 48), ("Sync blocked", false, false, null, 24),
+            ("Synced", false, false, null, 24), ("", false, false, null, 0)
+        })
+        {
+            row.Update(new string('A', 120), false, generating, unread, interaction);
+            row.SetPeerStatus(status);
             ((StackPanel)body.Children[1]).InvalidateMeasure();
             body.InvalidateMeasure();
             body.Measure(new Size(300, 40));
             body.Arrange(new Rect(0, 0, 300, 40));
+            Check(Math.Abs(row.Title.Bounds.Width - (300 - used)) < .1, $"Title adapts to {used}px of visible icons");
+            if (!icon.IsVisible) continue;
+            double start = icon.TranslatePoint(default, body)!.Value.X;
+            Check(Math.Abs(start + icon.Bounds.Width - 300) < .1, "Sync icon is right aligned");
+            if (!row.Indicator.IsVisible) continue;
             var glyph = row.Indicator.Child!;
             double end = glyph.TranslatePoint(new Point(glyph.Bounds.Width, 0), body)!.Value.X;
-            double start = label.TranslatePoint(default, body)!.Value.X;
-            Check(Math.Abs(start - end - 6) < 0.1 && Math.Abs(start + label.Bounds.Width - 300) < 0.1 &&
-                row.Title.Bounds.Width == 180, $"Fixed indicator gap and right edge for {text} " +
-                $"(gap {start - end}, end {start + label.Bounds.Width}, title {row.Title.Bounds.Width})");
+            Check(Math.Abs(start - end - 6) < .1, "Activity and sync icons keep their gap");
         }
     }
 
@@ -171,6 +177,11 @@ internal sealed partial class WindowTests
         Click("CancelShellDialog");
         await UntilAsync(() => Lookup<Button>("CancelShellDialog") == null, "Purge cancelled");
         Check(Find<Button>("PeerManagedtest-0").IsVisible, "Cancelled purge leaves the chat recoverable");
+        Click("PeerEmptyTrash");
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Confirm clearing both devices");
+        Click("ConfirmShellDialog");
+        await UntilAsync(() => Lookup<Button>("PeerEmptyTrash") == null && Lookup<Button>("PeerManagedtest-0") == null,
+            "Empty trash removes its section without a deleted placeholder while offline");
         Check(provider.Requests == 0, "Sync list made no model requests");
         await WebUiPasswordAsync(narrow);
 

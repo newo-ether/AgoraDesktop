@@ -298,7 +298,8 @@ public sealed partial class PeerSyncService : IDisposable
             return tree;
         }
         var protocol = new PeerProtocol(identity, tls, token, staging, exchange.Report,
-            Export, root => store.CanSyncRoot(pair, root) && store.CanReceiveFull(pair, root), inventory);
+            Export, root => store.CanSyncRoot(pair, root) && store.CanReceiveFull(pair, root), inventory,
+            root => store.SyncConversationId(pair, root) is { } id && store.ReadGeneratingConversations().Contains(id));
         await protocol.AuthenticateSession();
         bool metadata = await ExchangeLifecycle(protocol, pair, inventory, token);
         bool Allowed(string root) => !token.IsCancellationRequested && store.SyncConversationId(pair, root) != null;
@@ -365,18 +366,22 @@ public sealed partial class PeerSyncService : IDisposable
         NotifyChanged();
     }
 
-    public void Forget()
+    public void Forget() => Forget(null);
+
+    public void Forget(string? confirmedPair)
     {
         bool recovered;
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             recovered = IdentityUnavailable;
+            if (confirmedPair != null)
+                Check(profile?.Roster is { } current && Hex(Hash(current)) == confirmedPair);
             if (recovered) store.ForgetLostSyncIdentity();
             if (profile?.Roster is { } roster)
             {
                 string pair = Hex(Hash(roster));
-                store.ForgetSync(pair);
+                store.ForgetSync(pair, clearLocalTrash: confirmedPair != null);
                 PeerProtocol.PruneIncoming(Path.Combine(Path.GetDirectoryName(path)!, "incoming", pair));
             }
             CancelLocked();
@@ -388,7 +393,7 @@ public sealed partial class PeerSyncService : IDisposable
             lifePending.Clear();
             Status = "Off";
         }
-        if (recovered) HistoryChanged?.Invoke();
+        if (recovered || confirmedPair != null) HistoryChanged?.Invoke();
         NotifyChanged();
     }
 

@@ -261,7 +261,7 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private sealed class SyncUnavailableException(string message, string code = "unsupported") : InvalidOperationException(message)
+    public sealed class SyncUnavailableException(string message, string code = "unsupported") : InvalidOperationException(message)
     {
         public string Code { get; } = code;
     }

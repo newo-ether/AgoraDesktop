@@ -45,7 +45,20 @@ public sealed class PeerInteropTests
             Assert.Empty(sync.Shared());
             string root = f.Seed(pair);
             Send("root", root);
+            string chatId = f.Store.SyncConversationId(pair, root)!;
+            foreach (string reason in new[] { "sharing", "busy" })
+            {
+                await Await(reason);
+                await Wait(() => sync.Details(chatId)?.Failure == reason);
+                var details = sync.Details(chatId)!;
+                Assert.Null(details.LastSynced);
+                Assert.Equal(reason == "sharing", details.CanRetry);
+                Send(reason + "-checked", "ok");
+            }
             await Await("offline");
+            Assert.NotNull(sync.Details(chatId)?.LastSynced);
+            Assert.Null(sync.Details(chatId)?.Failure);
+            Assert.Equal("Synced", sync.Details(chatId)?.Status);
             sync.Stop();
             f.Branch(pair);
             f.Check(pair, 2, 4, "desktop branch");

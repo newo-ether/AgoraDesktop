@@ -114,7 +114,7 @@ public sealed partial class PeerSyncService
                 token.ThrowIfCancellationRequested();
                 var item = service.chatStates.Values.FirstOrDefault(x => x.Root == root);
                 if (item == null || versions.TryGetValue(root, out var version) && item.Version != version) return;
-                item.Failure = reason;
+                if (reason != null || !rejected.Contains(root)) item.Failure = reason;
                 item.Files = tree?.Blobs?.Count;
                 item.Bytes = tree?.Blobs?.Sum(blob => blob.Size);
             }
@@ -127,9 +127,21 @@ public sealed partial class PeerSyncService
                 token.ThrowIfCancellationRequested();
                 var item = service.chatStates.Values.FirstOrDefault(x => x.Root == root);
                 if (item == null || versions.TryGetValue(root, out var sentVersion) && item.Version != sentVersion) return;
-                if (status == "Sync blocked")
+                var reason = status switch
                 {
-                    rejected.Add(root);
+                    "Peer not sharing" => "sharing",
+                    "Peer rejected" => "peer",
+                    "Generation active" => "busy",
+                    "Missing attachment" => "media",
+                    "History limit" => "limit",
+                    "Unsupported history" => "unsupported",
+                    _ => null
+                };
+                if (status == "Sync blocked" || reason != null)
+                {
+                    if (!rejected.Add(root)) return;
+                    if (reason != null) item.Failure = reason;
+                    status = reason == "busy" ? "Some chats pending" : "Sync blocked";
                     item.Confirmed = 0;
                 }
                 else if (rejected.Contains(root)) return;

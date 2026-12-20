@@ -62,6 +62,10 @@ sharing. Open **Sync Details** for delivery state, the last confirmation
 seen in this session and available failure information. **Retry** requests
 another attempt. On Windows this waits for the next phone connection.
 A receipt applies to a committed version. Later writes require a new receipt.
+When generation is active the receiver defers new content before requesting
+the tree or its files. The sender retries without recording a receipt.
+Check sharing on the other device if it refuses the grant. An application
+failure after transfer leaves the affected chat pending for reconciliation.
 
 ## Managing a shared conversation
 
@@ -85,8 +89,11 @@ the older session format cannot exchange chats with the updated application.
   during this hold. The local timer never travels over the wire.
   Active work, drafts, queued work and linked local agents can defer removal.
   The existing local cleanup and stop-sharing actions do not issue a shared
-  deletion. Save recovered work and resolve retained Trash before forgetting
-  the device.
+  deletion.
+- **Empty Trash** permanently removes the confirmed set on both devices.
+  Offline peers apply this on reconnect. Deletion records remain hidden to
+  prevent replay. **Forget Device** only empties local Trash for this pairing.
+  It keeps normal conversations and recovered work on this device.
 - **Restore as New Chat** creates a fresh shared identity. The original stays
   in Trash until its deadline or a separately confirmed permanent deletion.
   **Recovered Changes** lets the user inspect and save unseen offline work
@@ -127,8 +134,11 @@ the older session format cannot exchange chats with the updated application.
   transfers eligible files after consent. An external URI cannot authorize
   reading an arbitrary file. Missing managed files can block a root. Separate
   subagent conversations, automation ownership and active workers remain local.
-  Some recognizable paths and secrets in tool fields are filtered. Text and
-  attachments can contain private data. Review the content before sharing.
+  New shares and edits preserve tool arguments and results, including paths
+  or secrets embedded in the text. Runtime logs, independent credentials and
+  request headers stay local. Previously filtered publications keep their
+  original identities and content until edited. Update both endpoints before
+  sharing raw traces because older readers may reject them.
 - Existing branch selection,
   credentials, drafts, prompts, attachment paths, provider continuation data, model
   configuration and execution state stay local. All selected text, including

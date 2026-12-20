@@ -16,11 +16,11 @@ public sealed class WebConversationRow : Grid
     public Button More { get; }
     public TextBlock Title { get; }
     public Border Indicator { get; }
-    private readonly TextBlock _sync = new()
+    private string _syncState = "";
+    private readonly WebIcon _sync = new()
     {
-        Name = "ConversationSyncStatus", FontSize = 11, LineHeight = 16, MaxWidth = 88, TextAlignment = TextAlignment.End,
-        FontWeight = FontWeight.Medium, Margin = new Thickness(6, 0, 0, 0),
-        VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
+        Name = "ConversationSyncStatus", Width = 16, Height = 16,
+        VerticalAlignment = VerticalAlignment.Center, IsVisible = false
     };
     private bool _reduced;
     private readonly FrameTimer _clock;
@@ -82,7 +82,6 @@ public sealed class WebConversationRow : Grid
         title = title.ReplaceLineEndings(" ").Trim();
         if (title.Length == 0) title = "New Chat";
         Title.Text = title;
-        SetPeerStatus(_sync.Text ?? "");
         if (_selected != selected)
         {
             _selected = selected; _selectionFrom = _selectionValue; _selectionTo = selected ? 1 : 0;
@@ -90,19 +89,36 @@ public sealed class WebConversationRow : Grid
         }
         Indicator.IsVisible = interaction is not null || generating || unread && !selected;
         Indicator.Child = interaction is not null ? _question : generating ? _spinner : _unread;
+        SetPeerStatus(_syncState);
         AutomationProperties.SetName(Indicator, interaction ?? (generating ? "Generating" : "Unread response"));
         Paint();
     }
 
-    public void SetPeerStatus(string label)
+    public void SetPeerStatus(string status)
     {
-        _sync.IsVisible = !string.IsNullOrWhiteSpace(label);
-        // Keep the title stable while the indicator follows the actual label width.
-        _body.ColumnDefinitions[1].Width = _sync.IsVisible ? new GridLength(120) : GridLength.Auto;
-        _unread.HorizontalAlignment = _sync.IsVisible ? HorizontalAlignment.Right : HorizontalAlignment.Center;
-        _sync.Text = label;
-        AutomationProperties.SetName(Row, _sync.IsVisible ? $"{Title.Text}, {label}" : Title.Text);
+        _sync.IsVisible = status.Length != 0;
+        Indicator.Width = _sync.IsVisible && Indicator.Child == _unread ? 8 : 18;
+        _sync.Margin = new Thickness(Indicator.IsVisible ? 6 : 8, 0, 0, 0);
+        if (status != _syncState)
+        {
+            _syncState = status;
+            _sync.Opacity = status == "Synced" ? .65 : 1;
+            _sync.Data = status.Length == 0 ? null : StreamGeometry.Parse(status switch
+            {
+                "Synced" => McpSettingsIcons.CheckCircle,
+                "Syncing" or "Transferring attachments" or "Connecting" => SettingsSymbols.Sync,
+                "Paused" or "Device sync paused" => "M6 5h4v14H6zm8 0h4v14h-4z",
+                _ when IsFailure => McpSettingsIcons.Error,
+                _ => RoundedIcons.Schedule
+            });
+            Paint();
+        }
+        AutomationProperties.SetName(Row, _sync.IsVisible ? $"{Title.Text}, {UiText.Get(status)}" : Title.Text);
     }
+
+    private bool IsFailure => _syncState is "Sync blocked" or "Attachment unavailable" or
+        "Check sharing on the other device" or "The other device could not apply this chat" or
+        "Unsupported chat history" or "Chat exceeds sync limits" or "Storage unavailable";
 
     public void SetReducedMotion(bool reduced)
     {
@@ -143,6 +159,8 @@ public sealed class WebConversationRow : Grid
             Title.Foreground = foreground;
             if (this.TryFindResource("Primary", ActualThemeVariant, out var primary) && primary is ISolidColorBrush accent)
                 _sync.Foreground = _spinner.Foreground = _question.Foreground = new SolidColorBrush(Mix(accent.Color, selectedBrush.Color));
+            if (IsFailure && this.TryFindResource("Error", ActualThemeVariant, out var error))
+                _sync.Foreground = error as IBrush;
             Row.Foreground = foreground; More.Foreground = foreground;
         }
         if (hover >= 1 && selection >= 1) _clock.Stop();

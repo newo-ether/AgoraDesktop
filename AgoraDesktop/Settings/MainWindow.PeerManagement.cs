@@ -33,8 +33,7 @@ public partial class MainWindow
     {
         if (item.Recovery) return item.Preview ?? Get("Save a Local Copy");
         if (item.Evicted) return Get("Reopen on This Device");
-        string? detail = item.Purged ? Get("Permanently Deleted")
-            : item.ClockHold ? Get("Automatic deletion paused. Check device clocks.")
+        string? detail = item.ClockHold ? Get("Automatic deletion paused. Check device clocks.")
             : item.Deleted > 0 ? Get("Kept until %1$s").Replace("%1$s",
                 DateTimeOffset.FromUnixTimeMilliseconds(item.Deleted).AddDays(30).ToLocalTime().ToString("g", CultureInfo.CurrentCulture))
             : item.OtherTitle;
@@ -48,20 +47,48 @@ public partial class MainWindow
         Add("Recovered Changes", RoundedIcons.History, x => x.Recovery);
         Add("Conflicting Titles", RoundedIcons.Edit, x => x.OtherTitle != null && !x.Evicted && x.Deleted == 0);
         Add("Removed from This Device", SettingsSymbols.ChatBubbleOutline, x => x.Evicted && x.Deleted == 0);
-        Add("Shared Trash", RoundedIcons.Delete, x => x.Deleted > 0 && (x.Id.Length > 0 || service.LifecyclePending(x.Root)));
+        Add("Shared Trash", RoundedIcons.Delete, x => !x.Purged && !x.Recovery && x.Deleted > 0 && x.Id.Length > 0);
         panel.IsVisible = panel.Children.Count != 0;
 
         void Add(string section, string icon, Func<SyncItem, bool> matches)
         {
-            var rows = items.Where(matches).OrderByDescending(x => x.Deleted).Select(item =>
+            var snapshot = items.Where(matches).OrderByDescending(x => x.Deleted).ToArray();
+            if (snapshot.Length == 0) return;
+            var rows = snapshot.Select(item =>
             {
-                var row = Page.Row("PeerManaged" + item.Id, item.Purged ? Get("Permanently Deleted") : PeerTitle(item),
+                var row = Page.Row("PeerManaged" + item.Id, PeerTitle(item),
                     ManagedSummary(item, service), icon,
                     async () => await ShowManagedItemAsync(service, pair, item), iconColor: "Muted");
                 row.IsHitTestVisible = row.Focusable = item.Id.Length > 0 && !item.Purged;
                 return row;
             }).ToArray();
-            if (rows.Length > 0) panel.Children.Add(Page.Group(section, rows));
+            var group = Page.Group(section, rows);
+            if (section == "Shared Trash")
+            {
+                var header = (TextBlock)group.Children[0];
+                group.Children.RemoveAt(0);
+                header.Text += " · " + snapshot.Length;
+                header.TextWrapping = TextWrapping.Wrap;
+                var empty = MaterialControls.DialogAction("Empty Trash", "PeerEmptyTrash");
+                empty.Bind(ForegroundProperty, empty.GetResourceObservable("Error"));
+                DockPanel.SetDock(empty, Dock.Right);
+                group.Children.Insert(0, new DockPanel { Children = { empty, header } });
+                empty.Click += async (_, _) =>
+                {
+                    if (_peer != service || _runtime.Store.NewChatSync.Pair != pair) return;
+                    string warning = Get("Permanently delete these chats on both devices? Offline devices will update when they reconnect.");
+                    if (!await ConfirmDestructiveActionAsync("Delete Permanently?",
+                            Get("Shared Trash") + " · " + snapshot.Length + "\n\n" + warning + "\n\n" + AffectedDevices,
+                            "Empty Trash", "Cancel") || _peer != service) return;
+                    try
+                    {
+                        await service.EmptyTrashAsync(pair, snapshot);
+                        await ReloadAsync();
+                    }
+                    catch (Exception) { Notice(Get("Storage unavailable")); _refreshSharedChats?.Invoke(); }
+                };
+            }
+            panel.Children.Add(group);
         }
     }
 

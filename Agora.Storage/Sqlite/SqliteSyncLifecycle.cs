@@ -118,6 +118,28 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    public void EmptySyncTrash(string pair, IReadOnlyList<SyncItem> items)
+    {
+        if (items.Count == 0) return;
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction();
+            var cleanup = new List<Action>();
+            foreach (var item in items)
+            {
+                var state = OwnedSync(tx, pair, item.Id).State;
+                if (item.Recovery || item.Purged || item.Deleted <= 0 || state.Purged ||
+                    state.Root != item.Root || state.Deleted != item.Deleted)
+                    throw new InvalidOperationException("Shared Trash changed.");
+                RequireIdleSync(tx, item.Id, guardDraft: true);
+                SaveState(tx, state with { Purged = true });
+                cleanup.Add(StageConversationDeletion(tx, item.Id));
+            }
+            CommitChange(tx, "");
+            foreach (var finish in cleanup) finish();
+        }
+    }
+
     public void PurgeSync(string pair, string id)
     {
         lock (gate)

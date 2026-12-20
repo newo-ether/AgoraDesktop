@@ -24,6 +24,23 @@ public sealed partial class PeerSyncService
         }
     });
 
+    public Task EmptyTrashAsync(string pair, IReadOnlyList<SyncItem> items) => Task.Run(() =>
+    {
+        lock (gate)
+        {
+            Check(!disposed && profile?.Roster is { } roster && Hex(Hash(roster)) == pair);
+            store.EmptySyncTrash(pair, items);
+            foreach (var item in items)
+            {
+                delivery.Invalidate(item.Root);
+                lifePending.Add(item.Root);
+            }
+            if (Status == "Synced") Status = "Some chats pending";
+        }
+        HistoryChanged?.Invoke();
+        NotifyChanged();
+    });
+
     public Task<string?> ManageAsync(string pair, SyncItem expected, PeerAction action) => Task.Run(() =>
     {
         string? created = null;

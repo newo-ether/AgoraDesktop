@@ -20,6 +20,27 @@ public sealed class SqliteSyncLifecycleTests
     }
 
     [Fact]
+    public void EmptyTrashIsAtomicAndForgettingClearsOnlyTheLocalTrash()
+    {
+        using var local = new SqliteConversationStore(DatabasePath());
+        using var remote = new SqliteConversationStore(DatabasePath());
+        var (root, _) = PairChats(local, remote);
+        local.TrashSync(Pair, "chat");
+        var first = Assert.Single(local.ListSyncItems(Pair));
+        var later = local.RestoreSync(Pair, "chat");
+        local.TrashSync(Pair, later);
+        Assert.Throws<InvalidOperationException>(() => local.EmptySyncTrash(Pair, [first, first]));
+        Assert.Equal(2, local.ListSyncItems(Pair).Count(x => x.Id.Length > 0));
+        local.EmptySyncTrash(Pair, [first]);
+        Assert.True(JsonNode.Parse(local.ReadSyncStates(Pair)[root])!["purged"]!.GetValue<bool>());
+        var retained = local.RestoreSync(Pair, later);
+        local.ForgetSync(Pair, clearLocalTrash: true);
+        Assert.Equal(retained, Assert.Single(local.ReadConversations()).Id);
+        Assert.Empty(local.ReadSyncStates(Pair));
+        Assert.Single(remote.ReadConversations());
+    }
+
+    [Fact]
     public void VersionFivePreservesExistingShareAndMigratesLazily()
     {
         string path = DatabasePath();

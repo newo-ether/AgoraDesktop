@@ -108,12 +108,8 @@ public partial class MainWindow
     private void UpdateDrawerSyncLabels()
     {
         foreach (var row in ConversationList.Children.OfType<WebConversationRow>())
-            if (row.Tag is string id) row.SetPeerStatus(Get(_peer?.ChatStatus(id) switch
-            {
-                "Waiting for desktop" or "Waiting for phone" or "Some chats pending" => "Pending",
-                "Transferring attachments" or "Connecting" => "Syncing",
-                var status => status ?? ""
-            }));
+            if (row.Tag is string id)
+                row.SetPeerStatus(_peer?.Details(id) is { } state ? PeerStateLabel(state) : "");
     }
 
     private static string PeerStatusText(string status) => Get(status == "Verify code" ? "Verify Code" : status);
@@ -189,11 +185,13 @@ public partial class MainWindow
             controls.Add(Page.Information("PeerLocal", Environment.MachineName,
                 Get("On this device") + " · " + service.Address, SettingsSymbols.SyncDesktop));
             var forget = MaterialControls.IconButton("PeerForget", Get("Forget Device"), SettingsControls.Glyph(SettingsSymbols.LinkOff), 48);
+            var confirmedPair = _runtime.Store.NewChatSync.Pair;
             forget.Click += async (_, e) =>
             {
                 e.Handled = true;
-                if (await ConfirmDestructiveActionAsync("Forget Device?", Get("Both devices keep existing chats."),
-                    "Forget Device", "Cancel")) await Change(() => { service.Forget(); return Task.CompletedTask; });
+                if (confirmedPair != null && await ConfirmDestructiveActionAsync("Forget Device?",
+                    Get("This empties Trash on this device only. Other chats and recovered changes stay on this device."),
+                    "Forget Device", "Cancel")) await Change(() => Task.Run(() => service.Forget(confirmedPair)));
             };
             var enabled = Page.SwitchAsync("PeerEnabled", $"Android · {service.PhoneTag}", PeerStatusText(service.Status),
                 VoiceIcons.PhoneAndroid, () => service.Enabled, () => Change(async () =>
@@ -309,6 +307,8 @@ public partial class MainWindow
         "Paused" when state.DevicePaused => "Device sync paused",
         "Some chats pending" or "Sync blocked" => state.Failure switch
         {
+            "sharing" => "Check sharing on the other device",
+            "peer" => "The other device could not apply this chat",
             "busy" => "Waiting for generation to finish",
             "media" => "Attachment unavailable",
             "limit" => "Chat exceeds sync limits",
@@ -324,6 +324,7 @@ public partial class MainWindow
         string key = status switch
         {
             "Attachment unavailable" or "Chat exceeds sync limits" or "Unsupported chat history" or
+            "Check sharing on the other device" or "The other device could not apply this chat" or
             "Sync blocked" or "Connection failed" or "Storage unavailable" => "Error",
             "Syncing" or "Transferring attachments" or "Connecting" => "Primary",
             "Synced" when highlightSuccess => "Primary",
