@@ -6,6 +6,41 @@ namespace Agora.Execution;
 
 public sealed partial class WebUiService
 {
+    private async Task MarkdownImageAsync(HttpContext context, string path, CancellationToken token)
+    {
+        context.Response.StatusCode = 404;
+        var query = context.Request.Query;
+        if (path.Split('/') is not [_, _, _, var conversation, var message] ||
+            conversation.Length is 0 or > 256 || message.Length is 0 or > 256 ||
+            query["link"].Count != 1 || query["document"].Count > 1 ||
+            !Number("start", out int start) || !Number("ordinal", out int ordinal)) return;
+
+        bool Number(string name, out int value)
+        {
+            value = 0;
+            return !query.ContainsKey(name) || query[name].Count == 1 &&
+                int.TryParse(query[name][0], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out value);
+        }
+
+        string? file = await runtime.MarkdownMedia.LoadAsync(conversation, message,
+            query["document"].FirstOrDefault() ?? "answer", start, ordinal, query["link"].ToString(), token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (file == null) return;
+        string? mime = Path.GetExtension(file) switch
+        {
+            ".jpg" => "image/jpeg", ".png" => "image/png", ".gif" => "image/gif",
+            ".webp" => "image/webp", ".bmp" => "image/bmp", _ => null
+        };
+        if (mime == null) return;
+        await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+        context.Response.StatusCode = 200;
+        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        context.Response.ContentType = mime;
+        context.Response.ContentLength = stream.Length;
+        await stream.CopyToAsync(context.Response.Body, token).ConfigureAwait(false);
+    }
+
     private async Task HistoryMediaAsync(HttpContext context, string path, CancellationToken token)
     {
         context.Response.StatusCode = 404;

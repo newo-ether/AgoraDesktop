@@ -47,6 +47,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         ShellJobs = new LocalShellJobs(paths.Root);
         ShellConfirmation = new ShellConfirmationController(() => ShellConfirmEnabled);
         Store = new SqliteConversationStore(paths.Database);
+        MarkdownMedia = new MarkdownMedia(this);
         DraftWriter = new ComposerTextWriter(Store);
         Usage = new UsageLedger(paths.Root);
         Host = new RuntimeHost(Store) { AgentSlots = new AgentCapacity(() => SubagentConcurrent) };
@@ -231,6 +232,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         try
         {
             await StopWebUiAsync().ConfigureAwait(false);
+            await MarkdownMedia.DisposeAsync().ConfigureAwait(false);
             await StopAccountsAsync().ConfigureAwait(false);
             await StopBackupAsync().ConfigureAwait(false);
             await StopComposerImportsAsync().ConfigureAwait(false);
