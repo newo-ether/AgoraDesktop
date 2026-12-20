@@ -57,10 +57,8 @@ public sealed partial class PeerSyncService
                     store.SetSyncPaused(pair, id, action == PeerAction.Pause);
                     break;
                 case PeerAction.Remove:
-                    if (!chatStates.TryGetValue(id, out var grant) || grant.Confirmed == 0 ||
-                        grant.ExportedAt is not long stamp || !store.ReadSyncStates(pair).TryGetValue(item.Root, out var json)
-                        || !delivery.Confirmed(item.Root, json)) throw new InvalidOperationException();
-                    store.EvictSync(pair, id, stamp);
+                    var chat = store.ReadChatHeader(id) ?? throw new InvalidOperationException();
+                    store.EvictSync(pair, id, chat.DataChangedAt);
                     break;
                 case PeerAction.Reopen: store.ReopenSync(pair, id); break;
                 case PeerAction.Copy:

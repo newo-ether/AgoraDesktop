@@ -50,6 +50,27 @@ public sealed partial class SqliteConversationStore
             .Select(kv => kv.Key.Local).ToHashSet();
     }
 
+    private string CloneSharedTree(SqliteTransaction tx, string id)
+    {
+        string copy = CloneSyncGraph(tx, id, null);
+        var copies = new Dictionary<string, string> { [id] = copy };
+        foreach (var child in SyncFamilyIds(tx, id).Skip(1))
+            copies[child] = CloneSyncGraph(tx, child, null, copies[AgentParent(ReadConversation(tx, child, true))!]);
+        return copy;
+    }
+
+    private IEnumerable<string> PlanWitnesses(SqliteTransaction tx, string root)
+    {
+        static string Versions(SyncPlan.Head[] heads) => string.Join(",", heads.Select(h =>
+            FormattableString.Invariant($"{h.A}/{h.D}")));
+        foreach (var (member, plan) in ReadMembers(tx, root).Values)
+        {
+            if (member == root && plan.Todo.Length == 0 && plan.Goal.Length == 0) continue;
+            var stamp = $"family-v4:{member}:{Versions(plan.Todo)}:{Versions(plan.Goal)}";
+            yield return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp)));
+        }
+    }
+
     private void PreserveUnseen(SqliteTransaction tx, string root, string source, IReadOnlyList<StoredMessage> rows,
         Dictionary<(int Kind, string Local), SyncBinding> bindings, HashSet<string> seen, HashSet<string>? removed = null)
     {
@@ -104,7 +125,7 @@ public sealed partial class SqliteConversationStore
             if (entry.Eviction != 0 || entry.Empty || entry.State.Purged ||
                 (restore ? deleted == 0 || TrashDue(tx, entry.State) : deleted != 0))
                 throw new InvalidOperationException("This conversation cannot be copied.");
-            string copy = CloneSyncGraph(tx, id, null);
+            string copy = CloneSharedTree(tx, id);
             if (restore) GrantNewSync(tx, pair, copy);
             CommitChange(tx, copy);
             return copy;
@@ -114,11 +135,11 @@ public sealed partial class SqliteConversationStore
     // Managed files are immutable. The clone owns ordinary message references
     // checked by ReclaimMedia in its guarded scan even after the source is purged.
     // Recovery deliberately drops edges to old history; unseen text cannot revive it.
-    private string CloneSyncGraph(SqliteTransaction tx, string source, HashSet<string>? only)
+    private string CloneSyncGraph(SqliteTransaction tx, string source, HashSet<string>? only, string? parent = null)
     {
         var chat = ReadConversation(tx, source, true) ?? throw new InvalidOperationException("Missing source.");
         var messages = ReadMessages(tx, source).Where(m => only == null || only.Contains(m.Id)).ToArray();
-        if (messages.Length == 0) throw new InvalidOperationException("No history available.");
+        if (messages.Length == 0 && parent == null) throw new InvalidOperationException("No history available.");
         var owners = messages.Select(m => m.RunId).ToHashSet();
         var runs = ReadRuns(tx, source).Where(r => only == null || owners.Contains(r.Id)).ToArray();
         if (runs.Any(r => r.IsLive)) throw new InvalidOperationException("Conversation is busy.");
@@ -140,7 +161,13 @@ public sealed partial class SqliteConversationStore
         foreach (var name in new[] { "isPinned", "agoraDesktopArchivedLoops", "selectedBranchesJson", "selectedRunBranchesJson", "draft",
                                      "parentConversationId", "taskId", "draftText", "draftAttachments", "subagentReceipts" })
             meta.Remove(name);
-        meta["origin"] = "user";
+        meta["origin"] = parent == null ? "user" : "subagent";
+        if (parent != null)
+        {
+            meta["parentConversationId"] = parent;
+            foreach (var key in new[] { "subagentResultId", "subagentResultStatus", "subagentResultJson", "subagentDeliveredResultId" })
+                meta.Remove(key);
+        }
         InsertConversation(tx, new(id, chat.Title, chat.ModelId, now, now,
             payload: new JsonObjectPayload(meta.ToJsonString())));
         foreach (var run in runs)

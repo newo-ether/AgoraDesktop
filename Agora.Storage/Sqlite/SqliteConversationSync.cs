@@ -131,6 +131,7 @@ public sealed partial class SqliteConversationStore
             Execute(tx, "DELETE FROM sync_recovery");
             Execute(tx, "DELETE FROM sync_states");
             Execute(tx, "DELETE FROM sync_nodes");
+            Execute(tx, "DELETE FROM sync_members");
             Execute(tx, "UPDATE sync_roots SET conversation_id=NULL WHERE conversation_id IS NOT NULL");
             tx.Commit();
         }
@@ -200,6 +201,7 @@ public sealed partial class SqliteConversationStore
                     AND conversation_id NOT IN sync_hidden
                     AND ($id IS NULL OR conversation_id=$id)
                 """, ("$pair", pair), ("$id", conversationId));
+            Execute(tx, "DELETE FROM sync_members WHERE root IN (SELECT root FROM sync_roots WHERE conversation_id IS NULL)");
             tx.Commit();
             foreach (var finish in cleanup) finish();
         }
@@ -344,13 +346,13 @@ public sealed partial class SqliteConversationStore
         new(key, parent, owner, row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
             full ? HistoryText(row) : PlainText(row), row.ModelName);
 
-    private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media,
+    private SyncChat CaptureMember(SqliteTransaction tx, string root, string id, SyncMediaIndex media, bool child,
         Dictionary<string, string>? priorMedia = null, Dictionary<string, long>? sizes = null)
     {
         var chat = ReadConversation(tx, id) ?? throw new SyncUnavailableException("Conversation no longer exists.");
         var metadata = chat.Payload.Element;
-        if ((metadata.TryGetProperty("origin", out var origin) && origin.ToString() != "user") ||
-            (metadata.TryGetProperty("parentConversationId", out var parent) && parent.ValueKind != JsonValueKind.Null) ||
+        if ((child ? AgentParent(chat) == null : (metadata.TryGetProperty("origin", out var origin) && origin.ToString() != "user") ||
+            (metadata.TryGetProperty("parentConversationId", out var parent) && parent.ValueKind != JsonValueKind.Null)) ||
             (metadata.TryGetProperty("taskId", out var task) && task.ValueKind != JsonValueKind.Null))
             throw new SyncUnavailableException("Choose a user chat without linked agent or task ownership.");
         bool full = ScalarLong(tx, "SELECT count(*) FROM sync_full WHERE root=$r", ("$r", root)) != 0;
@@ -365,6 +367,7 @@ public sealed partial class SqliteConversationStore
                 marker.ValueKind != JsonValueKind.False))
             throw new SyncUnavailableException("Cannot share imported history with ambiguous generations.");
         var rows = ReadMessages(tx, id);
+        if (rows.Count == 0 && child) return new(root, chat.Title, [], [], full);
         if (rows.Count == 0) throw new SyncUnavailableException("Send a text message before sharing.");
         var map = ReadBindings(tx, root);
         var portable = new Dictionary<(int Kind, string Local), string>();
@@ -455,12 +458,14 @@ public sealed partial class SqliteConversationStore
                     if (details.TryGetValue(portable[(1, row.Id)], out var bound))
                         inherited.Add(row.Id, bound.Wire);
             ReissueGenerations(tx, root, edited, outgoingRuns, outgoingMessages, portable);
-            return CaptureSync(tx, root, id, media, inherited, sizes);
+            return CaptureMember(tx, root, id, media, child, inherited, sizes);
         }
         foreach (var (kind, local, seal) in additions)
             AddBinding(tx, root, id, kind, local, portable[(kind, local)], seal);
         foreach (var (key, detail, text) in newDetails) RememberDetail(tx, key, detail, detail, text);
         var result = new SyncChat(root, chat.Title, outgoingRuns, outgoingMessages, full, files.Manifest);
+        if (full) result = result with { Snapshots = rows.Where(r => PlanField(r.Payload.Element, "planSnapshotJson") != null)
+            .ToDictionary(r => portable[(1, r.Id)], r => PlanField(r.Payload.Element, "planSnapshotJson")!) };
         try { ValidateSyncChat(result); SaveSizes(tx, result); }
         catch (InvalidDataException e) { throw new SyncUnavailableException(e.Message); }
         return result;

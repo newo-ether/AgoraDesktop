@@ -13077,18 +13077,18 @@
     "ar": "المساعد يسأل",
     "vi": "Trợ lý đang hỏi"
   },
-  "The other device keeps its chat. Reopen it here from Device Sync. Wait until all changes have synced before removing it.": {
-    "ar": "سيحتفظ الجهاز الآخر بالمحادثة. يمكنك إعادة فتحها من مزامنة الأجهزة. انتظر حتى تكتمل مزامنة جميع التغييرات قبل الإزالة.",
-    "de": "Auf dem anderen Gerät bleibt der Chat erhalten. Über die Gerätesynchronisierung kannst du ihn erneut öffnen. Warte vor dem Entfernen auf die vollständige Synchronisierung.",
-    "es": "El otro dispositivo conservará el chat. Puedes volver a abrirlo desde la sincronización de dispositivos. Espera a que se sincronicen todos los cambios antes de quitarlo.",
-    "fr": "L’autre appareil conserve la discussion. Vous pouvez la rouvrir depuis la synchronisation des appareils. Attendez la fin de la synchronisation avant de la retirer.",
-    "ja": "もう一方のデバイスにはチャットが残ります。デバイスの同期から再度開けます。すべての変更が同期されてから削除してください。",
-    "ko": "다른 기기에는 대화가 남습니다. 기기 동기화에서 다시 열 수 있습니다. 모든 변경 사항이 동기화된 후 삭제하세요.",
-    "pt-BR": "O outro dispositivo manterá a conversa. Você pode reabri-la na sincronização de dispositivos. Aguarde a sincronização de todas as alterações antes de remover.",
-    "ru": "На другом устройстве чат сохранится. Его можно снова открыть в настройках синхронизации устройств. Дождитесь синхронизации всех изменений перед удалением.",
-    "vi": "Thiết bị kia vẫn giữ cuộc trò chuyện. Bạn có thể mở lại trong phần đồng bộ thiết bị. Hãy chờ đồng bộ xong mọi thay đổi trước khi gỡ.",
-    "zh": "另一台设备将保留对话。你可以在设备同步中重新打开它。请先等待所有更改同步完成。",
-    "zh-Hant": "另一台裝置將保留對話。你可以在裝置同步中重新開啟。請先等候所有變更同步完成。"
+  "Remove this chat and its subagents from this device only. Unsynced changes will be lost.": {
+    "ar": "إزالة المحادثة ووكلائها الفرعيين من هذا الجهاز فقط. ستفقد التغييرات غير المتزامنة.",
+    "de": "Entfernt diesen Chat und seine Unteragenten nur von diesem Gerät. Nicht synchronisierte Änderungen gehen verloren.",
+    "es": "Quita este chat y sus subagentes solo de este dispositivo. Se perderán los cambios sin sincronizar.",
+    "fr": "Retire cette discussion et ses sous-agents de cet appareil uniquement. Les modifications non synchronisées seront perdues.",
+    "ja": "このデバイスからのみチャットとすべてのサブエージェントを削除します。未同期の変更は失われます。",
+    "ko": "이 기기에서만 이 대화와 모든 하위 에이전트를 삭제합니다. 동기화되지 않은 변경 사항은 사라집니다.",
+    "pt-BR": "Remove esta conversa e seus subagentes somente deste dispositivo. As alterações não sincronizadas serão perdidas.",
+    "ru": "Удалить этот чат и его субагентов только с этого устройства. Несинхронизированные изменения будут потеряны.",
+    "vi": "Chỉ xóa cuộc trò chuyện này và các tác nhân con khỏi thiết bị này. Các thay đổi chưa đồng bộ sẽ bị mất.",
+    "zh": "仅从本机移除此对话及其所有子代理。未同步的更改将丢失。",
+    "zh-Hant": "僅從本機移除此對話及其所有子代理。未同步的變更將遺失。"
   },
   "The passwords do not match.": {
     "zh": "两次输入的密码不一致。",

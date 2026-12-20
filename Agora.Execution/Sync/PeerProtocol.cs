@@ -74,9 +74,9 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
     internal async Task AuthenticateSession()
     {
         var hello = ArrayOf(await Next(), 7);
-        if (Number(hello[1]) != 3) throw new PeerUpgradeRequired();
-        Expect(hello, new object[] { 1, 3, 0, owner, remote, Bytes(hello[5]), roster });
-        object[] reply = [1, 3, 1, owner, local, PeerIdentity.Random(), roster];
+        if (Number(hello[1]) != 4) throw new PeerUpgradeRequired();
+        Expect(hello, new object[] { 1, 4, 0, owner, remote, Bytes(hello[5]), roster });
+        object[] reply = [1, 4, 1, owner, local, PeerIdentity.Random(), roster];
         await Send(reply);
         var session = Hash(Domain("session", hello, reply));
         var proof = ArrayOf(await Next(), 2);

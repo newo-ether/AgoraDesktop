@@ -62,7 +62,8 @@ public sealed partial class SqliteConversationStore
                 if (input.Payload.Element.TryGetProperty("subagentReceipts", out var receipts))
                     AckAgentResults(transaction, run.ConversationId, receipts, at);
             InsertRun(transaction, run);
-            foreach (var message in messages) InsertMessage(transaction, message);
+            foreach (var message in messages)
+                InsertMessage(transaction, WithInputPlan(conversation, message, graph));
             foreach (var selection in messageSelections) WriteSelection(transaction, "message_selections", run.ConversationId, selection);
             WriteSelection(transaction, "run_selections", run.ConversationId, new BranchSelection(run.ParentRunId, run.Id));
             Execute(transaction, """

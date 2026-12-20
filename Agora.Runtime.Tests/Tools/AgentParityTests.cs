@@ -73,7 +73,7 @@ public sealed class AgentParityTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task PlanAfterCompactControlsDurableSnapshotAndContext(bool enabled)
+    public async Task PlanAfterCompactFiltersOnlyProjectionEvenWhenReenabled(bool enabled)
     {
         int count = 0;
         var requests = new List<string>();
@@ -88,10 +88,17 @@ public sealed class AgentParityTests
         await (await runtime.SendAsync("plan", "test", Config, token: Token))!.Completion.WaitAsync(Token);
         await (await runtime.CompactAsync("plan", Config, retainCount: 0, token: Token))!.Completion.WaitAsync(Token);
         var summary = runtime.Store.ReadSnapshot("plan")!.Messages.Single(m => m.Id.StartsWith("compact_", StringComparison.Ordinal));
-        Assert.Equal(enabled, summary.Payload.Element.TryGetProperty("planSnapshotJson", out _));
+        Assert.True(summary.Payload.Element.TryGetProperty("planSnapshotJson", out var snapshot));
+        using var frozen = JsonDocument.Parse(snapshot.GetString()!);
+        Assert.Equal("plan<one>", frozen.RootElement.GetProperty("goal").GetProperty("objective").GetString());
         await (await runtime.SendAsync("plan", "continue", Config, token: Token))!.Completion.WaitAsync(Token);
         Assert.Equal(enabled, requests[^1].Contains("conversation_plan"));
-        runtime.Settings.Update(s => s["goalEnabled"] = false);
+        Assert.DoesNotContain(runtime.Store.ReadSnapshot("plan")!.Messages,
+            m => m.Role == StoredMessageRole.User && m.Payload.Element.TryGetProperty("planSnapshotJson", out _));
+        runtime.Settings.Update(s => s["planAfterCompact"] = true);
+        await (await runtime.SendAsync("plan", "resume", Config, token: Token))!.Completion.WaitAsync(Token);
+        Assert.Contains("conversation_plan", requests[^1]);
+        runtime.Settings.Update(s => { s["goalEnabled"] = false; s["todoEnabled"] = false; });
         await (await runtime.SendAsync("plan", "continue", Config, token: Token))!.Completion.WaitAsync(Token);
         Assert.DoesNotContain("conversation_plan", requests[^1]);
         Assert.Equal("plan<one>", DesktopRuntime.ReadPlan(runtime.Store.ReadChatHeader("plan")).Goal!.Objective);

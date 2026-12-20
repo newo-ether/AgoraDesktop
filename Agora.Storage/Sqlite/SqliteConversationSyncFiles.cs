@@ -68,7 +68,15 @@ public sealed partial class SqliteConversationStore
                 throw new SyncUnavailableException("This conversation exceeds the sync profile limits.", "limit");
             if (ReadRuns(tx, id!).Any(run => run.IsLive))
                 throw new SyncUnavailableException("Wait for generation to finish before sharing.", "busy");
-            rows = ReadMessages(tx, id!);
+            var family = SyncFamilyIds(tx, id!);
+            var all = new List<StoredMessage>();
+            foreach (var member in family)
+            {
+                if (ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", member)) > 8192 - all.Count)
+                    throw new SyncUnavailableException("This family exceeds the history limit.", "limit");
+                all.AddRange(ReadMessages(tx, member));
+            }
+            rows = all;
         }
         foreach (var row in rows) ExportDetail(row, key => key, media.Index);
         return media;

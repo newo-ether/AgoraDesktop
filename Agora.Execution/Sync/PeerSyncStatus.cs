@@ -81,6 +81,11 @@ public sealed partial class PeerSyncService
         {
             if (disposed || profile?.Roster is not { } roster) return;
             string pair = Hex(Hash(roster));
+            for (var depth = 0; id.Length != 0 && depth < 16 && !chatStates.ContainsKey(id); depth++)
+            {
+                if (Agora.Storage.SqliteConversationStore.AgentParent(store.ReadChatHeader(id)) is not { } parent) break;
+                id = parent;
+            }
             if (id.Length == 0) RefreshGrants(pair);
             else if (store.ActiveSyncRoot(pair, id) is { } root)
             {

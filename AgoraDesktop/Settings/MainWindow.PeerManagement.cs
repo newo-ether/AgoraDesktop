@@ -18,7 +18,7 @@ public partial class MainWindow
     private const string TrashAction = "Move to Trash";
     private const string TrashInfo = "This chat will move to Trash on both devices for 30 days. Offline devices will update when they reconnect.\n\n%1$s";
     private const string PurgeInfo = "This permanently deletes the shared chat on both devices. This cannot be undone.\n\n%1$s";
-    private const string RemoveInfo = "The other device keeps its chat. Reopen it here from Device Sync. Wait until all changes have synced before removing it.";
+    private const string RemoveInfo = "Remove this chat and its subagents from this device only. Unsynced changes will be lost.";
 
     private bool IsSharedChat(string? id) => id != null && _peer?.ChatStatus(id).Length > 0;
     private string ChatDeleteLabel(string? id) => IsSharedChat(id) ? Get(TrashAction) : "Delete";

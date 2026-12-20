@@ -53,6 +53,22 @@ public sealed partial class SqliteConversationStore
             var data = JsonNode.Parse(chat.Payload.Json)!.AsObject();
             data[goal ? "goalJson" : "todoJson"] = value;
             WriteAgentFields(tx, chat.Id, data, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            using (var cmd = Command(tx, """
+                SELECT m.root,m.member,m.plan FROM sync_members m JOIN sync_roots r ON r.root=m.root
+                WHERE m.conversation_id=$id AND r.conversation_id IS NOT NULL
+                """, ("$id", chat.Id)))
+            {
+                using var reader = cmd.ExecuteReader();
+                if (reader.Read())
+                {
+                    var root = reader.GetString(0);
+                    var member = reader.GetString(1);
+                    var plan = SyncPlan.Read(reader.GetString(2)).Observe(
+                        data["todoJson"]?.GetValue<string>(), data["goalJson"]?.GetValue<string>(), goal);
+                    reader.Close();
+                    SaveMember(tx, root, member, chat.Id, plan);
+                }
+            }
             CommitChange(tx, chat.Id);
         }
     }

@@ -81,7 +81,12 @@ public sealed class PeerInteropTests
         Send("reverse", "ready");
         await Await("phone-root");
         var reverse = f.Store.ExportSync(pair).Single(c => c.Root == Read("phone-root"));
-        Assert.Equal(2, reverse.Messages.Count);
+        Assert.Equal(3, reverse.Messages.Count);
+        Assert.Contains(reverse.Messages, m => m.Text == "private worker history");
+        Assert.Contains("child goal", reverse.Members!.Single(m => m.Parent == reverse.Root).Plan);
+        Assert.Contains("phone task", reverse.Members!.Single(m => m.Id == reverse.Root).Plan);
+        Assert.Contains("clearGoal", reverse.Snapshots!.Values.Single());
+        Assert.Single(f.Store.ReadAgents(f.Store.SyncConversationId(pair, reverse.Root)!));
         Assert.Contains(reverse.Messages, m => m.Text == "手机发起的会话");
         var history = RichFixture(lab);
         Assert.True(f.Store.ApplySync(pair, history, allowPendingMedia: true));

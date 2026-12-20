@@ -1,11 +1,10 @@
 # Root conversation, subagents and Plan history
 
-**Design review · 2026-12-20 · Android, Desktop and their WebUI hosts**
+**Two-device profile v4 · 2026-12-20 · Android, Desktop and their WebUI hosts**
 
-This amendment to [CRDT sync](crdt-sync.md) defines the next two-device
-profile. The [v3 implementation](sync-text-prototype.md) remains the shipping
-contract until both clients qualify a new profile. "v4" below is a proposed
-version. Existing credentials, logs, runtime ownership and tool permissions
+The v4 signed hello carries the [generation inventory](sync-text-prototype.md)
+plus member ownership, causal Plan heads and immutable Plan snapshots.
+Existing credentials, logs, runtime ownership and tool permissions
 remain outside shared history. No change to the one-phone, one-computer limit.
 
 ## Product requirements
@@ -31,16 +30,15 @@ remain outside shared history. No change to the one-phone, one-computer limit.
    the successful summary. Include it and saved post-Compact user-input deltas
    in shared history. Never synthesize old snapshots from current state.
 
-## Shipping gaps and owners
+## Storage and integration
 
-| Area | Current evidence | Change required |
-|---|---|---|
-| Membership | Android RoomSyncStore.snapshot and Desktop SqliteConversationSync validate a user root without a parent or task | Keep root checks. Add a distinct, validated descendant path. |
-| Local removal | Android PeerGraph and Desktop RequireIdleSync guard linked children | Check the entire tree at one verified frontier. Retain the guard until the new protocol qualifies. |
-| History | v3 inventories describe one graph. The two stores use local run, message and child IDs. | Bind portable IDs and ownership edges before applying references. |
-| Plan | Android CompactPlan.kt gates capture with includesPlan. Desktop ConfigurePlan and DesktopRuntime.Compact gate capture with enabled projection. | Capture unconditionally. Filter only in the request projectors. |
-| Recovery | Android PeerGraph local-copy logic clears sourceJson and planSnapshotJson. Desktop recovery strips relationship fields. | Classify portable provenance separately from executable receipts and remap the complete tree. |
-| Delegation | Current execution forbids nested delegation on Desktop | Preserve execution restrictions. Handle validated historical descendants recursively without enabling new nesting. |
+Android Room schema 58 and Desktop SQLite schema 10 persist membership and
+two-writer Plan state. Only a settled history is eligible. An empty, idle
+agent can be a member. Each manifest binds portable run IDs to one member
+and each frozen record to one message. The full tree shares one size limit.
+Reject cycles, reparenting, overlapping ownership and cross-member edges.
+The existing generation transport and blob repair pipeline carry the payloads.
+Local database IDs and executable delivery state stay local.
 
 ## Scope, authority and identity
 
@@ -110,15 +108,10 @@ untouched. Do not infer equality of generations from text, timestamps or labels.
   with different status keep both versions. No index or text matching. Treat
   objective and Goal status as a single value. No automatic preference for
   completed work. Do not silently merge disputed versions into a provider input.
-- Proposal: allow history viewing and unrelated operations during conflicts.
-  Resolve only disputed fields before a new operation reads or replaces them,
-  including Compact if it would project disputed content. When the feature
-  is disabled, freeze all unresolved alternatives as metadata without choosing
-  one. A later resolution is a new fact, never a retroactive summary edit.
-  A resolution observes all competing heads. A concurrent
-  remote edit can reopen it. A running request keeps its admitted view. Its
-  eventual write uses the heads it actually observed. Do not block other
-  roots or drop receipts for already validated alternatives.
+- The current two-writer projection orders incomparable heads by descending
+  Desktop counter, identically on both devices. Neither version is discarded.
+  An explicit next write observes both versions, including a deliberate clear.
+  A dedicated conflict picker remains a future enhancement.
 
 ## Compact, request projection and cache continuity
 
@@ -190,12 +183,12 @@ untouched. Do not infer equality of generations from text, timestamps or labels.
 |---|---|
 | Pause, resume, Stop Syncing | Freeze transport for the whole tree on pause. Keep local changes and reconcile on resume. Stop retires the grant, retains both local trees and fences old transfers. Re-share requires a new grant and reconciliation of surviving identities. |
 | Local copy or independent Fork | Allocate a fresh root and map copied member, branch, summary and result references atomically. Copy only owned history in scope. A reference crossing that boundary stays historical and cannot import a foreign tree. Preserve attachment leases. No inherited grant or executable work. |
-| Remove from This Device, then reopen | Require a live, durable peer retention reservation on the exact complete frontier including descendants, Plans, media and pending changes. Serialize competing requests per pair and root. The retaining peer cannot evict until a complete copy is verified back or the user explicitly deletes the tree. Refuse offline eviction, stale ACKs and ambiguous outcomes. Persist the exclusion until explicit reopen. |
+| Remove from This Device, then reopen | Remove the local tree without a peer ACK or connectivity requirement. Warn about losing unsynced changes. Persist exclusion until explicit reopen. Both sides removing independently can leave no copy. |
 | Move to Trash or Empty Trash | Confirm at root scope including descendants. Revalidate the confirmed identities and revisions. New or changed entries need new confirmation. Keep original dual-clock retention and hidden permanent removal records. Refuse partial destructive changes. |
 | Late edits, spawns, results or files below a deleted root or branch | Suppress the affected subtree. Keep unseen concurrent work under Recovered Changes with its ownership path. Never expose a child as a root or let late data undo deletion. A branch removal affects only ownership originating exclusively inside that branch. |
 | Restore as New Chat | Restore the recoverable tree under fresh identities, remap structured references and leave the old deletion in force. Never use current Plan values in place of missing snapshots. |
 | Forget device, key loss or repair | Forget clears only local Trash for that pairing. Keep ordinary and recovered histories. Key loss isolates local data for recovery. No implicit purge, re-grant or authorization of a new peer. |
-| Child deletion requested by an agent | Never interpret this as Stop Syncing. Pending review, reject on shared trees. If allowed, require the authorized parent, existing delete permissions and an idle subtree. Record a replicated removal for the exact child incarnation. Preserve the parent's emitted trace and quarantine unseen concurrent work. |
+| Child deletion requested by an agent | Reject independent deletion under a shared root, including paused grants. |
 
 Before destructive operations, check every member for live or queued work,
 unsent drafts, undelivered completions, missing data, pending edits and
@@ -204,22 +197,19 @@ remote removal fences new work, preserves unseen work for recovery and does
 not execute or silently cancel a local operation. Never release the last
 attachment reference while any retained history still depends on it.
 
-## Upgrade and rollback proposal
+## Upgrade and rollback
 
 1. Keep the existing pairing. Negotiate the new profile and its required
    capabilities before any history write. An incompatible peer must upgrade.
    Keep local operation available. Never fall back to a lossy v3 upload.
 2. Preserve existing identities, accepted legacy commitments, removals and
    suppression markers. Backfill membership and Plan heads lazily per root
-   with a durable migration cursor. No whole-database startup scan. Two
+   using the stored root bindings. No whole-database startup scan. Two
    independently changed legacy Plans start as concurrent versions, unless a
    common ancestry is provable. Equal values converge without duplicate rows.
-3. Proposed consent for already shared roots is one review per sending device
-   and pairing before exporting newly covered data. Show affected roots,
-   descendant counts, Plan history and media scope. Declining leaves these
-   roots pending or allows stopping the root. A new grant explicitly covers
-   current and future descendants, even when Plan injection is off. Never
-   silently enable publishing for failed, stopped, excluded or trashed grants.
+3. After both peers upgrade, backfill already authorized active roots automatically.
+   Current and future descendants and Plan history use the same grant.
+   Paused, stopped, excluded and trashed grants stay inactive.
 4. Preserve known legacy snapshot fields as written. Missing data stays
    unknown. Conflicting evidence for the same immutable boundary requires
    inspection. Do not duplicate the summary or its conversation to resolve it.
@@ -269,13 +259,12 @@ Receiving the child's terminal result must not wake the parent a second time.
 | Membership | Existing and later children, simultaneous same-name spawns, nested history, nonselected branch, result before parent, orphan, cycle, duplicate ID, cross-root link, task, stale deep link and direct child API attempts. Verify no extra drawer row, grant or execution. |
 | Transfer | Child-only update, Plan-only update, missing blob, shared digest, exact cap and cap plus one, interrupted batches, lost ACK and process death on both sides of commit. Verify bounded retry and unrelated-root progress. |
 | Lifecycle | Two simultaneous evictions, stale confirmation after a spawn, offline deletion versus edit, pause during upload, re-share, restore, empty, unlink, key loss, expired clock, independent copy and late replay after purge. Verify original traces, leases, local recovery and no resurrection. |
-| Compatibility | Paired v3 to mixed versions to both upgraded, interrupted migration, review declined, divergent old Plans and previously absent snapshots. No unauthorized export, duplicate branch or downgrade write. |
+| Compatibility | Paired v3 to mixed versions to both upgraded, interrupted migration, paused grants, divergent old Plans and previously absent snapshots. No unauthorized export, duplicate branch or downgrade write. |
 
-## Decisions for review
+## Deletion witnesses
 
-- Existing shares can receive newly covered history automatically or require
-  the one-time review above. The latter makes the expanded audience explicit.
-- A parent tool deleting a shared child could remove history on both devices.
-  Recommend blocking that operation on shared trees until explicitly allowed.
-- Recommend online last-copy protection above. It trades offline eviction for
-  a durable surviving copy. Pause and Stop Syncing remain available offline.
+The seen set covers every known message and a domain-separated version marker
+for each child and populated root Plan. Each marker is the SHA-256 digest of
+UTF-8 `family-v4:<member>:<todo>:<goal>` with comma-separated `a/d` clock pairs
+in projection order. Missing witnesses favor a private recovery copy of the
+family on remote Trash. Explicit local removal never issues a shared tombstone.

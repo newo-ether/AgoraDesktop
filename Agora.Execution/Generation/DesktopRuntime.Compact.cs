@@ -63,7 +63,7 @@ public sealed partial class DesktopRuntime
             persistInput: false, touchConversation: !automatic, replaceOutput: target);
         output.ErrorLanguage = resolved.ErrorLanguage;
         output.ReplayReasoning = preserveSystemPrompt && resolved.ReplayReasoning;
-        output.CompactPlanJson = resolved.Plan?.Capture(ReadPlan(graph.Conversation));
+        output.CompactPlanJson = CompactPlanProjection.Capture(ReadPlan(graph.Conversation));
         // Preserve the same tool definitions for a same-model compact. Execution remains prohibited
         // by ToolsDisabled, including when a provider ignores the summary instruction.
         var definitions = preserveSystemPrompt && graph.Conversation.ModelId == configuration.Model

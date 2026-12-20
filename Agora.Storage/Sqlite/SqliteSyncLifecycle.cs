@@ -23,7 +23,7 @@ public sealed partial class SqliteConversationStore
 
     private void RequireIdleSync(SqliteTransaction tx, string id, bool guardDraft = false)
     {
-        var ids = AgentIds(tx, id).Append(id).ToHashSet();
+        var ids = SyncFamilyIds(tx, id).ToHashSet();
         if (ids.Any(owner => queuedMedia.ContainsKey(owner) || ReadRuns(tx, owner).Any(r => r.IsLive)) ||
             ScalarLong(tx, """
                 SELECT EXISTS(SELECT 1 FROM automation_state AS a, json_each(a.payload,'$.Loops') AS l
@@ -33,7 +33,12 @@ public sealed partial class SqliteConversationStore
                 """, ("$id", id)) != 0)
             throw new SyncBusyException("Wait for generation or automation to finish.");
         if (!guardDraft) return;
-        if (ids.Count != 1) throw new SyncBusyException("Linked subagents remain on this device.");
+        foreach (var child in ids.Where(x => x != id))
+        {
+            var data = ReadConversation(tx, child)!.Payload.Element;
+            if (PlanField(data, "subagentResultId") != PlanField(data, "subagentDeliveredResultId"))
+                throw new SyncBusyException("Receive pending subagent results first.");
+        }
         using var lookup = Command(tx, """
             SELECT owner FROM composer_drafts WHERE length(json_extract(payload,'$.Text'))>0
                 OR json_array_length(payload,'$.Attachments')>0
@@ -50,15 +55,13 @@ public sealed partial class SqliteConversationStore
             using var tx = connection.BeginTransaction();
             var item = OwnedSync(tx, pair, id);
             var chat = ReadConversation(tx, id);
-            if (chat == null || item.Paused || chat.DataChangedAt != expectedDataChangedAt ||
-                ScalarLong(tx, """
-                    SELECT count(*) FROM messages m WHERE m.conversation_id=$id AND NOT EXISTS
-                    (SELECT 1 FROM sync_nodes WHERE root=$r AND kind=1 AND local_id=m.id)
-                    """, ("$id", id), ("$r", item.State.Root)) != 0)
-                throw new InvalidOperationException("Wait for synchronization first.");
+            if (chat == null || item.Paused || chat.DataChangedAt != expectedDataChangedAt || ReadRuns(tx, id).Any(r => r.IsLive))
+                throw new InvalidOperationException("Conversation changed during removal.");
             RequireIdleSync(tx, id, guardDraft: true);
             var media = new HashSet<string>(MediaComparer);
             CollectMedia(tx, media, id);
+            var cleanup = AgentIds(tx, id).Select(child => StageConversationDeletion(tx, child)).ToArray();
+            Execute(tx, "DELETE FROM sync_members WHERE root=$r", ("$r", item.State.Root));
             SaveState(tx, item.State);
             Execute(tx, "UPDATE sync_states SET eviction=1 WHERE root=$r", ("$r", item.State.Root));
             Execute(tx, "PRAGMA defer_foreign_keys=ON");
@@ -67,6 +70,7 @@ public sealed partial class SqliteConversationStore
             Execute(tx, "UPDATE conversations SET payload=CASE WHEN json_extract(payload,'$.isPinned') THEN '{\"isPinned\":true}' ELSE '{}' END,unread=0 WHERE id=$c",
                 ("$c", id));
             CommitChange(tx, id);
+            foreach (var finish in cleanup) finish();
             ReclaimMedia(media);
         }
     }
@@ -110,8 +114,9 @@ public sealed partial class SqliteConversationStore
             if (item.State.Deleted > 0 || item.Eviction != 0 || item.Empty)
                 throw new InvalidOperationException("No shared history to delete.");
             var map = ReadBindings(tx, item.State.Root);
-            var seen = ReadMessages(tx, id).Select(m => map.GetValueOrDefault((1, m.Id))?.Portable)
-                .OfType<string>().Order(StringComparer.Ordinal).ToArray();
+            var seen = SyncFamilyIds(tx, id).SelectMany(owner => ReadMessages(tx, owner))
+                .Select(m => map.GetValueOrDefault((1, m.Id))?.Portable).OfType<string>()
+                .Concat(PlanWitnesses(tx, item.State.Root)).Distinct().Order(StringComparer.Ordinal).Take(8192).ToArray();
             SaveState(tx, new(item.State.Root, null, null, SyncNow, false, seen, []));
             Execute(tx, "UPDATE sync_states SET paused=0 WHERE root=$r", ("$r", item.State.Root));
             CommitChange(tx, id);
@@ -270,7 +275,17 @@ public sealed partial class SqliteConversationStore
                 if (local.State.Deleted == 0)
                 {
                     var bindings = ReadBindings(tx, root);
-                    PreserveUnseen(tx, root, id, ReadMessages(tx, id), bindings, MatchingMessages(bindings, next.Seen));
+                    var known = MatchingMessages(bindings, next.Seen);
+                    var members = ReadMembers(tx, root);
+                    var seen = next.Seen.ToHashSet(StringComparer.Ordinal);
+                    if (PlanWitnesses(tx, root).Any(key => !seen.Contains(key)) ||
+                        SyncFamilyIds(tx, id).Skip(1).Any(child => !members.ContainsKey(child) ||
+                            ReadMessages(tx, child).Any(m => !known.Contains(m.Id))))
+                    {
+                        string copy = CloneSharedTree(tx, id);
+                        Execute(tx, "INSERT INTO sync_recovery(root,conversation_id) VALUES($r,$c)", ("$r", root), ("$c", copy));
+                    }
+                    else PreserveUnseen(tx, root, id, ReadMessages(tx, id), bindings, known);
                 }
                 if (next.Purged || local.Eviction != 0 || local.Empty)
                 {

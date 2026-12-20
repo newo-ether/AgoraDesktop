@@ -124,6 +124,14 @@ public sealed partial class SqliteConversationStore
             using var transaction = connection.BeginTransaction();
             var actual = ReadConversation(transaction, expected.Id);
             if (actual is null) return false;
+            string? parent = AgentParent(actual);
+            int depth = 0;
+            while (parent != null)
+            {
+                if (++depth > 16 || HasSyncBinding(transaction, parent))
+                    throw new InvalidOperationException("Manage sharing from the main conversation.");
+                parent = AgentParent(ReadConversation(transaction, parent));
+            }
             if (localOnly && HasSyncBinding(transaction, expected.Id))
                 throw new InvalidOperationException("Sharing changed during confirmation.");
             if (actual != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
@@ -144,7 +152,7 @@ public sealed partial class SqliteConversationStore
     private Action StageConversationDeletion(Microsoft.Data.Sqlite.SqliteTransaction transaction, string conversationId)
     {
         Execute(transaction, "PRAGMA defer_foreign_keys=ON");
-        var ids = AgentIds(transaction, conversationId).Append(conversationId).ToHashSet(StringComparer.Ordinal);
+        var ids = SyncFamilyIds(transaction, conversationId).ToHashSet(StringComparer.Ordinal);
         var media = RemoveDrafts(transaction, ids);
         foreach (var id in ids)
         {

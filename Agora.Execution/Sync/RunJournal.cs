@@ -13,6 +13,8 @@ internal sealed class RunJournal
     private readonly List<Need> order = [];
     private readonly List<SyncBlob> files = [];
     internal HashSet<string> Available { get; } = new(StringComparer.Ordinal);
+    private SyncMember[] members = [];
+    private Dictionary<string, string> snapshots = new(StringComparer.Ordinal);
     private readonly string root;
     private readonly string title;
     private RunJournal(string root, string title) => (this.root, this.title) = (root, title);
@@ -20,7 +22,11 @@ internal sealed class RunJournal
     public static RunJournal Capture(SyncChat chat)
     {
         Check(chat.Full);
-        var journal = new RunJournal(chat.Root, chat.Title);
+        var journal = new RunJournal(chat.Root, chat.Title)
+        {
+            members = (chat.Members ?? []).OrderBy(m => m.Id, StringComparer.Ordinal).ToArray(),
+            snapshots = chat.Snapshots?.ToDictionary() ?? []
+        };
         var graph = Decode(TextPayload.Serialize(chat with { Blobs = [] }), true);
         var messages = ArrayOf(graph[4]).Select(x => ArrayOf(x, 10)).ToLookup(x => Hex(Bytes(x[2])));
         int count = 0;
@@ -52,15 +58,20 @@ internal sealed class RunJournal
             files.Sum(b => Math.Max(0, b.Size)) <= 536870912 && files.DistinctBy(b => b.Hash).Count() == files.Count);
     }
 
-    public byte[] Manifest() => Pack(new object[] { 3, Convert.FromHexString(root), title,
+    public byte[] Manifest() => Pack(new object[] { 4, Convert.FromHexString(root), title,
         order.Select(n => new object[] { Convert.FromHexString(n.Hash), n.Length }).ToArray(),
-        files.Select(b => new object[] { Convert.FromHexString(b.Hash), b.Size + 1, Available.Contains(b.Hash) }).ToArray()
+        files.Select(b => new object[] { Convert.FromHexString(b.Hash), b.Size + 1, Available.Contains(b.Hash) }).ToArray(),
+        members.Select(m => new object?[] { Convert.FromHexString(m.Id),
+            m.Parent == null ? null : Convert.FromHexString(m.Parent), m.Title,
+            m.Runs.Order(StringComparer.Ordinal).Select(Convert.FromHexString).ToArray(), Utf8.GetBytes(m.Plan) }).ToArray(),
+        snapshots.OrderBy(s => s.Key, StringComparer.Ordinal).Select(s =>
+            new object[] { Convert.FromHexString(s.Key), Utf8.GetBytes(s.Value) }).ToArray()
     }, true);
 
     public static RunJournal Open(byte[] manifest, byte[] root, SyncChat? local)
     {
-        var header = ArrayOf(Decode(manifest, true), 5);
-        Expect(header[0], 3);
+        var header = ArrayOf(Decode(manifest, true), 7);
+        Expect(header[0], 4);
         Expect(header[1], root);
         var journal = new RunJournal(Hex(root), Str(header[2]));
         foreach (var item in ArrayOf(header[3]))
@@ -75,6 +86,18 @@ internal sealed class RunJournal
             Check(entry[2] is bool);
             if ((bool)entry[2]!) journal.Available.Add(digest);
             journal.files.Add(new(digest, Number(entry[1]) - 1, ""));
+        }
+        Check(ArrayOf(header[5]).Length <= 256);
+        journal.members = ArrayOf(header[5]).Select(item =>
+        {
+            var m = ArrayOf(item, 5);
+            return new SyncMember(Hex(Bytes(m[0])), m[1] == null ? null : Hex(Bytes(m[1])), Str(m[2]),
+                ArrayOf(m[3]).Select(id => Hex(Bytes(id))).ToArray(), Utf8.GetString(Bytes(m[4], -1)));
+        }).ToArray();
+        foreach (var item in ArrayOf(header[6]))
+        {
+            var s = ArrayOf(item, 2);
+            Check(journal.snapshots.TryAdd(Hex(Bytes(s[0])), Utf8.GetString(Bytes(s[1], -1))));
         }
         journal.Validate();
         if (local is { Full: true } && local.Root == journal.root)
@@ -118,6 +141,7 @@ internal sealed class RunJournal
         var key = Convert.FromHexString(root);
         var body = Pack(new object[] { 2, key, title, runs.ToArray(),
             messages.OrderBy(m => Hex(Bytes(m[0])), StringComparer.Ordinal).ToArray(), Array.Empty<object>() }, true);
-        return TextPayload.Parse(body, key, true) with { Blobs = files.ToArray() };
+        return TextPayload.Parse(body, key, true) with { Blobs = files.ToArray(),
+            Members = members.Length == 0 ? null : members, Snapshots = snapshots.Count == 0 ? null : snapshots };
     }
 }

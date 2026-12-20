@@ -19,12 +19,13 @@ internal sealed record CompactPlanProjection(bool Todos, bool Goal)
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
-    public string? Capture(ConversationPlan plan)
+    public static string Capture(ConversationPlan plan)
     {
         var data = new JsonObject();
-        if (Todos && plan.Todos.Length > 0) data["todos"] = JsonSerializer.SerializeToNode(plan.Todos, Options);
-        if (Goal && plan.Goal != null) data["goal"] = JsonSerializer.SerializeToNode(plan.Goal, Options);
-        return data.Count == 0 ? null : data.ToJsonString();
+        data["todos"] = JsonSerializer.SerializeToNode(plan.Todos, Options);
+        if (plan.Goal != null) data["goal"] = JsonSerializer.SerializeToNode(plan.Goal, Options);
+        else data["clearGoal"] = true;
+        return data.ToJsonString();
     }
 
     internal string? Render(JsonElement payload)

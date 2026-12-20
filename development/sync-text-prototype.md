@@ -76,7 +76,7 @@ the older session format cannot exchange chats with the updated application.
   **Stop Syncing** retires this local grant and leaves both copies in place.
 - **Save a Local Copy** creates an independent local conversation with fresh
   IDs. Its managed attachment references survive deletion of the original.
-- **Remove from This Device** requires a confirmed history and metadata version.
+- **Remove from This Device** is local and works offline. Unsent changes can be lost.
   It releases the local history and keeps the exclusion across restarts. Choose
   **Reopen on This Device** to request the history from the peer again.
 - **Move to Trash** in the native Drawer or chat menu names the affected
@@ -154,7 +154,7 @@ the older session format cannot exchange chats with the updated application.
 
 ## Two-device CRDT exchange
 
-The signed session transcript uses hello version 3. A different version
+The signed session transcript uses hello version 4. The generation manifest includes the [family records](sync-conversation-family.md). A different version
 stops the session before either side can exchange or apply changes. Both
 devices must update. The existing enrollment stays valid. Each side exchanges
 lifecycle records before either history stream, Android first. Within the

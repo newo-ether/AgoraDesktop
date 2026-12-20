@@ -58,6 +58,7 @@ public sealed partial class SqliteConversationStore
                 if (chat.Full) Execute(tx, "INSERT INTO sync_full(root) VALUES($r)", ("$r", chat.Root));
             }
 
+            var owners = MergeFamily(tx, chat, existing, id, now, out bool familyChanged);
             var known = ReadBindings(tx, chat.Root);
             var hidden = HiddenHistory(tx, chat, existing, known, allowPendingMedia, entry?.State.Removed ?? []);
             var oldRuns = existing?.Runs.ToDictionary(r => r.Id) ?? [];
@@ -142,8 +143,21 @@ public sealed partial class SqliteConversationStore
                 foreach (var (key, body) in mapped)
                     if (oldRows.ContainsKey(key) && !enriched.ContainsKey(key) &&
                         MediaReferences(messages[key].Detail).Count > 0)
-                        repaired |= RepairSyncMedia(tx, id, local[key], body, files);
-            if (!repaired && newRuns.Length == 0 && newRows.Length == 0 && enriched.Count == 0)
+                        repaired |= RepairSyncMedia(tx, owners[messages[key].RunId], local[key], body, files);
+            if (chat.Snapshots != null)
+                foreach (var (key, frozen) in chat.Snapshots)
+                {
+                    if (hidden.Contains(key) || !oldRows.ContainsKey(key)) continue;
+                    if (existing?.Snapshots?.GetValueOrDefault(key) is string prior)
+                    {
+                        if (prior != frozen) throw new InvalidDataException("Changed frozen Plan.");
+                        continue;
+                    }
+                    if (Execute(tx, "UPDATE messages SET payload=json_set(payload,'$.planSnapshotJson',$f) WHERE id=$id",
+                            ("$f", frozen), ("$id", local[key])) != 1) throw new InvalidDataException();
+                    familyChanged = true;
+                }
+            if (!familyChanged && !repaired && newRuns.Length == 0 && newRows.Length == 0 && enriched.Count == 0)
             {
                 SaveSizes(tx, chat, hidden);
                 tx.Commit();
@@ -154,7 +168,7 @@ public sealed partial class SqliteConversationStore
             {
                 if (!known.TryGetValue((kind, "retired:" + key), out var prior))
                 {
-                    AddBinding(tx, chat.Root, id, kind, local[key], key, digest);
+                    AddBinding(tx, chat.Root, owners[kind == 0 ? key : messages[key].RunId], kind, local[key], key, digest);
                     return;
                 }
                 if (Execute(tx, """
@@ -174,7 +188,7 @@ public sealed partial class SqliteConversationStore
                     RunStatus.Failed => RunEndReason.ProviderError,
                     _ => throw new InvalidDataException("Shared generations must be terminal.")
                 };
-                InsertRun(tx, new StoredRun(local[run.Id], id, Parent(run.ParentId), status, 0,
+                InsertRun(tx, new StoredRun(local[run.Id], owners[run.Id], Parent(run.ParentId), status, 0,
                     run.StartedAt, run.EndedAt, endedAt: run.EndedAt, endReason: reason));
                 BindIncoming(0, run.Id, Commitment(run));
             }
@@ -190,12 +204,14 @@ public sealed partial class SqliteConversationStore
                     ? checked((int)(body["consumedAtPass"]?.GetValue<long>() ?? 0)) : null;
                 body.Remove("consumedAtPass");
                 if (upgrades.ContainsKey(row.Id))
-                    body = EnrichLocalTrace(tx, id, local[row.Id], body);
+                    body = EnrichLocalTrace(tx, owners[row.RunId], local[row.Id], body);
                 else if (row.Detail != null || row.Role == 2) body["syncHistory"] = true;
                 if (body["attachmentMeta"] is JsonObject meta) body["attachmentMeta"] = meta.ToJsonString();
+                if ((chat.Snapshots?.GetValueOrDefault(row.Id) ?? existing?.Snapshots?.GetValueOrDefault(row.Id)) is string snapshot)
+                    body["planSnapshotJson"] = snapshot;
                 body["text"] = row.Text;
                 var payload = new JsonObjectPayload(body.ToJsonString());
-                var message = new StoredMessage(local[row.Id], id, Parent(row.ParentId), local[row.RunId],
+                var message = new StoredMessage(local[row.Id], owners[row.RunId], Parent(row.ParentId), local[row.RunId],
                     row.Sequence, (StoredMessageRole)row.Role, (StoredMessageStatus)row.Status,
                     row.Timestamp, row.Model, consumedAtPass: pass, payload: payload);
                 if (enriched.ContainsKey(row.Id))
@@ -205,7 +221,7 @@ public sealed partial class SqliteConversationStore
                             consumed_at_pass=$pass
                         WHERE id=$id AND conversation_id=$c
                         """, ("$payload", payload.Json), ("$pass", pass), ("$id", message.Id),
-                        ("$upgrade", upgrades.ContainsKey(row.Id)), ("$c", id)) != 1)
+                        ("$upgrade", upgrades.ContainsKey(row.Id)), ("$c", owners[row.RunId])) != 1)
                         throw new InvalidDataException("Missing history to enrich.");
                 }
                 else
@@ -224,9 +240,23 @@ public sealed partial class SqliteConversationStore
             // on an older graph gets priority over the first deterministic remote edge.
             void FillGaps(string table, IEnumerable<BranchSelection> old, IEnumerable<BranchSelection> incoming)
             {
-                var selected = ReadSelections(tx, table, id).Select(s => s.ParentId).ToHashSet();
-                foreach (var edge in old.Concat(incoming))
-                    if (selected.Add(edge.ParentId)) WriteSelection(tx, table, id, edge);
+                var target = existing?.Runs.ToDictionary(r => r.Id, _ => id) ?? [];
+                if (existing != null)
+                {
+                    var priorIds = ReadMembers(tx, chat.Root).ToDictionary(x => x.Value.Member, x => x.Key);
+                    foreach (var member in existing.Members ?? [])
+                        foreach (var run in member.Runs) target[run] = priorIds[member.Id];
+                }
+                foreach (var (run, owner) in owners) target[run] = owner;
+                var destinations = table == "run_selections"
+                    ? target.Where(k => local.ContainsKey(k.Key)).ToDictionary(k => local[k.Key], k => k.Value)
+                    : oldRows.Values.Concat(newRows).ToDictionary(m => local[m.Id], m => target[m.RunId]);
+                foreach (var group in old.Concat(incoming).GroupBy(e => destinations[e.ChildId]))
+                {
+                    var selected = ReadSelections(tx, table, group.Key).Select(s => s.ParentId).ToHashSet();
+                    foreach (var edge in group)
+                        if (selected.Add(edge.ParentId)) WriteSelection(tx, table, group.Key, edge);
+                }
             }
             FillGaps("run_selections",
                 oldRuns.Values.OrderBy(r => r.StartedAt).ThenBy(r => local[r.Id], StringComparer.Ordinal)
@@ -293,6 +323,35 @@ public sealed partial class SqliteConversationStore
         }
 
         Count(chat.Title, 4096);
+        foreach (var member in chat.Members ?? [])
+        {
+            Count(member.Title, 4096);
+            Count(member.Plan, 1_000_000);
+        }
+        if (chat.Snapshots is { Count: > 0 } snapshots)
+        {
+            var byId = chat.Messages.ToDictionary(m => m.Id);
+            foreach (var (key, raw) in snapshots)
+            {
+                Count(raw, 1_000_000);
+                if (!chat.Full || !byId.TryGetValue(key, out var row)) throw new InvalidDataException();
+                var kind = row.Detail == null ? null : ReadDetail(row.Detail)["kind"]?.GetValue<string>();
+                if (kind != "compact" && (row.Role != 0 || kind != null)) throw new InvalidDataException();
+                try
+                {
+                    using var json = JsonDocument.Parse(raw);
+                    var obj = json.RootElement;
+                    if (obj.TryGetProperty("todos", out var list)) SyncPlan.ValidateValue(list.GetRawText(), false);
+                    if (obj.TryGetProperty("goal", out var goal)) SyncPlan.ValidateValue(goal.GetRawText(), true);
+                    foreach (var field in obj.EnumerateObject())
+                        if (field.Name is not ("todos" or "goal" or "clearGoal") ||
+                            field.Name == "clearGoal" && field.Value.GetBoolean() && obj.TryGetProperty("goal", out _))
+                            throw new InvalidDataException();
+                }
+                catch (Exception e) when (e is InvalidOperationException or JsonException)
+                { throw new InvalidDataException("Invalid frozen Plan.", e); }
+            }
+        }
         var ids = new HashSet<string>(StringComparer.Ordinal) { chat.Root };
         var runs = new HashSet<string>(StringComparer.Ordinal);
         var messages = new HashSet<(string, long)>();
