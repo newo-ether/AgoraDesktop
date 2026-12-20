@@ -23,7 +23,7 @@ internal sealed class HtmlPreviewResources : IDisposable
     private static readonly string[] Libraries = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh"];
     private static readonly string Origins = string.Join(' ', Libraries.Select(name => "https://" + name));
     private const string Headers = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n" +
-        "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=(), clipboard-write=()\r\n";
+        "Permissions-Policy: camera=(), microphone=(), display-capture=(), geolocation=(), payment=(), usb=(), clipboard-read=(), clipboard-write=()\r\n";
     public static readonly string ContentPolicy = $"default-src 'none'; script-src 'unsafe-inline' {Origins}; " +
         $"style-src 'unsafe-inline' {Origins}; img-src data: blob: https://tile.openstreetmap.org; font-src data: {Origins}; " +
         "connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; " +

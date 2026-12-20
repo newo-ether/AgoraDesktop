@@ -126,7 +126,7 @@ internal sealed partial class VoiceVisionSource : IDisposable
                 ? CoreWebView2PermissionState.Default : CoreWebView2PermissionState.Deny;
         };
         web.ScreenCaptureStarting += (_, args) =>
-            args.Cancel = _closed || !screen || web.Source != Root || args.OriginalSourceFrameInfo.Source != Root;
+            args.Cancel = _closed || !screen || web.Source != Root || args.OriginalSourceFrameInfo?.Source != Root;
         bool navigated = false, served = false;
         web.NavigationStarting += (_, args) =>
         {

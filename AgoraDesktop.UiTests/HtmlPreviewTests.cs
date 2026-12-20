@@ -77,6 +77,9 @@ internal sealed partial class WindowTests
             Check(await loaded.EvaluateFixtureAsync("document.querySelector('#label').textContent") == "\"after\"",
                 "Generated inline JavaScript executes");
             Check(await loaded.EvaluateFixtureAsync("self.origin") == "\"null\"", "Frame has an opaque origin");
+            Check(await loaded.EvaluateFixtureAsync(
+                "['camera','microphone','display-capture'].every(k=>!document.featurePolicy.allowsFeature(k))") == "true",
+                "Generated previews never inherit voice chat capture permissions");
             Check(await loaded.EvaluateFixtureAsync("(()=>{try{void parent.document;return false}catch{return true}})()") == "true",
                 "Frame has no access to the parent document");
             Check(await loaded.EvaluateFixtureAsync("(()=>{try{void localStorage;return false}catch{return true}})()") == "true",

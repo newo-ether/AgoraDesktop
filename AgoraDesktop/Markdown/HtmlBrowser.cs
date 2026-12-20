@@ -105,6 +105,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         web.SaveAsUIShowing += (_, args) => args.Cancel = true;
         web.LaunchingExternalUriScheme += (_, args) => args.Cancel = true;
         web.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
+        web.ScreenCaptureStarting += (_, args) => args.Cancel = true;
         web.BasicAuthenticationRequested += (_, args) => args.Cancel = true;
         web.ClientCertificateRequested += (_, args) => args.Cancel = true;
         web.NavigationStarting += (_, args) =>
