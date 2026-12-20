@@ -178,7 +178,7 @@ public sealed partial class DesktopRuntime
         return new(owner,draft.TextRevision,draft.Text,Array.AsReadOnly(draft.Attachments.ToArray()), draft.SyncPair);
     }
     public async Task<SendReceipt> SendComposerInputAsync(FrozenComposerInput frozen,string conversationId,OpenAiChatConfiguration configuration,
-        CancellationToken token = default, Action? submitting = null)
+        CancellationToken token = default, Action? submitting = null, VoiceTurnInput? voice = null)
     {
         var linked = frozen.Attachments.Where(item => item.AsFile).ToArray();
         if (linked.Length != 0 && (configuration.ToolsDisabled || !CanLinkAttachments(conversationId)))
@@ -246,15 +246,53 @@ public sealed partial class DesktopRuntime
             }
             metadata.Add(meta);
         }
-        var input = new JsonObjectPayload(new JsonObject { ["text"] = frozen.Text, ["images"] = images,
-            ["attachmentMeta"] = new JsonObject { ["items"] = metadata }.ToJsonString() }.ToJsonString());
-        UserInputPayload.Validate(input);
-        var consume = new DraftConsumption(frozen.Owner,frozen.TextRevision,frozen.Text,frozen.Attachments.Select(item=>item.Id).ToArray(), frozen.SyncPair);
-        token.ThrowIfCancellationRequested(); submitting?.Invoke();
-        var receipt = await SendChatInputAsync(conversationId, input, configuration, consume, CancellationToken.None).ConfigureAwait(false);
-        if (receipt.Queued) Store.ConsumeComposerDraft(consume);
-        else if (receipt.Run is not null && !await receipt.Run.Acceptance.ConfigureAwait(false)) await receipt.Run.Completion.ConfigureAwait(false);
-        NotifyDraft(frozen.Owner); return receipt;
+        if (voice is not null)
+        {
+            if (string.IsNullOrWhiteSpace(voice.Transcript) || !string.IsNullOrWhiteSpace(frozen.Text))
+                throw new InvalidOperationException("Expected a voice turn and an empty text draft.");
+            var snapshot = FreezeComposerInput(frozen.Owner);
+            if (snapshot.TextRevision != frozen.TextRevision || snapshot.Text != frozen.Text ||
+                !snapshot.Attachments.Select(a => a.Id).SequenceEqual(frozen.Attachments.Select(a => a.Id)))
+                throw new InvalidOperationException("The voice draft changed before submission.");
+        }
+        var admission = voice is null ? null : new VoiceAdmission();
+        if (voice?.Jpeg is { } jpeg)
+        {
+            token.ThrowIfCancellationRequested();
+            admission!.FramePath = await StageVoiceFrameAsync(jpeg, token).ConfigureAwait(false);
+            metadata.Add(new JsonObject { ["type"] = "image", ["file_name"] = "voice-frame.jpg",
+                ["storage"] = "app_private", ["image_index"] = images.Count });
+            images.Add(admission.FramePath);
+        }
+        bool handedOff = false;
+        try
+        {
+            var input = new JsonObjectPayload(new JsonObject { ["text"] = voice?.Transcript ?? frozen.Text, ["images"] = images,
+                ["attachmentMeta"] = new JsonObject { ["items"] = metadata }.ToJsonString() }.ToJsonString());
+            UserInputPayload.Validate(input);
+            var consume = new DraftConsumption(frozen.Owner, frozen.TextRevision, frozen.Text,
+                frozen.Attachments.Select(item => item.Id).ToArray(), frozen.SyncPair);
+            token.ThrowIfCancellationRequested();
+            submitting?.Invoke();
+            var receipt = await SendChatInputAsync(conversationId, input, configuration, consume, CancellationToken.None, admission)
+                .ConfigureAwait(false);
+            if (receipt.Queued)
+            {
+                handedOff = true;
+                Store.ConsumeComposerDraft(consume);
+            }
+            else if (receipt.Run is not null)
+            {
+                handedOff = await receipt.Run.Acceptance.ConfigureAwait(false);
+                if (!handedOff) await receipt.Run.Completion.ConfigureAwait(false);
+            }
+            NotifyDraft(frozen.Owner);
+            return receipt;
+        }
+        finally
+        {
+            if (!handedOff && admission?.FramePath is { } path) Store.ReleaseVoiceFrame(path);
+        }
     }
     private async Task StopComposerImportsAsync()
     {

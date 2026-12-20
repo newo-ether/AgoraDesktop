@@ -9,6 +9,8 @@ public sealed record QueuedMessage(string Id, string Text, int AttachmentCount);
 public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
 {
     public string? QueueId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Task<ExecutionRun?>? QueuedVoiceRun { get; internal init; }
 }
 
 public sealed partial class ConversationRuntime
@@ -20,6 +22,7 @@ public sealed partial class ConversationRuntime
         // Hidden while its preparation decides whether a compact run is needed, so a normal
         // idle send never flashes through the queue UI before the run starts.
         public bool Preparing { get; set; }
+        public VoiceAdmission? Voice { get; init; }
         public string? SourceKind => Input.Element.TryGetProperty("source", out var source) &&
             source.ValueKind == JsonValueKind.String ? MessageSource.Decode(source.GetString())?.Kind : null;
         public bool HasSource => SourceKind is not null;
@@ -60,10 +63,13 @@ public sealed partial class ConversationRuntime
         if (index < 0) return false;
         if (guidance[index] is { ChildId: { } child, ResultId: { } receipt })
             store.DismissAgentResult(ConversationId, child, receipt);
+        var voice = guidance[index].Voice;
         guidance.RemoveAt(index);
         ReleaseAgentWhenIdle();
         if (index == 0) { skipGuidancePreparation = false; PendingGuidanceError = null; }
         NotifyQueue();
+        voice?.Claim.TrySetResult(null);
+        if (voice?.FramePath is { } path) store.ReleaseVoiceFrame(path);
         return true;
     });
 
@@ -89,7 +95,7 @@ public sealed partial class ConversationRuntime
 
     internal Task<SendReceipt> SendOrQueueBatchAsync(JsonObjectPayload input,
         Func<JsonObjectPayload, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare, CancellationToken token,
-        bool requiresExistingHistory = false)
+        bool requiresExistingHistory = false, VoiceAdmission? voice = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(build);
@@ -108,20 +114,20 @@ public sealed partial class ConversationRuntime
             }
             if (state is RunState.Idle && guidance.Count == 0 && prepare is not null)
             {
-                var pending = new Guidance(input, build, prepare) { Preparing = true };
+                var pending = new Guidance(input, build, prepare) { Preparing = true, Voice = voice };
                 guidance.Add(pending); SyncQueuedMedia();
                 DrainGuidance();
-                return new SendReceipt(null, true) { QueueId = pending.Id };
+                return new SendReceipt(null, true) { QueueId = pending.Id, QueuedVoiceRun = voice?.Claim.Task };
             }
             var identity = new RunEffectIdentity(ConversationId, NextOwnerToken(), Guid.NewGuid().ToString("N"), 0,
                 "guidance-" + Guid.NewGuid().ToString("N"));
             var decision = Apply(new ConversationCommand.SendRequested(identity, hasPendingGuidance: guidance.Count != 0));
             if (decision.Rejection is not null || !decision.Effects.Any(e => e is RunEffect.AcceptGuidance or
                 RunEffect.AwaitRunRelease or RunEffect.DrainGuidanceFirst)) return new SendReceipt(null, false);
-            var queued = new Guidance(input, build, prepare);
+            var queued = new Guidance(input, build, prepare) { Voice = voice };
             guidance.Add(queued); NotifyQueue();
             if (state is RunState.Idle) DrainGuidance();
-            return new SendReceipt(null, true) { QueueId = queued.Id };
+            return new SendReceipt(null, true) { QueueId = queued.Id, QueuedVoiceRun = voice?.Claim.Task };
         }, token);
     }
 
@@ -270,6 +276,7 @@ public sealed partial class ConversationRuntime
             if (run is null) return;
             guidance.RemoveRange(0, batch.Length);
             ownedRun!.ClaimedGuidance = batch;
+            foreach (var item in batch) item.Voice?.Claim.TrySetResult(run);
             PendingGuidanceError = null;
             NotifyQueue();
         }

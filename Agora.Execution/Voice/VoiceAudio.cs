@@ -81,7 +81,7 @@ public sealed class VoiceTurnDetector(VoiceCallPreferences preferences, int maxS
             if (before.Count > 13) before.Dequeue();
             if (!voiced) floor = Math.Clamp(.97 * floor + .03 * level, -75, -32);
             onset = voiced ? onset + VoiceAudio.FrameMilliseconds : 0;
-            if (onset < (playback ? 180 : 80)) return null;
+            if (onset < (playback ? 160 : 80)) return null;
             active = onset;
             Interrupted = playback;
             foreach (var chunk in before) speech.Write(chunk);
@@ -92,7 +92,7 @@ public sealed class VoiceTurnDetector(VoiceCallPreferences preferences, int maxS
         if (voiced) { active += VoiceAudio.FrameMilliseconds; quiet = 0; }
         else quiet += VoiceAudio.FrameMilliseconds;
         if (quiet < preferences.SilenceMs && speech.Length < maxSeconds * VoiceAudio.Rate * 2) return null;
-        var turn = active >= 350 ? VoiceAudio.Wave(speech.GetBuffer().AsSpan(0, (int)speech.Length)) : null;
+        var turn = active >= 160 ? VoiceAudio.Wave(speech.GetBuffer().AsSpan(0, (int)speech.Length)) : null;
         Reset();
         return turn;
     }

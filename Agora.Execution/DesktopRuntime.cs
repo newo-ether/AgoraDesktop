@@ -124,7 +124,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     }
 
     private async Task<SendReceipt> SendChatInputAsync(string id, JsonObjectPayload input, OpenAiChatConfiguration selected,
-        DraftConsumption? consumption, CancellationToken token)
+        DraftConsumption? consumption, CancellationToken token, VoiceAdmission? voice = null)
     {
         // Queue items carry input. Resolve the request and its worker together at mailbox claim,
         // so changing model or tools never redirects an in-flight Run or reuses an old key.
@@ -145,7 +145,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
 
         var receipt = await Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
-            requiresExistingHistory: true).ConfigureAwait(false);
+            requiresExistingHistory: true, voice: voice).ConfigureAwait(false);
         // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
         // user input increments the sent-message counter that gates the rating prompt.
         if (receipt.Run is not null || receipt.Queued) IncrementMessagesSent();

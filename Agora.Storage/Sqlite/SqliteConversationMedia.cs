@@ -30,6 +30,16 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    // A call frame never belongs to a composer draft. A rejected send or a discarded queue
+    // entry can release it, but only after the normal graph, queue and draft reference check.
+    public void ReleaseVoiceFrame(string path)
+    {
+        string? id = Path.GetFileName(Path.GetDirectoryName(path));
+        if (!Guid.TryParseExact(id, "N", out _) ||
+            !MediaComparer.Equals(path, Path.Combine(MediaDirectory, "drafts", id, "ready.jpg"))) return;
+        lock (gate) ReclaimMedia(new HashSet<string>(MediaComparer) { path });
+    }
+
     public void BeginDraftPreparation(string source)
     {
         lock (gate) activeImports.Add(source);
