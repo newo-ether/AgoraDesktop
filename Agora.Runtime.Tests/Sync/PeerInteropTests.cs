@@ -167,10 +167,36 @@ public sealed class PeerInteropTests
         await resumed.ManageAsync(pair, trashed, PeerAction.Purge);
         Send("purge", "ok");
         await Await("purge-ok");
+        // A real SQLite -> TLS -> Room backfill, followed by a one-Run reply in reverse.
+        var large = LargeFixture();
+        Assert.True(f.Store.ApplySync(pair, large, allowPendingMedia: true));
+        Send("large-root", large.Root);
+        await Await("large-reply");
+        var merged = f.Store.ExportSyncRoot(pair, large.Root, null, allowPendingMedia: true)!;
+        Assert.Equal(129, merged.Runs.Count);
+        Assert.Equal(258, merged.Messages.Count);
+        Assert.Contains(merged.Messages, m => m.Text == "small delta");
+        Assert.Equal(128, merged.Messages.Count(m => m.Text.Length == 1024 * 1024));
         resumed.Forget();
         Assert.False(resumed.Paired);
         Assert.Empty(f.Store.SharedSync(pair));
         Send("done", "ok");
+    }
+
+    private static SyncChat LargeFixture()
+    {
+        static string Id() => Wire.Hex(PeerIdentity.Random());
+        var runs = new List<SyncRun>();
+        var messages = new List<SyncMessage>();
+        var body = new string('x', 1024 * 1024);
+        for (int i = 0; i < 128; i++)
+        {
+            string run = Id(), input = Id();
+            runs.Add(new(run, runs.LastOrDefault()?.Id, 2, i * 2, i * 2 + 1));
+            messages.Add(new(input, messages.LastOrDefault()?.Id, run, 0, 0, 4, i * 2, $"question {i}", null, "{}"));
+            messages.Add(new(Id(), input, run, 1, 1, 4, i * 2 + 1, body, "test", """{"thoughts":"exact"}"""));
+        }
+        return new SyncChat(Id(), "Large", runs, messages, true, []);
     }
 
     private static SyncChat RichFixture(string lab)
