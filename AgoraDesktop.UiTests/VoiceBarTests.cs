@@ -18,6 +18,11 @@ internal sealed partial class WindowTests
         var composer = Find<Border>("ComposerCard");
         var strip = Find<ScrollViewer>("ComposerAttachmentScroll");
         var field = Find<Grid>("ComposerField");
+        // The narrow fixture enters straight from the crash dialog during startup.
+        // Capture the resting height, not an intermediate welcome animation frame.
+        await UntilAsync(() => composer.Bounds.Height > 0 && composer.IsArrangeValid &&
+            Find<Control>("Welcome").RenderTransform is Avalonia.Media.ScaleTransform { ScaleX: 1 } &&
+            Find<Control>("Welcome").Opacity == 1, "voice starts from settled composer");
         var original = composer.Bounds;
         var spectrum = Find<VoiceSpectrum>("VoiceCallSpectrum");
         var end = Find<Button>("VoiceCallEnd");

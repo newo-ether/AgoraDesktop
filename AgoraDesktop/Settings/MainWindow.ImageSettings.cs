@@ -45,7 +45,6 @@ public partial class MainWindow
     {
         if (_settingsPage is null || _settingsDestination != "imagegen") return;
         var body = _settingsPage.Body;
-        var options = ImageOptions();
         if (body.Children.Count == 0)
         {
             _showAllImageModels = false;
@@ -53,6 +52,8 @@ public partial class MainWindow
                 "Let the model create images via a tool call", AddPhotoAlternateIcon, RenderImageGenerationSettings)));
         }
         else body.Children.RemoveRange(1, body.Children.Count - 1);
+        // Detaching the old size editor flushes its pending 500 ms save.
+        var options = ImageOptions();
         if (options["imageGenEnabled"]?.GetValue<bool>() != true) return;
         string? selected = options["imageGenModel"]?.GetValue<string>();
         body.Children.Add(DesktopSettingsPage.Group("Image Model", ImageModelRow("ImageGenerationModel", selected, "No model selected",
@@ -63,7 +64,7 @@ public partial class MainWindow
         {
             var field = new MaterialTextField { Name = name, PlaceholderText = "1024",
                 Text = values.ElementAtOrDefault(index) is { Length: > 0 } size ? size : "1024",
-                CornerRadius = new CornerRadius(16), FontSize = 14, LineHeight = 20, MinHeight = 56, Padding = new Thickness(16),
+                CornerRadius = new CornerRadius(16), FontSize = 13, LineHeight = 19, LetterSpacing = .25, MinHeight = 56, Padding = new Thickness(16),
                 VerticalContentAlignment = VerticalAlignment.Center };
             field.Bind(TextBox.ForegroundProperty, this.GetResourceObservable("Muted"));
             return field;

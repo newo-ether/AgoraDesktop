@@ -37,7 +37,7 @@ public partial class MainWindow
             labels.Children[0].Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
         }
         var description = (TextBlock)labels.Children[1];
-        if (parsed) { description.FontSize = 12; description.LineHeight = 16; }
+        if (parsed) { description.FontSize = 11; description.LineHeight = 16; description.LetterSpacing = .4; }
         description.Opacity = .6;
         return row;
     }
@@ -65,6 +65,11 @@ public partial class MainWindow
             bool active = (selected ?? "") == id && add is null;
             var labels = MaterialModelChoice.Labels(names, model?.Prefixed, active, UiText.Get(emptyChoice ?? ""));
             labels.Margin = new Thickness(28, 0, 0, 0);
+            if (labels.Children.Count > 1 && labels.Children[1] is TextBlock provider)
+            {
+                provider.FontSize = 11;
+                provider.LetterSpacing = .4;
+            }
             ToggleButton choice;
             if (add is null)
             {
@@ -105,7 +110,7 @@ public partial class MainWindow
                 ImageModelTerms.Any(term => model.Prefixed.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
             if (likely.Length > 0)
             {
-                var showAll = new MaterialCheckBox { Name = "ImageShowAll", Content = UiText.Get("Show All Models"),
+                var showAll = new MaterialCheckBox { Name = "ImageShowAll", Content = new TextBlock { Text = UiText.Get("Show All Models"), FontSize = 13, LineHeight = 19, LetterSpacing = .25 },
                     IsChecked = _showAllImageModels, MinHeight = 48,
                     HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 0) };
                 showAll.Click += (_, _) =>

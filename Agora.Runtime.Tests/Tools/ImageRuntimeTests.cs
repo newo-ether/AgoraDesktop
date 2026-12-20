@@ -168,6 +168,60 @@ public sealed class ImageRuntimeTests
             m => m.Status == StoredMessageStatus.Error && m.Payload.Json.Contains("Select an available image transcription model."));
     }
 
+    [Theory]
+    [InlineData(null, "1024x1024")]
+    [InlineData("1536x1024", "1536x1024")]
+    public async Task GenerationUsesSavedSizeUnlessToolOverridesIt(string? persisted, string expected)
+    {
+        int chat = 0;
+        using var wire = new Wire((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/images/generations", StringComparison.Ordinal))
+                return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
+                {
+                    data = new[] { new { b64_json = Raster() } }
+                })) };
+            return ++chat switch
+            {
+                1 => Tool("image_generate", new { prompt = "test one" }),
+                3 => Tool("image_generate", new { prompt = "test two", size = "1024x1536" }),
+                _ => Answer("ok")
+            };
+        });
+        using var http = new HttpClient(wire);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        Configure(runtime, false);
+        runtime.Settings.Update(root => root["imageGenSize"] = persisted);
+        foreach (var size in new[] { expected, "1024x1536" })
+        {
+            var config = runtime.ReadChatModels("Mock:main").Configuration!;
+            var run = await runtime.SendAsync("chat" + chat, "image", config, token: Token);
+            Assert.Equal(RunStatus.Completed, (await run!.Completion.WaitAsync(Token)).Status);
+            Assert.Equal(size, JsonNode.Parse(wire.Bodies[^2])!["size"]!.GetValue<string>());
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task TranscriptionNeedsBothOptInAndTargetMembership(bool enabled, bool targeted)
+    {
+        using var wire = new Wire((_, _) => Answer("ok"));
+        using var http = new HttpClient(wire);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        Configure(runtime, enabled);
+        if (!targeted) runtime.Settings.Update(root => root["imageTranscriptionEnabledModels"] = new JsonArray("Mock:other"));
+        var config = runtime.ReadChatModels("Mock:main").Configuration!;
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(runtime.Paths.Root, "media")).FullName, "input.png");
+        await File.WriteAllBytesAsync(path, Raster(), Token);
+        var input = new JsonObjectPayload(JsonSerializer.Serialize(new { text = "test", images = new[] { path } }));
+        var receipt = await runtime.SendInputOrQueueAsync("chat", input, config, Token);
+        Assert.Equal(RunStatus.Completed, (await receipt.Run!.Completion.WaitAsync(Token)).Status);
+        var request = JsonNode.Parse(Assert.Single(wire.Bodies))!;
+        Assert.Equal("main", request["model"]!.GetValue<string>());
+        Assert.Contains("data:image/png", wire.Bodies[0]);
+    }
+
     [Fact]
     public async Task TranscriptionBatchesImagesWithoutChangingWhichModelReceivesThem()
     {

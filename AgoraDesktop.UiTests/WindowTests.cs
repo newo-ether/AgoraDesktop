@@ -149,6 +149,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 {
                     runtime.Settings.Update(root => root["localShellEnabled"] = true);
                     await tests.AttachmentDefaultsAsync(runtime);
+                    await tests.ImageSettingsAsync(runtime);
                     await runtime.SetMcpToolsEnabledAsync(true);
                     await tests.McpTransportAsync();
                     await runtime.SetMcpToolsEnabledAsync(false);
