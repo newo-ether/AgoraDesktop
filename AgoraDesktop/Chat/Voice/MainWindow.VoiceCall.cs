@@ -1,12 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using static AgoraDesktop.UiText;
 
@@ -14,29 +12,59 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private sealed record VoiceDraft(string Owner, long Epoch, string[] Attachments, string Pair, string? Model);
+    private sealed record SpokenSubmission(VoiceCall Call, VoiceDraft Draft, VoiceTurnInput Input, CancellationToken Token);
+
     private sealed class VoiceCall(VoiceProfile input, VoiceProfile output, VoiceCallPreferences preferences)
     {
         public VoiceProfile Input => input;
         public VoiceProfile Output => output;
         public VoiceCallPreferences Preferences => preferences;
         public readonly CancellationTokenSource Stop = new();
-        public readonly Dictionary<string, int> Spoken = new();
-        public volatile bool Playing, Hold, Muted, Waiting, Processing;
+        public readonly VoiceTurnDetector Detector = new(preferences, input.MaxSeconds);
+        public VoiceTurnCollector Turns = null!;
+        public VoiceDraft? Draft;
+        public volatile int CaptureEpoch;
+        public volatile bool Playing, Muted, Waiting, Capturing;
         public volatile int Pending;
-        public bool Observing;
+        public bool Processing => Turns.Processing;
+        public bool Hold => Capturing || Processing;
+        public VoiceReplyReader? Reader;
         public Task Playback = Task.CompletedTask;
+        public Task NextSynthesis = Task.CompletedTask;
         public CancellationTokenSource? Reply, Filler;
 
-        public void Interrupt()
+        public void SetMuted(bool muted)
         {
-            Observing = Waiting = false;
-            Pending = 0;
+            if (Muted == muted) return;
+            lock (Detector)
+            {
+                Muted = muted;
+                CaptureEpoch++;
+                Detector.Reset();
+                Capturing = false;
+            }
+            Draft = null;
+            Turns.Reset();
+        }
+
+        public void StopFiller()
+        {
+            Waiting = false;
             Filler?.Cancel();
             Filler?.Dispose();
             Filler = null;
+        }
+
+        public void Interrupt()
+        {
+            Reader = null;
+            Pending = 0;
+            StopFiller();
             Reply?.Cancel();
             Reply?.Dispose();
             Reply = null;
+            NextSynthesis = Task.CompletedTask;
         }
     }
 
@@ -44,37 +72,56 @@ public partial class MainWindow
 
     private async Task RunVoiceCallAsync()
     {
-        if (_voiceCall != null || _voiceCapture != null || !EmptyComposer || ShouldStop || _queued.Length > 0 ||
+        if (_voiceCall != null || _voiceCapture != null || !string.IsNullOrWhiteSpace(DraftInput.Text) ||
+            _graph?.Runs.Any(r => r.IsLive) == true || _queued.Length > 0 ||
             _configuration == null || _runtime.ReadVoice(false) is not { Enabled: true, Active: { } input } stt ||
             _runtime.ReadVoice(true) is not { Enabled: true, Active: { } output }) return;
         _voiceRead?.Cancel();
         var call = _voiceCall = new VoiceCall(input, output, _runtime.ReadVoiceCall());
+        call.Turns = new VoiceTurnCollector(
+            (wave, token) => WindowsVoiceAudio.RecognizeAsync(_runtime, call.Input, wave, token),
+            (text, interrupted, token) =>
+            {
+                if (call.Draft is { } draft) _ = VoiceTurnAsync(call, draft, text, interrupted, token);
+            },
+            () => Notice(Get("Unable to record audio")), call.Stop.Token);
         _runtime.SetVoiceCall(_conversationId);
         UpdateCommands();
-        var detector = new VoiceTurnDetector(call.Preferences, input.MaxSeconds);
         try
         {
-            await WindowsVoiceAudio.CaptureAsync(stt.InputDevice, frame =>
+            await WindowsVoiceAudio.CaptureAsync(stt.InputDevice, (frame, epoch) =>
             {
-                _voiceLevel = call.Muted ? -100 : (float)VoiceAudio.Level(frame);
-                if (call.Muted || call.Processing) { detector.Reset(); return true; }
-                bool interruption = detector.Interrupted || call.Playing || call.Waiting || call.Pending > 0;
-                var audio = detector.Push(frame, call.Playing);
-                call.Hold = detector.Speaking || audio != null;
-                if (audio != null)
+                lock (call.Detector)
                 {
-                    call.Processing = true;
-                    Dispatcher.UIThread.Post(() => _ = VoiceTurnAsync(call, audio, interruption));
+                    if (epoch != call.CaptureEpoch || call.Muted) { return true; }
+                    UpdateVoiceSpectrum(frame, VoiceAudio.Rate, false);
+                    bool before = call.Detector.Speaking;
+                    bool interrupted = call.Playing || call.Waiting || call.Pending > 0;
+                    var audio = call.Detector.Push(frame, call.Playing);
+                    bool speaking = call.Capturing = call.Detector.Speaking;
+                    if (before == speaking) return true;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_voiceCall != call || epoch != call.CaptureEpoch || call.Muted || call.Stop.IsCancellationRequested) return;
+                        if (speaking)
+                        {
+                            if (!call.Turns.Active) call.Draft = SnapshotVoiceDraft();
+                            call.Turns.Begin(interrupted);
+                        }
+                        else _ = call.Turns.EndAsync(audio);
+                    });
                 }
                 return true;
-            }, call.Stop.Token);
+            }, call.Stop.Token, () => call.CaptureEpoch);
         }
         catch (OperationCanceledException) when (call.Stop.IsCancellationRequested) { }
         catch (Exception) { if (!call.Stop.IsCancellationRequested) Notice(Get("Unable to record audio")); }
         finally
         {
             call.Stop.Cancel();
+            call.Turns.Dispose();
             call.Interrupt();
+            StopVoiceVision();
             _voiceCall = null;
             _runtime.SetVoiceCall(null);
             call.Stop.Dispose();
@@ -82,49 +129,81 @@ public partial class MainWindow
         }
     }
 
-    private async Task VoiceTurnAsync(VoiceCall call, byte[] wave, bool interrupted)
+    private VoiceDraft? SnapshotVoiceDraft() =>
+        string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && _queued.Length == 0
+            ? new(_draftOwner, _draftEpoch, _composerDraft.Attachments.Select(a => a.Id).ToArray(),
+                _draftOwner == "new-chat" ? _runtime.Store.NewChatSync.Choice(_composerDraft) : "", _presentedModel)
+            : null;
+
+    private bool VoiceDraftMatches(VoiceCall call, VoiceDraft draft, CancellationToken token) =>
+        !token.IsCancellationRequested && _voiceCall == call && !call.Muted && !_windowClosed && !_closingRuntime &&
+        _draftOwner == draft.Owner && _draftEpoch == draft.Epoch && _presentedModel == draft.Model &&
+        !ConversationSwitching && !_selectingModel && !_loadingConversation && _configuration != null &&
+        _queued.Length == 0 && string.IsNullOrWhiteSpace(DraftInput.Text) &&
+        (_draftOwner != "new-chat" || _runtime.Store.NewChatSync.Choice(_composerDraft) == draft.Pair) &&
+        draft.Attachments.SequenceEqual(_composerDraft.Attachments.Select(a => a.Id));
+
+    private bool VoiceDraftMatches(SpokenSubmission spoken, FrozenComposerInput frozen) =>
+        VoiceDraftMatches(spoken.Call, spoken.Draft, spoken.Token) && string.IsNullOrWhiteSpace(frozen.Text) &&
+        spoken.Draft.Attachments.SequenceEqual(frozen.Attachments.Select(a => a.Id)) &&
+        (frozen.SyncPair == null || spoken.Draft.Pair == frozen.SyncPair);
+
+    private async Task VoiceTurnAsync(VoiceCall call, VoiceDraft draft, string transcript, bool interrupted, CancellationToken token)
     {
-        if (_voiceCall != call) return;
-        var token = call.Stop.Token;
         try
         {
-            if (call.Muted || token.IsCancellationRequested) return;
-            var transcript = (await WindowsVoiceAudio.RecognizeAsync(_runtime, call.Input, wave, token)).Trim();
-            if (call.Muted || token.IsCancellationRequested || !EmptyComposer || _queued.Length > 0 ||
-                !VoiceTurnDetector.IsSpeech(transcript)) return;
+            if (!VoiceDraftMatches(call, draft, token)) return;
             var intent = interrupted ? VoiceTurnDetector.Classify(transcript) : VoiceInterruption.Send;
             if (intent == VoiceInterruption.Resume) return;
             call.Interrupt();
             if (intent == VoiceInterruption.Stop) return;
-            if (ShouldStop)
+            if (_graph?.Runs.Any(r => r.IsLive) == true)
             {
                 await _runtime.Host.OpenConversation(_conversationId).StopAsync();
                 if (token.IsCancellationRequested) return;
                 await ReloadAsync();
             }
-            if (token.IsCancellationRequested || call.Muted || !EmptyComposer || ShouldStop || _queued.Length > 0 ||
-                _configuration == null || _composerSends.ContainsKey(_draftOwner)) return;
-            DraftInput.Text = transcript;
-            UpdateCommands();
-            if (!SendButton.IsEnabled || ShouldStop) return;
+            if (!VoiceDraftMatches(call, draft, token) || ComposerLocked || _graph?.Runs.Any(r => r.IsLive) == true) return;
+            byte[]? jpeg = await CaptureVoiceFrameAsync(token);
+            if (!VoiceDraftMatches(call, draft, token) || ComposerLocked || _graph?.Runs.Any(r => r.IsLive) == true) return;
             _runtime.SetVoiceCall(_conversationId, interrupted ? "interrupted" : null);
-            call.Spoken.Clear();
-            if (_graph != null)
-                foreach (var row in DesktopRuntime.SelectedMessages(_graph)) call.Spoken[row.Id] = int.MaxValue;
-            call.Reply = CancellationTokenSource.CreateLinkedTokenSource(token);
-            call.Observing = call.Waiting = true;
-            if (call.Preferences.ThinkingSound != "OFF")
+            await SubmitComposerAsync(new SpokenSubmission(call, draft, new VoiceTurnInput(transcript, jpeg), token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception) { if (!token.IsCancellationRequested) Notice(Get("Unable to record audio")); }
+    }
+
+    private async Task FollowVoiceReplyAsync(VoiceCall call, SendReceipt receipt)
+    {
+        if (_voiceCall != call || call.Stop.IsCancellationRequested) return;
+        call.Interrupt();
+        call.Reply = CancellationTokenSource.CreateLinkedTokenSource(call.Stop.Token);
+        var token = call.Reply.Token;
+        try
+        {
+            var run = receipt.Run;
+            if (run == null && receipt.QueuedVoiceRun is { } queued)
+                run = await queued.WaitAsync(token);
+            if (run == null || !await run.Acceptance.WaitAsync(token) || token.IsCancellationRequested) return;
+            call.Reader = new VoiceReplyReader(run.Identity.RunId);
+            call.Waiting = true;
+            if (call.Preferences.ThinkingSound != "OFF" && !run.Completion.IsCompleted)
             {
                 call.Filler = CancellationTokenSource.CreateLinkedTokenSource(token);
                 call.Playback = PlayVoiceFillerAsync(call, call.Playback, call.Filler.Token);
             }
-            SendOrStop(this, new RoutedEventArgs());
+            ObserveVoiceReply();
+            var result = await run.Completion.WaitAsync(token);
+            if (token.IsCancellationRequested) return;
+            call.StopFiller();
+            if (result.Status != Agora.Runtime.RunStatus.Completed || !result.Persisted || result.Error != null)
+                call.Interrupt();
+            else if (call.Reader != null)
+                await ReloadAsync();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception) { if (!token.IsCancellationRequested) Notice(Get("Unable to record audio")); }
-        finally { call.Hold = false; call.Processing = false; }
+        catch (Exception) { if (!token.IsCancellationRequested) call.Interrupt(); }
     }
-
     private async Task PlayVoiceFillerAsync(VoiceCall call, Task previous, CancellationToken token)
     {
         try
@@ -143,58 +222,60 @@ public partial class MainWindow
             }
             token.ThrowIfCancellationRequested();
             call.Playing = true;
-            await WindowsVoiceAudio.PlayAsync(audio, token, () => call.Hold);
+            await WindowsVoiceAudio.PlayAsync(audio, token, () => call.Hold, UpdateVoiceSpectrum);
         }
         catch (Exception) { /* Optional filler must never interrupt the actual reply. */ }
         finally { call.Playing = false; }
     }
 
-    private void ObserveVoiceReply()
+    private void ObserveVoiceReply(StoredMessage? patch = null)
     {
-        if (_voiceCall is not { Reply: { } reply, Observing: true } call || _graph == null || reply.IsCancellationRequested) return;
-        bool found = false;
-        foreach (var row in DesktopRuntime.SelectedMessages(_graph))
+        if (_voiceCall is not { Reply: { } reply, Reader: { } reader } call ||
+            _graph == null || reply.IsCancellationRequested) return;
+        var run = _graph.Runs.FirstOrDefault(item => item.Id == reader.RunId);
+        if (run is null) return;
+        if (run.Status is Agora.Runtime.RunStatus.Stopping or Agora.Runtime.RunStatus.Stopped or Agora.Runtime.RunStatus.Failed)
         {
-            if (row.Role != StoredMessageRole.Model) continue;
-            int start = call.Spoken.GetValueOrDefault(row.Id);
-            if (start == int.MaxValue) continue;
-            found = true;
-            var settled = row.Status is StoredMessageStatus.Success or StoredMessageStatus.Stopped or StoredMessageStatus.Error;
-            if (row.Status is not (StoredMessageStatus.Error or StoredMessageStatus.Stopped))
+            call.Interrupt();
+            return;
+        }
+        var rows = patch == null ? DesktopRuntime.SelectedMessages(_graph) : [patch];
+        foreach (var row in rows)
+        {
+            foreach (var chunk in reader.Update(row))
             {
-                var text = VoiceSpeechText.Clean(StringValue(row.Payload.Element, "text"), settled);
-                foreach (var chunk in VoiceSpeechText.Chunks(text, ref start, settled, true))
-                {
-                    call.Waiting = false;
-                    call.Filler?.Cancel();
-                    call.Playback = PlayVoiceReplyAsync(call, call.Playback, chunk, reply.Token);
-                }
-                call.Spoken[row.Id] = start;
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                call.Playback = PlayVoiceReplyAsync(call, call.Playback, call.NextSynthesis, ready, chunk, reply.Token);
+                call.NextSynthesis = ready.Task;
             }
-            if (settled) call.Spoken[row.Id] = int.MaxValue;
         }
-        if (found && _graph.Runs.All(run => !run.IsLive))
-        {
-            call.Waiting = false;
-            call.Filler?.Cancel();
-            call.Observing = false;
-        }
+        if (reader.HasText || !run.IsLive) call.StopFiller();
+        if (!run.IsLive) call.Reader = null;
     }
 
-    private async Task PlayVoiceReplyAsync(VoiceCall call, Task previous, string plain, CancellationToken token)
+    private async Task PlayVoiceReplyAsync(VoiceCall call, Task previous, Task previousStarted,
+        TaskCompletionSource started, string plain, CancellationToken token)
     {
         call.Pending++;
+        bool playing = false;
         try
         {
-            await previous;
+            // Permit exactly one sentence of lookahead. Playback always remains serial.
+            await previousStarted.WaitAsync(token);
             token.ThrowIfCancellationRequested();
-            var audio = await WindowsVoiceAudio.SynthesizeAsync(_runtime, call.Output, plain, token);
-            token.ThrowIfCancellationRequested();
-            call.Playing = true;
-            try { await WindowsVoiceAudio.PlayAsync(audio, token, () => call.Hold); }
-            finally { call.Playing = false; }
+            await WindowsVoiceAudio.SpeakAsync(_runtime, call.Output, plain, previous, () =>
+            {
+                playing = call.Playing = true;
+                started.TrySetResult();
+            }, () => call.Hold, UpdateVoiceSpectrum, token);
         }
         catch (Exception) { if (!token.IsCancellationRequested) Notice(Get("Unable to play speech")); }
-        finally { if (!token.IsCancellationRequested) call.Pending--; }
+        finally
+        {
+            if (playing) call.Playing = false;
+            await previous;
+            started.TrySetResult();
+            if (!token.IsCancellationRequested) call.Pending--;
+        }
     }
 }

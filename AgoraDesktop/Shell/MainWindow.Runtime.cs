@@ -149,6 +149,7 @@ public partial class MainWindow
         _graphCosts = WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(_graph)
             .Where(DesktopRuntime.IsVisibleMessage).Where(row => row.Status is StoredMessageStatus.Transcribing
                 or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
+        ObserveVoiceReply(messages[index]);
         RenderGraph();
         UpdateCommands();
     }
@@ -177,6 +178,7 @@ public partial class MainWindow
             if (_graph is { } loaded && loaded.Conversation.ModelId != _presentedModel)
                 RefreshChatModel(loaded.Conversation.ModelId);
             _loadingConversation = false;
+            ObserveVoiceReply();
             RenderGraph();
             UpdateCommands();
             return _graph?.Runs.Any(run => run.IsLive) == true;
@@ -363,14 +365,21 @@ public partial class MainWindow
     private async void SendOrStop(object? sender, RoutedEventArgs e)
     {
         if (_closingRuntime || InterceptVoiceSend(sender) || !SendButton.IsEnabled) return;
+        await SubmitComposerAsync();
+    }
+
+    private async Task SubmitComposerAsync(SpokenSubmission? spoken = null, VoiceSendDraft? dictation = null)
+    {
+        if (_closingRuntime || spoken?.Token.IsCancellationRequested == true) return;
         if (_composerSends.TryGetValue(_draftOwner, out var pending))
         {
-            if (pending.Waiting) pending.Cancel.Cancel();
+            if (spoken == null && dictation == null && pending.Waiting) pending.Cancel.Cancel();
             return;
         }
         if (ConversationSwitching || _submitting.Contains(_conversationId)) return;
-        if (EmptyComposer)
+        if (spoken == null && EmptyComposer)
         {
+            if (dictation != null) return;
             var owner = _conversationId;
             bool stop = ShouldStop;
             if (!_stoppingChats.Add(owner)) return;
@@ -408,7 +417,10 @@ public partial class MainWindow
             UpdateCommands();
             return;
         }
-        if (_windowClosed || _closingRuntime || epoch != _selectionEpoch || draftOwner != _draftOwner)
+        if (_windowClosed || _closingRuntime || epoch != _selectionEpoch || draftOwner != _draftOwner ||
+            spoken != null && !VoiceDraftMatches(spoken, frozen) ||
+            dictation != null && (dictation.Model != _presentedModel ||
+                !dictation.Matches(frozen.Owner, frozen.Text, frozen.Attachments)))
         {
             _submitting.Remove(id);
             UpdateCommands();
@@ -416,15 +428,22 @@ public partial class MainWindow
         }
         var submission = new ComposerSubmission(frozen, id);
         var cancel = submission.Cancel;
+        var revoke = spoken?.Token.Register(cancel.Cancel);
         _composerSends.Add(frozen.Owner, submission);
         bool pendingAdmission = true;
         _entranceSends.Add(id);
         UpdateCommands(); RenderComposerAttachments();
         try
         {
+            if (spoken is not null && draftOwner == "new-chat" && frozen.SyncPair is null && spoken.Draft.Pair.Length > 0)
+            {
+                _runtime.ChooseNewChatSync(draftOwner, spoken.Draft.Pair);
+                frozen = frozen with { SyncPair = spoken.Draft.Pair };
+            }
             var receipt = await _runtime.SendComposerInputAsync(frozen,id,configuration,cancel.Token,()=>
-                Dispatcher.UIThread.Post(()=> { if (_windowClosed) return; submission.Waiting=false; UpdateCommands(); RenderComposerAttachments(); }));
+                Dispatcher.UIThread.Post(()=> { if (_windowClosed) return; submission.Waiting=false; UpdateCommands(); RenderComposerAttachments(); }), spoken?.Input);
             if (receipt.Run is null && !receipt.Queued) { Notice("This conversation is busy."); return; }
+            if (spoken != null) _ = FollowVoiceReplyAsync(spoken.Call, receipt);
             if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
             // Edits typed during admission belong to the next draft. Flush them
             // before a successful first send transfers its owner to the new chat.
@@ -457,6 +476,7 @@ public partial class MainWindow
         finally
         {
             if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
+            revoke?.Dispose();
             cancel.Dispose();
             if (pendingAdmission) _submitting.Remove(id);
             _entranceSends.Remove(id); UpdateCommands(); RenderComposerAttachments();

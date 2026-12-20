@@ -57,6 +57,9 @@ the browser consumes the wheel until it reaches an edge. Forward the next
 vertical wheel movement to the chat. During chat scrolling, draw the captured
 frame in the Avalonia layout and resume the live browser after 90 ms at rest.
 Full-screen previews keep their own scrolling and an 8-unit outer inset.
+Recheck the viewport after window activation and restoration. Apply the owner
+palette and preferred color scheme before loading either preview. Generated
+pages always deny camera, microphone and screen capture.
 
 Each card has a new synthetic HTTPS origin. The generated frame has an opaque
 origin, permits scripts and has no native bridge. The host filters resource
@@ -68,6 +71,30 @@ Quoted image references can use existing managed raster copies in the current
 branch through the displayed message. The preview never invokes a shell.
 Card-specific image URLs expire on disposal. Local image responses omit CORS
 access. Exported HTML keeps the original references, which require Agora.
+
+## Voice input and calls
+
+Capture the draft and attachment order at the dictation send click. Verify
+them again before submission. A changed draft keeps its transcript for review.
+Windows stops capture on hide, minimize and navigation away from the chat.
+
+During a call, place the seven-band spectrum between attachment and video
+controls on the left and mute and hangup on the right. Mute revokes pending
+transcription. Only an accepted speech turn can start reply narration.
+Feed incremental and settled messages to the same per-run playback cursor.
+
+Live vision starts off. A separate, trusted WebView2 preview lets the user
+choose a camera or share a screen. Each spoken turn can attach one inline
+JPEG, which becomes part of the conversation under its existing sync rules.
+Do not cache frames for later turns or include desktop audio. Stop capture
+when the user stops sharing, closes the preview or ends the call.
+
+## OpenCode Account
+
+List OpenCode Account after DeepSeek Account for new profiles and in Add
+Provider. Keep existing provider order and the independent Go API key entry.
+Use the system browser for device authorization, store credentials locally
+with DPAPI and send model requests only to the Go inference endpoint.
 
 ## WebUI synchronization
 

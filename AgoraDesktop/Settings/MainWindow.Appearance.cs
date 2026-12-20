@@ -52,6 +52,8 @@ public partial class MainWindow
             (byte)Math.Round(color.G * ratio + background.G * (1 - ratio)), (byte)Math.Round(color.B * ratio + background.B * (1 - ratio)));
         WindowsFrame.ApplyCaption(this, surface);
         Brush("Surface", surface); Resources["SurfaceColor"] = surface;
+        Brush("ErrorContainer", Color.Parse(dark ? "#93000A" : "#FFDAD6"));
+        Brush("OnErrorContainer", Color.Parse(dark ? "#FFDAD6" : "#410002"));
         Resources["TopSurface98"] = Alpha(surface, .98); Resources["TopSurface80"] = Alpha(surface, .8);
         Resources["TopSurfaceClear"] = Alpha(surface, 0);
         foreach (var (name, alpha) in new[] { ("Tonal1", .051), ("Tonal2", .069), ("Tonal4", .092), ("Tonal6", .108), ("Tonal8", .119) }) Brush(name, Mix(primary, surface, alpha));

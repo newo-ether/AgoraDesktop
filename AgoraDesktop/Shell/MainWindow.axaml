@@ -105,7 +105,8 @@
               </Grid>
             </Border>
           </Grid>
-        <Border x:Name="ComposerCard" Grid.Row="2" Background="{DynamicResource Tonal2}" MaxWidth="824"
+        <local:VoiceMorphHost x:Name="VoiceMorph" Grid.Row="2">
+        <Border x:Name="ComposerCard" Background="{DynamicResource Tonal2}" MaxWidth="824"
                 CornerRadius="28" Padding="4,8,4,10"
                 BoxShadow="0 2 3 0 #4D000000, 0 6 10 4 #26000000">
           <Grid x:Name="ComposerLayout" RowDefinitions="Auto,Auto,Auto,Auto">
@@ -175,6 +176,7 @@
             </local:MaterialButton>
           </Grid>
         </Border>
+        </local:VoiceMorphHost>
         </Grid>
       </Border>
     </Grid>

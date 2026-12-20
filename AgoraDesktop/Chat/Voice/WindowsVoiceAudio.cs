@@ -177,7 +177,7 @@ internal static class WindowsVoiceAudio
     // Fetch at most one sentence ahead. A raw PCM response feeds a bounded playout buffer
     // while later packets are still in flight; a WAV retains its declared sample rate.
     public static async Task SpeakAsync(DesktopRuntime runtime, VoiceProfile profile, string text,
-        Task previous, Action playing, Func<bool> hold, Spectrum spectrum, CancellationToken token)
+        Task previous, Action playing, Func<bool>? hold, Spectrum? spectrum, CancellationToken token)
     {
         if (!profile.Cloud)
         {

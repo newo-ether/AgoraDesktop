@@ -11,7 +11,6 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -37,15 +36,13 @@ public partial class MainWindow
     private const double VoiceMicReserve = 56;
 
     private bool _voiceOutputAvailable, _voiceInputAvailable;
-    private Button? _voiceMicrophone, _voiceOverlayCancel, _voiceStop, _voiceCallCancel;
-    private Border? _voiceBar;
+    private Button? _voiceMicrophone, _voiceOverlayCancel, _voiceStop;
     private Border? _voiceStopSquare;
     private WebCircularProgress? _voiceStopSpinner;
     private Grid? _voiceStopDim;
-    private TextBlock? _voiceStatus, _voiceTimer;
+    private TextBlock? _voiceTimer;
     private ComposerLevelHistory? _voiceHistory;
     private RotateTransform? _voiceCancelRotation;
-    private readonly Border[] _voiceBars = new Border[18];
     private readonly DispatcherTimer _voiceMeterClock = new() { Interval = TimeSpan.FromMilliseconds(60) };
     private readonly SpeechLevelRecorder _voiceRecorder = new();
     private FrameTimer? _voiceFrame;
@@ -56,11 +53,17 @@ public partial class MainWindow
     private bool _voiceChatEntry;
     private bool? _voiceStopQuiet;
     private IDisposable? _stopQuietInk, _stopLiveInk;
-    private volatile float _voiceLevel;
     private CancellationTokenSource? _voiceCapture, _voiceRead, _voiceTest;
     private string? _voiceReadingId;
     private bool _voiceTranscribing, _voiceSendPending;
     private volatile bool _voiceFinishRequested;
+    private VoiceSendDraft? _voiceSendDraft;
+
+    internal sealed record VoiceSendDraft(string Owner, string Text, string[] AttachmentIds, string? Model = null)
+    {
+        public bool Matches(string owner, string? text, System.Collections.Generic.IReadOnlyList<DraftAttachment> attachments) =>
+            Owner == owner && Text == (text ?? "") && AttachmentIds.SequenceEqual(attachments.Select(item => item.Id));
+    }
 
     private void InitializeVoiceControls()
     {
@@ -174,61 +177,6 @@ public partial class MainWindow
         _voiceTimer.MinWidth = Math.Ceiling(text.Width);
     }
 
-    private void BuildVoiceCallBar()
-    {
-        _voiceCallCancel = MaterialControls.IconButton("VoiceCallMute", Get("Mute microphone"), ChatIcon(VoiceIcons.Mic, 22), 44);
-        _voiceCallCancel.Click += (_, _) =>
-        {
-            if (_voiceCall is { } call)
-            {
-                call.Muted = !call.Muted;
-                call.Hold = false;
-                UpdateCommands();
-            }
-        };
-        var meter = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 3, ClipToBounds = true,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Height = 32,
-        };
-        for (int i = 0; i < _voiceBars.Length; i++)
-        {
-            var mark = new Border { Width = 3, Height = 3, CornerRadius = new CornerRadius(1.5), VerticalAlignment = VerticalAlignment.Center };
-            mark.Bind(Border.BackgroundProperty, this.GetResourceObservable("Primary"));
-            _voiceBars[i] = mark;
-            meter.Children.Add(mark);
-        }
-        _voiceStatus = new TextBlock
-        {
-            FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 135, Margin = new Thickness(8, 0),
-        };
-        var grid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            Children = { _voiceCallCancel, meter, _voiceStatus },
-        };
-        Grid.SetColumn(meter, 1);
-        Grid.SetColumn(_voiceStatus, 2);
-        var bar = new Border
-        {
-            Name = "VoiceRecording", Height = 48, CornerRadius = new CornerRadius(24), Padding = new Thickness(4, 0),
-            VerticalAlignment = VerticalAlignment.Center, Child = grid, IsVisible = false,
-        };
-        bar.Bind(Border.BackgroundProperty, this.GetResourceObservable("Tonal8"));
-        _voiceBar = bar;
-        VoiceComposerHost.Children.Insert(0, bar);
-        Grid.SetColumn(bar, 0);
-        _voiceMeterClock.Tick += (_, _) =>
-        {
-            for (int i = 1; i < _voiceBars.Length; i++) _voiceBars[i - 1].Height = _voiceBars[i].Height;
-            _voiceBars[^1].Height = 3 + 27 * Math.Clamp((_voiceLevel + 58) / 48, 0, 1);
-            if (_voiceCall is { } call && _voiceStatus is not null)
-                _voiceStatus.Text = Get(call.Muted ? "Microphone muted" : call.Playing ? "Assistant speaking"
-                    : call.Waiting ? "Thinking" : "Listening");
-        };
-    }
-
     private void RefreshVoiceControls()
     {
         if (_voiceMicrophone is null || _windowClosed) return;
@@ -276,20 +224,17 @@ public partial class MainWindow
 
     private void UpdateVoiceActions(bool ready, SendButtonState send)
     {
-        if (_voiceMicrophone is null || _voiceBar is null || _voiceOverlayCancel is null || _voiceStop is null ||
+        if (_voiceMicrophone is null || _voiceOverlayCancel is null || _voiceStop is null ||
             _voiceHistory is null || _voiceTimer is null) return;
         var call = _voiceCall;
         bool active = _voiceCapture != null;
         bool transcribing = active && _voiceTranscribing;
-        VoiceCapsule.IsVisible = call == null;
         VoiceCapsule.Reserve = _voiceInputAvailable ? VoiceMicReserve : 0;
         SendButton.Margin = new Thickness(_voiceInputAvailable ? VoiceMicSendGap : VoiceCapsuleSendGap, 0, 0, 0);
         SetCapsuleTarget(active && call == null ? 1 : 0);
         SetMicTarget(_voiceInputAvailable && call == null && !active ? 1 : 0);
         _voiceMicrophone.IsEnabled = ready && !active && call == null;
-        _voiceBar.IsVisible = call != null;
-        if (call != null && !_voiceMeterClock.IsEnabled) _voiceMeterClock.Start();
-        else if (call == null && _voiceMeterClock.IsEnabled) { _voiceMeterClock.Stop(); _voiceLevel = -100; }
+        UpdateVoiceBar(call);
         // Stop spins while the transcript is being made, dims while a send from the composer is
         // in flight, and stays solid while merely recording.
         bool stopLoading = transcribing && !_voiceSendPending;
@@ -306,16 +251,7 @@ public partial class MainWindow
             _stopLiveInk = _voiceStopSpinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable(ink));
         }
         _voiceHistory.Transcribing = transcribing;
-        if (call != null) UpdateCallGlyph(call);
         ApplyVoiceMotion();
-    }
-
-    private void UpdateCallGlyph(VoiceCall call)
-    {
-        if (_voiceCallCancel is null || Equals(_voiceCallCancel.Tag, call.Muted)) return;
-        _voiceCallCancel.Tag = call.Muted;
-        _voiceCallCancel.Content = ChatIcon(call.Muted ? VoiceIcons.MicOff : VoiceIcons.Mic, 22);
-        AutomationProperties.SetName(_voiceCallCancel, Get(call.Muted ? "Unmute microphone" : "Mute microphone"));
     }
 
     private void SetCapsuleTarget(double target)
@@ -401,7 +337,12 @@ public partial class MainWindow
         }
         if (_voiceCapture != null)
         {
-            if (!_voiceTranscribing) _voiceFinishRequested = _voiceSendPending = true;
+            if (!_voiceTranscribing && !_voiceFinishRequested)
+            {
+                // The click authorizes only the draft and ordered selection visible at that moment.
+                _voiceSendDraft = new(_draftOwner, DraftInput.Text ?? "", _composerDraft.Attachments.Select(item => item.Id).ToArray(), _presentedModel);
+                _voiceFinishRequested = _voiceSendPending = true;
+            }
             return true;
         }
         if (sender != SendButton || !_voiceChatEntry) return false;
@@ -411,6 +352,7 @@ public partial class MainWindow
 
     private void StopVoiceSession()
     {
+        StopVoiceVision();
         _voiceCall?.Stop.Cancel();
         _voiceCapture?.Cancel();
         _voiceRead?.Cancel();
@@ -435,7 +377,7 @@ public partial class MainWindow
         using var source = _voiceCapture = new CancellationTokenSource();
         var token = source.Token;
         long epoch = _selectionEpoch;
-        bool send = false;
+        VoiceSendDraft? authorized = null;
         if (_voiceTimer is not null) _voiceTimer.Text = "0:00";
         _voiceRecorder.Start();
         _voiceHistory?.Sync();
@@ -452,20 +394,21 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             _voiceTranscribing = true;
             _voiceRecorder.Stop();
-            var initial = DraftInput.Text;
-            var attachments = _composerDraft.Attachments.ToArray();
             UpdateCommands();
             var transcript = (await WindowsVoiceAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token)).Trim();
             token.ThrowIfCancellationRequested();
             if (epoch != _selectionEpoch || _windowClosed) return;
             if (!VoiceTurnDetector.IsSpeech(transcript)) { Notice(Get("No speech recognized")); return; }
-            send = _voiceSendPending && initial == DraftInput.Text && attachments.SequenceEqual(_composerDraft.Attachments);
             string value = DraftInput.Text ?? "";
             int at = Math.Min(DraftInput.SelectionStart, DraftInput.SelectionEnd);
             int end = Math.Max(DraftInput.SelectionStart, DraftInput.SelectionEnd);
             static bool Latin(char c) => c < 0x2e80 && char.IsLetterOrDigit(c);
             if (at > 0 && Latin(value[at - 1]) && Latin(transcript[0])) transcript = " " + transcript;
-            DraftInput.Text = value[..at] + transcript + value[end..];
+            string updated = value[..at] + transcript + value[end..];
+            if (_voiceSendDraft is { } clicked && clicked.Model == _presentedModel &&
+                clicked.Matches(_draftOwner, value, _composerDraft.Attachments))
+                authorized = clicked with { Text = updated };
+            DraftInput.Text = updated;
             DraftInput.CaretIndex = at + transcript.Length;
             DraftInput.Focus();
         }
@@ -474,9 +417,16 @@ public partial class MainWindow
             _voiceRecorder.Reset();
             _voiceHistory?.Sync();
         }
-        catch (Exception) { Notice(Get("Unable to record audio")); }
-        finally { _voiceCapture = null; _voiceTranscribing = false; _voiceSendPending = false; UpdateCommands(); }
-        if (send && SendButton.IsEnabled && !ShouldStop) SendOrStop(this, new RoutedEventArgs());
+        catch (Exception)
+        {
+            _voiceRecorder.Reset();
+            _voiceHistory?.Sync();
+            Notice(Get("Unable to record audio"));
+            return;
+        }
+        finally { _voiceCapture = null; _voiceSendDraft = null; _voiceTranscribing = false; _voiceSendPending = false; UpdateCommands(); }
+        if (authorized != null && !token.IsCancellationRequested && SendButton.IsEnabled && !ShouldStop)
+            await SubmitComposerAsync(dictation: authorized);
     }
 
     private Button ReadAloudButton(StoredMessage row)
@@ -499,8 +449,8 @@ public partial class MainWindow
                 if (!VoiceSpeechText.HasSpeech(plain)) { Notice(Get("Nothing to read aloud")); return; }
                 foreach (var sentence in VoiceSpeechText.Chunks(plain, ref cursor, true, false))
                 {
-                    var audio = await WindowsVoiceAudio.SynthesizeAsync(_runtime, profile, sentence, source.Token);
-                    await WindowsVoiceAudio.PlayAsync(audio, source.Token);
+                    await WindowsVoiceAudio.SpeakAsync(_runtime, profile, sentence, Task.CompletedTask,
+                        static () => { }, null, null, source.Token);
                 }
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested) { }

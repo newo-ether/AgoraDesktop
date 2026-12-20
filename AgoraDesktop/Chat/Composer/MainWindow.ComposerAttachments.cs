@@ -64,7 +64,7 @@ public partial class MainWindow
     private const string AttachGeometry = WebChatIcons.AttachFile;
     private void ShowAttachmentMenu(object? sender, RoutedEventArgs e)
     {
-        OpenMessageMenu(AttachButton,
+        OpenMessageMenu(sender as Button ?? AttachButton,
         [new("PickPhotos", "Photos", WebChatIcons.Image, async () => await PickComposerImagesAsync(), !ComposerLocked),
          new("PickVideos", "Videos", WebChatIcons.Video,
              async () => await PickComposerImagesAsync(video: true), !ComposerLocked),

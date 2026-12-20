@@ -67,6 +67,8 @@ public sealed class TestApplication : Application
                 await WindowTests.CheckFormulaAndScrollAsync();
                 await WindowTests.CheckMarkdownEdgesAsync();
                 await WindowTests.CheckMarkdownParityAsync();
+                await WindowTests.CheckVoiceSpectrumAsync();
+                await WindowTests.CheckVisionAsync();
                 await WindowTests.CheckHtmlPreviewAsync();
                 await WindowTests.CheckPreviewImagesAsync();
                 await WindowTests.CheckMarkdownMediaAsync();
@@ -128,6 +130,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 await tests.CrashPreviewAsync(reporter);
                 await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
                 if (!narrow) await tests.IdleSpinnersAsync();
+                await tests.VoiceBarAsync();
                 await tests.ComposerAsync();
                 tests.CheckComposerEdges();
                 await tests.ComposerDropAsync(runtime);
