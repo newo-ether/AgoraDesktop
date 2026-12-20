@@ -284,7 +284,7 @@ public sealed partial class SqliteConversationStore
             var media = new HashSet<string>(MediaComparer);
             if (next.Removed.Length != local.State.Removed.Length)
                 RemovePeerBranches(tx, id, next, media);
-            if (next.Title != local.State.Title || next.Pin != local.State.Pin)
+            if (next.Title!.Value != local.State.Title!.Value || next.Pin!.Value != local.State.Pin!.Value)
             {
                 var chat = ReadConversation(tx, id, true)!;
                 var payload = JsonNode.Parse(chat.Payload.Json)!.AsObject();

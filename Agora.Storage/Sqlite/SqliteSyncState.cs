@@ -24,8 +24,13 @@ public sealed partial class SqliteConversationStore
 
     // Each field tracks a separate pair of logical counters. Local edits only
     // advance the desktop component. Wall clock never arbitrates metadata changes.
-    private sealed record SyncTitle(long D, long A, bool Manual, string Value, string? Other = null);
-    private sealed record SyncPin(long D, long A, bool Value);
+    private const int MaxCandidates = 16;
+    private sealed record TitleCandidate(long D, long A, bool Manual, string Value, string? Other = null);
+    private sealed record PinCandidate(long D, long A, bool Value);
+    private sealed record SyncTitle(long D, long A, bool Manual, string Value, string? Other = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TitleCandidate[]? Candidates = null);
+    private sealed record SyncPin(long D, long A, bool Value,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PinCandidate[]? Candidates = null);
     private sealed record SyncState(string Root, SyncTitle? Title, SyncPin? Pin, long Deleted,
         bool Purged, string[] Seen, string[] Removed);
     private sealed record SyncEntry(string? Id, SyncState State, bool Paused, int Eviction, bool Empty);
@@ -45,8 +50,6 @@ public sealed partial class SqliteConversationStore
 
     private static void CheckState(SyncState state)
     {
-        static bool Valid(long clock) => clock is >= 0 and <= 9_000_000_000_000_000;
-        static bool ValidText(string? text) => text != null && Encoding.UTF8.GetByteCount(text) <= 4096;
         static void CheckList(string[] keys)
         {
             if (keys is not { Length: <= 8192 }) throw new InvalidDataException("Invalid sync history set.");
@@ -62,10 +65,9 @@ public sealed partial class SqliteConversationStore
         CheckList(state.Removed);
         if (state.Deleted == 0)
         {
-            if (state.Purged || state.Seen.Length != 0 || state.Title is not { } t || state.Pin is not { } p ||
-                !Valid(t.D) || !Valid(t.A) || !Valid(p.D) || !Valid(p.A) ||
-                !ValidText(t.Value) || t.Other != null && (!ValidText(t.Other) || !t.Manual))
+            if (state.Purged || state.Seen.Length != 0 || state.Title is not { } t || state.Pin is not { } p)
                 throw new InvalidDataException("Invalid sync metadata.");
+            CheckCandidates(t, p);
         }
         // Persisted state must stay readable if the device's clock moves backwards.
         else if (state.Deleted < 0 || state.Deleted > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() - TrashDuration ||
@@ -73,26 +75,69 @@ public sealed partial class SqliteConversationStore
             throw new InvalidDataException("Invalid sync deletion.");
     }
 
-    private static bool Later(long d, long a, long otherD, long otherA) =>
-        d >= otherD && a >= otherA && (d > otherD || a > otherA);
+    // A legacy summary counts as one compacted event. A merged clock alone cannot
+    // order later writes against the distinct events that produced that summary.
+    private static TitleCandidate[] Events(SyncTitle t) =>
+        t.Candidates ?? [new(t.D, t.A, t.Manual, t.Value, t.Other)];
+    private static PinCandidate[] Events(SyncPin p) => p.Candidates ?? [new(p.D, p.A, p.Value)];
 
-    private static SyncTitle MergeTitle(SyncTitle x, SyncTitle y)
+    private static void CheckCandidates(SyncTitle title, SyncPin pin)
     {
-        var d = Math.Max(x.D, y.D);
-        var a = Math.Max(x.A, y.A);
-        if (x.Manual != y.Manual) return (x.Manual ? x : y) with { D = d, A = a };
-        if (Later(x.D, x.A, y.D, y.A)) return x;
-        if (Later(y.D, y.A, x.D, x.A)) return y;
-        var candidates = new[] { x.Value, y.Value, x.Other, y.Other }.OfType<string>()
-            .Distinct().Order(StringComparer.Ordinal).ToArray();
-        return new(d, a, x.Manual, candidates[0], x.Manual && candidates.Length > 1 ? candidates[^1] : null);
+        static bool Valid(long clock) => clock is >= 0 and <= 9_000_000_000_000_000;
+        static bool ValidText(string? text) => text != null && Encoding.UTF8.GetByteCount(text) <= 4096;
+        if (title.Candidates is { Length: < 2 or > MaxCandidates } || pin.Candidates is { Length: < 2 or > MaxCandidates })
+            throw new InvalidDataException("Invalid sync candidate count.");
+        foreach (var t in Events(title))
+            if (t == null || !Valid(t.D) || !Valid(t.A) || !ValidText(t.Value) ||
+                t.Other != null && (!ValidText(t.Other) || !t.Manual || string.CompareOrdinal(t.Value, t.Other) >= 0))
+                throw new InvalidDataException("Invalid title candidate.");
+        foreach (var p in Events(pin))
+            if (p == null || !Valid(p.D) || !Valid(p.A))
+                throw new InvalidDataException("Invalid pin candidate.");
+        if (title.Candidates is { } titles)
+        {
+            var canonical = ProjectTitle(titles);
+            if (canonical.Candidates == null || !titles.SequenceEqual(canonical.Candidates) ||
+                title != (canonical with { Candidates = titles }))
+                throw new InvalidDataException("Inconsistent sync title.");
+        }
+        if (pin.Candidates is { } pins)
+        {
+            var canonical = ProjectPin(pins);
+            if (canonical.Candidates == null || !pins.SequenceEqual(canonical.Candidates) ||
+                pin != (canonical with { Candidates = pins }))
+                throw new InvalidDataException("Inconsistent sync pin.");
+        }
     }
 
-    private static SyncPin MergePin(SyncPin x, SyncPin y)
+    private static TitleCandidate SelectTitle(IEnumerable<TitleCandidate> group)
     {
-        if (Later(x.D, x.A, y.D, y.A)) return x;
-        if (Later(y.D, y.A, x.D, x.A)) return y;
-        return new(Math.Max(x.D, y.D), Math.Max(x.A, y.A), x.Value && y.Value);
+        var items = group.ToArray();
+        bool manual = items.Any(c => c.Manual);
+        var options = items.Where(c => c.Manual == manual).SelectMany(c => new[] { c.Value, c.Other })
+            .OfType<string>().Order(StringComparer.Ordinal).ToArray();
+        return new(items.Max(c => c.D), items.Max(c => c.A), manual, options[0],
+            manual && options[0] != options[^1] ? options[^1] : null);
+    }
+
+    private static SyncTitle ProjectTitle(IEnumerable<TitleCandidate> input)
+    {
+        var unique = input.GroupBy(c => (c.D, c.A)).Select(SelectTitle).ToArray();
+        // A suggestion never supersedes a manual title. Its version still
+        // participates in the next local edit, which replaces the whole frontier.
+        var live = unique.Where(old => !unique.Any(c => c != old && c.D >= old.D && c.A >= old.A &&
+            (c.Manual || !old.Manual))).OrderBy(c => c.D).ThenBy(c => c.A).ToArray();
+        var result = SelectTitle(live);
+        return new(result.D, result.A, result.Manual, result.Value, result.Other, live.Length > 1 ? live : null);
+    }
+
+    private static SyncPin ProjectPin(IEnumerable<PinCandidate> input)
+    {
+        var unique = input.GroupBy(c => (c.D, c.A))
+            .Select(g => g.First() with { Value = g.All(c => c.Value) }).ToArray();
+        var live = unique.Where(old => !unique.Any(c => c != old && c.D >= old.D && c.A >= old.A))
+            .OrderBy(c => c.D).ToArray();
+        return new(live.Max(c => c.D), live.Max(c => c.A), live.All(c => c.Value), live.Length > 1 ? live : null);
     }
 
     private static SyncState MergeState(SyncState x, SyncState y)
@@ -100,7 +145,8 @@ public sealed partial class SqliteConversationStore
         if (x.Deleted == 0 && y.Deleted == 0)
             return x with
             {
-                Title = MergeTitle(x.Title!, y.Title!), Pin = MergePin(x.Pin!, y.Pin!),
+                Title = ProjectTitle(Events(x.Title!).Concat(Events(y.Title!))),
+                Pin = ProjectPin(Events(x.Pin!).Concat(Events(y.Pin!))),
                 Removed = x.Removed.Union(y.Removed).Order(StringComparer.Ordinal).ToArray()
             };
         if (x.Deleted == 0) return y;
@@ -112,7 +158,12 @@ public sealed partial class SqliteConversationStore
         };
     }
 
-    private static string EncodeState(SyncState state) => JsonSerializer.Serialize(state, StateEncoding);
+    private static string EncodeState(SyncState state)
+    {
+        var encoded = JsonSerializer.Serialize(state, StateEncoding);
+        if (Encoding.UTF8.GetByteCount(encoded) > 1_000_000) throw new InvalidDataException("Sync state exceeds limit.");
+        return encoded;
+    }
 
     private static bool Pinned(StoredConversation chat) =>
         chat.Payload.Element.TryGetProperty("isPinned", out var p) && p.ValueKind == JsonValueKind.True;
