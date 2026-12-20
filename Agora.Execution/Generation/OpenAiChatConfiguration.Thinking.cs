@@ -17,6 +17,13 @@ public sealed partial class OpenAiChatConfiguration
             settings.BudgetEnabled, settings.BudgetTokens);
         string model = ApiModel.Trim().ToLowerInvariant();
 
+        bool localTemplate = family == ThinkingProviderFamily.OpenAiCompatible &&
+            ModelThinkingCapabilities.UsesLocalEffortTemplate(ApiModel);
+        if (localTemplate && !options.ContainsKey("reasoning_effort") && !options.ContainsKey("reasoning") &&
+            !options.ContainsKey("chat_template_kwargs") && !options.ContainsKey("enable_thinking") &&
+            !options.ContainsKey("thinking") && !options.ContainsKey("thinking_budget"))
+            options["chat_template_kwargs"] = new JsonObject { ["reasoning_effort"] = resolved.Disabled ? "off" : resolved.Effort };
+
         if (Protocol == ProviderProtocol.OpenAiResponses)
         {
             if (!options.ContainsKey("reasoning"))
@@ -108,7 +115,7 @@ public sealed partial class OpenAiChatConfiguration
             return;
         }
 
-        if (options.ContainsKey("reasoning_effort") || options.ContainsKey("thinking") ||
+        if (localTemplate || options.ContainsKey("reasoning_effort") || options.ContainsKey("thinking") ||
             options.ContainsKey("enable_thinking") || options.ContainsKey("thinking_budget") ||
             options.ContainsKey("reasoning"))
             return;

@@ -279,6 +279,10 @@ public static partial class ModelThinkingCapabilities
             };
         }
 
+        if (family == ThinkingProviderFamily.OpenAiCompatible && UsesLocalEffortTemplate(modelId))
+            return NormalizeThinkingModelId(modelId).StartsWith("qwen", StringComparison.Ordinal)
+                ? Local with { SupportedEfforts = ["low", "high", "xhigh"] }
+                : Local with { CanDisableThinking = false, SupportedEfforts = ["low", "medium", "high", "xhigh"] };
         string model = modelId.Trim().ToLowerInvariant();
         if (family is ThinkingProviderFamily.OpenAiCompatible or ThinkingProviderFamily.OpenRouter
             or ThinkingProviderFamily.Anthropic or ThinkingProviderFamily.OpenAi or ThinkingProviderFamily.Gemini)
@@ -332,7 +336,11 @@ public static partial class ModelThinkingCapabilities
             return Anthropic with { CanDisableThinking = false, SupportsThinkingBudget = false };
         if (MatchesSnapshot(model, "claude-haiku-5-5"))
             return Anthropic with { SupportsThinkingBudget = false };
-        if (MatchesSnapshot(model, "gemini-4-argon") || MatchesSnapshot(model, "gemini-3-8-flash"))
+        if (MatchesAnySnapshot(model, "gemini-4-neon", "gemini-4-hydrogen"))
+            return Gemini with { CanDisableThinking = false, SupportedEfforts = ["low", "medium", "high", "xhigh"], SupportsThinkingBudget = false };
+        if (MatchesSnapshot(model, "gemini-helium"))
+            return Gemini with { CanDisableThinking = false, SupportedEfforts = ["minimal", "low", "medium", "high", "xhigh"], SupportsThinkingBudget = false };
+        if (MatchesAnySnapshot(model, "gemini-4-carbon", "gemini-4-argon") || MatchesSnapshot(model, "gemini-3-8-flash"))
             return Gemini with { CanDisableThinking = false, SupportedEfforts = ["low", "medium", "high"], SupportsThinkingBudget = false };
         if (MatchesAnySnapshot(model, "gemini-3-6-flash", "gemini-3-5-flash", "gemini-3-5-flash-lite"))
             return Gemini with { CanDisableThinking = false, SupportsThinkingBudget = false };
@@ -414,6 +422,13 @@ public static partial class ModelThinkingCapabilities
         int colon = value.IndexOf(':');
         if (colon >= 0) value = value[..colon];
         return value.Replace('.', '-');
+    }
+
+    internal static bool UsesLocalEffortTemplate(string modelId)
+    {
+        var id = NormalizeThinkingModelId(modelId).Replace(' ', '-').Replace('_', '-').Replace("qwen-4-", "qwen4-");
+        return id is "qwen4-35b-a3b" or "muse-glimmer-1-5" ||
+            id.StartsWith("qwen4-35b-a3b-", StringComparison.Ordinal) || id.StartsWith("muse-glimmer-1-5-", StringComparison.Ordinal);
     }
 
     public static bool IsQwen38ModelId(string modelId) =>

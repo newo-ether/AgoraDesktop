@@ -155,6 +155,23 @@ public sealed class ThinkingSettingsTests
         Assert.Equal("low", explicitOptions["reasoning_effort"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("Qwen/Qwen4-35B-A3B-Q4_K_M.gguf", false, "off")]
+    [InlineData("Qwen 4 35B A3B", true, "xhigh")]
+    [InlineData("meta-models/Muse-Glimmer-1.5-30B", true, "xhigh")]
+    public void SelfHostedTemplatesReceiveNativeLevels(string model, bool enabled, string expected)
+    {
+        foreach (var protocol in new[] { ProviderProtocol.OpenAiChat, ProviderProtocol.OpenAiResponses })
+        {
+            var config = new OpenAiChatConfiguration(new("http://127.0.0.1:1/v1/chat/completions"), model, protocol: protocol);
+            var body = new JsonObject();
+            config.ApplyGenerationControls(body, new(Enabled: enabled, Effort: "max"), true);
+            Assert.Equal(expected, body["chat_template_kwargs"]!["reasoning_effort"]!.GetValue<string>());
+            Assert.Null(body["reasoning_effort"]);
+            Assert.Null(body["thinking_budget"]);
+        }
+    }
+
     [Fact]
     public void Qwen38OnCompatibleRelayEmitsChatTemplateKwargsAndHonorsEffortVsBudget()
     {
@@ -192,6 +209,10 @@ public sealed class ThinkingSettingsTests
         ];
         (string Id, bool Off, string Efforts, bool Budget, bool Sampling)[] rows =
         [
+            ("gemini-4-neon", false, "low medium high xhigh", false, true),
+            ("gemini-4-hydrogen", false, "low medium high xhigh", false, true),
+            ("gemini-helium", false, "minimal low medium high xhigh", false, true),
+            ("gemini-4-carbon", false, "low medium high", false, true),
             ("glm-5.3", false, "low high max", false, true),
             ("glm-5.3-flash", false, "low high max", false, true),
             ("glm-5.3-flashx", false, "low high max", false, true),
