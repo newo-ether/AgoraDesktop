@@ -65,14 +65,9 @@ public sealed partial class DesktopRuntime
         }
         token.ThrowIfCancellationRequested();
         var payload = JsonSerializer.SerializeToElement(new { messages });
-        var system = payload.GetProperty("messages").EnumerateArray().Where(item => item.GetProperty("role").GetString() == "system").ToArray();
-        var transcript = payload.GetProperty("messages").EnumerateArray().Where(item => item.GetProperty("role").GetString() != "system").ToArray();
-        int Count(IEnumerable<JsonElement> rows) => ContextTokenEstimate.CountRequest(JsonSerializer.SerializeToElement(new { messages = rows }));
-        var definitions = JsonSerializer.SerializeToElement(Tools(conversationId, configuration).Definitions());
-        int total = ContextTokenEstimate.CountRequest(payload, definitions), systemCost = Count(system), messageCost = Count(transcript);
-        int toolCost = Math.Max(0, total - systemCost - messageCost);
-        if (systemCost + (long)messageCost > total) messageCost = Math.Max(0, total - systemCost);
-        return new ContextUsage(ContextBudgetFor(conversationId), systemCost, toolCost, messageCost,
+        var definitions = Tools(conversationId, configuration).PricingDefinitions(configuration);
+        var estimate = ContextTokenEstimate.Measure(payload, definitions, resolved.ApiModel, resolved.InitialUserPrompt != null);
+        return new ContextUsage(ContextBudgetFor(conversationId), estimate.System, estimate.Tools, estimate.Messages,
             SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting);
     }
 

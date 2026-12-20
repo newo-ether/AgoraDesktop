@@ -178,7 +178,7 @@ public sealed partial class DesktopRuntime
         {
             var tools = group.Entries.Select(t => new ChatTool(t.Name,
                 t.Definition.Element.GetProperty("function").GetProperty("description").GetString() ?? "",
-                16 + ContextTokenEstimate.CountText(t.Definition.Json))).ToArray();
+                ContextTokenEstimate.ToolTokens(t.Definition.Element, config.ApiModel))).ToArray();
             bool off = FeatureOff(group.Id);
             // SessionToolCatalog parity: switch_off wins over no_tools, and a linked group
             // follows its own feature switch inside enabledGroups.

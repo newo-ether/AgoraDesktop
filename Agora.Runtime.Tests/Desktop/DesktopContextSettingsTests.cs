@@ -59,7 +59,7 @@ public sealed class DesktopContextSettingsTests
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var configuration = new OpenAiChatConfiguration(server.Endpoint, "model");
-        var first = await runtime.SendAsync("c", "old:" + new string('x', 20000), configuration, token: Token);
+        var first = await runtime.SendAsync("c", "old:" + new string('x', 40000), configuration, token: Token);
         await first!.Completion.WaitAsync(Token); await server.NextRequestAsync(Token);
         runtime.ConfigureContext(new(Window: 4096));
         var next = await runtime.SendAsync("c", "new user", configuration, token: Token);

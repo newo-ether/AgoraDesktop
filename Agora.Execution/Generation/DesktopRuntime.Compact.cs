@@ -71,11 +71,11 @@ public sealed partial class DesktopRuntime
         if (output.CompactInputLimit != null)
         {
             // Check the whole selected path before replacing an existing summary. This pass
-            // estimates media without reading files or invoking image transcription.
+            // uses bounded media headers and never invokes image transcription.
             var messages = await OpenAiChatContext.CompileMessagesAsync(graph, boundary.Id, output, token,
                 accountPendingTools: true).ConfigureAwait(false);
             output.CheckCompactCapacity(JsonSerializer.SerializeToElement(new { messages }),
-                definitions == null ? null : JsonSerializer.SerializeToElement(definitions.Definitions()));
+                definitions?.PricingDefinitions(output));
         }
         return generation.Prepare(request, ConfigureImages(output), definitions);
     }

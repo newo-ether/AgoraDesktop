@@ -80,7 +80,7 @@ public sealed class ToolBoundaryTests
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
-        foreach (var text in new[] { "older input" + new string('x', 20000), "recent input" })
+        foreach (var text in new[] { "older input" + new string('x', 40000), "recent input" })
         {
             await (await runtime.SendAsync("c", text, config, token: Token))!.Completion.WaitAsync(Token);
             await server.NextRequestAsync(Token);

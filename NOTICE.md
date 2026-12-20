@@ -17,6 +17,11 @@ The desktop client and WebUI share one Mi Outfit variable font from the Agora An
 
 [SIL Open Font License 1.1](AgoraDesktop/Assets/Fonts/OFL.txt)
 
+## Token vocabulary
+
+The context estimator bundles the same o200k_base vocabulary as Agora for Android,
+repacked in rank order and compressed with Brotli. See the [tiktoken license](Agora.Execution/Generation/Tokens/O200k.LICENSE.txt).
+
 ## Dependencies
 
 The project files list the NuGet dependencies and their versions. Each package retains its own license. FFmpeg and Poppler are optional external tools and are not bundled here.

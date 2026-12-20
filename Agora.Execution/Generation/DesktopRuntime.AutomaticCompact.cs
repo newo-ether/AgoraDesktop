@@ -16,9 +16,12 @@ public sealed partial class DesktopRuntime
         int budget = ContextBudgetFor(conversationId);
         int threshold = SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100);
         int retain = SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue);
-        var messages = await OpenAiChatContext.CompileMessagesAsync(graph, selected[^1].Id, ResolveInstructions(configuration, conversationId), CancellationToken.None).ConfigureAwait(false);
-        if (ContextTokenEstimate.CountRequest(JsonSerializer.SerializeToElement(new { messages }), JsonSerializer.SerializeToElement(Tools(conversationId, configuration).Definitions())) <
-            (budget * (long)threshold + 99) / 100) return null;
+        var resolved = ResolveInstructions(configuration, conversationId);
+        var messages = await OpenAiChatContext.CompileMessagesAsync(graph, selected[^1].Id, resolved,
+            CancellationToken.None, accountPendingTools: true).ConfigureAwait(false);
+        var estimate = ContextTokenEstimate.Measure(JsonSerializer.SerializeToElement(new { messages }),
+            Tools(conversationId, configuration).PricingDefinitions(configuration), resolved.ApiModel, resolved.InitialUserPrompt != null);
+        if (estimate.Total < (budget * (long)threshold + 99) / 100) return null;
         var prompt = settings.TryGetProperty("contextCompactPrompt", out var custom) && custom.ValueKind == JsonValueKind.String
             ? custom.GetString()! : CompactDefaults.Prompt;
         var model = settings.TryGetProperty("contextCompactModel", out var compactModel) && compactModel.ValueKind == JsonValueKind.String

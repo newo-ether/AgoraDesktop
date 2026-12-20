@@ -26,6 +26,6 @@ public sealed partial class DesktopRuntime
         var tail = graph is null ? null : SelectedMessages(graph).LastOrDefault();
         if (tail is null) return new HashSet<string>(StringComparer.Ordinal);
         return await OpenAiChatContext.RetainedMessageIdsAsync(graph!, tail.Id, ResolveInstructions(configuration, conversationId),
-            JsonSerializer.SerializeToElement(Tools(conversationId, configuration).Definitions()), token).ConfigureAwait(false);
+            Tools(conversationId, configuration).PricingDefinitions(configuration), token).ConfigureAwait(false);
     }
 }

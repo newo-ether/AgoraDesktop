@@ -473,7 +473,16 @@ The context budget defaults to262144 tokens; legacy values1-100 migrate by1024,
 and positive values clamp to4096-1048576. Requests retain a contiguous suffix with
 the newest USER anchor and complete tool rounds even if that legal minimum exceeds
 the soft estimate. Canonical usage and automatic Compact use the untrimmed selected
-history. Estimation is heuristic, not model-specific exact tokenization.
+history. Desktop follows Compose for the selected model, using the embedded
+o200k_base vocabulary as a local approximation for remote text, model-specific
+image and framing costs, and a ten percent ceiling margin for history and fixed
+inputs separately. The title, automatic Compact, capacity checks and soft trim
+share this estimator. Count completed tool rounds once in both active and idle
+states. Historical peer calls with a valid linked result are inert protocol
+history. Incomplete or incompatible calls remain readable archived text.
+Only transmitted images count, with a 1024-token fallback for unknown dimensions.
+Never price serialized image bytes or JSON escaping as prompt text. Local tool
+availability, the selected branch, prompt and media settings can differ by device.
 
 Portable default generation parameters are validated and applied through the same
 runtime settings owner. Settings Replace clears missing portable defaults; export

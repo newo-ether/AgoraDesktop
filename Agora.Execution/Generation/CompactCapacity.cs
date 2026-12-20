@@ -72,13 +72,8 @@ public sealed partial class OpenAiChatConfiguration
     internal void CheckCompactCapacity(JsonElement chat, JsonElement? definitions)
     {
         if (CompactInputLimit is not { } limit) return;
-        long estimate = ContextTokenEstimate.CountRequest(chat, definitions);
-        foreach (var row in chat.GetProperty("messages").EnumerateArray())
-        {
-            if (row.TryGetProperty("reasoning_content", out var reasoning) && reasoning.ValueKind == JsonValueKind.String)
-                estimate += ContextTokenEstimate.CountText(reasoning.GetString()!);
-        }
+        int estimate = ContextTokenEstimate.Measure(chat, definitions, ApiModel, InitialUserPrompt != null).Total;
         if (estimate > limit)
-            throw new CompactCapacityException((int)Math.Min(estimate, int.MaxValue), limit);
+            throw new CompactCapacityException(estimate, limit);
     }
 }

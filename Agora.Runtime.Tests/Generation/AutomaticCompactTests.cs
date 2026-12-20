@@ -33,7 +33,7 @@ public sealed class AutomaticCompactTests
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
-        foreach (var input in new[] { "older" + new string('x', 20000), "recent" })
+        foreach (var input in new[] { "older" + new string('x', 40000), "recent" })
         {
             await (await runtime.SendAsync("c", input, config, token: token))!.Completion.WaitAsync(token);
             await server.NextRequestAsync(token);
@@ -69,6 +69,6 @@ public sealed class AutomaticCompactTests
     [InlineData("abcd", 1)]
     [InlineData("abcde", 2)]
     [InlineData("a b", 2)]
-    [InlineData("中文🙂", 3)]
-    public void OfflineEstimateMatchesSharedDefault(string text, int expected) => Assert.Equal(expected, ContextTokenEstimate.CountText(text));
+    [InlineData("中文🙂", 2)]
+    public void OfflineEstimateMatchesComposeO200k(string text, int expected) => Assert.Equal(expected, ContextTokenEstimate.CountText(text));
 }

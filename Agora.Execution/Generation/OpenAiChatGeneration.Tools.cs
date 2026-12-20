@@ -33,7 +33,7 @@ public sealed partial class OpenAiChatGeneration
                 var contextParentId = graph.Messages.Any(m => m.ParentId == model.Id && m.RunId == model.RunId &&
                     m.Id.StartsWith("tool_", StringComparison.Ordinal)) ? model.Id : model.ParentId!;
                 var payload = await OpenAiChatContext.CompileBodyAsync(graph, contextParentId, imagePass, token,
-                    tools is null ? null : System.Text.Json.JsonSerializer.SerializeToElement(tools.Definitions())).ConfigureAwait(false);
+                    tools?.PricingDefinitions(imagePass)).ConfigureAwait(false);
                 if (tools is not null)
                 {
                     var definitions = !tools.Entries.Any() ? new JsonArray() : configuration.Protocol switch

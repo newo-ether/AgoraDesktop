@@ -19,7 +19,7 @@ public sealed class ContextBudgetRuntimeTests
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var config = new OpenAiChatConfiguration(server.Endpoint, "model", systemPrompt: _ => ValueTask.FromResult<string?>("fixed instruction"));
-        string old = "old-prefix:" + new string('x', 20000);
+        string old = "old-prefix:" + new string('x', 40000);
         await (await runtime.SendAsync("c", old, config, token: Token))!.Completion.WaitAsync(Token);
         await server.NextRequestAsync(Token);
         await runtime.SetGenerationParametersAsync("c", new(4096), Token);

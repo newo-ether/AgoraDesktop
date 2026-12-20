@@ -32,17 +32,19 @@ public static partial class OpenAiChatContext
             foreach (var row in messages.Skip(start)) result.Add(row?.DeepClone());
             return result;
         }
-        int Count(JsonArray rows)
-        {
-            var body = JsonNode.Parse(configuration.Options.Json)!.AsObject();
-            body["model"] = configuration.ApiModel; body["stream"] = true; body["messages"] = rows.DeepClone();
-            var projected = configuration.CompilePayload(JsonSerializer.SerializeToElement(body));
-            // Wire-only continuation data is part of the conservative estimate as well.
-            int estimate = ContextTokenEstimate.CountRequest(JsonSerializer.SerializeToElement(new { messages = rows }), tools);
-            return Math.Max(estimate, ContextTokenEstimate.CountText(projected.GetRawText()) + (tools is { } definitions ? ContextTokenEstimate.CountText(definitions.GetRawText()) : 0));
-        }
+        // Price each row once. Wire serialization expands Unicode and turns media into base64, neither
+        // of which is what the model consumes. The row array excludes the fixed prompt and tool set.
+        var estimate = ContextTokenEstimate.Measure(JsonSerializer.SerializeToElement(new { messages }), tools,
+            configuration.ApiModel, initial != 0);
+        long history = estimate.Rows.Sum();
         int selected = 0;
-        while (selected < anchors.Count - 1 && Count(Candidate(anchors[selected])) > budget) selected++;
+        int removed = 0;
+        while (selected < anchors.Count - 1 &&
+            (long)estimate.System + estimate.Tools + ContextTokenEstimate.Margin(history) > budget)
+        {
+            int start = anchors[++selected];
+            while (removed < start) history -= estimate.Rows[removed++];
+        }
         if (selected == 0) return 0;
         var retained = Candidate(anchors[selected]); messages.Clear();
         foreach (var row in retained) messages.Add(row?.DeepClone());

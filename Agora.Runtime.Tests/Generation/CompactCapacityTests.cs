@@ -63,7 +63,7 @@ public sealed class CompactCapacityTests
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
         var main = await ConfigureAsync(runtime, client, token);
         var tiny = runtime.CompactConfiguration(main, "TestProvider:tiny", false);
-        var text = new string('x', 24000);
+        var text = new string('x', 48000);
         await (await runtime.SendAsync("c", text, main, token: token))!.Completion.WaitAsync(token);
         await runtime.SetGenerationParametersAsync("c", new GenerationParameters(ContextWindow: 4096), token);
         var error = await Assert.ThrowsAsync<CompactCapacityException>(() =>
