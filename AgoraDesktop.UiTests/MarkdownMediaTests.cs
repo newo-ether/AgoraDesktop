@@ -113,10 +113,11 @@ internal sealed partial class WindowTests
             Check(attempts == 2 && Slots()[0].LoadedPath == file && broken.SequenceEqual(Layout()),
                 "Retry loads a real image without changing the reserved rectangle");
 
-            void Tap(WebSearchText text, bool drag = false)
+            void Tap(WebSearchText text, bool drag = false, int index = 0)
             {
+                host.UpdateLayout();
                 var pointer = new Pointer(35, PointerType.Mouse, true);
-                var point = text.TranslatePoint(new Point(4, 10), host)!.Value;
+                var point = text.TranslatePoint(text.TextLayout.HitTestTextPosition(index).Center, host)!.Value;
                 text.RaiseEvent(new PointerPressedEventArgs(text, pointer, host, point, 1,
                     new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
                 if (drag) text.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, text, pointer, host, point + new Vector(40, 0), 2,
@@ -131,6 +132,30 @@ internal sealed partial class WindowTests
                 $"Text, email, bare URL and managed path open once while unsafe schemes stay inert [{string.Join(", ", opened)}]");
             Tap(Texts()[0], true);
             Check(opened.Count == 4, "Dragging across a link does not activate it");
+
+            const string wiki = "https://example.org/Foo_(bar)";
+            const string query = "https://example.org/k?x=1&y=2";
+            string prose = $"参见（{wiki}），{query}。";
+            foreach (bool stream in new[] { true, false })
+            {
+                opened.Clear();
+                await Render(prose, stream);
+                var line = Texts().Single();
+                Tap(line, index: prose.IndexOf("Foo", StringComparison.Ordinal));
+                Tap(line, index: prose.IndexOf('）'));
+                Tap(line, index: prose.IndexOf('&'));
+                Tap(line, index: prose.IndexOf('。'));
+                Check(line.Inlines!.Text == prose && opened.SequenceEqual([wiki, query]),
+                    $"{width}px streaming={stream} CJK punctuation is visible but outside both link targets [{string.Join(", ", opened)}]");
+            }
+            opened.Clear();
+            await Render("**https://example.org**正文\n\n[https://label.org](https://target.org/ok。)\n\n" +
+                "[https://example.org/z]\n\nWWW.example.org！\n\nhttp://localhost:8080\n\n" +
+                "\u0060https://example.org/code\u0060\n\n[https://label.org](javascript:alert)\n\nhttps://a@b.com");
+            foreach (var line in Texts()) Tap(line, index: 2);
+            Check(opened.SequenceEqual(["https://example.org", "https://target.org/ok", "https://example.org/z",
+                "http://WWW.example.org", "http://localhost:8080"]),
+                $"Emphasis, explicit destinations, brackets and WWW preserve link ownership and exclusions [{string.Join(", ", opened)}]");
 
             var pictureItem = new MessageAttachment(file, "image", "image", false);
             var viewer = new WebAttachmentViewer([pictureItem, pictureItem, pictureItem], 1, root, width < 300, true);

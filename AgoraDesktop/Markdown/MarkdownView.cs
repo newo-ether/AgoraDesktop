@@ -24,7 +24,8 @@ public sealed partial class MarkdownView : StackPanel
     private const int BulkChunkBlocks = 32;
     private static MarkdownPipeline CreatePipeline(bool dollar)
     {
-        var builder = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().UseEmphasisExtras().UseAutoLinks().UseTaskLists();
+        var builder = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().UseEmphasisExtras().UseTaskLists();
+        builder.InlineParsers.Add(new MarkdownUrlParser());
         builder.Extensions.Add(new MarkdownMathExtension(dollar));
         return builder.Build();
     }

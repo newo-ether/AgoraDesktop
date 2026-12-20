@@ -37,6 +37,9 @@ public sealed partial class MarkdownView
     private void AddLink(List<MarkdownLink> links, TextElement label, int start, int end, string? target)
     {
         if (end <= start || string.IsNullOrWhiteSpace(target)) return;
+        if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            target = target[..MarkdownUrlParser.TrimmedLength(target)];
         var external = SafeLink(target);
         if (external == null && (Media == null || BarePaths.Match(target) is not { Success: true, Index: 0 })) return;
         // Replacing an inline's foreground on press invalidates TextLayout before
@@ -51,10 +54,18 @@ public sealed partial class MarkdownView
     private void AppendLiteral(InlineCollection target, LiteralInline literal, string value,
         List<MarkdownLink> links, ref int position)
     {
-        if (Media == null || !value.Contains('/') && !value.Contains('\\'))
-        { AppendRun(target, value, ref position); return; }
         for (var current = literal.Parent; current != null; current = current.Parent)
             if (current is LinkInline) { AppendRun(target, value, ref position); return; }
+        if (literal.GetData(typeof(MarkdownUrlParser)) is string url && literal.Content.Length == value.Length)
+        {
+            var run = new Run(value);
+            AddLink(links, run, position, position + value.Length, url);
+            target.Add(run);
+            position += value.Length;
+            return;
+        }
+        if (Media == null || !value.Contains('/') && !value.Contains('\\'))
+        { AppendRun(target, value, ref position); return; }
 
         int start = 0;
         foreach (Match match in BarePaths.Matches(value))
@@ -77,15 +88,17 @@ public sealed partial class MarkdownView
     private void BindLinks(WebSearchText text, List<MarkdownLink> links)
     {
         if (links.Count == 0) return;
-        MarkdownLink? At(Point point)
+        MarkdownLink? At(Point point, out int character)
         {
             var hit = text.TextLayout.HitTestPoint(point);
-            if (!hit.IsInside) return null;
-            int index = hit.CharacterHit.FirstCharacterIndex;
+            int index = character = hit.CharacterHit.FirstCharacterIndex;
+            // Avalonia can report IsInside=false on wrapped lines even when it
+            // resolves the correct character. Exclude empty space after the line.
+            if (!hit.IsInside && !text.TextLayout.HitTestTextPosition(index).Contains(point)) return null;
             return links.FirstOrDefault(link => index >= link.Start && index < link.End);
         }
 
-        (Point Point, MarkdownLink Link, IPointer Pointer)? press = null;
+        (Point Point, MarkdownLink Link, IPointer Pointer, Rect Glyph)? press = null;
         FrameTimer? fade = null;
         SolidColorBrush? ink = null;
         void Clear()
@@ -124,29 +137,33 @@ public sealed partial class MarkdownView
             Clear();
             var point = e.GetPosition(text);
             press = e.ClickCount == 1 && e.GetCurrentPoint(text).Properties.IsLeftButtonPressed &&
-                At(point) is { } link ? (point, link, e.Pointer) : null;
+                At(point, out int index) is { } link ? (point, link, e.Pointer,
+                    text.TextLayout.HitTestTextPosition(index)) : null;
             if (press is { } hit)
             {
                 ink = hit.Link.Ink;
                 Animate(.72);
             }
         }, RoutingStrategies.Tunnel, true);
-        text.AddHandler(PointerMovedEvent, (_, e) =>
+        text.AddHandler(PointerMovedEvent, (sender, e) =>
         {
             var point = e.GetPosition(text);
             if (press is { } start && (((Vector)(point - start.Point)).Length > 4 ||
                 !e.GetCurrentPoint(text).Properties.IsLeftButtonPressed)) Cancel();
-            if (At(point) != null) text.Cursor = Hand;
+            if (At(point, out _) != null) text.Cursor = Hand;
             else text.ClearValue(CursorProperty);
         }, RoutingStrategies.Tunnel, true);
-        text.AddHandler(PointerReleasedEvent, async (_, e) =>
+        text.AddHandler(PointerReleasedEvent, async (sender, e) =>
         {
             var down = press;
             Cancel();
             if (down is not { } start || e.Pointer != start.Pointer || e.InitialPressMouseButton != MouseButton.Left ||
                 _selCross || text.SelectionStart != text.SelectionEnd) return;
             var point = e.GetPosition(text);
-            if (((Vector)(point - start.Point)).Length > 4 || At(point) != start.Link) return;
+            // A caret move can invalidate TextLayout between a fast press and
+            // release. The originally pressed glyph is still a valid hit.
+            if (((Vector)(point - start.Point)).Length > 4 ||
+                !start.Glyph.Contains(point) && At(point, out _) != start.Link) return;
             e.Handled = true;
             if (start.Link.External is { } uri)
             {
