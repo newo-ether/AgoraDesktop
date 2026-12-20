@@ -7,9 +7,9 @@ namespace Agora.Runtime.Tests;
 
 public sealed class EmbeddedWebUiAssetsTests
 {
-    // Android 62351e987. Keep shared capabilities in the client, including flags that
+    // Android 00cb2e7ab. Keep shared capabilities in the client, including flags that
     // Desktop deliberately leaves unset. Desktop also serves its native fonts and license.
-    private const string AndroidFingerprint = "936ae907eab2328f52563b3fdac38c9df5c8ea3af645f8f6c638dbfee44f259b";
+    private const string AndroidFingerprint = "0918a1095c15ec678ac5e32331bf52ef671df0225ae1721a39f7c417b1ed0f3d";
 
     [Fact]
     public void EmbeddedClientMatchesAndroid()

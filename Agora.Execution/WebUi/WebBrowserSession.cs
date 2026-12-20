@@ -66,7 +66,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
     }
 
     [Flags]
-    private enum Invalidation { Catalog = 1, Chat = 2, Draft = 4, Interactions = 8, Appearance = 16 }
+    private enum Invalidation { Catalog = 1, Chat = 2, Draft = 4, Interactions = 8, Appearance = 16, Delivery = 32 }
 
     private void Changed(string id)
     {
@@ -76,6 +76,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
     }
 
     private void AppearanceChanged() => Invalidate(Invalidation.Appearance | Invalidation.Chat);
+    private void DeliveryChanged() => Invalidate(Invalidation.Delivery);
 
     private void DraftChanged(string owner)
     {
@@ -103,7 +104,8 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
     private async Task RefreshInvalidatedAsync()
     {
         var scope = (Invalidation)Interlocked.Exchange(ref dirty, 0);
-        if (scope.HasFlag(Invalidation.Catalog)) await CatalogAsync();
+        if (scope.HasFlag(Invalidation.Catalog) || scope.HasFlag(Invalidation.Delivery) && DeliveryNeedsRefresh())
+            await CatalogAsync();
         if (scope.HasFlag(Invalidation.Appearance))
         {
             lastPayloads.Clear();
@@ -126,6 +128,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         runtime.Store.NewChatPolicyChanged += SyncPolicyChanged;
         runtime.ComposerDraftChanged += DraftChanged;
         runtime.AppearanceChanged += AppearanceChanged;
+        runtime.BrowserSyncChanged += DeliveryChanged;
         runtime.AgentActivityChanged += Changed;
         runtime.Questions.Changed += InteractionChanged;
         runtime.ShellConfirmation.Changed += InteractionChanged;
@@ -159,6 +162,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             runtime.Store.NewChatPolicyChanged -= SyncPolicyChanged;
             runtime.ComposerDraftChanged -= DraftChanged;
             runtime.AppearanceChanged -= AppearanceChanged;
+            runtime.BrowserSyncChanged -= DeliveryChanged;
             runtime.AgentActivityChanged -= Changed;
             runtime.Questions.Changed -= InteractionChanged;
             runtime.ShellConfirmation.Changed -= InteractionChanged;

@@ -27,11 +27,22 @@ internal sealed partial class WebBrowserSession
         });
     }
 
+    private readonly Dictionary<string, string?> displayedDelivery = new(StringComparer.Ordinal);
+
+    // Ignore peer heartbeats and changes outside this browser's loaded page.
+    private bool DeliveryNeedsRefresh() =>
+        displayedDelivery.Any(item => DeliveryStatus(item.Key) != item.Value);
+
+    private string? DeliveryStatus(string id) =>
+        runtime.BrowserSync?.ChatStatus(id) is { Length: > 0 } status ? status : null;
+
     private Task CatalogAsync()
     {
         var rows = runtime.Store.ReadConversations();
         var running = runtime.ReadGeneratingConversations();
         var interactions = DrawerInteractions(rows);
+        displayedDelivery.Clear();
+        foreach (var row in rows.Take(listLimit)) displayedDelivery[row.Id] = DeliveryStatus(row.Id);
         return EmitAsync(new
         {
             type = "conversations", limit = listLimit, hasMore = rows.Count > listLimit,
@@ -39,7 +50,7 @@ internal sealed partial class WebBrowserSession
             {
                 row.Id, row.Title, generating = running.Contains(row.Id), unread = row.HasUnreadGeneration,
                 isPinned = Value(row.Payload.Element, "isPinned").ValueKind == JsonValueKind.True,
-                interaction = DrawerInteraction(interactions, row.Id)
+                interaction = DrawerInteraction(interactions, row.Id), syncStatus = displayedDelivery[row.Id]
             })
         });
     }
