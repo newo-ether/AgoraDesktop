@@ -98,8 +98,19 @@ public sealed class ShellRuntimeTests
     {
         var root = Root();
         await using var jobs = new LocalShellJobs(root);
-        var child = await jobs.ExecuteAsync("$child=Start-Process powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -PassThru; Write-Output $child.Id; Start-Sleep -Seconds 60",
-            root, 1, true, TestContext.Current.CancellationToken);
+        // Don't allocate a console for the grandchild. Windows Terminal can still
+        // be attaching to a new console when StopAsync kills the process tree.
+        const string command = """
+            $start = New-Object System.Diagnostics.ProcessStartInfo
+            $start.FileName = Join-Path $PSHOME 'powershell.exe'
+            $start.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60'
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $child = [System.Diagnostics.Process]::Start($start)
+            Write-Output $child.Id
+            Start-Sleep -Seconds 60
+            """;
+        var child = await jobs.ExecuteAsync(command, root, 1, true, TestContext.Current.CancellationToken);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         string output;
