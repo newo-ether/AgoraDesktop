@@ -66,7 +66,7 @@ public sealed class WebInfoGroup : Panel
         _icon = new WebIcon { Width = 18, Height = 18, Viewport = viewport, Data = StreamGeometry.Parse(geometry) };
         _iconHost = new Panel();
         _slotClock = new FrameTimer(_iconHost, TickSlot);
-        _iconSlot = new Border { Width = 18, Height = 18, Child = _iconHost };
+        _iconSlot = new Border { Width = 18, Height = 18, Child = new CrossfadeSurface(_iconHost) };
         UpdateActivity(title, loading, liveBase, liveSampledAt);
         var headerContent = new Grid { ColumnDefinitions = new ColumnDefinitions("18,8,*"), Children = { _iconSlot } };
         Grid.SetColumn(_titleStack, 2); headerContent.Children.Add(_titleStack);
@@ -115,7 +115,7 @@ public sealed class WebInfoGroup : Panel
             _liveBase = null;
             _liveSampledAt = null;
             _titleTimer?.Stop();
-            _titleStack.Update(title);
+            _titleStack.Update(title, !_reducedMotion);
             return;
         }
         // A partial snapshot without timing starts at zero. Receiving another
@@ -184,7 +184,7 @@ public sealed class WebInfoGroup : Panel
     {
         if (_liveBase is not long baseline) return;
         long elapsed = baseline + Math.Max(0L, Environment.TickCount64 - _sampledAt);
-        _titleStack.Update(Agora.Execution.ToolCards.Duration(elapsed, true, UiText.Language));
+        _titleStack.Update(Agora.Execution.ToolCards.Duration(elapsed, true, UiText.Language), !_reducedMotion);
         if (VisualRoot is null) return;
         // The row is reattached on every stream update. Schedule the next
         // second boundary, not a fresh second from the latest token.

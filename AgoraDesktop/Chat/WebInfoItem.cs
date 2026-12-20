@@ -107,7 +107,7 @@ public sealed class WebInfoItem : MaterialButton
             _sourceStart += before.Length - overlap;
         }
         if (crossfade) _fade.Stop();
-        _summary.Update(flat, crossfade);
+        _summary.Update(flat, crossfade && !reduced);
         if (!crossfade && !_summary.IsTransitioning) _fade.Update(flat, streaming && (!tool || state is "calling" or "running"), reduced,
             _sourceStart - (!tool && flat.StartsWith('\u2026') ? 1 : 0));
         _summary.IsVisible = flat.Length > 0;

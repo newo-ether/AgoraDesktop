@@ -10,7 +10,7 @@ namespace AgoraDesktop;
 // with the solid shimmer capsule instead of snapping between them, so a refresh swaps the
 // value over one 200 ms FastOutSlowIn fade. Reduced motion snaps both layers, and a control
 // that is not attached yet lands on its target state instead of fading from nowhere.
-internal sealed class MaterialLoadingValue : Panel
+internal sealed class MaterialLoadingValue : CrossfadeSurface
 {
     private const double FadeMilliseconds = 200;
     private readonly TextBlock text;
@@ -35,8 +35,7 @@ internal sealed class MaterialLoadingValue : Panel
         textTo = loading ? 0 : 1;
         blockTo = loading ? 1 : 0;
         Snap();
-        Children.Add(text);
-        Children.Add(capsule);
+        Child = new Panel { Children = { text, capsule } };
         if (reduced) return;
         motion = new FrameTimer(this, Tick);
         DetachedFromVisualTree += (_, _) => Finish();

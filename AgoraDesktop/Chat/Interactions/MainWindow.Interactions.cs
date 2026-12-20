@@ -131,12 +131,13 @@ public partial class MainWindow
             _interactionBodyOwner = _conversationId;
             _interactionPageBody = new WebInteractionPages();
         }
-        if (_interactionPageBody!.Parent is Panel previous) previous.Children.Remove(_interactionPageBody);
+        var surface = _interactionPageBody!.Parent as CrossfadeSurface ?? new CrossfadeSurface(_interactionPageBody);
+        if (surface.Parent is Panel previous) previous.Children.Remove(surface);
         _interactionPageBody.Show(body, _interactionPageChanged && !_foldedInteractions.Contains(_conversationId), ReducedMotion);
         _interactionPageChanged = false;
         _interactionAppearance.Show(InteractionCard(UiText.Get(current.Shell is null ? "Ask User" : "Approval"),
             current.Shell is null ? HelpGeometry : TerminalGeometry, current.Shell?.Server,
-            pages.Count > 1 ? $"{page + 1} / {pages.Count}" : "", _interactionPageBody, actions, busy));
+            pages.Count > 1 ? $"{page + 1} / {pages.Count}" : "", surface, actions, busy));
     }
 
 }

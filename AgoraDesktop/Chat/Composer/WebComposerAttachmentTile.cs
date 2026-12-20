@@ -42,7 +42,7 @@ internal sealed class WebComposerAttachmentTile : Grid
         Name = "ComposerAttachmentTile"; Tag = id; Width = 64;
         RowDefinitions = new RowDefinitions("64,Auto");
         _root = root; _reduced = reduced; _open = open; _retry = retry;
-        var visual = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _layers, IsHitTestVisible = false };
+        var visual = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = new CrossfadeSurface(_layers), IsHitTestVisible = false };
         visual.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceVariant"));
         Children.Add(visual);
         _preview = new MaterialButton { Name = "PreviewComposerAttachment", Tag = id, Width = 64, Height = 64,

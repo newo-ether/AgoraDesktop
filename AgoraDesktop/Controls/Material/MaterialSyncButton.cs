@@ -42,9 +42,9 @@ internal sealed class MaterialSyncButton : MaterialButton
             FontSize = 14, LineHeight = 16, TextWrapping = TextWrapping.Wrap
         };
         description.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-        var labels = new StackPanel { Children = { new Grid { Children = { idle, busy } }, description } };
+        var labels = new StackPanel { Children = { new CrossfadeSurface(new Grid { Children = { idle, busy } }), description } };
         Grid.SetColumn(labels, 1);
-        Content = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*"), ColumnSpacing = 16, Children = { leading, labels } };
+        Content = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*"), ColumnSpacing = 16, Children = { new CrossfadeSurface(leading), labels } };
 
         clock = new FrameTimer(this, Tick);
         DetachedFromVisualTree += (_, _) => clock.Stop();

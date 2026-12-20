@@ -209,7 +209,7 @@ public partial class MainWindow
     private void AttachMcpStatus(Page page, McpServerConfiguration server, HashSet<string> disabled)
     {
         var host = new Grid();
-        var row = new Border { Padding = new Thickness(16, 12), Child = host };
+        var row = new Border { Padding = new Thickness(16, 12), Child = new CrossfadeSurface(host) };
         row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
         page.Body.Children.Add(Page.Group("Status", row));
         Control? tools = null;

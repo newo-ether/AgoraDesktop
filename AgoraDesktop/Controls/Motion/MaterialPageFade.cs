@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 
 namespace AgoraDesktop;
 
@@ -12,6 +13,7 @@ internal sealed class MaterialPageFade
     private readonly FrameTimer timer;
     private readonly Avalonia.Animation.Easings.SplineEasing ease = MotionClock.Standard;
     private long start;
+    private bool opaqueCover;
     private Control? previous, current;
     private Action<double>? onFrame;
     private Action? completed;
@@ -26,6 +28,12 @@ internal sealed class MaterialPageFade
         current = newPage;
         completed = finish;
         onFrame = frame;
+        // Full settings pages have their own opaque background. Keeping the old
+        // page solid under the fading new group gives exact linear weights while
+        // retaining native scrolling and virtualized content.
+        opaqueCover = newPage is DesktopSettingsPage { Background: ISolidColorBrush { Color.A: 255, Opacity: 1 } };
+        RenderOptions.SetRequiresFullOpacityHandling(current, true);
+        RenderOptions.SetRequiresFullOpacityHandling(previous, true);
         previous.IsHitTestVisible = false;
         KeyboardNavigation.SetTabNavigation(previous, KeyboardNavigationMode.None);
         current.IsHitTestVisible = true;
@@ -44,7 +52,7 @@ internal sealed class MaterialPageFade
 
     private void Draw(double progress)
     {
-        if (previous != null) previous.Opacity = 1 - progress;
+        if (previous != null) previous.Opacity = opaqueCover && progress < 1 ? 1 : 1 - progress;
         if (current != null) current.Opacity = progress;
         onFrame?.Invoke(progress);
     }

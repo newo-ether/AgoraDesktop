@@ -66,7 +66,7 @@ public partial class MainWindow
             next.Click += (_, _) => { first = first.AddMonths(1); ShowMonth(); };
             panel.Children.Add(header);
         }
-        panel.Children.Add(pages);
+        panel.Children.Add(new CrossfadeSurface(pages));
 
         void ShowMonth()
         {

@@ -14,14 +14,16 @@
                     AutomationProperties.Name="Conversations">
               <local:WebIcon Data="{StaticResource MenuIcon}" Width="26" Height="26" />
             </local:MaterialButton>
-            <Grid x:Name="TitleLabels" Grid.Column="1" Margin="10,0,20,0" RenderTransform="translate(-3px, 0px)" MaxWidth="180" HorizontalAlignment="Left">
-              <StackPanel x:Name="TitlePresentation" VerticalAlignment="Center">
-                <TextBlock x:Name="ConversationTitle" MaxWidth="180" FontSize="20" FontWeight="Bold"
-                           LineHeight="26" TextTrimming="CharacterEllipsis" IsVisible="False" />
-                <TextBlock x:Name="ConversationSubtitle" MaxWidth="180" FontSize="11" FontWeight="Medium"
-                           LineHeight="15" Foreground="{DynamicResource SubtitleInk}" TextTrimming="CharacterEllipsis" IsVisible="False" />
-              </StackPanel>
-            </Grid>
+            <local:CrossfadeSurface Grid.Column="1" Margin="10,0,20,0" RenderTransform="translate(-3px, 0px)" MaxWidth="180">
+              <Grid x:Name="TitleLabels">
+                <StackPanel x:Name="TitlePresentation" VerticalAlignment="Center">
+                  <TextBlock x:Name="ConversationTitle" MaxWidth="180" FontSize="20" FontWeight="Bold"
+                             LineHeight="26" TextTrimming="CharacterEllipsis" IsVisible="False" />
+                  <TextBlock x:Name="ConversationSubtitle" MaxWidth="180" FontSize="11" FontWeight="Medium"
+                             LineHeight="15" Foreground="{DynamicResource SubtitleInk}" TextTrimming="CharacterEllipsis" IsVisible="False" />
+                </StackPanel>
+              </Grid>
+            </local:CrossfadeSurface>
           </Grid>
         </local:WebTitleCapsule>
         <Border Grid.Column="2" Classes="capsule" Width="98" Padding="5,0">
@@ -139,9 +141,11 @@
                     <local:MaterialButton x:Name="ModelButton" Grid.Column="1" Height="38" MinHeight="0" MinWidth="64"
                             CornerRadius="19" Padding="8,0" HorizontalContentAlignment="Left"
                             Click="ShowChatModels" AutomationProperties.Name="Select Model">
-                      <local:WebModelSlot x:Name="ModelSlot" ClipToBounds="True">
-                        <TextBlock x:Name="ModelLabel" Text="No model selected" FontSize="13" LineHeight="15" LetterSpacing="0.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
-                      </local:WebModelSlot>
+                      <local:CrossfadeSurface>
+                        <local:WebModelSlot x:Name="ModelSlot" ClipToBounds="True">
+                          <TextBlock x:Name="ModelLabel" Text="No model selected" FontSize="13" LineHeight="15" LetterSpacing="0.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                        </local:WebModelSlot>
+                      </local:CrossfadeSurface>
                     </local:MaterialButton>
                     <local:MaterialButton x:Name="ContextButton" Grid.Column="2" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center"
                             Click="ShowContext" AutomationProperties.Name="Context" />
@@ -161,12 +165,14 @@
               <local:MaterialButton x:Name="SendButton" Grid.Column="1" Classes="composerSend" Width="48" Height="48"
                       Background="{DynamicResource Primary}" Foreground="{DynamicResource OnPrimary}"
                       Click="SendOrStop" IsEnabled="False" AutomationProperties.Name="Send">
-                <Grid x:Name="SendSlot" Width="24" Height="24" IsHitTestVisible="False">
-                  <local:WebIcon x:Name="SendGlyph" Data="{StaticResource SendIcon}" />
-                  <local:WebIcon x:Name="StopGlyph" Opacity="0" Data="M8 6 H16 C17.1 6 18 6.9 18 8 V16 C18 17.1 17.1 18 16 18 H8 C6.9 18 6 17.1 6 16 V8 C6 6.9 6.9 6 8 6 z" />
-                  <local:WebIcon x:Name="CallEndGlyph" Opacity="0" />
-                  <local:VoiceWaveformGlyph x:Name="VoiceGlyph" Opacity="0" />
-                </Grid>
+                <local:CrossfadeSurface Width="24" Height="24" IsHitTestVisible="False">
+                  <Grid x:Name="SendSlot">
+                    <local:WebIcon x:Name="SendGlyph" Data="{StaticResource SendIcon}" />
+                    <local:WebIcon x:Name="StopGlyph" Opacity="0" Data="M8 6 H16 C17.1 6 18 6.9 18 8 V16 C18 17.1 17.1 18 16 18 H8 C6.9 18 6 17.1 6 16 V8 C6 6.9 6.9 6 8 6 z" />
+                    <local:WebIcon x:Name="CallEndGlyph" Opacity="0" />
+                    <local:VoiceWaveformGlyph x:Name="VoiceGlyph" Opacity="0" />
+                  </Grid>
+                </local:CrossfadeSurface>
               </local:MaterialButton>
             </Grid>
             <local:MaterialButton x:Name="CollapseComposer" Grid.RowSpan="4" Classes="composerExpand" Width="40" Height="40"

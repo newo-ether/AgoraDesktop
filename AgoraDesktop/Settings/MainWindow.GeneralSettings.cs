@@ -119,7 +119,7 @@ public partial class MainWindow
             Get("Check GitHub for the latest release"), async () =>
             {
                 if (checking) return;
-                checking = true; updateIcon.Update(spinner); updateLabel.Update(UpdateText());
+                checking = true; updateIcon.Update(spinner, !ReducedMotion); updateLabel.Update(UpdateText(), !ReducedMotion);
                 DesktopUpdateInfo? info = null;
                 try
                 {
@@ -130,7 +130,7 @@ public partial class MainWindow
                 catch (Exception error) { if (!_windowClosed) Notice(error.Message); }
                 checking = false;
                 if (_windowClosed) return;
-                updateIcon.Update(download); updateLabel.Update(UpdateText());
+                updateIcon.Update(download, !ReducedMotion); updateLabel.Update(UpdateText(), !ReducedMotion);
                 if (info is not null) await ShowUpdateDialogAsync(info);
             });
         page.Body.Children.Add(Page.Group("Updates", updates, auto));

@@ -67,6 +67,7 @@ public sealed class TestApplication : Application
                 await WindowTests.CheckFormulaAndScrollAsync();
                 await WindowTests.CheckMarkdownEdgesAsync();
                 await WindowTests.CheckMarkdownParityAsync();
+                await WindowTests.CheckCrossfadeAsync();
                 await WindowTests.CheckVoiceSpectrumAsync();
                 await WindowTests.CheckVisionAsync();
                 await WindowTests.CheckHtmlPreviewAsync();
@@ -280,10 +281,9 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             trust.IsChecked = true;
             await UntilAsync(() => tick.Clip == null && tick.IsVisible, "fast checkbox reversal finishes checked");
             label.Update("After");
-            await UntilAsync(() => label.Children.OfType<Image>().Any(image => image.Source != null),
-                "crossfade uses one blended text layer");
-            var layer = label.Children.OfType<Image>().Single();
-            Check(layer.Stretch == Stretch.None && label.ClipToBounds, "tool text is clipped without scaling during resize");
+            await UntilAsync(() => label.IsBlending, "crossfade uses an isolated vector layer");
+            Check(!label.GetVisualDescendants().OfType<Image>().Any() && label.ClipToBounds,
+                "tool text is clipped without bitmap scaling during resize");
             rows.RaiseEvent(new PointerWheelEventArgs(rows, new Pointer(121, PointerType.Mouse, true), host,
                 default, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
                 KeyModifiers.None, new Vector(0, -1)));
@@ -295,9 +295,6 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
 
     private async Task ComposerAsync()
     {
-        var pixels = new byte[4];
-        WebCrossfadeText.Mix([20, 64, 100, 255], [100, 64, 200, 255], pixels, .5);
-        Check(pixels.SequenceEqual(new byte[] {60, 64, 150, 255}), "weighted midpoint preserves opaque ink");
         var area = Find<Control>("ComposerTravel");
         var expand = Find<Button>("ExpandComposer");
         await UntilAsync(() => area.Bounds.Height > 0, "input layout");

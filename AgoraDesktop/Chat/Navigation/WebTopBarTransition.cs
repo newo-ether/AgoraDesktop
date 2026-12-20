@@ -5,7 +5,6 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 
 namespace AgoraDesktop;
 
@@ -17,8 +16,7 @@ public sealed class WebTopBarTransition : IDisposable
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly SplineEasing _ease = MotionClock.Standard;
     private readonly FrameTimer _clock;
-    private Image? _outgoing;
-    private RenderTargetBitmap? _snapshot;
+    private TransitionPicture? _outgoing;
     private long _started;
     private double _enterMs, _exitMs, _fromScale, _toScale;
     public bool Active => _clock.IsEnabled;
@@ -26,6 +24,7 @@ public sealed class WebTopBarTransition : IDisposable
     public WebTopBarTransition(Panel host, Control bar)
     {
         _host = host; _bar = bar;
+        RenderOptions.SetRequiresFullOpacityHandling(bar, true);
         bar.RenderTransform = _scale; bar.RenderTransformOrigin = RelativePoint.Center;
         _clock = new FrameTimer(host, Tick);
     }
@@ -35,11 +34,9 @@ public sealed class WebTopBarTransition : IDisposable
         Clear();
         if (_bar.Bounds.Width <= 0 || _bar.Bounds.Height <= 0) { change(); return; }
         var position = _bar.TranslatePoint(default, _host) ?? default;
-        _snapshot = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(_bar.Bounds.Width), (int)Math.Ceiling(_bar.Bounds.Height)));
-        _snapshot.Render(_bar);
-        _outgoing = new Image { Source = _snapshot, Width = _bar.Bounds.Width, Height = _bar.Bounds.Height,
+        _outgoing = new TransitionPicture(_bar) {
             Margin = new Thickness(position.X, position.Y, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Stretch = Stretch.Fill,
+            VerticalAlignment = VerticalAlignment.Top,
             RenderTransformOrigin = RelativePoint.Center, RenderTransform = new ScaleTransform(1, 1), ZIndex = _bar.ZIndex };
         Avalonia.Automation.AutomationProperties.SetAccessibilityView(_outgoing, Avalonia.Automation.AccessibilityView.Raw);
         _host.Children.Add(_outgoing);
@@ -68,8 +65,7 @@ public sealed class WebTopBarTransition : IDisposable
     private void Clear()
     {
         _clock.Stop(); _bar.Opacity = 1; _scale.ScaleX = _scale.ScaleY = 1;
-        if (_outgoing is { } picture) { _host.Children.Remove(picture); picture.Source = null; _outgoing = null; }
-        _snapshot?.Dispose(); _snapshot = null;
+        if (_outgoing is { } picture) { _host.Children.Remove(picture); picture.Dispose(); _outgoing = null; }
     }
 
     public void Dispose() => Clear();

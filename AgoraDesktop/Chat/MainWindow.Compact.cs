@@ -156,11 +156,12 @@ public partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Center;
             var header = new Grid { ColumnDefinitions = new ColumnDefinitions("32,7,*,7,32"), MinHeight = 42 };
             _markSlot = new Grid { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Center };
-            header.Children.Add(_markSlot);
+            header.Children.Add(new CrossfadeSurface(_markSlot));
             _labelSlot = new Grid { VerticalAlignment = VerticalAlignment.Center };
             _label = MakeLabel();
             _labelSlot.Children.Add(_label);
-            Grid.SetColumn(_labelSlot, 2); header.Children.Add(_labelSlot);
+            var labels = new CrossfadeSurface(_labelSlot);
+            Grid.SetColumn(labels, 2); header.Children.Add(labels);
             Content = header;
             var actions = MessageButton("CompactActions", "Compact actions", MoreGeometry);
             actions.Classes.Add("compactAction");

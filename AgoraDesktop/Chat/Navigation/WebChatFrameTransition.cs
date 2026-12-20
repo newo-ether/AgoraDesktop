@@ -5,7 +5,6 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 
 namespace AgoraDesktop;
 
@@ -22,14 +21,15 @@ public sealed class WebChatFrameTransition : IDisposable
     private readonly Func<bool> _reducedMotion;
     private readonly FrameTimer _clock;
     private bool? _showWelcome;
-    private Image? _leaving;
-    private RenderTargetBitmap? _bitmap;
+    private TransitionPicture? _leaving;
     private long _started;
     public bool Active => _clock.IsEnabled;
 
     public WebChatFrameTransition(Panel host, Control welcome, ScrollViewer thread, Func<bool> reducedMotion)
     {
         _reducedMotion = reducedMotion;
+        RenderOptions.SetRequiresFullOpacityHandling(welcome, true);
+        RenderOptions.SetRequiresFullOpacityHandling(thread, true);
         _host=host; _welcome=welcome; _thread=thread; _scroll=thread;
         // Welcome already sits at chatContentPivotY. Scale around its top centre.
         welcome.RenderTransformOrigin = new RelativePoint(.5, 0, RelativeUnit.Relative);
@@ -46,9 +46,7 @@ public sealed class WebChatFrameTransition : IDisposable
         if (previous is not null && source.IsVisible && source.Bounds.Width>0 && source.Bounds.Height>0)
         {
             var position=source.TranslatePoint(default,_host)??default;
-            _bitmap=new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(source.Bounds.Width),(int)Math.Ceiling(source.Bounds.Height)));
-            _bitmap.Render(source);
-            _leaving=new Image { Name="ChatFrameExit",Source=_bitmap,Width=source.Bounds.Width,Height=source.Bounds.Height,
+            _leaving=new TransitionPicture(source) {
                 Margin=new Thickness(position.X,position.Y,0,0),HorizontalAlignment=HorizontalAlignment.Left,
                 VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false };
             Avalonia.Automation.AutomationProperties.SetAccessibilityView(_leaving,Avalonia.Automation.AccessibilityView.Raw);
@@ -95,8 +93,7 @@ public sealed class WebChatFrameTransition : IDisposable
 
     private void ReleaseSnapshot()
     {
-        if (_leaving is { } image) { _host.Children.Remove(image); image.Source=null; _leaving=null; }
-        _bitmap?.Dispose(); _bitmap=null;
+        if (_leaving is { } image) { _host.Children.Remove(image); image.Dispose(); _leaving=null; }
     }
     public void Dispose()=>Clear();
 }

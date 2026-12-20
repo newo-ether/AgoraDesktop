@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
-using Avalonia.Animation;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
@@ -33,10 +32,7 @@ public partial class MainWindow
         var selected = today;
         IReadOnlyList<UsageEntry>? rows = null;
         var stats = UsageStats.Calculate([], today, 7);
-        TransitioningContentControl Crossfade(int ms) => new()
-        {
-            PageTransition = ReducedMotion ? null : new CrossFade(TimeSpan.FromMilliseconds(ms))
-        };
+        WebCrossfade Crossfade(int ms) => new(durationMs: ReducedMotion ? 0 : ms);
         var activity = Crossfade(240);
         var overview = new ContentControl();
         var totals = new ContentControl();
@@ -60,7 +56,7 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group("Tokens per Day", StatCard(chart)));
         page.Body.Children.Add(Page.Group("Tokens per Model", StatCard(models)));
 
-        void ShowActivity() => activity.Content = UsageHeatmap(stats, today, selected, metric == 0, d => selected = d);
+        void ShowActivity() => activity.Update(UsageHeatmap(stats, today, selected, metric == 0, d => selected = d));
         void ShowPeriod()
         {
             bool loaded = rows is not null;
@@ -70,7 +66,7 @@ public partial class MainWindow
                 (ImportIcon, "Output", loaded ? StatCount(stats.Output) : null),
                 (SettingsSymbols.Cached, "Cached Input", loaded ? StatCount(stats.Cached) : null),
                 (SettingsSymbols.Percent, "Cache Hit Rate", loaded ? stats.HitRate is { } hit ? $"{hit * 100:F1}%" : "—" : null));
-            chart.Content = UsageBars(stats.Days, ReducedMotion);
+            chart.Update(UsageBars(stats.Days, ReducedMotion));
             var shares = new StackPanel { Spacing = 16, Name = "UsageModelShares" };
             var totalLabel = StatText(Get("Total Tokens"), 11, "Muted");
             totalLabel.FontWeight = FontWeight.Normal;

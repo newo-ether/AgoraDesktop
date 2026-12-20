@@ -49,7 +49,7 @@ public partial class MainWindow
         Canvas.SetTop(pivot, center - 4);
         var marker = Dot(36);
         var pages = new MaterialPickerPages(reduced) { Width = 252, Height = 252 };
-        dial.Children.Add(pages);
+        dial.Children.Add(new CrossfadeSurface(pages) { Width = 252, Height = 252 });
         var cells = new Dictionary<int, Button>();
         IBrush Brush(string role) => (IBrush)this.FindResource(role)!;
         var active = Brush("OnPrimary");
