@@ -132,6 +132,60 @@ public sealed class ComposerDraftTests
     }
 
     [Fact]
+    public async Task FailedImportDuringSendKeepsTextAndAllAttachmentsForRetry()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using var runtime = new DesktopRuntime(paths);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.ConfigureImagePreparer(async (_, _, token) =>
+        {
+            await finish.Task.WaitAsync(token);
+            throw new InvalidDataException("failed during preparation");
+        });
+        runtime.WriteComposerText("new", "read both");
+        string file = Path.Combine(paths.Root, "notes.txt");
+        await File.WriteAllTextAsync(file, "notes", Token);
+        await runtime.AddComposerFilesAsync("new", [file], Token);
+        using var bytes = new MemoryStream([1, 2, 3]);
+        await runtime.AddComposerImageAsync("new", "photo.png", bytes, Token);
+        var send = runtime.SendComposerInputAsync(runtime.FreezeComposerInput("new"), "c",
+            new(new Uri("http://127.0.0.1:1"), "model"), Token,
+            () => throw new InvalidDataException("unexpected partial submission"));
+        Assert.False(send.IsCompleted);
+        finish.SetResult();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => send);
+        Assert.Empty(runtime.Store.ReadConversations());
+        var draft = runtime.ReadComposerDraft("new");
+        Assert.Equal("read both", draft.Text);
+        Assert.Collection(draft.Attachments, file => Assert.Equal("ready", file.State),
+            image => Assert.Equal("failed", image.State));
+        Assert.All(draft.Attachments, item => Assert.True(File.Exists(item.StagedPath)));
+    }
+
+    [Fact]
+    public async Task FrozenSendCannotResurrectARemovedReadyAttachment()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using var runtime = new DesktopRuntime(paths);
+        string file = Path.Combine(paths.Root, "notes.txt");
+        await File.WriteAllTextAsync(file, "notes", Token);
+        runtime.WriteComposerText("new", "read this");
+        await runtime.AddComposerFilesAsync("new", [file], Token);
+        while (runtime.ReadComposerDraft("new").Attachments.Single().State == "processing")
+            await Task.Delay(5, Token);
+        var frozen = runtime.FreezeComposerInput("new");
+        var attachment = Assert.Single(frozen.Attachments);
+        Assert.Equal("ready", attachment.State);
+        runtime.RemoveComposerImage("new", attachment.Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.SendComposerInputAsync(frozen, "c",
+            new(new Uri("http://127.0.0.1:1"), "model"), Token,
+            () => throw new InvalidDataException("unexpected stale submission")));
+        Assert.Empty(runtime.Store.ReadConversations());
+        Assert.Empty(runtime.ReadComposerDraft("new").Attachments);
+        Assert.Equal("read this", runtime.ReadComposerDraft("new").Text);
+    }
+
+    [Fact]
     public async Task FailedAdmissionRollsBackDraftConsumptionAndPreservesReadyArtifact()
     {
         var paths=DesktopRuntimeTests.Paths(); await using var runtime=new DesktopRuntime(paths);

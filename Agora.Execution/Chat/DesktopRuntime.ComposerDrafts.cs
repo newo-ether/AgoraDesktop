@@ -206,12 +206,17 @@ public sealed partial class DesktopRuntime
         Task[] imports; lock(draftImportsGate) imports=frozen.Attachments.Where(item=>draftImports.ContainsKey(item.Id)).Select(item=>draftImports[item.Id]).ToArray();
         await Task.WhenAll(imports).WaitAsync(token).ConfigureAwait(false);
         var current = ReadComposerDraft(frozen.Owner);
-        if (linked.Any(link => !current.Attachments.Any(item => item.Id == link.Id && item.State is "ready" or "selecting")))
-            throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
-        if (current.Attachments.Any(item => frozen.Attachments.Any(value => value.Id == item.Id) && item.State == "selecting"))
-            throw new InvalidOperationException("Finish media selection before Send.");
-        var ready = frozen.Attachments.Select(item=>current.Attachments.SingleOrDefault(value=>value.Id==item.Id) ?? item)
-            .Where(item=>item.State=="ready"&&item.Path is not null).ToArray();
+        // Admission consumes every frozen attachment ID. A partial send would discard the
+        // failed attachment, and a stale snapshot could resend one the user removed.
+        var ready = frozen.Attachments.Select(item =>
+        {
+            var prepared = current.Attachments.SingleOrDefault(value => value.Id == item.Id);
+            if (prepared?.State == "selecting")
+                throw new InvalidOperationException("Finish media selection before Send.");
+            if (prepared is not { State: "ready", Path: not null })
+                throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
+            return prepared;
+        }).ToArray();
         var images = new JsonArray(); var metadata = new JsonArray();
         foreach (var item in ready)
         {
