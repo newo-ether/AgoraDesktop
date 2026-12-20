@@ -110,6 +110,8 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                 payload = journal.Manifest();
             }
             catch (InvalidDataException) { progress?.Invoke(key, "Sync blocked"); complete = false; continue; }
+            // Invalidate the old receipt so an unchanged offer can repair a lost local file.
+            if (chat.Blobs?.Any(file => file.Path.Length == 0) == true) inventory?.Receipts.Remove(key);
             var root = Convert.FromHexString(chat.Root);
             var scope = identity.Record(Scope(root));
             var scopeId = Hash(Pack(scope));
