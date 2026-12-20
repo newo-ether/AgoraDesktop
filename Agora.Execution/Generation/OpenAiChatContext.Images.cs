@@ -6,7 +6,7 @@ namespace Agora.Execution;
 public static partial class OpenAiChatContext
 {
     private static async Task<JsonArray> ImageContentAsync(string text, JsonElement images, string? mediaRoot,
-        CancellationToken token, bool estimateOnly, string row, ImageTranscription? transcription)
+        CancellationToken token, bool estimateOnly, string row, SavedImageDescriptions? descriptions)
     {
         var content = new JsonArray();
         if (text.Length != 0) content.Add(new JsonObject { ["type"] = "text", ["text"] = text });
@@ -15,14 +15,16 @@ public static partial class OpenAiChatContext
         for (int index = 0; index < images.GetArrayLength(); index++)
         {
             token.ThrowIfCancellationRequested();
-            if (!estimateOnly && transcription is not null && transcription.TryRead(row, index, out var saved))
+            if (descriptions is not null && descriptions.TryRead(row, index, out var saved))
             {
                 AddDescription(saved.Text);
                 index += saved.Count - 1;
                 continue;
             }
-            string? url = estimateOnly ? "agora-image-estimate" : await ReadImageAsync(images[index].GetString(), mediaRoot, token).ConfigureAwait(false);
-            if (!estimateOnly && url is not null && transcription is not null)
+            string? url = estimateOnly
+                ? ImageTokenEstimate.Preview(ManagedImagePath(images[index].GetString(), mediaRoot))
+                : await ReadImageAsync(images[index].GetString(), mediaRoot, token).ConfigureAwait(false);
+            if (!estimateOnly && url is not null && descriptions is ImageTranscription transcription)
             {
                 var batch = new List<string> { url };
                 while (batch.Count < transcription.BatchSize && index + batch.Count < images.GetArrayLength())
@@ -43,13 +45,19 @@ public static partial class OpenAiChatContext
         return content;
     }
 
-    private static async Task<string?> ReadImageAsync(string? path, string? root, CancellationToken token)
+    private static string? ManagedImagePath(string? path, string? root)
     {
         if (root is null || path is null || !Path.IsPathFullyQualified(path)) return null;
         string full = Path.GetFullPath(path), owned = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         if (!full.StartsWith(owned, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
         for (FileSystemInfo? entry = new FileInfo(full); entry is not null; entry = entry is FileInfo file ? file.Directory : ((DirectoryInfo)entry).Parent)
             if (entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+        return full;
+    }
+
+    private static async Task<string?> ReadImageAsync(string? path, string? root, CancellationToken token)
+    {
+        if (ManagedImagePath(path, root) is not { } full) return null;
         const int limit = 20 * 1024 * 1024;
         using var input = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
         if (input.Length > limit) throw new InvalidDataException("Provider image exceeds 20 MiB.");

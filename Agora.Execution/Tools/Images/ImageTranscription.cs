@@ -61,17 +61,11 @@ public sealed partial class OpenAiChatConfiguration
 
 internal sealed class TranscriptionException(string message) : Exception(message);
 
-// Per-pass state. Only actual dispatch creates a session; estimates, UI and draft previews never issue requests.
-internal sealed class ImageTranscription(ExecutionContext context, Func<OpenAiChatConfiguration?> resolve,
-    OpenAiChatClient client, string prompt, int batchSize)
+internal class SavedImageDescriptions
 {
-    private readonly Dictionary<(string Row, int Index), (int Count, string Text)> descriptions = new();
-    internal int BatchSize => batchSize;
+    protected readonly Dictionary<(string Row, int Index), (int Count, string Text)> descriptions = new();
     internal bool TryRead(string row, int index, out (int Count, string Text) batch) =>
         descriptions.TryGetValue((row, index), out batch);
-    internal JsonArray Segments { get; } = [];
-    internal JsonArray? PriorSegments { get; set; }
-
     internal void Restore(IEnumerable<StoredMessage> selected)
     {
         foreach (var row in selected)
@@ -91,6 +85,15 @@ internal sealed class ImageTranscription(ExecutionContext context, Func<OpenAiCh
                 }
         }
     }
+}
+
+// Per-pass state. Only actual dispatch creates a session; estimates, UI and draft previews never issue requests.
+internal sealed class ImageTranscription(ExecutionContext context, Func<OpenAiChatConfiguration?> resolve,
+    OpenAiChatClient client, string prompt, int batchSize) : SavedImageDescriptions
+{
+    internal int BatchSize => batchSize;
+    internal JsonArray Segments { get; } = [];
+    internal JsonArray? PriorSegments { get; set; }
 
     internal async Task<string> DescribeAsync(string row, int index, IReadOnlyList<string> dataUris, CancellationToken token)
     {
