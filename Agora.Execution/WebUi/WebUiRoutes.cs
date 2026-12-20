@@ -202,9 +202,16 @@ public sealed partial class WebUiService
         if (path == "/theme.css")
         {
             response.ContentType = "text/css; charset=utf-8";
-            // The desktop shell publishes the app palette; the trailing rule stays here because the
-            // phone shows the shell-trust checkbox while the desktop never asks for it.
-            await response.WriteAsync(runtime.WebUiThemeCss + ".interaction-trust{display:none!important}", context.RequestAborted).ConfigureAwait(false);
+            // Keep shared browser assets intact. Center the 44px hit target in the
+            // 52px title cap, preserving the text anchor while the title expands.
+            const string desktopStyles = """
+                .interaction-trust{display:none!important}
+                .title-canvas .title-content{padding-left:4px}
+                .title-content .title-labels{margin-left:6px}
+                .title-canvas .title-content>.bar-button svg{transform:none}
+                .code-header .code-copy{color:var(--md-primary)}
+                """;
+            await response.WriteAsync(runtime.WebUiThemeCss + desktopStyles, context.RequestAborted).ConfigureAwait(false);
             return;
         }
         string? key = path switch

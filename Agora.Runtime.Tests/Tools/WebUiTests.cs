@@ -199,10 +199,12 @@ public sealed class WebUiTests
         var cookies = new CookieContainer();
         var url = await StartAsync(runtime.WebUi);
         using var browser = Browser(url, cookies);
-        // Before the shell publishes a palette the stylesheet only carries the desktop hide rule,
-        // so the browser falls back to the defaults in style-base.css.
-        Assert.Equal(".interaction-trust{display:none!important}",
-            await browser.GetStringAsync("theme.css", TestContext.Current.CancellationToken));
+        // Desktop overrides must also work before the shell publishes its palette.
+        string fallback = await browser.GetStringAsync("theme.css", TestContext.Current.CancellationToken);
+        Assert.StartsWith(".interaction-trust{display:none!important}", fallback);
+        Assert.Contains(".title-canvas .title-content{padding-left:4px}", fallback);
+        Assert.Contains(".code-header .code-copy{color:var(--md-primary)}", fallback);
+        Assert.DoesNotContain(":root", fallback);
         runtime.PublishWebUiTheme("@font-face{font-family:\"AgoraApp\";src:url(\"/fonts/app\") format(\"truetype\");font-weight:100 900;font-display:swap}\n" +
             ":root{color-scheme:dark;--md-primary:#a1d39a;--app-font:\"AgoraApp\",system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}\n");
         using var response = await browser.GetAsync("theme.css", TestContext.Current.CancellationToken);
@@ -212,7 +214,8 @@ public sealed class WebUiTests
         string css = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("color-scheme:dark", css);
         Assert.Contains("--md-primary:#a1d39a", css);
-        Assert.EndsWith(".interaction-trust{display:none!important}", css);
+        Assert.Contains(".interaction-trust{display:none!important}", css);
+        Assert.Contains(".code-header .code-copy{color:var(--md-primary)}", css);
     }
 
     [Fact]

@@ -74,9 +74,9 @@ internal sealed class WebComposerAttachmentTile : Grid
     public void Update(DraftAttachment item, bool editable)
     {
         _item = item; _editable = editable;
-        _caption.Text = item.FileName; _caption.IsVisible = item.AsFile || item.Type is "file" or "pdf";
+        _caption.Text = item.FileName; _caption.IsVisible = item.Type is "file" or "pdf" || item.AsFile && item.Type != "image";
         _remove.IsEnabled = editable; AutomationProperties.SetName(_remove, "Remove " + item.FileName);
-        string? source = item.State is "ready" or "selecting" && !item.AsFile && item.Type != "file" ? item.Path : null;
+        string? source = item.State is "ready" or "selecting" && (!item.AsFile || item.Type == "image") && item.Type != "file" ? item.Path : null;
         if (source != _decodePath)
         {
             _decodePath = source;
@@ -97,7 +97,7 @@ internal sealed class WebComposerAttachmentTile : Grid
     {
         if (_item is not { } item) return;
         string state = item.State == "processing" ? "import-loading" : item.State == "failed" ? "import-failed" :
-            item.AsFile || item.Type == "file" ? "file" : item.Type == "pdf" ? "pdf" : _decoder?.Failed == true ? "media-error" : _decoder?.IsImageLoaded == true ? "media-success" : "media-loading";
+            item.AsFile && item.Type != "image" || item.Type == "file" ? "file" : item.Type == "pdf" ? "pdf" : _decoder?.Failed == true ? "media-error" : _decoder?.IsImageLoaded == true ? "media-success" : "media-loading";
         bool busy = state is "import-loading" or "media-loading";
         if (!busy) { _delay.Stop(); _loading = false; }
         else if (!_busy && _attached) { _loading = false; _delay.Start(); }

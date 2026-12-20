@@ -102,8 +102,13 @@ internal sealed partial class WebBrowserSession
     {
         if (parts.Length == 6 && parts[2] == "message-attachments" && row.Role == StoredMessageRole.User)
         {
-            var image = Items(row.Payload.Element, "images").ElementAtOrDefault(index);
-            return image.ValueKind == JsonValueKind.String ? image.GetString() : null;
+            if (index < 0 || index >= 512 + 64) return null;
+            var images = Items(row.Payload.Element, "images").Take(512).ToArray();
+            if (index < images.Length)
+                return images[index].ValueKind == JsonValueKind.String ? images[index].GetString() : null;
+            var entry = FileEntries(AttachmentMetadata(row)).ElementAtOrDefault(index - images.Length);
+            return OpenAiChatContext.IsFileReference(entry) && Text(entry, "type") == "image"
+                ? Text(entry, "originalUri") : null;
         }
         if (parts.Length == 7 && parts[2] == "tool-images" && row.Role == StoredMessageRole.Model &&
             int.TryParse(parts[5], out int position) && position >= 0)
@@ -116,13 +121,8 @@ internal sealed partial class WebBrowserSession
         return null;
     }
 
-    // Android WebUiMessagePresentation.kt toWeb attachments: every image occurrence first, then the
-    // file items at index images.size + file index. Storage preview is always available on Desktop
-    // (AttachmentStorage.canPreview is a constant true on Android too).
-    private object[] HistoryAttachments(StoredMessage row)
+    private static List<JsonElement> AttachmentMetadata(StoredMessage row)
     {
-        if (row.Role != StoredMessageRole.User) return [];
-        var images = Items(row.Payload.Element, "images").Take(512).ToArray();
         var metadata = new List<JsonElement>();
         if (Text(row.Payload.Element, "attachmentMeta") is { Length: > 0 } json)
         {
@@ -133,6 +133,19 @@ internal sealed partial class WebBrowserSession
             }
             catch (JsonException) { }
         }
+        return metadata;
+    }
+
+    // Keep file-backed images at their metadata index after the inline image occurrences.
+    // Only the authenticated media route resolves originalUri to a managed raster.
+    private static IEnumerable<JsonElement> FileEntries(List<JsonElement> metadata) =>
+        metadata.Where(item => Text(item, "type") == "file" || OpenAiChatContext.IsFileReference(item));
+
+    internal static object[] HistoryAttachments(StoredMessage row)
+    {
+        if (row.Role != StoredMessageRole.User) return [];
+        var images = Items(row.Payload.Element, "images").Take(512).ToArray();
+        var metadata = AttachmentMetadata(row);
         var entries = new List<object>();
         for (int index = 0; index < images.Length; index++)
         {
@@ -149,12 +162,13 @@ internal sealed partial class WebBrowserSession
             });
         }
         int fileIndex = 0;
-        foreach (var file in metadata.Where(item => Text(item, "type") == "file" || OpenAiChatContext.IsFileReference(item)))
+        foreach (var file in FileEntries(metadata))
         {
             string? text = Text(file, "text_content");
             entries.Add(new
             {
-                index = images.Length + fileIndex++, type = "file", fileName = Text(file, "file_name") ?? "",
+                index = images.Length + fileIndex++, type = Text(file, "type") == "image" ? "image" : "file",
+                fileName = Text(file, "file_name") ?? "",
                 unavailable = Value(file, "unavailable").ValueKind == JsonValueKind.True, text
             });
         }

@@ -36,7 +36,7 @@ internal static class MessageAttachments
             string type = Text(item, "type", "image"), name = Text(item, "file_name");
             if (OpenAiChatContext.IsFileReference(item))
             {
-                result.Add(new("", name, "file", false));
+                result.Add(type == "image" ? new(Text(item, "originalUri"), name, "image", false) : new("", name, "file", false));
                 continue;
             }
             if (Text(item, "storage") is "local_sandbox_pending" or "local_sandbox_runtime") continue;

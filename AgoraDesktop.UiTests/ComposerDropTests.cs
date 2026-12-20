@@ -46,6 +46,10 @@ internal sealed partial class WindowTests
         await UntilAsync(() => runtime.ReadComposerDraft("new-chat").Attachments is
             [{ Type: "image", State: "ready" }, { Type: "file", State: "ready" }] &&
             strip.Children.Count == 2 && strip.Children[1].Bounds.Height > 0, "mixed drop preserves types and order");
+        await UntilAsync(() => strip.Children[0] is WebComposerAttachmentTile { Presentation: "media-success" } &&
+            strip.Children[0].GetVisualDescendants().OfType<Button>().Any(b => b.Name == "PreviewComposerAttachment" && b.IsEnabled) &&
+            !strip.Children[0].GetVisualDescendants().OfType<TextBlock>().Any(b => b.Name == "ComposerAttachmentName" && b.IsVisible),
+            "Image preview is clickable with no filename");
         foreach (var tile in strip.Children)
         {
             var remove = tile.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RemoveComposerAttachment");

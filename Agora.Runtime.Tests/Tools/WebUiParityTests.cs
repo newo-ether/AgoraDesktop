@@ -63,13 +63,39 @@ public sealed class WebUiParityTests
     }
 
     [Fact]
+    public void LinkedImagesKeepTheMediaRouteAndDoNotPublishPaths()
+    {
+        string metadata = JsonSerializer.Serialize(new { items = new object[]
+        {
+            new { type = "file", file_name = "notes.txt", text_content = "notes" },
+            new { type = "image", storage = "app_private", originalUri = "private/photo.png", file_name = "photo.png" },
+            new { type = "image", storage = "app_private", originalUri = "private/lost.png", unavailable = true }
+        } });
+        var message = new StoredMessage("m", "c", null, "r", 1, StoredMessageRole.User,
+            StoredMessageStatus.Success, 1, payload: new JsonObjectPayload(JsonSerializer.Serialize(new
+            {
+                images = new[] { "private/inline.png" }, attachmentMeta = metadata
+            })));
+        var entries = JsonSerializer.SerializeToElement(WebBrowserSession.HistoryAttachments(message));
+        Assert.DoesNotContain("private/", entries.GetRawText());
+        Assert.Equal("image", entries[2].GetProperty("type").GetString());
+        string? Route(int index) => WebBrowserSession.MediaReference(message,
+            ["", "api", "message-attachments", "c", "m", index.ToString()], index);
+        Assert.Equal("private/inline.png", Route(0));
+        Assert.Null(Route(1));
+        Assert.Equal("private/photo.png", Route(2));
+        Assert.Null(Route(3));
+        Assert.Null(Route(-1));
+    }
+
+    [Fact]
     public async Task AttachmentProjectsComposeComposerFields()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var session = new WebBrowserSession(runtime, new IdleSocket(), "attachments");
 
         var linked = session.Attachment(new DraftAttachment("link", "photo.png", "private/path.png", "private/path.png", "ready", AsFile: true));
-        Assert.Equal("file", linked["type"]!.GetValue<string>());
+        Assert.Equal("image", linked["type"]!.GetValue<string>());
         Assert.Null(linked["preparedImageTokens"]);
         Assert.DoesNotContain("private/path", linked.ToJsonString());
 
