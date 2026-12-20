@@ -186,6 +186,7 @@ public sealed partial class MarkdownView : StackPanel
     {
         _publishedDefinitions = metadata;
         PlanCitations(parsed.Select(p => p.Block), source);
+        int ordinal = 0;
         int previousEnd = -1;
         // A large settled document builds thousands of controls. Attach it in
         // chunks across dispatcher turns so the cover spinner and input keep
@@ -200,7 +201,10 @@ public sealed partial class MarkdownView : StackPanel
             var (block, signature) = parsed[index];
             int newlines = VisibleBreaks(source, previousEnd + 1, block.Span.Start, metadata, index == 0);
             int tail = index == parsed.Length - 1 ? VisibleBreaks(source, block.Span.End + 1, source.Length, metadata, true) : 0;
-            signature = $"{_citationRevision}:{newlines}:{signature}";
+            _imageOrdinals.Clear();
+            int firstImage = ordinal;
+            ordinal = PlanImages(block, ordinal);
+            signature = $"{_citationRevision}:{newlines}:{(firstImage == ordinal ? -1 : firstImage)}:{signature}";
             Control control;
             if (index < previousBlocks.Count && previousBlocks[index].Signature == signature)
             {
@@ -291,6 +295,7 @@ public sealed partial class MarkdownView : StackPanel
                     if (HasOpenDisplayMath(raw))
                         return PlainText(raw.Replace('\r', ' ').Replace('\n', ' '), heading.Span.Start);
                 }
+                if (ContainsImages(heading.Inline)) return MathParagraph(heading.Inline, source);
                 var title = InlineText(heading.Inline, source);
                 int level = Math.Clamp(heading.Level, 1, 6) - 1;
                 title.Name = "MarkdownHeading";

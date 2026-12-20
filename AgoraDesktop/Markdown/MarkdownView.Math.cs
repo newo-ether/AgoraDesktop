@@ -32,14 +32,23 @@ public sealed partial class MarkdownView
 
     private Control MathParagraph(ContainerInline? inline, string source)
     {
-        if (inline is null || !inline.OfType<MarkdownMathInline>().Any(math => math.Display)) return InlineText(inline, source);
+        bool images = ContainsImages(inline);
+        if (inline is null || !images && !inline.OfType<MarkdownMathInline>().Any(math => math.Display)) return InlineText(inline, source);
         double gap = _thought ? 5 : 8;
         var panel = new StackPanel { Spacing = gap };
         var pending = new List<Markdig.Syntax.Inlines.Inline>();
-        foreach (var item in inline)
+        foreach (var item in images ? Leaves(inline) : inline)
         {
+            if (item is LinkInline picture && _imageOrdinals.ContainsKey(picture))
+            {
+                if (pending.LastOrDefault() is LineBreakInline) pending.RemoveAt(pending.Count - 1);
+                Flush();
+                panel.Children.Add(ImageBlock(picture));
+                continue;
+            }
             if (item is not MarkdownMathInline { Display: true } math)
             {
+                if (item is LineBreakInline && pending.Count == 0 && panel.Children.LastOrDefault() is MarkdownImageSlot) continue;
                 if (item is LineBreakInline && pending.Count == 0 && panel.Children.LastOrDefault() is ScrollViewer previous)
                 {
                     previous.Margin += new Thickness(0, 0, 0, gap);
@@ -70,7 +79,9 @@ public sealed partial class MarkdownView
         void Flush()
         {
             if (pending.Count == 0) return;
-            panel.Children.Add(InlineText(pending.ToArray(), source)); pending.Clear();
+            if (!images || pending.Any(item => item is not LiteralInline literal || !string.IsNullOrWhiteSpace(literal.Content.ToString())))
+                panel.Children.Add(InlineText(pending.ToArray(), source, images));
+            pending.Clear();
         }
     }
 

@@ -13,13 +13,31 @@ namespace AgoraDesktop;
 
 public sealed partial class MarkdownView
 {
-    private WebSearchText InlineText(IEnumerable<Markdig.Syntax.Inlines.Inline>? inline, string source)
+    private WebSearchText InlineText(IEnumerable<Markdig.Syntax.Inlines.Inline>? inline, string source, bool restoreParents = false)
     {
         var text = PlainText("");
-        var links = new List<(int Start, int End, Uri Uri)>();
+        var links = new List<MarkdownLink>();
         int position = 0;
         text.Inlines = new InlineCollection();
-        if (inline is not null) AddInlines(inline, text.Inlines, source, links, ref position);
+        if (inline != null && restoreParents)
+        {
+            // Block images can split a link or bold span. Keep the surrounding
+            // text's ancestors and source indices without mutating Markdig's AST.
+            foreach (var leaf in inline)
+            {
+                var section = new Span();
+                int start = position;
+                AddInlines([leaf], section.Inlines, source, links, ref position);
+                for (var ancestor = leaf.Parent; ancestor != null; ancestor = ancestor.Parent)
+                {
+                    if (ancestor is EmphasisInline emphasis) ApplyEmphasis(section, emphasis);
+                    if (ancestor is LinkInline { IsImage: false } link)
+                        AddLink(links, section, start, position, link.GetDynamicUrl?.Invoke() ?? link.Url);
+                }
+                text.Inlines.Add(section);
+            }
+        }
+        else if (inline != null) AddInlines(inline, text.Inlines, source, links, ref position);
         var sourcePositions = new List<int>();
         if (inline is not null) MapInlineSource(inline, sourcePositions);
         text.SetSourcePositions(sourcePositions.ToArray());
@@ -41,31 +59,12 @@ public sealed partial class MarkdownView
         text.SetFormulaSources(formulaSources);
         // Fixed prose line heights clip embedded formulas and their shared text baseline.
         if (hasFormula) text.LineHeight = double.NaN;
-        Point? pressed = null;
-        text.PointerPressed += (_, e) =>
-        {
-            if (e.GetCurrentPoint(text).Properties.IsLeftButtonPressed) pressed = e.GetPosition(text);
-        };
-        text.PointerReleased += async (_, e) =>
-        {
-            if (e.InitialPressMouseButton != MouseButton.Left) return;
-            var point = e.GetPosition(text);
-            if (pressed is not { } start || Math.Abs(point.X - start.X) + Math.Abs(point.Y - start.Y) > 4 || text.SelectionStart != text.SelectionEnd) return;
-            pressed = null;
-            int index = text.TextLayout.HitTestPoint(point).TextPosition;
-            foreach (var link in links)
-                if (index >= link.Start && index < link.End)
-                {
-                    var launcher = TopLevel.GetTopLevel(this)?.Launcher;
-                    if (launcher is not null) await launcher.LaunchUriAsync(link.Uri);
-                    e.Handled = true; return;
-                }
-        };
+        BindLinks(text, links);
         return text;
     }
 
     private void AddInlines(IEnumerable<Markdig.Syntax.Inlines.Inline> container, InlineCollection target, string source,
-        List<(int Start, int End, Uri Uri)> links, ref int position)
+        List<MarkdownLink> links, ref int position)
     {
         foreach (var item in container)
         {
@@ -80,7 +79,7 @@ public sealed partial class MarkdownView
                 case LiteralInline literal:
                     foreach (var part in LiteralParts(literal))
                         if (part.Chip is { } chip) InsertCitation(target, chip, ref position);
-                        else AppendRun(target, part.Text, ref position);
+                        else AppendLiteral(target, literal, part.Text, links, ref position);
                     break;
                 case HtmlEntityInline entity: AppendRun(target, entity.Transcoded.ToString(), ref position); break;
                 case HtmlInline html: AppendRun(target, html.Tag, ref position); break;
@@ -90,9 +89,7 @@ public sealed partial class MarkdownView
                     target.Add(run); position += code.Content.Length; break;
                 case EmphasisInline emphasis:
                     var span = new Span();
-                    if (emphasis.DelimiterChar == '~') span.TextDecorations = TextDecorations.Strikethrough;
-                    else if (emphasis.DelimiterCount >= 2) span.FontWeight = FontWeight.Bold;
-                    else span.FontStyle = FontStyle.Italic;
+                    ApplyEmphasis(span, emphasis);
                     AddInlines(emphasis, span.Inlines, source, links, ref position); target.Add(span); break;
                 case LinkInline link when _wrappers.TryGetValue(link.Span.Start, out var group):
                     InsertCitation(target, group, ref position); break;
@@ -100,20 +97,11 @@ public sealed partial class MarkdownView
                     int start = position;
                     var label = new Span();
                     AddInlines(link, label.Inlines, source, links, ref position);
-                    if (!link.IsImage && SafeLink(link.GetDynamicUrl?.Invoke() ?? link.Url) is { } uri)
-                    {
-                        label.Bind(TextElement.ForegroundProperty, this.GetResourceObservable("Primary"));
-                        links.Add((start, position, uri));
-                    }
+                    if (!link.IsImage) AddLink(links, label, start, position, link.GetDynamicUrl?.Invoke() ?? link.Url);
                     target.Add(label); break;
                 case AutolinkInline auto:
-                    var url = SafeLink(auto.IsEmail ? "mailto:" + auto.Url : auto.Url);
                     var autoRun = new Run(auto.Url);
-                    if (url is not null)
-                    {
-                        autoRun.Bind(TextElement.ForegroundProperty, this.GetResourceObservable("Primary"));
-                        links.Add((position, position + auto.Url.Length, url));
-                    }
+                    AddLink(links, autoRun, position, position + auto.Url.Length, auto.IsEmail ? "mailto:" + auto.Url : auto.Url);
                     target.Add(autoRun); position += auto.Url.Length; break;
                 case TaskList task: AppendRun(target, task.Checked ? "[x] " : "[ ] ", ref position); break;
                 case ContainerInline nested: AddInlines(nested, target, source, links, ref position); break;
@@ -166,6 +154,10 @@ public sealed partial class MarkdownView
         }
     }
 
-    private static Uri? SafeLink(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        uri.Scheme is "https" or "http" or "mailto" ? uri : null;
+    private static void ApplyEmphasis(Span span, EmphasisInline emphasis)
+    {
+        if (emphasis.DelimiterChar == '~') span.TextDecorations = TextDecorations.Strikethrough;
+        else if (emphasis.DelimiterCount >= 2) span.FontWeight = FontWeight.Bold;
+        else span.FontStyle = FontStyle.Italic;
+    }
 }

@@ -72,11 +72,12 @@ public partial class MainWindow
         return viewport;
     }
 
-    private async Task OpenAttachmentViewerAsync(MessageAttachment[] items, int index, string root, WebPageDialog? parentDialog = null)
+    private async Task OpenAttachmentViewerAsync(MessageAttachment[] items, int index, string root,
+        WebPageDialog? parentDialog = null, bool pictureGallery = false)
     {
         if (_attachmentViewer is not null || !ReferenceEquals(_pageDialog, parentDialog) || index < 0 || index >= items.Length) return;
         var restore = FocusManager?.GetFocusedElement();
-        var viewer = new WebAttachmentViewer(items.Select(MessageAttachments.ForViewer).ToArray(), index, root, ReducedMotion) { ZIndex = 30 };
+        var viewer = new WebAttachmentViewer(items.Select(MessageAttachments.ForViewer).ToArray(), index, root, ReducedMotion, pictureGallery) { ZIndex = 30 };
         _attachmentViewer = viewer;
         bool parentDismiss = parentDialog?.CanDismiss ?? false;
         if (parentDialog is not null) parentDialog.CanDismiss = false;

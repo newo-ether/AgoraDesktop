@@ -9,7 +9,7 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed class WebAttachmentViewer : Grid
+internal sealed partial class WebAttachmentViewer : Grid
 {
     private readonly MessageAttachment[] _items;
     private readonly string _root;
@@ -40,9 +40,11 @@ internal sealed class WebAttachmentViewer : Grid
     public int Index { get; private set; }
     public Task Completion => _completion.Task;
 
-    public WebAttachmentViewer(MessageAttachment[] items, int index, string root, bool reduced)
+    public WebAttachmentViewer(MessageAttachment[] items, int index, string root, bool reduced, bool pictureGallery = false)
     {
         _items = items; _root = root; _reduced = reduced;
+        if (pictureGallery && items.Length > 1 && Array.TrueForAll(items, item => item.Type == "image"))
+            EnablePicturePaging();
         Name = "AttachmentViewer"; Background = Brushes.Transparent; Focusable = true;
         _appearance = new FrameTimer(this, () => _paintAppearance?.Invoke());
         _surface.RenderTransform = _windowScale;
@@ -126,7 +128,7 @@ internal sealed class WebAttachmentViewer : Grid
         if (index < 0 || index >= _items.Length) return;
         Index = index; _zoomMotion?.Stop(); _pinchZoom = null; _drag = null; _zoom = 1; _scale.ScaleX = _scale.ScaleY = 1; _pan.X = _pan.Y = 0;
         var previousVideo = _video; _video = null;
-        _viewport.Children.Clear();
+        if (_pages == null) _viewport.Children.Clear();
         if (previousVideo is not null) _releasedVideos = Task.WhenAll(_releasedVideos, previousVideo.Release);
         var item = _items[index];
         if (item.Type == "file")
@@ -155,6 +157,11 @@ internal sealed class WebAttachmentViewer : Grid
             video.PlaybackLoaded += success => { if (success) video.Play(); };
             _viewport.Children.Add(video); _count.Text = $"{index + 1} / {_items.Length}";
         }
+        else if (_pages != null)
+        {
+            MountPictures();
+            _count.Text = $"{index + 1} / {_items.Length}";
+        }
         else
         {
             _image = new WebAttachmentImage(item.Path, _root, true, _reduced) { RenderTransformOrigin = RelativePoint.Center,
@@ -175,6 +182,7 @@ internal sealed class WebAttachmentViewer : Grid
     {
         if (_closing || _image?.IsImageLoaded != true || !double.IsFinite(zoom) || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return;
         zoom = Math.Clamp(zoom, 1, 10);
+        if (_pages != null) ResetPaging();
         double ratio = zoom / _zoom;
         _pan.X = (point.X - _viewport.Bounds.Width / 2) * (1 - ratio) + _pan.X * ratio;
         _pan.Y = (point.Y - _viewport.Bounds.Height / 2) * (1 - ratio) + _pan.Y * ratio;
@@ -231,6 +239,7 @@ internal sealed class WebAttachmentViewer : Grid
     {
         if (_closing || _completion.Task.IsCompleted) return;
         _closing = true; _surface.IsHitTestVisible = false; _zoomMotion?.Stop(); _drag = null; _pinchZoom = null;
+        ResetPaging();
         AnimateAppearance(true);
     }
 }

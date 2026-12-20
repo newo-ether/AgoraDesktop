@@ -19,7 +19,12 @@ public partial class MainWindow
         if (!tool)
         {
             if (DetailContent.Children.Count == 0)
-                DetailContent.Children.Add(new MarkdownView(true));
+            {
+                var markdown = new MarkdownView(true);
+                if (_segmentSheet is { Selected: int selected } sheet)
+                    BindMarkdownMedia(markdown, sheet.Row, "segment:" + (sheet.Start + selected), 0);
+                DetailContent.Children.Add(markdown);
+            }
             ((MarkdownView)DetailContent.Children[0]).Update(StringValue(segment, "content"), streaming);
             return;
         }

@@ -172,6 +172,7 @@ public partial class MainWindow
             view.Rendered += PaintThreadSearch;
         }
         if (view.Parent is Panel parent) parent.Children.Remove(view);
+        if (row.Role == StoredMessageRole.Model) BindMarkdownMedia(view, row, "answer", sourceOffset);
         bool active = row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped);
         view.SetCitations(CitationSegments.Read(row.Payload.Element).ToArray(), sourceOffset, OpenSources,
             active && row.Payload.Json.Contains("deepSeekEndpoint", StringComparison.Ordinal));

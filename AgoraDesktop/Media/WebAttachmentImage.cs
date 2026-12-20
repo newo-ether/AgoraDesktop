@@ -12,6 +12,9 @@ namespace AgoraDesktop;
 internal sealed class WebAttachmentImage : Grid
 {
     private readonly string _path, _root;
+    private readonly Func<Task<string?>>? _snapshot;
+    public string? LoadedPath => IsImageLoaded ? _loadedPath : null;
+    private string? _loadedPath;
     private readonly bool _full, _managed, _toolPreview;
     private readonly Image _image;
     private readonly Control _status;
@@ -24,9 +27,10 @@ internal sealed class WebAttachmentImage : Grid
     private const string BrokenGeometry = "M21 5 V11.59 L18.71 9.29 C18.32 8.9 17.68 8.9 17.29 9.29 L14 12.59 L10.71 9.3 C10.32 8.91 9.69 8.91 9.3 9.3 L6 12.59 L3 9.58 L3 5 C3 3.9 3.9 3 5 3 H19 C20.1 3 21 3.9 21 5 z M18 11.42 L21 14.43 L21 19 C21 20.1 20.1 21 19 21 L5 21 C3.9 21 3 20.1 3 19 V12.42 L5.29 14.71 C5.68 15.1 6.31 15.1 6.7 14.71 L10 11.41 L13.29 14.7 C13.68 15.09 14.31 15.09 14.7 14.7 L18 11.42 z";
 
     public WebAttachmentImage(string path, string root, bool full, bool reduced = false, bool managedPresentation = false,
-        bool toolPreview = false, bool squareCrop = false)
+        bool toolPreview = false, bool squareCrop = false, Func<Task<string?>>? snapshot = null)
     {
         _path = path; _root = root; _full = full; _managed = managedPresentation; _toolPreview = toolPreview;
+        _snapshot = snapshot;
         ClipToBounds = true;
         _image = new Image { Name = full ? "AttachmentFullImage" : "AttachmentThumbnailImage", Stretch = full || (toolPreview && !squareCrop) ? Stretch.Uniform : Stretch.UniformToFill, Opacity = 0 };
         if (!reduced && !_managed) _image.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }];
@@ -35,6 +39,8 @@ internal sealed class WebAttachmentImage : Grid
             toolPreview ? new WebCircularProgress(28, 3, reduced) :
             new WebIcon { Data = StreamGeometry.Parse(ImageGeometry), Width = 24, Height = 24 };
         if (toolPreview) _status.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        if (snapshot != null && !reduced)
+            _status.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }];
         _status.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
         _status.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
         SetStatusVisible(!managedPresentation);
@@ -45,7 +51,8 @@ internal sealed class WebAttachmentImage : Grid
 
     private void SetStatusVisible(bool visible)
     {
-        _status.IsVisible = visible;
+        if (_snapshot == null) _status.IsVisible = visible;
+        else _status.Opacity = visible ? 1 : 0;
         if (_status is WebCircularProgress progress) progress.IsPaused = !visible;
     }
 
@@ -56,16 +63,29 @@ internal sealed class WebAttachmentImage : Grid
         for (int i = Children.Count - 1; i >= 2; i--) Children.RemoveAt(i);
         try
         {
+            var path = _snapshot == null ? _path : await _snapshot();
+            if (request != _request) return;
+            if (string.IsNullOrEmpty(path)) throw new System.IO.IOException();
             var bitmap = await Task.Run(() =>
             {
-                using var stream = MessageAttachments.OpenOwned(_path, _root);
-                return Bitmap.DecodeToWidth(stream, _full ? 2560 : _toolPreview ? 960 : 240);
+                using var stream = MessageAttachments.OpenOwned(path, _root);
+                // Bound both axes. A thin portrait must not be scaled to a
+                // 2560px width with an arbitrarily tall allocation.
+                int limit = _full ? 2560 : _toolPreview ? 960 : 240;
+                using var codec = SkiaSharp.SKCodec.Create(new SkiaSharp.SKManagedStream(stream, false));
+                if (codec == null) throw new System.IO.InvalidDataException();
+                var info = codec.Info;
+                stream.Position = 0;
+                if (Math.Max(info.Width, info.Height) <= limit) return new Bitmap(stream);
+                return info.Height > info.Width ? Bitmap.DecodeToHeight(stream, limit) : Bitmap.DecodeToWidth(stream, limit);
             });
             if (request != _request) { bitmap.Dispose(); return; }
+            _loadedPath = path;
             _bitmap = bitmap; _image.Source = bitmap; _image.Opacity = 1; SetStatusVisible(false);
             IsImageLoaded = true; Failed = false; Completed?.Invoke(true);
         }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or NullReferenceException)
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or NullReferenceException
+            or System.Net.Http.HttpRequestException or OperationCanceledException or System.IO.InvalidDataException)
         {
             if (request != _request) return;
             IsImageLoaded = false; Failed = true; SetStatusVisible(false);
