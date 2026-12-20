@@ -96,6 +96,14 @@ public partial class MainWindow
         _bottomAppearance.Start();
     }
 
+    internal (double Top, double Bottom) SelectionInsets(ScrollViewer viewer) =>
+        viewer == MessageScroll ? (TopBar.Bounds.Bottom, _composerExpanded ? 0 : ComposerHost.Bounds.Height) : (0, 0);
+
+    internal void BeginSelectionScroll(ScrollViewer viewer)
+    {
+        if (viewer == MessageScroll) _messageScrollMotion?.UserScroll();
+    }
+
     private void UpdateMessageMask()
     {
         if (MessageScroll is null || MessageScroll.Bounds.Height <= 0) return;

@@ -27,6 +27,7 @@ public sealed partial class MarkdownView
         AddHandler(PointerPressedEvent, OnSelectionPressed, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnSelectionMoved, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, OnSelectionReleased, RoutingStrategies.Tunnel);
+        AddHandler(PointerCaptureLostEvent, (_, _) => StopSelectionScroll(), RoutingStrategies.Bubble, true);
     }
 
     private void AttachSelection()
@@ -38,6 +39,7 @@ public sealed partial class MarkdownView
 
     private void DetachSelection()
     {
+        StopSelectionScroll();
         _selTop?.RemoveHandler(PointerPressedEvent, OnTopLevelPressed);
         _selTop = null;
     }
@@ -71,30 +73,39 @@ public sealed partial class MarkdownView
 
     private void OnSelectionMoved(object? sender, PointerEventArgs e)
     {
-        if (_selAnchorBlock is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (_selAnchorBlock is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            StopSelectionScroll();
+            return;
+        }
+        if (e.Pointer.Type == PointerType.Mouse) TrackSelectionScroll(e);
         if (ExtendCross(e.GetPosition(this))) e.Handled = true;
     }
 
     private void OnSelectionReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!_selCross || e.InitialPressMouseButton != MouseButton.Left) return;
-        if (ExtendCross(e.GetPosition(this))) e.Handled = true;
+        if (e.InitialPressMouseButton != MouseButton.Left) return;
+        StopSelectionScroll();
+        if (_selCross) ExtendCross(e.GetPosition(this), dragging: true);
+        // Let the originating text block release its native pointer capture.
     }
 
-    private bool ExtendCross(Point point)
+    private bool ExtendCross(Point point, bool dragging = false)
     {
         if (_selAnchorBlock is not { } anchor) return false;
         var focus = BlockAt(point);
         if (focus is null)
         {
-            if (!_selCross) return false;
+            if (!_selCross && !dragging) return false;
             focus = NearestBlock(point.Y);
         }
         if (focus is null) return false;
-        if (!_selCross && ReferenceEquals(focus, anchor)) return false;
+        if (!_selCross && !dragging && ReferenceEquals(focus, anchor)) return false;
+        int index = IndexAt(focus, point);
+        if (_selCross && ReferenceEquals(focus, _selFocusBlock) && index == _selFocusIndex) return true;
         _selCross = true;
         _selFocusBlock = focus;
-        _selFocusIndex = IndexAt(focus, point);
+        _selFocusIndex = index;
         ApplyCrossSelection();
         return true;
     }
@@ -168,6 +179,7 @@ public sealed partial class MarkdownView
 
     private void ClearSelection(SelectableTextBlock? keep = null)
     {
+        StopSelectionScroll();
         foreach (var block in _text)
             if (!ReferenceEquals(block, keep)) ResetSelection(block);
         _selAnchorBlock = null;
@@ -201,7 +213,7 @@ public sealed partial class MarkdownView
         foreach (var block in _text)
         {
             if (block is not WebSearchText text || block.TranslatePoint(default, this) is not { } top) continue;
-            double offset = Math.Abs(y - (top.Y + block.Bounds.Height / 2));
+            double offset = Math.Abs(y - Math.Clamp(y, top.Y, top.Y + block.Bounds.Height));
             if (offset >= distance) continue;
             distance = offset;
             best = text;
@@ -213,6 +225,9 @@ public sealed partial class MarkdownView
     {
         if (block.TextLayout is not { } layout) return 0;
         if (block.TranslatePoint(default, this) is not { } top) return 0;
+        if (viewPoint.Y < top.Y) return 0;
+        if (viewPoint.Y >= top.Y + block.Bounds.Height) return layout.TextLines.Count == 0
+            ? 0 : layout.TextLines[^1].FirstTextSourceIndex + layout.TextLines[^1].Length;
         double x = Math.Clamp(viewPoint.X - top.X, 0, Math.Max(0, block.Bounds.Width));
         double y = Math.Clamp(viewPoint.Y - top.Y, 0, Math.Max(0, block.Bounds.Height - 0.5));
         return Math.Max(0, layout.HitTestPoint(new Point(x, y)).TextPosition);

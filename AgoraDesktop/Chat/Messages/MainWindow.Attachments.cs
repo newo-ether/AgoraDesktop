@@ -66,8 +66,10 @@ public partial class MainWindow
             caption.Bind(ForegroundProperty, this.GetResourceObservable("OnPrimaryContainer"));
             column.Children.Add(caption); strip.Children.Add(column);
         }
-        return new ScrollViewer { Name = "UserAttachments", Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        var viewport = new ScrollViewer { Name = "UserAttachments", Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 0, 0, hasText ? 8 : 0) };
+        HorizontalEdgeFade.Attach(viewport, 32);
+        return viewport;
     }
 
     private async Task OpenAttachmentViewerAsync(MessageAttachment[] items, int index, string root, WebPageDialog? parentDialog = null)

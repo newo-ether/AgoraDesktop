@@ -65,6 +65,7 @@ public sealed class TestApplication : Application
             {
                 CheckVariableFont();
                 await WindowTests.CheckFormulaAndScrollAsync();
+                await WindowTests.CheckMarkdownEdgesAsync();
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
                 await WindowTests.RunPeerListAsync(desktop, 1280);
@@ -119,6 +120,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 var tests = new WindowTests(window, provider);
                 await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
                 if (!narrow) await tests.IdleSpinnersAsync();
+                tests.CheckComposerEdges();
                 await tests.ComposerAsync();
                 await tests.TextFieldMenuAsync();
                 await tests.ThoughtAsync();
@@ -280,11 +282,23 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => markdown.IsLoaded && markdown.Source == first + " Second line.", "same thought updated");
         await markdown.RenderCompletion.WaitAsync(Limit);
         Check(Math.Abs(scroll.Offset.Y - 100) < 1, "thought kept scroll offset");
-        await response.FinishAsync("Example answer.");
+        var answer = string.Join("\n\n", Enumerable.Repeat("Example answer.", 60));
+        await response.FinishAsync(answer);
         await UntilAsync(() => !markdown.IsStreaming && markdown.IsLoaded, "thought settled in place");
+        await markdown.RenderCompletion;
+        await UntilAsync(() => Math.Abs(Find<Control>("DetailSurface").Height - window.ClientSize.Height * .45) < .01,
+            "detail viewport reached its resting height");
+        await CheckDragSelectionAsync(window, scroll, markdown);
         Click("DetailBack");
         await UntilAsync(() => Lookup<Button>("DetailListItem") != null, "returned to the group");
         await CloseDetailsAsync();
+        var messages = Find<ScrollViewer>("MessageScroll");
+        MarkdownView? Answer() => messages.GetVisualDescendants().OfType<MarkdownView>()
+            .FirstOrDefault(v => v.IsLoaded && !v.IsStreaming && v.Source == answer);
+        await UntilAsync(() => Answer() != null && !Find<Control>("DetailLayer").IsVisible, "answer settled");
+        var body = Answer()!;
+        await body.RenderCompletion;
+        await CheckDragSelectionAsync(window, messages, body);
     }
 
     private async Task CompactAsync(bool narrow)

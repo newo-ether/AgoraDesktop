@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         runtime.InitializeDefaultSystemPrompt();
         UiText.Initialize(runtime);
         InitializeComponent();
+        HorizontalEdgeFade.Attach(ComposerAttachmentScroll);
         ApplyLanguage();
         AddHandler(PointerPressedEvent, ClearTextFocusOutside, RoutingStrategies.Tunnel, handledEventsToo: true);
         WindowsFrame.Attach(this);
