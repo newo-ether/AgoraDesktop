@@ -64,6 +64,28 @@ dotnet run --project AgoraDesktop/AgoraDesktop.csproj -c Release --no-build
 
 For video frame extraction, put `ffmpeg` and `ffprobe` on PATH. PDF page rendering uses Poppler's `pdfinfo` and `pdftoppm`.
 
+### Package Windows x64
+
+Use Windows PowerShell 5.1 or PowerShell 7, the .NET 10 SDK, NSIS 3 and
+7-Zip on Windows. Run this from the repository root.
+
+```powershell
+.\build.ps1
+```
+
+The script looks for `makensis.exe` and `7z.exe` on PATH and in their standard
+Program Files directories. For portable tools, pass `-MakeNsis` and `-SevenZip`
+with the executable paths. Alternatively, put the original `nsis-3.13.zip`
+in `artifacts/tools/`. The script verifies the archive checksum before use.
+
+Each run builds the current working tree in Release mode, runs the runtime
+tests, and publishes a self-contained app using the version in
+`AgoraDesktop/AgoraDesktop.csproj`. Use `-SkipTests` for a local packaging
+check. The script extracts all three packages and compares each file with
+the staged app by SHA-256. The output directory printed at the end contains
+the unsigned installer, ZIP, 7z and `SHA256SUMS.txt`. Each run gets a fresh
+directory under `artifacts/`. Installation and upload are separate steps.
+
 ## Development
 
 | Project | Responsibility |
