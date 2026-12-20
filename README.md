@@ -24,7 +24,9 @@ Open **Tasks** in the sidebar to schedule a prompt. A running loop belongs to it
 
 ### Device Sync
 
-Use Windows 11 and [Agora for Android 2.3.8 or later](https://github.com/newo-ether/Agora/releases/latest). Keep both apps open on the same private network during setup.
+Use Windows 11 and [Agora for Android](https://github.com/newo-ether/Agora/releases/latest). Keep both apps open on the same private network during setup.
+
+**Update both devices together.** This build uses sync protocol v3. Agora for Android 2.3.8 and Agora Desktop 1.0.0 use v2 and can still sync with each other. If you update only one device, sync pauses until both apps support v3. Keep your existing pairing.
 
 1. Open **Settings → Device Sync** on both devices. Choose **Pair Device** on Windows and scan the QR code on Android.
 2. Compare the codes on both screens. Approve only if every group matches.
