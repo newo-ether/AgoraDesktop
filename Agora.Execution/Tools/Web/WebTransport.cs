@@ -6,6 +6,8 @@ namespace Agora.Execution;
 
 internal static class WebTransport
 {
+    internal const string PublicAddressRequired = "Web addresses must be public.";
+
     internal static Uri Validate(string url, bool publicOnly)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") ||
@@ -35,7 +37,7 @@ internal static class WebTransport
     {
         var addresses = await Dns.GetHostAddressesAsync(host, token).ConfigureAwait(false);
         var allowed = addresses.Where(Public).ToArray();
-        if (allowed.Length == 0) throw new InvalidDataException("Web addresses must be public.");
+        if (allowed.Length == 0) throw new InvalidDataException(PublicAddressRequired);
         return allowed;
     }
 
@@ -54,8 +56,14 @@ internal static class WebTransport
         catch { socket.Dispose(); throw; }
     }
 
-    internal static async Task<string> ReadAsync(HttpClient client, Func<HttpRequestMessage> create,
-        CancellationToken token, bool followRedirects = false)
+    internal static Task<string> ReadAsync(HttpClient client, Func<HttpRequestMessage> create,
+        CancellationToken token, bool followRedirects = false) =>
+        ReadAsync(client, create, token, static body => body, followRedirects);
+
+    // Decode search responses inside the existing retry budget. Some providers
+    // signal a temporary upstream failure in an otherwise successful HTTP response.
+    internal static async Task<T> ReadAsync<T>(HttpClient client, Func<HttpRequestMessage> create,
+        CancellationToken token, Func<string, T> decode, bool followRedirects = false)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -90,11 +98,11 @@ internal static class WebTransport
                     while (text.Length < max)
                     {
                         int n = await reader.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, max - text.Length)), timeout.Token).ConfigureAwait(false);
-                        if (n == 0) return text.ToString();
+                        if (n == 0) return decode(text.ToString());
                         text.Append(buffer, 0, n);
                     }
-                    if (followRedirects) return text.ToString();
-                    throw new InvalidDataException("Search response exceeded size limit.");
+                    if (followRedirects) return decode(text.ToString());
+                    throw new SearchFailure("response_too_large", "Search response exceeded the size limit.");
                 }
                 throw new InvalidDataException("Too many redirects.");
             }

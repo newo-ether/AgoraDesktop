@@ -107,6 +107,73 @@ public sealed class WebSearchTests
         Assert.Equal(1, calls);
     }
 
+    [Theory]
+    [InlineData("{\"error\":{\"code\":-32602,\"message\":\"invalid params\"}}", "exa_parameters")]
+    [InlineData("{\"id\":1,\"error\":{\"code\":-32001,\"message\":\"secret\"}}", "exa_rpc")]
+    [InlineData("data: {\"id\":null,\"error\":{\"code\":-32602,\"message\":\"secret\"}}\n\n", "exa_parameters")]
+    [InlineData("{\"id\":1,\"result\":{\"isError\":true,\"content\":[{\"text\":\"secret\"}]}}", "exa_tool")]
+    [InlineData("{\"result\":{\"isError\":true,\"content\":[{\"text\":\"Rate limit exceeded. secret\"}]}}", "exa_rate_limit")]
+    [InlineData("{\"result\":{\"content\":[{\"text\":\"Quota exceeded. secret\"}]}}", "exa_quota")]
+    [InlineData("event: message\ndata: {\"id\":2,\"error\":{\"code\":-32602}}\n\n", "exa_missing_response")]
+    [InlineData("data: {\"id\":1,broken\n\n", "exa_invalid_response")]
+    [InlineData("{\"id\":1,\"result\":{\"content\":[{\"type\":\"image\"}]}}", "exa_invalid_response")]
+    public async Task ExaReportsSafeCausesWithoutRetryingPermanentErrors(string payload, string reason)
+    {
+        int calls = 0;
+        using var client = new HttpClient(new Fake((_, _) => { calls++; return payload; }));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        var result = await Call(runtime.BuildTools("c", Config, false), "web_search", new { query = "test" });
+        Assert.True(result.IsError);
+        Assert.Equal(1, calls);
+        using var doc = JsonDocument.Parse(result.Content);
+        var root = doc.RootElement;
+        Assert.Equal("search_error", root.GetProperty("error").GetString());
+        Assert.Equal(reason, root.GetProperty("reason").GetString());
+        Assert.Contains("Exa", root.GetProperty("message").GetString());
+        Assert.DoesNotContain("Exception", result.Content);
+        Assert.DoesNotContain("secret", result.Content);
+    }
+
+    [Fact]
+    public async Task ExaMatchesOurReplyBetweenOtherSseEvents()
+    {
+        const string events = ": ping\r\n\r\ndata: {\"params\":{\"id\":1}}\r\n\r\n" +
+            "data: {\"id\":null,\"error\":{\"message\":\"unrelated\"}}\r\n\r\n" +
+            "event: message\r\ndata: {\"id\":1,\r\ndata: \"result\":{\"content\":[{\"text\":\"Title: test\\nURL: https://example.org/\"}]}}\r\n\r\n" +
+            "data: {\"id\":9,\"error\":{\"message\":\"unrelated\"}}\r\n\r\ndata: [DONE]\r\n\r\n";
+        using var client = new HttpClient(new Fake((_, _) => events));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        var result = await Call(runtime.BuildTools("c", Config, false), "web_search", new { query = "test" });
+        Assert.False(result.IsError, result.Content);
+        Assert.Contains("https://example.org/", result.Content);
+        Assert.DoesNotContain("unrelated", result.Content);
+    }
+
+    [Fact]
+    public async Task ExaTemporaryFailureRetriesAndAcceptsStructuredResult()
+    {
+        int calls = 0;
+        using var client = new HttpClient(new Fake((_, _) => ++calls == 1
+            ? """{"id":1,"result":{"isError":true,"content":[{"text":"service temporarily unavailable"}]}}"""
+            : """{"id":1,"result":{"structuredContent":{"results":[{"url":"https://example.org/","title":"hit"}]}}}"""));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        var result = await Call(runtime.BuildTools("c", Config, false), "web_search", new { query = "test" });
+        Assert.Equal(2, calls);
+        Assert.False(result.IsError, result.Content);
+        Assert.Contains("https://example.org/", result.Content);
+    }
+
+    [Fact]
+    public void ExaKeepsEmptySearchAndApiRejectionDistinct()
+    {
+        Assert.Empty(ExaResponse.Parse("""{"id":1,"result":{"content":[{"text":"No search results found"}]}}""", 3, true));
+        var failure = Assert.Throws<SearchFailure>(() =>
+            ExaResponse.Parse("""{"error":{"code":401,"message":"secret"}}""", 3, false));
+        Assert.False(ToolHttpRetry.Transient(failure));
+        Assert.Equal("exa_auth", failure.Code);
+        Assert.DoesNotContain("secret", failure.Message);
+    }
+
     private sealed class Fake(Func<HttpRequestMessage, string, string> reply) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

@@ -18,6 +18,8 @@ internal static class ToolHttpRetry
 
     internal static bool Transient(Exception error) => error switch
     {
+        SearchFailure failure => failure.Retryable,
+        HttpRequestException { InnerException: InvalidDataException { Message: WebTransport.PublicAddressRequired } } => false,
         HttpRequestException { StatusCode: { } code } => (int)code is 408 or 429 or 500 or 502 or 503 or 504,
         HttpRequestException request => request.HttpRequestError != HttpRequestError.SecureConnectionError,
         TimeoutException or OperationCanceledException or EndOfStreamException => true,

@@ -13,7 +13,15 @@ internal static class WebSearch
     internal static AgentToolResult Failure(JsonObject envelope, string code, Exception? failure = null)
     {
         envelope["error"] = code;
-        if (failure is not null)
+        if (failure is SearchFailure reason)
+        {
+            envelope["reason"] = reason.Code;
+            envelope["message"] = reason.Message;
+        }
+        else if ((failure as InvalidDataException ?? failure?.InnerException as InvalidDataException) is { } data)
+            envelope["message"] = data.Message == WebTransport.PublicAddressRequired
+                ? WebTransport.PublicAddressRequired : "The web response could not be decoded.";
+        else if (failure is not null)
             envelope["message"] = failure is HttpRequestException { StatusCode: { } status }
                 ? $"HTTP {(int)status}" : failure.GetType().Name;
         return new(envelope.ToJsonString(), true);
@@ -29,18 +37,20 @@ internal static class WebSearch
             if (duck is null) return Failure(envelope, "captcha");
             results = duck;
         }
+        else if (provider == "exa")
+        {
+            results = await WebTransport.ReadAsync(client,
+                () => Request(provider, key, baseUrl, query, limit), token,
+                body => ExaResponse.Parse(body, limit, key.Length == 0)).ConfigureAwait(false);
+        }
         else
         {
             var body = await WebTransport.ReadAsync(client,
                 () => Request(provider, key, baseUrl, query, limit), token).ConfigureAwait(false);
-            if (provider == "exa" && key.Length == 0) results = ExaMcp(body, limit);
-            else
-            {
-                var json = JsonNode.Parse(body)!.AsObject();
-                results = Normalize(provider, json, limit);
-                if (provider == "tavily" && !string.IsNullOrWhiteSpace(json["answer"]?.ToString()))
-                    envelope["answer"] = json["answer"]!.ToString();
-            }
+            var json = JsonNode.Parse(body)!.AsObject();
+            results = Normalize(provider, json, limit);
+            if (provider == "tavily" && !string.IsNullOrWhiteSpace(json["answer"]?.ToString()))
+                envelope["answer"] = json["answer"]!.ToString();
         }
         if (results.Count == 0) return Failure(envelope, "no_results");
         envelope["results"] = results;
@@ -92,7 +102,7 @@ internal static class WebSearch
     private static JsonObject Item(string title, string url, string description) =>
         new() { ["title"] = title, ["url"] = url, ["description"] = description };
 
-    private static JsonArray Normalize(string provider, JsonObject json, int limit)
+    internal static JsonArray Normalize(string provider, JsonObject json, int limit)
     {
         var rows = provider switch
         {
@@ -132,21 +142,8 @@ internal static class WebSearch
         return result;
     }
 
-    private static JsonArray ExaMcp(string body, int limit)
+    internal static JsonArray ExaText(JsonArray content, int limit)
     {
-        body = body.ReplaceLineEndings("\n").Trim();
-        if (body.StartsWith("event:", StringComparison.Ordinal) || body.StartsWith("data:", StringComparison.Ordinal))
-        {
-            var payloads = body.Split("\n\n").Select(block =>
-                string.Join("\n", block.Split('\n').Where(line => line.StartsWith("data:", StringComparison.Ordinal))
-                    .Select(line => line[5..].TrimStart())));
-            body = payloads.LastOrDefault(data => data.StartsWith('{') && data.Contains("\"id\"", StringComparison.Ordinal))
-                ?? throw new InvalidDataException("Missing Exa result.");
-        }
-        var root = JsonNode.Parse(body)!.AsObject();
-        if (root["results"] is not null) return Normalize("exa", root, limit);
-        if (root["result"] is not JsonObject result || result["isError"]?.GetValue<bool>() == true ||
-            result["content"] is not JsonArray content) throw new InvalidDataException("Invalid Exa result.");
         var hits = new JsonArray();
         var seen = new HashSet<string>();
         foreach (var text in content.OfType<JsonObject>().Select(item => item["text"]?.ToString() ?? ""))
