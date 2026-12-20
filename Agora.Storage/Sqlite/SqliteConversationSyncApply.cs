@@ -59,12 +59,7 @@ public sealed partial class SqliteConversationStore
             }
 
             var known = ReadBindings(tx, chat.Root);
-            var hidden = HiddenHistory(tx, chat, existing, known, allowPendingMedia);
-            if (entry is { State.Removed.Length: > 0 })
-            {
-                hidden.UnionWith(entry.State.Removed);
-                ExpandExclusions(hidden, chat.Runs, chat.Messages, wholeGeneration: false);
-            }
+            var hidden = HiddenHistory(tx, chat, existing, known, allowPendingMedia, entry?.State.Removed ?? []);
             var oldRuns = existing?.Runs.ToDictionary(r => r.Id) ?? [];
             var oldRows = existing?.Messages.ToDictionary(m => m.Id) ?? [];
             var upgrades = new Dictionary<string, SyncMessage>();
@@ -107,6 +102,11 @@ public sealed partial class SqliteConversationStore
             string? Parent(string? parent) => parent is null ? null : local[parent];
             foreach (var portable in newRuns.Select(r => r.Id).Concat(newRows.Select(m => m.Id)))
             {
+                if (local.GetValueOrDefault(portable) == "retired:" + portable)
+                {
+                    local[portable] = Guid.NewGuid().ToString("N");
+                    continue;
+                }
                 if (ScalarLong(tx, "SELECT count(*) FROM sync_nodes WHERE portable=$p", ("$p", portable)) > 0)
                     throw new InvalidDataException("A shared identity belongs to a different graph.");
                 local.Add(portable, Guid.NewGuid().ToString("N"));
@@ -150,6 +150,20 @@ public sealed partial class SqliteConversationStore
                 return false;
             }
 
+            void BindIncoming(int kind, string key, byte[] digest)
+            {
+                if (!known.TryGetValue((kind, "retired:" + key), out var prior))
+                {
+                    AddBinding(tx, chat.Root, id, kind, local[key], key, digest);
+                    return;
+                }
+                if (Execute(tx, """
+                    UPDATE sync_nodes SET local_id=$id WHERE root=$r AND portable=$p AND local_id='retired:' || portable
+                    """, ("$id", local[key]), ("$r", chat.Root), ("$p", key)) != 1)
+                    throw new InvalidDataException("Missing retired sync identity.");
+                if (kind == 1 && !digest.AsSpan().SequenceEqual(prior.Commitment))
+                    UpgradeDetail(tx, messages[key] with { Detail = null }, null);
+            }
             foreach (var run in newRuns)
             {
                 var status = (RunStatus)run.Status;
@@ -162,7 +176,7 @@ public sealed partial class SqliteConversationStore
                 };
                 InsertRun(tx, new StoredRun(local[run.Id], id, Parent(run.ParentId), status, 0,
                     run.StartedAt, run.EndedAt, endedAt: run.EndedAt, endReason: reason));
-                AddBinding(tx, chat.Root, id, 0, local[run.Id], run.Id, Commitment(run));
+                BindIncoming(0, run.Id, Commitment(run));
             }
             var remoteIds = oldRows.Keys.Concat(newRows.Select(row => row.Id)).ToDictionary(key => local[key]);
             var exported = new OutgoingFiles(media);
@@ -197,7 +211,7 @@ public sealed partial class SqliteConversationStore
                 else
                 {
                     InsertMessage(tx, message);
-                    AddBinding(tx, chat.Root, id, 1, message.Id, row.Id, Commitment(row));
+                    BindIncoming(1, row.Id, Commitment(row));
                 }
                 string? projection = row.Detail == null ? null :
                     ExportDetail(message, key => remoteIds.GetValueOrDefault(key), exported.Map, allowPendingMedia);

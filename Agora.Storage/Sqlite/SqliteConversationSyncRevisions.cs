@@ -57,14 +57,14 @@ public sealed partial class SqliteConversationStore
     }
 
     private HashSet<string> HiddenHistory(SqliteTransaction tx, SyncChat incoming, SyncChat? local,
-        Dictionary<(int Kind, string Local), SyncBinding> known, bool acceptPriorFacts)
+        Dictionary<(int Kind, string Local), SyncBinding> known, bool acceptPriorFacts, string[] removed)
     {
-        var excluded = new HashSet<string>();
-        if (local is not { Full: true }) return excluded;
-        var active = local.Runs.Select(r => r.Id).Concat(local.Messages.Select(m => m.Id)).ToHashSet();
+        var excluded = removed.ToHashSet();
+        if (known.Count == 0 && excluded.Count == 0) return excluded;
+        var active = local == null ? [] : local.Runs.Select(r => r.Id).Concat(local.Messages.Select(m => m.Id)).ToHashSet();
         var retired = known.Where(pair => !active.Contains(pair.Value.Portable))
-            .ToDictionary(pair => pair.Value.Portable, pair => (pair.Key.Kind, pair.Value.Commitment));
-        if (retired.Count == 0) return excluded;
+            .ToDictionary(pair => pair.Value.Portable, pair => (pair.Key.Kind, pair.Key.Local, pair.Value.Commitment));
+        var replaced = new HashSet<string>();
         void Check<T>(int kind, string key, T fact)
         {
             if (!retired.TryGetValue(key, out var old)) return;
@@ -73,12 +73,46 @@ public sealed partial class SqliteConversationStore
                 !(acceptPriorFacts && fact is SyncMessage row &&
                     IsRetiredTrace(tx, row, digest, old.Commitment)))
                 throw new InvalidDataException("A retired sync identity changed.");
-            excluded.Add(key);
+            if (old.Local == "retired:" + key) replaced.Add(key);
+            else excluded.Add(key);
         }
         foreach (var run in incoming.Runs) Check(0, run.Id, run);
         foreach (var message in incoming.Messages) Check(1, message.Id, message);
         if (excluded.Count > 0) ExpandExclusions(excluded, incoming.Runs, incoming.Messages, wholeGeneration: false);
+        if (replaced.Count > 0)
+        {
+            var required = RequiredGenerations(incoming, excluded, known.Values.Select(v => v.Portable).ToHashSet());
+            foreach (var run in incoming.Runs)
+                if (replaced.Contains(run.Id) && !required.Contains(run.Id)) excluded.Add(run.Id);
+            foreach (var row in incoming.Messages)
+                if (replaced.Contains(row.Id) && !required.Contains(row.RunId)) excluded.Add(row.Id);
+            ExpandExclusions(excluded, incoming.Runs, incoming.Messages, wholeGeneration: false);
+        }
         return excluded;
+    }
+
+    // A replay alone cannot revive a replaced generation. An unseen reply needs
+    // its real ancestors through both parent graphs, after explicit deletions.
+    private static HashSet<string> RequiredGenerations(SyncChat incoming, HashSet<string> hidden, HashSet<string> known)
+    {
+        var parents = incoming.Runs.ToDictionary(r => r.Id, r => r.ParentId);
+        var owners = incoming.Messages.ToDictionary(m => m.Id, m => m.RunId);
+        var rows = incoming.Messages.Where(m => !hidden.Contains(m.Id)).ToLookup(m => m.RunId);
+        var needed = new HashSet<string>();
+        var queue = new Queue<string>();
+        void Add(string? id)
+        {
+            if (id != null && !hidden.Contains(id) && needed.Add(id)) queue.Enqueue(id);
+        }
+        foreach (var run in incoming.Runs)
+            if (!known.Contains(run.Id)) Add(run.Id);
+        while (queue.TryDequeue(out var run))
+        {
+            Add(parents[run]);
+            foreach (var row in rows[run])
+                if (row.ParentId != null) Add(owners[row.ParentId]);
+        }
+        return needed;
     }
 
     private bool IsRetiredTrace(SqliteTransaction tx, SyncMessage row, byte[] digest, byte[] retired)

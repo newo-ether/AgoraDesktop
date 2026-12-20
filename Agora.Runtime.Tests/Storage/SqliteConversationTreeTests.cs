@@ -266,6 +266,48 @@ public sealed class SqliteConversationTreeTests
         Assert.Equal(revised.Messages.ToArray(), local.ExportSyncRoot(Pair, chat.Root)!.Messages.ToArray());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConcurrentReplyToAnEditedGenerationKeepsOnlyUndeletedParents(bool removeOriginal)
+    {
+        var path = PrivatePath();
+        var old = Tree();
+        using (var local = new SqliteConversationStore(path))
+        {
+            Assert.True(local.ApplySync(Pair, old));
+            using var raw = Open(path);
+            Sql(raw, "UPDATE messages SET payload=json_set(payload,'$.text','Edited') WHERE json_extract(payload,'$.text')='Done'");
+            Assert.DoesNotContain(local.ExportSyncRoot(Pair, old.Root)!.Messages, m => m.Id == Id(6));
+        }
+        using var reopened = new SqliteConversationStore(path);
+        Assert.False(reopened.ApplySync(Pair, old));
+        if (removeOriginal)
+        {
+            var state = System.Text.Json.Nodes.JsonNode.Parse(reopened.ReadSyncStates(Pair)[old.Root])!;
+            state["removed"] = new System.Text.Json.Nodes.JsonArray(Id(6));
+            Assert.True(reopened.ApplySyncState(Pair, old.Root, state.ToJsonString()));
+        }
+        var concurrent = old with
+        {
+            Runs = [.. old.Runs, new(Id(9), null, 2, 12, 13)],
+            Messages = [.. old.Messages, new(Id(10), Id(6), Id(9), 0, 1, 4, 12, "Reply", null)]
+        };
+        Assert.Equal(!removeOriginal, reopened.ApplySync(Pair, concurrent));
+        Assert.False(reopened.ApplySync(Pair, concurrent));
+        var merged = reopened.ExportSyncRoot(Pair, old.Root)!;
+        Assert.Single(merged.Messages, m => m.Text == "Edited");
+        if (removeOriginal)
+        {
+            Assert.DoesNotContain(merged.Messages, m => m.Text is "Reply" or "Done");
+            return;
+        }
+        Assert.Single(merged.Messages, m => m.Text == "Done" && m.Id == Id(6));
+        Assert.Single(merged.Messages, m => m.Text == "Reply" && m.ParentId == Id(6));
+        Assert.Single(merged.Messages, m => m.Text == "Other branch");
+        Assert.Single(merged.Blobs!);
+    }
+
     [Fact]
     public void RewrittenInputPreservesRemoteBranchAndDoesNotResurrectAfterRestart()
     {

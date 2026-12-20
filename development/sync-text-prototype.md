@@ -211,6 +211,12 @@ disposable. Every local revision changes its own record digest. A different
 message under a sealed identity fails validation except for verified legacy
 enrichment. A real edit creates a new generation identity.
 
+Replaying a replaced generation alone leaves it hidden on the editor's
+device. A new reply to the original generation restores only the needed
+ancestors through both run and message links. Their verified portable IDs
+are rebound to fresh local rows in the same transaction. Explicit removals
+and their descendants remain excluded even when a late reply names them.
+
 The signed kind 3 record commits to the format 3 inventory by length and
 digest. Each immutable record consists of a run and its messages sorted by
 portable ID. The exact body and structured detail bytes participate in its
