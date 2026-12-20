@@ -17,7 +17,7 @@ public partial class MainWindow
 
     private static bool IsInfoSegment(JsonElement segment) => ToolCards.IsDetail(segment);
 
-    private void RenderAssistantBlocks(StackPanel content, StoredMessage row, List<JsonElement> blocks)
+    private void RenderAssistantBlocks(List<Control> content, StoredMessage row, List<JsonElement> blocks)
     {
         var display = _runtime.Settings.Read().Element;
         string mode = MessagePresentation.NormalizeToolCallDisplayMode(StringValue(display, "toolCallDisplayMode"));
@@ -31,10 +31,10 @@ public partial class MainWindow
             var details = visible.Where(IsInfoSegment).ToArray();
             var presentation = MessagePresentation.Content(row, live, mode,
                 StringValue(display, "thinkingSegmentDisplayMode"), ToolStrings.Get(UiText.Language, "failed_to_generate"));
-            if (details.Length > 0) content.Children.Add(ThinkingGroup(row, details, 0, !presentation.HasAnswerContent, live, false, false, false));
+            if (details.Length > 0) content.Add(ThinkingGroup(row, details, 0, !presentation.HasAnswerContent, live, false, false, false));
             string answer = string.Concat(visible.Where(ToolCards.IsVisibleAnswer)
                 .Select(segment => StringValue(segment, "content")));
-            if (answer.Length > 0) content.Children.Add(AnswerMarkdown(row, answer, 0, live && !IsInfoSegment(visible[^1])));
+            if (answer.Length > 0) content.Add(AnswerMarkdown(row, answer, 0, live && !IsInfoSegment(visible[^1])));
             return;
         }
         var timelineItems = mode == "timeline" ? blocks.Where(IsInfoSegment).ToArray() : [];
@@ -51,7 +51,7 @@ public partial class MainWindow
                 var answer = StringValue(segment, "content");
                 if (!string.IsNullOrWhiteSpace(answer))
                 {
-                    content.Children.Add(AnswerMarkdown(row, answer, answerIndex++, live && index == lastVisible, answerOffset));
+                    content.Add(AnswerMarkdown(row, answer, answerIndex++, live && index == lastVisible, answerOffset));
                     previousVisibleWasAnswer = true;
                 }
                 answerOffset += answer.Length;
@@ -63,7 +63,7 @@ public partial class MainWindow
                 var position = ToolCards.TimelineSegmentGroupPosition(blocks, index);
                 bool previous = position is SegmentGroupPosition.Middle or SegmentGroupPosition.Last;
                 bool next = position is SegmentGroupPosition.First or SegmentGroupPosition.Middle;
-                content.Children.Add(TimelineCard(row, timelineItems, detail++, previous, next, previousVisibleWasAnswer,
+                content.Add(TimelineCard(row, timelineItems, detail++, previous, next, previousVisibleWasAnswer,
                     live && index == lastVisible));
                 previousVisibleWasAnswer = false;
                 continue;
@@ -74,7 +74,7 @@ public partial class MainWindow
                 if (IsInfoSegment(blocks[cursor])) group.Add(blocks[cursor]);
             int startDetail = detail;
             detail += group.Count;
-            content.Children.Add(ThinkingGroup(row, group.ToArray(), startDetail, live && end > lastVisible,
+            content.Add(ThinkingGroup(row, group.ToArray(), startDetail, live && end > lastVisible,
                 live && end > lastVisible, live && end == blocks.Count, autoExpand, previousVisibleWasAnswer));
             previousVisibleWasAnswer = false;
             index = end - 1;
@@ -114,17 +114,12 @@ public partial class MainWindow
                 StringValue(segment, "type") is "tool" or "hosted_tool", ReducedMotion));
             _infoCards.Add(key, card);
         }
-        var item = SegmentOption(row, segment, index, streaming, details, index);
-        if (item.Parent is Panel itemParent) itemParent.Children.Remove(item);
-        else if (item.Parent is Decorator owner) owner.Child = null;
-        ((WebSegmentAppearance)item).Child = null;
-        card.Surface.Child = _infoItems[key].Item;
+        SegmentOption(row, segment, index, streaming, details, index, card.Surface);
         var corners = previous ? next ? new CornerRadius(5) : new CornerRadius(5, 5, 24, 24)
             : next ? new CornerRadius(24, 24, 5, 5) : new CornerRadius(24);
         _infoItems[key].Item.SetCompact(false, card.Surface.CornerRadius == default ? corners : card.Surface.CornerRadius);
         card.Surface.SetCorners(corners, ReducedMotion);
         card.Appearance.Margin = new Thickness(-4, afterAnswer ? 14 : previous ? 2 : 6, -4, next ? 0 : 4);
-        if (card.Appearance.Parent is Panel parent) parent.Children.Remove(card.Appearance);
         return card.Appearance;
     }
 }

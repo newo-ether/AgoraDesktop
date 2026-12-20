@@ -135,6 +135,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                     await tests.DialogMotionAsync();
                 }
                 await tests.VoiceBarAsync();
+                if (!narrow) await tests.StreamingCardsAsync(runtime);
                 await tests.ComposerAsync();
                 tests.CheckComposerEdges();
                 await tests.ComposerDropAsync(runtime);
@@ -400,6 +401,9 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         string first = string.Join("\n\n", Enumerable.Repeat("First line.", 50));
         await response.PushAsync(new { reasoning_content = first });
         await UntilAsync(() => Lookup<Button>("ThinkingGroup") != null, "thinking preview");
+        var header = Find<Button>("ThinkingGroup");
+        int detachments = 0;
+        header.DetachedFromVisualTree += (_, _) => detachments++;
         Click("ThinkingGroup");
         await UntilAsync(() => Lookup<Button>("DetailListItem") != null, "list opened");
         Click("DetailListItem");
@@ -410,6 +414,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         scroll.Offset = new Vector(0, 100);
         await response.PushAsync(new { reasoning_content = " Second line." });
         await UntilAsync(() => markdown.IsLoaded && markdown.Source == first + " Second line.", "same thought updated");
+        Check(detachments == 0 && header == Find<Button>("ThinkingGroup"), "streaming thought keeps its mounted header");
         await markdown.RenderCompletion.WaitAsync(Limit);
         Check(Math.Abs(scroll.Offset.Y - 100) < 1, "thought kept scroll offset");
         var answer = string.Join("\n\n", Enumerable.Repeat("Example answer.", 60));
@@ -484,12 +489,17 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             await UntilAsync(() => Lookup<Button>("DetailListItem") != null, "tool group opened");
             Click("DetailListItem");
         }
+        var card = Find<Button>(timeline ? "ToolDetail" : "ThinkingGroup");
+        int detachments = 0;
+        card.DetachedFromVisualTree += (_, _) => detachments++;
         bool HasText(string value) => Details.GetVisualDescendants().OfType<SelectableTextBlock>()
             .Any(text => text.Text?.Contains(value, StringComparison.Ordinal) == true);
         var panel = Find<StackPanel>("ToolDetailPanel");
         Check(HasText("value"), "partial arguments");
         await response.PushAsync(new { tool_calls = new[] { new { index = 0, function = new { arguments = "12345}" } } } });
         await UntilAsync(() => HasText("12345"), "tool arguments grew without reopening");
+        Check(detachments == 0 && card == Find<Button>(timeline ? "ToolDetail" : "ThinkingGroup"),
+            "provider argument delta keeps the pressed card mounted through row reconciliation");
         var argument = Details.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == "12345");
         // The visual may already contain text before its first layout and Loaded event.
         await UntilAsync(() => argument.IsLoaded && argument.Bounds.Width > 0, "tool argument ready for selection");

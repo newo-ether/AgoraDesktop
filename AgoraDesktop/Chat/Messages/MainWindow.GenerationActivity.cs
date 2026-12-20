@@ -18,7 +18,7 @@ public partial class MainWindow
     // Android AssistantMessageContent: the inline activity slot (retry or breathing dot, or the
     // inline terminal line when there is no answer), the answer error bar and the stopped bar.
     // All three read the shared MessagePresentation so the native surface and the WebUI agree.
-    private void AddGenerationActivity(StackPanel content, StoredMessage row, List<JsonElement> blocks)
+    private void AddGenerationActivity(List<Control> content, StoredMessage row, List<JsonElement> blocks, StackPanel mounted)
     {
         string language = UiText.Language;
         var display = _runtime.Settings.Read().Element;
@@ -35,19 +35,23 @@ public partial class MainWindow
         if (row.Role == StoredMessageRole.Model &&
             (inline.Mode != AssistantInlineActivityMode.None || inline.RetainLayout || terminal != null))
         {
-            var slot = InlineActivitySlot(row, presentation, inline, stopping, retryText, terminal, language,
-                precededByCard ? 12 : 0);
+            double top = precededByCard ? 12 : 0;
+            var retained = terminal == null && retryText == null
+                ? mounted.Children.OfType<Grid>().FirstOrDefault(g => g.Name == "GenerationInlineSlot" &&
+                    g.Children.Count == 1 && g.Children[0] is GenerationDot && g.Margin.Top == top)
+                : null;
+            var slot = retained ?? InlineActivitySlot(row, presentation, inline, stopping, retryText, terminal, language, top);
             // Compose draws the slot after the timeline block and before the compact answer body.
             bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
             bool compactBody = sheet && !blocks.Any(ToolCards.IsImage);
-            if (compactBody && content.Children.Count > 0 && content.Children[^1] is MarkdownView)
-                content.Children.Insert(content.Children.Count - 1, slot);
-            else content.Children.Add(slot);
+            if (compactBody && content.Count > 0 && content[^1] is MarkdownView)
+                content.Insert(content.Count - 1, slot);
+            else content.Add(slot);
         }
         if (presentation.ShowsErrorBar)
-            content.Children.Add(ErrorBar(presentation.ErrorContent!.ErrorText, language, precededByCard ? 12 : 8));
+            content.Add(ErrorBar(presentation.ErrorContent!.ErrorText, language, precededByCard ? 12 : 8));
         else if (presentation.ShowsStoppedBar(row, live))
-            content.Children.Add(StoppedBar(ToolStrings.Get(language, "generation_stopped"), precededByCard ? 12 : 8));
+            content.Add(StoppedBar(ToolStrings.Get(language, "generation_stopped"), precededByCard ? 12 : 8));
     }
 
     private Control InlineActivitySlot(StoredMessage row, AssistantContentPresentation presentation,

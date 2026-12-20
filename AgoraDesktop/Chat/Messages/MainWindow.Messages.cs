@@ -32,11 +32,20 @@ public partial class MainWindow
             content.Children.Add(MessageActionHost(row));
             return content;
         }
-        var blocks = AssistantBlocks(row);
-        RenderAssistantBlocks(content, row, blocks);
-        AddGenerationActivity(content, row, blocks);
-        if (turnTail) content.Children.Add(MessageActionHost(row));
+        PresentAssistantRow(content, row, turnTail);
         return content;
+    }
+
+    // Project the current blocks first. A checkpoint may append a tool or change the
+    // activity slot without invalidating any of the buttons above it.
+    internal void PresentAssistantRow(StackPanel content, StoredMessage row, bool turnTail)
+    {
+        var blocks = AssistantBlocks(row);
+        var desired = new List<Control>();
+        RenderAssistantBlocks(desired, row, blocks);
+        AddGenerationActivity(desired, row, blocks, content);
+        if (turnTail) desired.Add(MessageActionHost(row));
+        ReconcileChildren(content, desired);
     }
 
     private List<JsonElement> AssistantBlocks(StoredMessage row)
@@ -74,7 +83,7 @@ public partial class MainWindow
     }
 
     private Control ThinkingGroup(StoredMessage row, JsonElement[] segments, int index, bool current, bool streamItems,
-        bool autoActive, bool autoExpand, bool afterAnswer, bool keepAttached = false)
+        bool autoActive, bool autoExpand, bool afterAnswer)
     {
         string key = row.Id + ":" + index;
         bool expanded = ApplyGroupExpansion(key, autoActive, autoExpand);
@@ -105,12 +114,11 @@ public partial class MainWindow
             if (view.Expanded != expanded) view.SetExpanded(expanded);
         }
         view.Margin = new Thickness(-4, afterAnswer ? 14 : 6, -4, 4);
-        if (!keepAttached && view.Parent is Panel parent) parent.Children.Remove(view);
         return view;
     }
 
     private Control SegmentOption(StoredMessage row, JsonElement segment, int index, bool streaming,
-        JsonElement[] members, int ordinal)
+        JsonElement[] members, int ordinal, Decorator? surface = null)
     {
         bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";
         string label = ToolCards.Title(segment, UiText.Language, members, ordinal);
@@ -124,8 +132,12 @@ public partial class MainWindow
             option = (item, new WebSegmentAppearance(item, entering, tool, ReducedMotion));
             _infoItems.Add(key, option);
         }
-        if (option.Item.Parent is Decorator previous && !ReferenceEquals(previous, option.Appearance)) previous.Child = null;
-        if (!ReferenceEquals(option.Appearance.Child, option.Item)) option.Appearance.Child = option.Item;
+        var owner = surface ?? option.Appearance;
+        if (!ReferenceEquals(owner.Child, option.Item))
+        {
+            if (option.Item.Parent is Decorator previous) previous.Child = null;
+            owner.Child = option.Item;
+        }
         option.Item.Update(row, segment, label, summary, tool, streaming, ReducedMotion);
         return option.Appearance;
     }

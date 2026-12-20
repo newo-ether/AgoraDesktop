@@ -318,6 +318,9 @@ public sealed class WebInfoGroup : Panel
             _targetWidth = target;
         }
         _retargetWidth = false;
+        // BottomReveal reports zero desired height to its parent. Measure the live
+        // stack here so an appended segment cannot move on the following delta.
+        _items.Measure(new Size(full, double.PositiveInfinity));
         _appearance.Measure(new Size(full, double.PositiveInfinity));
         return new Size(full, 38 + (_items.DesiredSize.Height + 8) * _progress);
     }

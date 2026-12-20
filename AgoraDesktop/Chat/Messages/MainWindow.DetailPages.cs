@@ -36,7 +36,7 @@ public partial class MainWindow
         RenderSegmentDetails(selected, sheet.Live);
     }
 
-    private void RefreshSegmentDetails(StoredMessage[] path)
+    internal void RefreshSegmentDetails(StoredMessage[] path)
     {
         if (_segmentSheet is not { } sheet || !DetailLayer.IsVisible || _detailClosing) return;
         var current = path.FirstOrDefault(item => item.Id == sheet.Row.Id);

@@ -134,7 +134,7 @@ public partial class MainWindow
             if (row.Role == StoredMessageRole.Model) host.Children.Add(new WebAssistantActions());
             _messageActionHosts.Add(row.Id, host);
         }
-        if (host.Parent is Panel parent) parent.Children.Remove(host);
+        if (row.Role == StoredMessageRole.User && host.Parent is Panel parent) parent.Children.Remove(host);
         UpdateMessageActions(host, row);
         return host;
     }
@@ -171,7 +171,6 @@ public partial class MainWindow
             });
             view.Rendered += PaintThreadSearch;
         }
-        if (view.Parent is Panel parent) parent.Children.Remove(view);
         if (row.Role == StoredMessageRole.Model) BindMarkdownMedia(view, row, "answer", sourceOffset);
         bool active = row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped);
         view.SetCitations(CitationSegments.Read(row.Payload.Element).ToArray(), sourceOffset, OpenSources,
@@ -207,72 +206,6 @@ public partial class MainWindow
             !view.Source.EndsWith(before, StringComparison.Ordinal)) return false;
         // Bottom sheet mode merges earlier answer segments in the same presenter.
         view.Update(view.Source[..^before.Length] + answer, row.Status != StoredMessageStatus.Success);
-        return true;
-    }
-
-    // Thought deltas update the cached group in place so the row spine, actions host
-    // and any hovered buttons keep their element identity across checkpoints. The
-    // shape gate only proves a thought-dominant row; the rebuild then updates the
-    // same cached elements, mirroring Compose recomposition where a growing thought
-    // string never remounts the card.
-    private bool UpdateThoughtTail(WebMessageEntrance entrance, StoredMessage previous, StoredMessage row)
-    {
-        if (row.Role != StoredMessageRole.Model || row.Status is StoredMessageStatus.Stopped or StoredMessageStatus.Error ||
-            previous.Status is not (StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling) ||
-            entrance.Child is not StackPanel panel || panel.Children.Count < 2 ||
-            panel.Children[^1].Name != "MessageActionsHost") return false;
-
-        // The persisted row only carries round references; tool labels and details need
-        // the committed round bodies, exactly as the full rebuild path resolves them.
-        var displayRow = _graph is null ? row : DesktopRuntime.ResolveDisplayMessage(_graph, row);
-        var priorDisplayRow = _graph is null ? previous : DesktopRuntime.ResolveDisplayMessage(_graph, previous);
-        var payload = displayRow.Payload.Element;
-        var old = priorDisplayRow.Payload.Element;
-        if (payload.TryGetProperty("statusDetail", out _) ||
-            payload.TryGetProperty("retryAttempt", out var retry) && retry.TryGetInt32(out int attempt) && attempt > 0 ||
-            !payload.TryGetProperty("segments", out var blocks) || blocks.ValueKind != JsonValueKind.Array ||
-            !old.TryGetProperty("segments", out var prior) || prior.ValueKind != JsonValueKind.Array ||
-            blocks.GetArrayLength() == 0) return false;
-        // Structural equality of everything before the tail: only a growing thought or
-        // answer delta may keep the mounted row. Tool rounds and new segments rebuild.
-        if (blocks.GetArrayLength() != prior.GetArrayLength() || prior.GetArrayLength() == 0) return false;
-        for (int i = 0; i < blocks.GetArrayLength() - 1; i++)
-            if (!JsonElement.DeepEquals(prior[i], blocks[i])) return false;
-        var display = _runtime.Settings.Read().Element;
-        string mode = MessagePresentation.NormalizeToolCallDisplayMode(StringValue(display, "toolCallDisplayMode"));
-        if (mode == "timeline") return false;
-        bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
-        bool compactMode = sheet;
-        bool autoExpand = mode == "grouped_timeline" && !sheet &&
-            (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
-        bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
-        var visible = blocks.EnumerateArray()
-            .Where(segment => IsInfoSegment(segment) || ToolCards.IsVisibleAnswer(segment)).ToArray();
-        var details = visible.Where(IsInfoSegment).ToArray();
-        if (sheet && !visible.Any(ToolCards.IsImage))
-        {
-            // The compact presenter keeps the group and one merged answer body mounted.
-            string answer = string.Concat(visible.Where(ToolCards.IsVisibleAnswer).Select(segment => StringValue(segment, "content")));
-            if (answer.Length == 0) return false;
-            if (details.Length > 0)
-            {
-                if (panel.Children.Count != 3 || panel.Children[^3] is not WebInfoGroup ||
-                    panel.Children[^2] is not MarkdownView groupView) return false;
-                ThinkingGroup(displayRow, details, 0, false, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
-                groupView.Update(answer, row.Status != StoredMessageStatus.Success);
-            }
-            else
-            {
-                if (panel.Children.Count != 2 || panel.Children[^2] is not MarkdownView view) return false;
-                view.Update(answer, row.Status != StoredMessageStatus.Success);
-            }
-            return true;
-        }
-        // Grouped timeline: the thought group may still be alone, or an answer body may
-        // have started after it. Rebuilding updates the keyed cache in place; an answer
-        // delta then flows through UpdateAnswerTail's own suffix check instead.
-        if (details.Length == 0 || panel.Children.Count != 2 || panel.Children[^2] is not WebInfoGroup) return false;
-        ThinkingGroup(displayRow, details, 0, live, live, live && !compactMode, compactMode ? false : autoExpand, false, true);
         return true;
     }
 
@@ -378,12 +311,20 @@ public partial class MainWindow
                 if (rowChanged || flagsChanged)
                 {
                     if (!(rowChanged && !flagsChanged &&
-                        (UpdateAnswerTail(cached.Control, cached.Row, row) || UpdateThoughtTail(cached.Control, cached.Row, row) ||
+                        (UpdateAnswerTail(cached.Control, cached.Row, row) ||
                          UpdateCompactTail(cached.Control, cached.Row, row))))
                     {
-                        cached.Control.Child = null;
                         cached.Control.SetForceOpaque(opaque);
-                        cached.Control.Child = MessageRow(row, continuation, turnTail);
+                        if (IsModelTurnRow(row) && cached.Control.Child is StackPanel panel)
+                        {
+                            panel.Margin = new Avalonia.Thickness(8, continuation ? 0 : 8, 8, 8);
+                            PresentAssistantRow(panel, row, turnTail);
+                        }
+                        else
+                        {
+                            cached.Control.Child = null;
+                            cached.Control.Child = MessageRow(row, continuation, turnTail);
+                        }
                     }
                     cached = (row, cached.Control);
                     _messageRows[row.Id] = cached;

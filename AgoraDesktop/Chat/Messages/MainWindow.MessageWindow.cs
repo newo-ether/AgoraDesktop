@@ -294,10 +294,15 @@ public partial class MainWindow
             children.AddRange(outgoing.Where(row => row.Parent == MessageColumn && !children.Contains(row)));
         children.Add(_pageAnchorRoom);
 
+        ReconcileChildren(MessageColumn, children);
+    }
+
+    private static void ReconcileChildren(Panel panel, List<Control> children)
+    {
         // Remove stale visuals before inserting new ones so the retained range stays
         // attached and does not restart fades, lose capture or reset horizontal scroll.
         var keep = children.ToHashSet();
-        var current = MessageColumn.Children;
+        var current = panel.Children;
         for (int i = current.Count - 1; i >= 0; i--)
             if (!keep.Contains(current[i])) current.RemoveAt(i);
         for (int i = 0; i < children.Count; i++)
@@ -306,7 +311,11 @@ public partial class MainWindow
             if (i < current.Count && current[i] == item) continue;
             int previous = current.IndexOf(item);
             if (previous >= 0) current.Move(previous, i);
-            else current.Insert(i, item);
+            else
+            {
+                if (item.Parent is Panel old) old.Children.Remove(item);
+                current.Insert(i, item);
+            }
         }
     }
 }
