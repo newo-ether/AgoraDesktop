@@ -14883,18 +14883,18 @@
     "ar": "تعليق (اختياري)",
     "vi": "Bình luận (tùy chọn)"
   },
-  "Crash Log": {
-    "zh": "崩溃日志",
-    "zh-Hant": "崩潰日誌",
-    "es": "Registro de fallos",
-    "fr": "Journal de plantage",
-    "de": "Absturzprotokoll",
-    "ru": "Журнал сбоев",
-    "pt-BR": "Registro de falhas",
-    "ja": "クラッシュログ",
-    "ko": "충돌 로그",
-    "ar": "سجل الأعطال",
-    "vi": "Nhật ký sự cố"
+  "Report details": {
+    "zh": "报告详情",
+    "zh-Hant": "報告詳情",
+    "es": "Detalles del informe",
+    "fr": "Détails du rapport",
+    "de": "Berichtsdetails",
+    "ru": "Детали отчёта",
+    "pt-BR": "Detalhes do relatório",
+    "ja": "レポートの詳細",
+    "ko": "보고서 세부 정보",
+    "ar": "تفاصيل التقرير",
+    "vi": "Chi tiết báo cáo"
   },
   "Crash report sent. Thank you!": {
     "zh": "崩溃报告已发送，谢谢！",
@@ -14948,18 +14948,18 @@
     "ar": "نسخة معدّلة",
     "vi": "Phiên bản đã sửa đổi"
   },
-  "Only the crash log is sent to newoether.com. No other information is collected.": {
-    "zh": "仅向 newoether.com 发送崩溃日志，不收集任何其他信息。",
-    "zh-Hant": "僅向 newoether.com 傳送崩潰記錄，不收集任何其他資訊。",
-    "es": "Solo se envía el registro del fallo a newoether.com. No se recopila ninguna otra información.",
-    "fr": "Seul le journal de plantage est envoyé à newoether.com. Aucune autre information n'est collectée.",
-    "de": "Es wird nur das Absturzprotokoll an newoether.com gesendet. Es werden keine weiteren Informationen erfasst.",
-    "ru": "На newoether.com отправляется только журнал сбоя. Никакая другая информация не собирается.",
-    "pt-BR": "Apenas o registro da falha é enviado para newoether.com. Nenhuma outra informação é coletada.",
-    "ja": "クラッシュログのみが newoether.com に送信されます。それ以外の情報は収集されません。",
-    "ko": "크래시 로그만 newoether.com로 전송됩니다. 다른 정보는 수집되지 않습니다.",
-    "ar": "يُرسَل سجل التعطّل فقط إلى newoether.com. لا يتم جمع أي معلومات أخرى.",
-    "vi": "Chỉ có nhật ký sự cố được gửi đến newoether.com. Không thu thập thêm thông tin nào khác."
+  "If you send it, newoether.com receives the crash log, timestamped events, app and OS versions, architecture, CPU model, logical core count and total RAM.": {
+    "zh": "确认后将向 newoether.com 发送崩溃日志、事件及时间、应用和系统版本、架构、CPU 型号、逻辑核数和内存总量。",
+    "zh-Hant": "確認後將向 newoether.com 傳送當機記錄、事件與時間、應用程式和系統版本、架構、CPU 型號、邏輯核心數與記憶體總量。",
+    "es": "Si aceptas, newoether.com recibirá el registro del fallo, eventos con hora, versiones de la app y del sistema, arquitectura, modelo de CPU, núcleos lógicos y RAM total.",
+    "fr": "Avec votre accord, newoether.com recevra le journal du plantage, les événements horodatés, les versions de l’appli et du système, l’architecture, le modèle du processeur, les cœurs logiques et la RAM totale.",
+    "de": "Mit deiner Zustimmung erhält newoether.com das Absturzprotokoll, Ereignisse mit Zeitstempel, App- und Systemversion, Architektur, CPU-Modell, Anzahl logischer Kerne und RAM-Größe.",
+    "ru": "С вашего согласия на newoether.com будут отправлены журнал сбоя, события с отметками времени, версии приложения и ОС, архитектура, модель процессора, число логических ядер и объём ОЗУ.",
+    "pt-BR": "Se você aceitar, newoether.com receberá o registro da falha, eventos com horários, versões do app e do sistema, arquitetura, modelo da CPU, núcleos lógicos e RAM total.",
+    "ja": "同意すると、クラッシュログ、イベントと時刻、アプリと OS のバージョン、アーキテクチャ、CPU 型番、論理コア数、メモリ総量が newoether.com に送信されます。",
+    "ko": "동의하면 오류 로그, 이벤트 및 시간, 앱과 OS 버전, 아키텍처, CPU 모델, 논리 코어 수, 총 메모리를 newoether.com에 전송합니다.",
+    "ar": "بموافقتك، يتلقى newoether.com سجل العطل والأحداث وأوقاتها وإصدارَي التطبيق والنظام والمعمارية وطراز المعالج وعدد الأنوية المنطقية وإجمالي الذاكرة.",
+    "vi": "Nếu bạn đồng ý, newoether.com sẽ nhận nhật ký sự cố, sự kiện và thời gian, phiên bản ứng dụng và hệ điều hành, kiến trúc, mẫu CPU, số lõi logic và tổng RAM."
   },
   "Original project: github.com/newo-ether/AgoraDesktop": {
     "zh": "原项目：github.com/newo-ether/AgoraDesktop",
@@ -15000,18 +15000,18 @@
     "ar": "قيّم Agora",
     "vi": "Đánh giá Agora"
   },
-  "Sorry about that. You can help fix this by sending an anonymous crash report.": {
-    "zh": "很抱歉。您可以通过发送匿名崩溃报告来帮助修复此问题。",
-    "zh-Hant": "很抱歉。您可以透過傳送匿名崩潰報告來協助修復此問題。",
-    "es": "Lo sentimos. Puedes ayudar a solucionarlo enviando un informe de fallos anónimo.",
-    "fr": "Désolé pour ce désagrément. Vous pouvez aider à corriger cela en envoyant un rapport de plantage anonyme.",
-    "de": "Das tut uns leid. Du kannst bei der Behebung helfen, indem du einen anonymen Absturzbericht sendest.",
-    "ru": "Приносим извинения. Вы можете помочь исправить это, отправив анонимный отчёт о сбое.",
-    "pt-BR": "Sentimos muito. Você pode ajudar a corrigir isso enviando um relatório de falha anônimo.",
-    "ja": "申し訳ありません。匿名のクラッシュレポートを送信して修正にご協力いただけます。",
-    "ko": "불편을 드려 죄송합니다. 익명 크래시 보고서를 보내 문제 해결에 도움을 주실 수 있습니다.",
-    "ar": "نعتذر عن ذلك. يمكنك المساعدة في إصلاح هذا بإرسال تقرير تعطّل مجهول.",
-    "vi": "Rất tiếc vì sự cố này. Bạn có thể giúp khắc phục lỗi bằng cách gửi một báo cáo sự cố ẩn danh."
+  "Send a report to help fix this crash?": {
+    "zh": "要发送报告帮助修复这次崩溃吗？",
+    "zh-Hant": "要傳送報告以協助修正這次當機嗎？",
+    "es": "¿Enviar un informe para ayudar a corregir este fallo?",
+    "fr": "Envoyer un rapport pour aider à corriger ce plantage ?",
+    "de": "Einen Bericht zur Behebung des Absturzes senden?",
+    "ru": "Отправить отчёт, чтобы помочь устранить сбой?",
+    "pt-BR": "Enviar um relatório para ajudar a corrigir a falha?",
+    "ja": "クラッシュの修正に役立つレポートを送信しますか？",
+    "ko": "문제 해결을 위해 비정상 종료 보고서를 보낼까요?",
+    "ar": "هل تريد إرسال تقرير للمساعدة في إصلاح العطل؟",
+    "vi": "Gửi báo cáo để giúp khắc phục sự cố này?"
   },
   "Submit": {
     "zh": "提交",

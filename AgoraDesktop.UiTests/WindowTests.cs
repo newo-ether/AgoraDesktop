@@ -69,6 +69,7 @@ public sealed class TestApplication : Application
                 await WindowTests.CheckMarkdownParityAsync();
                 await WindowTests.CheckHtmlPreviewAsync();
                 await WindowTests.CheckPreviewImagesAsync();
+                await WindowTests.CheckMarkdownMediaAsync();
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
                 await WindowTests.RunPeerListAsync(desktop, 1280);
@@ -116,16 +117,19 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 root["desktopAutoUpdateCheck"] = false;
             });
             SeedImageTool(runtime.Paths);
+            var reporter = new DesktopCrashReporter(runtime.Paths.Root);
+            reporter.TryWrite(new InvalidOperationException("private crash fixture"));
             var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
             desktop.MainWindow = window;
             window.Show();
             try
             {
                 var tests = new WindowTests(window, provider);
+                await tests.CrashPreviewAsync(reporter);
                 await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
                 if (!narrow) await tests.IdleSpinnersAsync();
-                tests.CheckComposerEdges();
                 await tests.ComposerAsync();
+                tests.CheckComposerEdges();
                 await tests.TextFieldMenuAsync();
                 await tests.ThoughtAsync();
                 await tests.CompactAsync(narrow);
@@ -175,6 +179,29 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             await Task.Delay(12);
         }
         Console.WriteLine($"PASS {window.Width}px {label}");
+    }
+
+    private async Task CrashPreviewAsync(DesktopCrashReporter reporter)
+    {
+        await UntilAsync(() => Lookup<Button>("CrashDetails") is { IsEffectivelyVisible: true, Bounds.Height: > 0 },
+            "crash report waits for a choice");
+        var copy = Find<Button>("CrashCopy");
+        Check(Lookup<SelectableTextBlock>("CrashTrace")?.IsEffectivelyVisible != true &&
+            !copy.IsEffectivelyVisible, "report starts folded");
+        Click("CrashDetails");
+        await UntilAsync(() => Lookup<SelectableTextBlock>("CrashTrace") is { IsEffectivelyVisible: true, Bounds.Height: > 0 }
+            && copy.IsEffectivelyVisible,
+            "report preview and copy appear together");
+        var trace = Find<SelectableTextBlock>("CrashTrace");
+        Check(trace.Text is { Length: > 0 } text && !text.Contains("private crash fixture") &&
+            text == DesktopCrashReporter.SubmissionJson(reporter.PendingReport()!, AppIdentity.Name),
+            "preview shows the exact sanitized submission");
+        Click("CrashDetails");
+        Check(!trace.IsEffectivelyVisible && !copy.IsEffectivelyVisible, "report folds again");
+        Click("CrashDismiss");
+        await UntilAsync(() => !File.Exists(reporter.PendingPath) && Lookup<Button>("CrashDismiss") == null,
+            "declining clears the pending report");
+        Check(provider.Requests == 0, "viewing and declining did not post a report");
     }
 
     private async Task ComposerAsync()
