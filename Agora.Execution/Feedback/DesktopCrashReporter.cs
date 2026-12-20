@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Net.Http;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -15,6 +17,7 @@ public sealed class DesktopCrashReporter
 {
     public const int MaxTraceChars = 60_000;
     public const int MaxBreadcrumbs = 60;
+    private const string TraceFormat = "methods-v1";
     private readonly string directory;
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> breadcrumbs = new();
     private DesktopCrashInfo info = new("", "?", 0);
@@ -50,14 +53,33 @@ public sealed class DesktopCrashReporter
         catch (Exception) { }
     }
 
+    // Messages, custom exception formatters and source locations can contain file names,
+    // request data or credentials. Only collect type and method names from the runtime.
+    private static string AnonymousTrace(Exception error)
+    {
+        var trace = new StringBuilder();
+        for (Exception? current = error; current != null && trace.Length < MaxTraceChars; current = current.InnerException)
+        {
+            if (trace.Length > 0) trace.AppendLine().Append("Caused by: ");
+            trace.Append(current.GetType().FullName);
+            var stack = new StackTrace(current, false);
+            for (int i = 0; i < stack.FrameCount && trace.Length < MaxTraceChars; i++)
+            {
+                var method = stack.GetFrame(i)?.GetMethod();
+                if (method?.DeclaringType is not { } type) continue;
+                trace.AppendLine().Append("   at ").Append(type.FullName).Append('.').Append(method.Name);
+            }
+        }
+        return trace.ToString(0, Math.Min(trace.Length, MaxTraceChars));
+    }
+
     internal string Write(Exception error)
     {
-        string trace = error.ToString();
-        if (trace.Length > MaxTraceChars) trace = trace[..MaxTraceChars];
         var json = new JsonObject
         {
             ["packageName"] = info.PackageName,
-            ["trace"] = trace,
+            ["traceFormat"] = TraceFormat,
+            ["trace"] = AnonymousTrace(error),
             ["appVersion"] = info.AppVersion,
             ["versionCode"] = info.VersionCode,
             ["os"] = RuntimeInformation.OSDescription,
@@ -78,21 +100,26 @@ public sealed class DesktopCrashReporter
         {
             if (!File.Exists(PendingPath)) return null;
             string text = File.ReadAllText(PendingPath);
-            return text.Length == 0 ? null : text;
+            return TraceOf(text).Length == 0 ? null : text;
         }
         catch (Exception) { return null; }
     }
 
-    public static string TraceOf(string report)
+    // Leave legacy reports on disk, but never offer or forward unsanitized traces.
+    private static JsonObject? ReadReport(string report)
     {
         try
         {
-            using var document = JsonDocument.Parse(report);
-            return document.RootElement.TryGetProperty("trace", out var trace) && trace.ValueKind == JsonValueKind.String
-                ? trace.GetString() ?? "" : "";
+            if (JsonNode.Parse(report) is not JsonObject node ||
+                node["traceFormat"] is not JsonValue format || !format.TryGetValue<string>(out var version) ||
+                version != TraceFormat || node["trace"] is not JsonValue value ||
+                !value.TryGetValue<string>(out var text) || text.Length is 0 or > MaxTraceChars) return null;
+            return node;
         }
-        catch (JsonException) { return ""; }
+        catch (Exception error) when (error is JsonException or ArgumentException) { return null; }
     }
+
+    public static string TraceOf(string report) => ReadReport(report)?["trace"]?.GetValue<string>() ?? "";
 
     public void Clear()
     {
@@ -107,9 +134,11 @@ public sealed class DesktopCrashReporter
         string payload;
         try
         {
-            var node = JsonNode.Parse(reportJson)!.AsObject();
-            node["packageName"] = packageName;
-            payload = node.ToJsonString();
+            if (ReadReport(reportJson) is not { } node) return Task.FromResult(new SubmissionResponse(false));
+            var outgoing = new JsonObject { ["packageName"] = packageName };
+            foreach (string key in new[] { "trace", "appVersion", "versionCode", "os", "arch", "ts", "breadcrumbs" })
+                outgoing[key] = node[key]?.DeepClone();
+            payload = outgoing.ToJsonString();
         }
         catch (Exception) { return Task.FromResult(new SubmissionResponse(false)); }
         return SubmissionFeedback.SubmitAsync(http, SubmissionFeedback.CrashEndpoint, payload, token);

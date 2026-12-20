@@ -101,9 +101,11 @@ public sealed class FeedbackTests
         Assert.EndsWith(" event-69", crumbs[^1]);
         Assert.Matches("^[0-9]{13} event-", crumbs[0]);
 
-        var error = new InvalidOperationException(new string('x', 70_000));
+        var error = new InvalidOperationException("sensitive");
+        for (int i = 0; i < 2000; i++) error = new InvalidOperationException("sensitive", error);
         string report = reporter.Write(error);
         Assert.Equal(DesktopCrashReporter.MaxTraceChars, DesktopCrashReporter.TraceOf(report).Length);
+        Assert.DoesNotContain("sensitive", report);
         Assert.Equal(report, reporter.PendingReport());
         using var json = JsonDocument.Parse(report);
         var rootElement = json.RootElement;
@@ -130,7 +132,17 @@ public sealed class FeedbackTests
     {
         var root = Path.Combine(TestStorage.Root, "crash-" + Guid.NewGuid().ToString("N"));
         var reporter = new DesktopCrashReporter(root);
-        string report = reporter.Write(new InvalidOperationException("boom"));
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void TriggerCrash() => throw new FileNotFoundException("private-value", "private-path");
+        var inner = Assert.Throws<FileNotFoundException>(TriggerCrash);
+        string report = reporter.Write(new InvalidOperationException("private-token", inner));
+        var trace = DesktopCrashReporter.TraceOf(report);
+        Assert.Contains(nameof(InvalidOperationException), trace);
+        Assert.Contains(nameof(FileNotFoundException), trace);
+        Assert.Contains(nameof(TriggerCrash), trace);
+        Assert.DoesNotContain("FeedbackTests.cs", trace);
+        Assert.DoesNotContain("private-", reporter.PendingReport());
+        report = report.Insert(1, "\"localInfo\":\"private-local\",");
         var handler = new StubHandler { Response = """{"message":{"id":"m1","title":"t","body":"b"}}""" };
         using var http = new HttpClient(handler);
         var response = await reporter.SubmitAsync(http, report, "AgoraDesktop", Token);
@@ -139,10 +151,29 @@ public sealed class FeedbackTests
         Assert.Equal(SubmissionFeedback.CrashEndpoint, handler.Uri!.ToString());
         using var payload = JsonDocument.Parse(handler.Body!);
         Assert.Equal("AgoraDesktop", payload.RootElement.GetProperty("packageName").GetString());
-        Assert.Contains("boom", payload.RootElement.GetProperty("trace").GetString());
+        Assert.Equal(trace, payload.RootElement.GetProperty("trace").GetString());
+        Assert.DoesNotContain("private-", handler.Body);
+        Assert.False(payload.RootElement.TryGetProperty("traceFormat", out _));
 
         var broken = await reporter.SubmitAsync(http, "not json", "AgoraDesktop", Token);
         Assert.False(broken.Accepted);
+    }
+
+    [Fact]
+    public async Task OldCrashReportsStayLocalWithoutOfferingOrSendingTheirTrace()
+    {
+        var root = Path.Combine(TestStorage.Root, "crash-" + Guid.NewGuid().ToString("N"));
+        var reporter = new DesktopCrashReporter(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(reporter.PendingPath)!);
+        const string legacy = """{"packageName":"AgoraDesktop","trace":"raw exception with private data"}""";
+        File.WriteAllText(reporter.PendingPath, legacy);
+        Assert.Null(reporter.PendingReport());
+        Assert.Empty(DesktopCrashReporter.TraceOf(legacy));
+        var handler = new StubHandler();
+        using var http = new HttpClient(handler);
+        Assert.False((await reporter.SubmitAsync(http, legacy, "AgoraDesktop", Token)).Accepted);
+        Assert.Null(handler.Uri);
+        Assert.Equal(legacy, File.ReadAllText(reporter.PendingPath));
     }
 
     [Fact]
