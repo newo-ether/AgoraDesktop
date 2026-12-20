@@ -105,11 +105,12 @@ internal sealed class VoiceSpectrum : Control
         Advance();
     }
 
-    public void Push(ReadOnlySpan<byte> pcm, int sampleRate)
+    public void Push(ReadOnlySpan<byte> pcm, int sampleRate, bool playback)
     {
         lock (_gate)
         {
-            if (_phase is not (VoicePhase.Listening or VoicePhase.Speaking)) return;
+            // Gate both audio sources under the same lock as the visible phase.
+            if (_phase != (playback ? VoicePhase.Speaking : VoicePhase.Listening)) return;
             Analyze(pcm, sampleRate, _measured);
             _audioStamp = Environment.TickCount64;
             _hasAudio = true;

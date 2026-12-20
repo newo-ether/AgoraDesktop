@@ -53,11 +53,28 @@ internal sealed partial class WindowTests
             view.IsVisible = true;
             Check(view.IsClockRunning, "Visible thinking spectrum restarts");
             view.ShowPhase(VoicePhase.Speaking, true);
-            await Task.Run(() => view.Push(high, 24000));
+            await Task.Run(() => view.Push(high, 24000, playback: true));
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
             Check(view.BarColor == Colors.Blue && view.Levels[6] > .3,
                 "Playback updates tertiary-colored bars from a worker thread");
-            view.ShowPhase(VoicePhase.Muted, true);
+            VoicePhase Overlap(bool capturing, bool processing = false, bool muted = false) =>
+                MainWindow.ResolveVoicePhase(muted, capturing, processing, playing: true, waiting: true);
+            view.ShowPhase(Overlap(capturing: true), true);
+            await Task.Run(() =>
+            {
+                view.Push(low, 16000, playback: false);
+                view.Push(high, 24000, playback: true); // late callback from paused speech
+            });
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+            Check(view.BarColor == Colors.Teal && view.Levels[1] > .3 && view.Levels[6] < .01 &&
+                AutomationProperties.GetName(view) == UiText.Get("Listening"),
+                "Barge-in shows primary microphone bars and discards late playback");
+            Check(Overlap(true, processing: true) == VoicePhase.Listening &&
+                MainWindow.ResolveVoicePhase(false, true, false, false, true) == VoicePhase.Listening &&
+                Overlap(false, processing: true) == VoicePhase.Transcribing &&
+                Overlap(false) == VoicePhase.Speaking,
+                "Continued speech overrides transcription and thinking until playback resumes");
+            view.ShowPhase(Overlap(true, processing: true, muted: true), true);
             Check(view.BarColor.A == 107 && view.Levels.ToArray().All(x => x == 0) && !view.IsClockRunning &&
                 AutomationProperties.GetName(view) == UiText.Get("Microphone muted"),
                 "Muted state uses low-contrast dots and accessible status");
@@ -66,7 +83,7 @@ internal sealed partial class WindowTests
             view.ShowPhase(VoicePhase.Listening, false);
             for (int pass = 0; pass < 10; pass++)
             {
-                view.Push(low, 16000);
+                view.Push(low, 16000, playback: false);
                 await Task.Delay(10);
             }
             Check(view.Levels[1] > .1, "Rapid capture updates do not starve the interpolation");

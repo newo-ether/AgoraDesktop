@@ -94,9 +94,14 @@ public partial class MainWindow
         PaintCallState(call);
     }
 
-    private void PaintCallState(VoiceCall call) =>
-        RenderCallControls(call.Muted ? VoicePhase.Muted : call.Processing ? VoicePhase.Transcribing :
-            call.Playing ? VoicePhase.Speaking : call.Waiting ? VoicePhase.Thinking : VoicePhase.Listening);
+    private void PaintCallState(VoiceCall call) => RenderCallControls(
+        ResolveVoicePhase(call.Muted, call.Capturing, call.Processing, call.Playing, call.Waiting));
+
+    // Pausing a reply for barge-in keeps Playing true. A new utterance can also
+    // overlap recognition of the previous clip. Both yield the meter to the mic.
+    internal static VoicePhase ResolveVoicePhase(bool muted, bool capturing, bool processing, bool playing, bool waiting) =>
+        muted ? VoicePhase.Muted : capturing ? VoicePhase.Listening : processing ? VoicePhase.Transcribing :
+        playing ? VoicePhase.Speaking : waiting ? VoicePhase.Thinking : VoicePhase.Listening;
 
     internal void RenderCallControls(VoicePhase phase)
     {
@@ -116,8 +121,8 @@ public partial class MainWindow
 
     private void UpdateVoiceSpectrum(ReadOnlySpan<byte> pcm, int sampleRate, bool playback)
     {
-        if (_voiceCall is { Muted: false } call && playback == call.Playing)
-            _spectrum.Push(pcm, sampleRate);
+        if (_voiceCall is { Muted: false })
+            _spectrum.Push(pcm, sampleRate, playback);
     }
 
     private void ShowVisionOptions()

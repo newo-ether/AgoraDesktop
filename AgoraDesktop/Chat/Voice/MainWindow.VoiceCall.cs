@@ -115,11 +115,11 @@ public partial class MainWindow
                 lock (call.Detector)
                 {
                     if (epoch != call.CaptureEpoch || call.Muted) { return true; }
-                    UpdateVoiceSpectrum(frame, VoiceAudio.Rate, false);
                     bool before = call.Detector.Speaking;
                     bool interrupted = call.Playing || call.Waiting || call.Pending > 0;
                     var audio = call.Detector.Push(frame, call.Playing);
                     bool speaking = call.Capturing = call.Detector.Speaking;
+                    UpdateVoiceSpectrum(frame, VoiceAudio.Rate, false);
                     if (before == speaking) return true;
                     Dispatcher.UIThread.Post(() =>
                     {
@@ -130,6 +130,7 @@ public partial class MainWindow
                             call.Turns.Begin(interrupted);
                         }
                         else _ = call.Turns.EndAsync(audio);
+                        PaintCallState(call);
                     });
                 }
                 return true;
