@@ -274,6 +274,12 @@ public sealed class WebUiParityTests
                     protocol: ProviderProtocol.OpenAiChat)), JsonSerializerOptions.Web);
             Assert.Equal(DesktopThinkingOptions.ServiceTiers,
                 relay.GetProperty("serviceTiers").EnumerateArray().Select(value => value.GetString()!).ToArray());
+            // The shared client also supports Android's embedded models. Desktop never advertises them.
+            foreach (var state in new[] { controls, pro, relay })
+            {
+                Assert.False(state.TryGetProperty("showLowContextMode", out _));
+                Assert.False(state.TryGetProperty("lowContextModeEnabled", out _));
+            }
         }
         finally { socket.End(); await run; }
     }

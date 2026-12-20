@@ -125,10 +125,14 @@ public sealed class OpenAiChatExecutionTests
     [Fact]
     public async Task ThoughtTimingSettlesDurationAndDropsTheLiveAnchor()
     {
+        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = new LoopbackProviderServer(async (stream, token) =>
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
             await LoopbackProviderServer.WriteAsync(stream, Chunk("{\"reasoning_content\":\"consider\"}"), token, 1);
+            // Start the gap on consumption. Both chunks can otherwise be buffered before
+            // the worker sees either, yielding a valid sub-millisecond generation.
+            await observed.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
             await Task.Delay(40, token);
             await LoopbackProviderServer.WriteAsync(stream, Chunk("{\"content\":\"hello\"}") +
                 "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"total_tokens\":10}}\n\n" +
@@ -138,7 +142,9 @@ public sealed class OpenAiChatExecutionTests
         await using var host = new RuntimeHost(store);
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
         var worker = new OpenAiChatWorker(new OpenAiChatClient(http));
-        var run = await host.OpenConversation("c").SendAsync(ConversationExecutionAdmissionTests.Request(),
+        var session = host.OpenConversation("c");
+        session.BeforeCheckpointWrite = () => observed.TrySetResult();
+        var run = await session.SendAsync(ConversationExecutionAdmissionTests.Request(),
             context => worker.RunAsync(context, Request(server)), TestContext.Current.CancellationToken);
         var result = await run!.Completion.WaitAsync(TestContext.Current.CancellationToken);
         Assert.Equal(RunStatus.Completed, result.Status);
