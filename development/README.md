@@ -602,6 +602,9 @@ presented as working controls. Their portable data remains safely retained.
 
 ## Desktop Mathematics And Imported Providers
 
+See [Desktop chat parity](desktop-parity.md) for the current rendering, history projection,
+interactive preview and verification rules.
+
 The owner approved `CSharpMath.Avalonia 1.0.0-pre.2` on 2026-10-17, with the existing
 Avalonia `12.1.2` unchanged. `MarkdownMathSyntax` extends the shared Markdig pipeline;
 `DesktopFormula` adapts the package's TeX layout and themed drawing. Ordinary,
