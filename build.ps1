@@ -11,12 +11,34 @@ powershell.exe -File ./build.ps1
 param(
     [string]$MakeNsis,
     [string]$SevenZip,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$PauseOnSuccess
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows is required to package Agora Desktop.' }
+
+function Test-ExplorerLaunch {
+    # An existing interactive shell may itself have been opened from Explorer.
+    # Only pause automatically when Explorer launched this script directly.
+    if ([Environment]::CommandLine -notmatch 'build\.ps1\b') { return $false }
+    try {
+        $shell = Get-CimInstance Win32_Process -Filter "ProcessId=$PID"
+        return (Get-Process -Id $shell.ParentProcessId).ProcessName -eq 'explorer'
+    } catch { return $false }
+}
+
+$interactive = $Host.Name -eq 'ConsoleHost' -and ![Console]::IsInputRedirected -and
+    ![Console]::IsOutputRedirected -and !$env:CI -and [Environment]::CommandLine -notmatch '(?i)\s-noni\w*\b'
+$pause = $interactive -and ($PauseOnSuccess -or
+    (!$PSBoundParameters.ContainsKey('PauseOnSuccess') -and (Test-ExplorerLaunch)))
+$progressArg = if ($interactive) { '-bsp1' } else { '-bsp0' }
+$elapsed = [Diagnostics.Stopwatch]::StartNew()
+
+function Write-BuildStage([string]$Name) {
+    Write-Host ("[{0:mm\:ss}] {1}" -f $elapsed.Elapsed, $Name)
+}
 
 function Invoke-BuildTool([string]$Tool, [string[]]$Arguments) {
     & $Tool @Arguments
@@ -146,17 +168,20 @@ try {
         Expand-Archive -LiteralPath $portable -DestinationPath "$work\tools"
         $nsis = "$work\tools\nsis-3.13\makensis.exe"
     }
-    Write-Host "Building $base"
+    Write-BuildStage "Building $base"
     Invoke-BuildTool $dotnet @('restore','AgoraDesktop.slnx')
     Invoke-BuildTool $dotnet @('build','AgoraDesktop.slnx','-c','Release','--no-restore')
     if (!$SkipTests) {
+        Write-BuildStage 'Running runtime tests...'
         Invoke-BuildTool $dotnet @('test','Agora.Runtime.Tests/Agora.Runtime.Tests.csproj','-c','Release','--no-build')
     }
 
     $app = "$work\ship\AgoraDesktop"
     $published = "$work\published"
+    Write-BuildStage 'Publishing the self-contained application...'
     Invoke-BuildTool $dotnet @('publish',$project,'-c','Release','-r','win-x64','--self-contained','true',
         '--artifacts-path',"$work\build",'-o',$published,'-p:DebugType=None','-p:DebugSymbols=false')
+    Write-BuildStage 'Staging files, licenses and SHA-256 checksums...'
     # Native packages can ship their own .pdb files even with DebugType=None.
     foreach ($file in Get-ChildItem -LiteralPath $published -Recurse -File -Force) {
         if ($file.Extension -eq '.pdb') { continue }
@@ -176,16 +201,19 @@ try {
         'RMDir "$INSTDIR\' + (Get-PayloadPath $app $dir.FullName).Replace('$','$$') + '"'
     }
     [IO.File]::WriteAllLines("$work\remove-files.nsh", [string[]]$remove, [Text.Encoding]::UTF8)
-    Invoke-BuildTool $nsis @('/V2',"/DVERSION=$version","$work\setup.nsi")
+    Write-BuildStage 'Compressing Setup.exe with NSIS (LZMA). This can take a minute or more...'
+    Invoke-BuildTool $nsis @('/V3',"/DVERSION=$version","$work\setup.nsi")
     Push-Location -LiteralPath "$work\ship"
     try {
         foreach ($type in 'zip','7z') {
-            Invoke-BuildTool $zip @('a',"-t$type",'-mx=9','-bsp0',"$work\$base.$type",'AgoraDesktop')
+            Write-BuildStage "Compressing $base.$type..."
+            Invoke-BuildTool $zip @('a',"-t$type",'-mx=9',$progressArg,"$work\$base.$type",'AgoraDesktop')
         }
     } finally { Pop-Location }
 
     $packages = @("$base-Setup.exe","$base.zip","$base.7z")
     $sums = foreach ($name in $packages) {
+        Write-BuildStage "Extracting and verifying $name..."
         $isSetup = $name.EndsWith('.exe')
         $check = "$work\verify-$name"
         Invoke-BuildTool $zip @('x','-bso0','-bsp0',"-o$check","$work\$name") | Out-Host
@@ -204,7 +232,6 @@ try {
     $null = New-Item -ItemType Directory -Path $result
     foreach ($name in $packages) { Move-Item -LiteralPath "$work\$name" -Destination $result }
     $sums | Set-Content -LiteralPath "$result\SHA256SUMS.txt" -Encoding ascii
-    Write-Host "Packages: $result"
 } finally {
     Pop-Location
     $folder = Get-Item -LiteralPath $work -Force
@@ -212,3 +239,7 @@ try {
         Remove-Item -LiteralPath $folder.FullName -Force -Recurse
     }
 }
+
+Write-BuildStage 'All three packages verified successfully.'
+Write-Host "Packages: $result"
+if ($pause) { [void](Read-Host 'Press Enter to close') }

@@ -86,6 +86,11 @@ the staged app by SHA-256. The output directory printed at the end contains
 the unsigned installer, ZIP, 7z and `SHA256SUMS.txt`. Each run gets a fresh
 directory under `artifacts/`. Installation and upload are separate steps.
 
+The final `Packages:` line gives the output path after verification. Launching
+the script from Explorer keeps the successful result open until you press Enter.
+From an existing terminal, use `.\build.ps1 -PauseOnSuccess` to request the
+same pause. CI and redirected runs finish without prompting.
+
 ## Development
 
 | Project | Responsibility |
