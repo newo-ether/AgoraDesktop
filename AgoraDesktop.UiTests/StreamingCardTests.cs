@@ -92,9 +92,17 @@ internal sealed partial class WindowTests
 
     private async Task PressDuringStreamAsync(Button target, Action advance, string label)
     {
-        Point point = target.TranslatePoint(new Rect(target.Bounds.Size).Center, window)!.Value;
+        Point Center() => target.TranslatePoint(new Rect(target.Bounds.Size).Center, window)!.Value;
+        Point point = Center();
         bool Hit() => window.InputHitTest(point) is Visual visual &&
             (visual == target || visual.GetVisualAncestors().Contains(target));
+        // The compositor can still be presenting the previous layout after a sheet
+        // transition. Only the initial pointer placement may follow the target.
+        await UntilAsync(() =>
+        {
+            point = Center();
+            return Hit();
+        }, label + " ready for pointer");
         Check(Hit(), label + " initial hit");
         int detached = 0, exits = 0, clicks = 0;
         target.DetachedFromVisualTree += (_, _) => detached++;
