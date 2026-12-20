@@ -104,8 +104,7 @@ public partial class MainWindow
     {
         var reporter = new DesktopCrashReporter(_runtime.Paths.Root);
         string? report = reporter.PendingReport();
-        if (report is null) return;
-        string trace = DesktopCrashReporter.TraceOf(report);
+        if (report is null || DesktopCrashReporter.SubmissionJson(report, AppIdentity.Name) is not { } payload) return;
         var dialog = new WebPageDialog(Get("Agora quit unexpectedly"), ReducedMotion);
         dialog.Heading.IsVisible = false;
         var icon = new WebIcon { Width = 40, Height = 40, Data = StreamGeometry.Parse(RoundedIcons.BugReport),
@@ -117,7 +116,7 @@ public partial class MainWindow
             TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
         title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("OnSurface"));
         dialog.Section.Children.Add(title);
-        var message = new TextBlock { Text = Get("Sorry about that. You can help fix this by sending an anonymous crash report."),
+        var message = new TextBlock { Text = Get("Send a report to help fix this crash?"),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
         message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("OnSurface"));
         dialog.Section.Children.Add(message);
@@ -127,7 +126,7 @@ public partial class MainWindow
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0) };
         lockIcon.Bind(WebIcon.ForegroundProperty, lockIcon.GetResourceObservable("Muted"));
         privacyRow.Children.Add(lockIcon);
-        var privacyText = new TextBlock { Text = Get("Only the crash log is sent to newoether.com. No other information is collected."),
+        var privacyText = new TextBlock { Text = Get("If you send it, newoether.com receives the crash log, timestamped events, app and OS versions, architecture, CPU model, logical core count and total RAM."),
             FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 0, 0, 0) };
         privacyText.Bind(TextBlock.ForegroundProperty, privacyText.GetResourceObservable("Muted"));
         Grid.SetColumn(privacyText, 1);
@@ -137,42 +136,54 @@ public partial class MainWindow
         privacy.Bind(Border.BackgroundProperty, privacy.GetResourceObservable("BranchSurface"));
         dialog.Section.Children.Add(privacy);
 
-        if (!string.IsNullOrWhiteSpace(trace))
+        void AddReportDetails()
         {
             var logRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 12, 0, 0) };
-            var logLabel = new TextBlock { Text = Get("Crash Log"), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
+            var logLabel = new TextBlock { Text = Get("Report details"), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
                 LetterSpacing = .1, VerticalAlignment = VerticalAlignment.Center };
-            logLabel.Bind(TextBlock.ForegroundProperty, logLabel.GetResourceObservable("OnSurface"));
-            logRow.Children.Add(logLabel);
+            var arrow = ChatIcon(ChevronDownIcon, 18);
+            var details = new MaterialButton { Name = "CrashDetails", HorizontalAlignment = HorizontalAlignment.Left,
+                Height = 40, CornerRadius = new CornerRadius(20), Padding = new Thickness(12, 0),
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { logLabel, arrow } } };
+            details.Bind(ForegroundProperty, details.GetResourceObservable("Primary"));
+            Avalonia.Automation.AutomationProperties.SetName(details, logLabel.Text);
+            logRow.Children.Add(details);
             var copyIcon = new WebIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse(RoundedIcons.ContentCopy),
                 VerticalAlignment = VerticalAlignment.Center };
             copyIcon.Bind(WebIcon.ForegroundProperty, copyIcon.GetResourceObservable("ActionInk"));
             var copy = MaterialControls.IconButton("CrashCopy", Get("Copy"), copyIcon, 32);
+            copy.IsVisible = false;
             copy.VerticalAlignment = VerticalAlignment.Center;
             copy.Click += async (_, e) =>
             {
                 e.Handled = true;
                 if (Clipboard is null) return;
-                try { await Clipboard.SetTextAsync(trace); }
+                try { await Clipboard.SetTextAsync(payload); }
                 catch (Exception) { }
             };
             Grid.SetColumn(copy, 1);
             logRow.Children.Add(copy);
             dialog.Section.Children.Add(logRow);
 
-            var traceText = new SelectableTextBlock { Name = "CrashTrace", Text = _runtime.ReadModelNames().DisplayText(trace),
+            var traceText = new SelectableTextBlock { Name = "CrashTrace", Text = payload,
                 FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"), FontSize = 12,
                 LineHeight = 16, TextWrapping = TextWrapping.Wrap };
             traceText.Bind(TextBlock.ForegroundProperty, traceText.GetResourceObservable("Muted"));
             var traceScroll = new ScrollViewer { Padding = new Thickness(12), Content = traceText,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            var traceBox = new Border { CornerRadius = new CornerRadius(10), MaxHeight = 200,
+            var traceBox = new Border { CornerRadius = new CornerRadius(10), MaxHeight = 200, IsVisible = false,
                 Margin = new Thickness(0, 6, 0, 0), Child = traceScroll };
             traceBox.Bind(Border.BackgroundProperty, traceBox.GetResourceObservable("SurfaceHighest"));
             dialog.Section.Children.Add(traceBox);
+            details.Click += (_, _) =>
+            {
+                traceBox.IsVisible = copy.IsVisible = !traceBox.IsVisible;
+                arrow.Data = StreamGeometry.Parse(traceBox.IsVisible ? ChevronUpIcon : ChevronDownIcon);
+            };
         }
 
+        AddReportDetails();
         var dismiss = MaterialControls.DialogAction("Don't send", "CrashDismiss");
         var submit = MaterialControls.DialogAction("Submit report", "CrashSubmit");
         dismiss.Click += (_, _) => dialog.Dismiss();

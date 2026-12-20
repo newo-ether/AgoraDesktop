@@ -18,6 +18,7 @@ public sealed class DesktopCrashReporter
     public const int MaxTraceChars = 60_000;
     public const int MaxBreadcrumbs = 60;
     private const string TraceFormat = "methods-v1";
+    private static readonly JsonSerializerOptions PreviewFormat = new() { WriteIndented = true };
     // Startup reporting and the main window use separate reporter instances.
     private static readonly object PendingGate = new();
     private readonly string directory;
@@ -31,11 +32,30 @@ public sealed class DesktopCrashReporter
 
     public IReadOnlyList<string> Breadcrumbs => breadcrumbs.ToArray();
 
+    private static bool KnownEvent(string tag) => tag is "App.start" or "Window.opened";
+
     // Android CrashReporter.note: a timestamped trail of coarse event tags, bounded at 60.
     public void Note(string message)
     {
-        breadcrumbs.Enqueue($"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} {message}");
+        if (!KnownEvent(message)) return;
+        breadcrumbs.Enqueue(FormattableString.Invariant($"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} {message}"));
         while (breadcrumbs.Count > MaxBreadcrumbs) breadcrumbs.TryDequeue(out _);
+    }
+
+    // Older pending files allowed free text after the timestamp. Apply the allowlist
+    // again before preview and upload, including for reports from previous versions.
+    private static JsonArray EventTrail(JsonNode? stored)
+    {
+        var events = new JsonArray();
+        if (stored is not JsonArray entries) return events;
+        foreach (var entry in entries.TakeLast(MaxBreadcrumbs))
+        {
+            if (entry is JsonValue value && value.TryGetValue<string>(out var text) &&
+                text.IndexOf(' ') == 13 && text.AsSpan(0, 13).IndexOfAnyExceptInRange('0', '9') < 0 &&
+                KnownEvent(text[14..]))
+                events.Add(text);
+        }
+        return events;
     }
 
     // Android CrashReporter.install: call once as early as possible so startup crashes are caught too.
@@ -79,7 +99,9 @@ public sealed class DesktopCrashReporter
         return trace.ToString();
     }
 
-    internal string Write(Exception error)
+    internal string Write(Exception error) => Write(error, DesktopCrashHardware.Read());
+
+    internal string Write(Exception error, DesktopCrashHardware hardware)
     {
         var json = new JsonObject
         {
@@ -93,6 +115,9 @@ public sealed class DesktopCrashReporter
             ["ts"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ["breadcrumbs"] = new JsonArray(breadcrumbs.Select(item => (JsonNode?)JsonValue.Create(item)).ToArray())
         };
+        if (hardware.CpuModel is { } model) json["cpuModel"] = model;
+        if (hardware.LogicalCores is { } cores) json["logicalCores"] = cores;
+        if (hardware.TotalRamBytes is { } bytes) json["totalRamBytes"] = bytes;
         string report = json.ToJsonString();
         Directory.CreateDirectory(directory);
         lock (PendingGate) File.WriteAllText(PendingPath, report);
@@ -136,7 +161,7 @@ public sealed class DesktopCrashReporter
                 !value.TryGetValue<string>(out var text) || text.Length is 0 or > MaxTraceChars) return null;
             return node;
         }
-        catch (Exception error) when (error is JsonException or ArgumentException) { return null; }
+        catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException) { return null; }
     }
 
     public static string TraceOf(string report) => ReadReport(report)?["trace"]?.GetValue<string>() ?? "";
@@ -147,20 +172,31 @@ public sealed class DesktopCrashReporter
         catch (Exception) { }
     }
 
-    // Android CrashReporter.submit: the stored report plus the current package name, POSTed as JSON.
-    public Task<SubmissionResponse> SubmitAsync(HttpClient http, string reportJson, string packageName,
-        CancellationToken token = default)
+    // The preview, clipboard and POST body share this projection of the immutable report.
+    // Never enrich an older report with hardware details from the current session.
+    public static string? SubmissionJson(string reportJson, string packageName)
     {
-        string payload;
+        if (ReadReport(reportJson) is not { } node) return null;
         try
         {
-            if (ReadReport(reportJson) is not { } node) return Task.FromResult(new SubmissionResponse(false));
             var outgoing = new JsonObject { ["packageName"] = packageName };
-            foreach (string key in new[] { "trace", "appVersion", "versionCode", "os", "arch", "ts", "breadcrumbs" })
-                outgoing[key] = node[key]?.DeepClone();
-            payload = outgoing.ToJsonString();
+            foreach (string key in new[] { "trace", "appVersion", "os", "arch", "cpuModel" })
+                if (node[key] is JsonValue field && field.TryGetValue<string>(out var text))
+                    outgoing[key] = text;
+            foreach (string key in new[] { "versionCode", "ts", "logicalCores", "totalRamBytes" })
+                if (node[key] is JsonValue field && field.TryGetValue<long>(out var number))
+                    outgoing[key] = number;
+            outgoing["breadcrumbs"] = EventTrail(node["breadcrumbs"]);
+            return outgoing.ToJsonString(PreviewFormat);
         }
-        catch (Exception) { return Task.FromResult(new SubmissionResponse(false)); }
-        return SubmissionFeedback.SubmitAsync(http, SubmissionFeedback.CrashEndpoint, payload, token);
+        // JsonNode decodes individual strings lazily, so a damaged optional field
+        // can still fail here even when the version and trace parsed successfully.
+        catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException) { return null; }
     }
+
+    public Task<SubmissionResponse> SubmitAsync(HttpClient http, string reportJson, string packageName,
+        CancellationToken token = default) =>
+        SubmissionJson(reportJson, packageName) is { } payload
+            ? SubmissionFeedback.SubmitAsync(http, SubmissionFeedback.CrashEndpoint, payload, token)
+            : Task.FromResult(new SubmissionResponse(false));
 }

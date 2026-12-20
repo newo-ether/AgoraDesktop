@@ -94,16 +94,17 @@ public sealed class FeedbackTests
         Assert.Null(reporter.PendingReport());
         Assert.Equal(Path.Combine(root, "crash", "pending.json"), reporter.PendingPath);
 
-        for (int i = 0; i < 70; i++) reporter.Note("event-" + i);
+        for (int i = 0; i < 70; i++) reporter.Note(i is < 10 or 69 ? "App.start" : "Window.opened");
+        reporter.Note("Window.opened sensitive data");
+        reporter.Note("App.start\nsensitive");
         var crumbs = reporter.Breadcrumbs;
         Assert.Equal(DesktopCrashReporter.MaxBreadcrumbs, crumbs.Count);
-        Assert.EndsWith(" event-10", crumbs[0]);
-        Assert.EndsWith(" event-69", crumbs[^1]);
-        Assert.Matches("^[0-9]{13} event-", crumbs[0]);
+        Assert.All(crumbs.SkipLast(1), item => Assert.Matches(@"^[0-9]{13} Window\.opened$", item));
+        Assert.EndsWith(" App.start", crumbs[^1]);
 
         var error = new InvalidOperationException("sensitive");
         for (int i = 0; i < 2000; i++) error = new InvalidOperationException("sensitive", error);
-        string report = reporter.Write(error);
+        string report = reporter.Write(error, default);
         var chain = DesktopCrashReporter.TraceOf(report).Split(Environment.NewLine);
         Assert.Equal(64, chain.Length);
         Assert.All(chain.Skip(1), line => Assert.Equal("Caused by: System.InvalidOperationException", line));
@@ -116,6 +117,9 @@ public sealed class FeedbackTests
         Assert.Equal(12304, rootElement.GetProperty("versionCode").GetInt64());
         Assert.False(string.IsNullOrWhiteSpace(rootElement.GetProperty("os").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(rootElement.GetProperty("arch").GetString()));
+        Assert.False(rootElement.TryGetProperty("cpuModel", out _));
+        Assert.False(rootElement.TryGetProperty("logicalCores", out _));
+        Assert.False(rootElement.TryGetProperty("totalRamBytes", out _));
         Assert.True(rootElement.GetProperty("ts").GetInt64() > 0);
         Assert.Equal(60, rootElement.GetProperty("breadcrumbs").GetArrayLength());
         Assert.Contains("InvalidOperationException", rootElement.GetProperty("trace").GetString());
@@ -137,7 +141,9 @@ public sealed class FeedbackTests
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static void TriggerCrash() => throw new FileNotFoundException("private-value", "private-path");
         var inner = Assert.Throws<FileNotFoundException>(TriggerCrash);
-        string report = reporter.Write(new InvalidOperationException("private-token", inner));
+        reporter.Note("App.start");
+        string report = reporter.Write(new InvalidOperationException("private-token", inner),
+            new DesktopCrashHardware("Test CPU", 24, 64L << 30));
         var trace = DesktopCrashReporter.TraceOf(report);
         Assert.Contains(nameof(InvalidOperationException), trace);
         Assert.Contains(nameof(FileNotFoundException), trace);
@@ -145,20 +151,54 @@ public sealed class FeedbackTests
         Assert.DoesNotContain("FeedbackTests.cs", trace);
         Assert.DoesNotContain("private-", reporter.PendingReport());
         report = report.Insert(1, "\"localInfo\":\"private-local\",");
+        string? preview = DesktopCrashReporter.SubmissionJson(report, "AgoraDesktop");
+        Assert.NotNull(preview);
         var handler = new StubHandler { Response = """{"message":{"id":"m1","title":"t","body":"b"}}""" };
         using var http = new HttpClient(handler);
         var response = await reporter.SubmitAsync(http, report, "AgoraDesktop", Token);
         Assert.True(response.Accepted);
         Assert.Equal("m1", response.Message!.Id);
         Assert.Equal(SubmissionFeedback.CrashEndpoint, handler.Uri!.ToString());
+        Assert.Equal(preview, handler.Body);
         using var payload = JsonDocument.Parse(handler.Body!);
         Assert.Equal("AgoraDesktop", payload.RootElement.GetProperty("packageName").GetString());
+        Assert.Equal("Test CPU", payload.RootElement.GetProperty("cpuModel").GetString());
+        Assert.Equal(24, payload.RootElement.GetProperty("logicalCores").GetInt32());
+        Assert.Equal(64L << 30, payload.RootElement.GetProperty("totalRamBytes").GetInt64());
+        Assert.EndsWith(" App.start", payload.RootElement.GetProperty("breadcrumbs")[0].GetString());
         Assert.Equal(trace, payload.RootElement.GetProperty("trace").GetString());
         Assert.DoesNotContain("private-", handler.Body);
         Assert.False(payload.RootElement.TryGetProperty("traceFormat", out _));
 
         var broken = await reporter.SubmitAsync(http, "not json", "AgoraDesktop", Token);
         Assert.False(broken.Accepted);
+    }
+
+    [Fact]
+    public void CrashPreviewFiltersOldFreeTextAndNeverBackfillsCurrentHardware()
+    {
+        const string report = """
+            {
+              "traceFormat":"methods-v1","trace":"System.InvalidOperationException",
+              "os":"Windows","arch":"x64","appVersion":"1.2.3","versionCode":1,"ts":123,
+              "machineName":"private-host","userId":"private-user","serial":"private-serial",
+              "cpuModel":{"model":"private-cpu"},"logicalCores":"private-cores",
+              "breadcrumbs":["1800000000000 App.start","1800000000001 Window.opened",
+                "1800000000002 App.start private-path","1800000000003 private-message",
+                "private-prefix Window.opened",{"nested":"private-data"},null]
+            }
+            """;
+        var preview = DesktopCrashReporter.SubmissionJson(report, "AgoraDesktop");
+        Assert.NotNull(preview);
+        Assert.DoesNotContain("private-", preview);
+        using var payload = JsonDocument.Parse(preview);
+        var root = payload.RootElement;
+        Assert.Equal(8, root.EnumerateObject().Count());
+        Assert.False(root.TryGetProperty("cpuModel", out _));
+        Assert.False(root.TryGetProperty("logicalCores", out _));
+        Assert.False(root.TryGetProperty("totalRamBytes", out _));
+        Assert.Equal(["1800000000000 App.start", "1800000000001 Window.opened"],
+            root.GetProperty("breadcrumbs").EnumerateArray().Select(item => item.GetString()!).ToArray());
     }
 
     [Fact]
@@ -171,9 +211,13 @@ public sealed class FeedbackTests
         File.WriteAllText(reporter.PendingPath, legacy);
         Assert.Null(reporter.PendingReport());
         Assert.Empty(DesktopCrashReporter.TraceOf(legacy));
+        Assert.Null(DesktopCrashReporter.SubmissionJson(legacy, "AgoraDesktop"));
         var handler = new StubHandler();
         using var http = new HttpClient(handler);
         Assert.False((await reporter.SubmitAsync(http, legacy, "AgoraDesktop", Token)).Accepted);
+        const string damaged = """{"traceFormat":"methods-v1","trace":"System.Exception","os":"\uD800"}""";
+        Assert.Null(DesktopCrashReporter.SubmissionJson(damaged, "AgoraDesktop"));
+        Assert.False((await reporter.SubmitAsync(http, damaged, "AgoraDesktop", Token)).Accepted);
         Assert.Null(handler.Uri);
         Assert.Equal(legacy, File.ReadAllText(reporter.PendingPath));
     }
@@ -195,7 +239,7 @@ public sealed class FeedbackTests
         File.WriteAllText(reporter.PendingPath, legacy);
         Assert.Null(reporter.PendingReport());
         Assert.False(File.Exists(reporter.PendingPath));
-        var report = reporter.Write(new Exception("private"));
+        var report = reporter.Write(new Exception("private"), default);
         Assert.Equal(report, reporter.PendingReport());
     }
 
@@ -210,7 +254,7 @@ public sealed class FeedbackTests
             GC.KeepAlive(depth);
         }
         var reporter = new DesktopCrashReporter(Path.Combine(TestStorage.Root, Guid.NewGuid().ToString("N")));
-        var trace = DesktopCrashReporter.TraceOf(reporter.Write(Assert.Throws<InvalidOperationException>(() => RecursiveFrame(1200))));
+        var trace = DesktopCrashReporter.TraceOf(reporter.Write(Assert.Throws<InvalidOperationException>(() => RecursiveFrame(1200)), default));
         var lines = trace.Split(Environment.NewLine);
         Assert.InRange(trace.Length, DesktopCrashReporter.MaxTraceChars - lines[1].Length - Environment.NewLine.Length + 1,
             DesktopCrashReporter.MaxTraceChars);
