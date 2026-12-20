@@ -13,6 +13,25 @@ public sealed record ContextPart(string Key, int Tokens)
 public sealed record ContextUsage(int TokenBudget, int SystemTokens, int ToolTokens, int MessageTokens,
     int CompactThresholdPercent, bool CompactEnabled)
 {
+    public IReadOnlyList<ContextImageEstimate> ImageEstimates { get; init; } = [];
+    public bool HasHeuristicImages => ImageEstimates.Any(image => image.Basis == ImageEstimateBasis.Heuristic);
+    public bool HasMissingImageDimensions => ImageEstimates.Any(image => image.Basis == ImageEstimateBasis.MissingDimensions);
+    public bool HasUnavailableImages => ImageEstimates.Any(image => image.Unavailable);
+    // Consecutive estimates are value snapshots. Rebuilding the same image details
+    // on another projection must not invalidate otherwise identical context usage.
+    public bool Equals(ContextUsage? other) => ReferenceEquals(this, other) || other is not null &&
+        TokenBudget == other.TokenBudget && SystemTokens == other.SystemTokens && ToolTokens == other.ToolTokens &&
+        MessageTokens == other.MessageTokens && CompactThresholdPercent == other.CompactThresholdPercent &&
+        CompactEnabled == other.CompactEnabled && ImageEstimates.SequenceEqual(other.ImageEstimates);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(HashCode.Combine(TokenBudget, SystemTokens, ToolTokens, MessageTokens, CompactThresholdPercent, CompactEnabled));
+        foreach (var image in ImageEstimates) hash.Add(image);
+        return hash.ToHashCode();
+    }
+
     public long EstimatedTokens => (long)SystemTokens + ToolTokens + MessageTokens;
     public bool OverCompactThreshold => EstimatedTokens >= ((long)TokenBudget * CompactThresholdPercent + 99) / 100;
     public double Fraction => Math.Clamp((double)EstimatedTokens / TokenBudget, 0, 1);
@@ -68,7 +87,8 @@ public sealed partial class DesktopRuntime
         var definitions = Tools(conversationId, configuration).PricingDefinitions(configuration);
         var estimate = ContextTokenEstimate.Measure(payload, definitions, resolved.ApiModel, resolved.InitialUserPrompt != null);
         return new ContextUsage(ContextBudgetFor(conversationId), estimate.System, estimate.Tools, estimate.Messages,
-            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting);
+            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting)
+            { ImageEstimates = estimate.Images };
     }
 
     // Zero-usage projection for the not-yet-priced case (no model selected), so the

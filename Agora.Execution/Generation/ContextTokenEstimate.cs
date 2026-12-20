@@ -13,7 +13,7 @@ public static class ContextTokenEstimate
     public static int CountRequest(JsonElement payload, JsonElement? tools = null) =>
         Measure(payload, tools, Text(payload, "model")).Total;
 
-    internal sealed record Estimate(int System, int Tools, long[] Rows)
+    internal sealed record Estimate(int System, int Tools, long[] Rows, IReadOnlyList<ContextImageEstimate> Images)
     {
         internal int Messages => Margin(Rows.Sum());
         internal int Total => (int)Math.Min(int.MaxValue, (long)System + Tools + Messages);
@@ -26,12 +26,13 @@ public static class ContextTokenEstimate
         var costs = ModelTokenCosts.For("provider:" + model);
         var messages = payload.GetProperty(payload.TryGetProperty("messages", out _) ? "messages" : "input");
         long[] rows = new long[messages.GetArrayLength()];
+        var images = new List<ContextImageEstimate>();
         long prompt = 0, definitions = 0;
         var pending = new Dictionary<string, long>(StringComparer.Ordinal);
         int index = 0;
         foreach (var message in messages.EnumerateArray())
         {
-            long raw = costs.PerMessage + Message(message, costs);
+            long raw = costs.PerMessage + Message(message, costs, images);
             // Compose normalizes the matching name and arguments onto the result segment.
             // Only the result row pays for its output, never the mirrored checkpoint text.
             if (message.TryGetProperty("tool_calls", out var calls))
@@ -58,11 +59,18 @@ public static class ContextTokenEstimate
         }
         int fixedTotal = Margin(prompt + definitions);
         int system = Margin(prompt);
-        return new Estimate(system, fixedTotal - system, rows);
+        return new Estimate(system, fixedTotal - system, rows, images.AsReadOnly());
     }
 
-    private static long Message(JsonElement message, ModelTokenCosts costs)
+    private static long Message(JsonElement message, ModelTokenCosts costs, List<ContextImageEstimate> images)
     {
+        int ImageTokens(JsonElement part)
+        {
+            var image = ImageTokenEstimate.Measure(part, costs);
+            images.Add(image);
+            return image.Tokens;
+        }
+
         long total = CountText(Text(message, "reasoning_content"));
         bool replayCalls = false;
         if (message.TryGetProperty("agora_gemini_parts", out var parts))
@@ -85,7 +93,7 @@ public static class ContextTokenEstimate
                     total += Text(part, "type") switch
                     {
                         "text" or "input_text" or "output_text" => CountText(Text(part, "text")),
-                        "image_url" or "input_image" => ImageTokenEstimate.Count(part, costs),
+                        "image_url" or "input_image" => ImageTokens(part),
                         _ => 0
                     };
         }

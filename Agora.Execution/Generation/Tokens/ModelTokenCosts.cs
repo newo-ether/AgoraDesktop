@@ -10,11 +10,14 @@ public sealed record ModelTokenCosts
 {
     private static readonly ModelTokenCosts Default = new(Proxy);
     private readonly Func<int, int, long> imageCost;
+    private const string ProxyRule = "unpublished-32px-patch-proxy";
+    private readonly string imageRule;
 
     private ModelTokenCosts(Func<int, int, long> imageCost, int perMessage = 8,
-        int requestOverhead = 0, int toolSetOverhead = 0)
+        int requestOverhead = 0, int toolSetOverhead = 0, string imageRule = ProxyRule)
     {
         this.imageCost = imageCost;
+        this.imageRule = imageRule;
         PerMessage = perMessage;
         RequestOverhead = requestOverhead;
         ToolSetOverhead = toolSetOverhead;
@@ -42,12 +45,12 @@ public sealed record ModelTokenCosts
         if (name.StartsWith("claude", StringComparison.Ordinal)) return Claude(name);
         if (name.StartsWith("gemini", StringComparison.Ordinal))
         {
-            if (Regex.IsMatch(name, @"^gemini-[34](?:[.-]|$)")) return new((_, _) => 1120);
-            if (Regex.IsMatch(name, @"^gemini-[12](?:[.-]|$)")) return new(GeminiCrops);
+            if (Regex.IsMatch(name, @"^gemini-[34](?:[.-]|$)")) return new((_, _) => 1120, imageRule: "gemini-3-4-unspecified-image-1120");
+            if (Regex.IsMatch(name, @"^gemini-[12](?:[.-]|$)")) return new(GeminiCrops, imageRule: "gemini-pre3-unspecified-rough-crops");
             return Default;
         }
         if (name.StartsWith("deepseek", StringComparison.Ordinal))
-            return name is "deepseek-flash" or "deepseek-v4-flash-vision-exp" ? new(DeepSeek) : Default;
+            return name is "deepseek-flash" or "deepseek-v4-flash-vision-exp" ? new(DeepSeek, imageRule: "deepseek-v41-auto-calculator-24c3fb4b") : Default;
         if (name.StartsWith("gpt-", StringComparison.Ordinal) ||
             name.StartsWith("chatgpt", StringComparison.Ordinal) || Regex.IsMatch(name, @"^o[134](?:$|[-.])"))
             return OpenAi(name);
@@ -64,6 +67,12 @@ public sealed record ModelTokenCosts
         if (width is not > 0 || height is not > 0) return 1024;
         return (int)Math.Min(int.MaxValue, imageCost(width.Value, height.Value));
     }
+
+    internal ContextImageEstimate ImageEstimate(int? width, int? height, bool unavailable = false) =>
+        width is > 0 && height is > 0
+            ? new(Image(width, height), imageRule == ProxyRule ? ImageEstimateBasis.Heuristic : ImageEstimateBasis.Documented,
+                imageRule, unavailable)
+            : new(Image(null, null), ImageEstimateBasis.MissingDimensions, "missing-dimensions-reservation", unavailable);
 
     private static long Blocks(int edge, int block) => (edge + (long)block - 1) / block;
 
@@ -90,8 +99,10 @@ public sealed record ModelTokenCosts
         } : 675;
         bool highResolution = major > 4 || major == 4 && minor >= 7;
         return highResolution
-            ? new((w, h) => ClaudePatches(w, h, 2576, 4784), toolSetOverhead: overhead)
-            : new((w, h) => ClaudePatches(w, h, 1568, 1568), toolSetOverhead: overhead);
+            ? new((w, h) => ClaudePatches(w, h, 2576, 4784), toolSetOverhead: overhead,
+                imageRule: "claude-high_resolution-automatic-28px-patch")
+            : new((w, h) => ClaudePatches(w, h, 1568, 1568), toolSetOverhead: overhead,
+                imageRule: "claude-standard-automatic-28px-patch");
     }
 
     // Anthropic automatic sizing fits the padded edge and the patch count simultaneously.
@@ -119,21 +130,22 @@ public sealed record ModelTokenCosts
     {
         // Only exact names and dated snapshots inherit a sizing rule.
         string id = Regex.Replace(name, @"-[0-9]{4}-[0-9]{2}-[0-9]{2}$", "");
-        Func<int, int, long> cost = id switch
+        static ModelTokenCosts Price(Func<int, int, long> cost, string rule) =>
+            new(cost, perMessage: 3, requestOverhead: 3, imageRule: rule);
+        return id switch
         {
             "gpt-6-astra" or "gpt-5.6-sol" or "gpt-5.6-terra" or "gpt-5.6-luna"
-                => (w, h) => OpenAiPatches(w, h, 65535, null, 1.2),
-            "gpt-5.5" => (w, h) => OpenAiPatches(w, h, 6000, 10000, 1.2),
-            "gpt-5.4" or "gpt-5.4-mini" or "gpt-5.4-nano" => (w, h) => OpenAiPatches(w, h, 2048, 2500, 1.2),
-            "gpt-5.2" => (w, h) => OpenAiPatches(w, h, 2048, 6144, 1.2),
-            "gpt-4.1-mini" => (w, h) => OpenAiPatches(w, h, 2048, 6144, 1.62),
-            "gpt-4o-mini" => (w, h) => OpenAiTiles(w, h, 2833, 5667),
-            "gpt-4o" or "gpt-4.1" => (w, h) => OpenAiTiles(w, h, 85, 170),
-            "gpt-5.1" or "gpt-5" => (w, h) => OpenAiTiles(w, h, 70, 140),
-            "o1" or "o1-pro" or "o3" => (w, h) => OpenAiTiles(w, h, 75, 150),
-            _ => Proxy
+                => Price((w, h) => OpenAiPatches(w, h, 65535, null, 1.2), "openai-original-auto-65535-30000-reject"),
+            "gpt-5.5" => Price((w, h) => OpenAiPatches(w, h, 6000, 10000, 1.2), "openai-5.5-original-auto"),
+            "gpt-5.4" or "gpt-5.4-mini" or "gpt-5.4-nano" => Price((w, h) => OpenAiPatches(w, h, 2048, 2500, 1.2), "openai-5.4-high-auto"),
+            "gpt-5.2" => Price((w, h) => OpenAiPatches(w, h, 2048, 6144, 1.2), "openai-5.2-auto"),
+            "gpt-4.1-mini" => Price((w, h) => OpenAiPatches(w, h, 2048, 6144, 1.62), "openai-4.1-mini-auto"),
+            "gpt-4o-mini" => Price((w, h) => OpenAiTiles(w, h, 2833, 5667), "openai-4o-mini-auto"),
+            "gpt-4o" or "gpt-4.1" => Price((w, h) => OpenAiTiles(w, h, 85, 170), "openai-4o-4.1-auto"),
+            "gpt-5.1" or "gpt-5" => Price((w, h) => OpenAiTiles(w, h, 70, 140), "openai-5-5.1-auto"),
+            "o1" or "o1-pro" or "o3" => Price((w, h) => OpenAiTiles(w, h, 75, 150), "openai-o1-o3-auto"),
+            _ => Price(Proxy, ProxyRule)
         };
-        return new(cost, perMessage: 3, requestOverhead: 3);
     }
 
     private static (int Long, int Short) FitEdges(int width, int height, int limit)
