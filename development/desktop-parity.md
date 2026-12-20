@@ -27,6 +27,20 @@ Horizontal scrolling defers a streaming redraw until the gesture ends. Publish
 the latest pending content and retain formula delimiters in the selection.
 New text fades in over 500 ms.
 
+### Images, links and attachments
+
+Chat and thought panels reserve a square up to 300 logical pixels wide for a
+Markdown image. An image keeps its place during loading and retry. The viewer
+can page between loaded images in the same answer. Native chat and authenticated
+WebUI use the same stored snapshots. Restrict sources to public HTTP(S), authorized
+Conch resources and managed media in scope. Only activate links on a click.
+Dragging a selection across a link must leave it unopened.
+
+File drops into the Windows chat use the same draft owner, epoch and attachment
+delivery settings as the file picker. Keep originals in place. Prefer files when
+the same drop also contains a bitmap. Leave text dragging to the editor. The
+thumbnail remove control is an 18-unit circle with a centered 10-unit cross.
+
 ### Interactive HTML
 
 The Windows renderer uses the WebView2 Runtime installed on the machine.
@@ -38,6 +52,12 @@ browser. Save exports the original HTML. Share copies an HTML file to the Window
 clipboard on explicit confirmation. The temporary file is removed when the
 clipboard changes or the window is hidden or closed.
 
+Clip the live browser to the 24-unit card corners. Inside a scrollable document
+the browser consumes the wheel until it reaches an edge. Forward the next
+vertical wheel movement to the chat. During chat scrolling, draw the captured
+frame in the Avalonia layout and resume the live browser after 90 ms at rest.
+Full-screen previews keep their own scrolling and an 8-unit outer inset.
+
 Each card has a new synthetic HTTPS origin. The generated frame has an opaque
 origin, permits scripts and has no native bridge. The host filters resource
 requests and limits static libraries and map tiles to the Android allowlist.
@@ -48,6 +68,13 @@ Quoted image references can use existing managed raster copies in the current
 branch through the displayed message. The preview never invokes a shell.
 Card-specific image URLs expire on disposal. Local image responses omit CORS
 access. Exported HTML keeps the original references, which require Agora.
+
+## WebUI synchronization
+
+The new-chat sync switch stays in the open menu and shows the target device.
+For saved conversations, project the visible rows' delivery status independently
+of the activity indicator. Generation, unread and pending interactions share one
+slot. Changing the delivery glyph must keep the spinner mounted.
 
 ## Verification
 
@@ -66,4 +93,8 @@ controls from its state.
 
 Only the recognized legacy desktop crash envelope is retired from the pending
 report slot. Preserve unknown formats. The current diagnostic stack uses whole
-method frames and a bounded exception chain.
+method frames and a bounded exception chain. Before submission, the user can
+inspect and copy the exact JSON body. Include the app and OS versions,
+architecture, known event tags and timestamps, and available CPU model,
+logical core count and total physical RAM. Never backfill hardware on old
+reports. Send only after the user explicitly chooses to submit.
