@@ -198,7 +198,7 @@ public partial class MainWindow
 
     private void InitializeAccountSubscription()
     {
-        foreach (string name in new[] { ChatGptAccount.ProviderDisplayName, DeepSeekAccount.ProviderDisplayName })
+        foreach (string name in new[] { ChatGptAccount.ProviderDisplayName, DeepSeekAccount.ProviderDisplayName, OpenCodeAccount.ProviderDisplayName })
             _accountSignedIn[name] = _runtime.GetAccount(name)?.SignedIn == true;
         _runtime.AccountStateChanged += OnAccountStateChanged;
     }

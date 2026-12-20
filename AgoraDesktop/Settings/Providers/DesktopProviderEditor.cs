@@ -398,7 +398,14 @@ internal sealed class DesktopProviderEditor
             : state.SignedIn
                 ? state.Account ?? UiText.Get("Signed in")
                 : UiText.Get("Not signed in");
-        accountSupporting!.Text = state.Error ?? UiText.Get(state.SignedIn ? "Signed in" : "Sign in with your account in the browser. No API key needed.");
+        accountSupporting!.Text = state switch
+        {
+            { Error: { } errorText } => UiText.Get(errorText),
+            { DeviceCode: { } code } => string.Format(CultureInfo.CurrentCulture, UiText.Get("Enter code {0}"), code),
+            { SignedIn: true } => UiText.Get("Signed in"),
+            _ when account is OpenCodeAccount => UiText.Get("Sign in with an OpenCode Go subscription."),
+            _ => UiText.Get("Sign in with your account in the browser. No API key needed.")
+        };
         bool error = state.Error is not null;
         if (accountSupportingError != error)
         {
