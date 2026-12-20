@@ -25,6 +25,7 @@ public partial class MainWindow
         if (_graph is null || ConversationSwitching || _threadSearch is not null) return;
         var search = new WebConversationSearchBar();
         _threadSearch = search;
+        foreach (var markdown in _markdownBodies.Values) markdown.HtmlSearchActive = true;
         _topBarTransition!.Change(true, ReducedMotion, () =>
         {
             Grid.SetColumnSpan(search, 3); TopBar.Children.Add(search);
@@ -42,6 +43,8 @@ public partial class MainWindow
         if (_threadSearch is not { } search) return;
         ++_threadRevision; _threadSearch = null; _threadMatches = []; _threadMatch = -1; _threadSearchSignature = "";
         _messageScrollMotion?.Release();
+        RememberReadingAnchor();
+        QueueMessageWindow();
         PaintThreadSearch();
         _topBarTransition!.Change(false, ReducedMotion, () =>
         {
@@ -96,11 +99,16 @@ public partial class MainWindow
             .Where(value => value.Bounds is { } bounds && bounds.Bottom > top && bounds.Top < bottom)
             .OrderBy(value => Math.Abs(value.Bounds!.Value.Center.Y - center)).FirstOrDefault((null, -1));
         if (visible.Index >= 0) return visible.Index;
-        var rows = MessageColumn.Children.OfType<WebMessageEntrance>().ToArray();
-        int anchor = rows.Select((row, index) => (Distance: Math.Abs((row.TranslatePoint(default, MessageScroll)?.Y ?? 0) + row.Bounds.Height / 2 - center), Index: index))
-            .OrderBy(value => value.Distance).Select(value => value.Index).FirstOrDefault();
-        return _threadMatches.Select((match, index) => (Index: index, Distance: Math.Abs(Array.FindIndex(rows, row => (string?)row.Tag == match.MessageId) - anchor)))
-            .OrderBy(value => value.Distance).First().Index;
+        // Logical distance remains meaningful across unloaded gaps and page boundaries.
+        if (_graph is null) return 0;
+        var nearest = MessageColumn.Children.OfType<WebMessageEntrance>()
+            .MinBy(row => Math.Abs((row.TranslatePoint(default, MessageScroll)?.Y ?? 0) + row.Bounds.Height / 2 - center));
+        if (nearest?.Tag is not string id) return 0;
+        var indices = Agora.Execution.DesktopRuntime.SelectedMessages(_graph)
+            .Select((row, index) => (row.Id, index)).ToDictionary(pair => pair.Id, pair => pair.index);
+        int anchor = indices.GetValueOrDefault(id);
+        return _threadMatches.Select((match, index) => (Index: index, Distance: Math.Abs(indices.GetValueOrDefault(match.MessageId) - anchor)))
+            .MinBy(value => value.Distance).Index;
     }
 
     private void SelectThreadMatch(int index, bool initial)
@@ -115,6 +123,7 @@ public partial class MainWindow
         if (_threadMatch < 0 || _threadMatch >= _threadMatches.Count) return;
         var match = _threadMatches[_threadMatch];
         if (_messagePages.Target(match.MessageId)) RenderGraph();
+        else QueueMessageWindow();
         _messageScrollMotion?.SeekSearch(() =>
         {
             if (_threadSearch is null || ConversationSwitching) return null;
@@ -162,6 +171,7 @@ public partial class MainWindow
 
     private void PaintThreadSearch()
     {
+        foreach (var markdown in _markdownBodies.Values) markdown.HtmlSearchActive = _threadSearch is not null;
         string? active = _threadMatch >= 0 && _threadMatch < _threadMatches.Count ? _threadMatches[_threadMatch].Key : null;
         foreach (var row in _messageRows.Keys)
         {

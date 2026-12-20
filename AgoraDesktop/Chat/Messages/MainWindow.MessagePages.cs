@@ -25,6 +25,7 @@ public partial class MainWindow
 
     private void InitializeMessagePages()
     {
+        InitializeMessageWindow();
         // Include the gutters outside the centered message column. Mouse movement
         // and scrolling under a stationary pointer use the same vertical range.
         double? pointerY = null;
@@ -152,7 +153,7 @@ public partial class MainWindow
             }
             if (revision==_pageRevision) MessageScroll.Offset=new Vector(MessageScroll.Offset.X,target);
         }
-        finally { if (revision==_pageRevision) _changingMessagePage=false; }
+        finally { if (revision==_pageRevision) { _changingMessagePage=false; QueueMessageWindow(); } }
     }
 
     private async void TryPageAtEdge()

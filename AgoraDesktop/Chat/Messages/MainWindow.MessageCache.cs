@@ -96,6 +96,7 @@ public partial class MainWindow
             var control = new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id };
             var cached = (row, control);
             _messageRows[row.Id] = cached;
+            control.SizeChanged += (_, _) => QueueMessageWindow();
             _messageRowFlags[row.Id] = (continuation, turnTail);
             foreach (var host in control.GetLogicalDescendants().OfType<StackPanel>().Where(element => element.Name == "MessageActionsHost"))
                 UpdateMessageActions(host, row);
@@ -162,7 +163,12 @@ public partial class MainWindow
         var key = (row.Id, segment);
         if (!_markdownBodies.TryGetValue(key, out var view))
         {
-            _markdownBodies.Add(key, view = new MarkdownView());
+            _markdownBodies.Add(key, view = new MarkdownView
+            {
+                AllowHtmlPreview = row.Role == StoredMessageRole.Model,
+                HtmlImages = PreviewImagesFor(row.Id),
+                HtmlSearchActive = _threadSearch is not null
+            });
             view.Rendered += PaintThreadSearch;
         }
         if (view.Parent is Panel parent) parent.Children.Remove(view);
@@ -298,8 +304,23 @@ public partial class MainWindow
                 }
             }
         }
-        var liveIds = rows.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var stale in _messageRows.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageRows.Remove(stale);
+        UpdateChatTitle();
+        RefreshLoopBackdrop();
+        SetMessageWindow(rows);
+        RealizeMessageRows(rows, pageAnchor, viewportOnly: false);
+    }
+
+    private void RealizeMessageRows(StoredMessage[] rows, (string Id, double Offset)? pageAnchor, bool viewportOnly)
+    {
+        var indices = WindowIndices(pageAnchor, viewportOnly);
+        if (viewportOnly && _realizedIndices.SequenceEqual(indices)) return;
+        _realizedIndices = indices;
+        var liveIds = indices.Select(i => rows[i].Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var stale in _messageRows.Keys.Where(id => !liveIds.Contains(id)).ToArray())
+        {
+            SaveHorizontalPositions(stale, _messageRows[stale].Control);
+            _messageRows.Remove(stale);
+        }
         foreach (var stale in _markdownBodies.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _markdownBodies.Remove(stale);
         foreach (var stale in _messageActionHosts.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageActionHosts.Remove(stale);
         foreach (var stale in _messageRowFlags.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageRowFlags.Remove(stale);
@@ -307,8 +328,6 @@ public partial class MainWindow
         foreach (var stale in _infoGroups.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoGroups.Remove(stale);
         foreach (var stale in _infoCards.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoCards.Remove(stale);
         foreach (var stale in _infoItems.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoItems.Remove(stale);
-        UpdateChatTitle();
-        RefreshLoopBackdrop();
         var newestUser = rows.LastOrDefault(row => row.Role == StoredMessageRole.User);
         bool generating = _graph?.Runs.Any(run => run.IsLive) == true;
         bool sent = _entranceSends.Contains(_conversationId);
@@ -316,18 +335,15 @@ public partial class MainWindow
             _branchVisual is null && !_submitting.Contains(_conversationId);
         bool commandsChanged = _messageCommandsReady != commandsReady;
         _messageCommandsReady = commandsReady;
-        // A fresh page (opening a conversation) has no cached rows to preserve.
-        // Attach the whole batch once instead of inserting each control at index 0..n.
-        bool freshPage = _branchVisual is null && rows.Length > 0 && rows.All(row => !_messageRows.ContainsKey(row.Id));
-        if (freshPage && rows.Length > FreshMountThreshold)
+        if (!VirtualPage && _branchVisual is null && rows.Length > FreshMountThreshold &&
+            rows.All(row => !_messageRows.ContainsKey(row.Id)))
         {
             StartFreshMount(rows, newestUser, generating, sent);
             return;
         }
-        var freshRows = freshPage ? new List<Control>(rows.Length) : null;
         static bool IsModelTurnRow(StoredMessage candidate) =>
             candidate.Role == StoredMessageRole.Model && !candidate.Id.StartsWith("compact_", StringComparison.Ordinal);
-        for (int index = 0; index < rows.Length; index++)
+        foreach (int index in indices)
         {
             var row = rows[index];
             bool opaque = row.Payload.Element.TryGetProperty("segments", out var rowSegments) &&
@@ -350,6 +366,8 @@ public partial class MainWindow
                         _branchVisual?.TargetUser is { } target && row.ParentId == target);
                 cached = (row, new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id });
                 _messageRows[row.Id] = cached;
+                cached.Control.SizeChanged += (_, _) => QueueMessageWindow();
+                RestoreHorizontalPositions(row.Id, cached.Control);
                 _messageRowFlags[row.Id] = (continuation, turnTail);
             }
             else
@@ -372,19 +390,6 @@ public partial class MainWindow
                     _messageRowFlags[row.Id] = (continuation, turnTail);
                 }
             }
-            if (freshRows is not null)
-            {
-                freshRows.Add(cached.Control);
-            }
-            else
-            {
-                int existing = MessageColumn.Children.IndexOf(cached.Control);
-                if (existing != index)
-                {
-                    if (existing >= 0) MessageColumn.Children.RemoveAt(existing);
-                    MessageColumn.Children.Insert(index, cached.Control);
-                }
-            }
             // Actions capture the current graph; preserving text never preserves a stale write target.
             // Rebuilding strips on every stream delta destroys the hovered button and its pointer
             // state, so refresh them only when the row or the command surface changed.
@@ -396,34 +401,22 @@ public partial class MainWindow
                     edit.IsEnabled = MessageCommandsEnabled(row);
             }
         }
-        // Leave retained rows attached across deltas. Removing and reattaching
-        // the outgoing suffix restarts child visuals and invalidates its layout.
-        var retainedRows = _branchVisual?.Outgoing;
-        if (freshRows is not null)
+        PresentWindow(indices);
+        if (!viewportOnly && _messageScrollMotion is { } scroll)
         {
-            MessageColumn.Children.Clear();
-            MessageColumn.Children.AddRange(freshRows);
-        }
-        else
-        {
-            for (int i = MessageColumn.Children.Count - 1; i >= rows.Length; i--)
-            {
-                var child = MessageColumn.Children[i];
-                if (child is WebMessageEntrance old && retainedRows?.Contains(old) == true) continue;
-                if (child == _pageAnchorRoom) continue;
-                MessageColumn.Children.RemoveAt(i);
-            }
-        }
-        if (_messageScrollMotion is { } scroll)
-        {
-            if (_pageAnchorRoom.Parent is null) MessageColumn.Children.Add(_pageAnchorRoom);
             var anchor = rows.LastOrDefault(row => row.Role == StoredMessageRole.User || row.Id.StartsWith("compact_", StringComparison.Ordinal));
             scroll.Synchronize(_conversationId, anchor is null ? null : _messageRows[anchor.Id].Control, rows.Length > 0, _loadingConversation,
                 _branchVisual is not null || _messagePages.HasNewer || _changingMessagePage || pageAnchor is not null || ConversationSwitching && !_loadingConversation,
                 _messagePages.HasNewer);
         }
         ApplyContextRollout(_retainedContextIds);
+        if (viewportOnly)
+        {
+            if (_threadSearch != null) PaintThreadSearch();
+            return;
+        }
         RestorePageAnchor(pageAnchor);
+        QueueMessageWindow();
         if (_branchVisual is { TargetUser: { } presented, UserVisual: { } retained } pending &&
             _messageRows.TryGetValue(presented, out var actual) && ReferenceEquals(actual.Control, retained.Control) && actual.Row.Id == presented)
             pending.Presented.TrySetResult(true);
