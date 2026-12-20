@@ -32,8 +32,7 @@ public sealed class AttachmentDeliveryTests
         runtime.Settings.Update(root => root["localShellEnabled"] = true);
         foreach (var (type, suffix) in new[] { ("image", "png"), ("pdf", "pdf"), ("video", "mp4"), ("file", "txt") })
         {
-            Assert.False(runtime.AttachmentAsFile(type));
-            runtime.ConfigureAttachmentAsFile(type, true);
+            Assert.True(runtime.AttachmentAsFile(type));
             string source = Path.Combine(paths.Root, "example." + suffix);
             await File.WriteAllTextAsync(source, "private content " + type, Token);
             await runtime.AddComposerFilesAsync("new", [source], Token);
@@ -111,6 +110,26 @@ public sealed class AttachmentDeliveryTests
         Assert.Null(runtime.ReadComposerDraft("new").Attachments.Single().Text);
     }
 
+    [Fact]
+    public async Task ExplicitEmbedSurvivesRestartWithoutChangingOtherFileDefaults()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using (var first = new DesktopRuntime(paths))
+        {
+            first.ConfigureAttachmentAsFile("file", false);
+        }
+        await using var runtime = new DesktopRuntime(paths);
+        Assert.False(runtime.AttachmentAsFile("file"));
+        foreach (var type in new[] { "image", "video", "pdf" })
+            Assert.True(runtime.AttachmentAsFile(type));
+        runtime.Settings.Update(root => root["localShellEnabled"] = true);
+        string source = Path.Combine(paths.Root, "notes.txt");
+        await File.WriteAllTextAsync(source, "hello", Token);
+        await runtime.AddComposerFilesAsync("new", [source], Token);
+        Assert.False(runtime.ReadComposerDraft("new").Attachments.Single().AsFile);
+        Assert.Equal("\n\n--- File: notes.txt ---\nhello", await SendAsync(runtime));
+    }
+
     [Theory]
     [InlineData("localShellEnabled")]
     [InlineData("shellEnabled")]
@@ -119,7 +138,7 @@ public sealed class AttachmentDeliveryTests
     {
         var paths = DesktopRuntimeTests.Paths();
         await using var runtime = new DesktopRuntime(paths);
-        runtime.ConfigureAttachmentAsFile("file", true);
+        Assert.True(runtime.AttachmentAsFile("file"));
         Assert.False(runtime.LocalShellEnabled);
         runtime.Settings.Update(root => root["localShellEnabled"] = true);
         string source = Path.Combine(paths.Root, "notes.txt");

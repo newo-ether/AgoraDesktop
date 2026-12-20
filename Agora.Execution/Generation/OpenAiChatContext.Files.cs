@@ -9,7 +9,7 @@ public sealed partial class DesktopRuntime
         ? "attachmentAsFile_" + type : throw new ArgumentOutOfRangeException(nameof(type));
 
     public bool AttachmentAsFile(string type) =>
-        Settings.Read().Element.TryGetProperty(DeliveryKey(type), out var value) && value.ValueKind == JsonValueKind.True;
+        !Settings.Read().Element.TryGetProperty(DeliveryKey(type), out var value) || value.ValueKind == JsonValueKind.True;
 
     public void ConfigureAttachmentAsFile(string type, bool asFile) =>
         Settings.Update(root => root[DeliveryKey(type)] = asFile);

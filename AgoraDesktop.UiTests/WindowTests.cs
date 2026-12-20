@@ -412,13 +412,18 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => Lookup<Button>("SettingsNavgeneration") is { IsEffectivelyVisible: true }, "Generation navigation");
         Click("SettingsNavgeneration");
         await UntilAsync(() => Lookup<Button>("AttachmentDelivery_image") is { IsEffectivelyVisible: true }, "Attachment defaults");
-        foreach (var (kind, label) in new[] { ("image", "Embed Image"), ("video", "Embed Frames"), ("pdf", "Embed Pages"), ("file", "Embed Text") })
-            Check(Find<TextBlock>("AttachmentDelivery_" + kind + "Value").Text == label, kind + " defaults to embedded");
+        foreach (var kind in new[] { "image", "video", "pdf", "file" })
+            Check(Find<TextBlock>("AttachmentDelivery_" + kind + "Value").Text == "As File", kind + " defaults to file delivery");
+        Click("AttachmentDelivery_image");
+        await UntilAsync(() => Lookup<Button>("AttachmentDelivery_imageEmbed") is { IsEffectivelyVisible: true }, "Image delivery menu");
+        Click("AttachmentDelivery_imageEmbed");
+        await UntilAsync(() => Lookup<TextBlock>("AttachmentDelivery_imageValue") is { Text: "Embed Image" }, "Embed image applied");
+        Check(!runtime.AttachmentAsFile("image") && runtime.AttachmentAsFile("video"), "delivery preferences are independent");
         Click("AttachmentDelivery_image");
         await UntilAsync(() => Lookup<Button>("AttachmentDelivery_imageFile") is { IsEffectivelyVisible: true }, "File delivery menu");
         Click("AttachmentDelivery_imageFile");
         await UntilAsync(() => Lookup<TextBlock>("AttachmentDelivery_imageValue") is { Text: "As File" }, "File delivery applied");
-        Check(runtime.AttachmentAsFile("image") && !runtime.AttachmentAsFile("video"), "delivery preferences are independent");
+        Check(runtime.AttachmentAsFile("image"), "file delivery preference restored");
     }
 
     private async Task AboutAsync()
