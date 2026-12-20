@@ -132,7 +132,9 @@ the older session format cannot exchange chats with the updated application.
   thought segments and compact history. It supports up to 1,024 unique managed
   files per root, 128 MiB per file and 512 MiB in total. It automatically
   transfers eligible files after consent. An external URI cannot authorize
-  reading an arbitrary file. Missing managed files can block a root. Separate
+  reading an arbitrary file. When a managed file with a known digest is
+  missing, its transfer remains pending while later messages can still sync.
+  An unresolved reference without a digest can block export. Separate
   subagent conversations, automation ownership and active workers remain local.
   New shares and edits preserve tool arguments and results, including paths
   or secrets embedded in the text. Runtime logs, independent credentials and
@@ -189,7 +191,10 @@ individual binding before acknowledging a cached digest or serving data.
 
 Each root advertises a scope object ID and an edit object ID. The receiver
 requests both or returns a cached applied receipt for an unchanged digest
-still bound to the pair. The sender rechecks the grant before transfer.
+still bound to the pair. When local export detects a missing managed file,
+discard that root's cached receipt even if the peer's edit ID has not changed.
+The next identical offer can then supply the lost bytes. The sender rechecks
+the grant before transfer.
 The receiver checks both signatures, object IDs, owner, signer, audience,
 root, format and graph. State 1 is returned after a successful store commit
 or verified duplicate. A rejected root remains pending. A new transport
@@ -268,7 +273,10 @@ A full tree uses the format 1 row layout with a
 nullable UTF-8 detail byte string appended to each message, a leading
 version 2 and a final ordered list of file digest and size pairs. Details
 use allowlisted JSON with portable message links and media references
-of the form `agora-media:<sha256>`. File paths stay inside the local adapter.
+of the form `agora-media:<sha256>`. Managed storage paths stay inside the local
+adapter. Paths written into arguments, results or other trace text are literal
+content and survive unchanged, as required by the
+[native trace invariant](crdt-sync.md#native-agent-trace-invariant).
 Rows sort by portable ID and files by digest. The serialized tree is at most
 16 MiB. Individual transport frames still have a 1 MiB maximum.
 
