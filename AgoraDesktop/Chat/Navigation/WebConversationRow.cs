@@ -57,7 +57,8 @@ public sealed class WebConversationRow : Grid
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Tag = id };
         More = MaterialControls.IconButton("ConversationMore", "Options",
-            new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(RoundedIcons.MoreVert) }, 40);
+            new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(RoundedIcons.MoreVert) }, 32);
+        More.Margin = new Thickness(0, 0, 4, 0);
         More.HorizontalAlignment = HorizontalAlignment.Right;
         More.VerticalAlignment = VerticalAlignment.Center;
         More.Opacity = 0;

@@ -71,6 +71,11 @@ internal sealed partial class WindowTests
     private static void VerifyDrawerStatusLayout()
     {
         var row = new WebConversationRow("layout", () => { }, _ => { }, true);
+        row.Measure(new Size(300, 44));
+        row.Arrange(new Rect(0, 0, 300, 44));
+        Check(row.More.Bounds == new Rect(264, 6, 32, 32) && row.More.CornerRadius == new CornerRadius(16),
+            "Drawer options ripple is inset 4px from the capsule top, bottom and end");
+        Check(row.More.Content is WebIcon { Width: 20, Height: 20 }, "Drawer options keeps the 20px WebUI glyph");
         var body = (Grid)row.Row.Content!;
         var icon = body.GetVisualDescendants().OfType<WebIcon>().Single(t => t.Name == "ConversationSyncStatus");
         foreach (var (status, generating, unread, interaction, used) in new[]
