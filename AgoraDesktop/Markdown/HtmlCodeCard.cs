@@ -120,6 +120,16 @@ internal sealed class HtmlCodeCard : Border
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
             Title = "HTML", RequestedThemeVariant = owner.ActualThemeVariant
         };
+        // Owned windows have their own resource scope. Carry the actual user palette,
+        // including custom and AMOLED colors, into the browser and its toolbar.
+        void SyncTheme(object? sender, EventArgs e)
+        {
+            dialog.RequestedThemeVariant = owner.ActualThemeVariant;
+            foreach (var role in DesktopPalette.RoleNames)
+                if (this.TryFindResource(role, owner.ActualThemeVariant, out var brush)) dialog.Resources[role] = brush;
+        }
+        SyncTheme(owner, EventArgs.Empty);
+        owner.ActualThemeVariantChanged += SyncTheme;
         dialog.Bind(Window.BackgroundProperty, this.GetResourceObservable("Surface"));
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0), Children =
         {
@@ -131,7 +141,11 @@ internal sealed class HtmlCodeCard : Border
         Grid.SetRow(canvas, 1);
         panel.Children.Add(canvas);
         dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) dialog.Close(); };
-        dialog.Closed += (_, _) => _dialog = null;
+        dialog.Closed += (_, _) =>
+        {
+            owner.ActualThemeVariantChanged -= SyncTheme;
+            _dialog = null;
+        };
         _ = dialog.ShowDialog(owner);
         dialog.Activate();
     }

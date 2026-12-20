@@ -4,6 +4,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop.UiTests;
@@ -35,7 +37,10 @@ internal sealed partial class WindowTests
         await CheckPreviewAssetsAsync();
         var view = new MarkdownView { AllowHtmlPreview = true };
         var viewer = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var window = new Window { Width = 440, Height = 550, ShowInTaskbar = false, Content = viewer };
+        var window = new Window { Width = 440, Height = 550, ShowInTaskbar = false, Content = viewer,
+            RequestedThemeVariant = ThemeVariant.Dark };
+        window.Resources["Surface"] = new SolidColorBrush(Color.Parse("#102132"));
+        window.Resources["OnSurface"] = new SolidColorBrush(Color.Parse("#F0E1D2"));
         window.Show();
         window.Activate();
         try
@@ -52,7 +57,6 @@ internal sealed partial class WindowTests
             HtmlCanvas? Canvas() => Child<HtmlCanvas>("HtmlPreviewCanvas");
             async Task<HtmlCanvas> Loaded()
             {
-                window.UpdateLayout();
                 var canvas = Canvas() ?? throw new InvalidDataException("No HTML canvas");
                 var start = Environment.TickCount64;
                 while (!canvas.Ready && canvas.Failure == null && Environment.TickCount64 - start < 24000)
@@ -137,7 +141,6 @@ internal sealed partial class WindowTests
             await Task.Delay(120);
             var dialog = window.OwnedWindows.Single();
             var fullscreen = dialog.GetVisualDescendants().OfType<HtmlCanvas>().Single();
-            dialog.UpdateLayout();
             Console.WriteLine($"Fullscreen {dialog.ClientSize} bounds {fullscreen.Bounds} active {dialog.IsActive} visible {fullscreen.IsEffectivelyVisible} showing {fullscreen.Hosting}");
             var since = Environment.TickCount64;
             while (!fullscreen.Ready && fullscreen.Failure == null && Environment.TickCount64 - since < 23500)
@@ -151,9 +154,28 @@ internal sealed partial class WindowTests
             Check(commands.SequenceEqual(["HtmlReload", "HtmlSaveHTML", "HtmlClose"]), "Fullscreen only offers reload, save and close");
             dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HtmlClose")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            window.Activate();
             manual = await Loaded();
             Check(!fullscreen.Hosting, "Closing fullscreen returns to inline preview");
+            Check(manual.Live && await manual.EvaluateFixtureAsync("document.querySelector('#label').textContent") == "\"after\"",
+                "Closing fullscreen restores the inline document without forced activation");
+            Action("FullScreen")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var second = window.OwnedWindows.Single();
+            var next = second.GetVisualDescendants().OfType<HtmlCanvas>().Single();
+            await CheckPreviewTheme(next, true);
+            window.RequestedThemeVariant = ThemeVariant.Light;
+            await CheckPreviewTheme(next, false);
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            await CheckPreviewTheme(next, true);
+            second.Close();
+            await CheckPreviewTheme(await Loaded(), true);
+            window.WindowState = WindowState.Minimized;
+            await Task.Delay(250);
+            Check(!manual.Hosting, "Minimizing the chat releases the browser");
+            window.WindowState = WindowState.Normal;
+            window.Activate();
+            await CheckPreviewTheme(await Loaded(), true);
+            window.RequestedThemeVariant = ThemeVariant.Light;
+            await CheckPreviewTheme(manual, false);
             Action("Source")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Canvas() == null && !manual.Hosting, "Source releases the active browser");
             await Render(start + "\n~~~", true);
@@ -176,6 +198,25 @@ internal sealed partial class WindowTests
             Count++;
             return Task.FromResult(new HttpResponseMessage(Code) { Content = new StringContent("script", null, Mime) });
         }
+    }
+
+    private static async Task CheckPreviewTheme(HtmlCanvas canvas, bool dark)
+    {
+        const string script = """
+            [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color,
+             matchMedia('(prefers-color-scheme: dark)').matches, document.getElementById('label').textContent].join('|')
+            """;
+        var start = Environment.TickCount64;
+        string actual = "inactive";
+        do
+        {
+            await Task.Delay(60);
+            if (!canvas.Live || !canvas.Ready) continue;
+            actual = await canvas.EvaluateFixtureAsync(script);
+            if (actual == $"\"rgb(16, 33, 50)|rgb(240, 225, 210)|{(dark ? "true" : "false")}|after\"") break;
+        } while (canvas.Failure == null && Environment.TickCount64 - start < 8500);
+        Check(actual == $"\"rgb(16, 33, 50)|rgb(240, 225, 210)|{(dark ? "true" : "false")}|after\"",
+            $"Preview paints using the owner palette and dark={dark} ({actual}, {canvas.Failure})");
     }
 
     private static async Task CheckPreviewAssetsAsync()

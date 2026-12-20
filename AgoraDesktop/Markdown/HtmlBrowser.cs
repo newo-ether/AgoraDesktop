@@ -16,6 +16,8 @@ internal sealed partial class HtmlBrowser : IDisposable
     private static Task<CoreWebView2Environment>? _environment;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HtmlPreviewResources _resources;
+    private readonly bool _dark;
+    private readonly System.Drawing.Color _background;
     private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Action _failure;
     private readonly Action<Uri> _external;
@@ -38,10 +40,13 @@ internal sealed partial class HtmlBrowser : IDisposable
     private (System.Drawing.Rectangle Bounds, int Radius)? _shape;
     internal nint Host => _host;
 
-    internal HtmlBrowser(nint parent, string html, string background, string foreground, Action failure,
+    internal HtmlBrowser(nint parent, string html, Avalonia.Media.Color background, Avalonia.Media.Color foreground, bool dark, Action failure,
         Action<Uri> external, HtmlImageSet? images = null)
     {
-        _resources = new HtmlPreviewResources(html, background, foreground, images: images);
+        _dark = dark;
+        static string Css(Avalonia.Media.Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        _background = System.Drawing.Color.FromArgb(background.R, background.G, background.B);
+        _resources = new HtmlPreviewResources(html, Css(background), Css(foreground), images: images, dark: dark);
         _failure = failure;
         _external = external;
         _host = CreateWindowEx(0, "Static", "", 0x46000000, 0, 0, 1, 1, parent, 0, 0, 0);
@@ -76,6 +81,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         _controller = controller;
         Stage = "settings";
         controller.IsVisible = false;
+        controller.DefaultBackgroundColor = _background;
         controller.AllowExternalDrop = false;
         controller.Bounds = _bounds;
         var web = controller.CoreWebView2;
@@ -132,6 +138,9 @@ internal sealed partial class HtmlBrowser : IDisposable
             "if(globalThis.chrome) Object.defineProperty(chrome,'webview',{value:undefined,configurable:false});");
         token.ThrowIfCancellationRequested();
         await web.CallDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":true,\"cancel\":true}");
+        await web.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia",
+            _dark ? """{"features":[{"name":"prefers-color-scheme","value":"dark"}]}"""
+                  : """{"features":[{"name":"prefers-color-scheme","value":"light"}]}""");
         if (wheel != null) await InstallWheelAsync(web, wheel);
         token.ThrowIfCancellationRequested();
         Stage = "navigation";

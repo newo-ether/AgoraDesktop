@@ -33,6 +33,7 @@ internal sealed class HtmlPreviewResources : IDisposable
     public readonly string Root = $"https://{Guid.NewGuid():N}.invalid/";
     public string Frame => Root + "frame";
     private readonly string _value, _background, _foreground;
+    private readonly string _colorScheme;
     private int _attempts, _consumed;
     private readonly SemaphoreSlim _permits = new(4);
     private readonly HttpClient _client;
@@ -42,7 +43,7 @@ internal sealed class HtmlPreviewResources : IDisposable
     private volatile bool _disposed;
 
     public HtmlPreviewResources(string value, string background, string foreground, HttpMessageHandler? testHandler = null,
-        HtmlImageSet? images = null)
+        HtmlImageSet? images = null, bool dark = false)
     {
         if (value.Length > MaxSource) throw new InvalidDataException();
         _mediaRoot = images?.Root;
@@ -57,6 +58,7 @@ internal sealed class HtmlPreviewResources : IDisposable
             return tokens[key] = url;
         });
         _background = background; _foreground = foreground;
+        _colorScheme = dark ? "dark" : "light";
         _client = new HttpClient(testHandler ?? new SocketsHttpHandler
         {
             UseProxy = false, UseCookies = false, AllowAutoRedirect = false,
@@ -75,7 +77,8 @@ internal sealed class HtmlPreviewResources : IDisposable
               "body{padding:12px;box-sizing:border-box}img,canvas,svg{max-width:100%}</style>" + _value;
         var policy = root ? $"default-src 'none'; frame-src {Frame}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
             : _imageFiles.Count == 0 ? ContentPolicy : ContentPolicy.Replace("img-src ", $"img-src {Root}image/ ", StringComparison.Ordinal);
-        return new(Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>" + content),
+        return new(Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>" +
+            $"<meta name=color-scheme content={_colorScheme}>" + content),
             Headers + ConnectionPolicy + "Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: " + policy);
     }
 

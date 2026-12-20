@@ -8,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -30,12 +31,20 @@ internal sealed class HtmlCanvas : Grid
     private readonly Pointer _wheelPointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
     private ScrollViewer? _parent;
     private bool _capturing;
+    private bool _updateQueued;
+    private (Color Background, Color Foreground, bool Dark) _palette;
 
     public HtmlCanvas(string value, HtmlImageSet? images = null)
     {
         _value = value;
         _images = images;
         Name = "HtmlPreviewCanvas";
+        this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
+        ActualThemeVariantChanged += ScheduleUpdate;
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BackgroundProperty || e.Property == IsVisibleProperty) ScheduleUpdate(this, EventArgs.Empty);
+        };
         _spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         _label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
         _loader = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -52,16 +61,21 @@ internal sealed class HtmlCanvas : Grid
             if (TopLevel.GetTopLevel(this) is not Window window) return;
             _window = window;
             _parent = this.FindAncestorOfType<ScrollViewer>();
-            window.Activated += Update;
+            window.Opened += ScheduleUpdate;
+            window.Activated += ScheduleUpdate;
+            window.PropertyChanged += WindowChanged;
             window.Deactivated += Suspend;
             window.LayoutUpdated += Update;
             EffectiveViewportChanged += ViewportChanged;
             Update(null, EventArgs.Empty);
+            ScheduleUpdate(this, EventArgs.Empty);
         };
         DetachedFromVisualTree += (_, _) =>
         {
             if (_window is not { } window) return;
-            window.Activated -= Update;
+            window.Opened -= ScheduleUpdate;
+            window.Activated -= ScheduleUpdate;
+            window.PropertyChanged -= WindowChanged;
             window.Deactivated -= Suspend;
             window.LayoutUpdated -= Update;
             EffectiveViewportChanged -= ViewportChanged;
@@ -69,6 +83,25 @@ internal sealed class HtmlCanvas : Grid
             _parent = null;
             Stop();
         };
+    }
+
+    private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty || e.Property == Window.IsActiveProperty)
+            ScheduleUpdate(sender, EventArgs.Empty);
+    }
+
+    // Activation can arrive before Avalonia publishes IsActive and the final client size.
+    // A static document may never see another layout pass after that notification.
+    private void ScheduleUpdate(object? sender, EventArgs e)
+    {
+        if (_window == null || _updateQueued) return;
+        _updateQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _updateQueued = false;
+            if (_window != null) Update(null, EventArgs.Empty);
+        }, DispatcherPriority.Loaded);
     }
 
     private void Suspend(object? sender, EventArgs e) => Stop();
@@ -141,9 +174,9 @@ internal sealed class HtmlCanvas : Grid
         _label.Text = UiText.Get("Preview unavailable");
     }
 
-    private string BrushColor(string role, string fallback) =>
+    private Color BrushColor(string role, Color fallback) =>
         this.TryFindResource(role, ActualThemeVariant, out var value) && value is ISolidColorBrush brush
-            ? $"#{brush.Color.R:X2}{brush.Color.G:X2}{brush.Color.B:X2}" : fallback;
+            ? brush.Color : fallback;
 
     private void Update(object? sender, EventArgs args)
     {
@@ -167,6 +200,13 @@ internal sealed class HtmlCanvas : Grid
         if (clip.Width < 1 || clip.Height < 1) { Stop(); return; }
         double scale = window.RenderScaling;
         bool menu = window is MainWindow { HtmlMenuVisible: true };
+        var palette = (BrushColor("Surface", Colors.White), BrushColor("OnSurface", Color.FromRgb(22, 22, 22)),
+            ActualThemeVariant == ThemeVariant.Dark);
+        if (_palette != palette)
+        {
+            _palette = palette;
+            if (_browser != null) Stop();
+        }
         if (_placed == (view, clip, scale) && _menuVisible == menu) return;
         bool moving = Ready && _parent != null && _placed is { } old && old.View.Position != view.Position;
         _menuVisible = menu;
@@ -177,8 +217,8 @@ internal sealed class HtmlCanvas : Grid
             {
                 if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { } handle)
                 { Fail(); return; }
-                _browser = new HtmlBrowser(handle.Handle, _value, BrushColor("Surface", "#ffffff"),
-                    BrushColor("OnSurface", "#161616"), Fail, OpenExternal, _images);
+                _browser = new HtmlBrowser(handle.Handle, _value, _palette.Background,
+                    _palette.Foreground, _palette.Dark, Fail, OpenExternal, _images);
                 _browser.Position(view, clip, scale);
                 _ = StartAsync(_browser);
             }
