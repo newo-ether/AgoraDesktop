@@ -134,6 +134,15 @@ public sealed partial class SqliteConversationStore
 
     private bool DeleteConversationTree(Microsoft.Data.Sqlite.SqliteTransaction transaction, string conversationId)
     {
+        var cleanup = StageConversationDeletion(transaction, conversationId);
+        CommitChange(transaction, conversationId);
+        cleanup();
+        return true;
+    }
+
+    // Files and in-memory drafts are reclaimed only after the whole batch has committed.
+    private Action StageConversationDeletion(Microsoft.Data.Sqlite.SqliteTransaction transaction, string conversationId)
+    {
         Execute(transaction, "PRAGMA defer_foreign_keys=ON");
         var ids = AgentIds(transaction, conversationId).Append(conversationId).ToHashSet(StringComparer.Ordinal);
         var media = RemoveDrafts(transaction, ids);
@@ -150,11 +159,12 @@ public sealed partial class SqliteConversationStore
                 Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$id", ("$id", id));
             Execute(transaction, "DELETE FROM conversations WHERE id=$id", ("$id", id));
         }
-        CommitChange(transaction, conversationId);
-        foreach (string owner in draftEpochs.Keys)
-            if (OwnedDraft(owner, ids)) draftEpochs.TryRemove(owner, out _);
-        foreach (string id in ids) queuedMedia.Remove(id);
-        ReclaimMedia(media);
-        return true;
+        return () =>
+        {
+            foreach (string owner in draftEpochs.Keys)
+                if (OwnedDraft(owner, ids)) draftEpochs.TryRemove(owner, out _);
+            foreach (string id in ids) queuedMedia.Remove(id);
+            ReclaimMedia(media);
+        };
     }
 }
