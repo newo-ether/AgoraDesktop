@@ -38,14 +38,14 @@ public sealed class ProviderImageContextTests
                 var chat = payload.GetProperty("messages")[0].GetProperty("content");
                 Assert.Equal("question", chat[0].GetProperty("text").GetString());
                 Assert.Equal("data:image/png;base64," + expected, chat[1].GetProperty("image_url").GetProperty("url").GetString());
-                Assert.Equal("next", chat[2].GetProperty("text").GetString());
+                Assert.Equal("next", payload.GetProperty("messages")[1].GetProperty("content").GetString());
                 break;
             case ProviderProtocol.OpenAiResponses:
                 var response = payload.GetProperty("input")[0].GetProperty("content");
                 Assert.Equal("input_text", response[0].GetProperty("type").GetString());
                 Assert.Equal("data:image/png;base64," + expected, response[1].GetProperty("image_url").GetString());
                 Assert.Equal("auto", response[1].GetProperty("detail").GetString());
-                Assert.Equal("next", response[2].GetProperty("text").GetString());
+                Assert.Equal("next", payload.GetProperty("input")[1].GetProperty("content").GetString());
                 break;
             case ProviderProtocol.Anthropic:
                 var anthropic = payload.GetProperty("messages")[0].GetProperty("content");
@@ -62,7 +62,8 @@ public sealed class ProviderImageContextTests
                 break;
             case ProviderProtocol.Ollama:
                 var ollama = payload.GetProperty("messages")[0];
-                Assert.Equal("question\n\nnext", ollama.GetProperty("content").GetString());
+                Assert.Equal("question", ollama.GetProperty("content").GetString());
+                Assert.Equal("next", payload.GetProperty("messages")[1].GetProperty("content").GetString());
                 Assert.Equal(expected, Assert.Single(ollama.GetProperty("images").EnumerateArray()).GetString());
                 break;
         }

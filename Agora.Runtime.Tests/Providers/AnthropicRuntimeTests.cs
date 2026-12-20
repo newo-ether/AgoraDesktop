@@ -53,7 +53,8 @@ public sealed class AnthropicRuntimeTests
         var switched = await OpenAiChatContext.CompileAsync(graph, toolResult.Id,
             new OpenAiChatConfiguration(server.Endpoint, "another-model", options: config.Options, protocol: ProviderProtocol.Anthropic), TestContext.Current.CancellationToken);
         Assert.DoesNotContain("opaque-signature", switched.Payload.GetRawText());
-        Assert.Contains("Archived tool result", switched.Payload.GetRawText());
+        Assert.Contains("Archived activity record 1 used the capability named", switched.Payload.GetRawText());
+        Assert.Contains("Its stored output data was", switched.Payload.GetRawText());
         Assert.DoesNotContain("\"type\":\"tool_use\"", switched.Payload.GetRawText());
         Assert.Equal(1, Assert.Single(graph.Runs).CurrentPass);
     }

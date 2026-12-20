@@ -31,6 +31,7 @@ public sealed partial class OpenAiChatConfiguration
             ToolsDisabled = ToolsDisabled, OutputTextProjection = OutputTextProjection, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
     }
 
+    internal string ErrorLanguage { get; set; } = "en";
     internal bool ReplayReasoning { get; set; }
     public bool ResponsesApi => Protocol == ProviderProtocol.OpenAiResponses;
     private readonly Func<CancellationToken, ValueTask<string?>> systemPrompt;

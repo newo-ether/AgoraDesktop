@@ -42,8 +42,8 @@ public sealed class OpenAiChatContextTests
             request.Payload.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("content").GetString()));
         Assert.Equal("summary", compact.Payload.Element.GetProperty("text").GetString());
         var continueRequest = await OpenAiChatContext.CompileAsync(graph, "compact_ok", Configuration(), TestContext.Current.CancellationToken);
-        Assert.Equal("<context_summary>\nsummary\n</context_summary>\n\nPlease continue.",
-            continueRequest.Payload.GetProperty("messages")[0].GetProperty("content").GetString());
+        Assert.Equal(new[] { "<context_summary>\nsummary\n</context_summary>", "Please continue." },
+            continueRequest.Payload.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("content").GetString()));
     }
 
     [Fact]
@@ -72,27 +72,52 @@ public sealed class OpenAiChatContextTests
     }
 
     [Fact]
-    public async Task FailedAssistantGetsTerminalErrorOnSameTurnAndOrdinaryRolesMerge()
+    public async Task TerminalNoticePrecedesNextUserOutsideAnyTemplates()
     {
         var graph = Graph(Row("u", null, StoredMessageRole.User, "one"), Row("u2", "u", StoredMessageRole.User, "two"),
-            Row("a", "u2", StoredMessageRole.Model, "partial", StoredMessageStatus.Error),
+            new StoredMessage("a", "c", "u2", "r", 2, StoredMessageRole.Model, StoredMessageStatus.Error, 1,
+                payload: new JsonObjectPayload("""{"text":"partial","segments":[{"type":"error","content":"first"},{"type":"error","content":"connection reset"}]}""")),
             Row("next", "a", StoredMessageRole.User, "continue"));
-        var request = await OpenAiChatContext.CompileAsync(graph, "next", Configuration(), TestContext.Current.CancellationToken);
+        var config = Configuration().WithPromptProjection(_ => ValueTask.FromResult(
+            new CompiledPrompt(null, "<user>", "</user>", "<answer>", "</answer>")));
+        var request = await OpenAiChatContext.CompileAsync(graph, "next", config, TestContext.Current.CancellationToken);
         var history = request.Payload.GetProperty("messages");
-        Assert.Equal(3, history.GetArrayLength());
-        Assert.Equal("one\n\ntwo", history[0].GetProperty("content").GetString());
-        Assert.Contains("Generation failed.", history[1].GetProperty("content").GetString());
-        Assert.StartsWith("partial", history[1].GetProperty("content").GetString());
+        Assert.Equal(new[] { "user", "user", "assistant", "user", "user" },
+            history.EnumerateArray().Select(m => m.GetProperty("role").GetString()));
+        Assert.Equal(new[] { "<user>one</user>", "<user>two</user>", "<answer>partial</answer>",
+            "<generation_interrupted reason=\"error\">\n" + GenerationErrorText.Normalize("en", "connection reset") +
+            "\n</generation_interrupted>", "<user>continue</user>" },
+            history.EnumerateArray().Select(m => m.GetProperty("content").GetString()));
     }
 
     [Fact]
-    public async Task IncompleteToolHistoryIsRejectedAndUnownedImagesBecomePlaceholders()
+    public async Task TrailingLegacyErrorAndEmptyStopShareOnlyOneApiNotice()
+    {
+        var graph = Graph(Row("u", null, StoredMessageRole.User, "input"),
+            Row("a", "u", StoredMessageRole.Model, " \n", StoredMessageStatus.Stopped),
+            Row("b", "a", StoredMessageRole.Error, "unknown host", StoredMessageStatus.Error));
+        var config = Configuration();
+        config.ErrorLanguage = "zh";
+        var result = await OpenAiChatContext.CompileAsync(graph, "b", config, TestContext.Current.CancellationToken);
+        var history = result.Payload.GetProperty("messages");
+        Assert.Equal(2, history.GetArrayLength());
+        Assert.Equal("user", history[1].GetProperty("role").GetString());
+        Assert.Equal("<generation_interrupted reason=\"stopped\" />\n\n<generation_interrupted reason=\"error\">\n" +
+            GenerationErrorText.Normalize("zh", "unknown host") + "\n</generation_interrupted>", history[1].GetProperty("content").GetString());
+        Assert.Equal("unknown host", graph.Messages.Last().Payload.Element.GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task IncompleteToolHistoryIsInertAndUnownedImagesBecomePlaceholders()
     {
         var graph = Graph(Row("u", null, StoredMessageRole.User, "input"),
             Tool("a", "u", StoredMessageRole.Model,
                 "{\"segments\":[{\"type\":\"tool\",\"toolCallId\":\"call\",\"toolName\":\"read\",\"toolArgs\":\"{}\"}]}"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => OpenAiChatContext.CompileAsync(graph, "a", Configuration(),
-            TestContext.Current.CancellationToken));
+        var projected = await OpenAiChatContext.CompileAsync(graph, "a", Configuration(), TestContext.Current.CancellationToken);
+        var archive = projected.Payload.GetProperty("messages")[1];
+        Assert.Equal("user", archive.GetProperty("role").GetString());
+        Assert.Contains("Archived activity record 1 used the capability named read", archive.GetProperty("content").GetString());
+        Assert.DoesNotContain("tool_calls", projected.Payload.GetRawText());
         var images = Graph(Tool("image", null, StoredMessageRole.User, "{\"text\":\"image\",\"images\":[\"private-file\"]}"));
         var request = await OpenAiChatContext.CompileAsync(images, "image", Configuration(), TestContext.Current.CancellationToken);
         var parts = request.Payload.GetProperty("messages")[0].GetProperty("content");
@@ -145,11 +170,13 @@ public sealed class OpenAiChatContextTests
             Row("next", "a", StoredMessageRole.User, "continue"));
         var request = await OpenAiChatContext.CompileAsync(graph, "next", Configuration(), TestContext.Current.CancellationToken);
         var history = request.Payload.GetProperty("messages");
-        Assert.Equal(new[] { "user", "assistant", "user" }, history.EnumerateArray().Select(m => m.GetProperty("role").GetString()));
-        Assert.False(history[1].TryGetProperty("tool_calls", out _));
-        Assert.Contains("unfinished", history[1].GetProperty("content").GetString());
-        Assert.Contains("complete failure detail", history[1].GetProperty("content").GetString());
-        Assert.DoesNotContain("toolResult", history[1].GetProperty("content").GetString());
+        Assert.Equal(new[] { "user", "assistant", "user", "user", "user" }, history.EnumerateArray().Select(m => m.GetProperty("role").GetString()));
+        Assert.DoesNotContain("tool_calls", request.Payload.GetRawText());
+        Assert.Equal("partial", history[1].GetProperty("content").GetString());
+        Assert.Contains("used the capability named read", history[2].GetProperty("content").GetString());
+        Assert.Contains(GenerationErrorText.Normalize("en", "complete failure detail"), history[3].GetProperty("content").GetString());
+        Assert.DoesNotContain("toolResult", request.Payload.GetRawText());
+        Assert.Contains("unfinished", interrupted.Payload.Json);
         Assert.Equal(status, interrupted.Status);
     }
 
@@ -161,7 +188,7 @@ public sealed class OpenAiChatContextTests
             Row("sibling", "u2", StoredMessageRole.Model, "unselected"), Row("next", "a2", StoredMessageRole.User, "continue"));
         var configuration = Configuration();
         var request = await OpenAiChatContext.CompileAsync(graph, "next", configuration, TestContext.Current.CancellationToken);
-        Assert.Equal(new[] { "one\n\ntwo", "answer\n\nmore", "continue" },
+        Assert.Equal(new[] { "one", "two", "answer\n\nmore", "continue" },
             request.Payload.GetProperty("messages").EnumerateArray().Select(row => row.GetProperty("content").GetString()));
         var retained = await OpenAiChatContext.RetainedMessageIdsAsync(graph, "next", configuration,
             JsonSerializer.SerializeToElement(Array.Empty<object>()), TestContext.Current.CancellationToken);

@@ -61,6 +61,7 @@ public sealed partial class DesktopRuntime
         var request = new DirectSendRequest(conversationId, JsonObjectPayload.Empty, configuration.Model, boundary.Id,
             boundary.RunId, expectedSelections: graph.MessageSelections, outputMessageId: id,
             persistInput: false, touchConversation: !automatic, replaceOutput: target);
+        output.ErrorLanguage = resolved.ErrorLanguage;
         output.ReplayReasoning = preserveSystemPrompt && resolved.ReplayReasoning;
         output.CompactPlanJson = resolved.Plan?.Capture(ReadPlan(graph.Conversation));
         // Preserve the same tool definitions for a same-model compact. Execution remains prohibited

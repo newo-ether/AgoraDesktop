@@ -28,6 +28,8 @@ public sealed partial class DesktopRuntime
             ResolveVoicePromptAsync(configuration, conversationId, token, promptId))
             .WithMediaRoot(Path.Combine(Paths.Root, "media"))), conversationId);
         result.ReplayReasoning = ReplayReasoning;
+        result.ErrorLanguage = ToolStrings.Language(Settings.Read().Element.TryGetProperty("appLanguage", out var language)
+            && language.ValueKind == System.Text.Json.JsonValueKind.String ? language.GetString() : null);
         if (conversationId != null)
             result.LocalFilesAvailable = () => CanLinkAttachments(conversationId);
         return result;

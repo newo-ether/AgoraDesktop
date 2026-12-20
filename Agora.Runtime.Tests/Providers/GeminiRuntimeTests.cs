@@ -54,7 +54,8 @@ public sealed class GeminiRuntimeTests
         var toolResult = graph.Messages.Single(row => row.Id.StartsWith("result_", StringComparison.Ordinal));
         var switched = await OpenAiChatContext.CompileAsync(graph, toolResult.Id,
             new OpenAiChatConfiguration(server.Endpoint, "gemini-3-another", protocol: ProviderProtocol.Gemini), TestContext.Current.CancellationToken);
-        Assert.Contains("Archived tool result", switched.Payload.GetRawText());
+        Assert.Contains("Archived activity record 1 used the capability named", switched.Payload.GetRawText());
+        Assert.Contains("Its stored output data was", switched.Payload.GetRawText());
         Assert.DoesNotContain("opaque-gemini", switched.Payload.GetRawText());
         Assert.DoesNotContain("functionCall", switched.Payload.GetRawText());
     }

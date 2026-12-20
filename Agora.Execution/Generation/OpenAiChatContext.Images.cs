@@ -9,7 +9,7 @@ public static partial class OpenAiChatContext
         CancellationToken token, bool estimateOnly, string row, SavedImageDescriptions? descriptions)
     {
         var content = new JsonArray();
-        if (text.Length != 0) content.Add(new JsonObject { ["type"] = "text", ["text"] = text });
+        if (!string.IsNullOrWhiteSpace(text)) content.Add(new JsonObject { ["type"] = "text", ["text"] = text });
         void AddDescription(string description) => content.Add(new JsonObject
             { ["type"] = "text", ["text"] = "[Image description]\n" + description });
         for (int index = 0; index < images.GetArrayLength(); index++)
