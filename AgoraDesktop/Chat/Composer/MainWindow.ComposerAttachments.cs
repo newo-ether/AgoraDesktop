@@ -34,6 +34,7 @@ public partial class MainWindow
     {
         _runtime.ConfigureImagePreparer(_runtime.PrepareDraftImageAsync);
         DraftInput.PastingFromClipboard += ComposerPasting;
+        InitializeAttachmentDrop();
         _runtime.ComposerDraftChanged += OnComposerDraftChanged;
         Closed += (_, _) => _runtime.ComposerDraftChanged -= OnComposerDraftChanged;
     }

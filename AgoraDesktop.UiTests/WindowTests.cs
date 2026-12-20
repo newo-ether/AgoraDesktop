@@ -130,6 +130,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 if (!narrow) await tests.IdleSpinnersAsync();
                 await tests.ComposerAsync();
                 tests.CheckComposerEdges();
+                await tests.ComposerDropAsync(runtime);
                 await tests.TextFieldMenuAsync();
                 await tests.ThoughtAsync();
                 await tests.CompactAsync(narrow);

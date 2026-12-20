@@ -52,9 +52,10 @@ internal sealed class WebComposerAttachmentTile : Grid
         Grid.SetRow(_caption, 1); Children.Add(_caption);
         _caption.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
         _remove = new MaterialButton { Name = "RemoveComposerAttachment", Tag = id, Width = 18, Height = 18, CornerRadius = new CornerRadius(9),
+            MinWidth = 0, MinHeight = 0, Padding = default, ClipToBounds = true,
             Background = new SolidColorBrush(Color.FromArgb(204, 0, 0, 0)), Foreground = Brushes.White,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -5, -5, 0),
-            Content = new WebIcon { Data = StreamGeometry.Parse("M18.3 5.71 C17.91 5.32 17.28 5.32 16.89 5.71 L12 10.59 L7.11 5.7 C6.72 5.31 6.09 5.31 5.7 5.7 C5.31 6.09 5.31 6.72 5.7 7.11 L10.59 12 L5.7 16.89 C5.31 17.28 5.31 17.91 5.7 18.3 C6.09 18.69 6.72 18.69 7.11 18.3 L12 13.41 L16.89 18.3 C17.28 18.69 17.91 18.69 18.3 18.3 C18.69 17.91 18.69 17.28 18.3 16.89 L13.41 12 L18.3 7.11 C18.68 6.73 18.68 6.09 18.3 5.71 z"), Width = 10, Height = 10 } };
+            Content = new WebIcon { Data = StreamGeometry.Parse(WebChatIcons.Close), Viewport = 24, Width = 10, Height = 10 } };
         _remove.Click += (_, _) => remove();
         AutomationProperties.SetName(_remove, "Remove"); Children.Add(_remove);
         _clock = new FrameTimer(this, Advance);

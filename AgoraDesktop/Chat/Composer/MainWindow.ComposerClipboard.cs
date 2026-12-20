@@ -13,6 +13,54 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private void InitializeAttachmentDrop()
+    {
+        // Empty parts of a new chat also need a hit surface. The drawer and dialogs are siblings.
+        Chat.Background ??= Avalonia.Media.Brushes.Transparent;
+        DragDrop.SetAllowDrop(Chat, true);
+        Chat.AddHandler(DragDrop.DragEnterEvent, ComposerFileDrag, handledEventsToo: true);
+        Chat.AddHandler(DragDrop.DragOverEvent, ComposerFileDrag, handledEventsToo: true);
+        Chat.AddHandler(DragDrop.DropEvent, ComposerFileDrag, handledEventsToo: true);
+    }
+
+    private async void ComposerFileDrag(object? sender, DragEventArgs e)
+    {
+        bool dropping = e.RoutedEvent == DragDrop.DropEvent;
+        try
+        {
+            bool files = e.DataTransfer.Contains(DataFormat.File);
+            if (!files && !e.DataTransfer.Contains(DataFormat.Bitmap)) return;
+            e.Handled = true;
+            bool allowed = !_closingRuntime && !_windowClosed && ActiveOverlay == null && !ConversationSwitching &&
+                !ComposerLocked && AttachButton.IsEffectivelyEnabled && AttachButton.IsEffectivelyVisible;
+            e.DragEffects = allowed ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
+            if (e.DragEffects == DragDropEffects.None || !dropping) return;
+
+            // Consume the platform transfer before the first await. A file may also advertise a bitmap.
+            string owner = _draftOwner;
+            if (files)
+            {
+                var paths = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>()
+                    .Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+                if (paths is not { Length: > 0 }) { e.DragEffects = DragDropEffects.None; return; }
+                await _runtime.AddComposerFilesAsync(owner, paths);
+            }
+            else if (e.DataTransfer.TryGetValue(DataFormat.Bitmap) is { } image)
+            {
+                using var bytes = new MemoryStream();
+                image.Save(bytes, PngBitmapEncoderOptions.Default);
+                bytes.Position = 0;
+                await _runtime.AddComposerImageAsync(owner, "Image.png", bytes);
+            }
+            else e.DragEffects = DragDropEffects.None;
+        }
+        catch (Exception error)
+        {
+            if (!_windowClosed && dropping)
+                Notice("Could not import attachment: " + error.GetType().Name);
+        }
+    }
+
     private void ComposerPasting(object? sender, RoutedEventArgs e)
     {
         if (_windowClosed || ComposerLocked || Clipboard is null) return;
