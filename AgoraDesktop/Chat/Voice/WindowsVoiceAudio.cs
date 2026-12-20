@@ -28,16 +28,21 @@ internal static class WindowsVoiceAudio
     }
 
     // Silent until an explicit recording action. Input and output samples are never written to a temp file.
-    public static async Task CaptureAsync(string device, Func<byte[], bool> onFrame, CancellationToken token)
+    public static Task CaptureAsync(string device, Func<byte[], bool> onFrame, CancellationToken token) =>
+        CaptureAsync(device, (frame, _) => onFrame(frame), token, () => 0);
+
+    public static async Task CaptureAsync(string device, Func<byte[], int, bool> onFrame, CancellationToken token,
+        Func<int> captureEpoch)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         token.ThrowIfCancellationRequested();
         using var mic = new WaveInEvent { DeviceNumber = Device(device), BufferMilliseconds = VoiceAudio.FrameMilliseconds,
             NumberOfBuffers = 4, WaveFormat = new WaveFormat(VoiceAudio.Rate, 16, 1) };
-        var frames = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(64) { SingleReader = true, SingleWriter = true });
+        var frames = Channel.CreateBounded<(byte[] Data, int Epoch)>(new BoundedChannelOptions(64) { SingleReader = true, SingleWriter = true });
         mic.DataAvailable += (_, e) =>
         {
-            if (!frames.Writer.TryWrite(e.Buffer.AsSpan(0, e.BytesRecorded).ToArray()))
+            int epoch = captureEpoch();
+            if (!frames.Writer.TryWrite((e.Buffer.AsSpan(0, e.BytesRecorded).ToArray(), epoch)))
                 frames.Writer.TryComplete(new IOException("Audio input interrupted."));
         };
         mic.RecordingStopped += (_, e) => frames.Writer.TryComplete(e.Exception);
@@ -46,8 +51,11 @@ internal static class WindowsVoiceAudio
         {
             var frame = new byte[VoiceAudio.FrameBytes];
             int filled = 0;
-            await foreach (var chunk in frames.Reader.ReadAllAsync(token).ConfigureAwait(false))
+            int frameEpoch = captureEpoch();
+            await foreach (var (chunk, epoch) in frames.Reader.ReadAllAsync(token).ConfigureAwait(false))
             {
+                if (epoch != captureEpoch()) continue;
+                if (epoch != frameEpoch) { filled = 0; frameEpoch = epoch; }
                 for (int i = 0; i < chunk.Length;)
                 {
                     int count = Math.Min(frame.Length - filled, chunk.Length - i);
@@ -55,7 +63,7 @@ internal static class WindowsVoiceAudio
                     filled += count; i += count;
                     if (filled != frame.Length) continue;
                     token.ThrowIfCancellationRequested();
-                    if (!onFrame(frame)) return;
+                    if (!onFrame(frame, epoch)) return;
                     filled = 0;
                 }
             }
@@ -143,12 +151,97 @@ internal static class WindowsVoiceAudio
             : VoiceAudio.Wave(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), 24000);
     }
 
-    public static async Task PlayAsync(byte[] wave, CancellationToken token, Func<bool>? hold = null)
+    internal delegate void Spectrum(ReadOnlySpan<byte> pcm, int rate, bool playback);
+
+    private sealed class MeteredProvider(IWaveProvider source, Spectrum update) : IWaveProvider
+    {
+        public WaveFormat WaveFormat => source.WaveFormat;
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            int length = source.Read(buffer, offset, count);
+            if (length > 0 && WaveFormat is { BitsPerSample: 16, Channels: 1, Encoding: WaveFormatEncoding.Pcm })
+                update(buffer.AsSpan(offset, length), WaveFormat.SampleRate, true);
+            return length;
+        }
+    }
+
+    public static async Task PlayAsync(byte[] wave, CancellationToken token, Func<bool>? hold = null, Spectrum? spectrum = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         token.ThrowIfCancellationRequested();
         using var source = new MemoryStream(wave, false);
         using var reader = new WaveFileReader(source);
+        await PlayProviderAsync(reader, token, hold, spectrum).ConfigureAwait(false);
+    }
+
+    // Fetch at most one sentence ahead. A raw PCM response feeds a bounded playout buffer
+    // while later packets are still in flight; a WAV retains its declared sample rate.
+    public static async Task SpeakAsync(DesktopRuntime runtime, VoiceProfile profile, string text,
+        Task previous, Action playing, Func<bool> hold, Spectrum spectrum, CancellationToken token)
+    {
+        if (!profile.Cloud)
+        {
+            var wave = await SynthesizeAsync(runtime, profile, text, token).ConfigureAwait(false);
+            await previous.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            playing();
+            await PlayAsync(wave, token, hold, spectrum).ConfigureAwait(false);
+            return;
+        }
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        BufferedWaveProvider? pcm = null;
+        Task? playback = null;
+        var stream = runtime.SynthesizeSpeechAsync(profile, text, stop.Token);
+        try
+        {
+            await foreach (var packet in VoiceSpeechStream.ReadAsync(stream, stop.Token).ConfigureAwait(false))
+            {
+                if (pcm == null)
+                {
+                    await previous.ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    playing();
+                    if (packet.IsWave)
+                    {
+                        await PlayAsync(packet.Data, token, hold, spectrum).ConfigureAwait(false);
+                        return;
+                    }
+                    pcm = new BufferedWaveProvider(new WaveFormat(24000, 16, 1))
+                    {
+                        BufferDuration = TimeSpan.FromSeconds(1),
+                        ReadFully = true
+                    };
+                }
+                int offset = 0;
+                while (offset < packet.Data.Length)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (playback?.IsCompleted == true)
+                    {
+                        await playback.ConfigureAwait(false);
+                        throw new IOException("Audio output stopped.");
+                    }
+                    int count = Math.Min(pcm.BufferLength - pcm.BufferedBytes, packet.Data.Length - offset) & ~1;
+                    if (count == 0) { await Task.Delay(15, token).ConfigureAwait(false); continue; }
+                    pcm.AddSamples(packet.Data, offset, count);
+                    offset += count;
+                    playback ??= PlayProviderAsync(pcm, stop.Token, hold, spectrum);
+                }
+            }
+            if (pcm != null) pcm.ReadFully = false;
+            if (playback != null) await playback.ConfigureAwait(false);
+        }
+        finally
+        {
+            stop.Cancel();
+            if (playback != null) await playback.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private static async Task PlayProviderAsync(IWaveProvider reader, CancellationToken token,
+        Func<bool>? hold, Spectrum? spectrum)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         using var player = new WaveOutEvent { DesiredLatency = 90 };
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         player.PlaybackStopped += (_, e) =>
@@ -156,7 +249,9 @@ internal static class WindowsVoiceAudio
             if (e.Exception is { } error) done.TrySetException(error);
             else done.TrySetResult();
         };
-        player.Init(reader);
+        player.Init(spectrum == null ? reader : new MeteredProvider(reader, spectrum));
+        while (hold?.Invoke() == true) await Task.Delay(30, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         player.Play();
         try
         {
