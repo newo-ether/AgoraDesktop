@@ -114,7 +114,7 @@ internal sealed partial class WebBrowserSession
             });
         }
         int fileIndex = 0;
-        foreach (var file in metadata.Where(item => Text(item, "type") == "file"))
+        foreach (var file in metadata.Where(item => Text(item, "type") == "file" || OpenAiChatContext.IsFileReference(item)))
         {
             string? text = Text(file, "text_content");
             entries.Add(new

@@ -46,7 +46,6 @@ public sealed partial class DesktopRuntime
         AddComposerAttachmentsAsync(owner, sources, "file", token);
     private Task AddComposerAttachmentsAsync(string owner, IEnumerable<string> sources, string type, CancellationToken token)
     {
-        if (type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
         long epoch = Store.CaptureDraftEpoch(owner);
         var initialPair = Store.NewChatSync.DefaultPair;
         return Task.Run(async () =>
@@ -63,7 +62,6 @@ public sealed partial class DesktopRuntime
 
     public Task AddComposerImageAsync(string owner, string fileName, Stream content, CancellationToken token = default)
     {
-        if (imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
         return StageComposerAttachmentAsync(owner, Path.GetFileName(fileName), content, "image", token);
     }
 
@@ -71,7 +69,8 @@ public sealed partial class DesktopRuntime
     {
         epoch ??= Store.CaptureDraftEpoch(owner);
         initialPair ??= Store.NewChatSync.DefaultPair;
-        if (type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
+        bool asFile = AttachmentAsFile(type) && CanLinkAttachments(owner);
+        if (!asFile && type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
         string id = Guid.NewGuid().ToString("N");
         string directory = Path.Combine(Paths.Root, "media", "drafts", id); Directory.CreateDirectory(directory);
         string staged = Path.Combine(directory, "source" + Path.GetExtension(fileName));
@@ -89,11 +88,13 @@ public sealed partial class DesktopRuntime
                 output.Flush(flushToDisk: true);
             }
             token.ThrowIfCancellationRequested();
-            var item = new DraftAttachment(id, fileName, staged, null, "processing", Type: type);
+            var item = new DraftAttachment(id, fileName, staged, asFile ? staged : null,
+                asFile ? "ready" : "processing", Type: type, AsFile: asFile);
             if (Store.TryUpdateComposerDraft(owner, epoch.Value,
                 current => current with { Attachments = current.Attachments.Append(item).ToArray() }, initialPair) is null)
                 throw new InvalidOperationException("The draft was deleted during upload.");
-            NotifyDraft(owner); StartDraftImage(owner, item);
+            NotifyDraft(owner);
+            if (!asFile) StartDraftImage(owner, item);
             return id;
         }
         catch { if (Directory.Exists(directory)) Directory.Delete(directory, true); throw; }
@@ -179,10 +180,34 @@ public sealed partial class DesktopRuntime
     public async Task<SendReceipt> SendComposerInputAsync(FrozenComposerInput frozen,string conversationId,OpenAiChatConfiguration configuration,
         CancellationToken token = default, Action? submitting = null)
     {
+        var linked = frozen.Attachments.Where(item => item.AsFile).ToArray();
+        if (linked.Length != 0 && (configuration.ToolsDisabled || !CanLinkAttachments(conversationId)))
+        {
+            token.ThrowIfCancellationRequested();
+            if (imagePreparer is null && linked.Any(item => item.Type == "image"))
+                throw new InvalidOperationException("Image import is not configured.");
+            var ids = linked.Select(item => item.Id).ToHashSet();
+            var fallback = Store.UpdateComposerDraft(frozen.Owner, draft =>
+            {
+                foreach (var item in draft.Attachments.Where(item => ids.Contains(item.Id)))
+                    if (!SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(Paths.Root, "media")))
+                        throw new InvalidOperationException("Attachment file unavailable.");
+                return draft with
+                {
+                    Attachments = draft.Attachments.Select(item => ids.Contains(item.Id) && item.AsFile
+                        ? item with { AsFile = false, Path = null, State = "processing" } : item).ToArray()
+                };
+            });
+            NotifyDraft(frozen.Owner);
+            foreach (var item in fallback.Attachments.Where(item => ids.Contains(item.Id) && item.State == "processing"))
+                StartDraftImage(frozen.Owner, item);
+        }
         if (frozen.Attachments.Any(item => item.State == "selecting")) throw new InvalidOperationException("Finish media selection before Send.");
         Task[] imports; lock(draftImportsGate) imports=frozen.Attachments.Where(item=>draftImports.ContainsKey(item.Id)).Select(item=>draftImports[item.Id]).ToArray();
         await Task.WhenAll(imports).WaitAsync(token).ConfigureAwait(false);
         var current = ReadComposerDraft(frozen.Owner);
+        if (linked.Any(link => !current.Attachments.Any(item => item.Id == link.Id && item.State is "ready" or "selecting")))
+            throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
         if (current.Attachments.Any(item => frozen.Attachments.Any(value => value.Id == item.Id) && item.State == "selecting"))
             throw new InvalidOperationException("Finish media selection before Send.");
         var ready = frozen.Attachments.Select(item=>current.Attachments.SingleOrDefault(value=>value.Id==item.Id) ?? item)
@@ -191,7 +216,15 @@ public sealed partial class DesktopRuntime
         foreach (var item in ready)
         {
             var meta = new JsonObject { ["type"] = item.Type, ["file_name"] = item.FileName, ["storage"] = "app_private" };
-            if (item.Type == "file") meta["text_content"] = item.Text;
+            if (item.AsFile)
+            {
+                if (configuration.ToolsDisabled || !CanLinkAttachments(conversationId) ||
+                    !SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(Paths.Root, "media")))
+                    throw new InvalidOperationException("Attachment file unavailable.");
+                meta["originalUri"] = item.StagedPath;
+                meta["file_size"] = new FileInfo(item.StagedPath).Length;
+            }
+            else if (item.Type == "file") meta["text_content"] = item.Text;
             else
             {
                 meta["image_index"] = images.Count;

@@ -221,7 +221,7 @@ public static partial class OpenAiChatContext
             if (row.Role == StoredMessageRole.User)
             {
                 if (afterCompact) hasUserAfterCompact = true;
-                text = AppendFileText(text, payload);
+                text = AppendFileText(text, payload, configuration);
                 if (path.Count != 0 && IsCompact(path[0]) && !row.Id.StartsWith("result_", StringComparison.Ordinal))
                     text += configuration.Plan?.Render(payload);
             }

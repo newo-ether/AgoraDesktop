@@ -125,7 +125,7 @@ public partial class MainWindow
         var file = draft.Attachments.SingleOrDefault(value => value.Id == id && value.Type == "file" && value.State == "ready");
         if (file?.Text is { } text) { await OpenAttachmentViewerAsync([new("", file.FileName, "file", false, text)], 0, ""); return; }
         var items = new List<MessageAttachment>(); int index = -1;
-        foreach (var attachment in draft.Attachments.Where(value => value.Type != "file" && value.State == "ready" && value.Path is not null))
+        foreach (var attachment in draft.Attachments.Where(value => !value.AsFile && value.Type != "file" && value.State == "ready" && value.Path is not null))
         {
             if (attachment.Id == id) index = items.Count;
             if (attachment.Type == "video") items.Add(new(attachment.StagedPath, attachment.FileName, "video", false, VideoPath: attachment.StagedPath));

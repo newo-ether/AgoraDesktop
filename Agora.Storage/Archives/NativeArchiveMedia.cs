@@ -83,9 +83,12 @@ internal sealed class NativeArchiveMedia : IDisposable
             int? old = item["image_index"]?.GetValue<int>();
             int count = Math.Max(1, item["page_count"]?.GetValue<int>() ?? 1);
             var surviving = old is null ? [] : indices.Where(pair => pair.Key >= old.Value && (long)pair.Key - old.Value < count).OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
-            string? video = type == "video" && !unavailable ? Map(source?.Version < 4 ? "videos/" + id + "/" + (old ?? 0) : original, "videos") : null;
-            unavailable |= type switch { "image" or "pdf" => surviving.Length == 0, "video" => video is null, "file" => item["text_content"] is null, _ => false };
-            item["originalUri"] = video; item["storage"] = "app_private"; item["sandbox_path"] = null; item["unavailable"] = unavailable;
+            bool linked = old is null && item["text_content"] is null && original is not null &&
+                Text(item, "storage") == "app_private" && type is "file" or "image" or "video" or "pdf";
+            string? local = unavailable ? null : linked ? Map(original, "files") :
+                type == "video" ? Map(source?.Version < 4 ? "videos/" + id + "/" + (old ?? 0) : original, "videos") : null;
+            unavailable |= linked ? local is null : type switch { "image" or "pdf" => surviving.Length == 0, "video" => local is null, "file" => item["text_content"] is null, _ => false };
+            item["originalUri"] = local; item["storage"] = "app_private"; item["sandbox_path"] = null; item["unavailable"] = unavailable;
             item["image_index"] = unavailable || old is null ? null : surviving.FirstOrDefault();
             if (item["page_count"] is not null) item["page_count"] = unavailable ? null : surviving.Length;
             if (unavailable) { item["text_content"] = null; Missing(); }

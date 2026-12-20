@@ -68,6 +68,11 @@ public sealed class WebUiParityTests
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var session = new WebBrowserSession(runtime, new IdleSocket(), "attachments");
 
+        var linked = session.Attachment(new DraftAttachment("link", "photo.png", "private/path.png", "private/path.png", "ready", AsFile: true));
+        Assert.Equal("file", linked["type"]!.GetValue<string>());
+        Assert.Null(linked["preparedImageTokens"]);
+        Assert.DoesNotContain("private/path", linked.ToJsonString());
+
         var image = session.Attachment(new DraftAttachment("image", "photo.png", "staged/photo.png", @"C:\tmp\photo.png", "ready"));
         Assert.Equal("image", image["id"]!.GetValue<string>());
         Assert.Equal("image", image["type"]!.GetValue<string>());

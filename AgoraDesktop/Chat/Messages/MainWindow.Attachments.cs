@@ -40,9 +40,10 @@ public partial class MainWindow
             AutomationProperties.SetName(thumbnail, item.Name.Length == 0 ? "Attachments" : item.Name);
             var frame = new Border { CornerRadius = new CornerRadius(15), ClipToBounds = true };
             frame.Bind(BackgroundProperty, this.GetResourceObservable("Selection"));
-            if (thumbnail.IsEnabled && item.Type == "file")
+            if (!item.Unavailable && item.Type == "file")
             {
-                frame.Child = new TextBlock { Text = System.IO.Path.GetExtension(item.Name).TrimStart('.').ToUpperInvariant(), FontSize = 12,
+                string extension = System.IO.Path.GetExtension(item.Name).TrimStart('.').ToUpperInvariant();
+                frame.Child = new TextBlock { Text = extension.Length == 0 ? "FILE" : extension[..Math.Min(extension.Length, 4)], FontSize = 12,
                     LineHeight = 16, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             }
             else if (thumbnail.IsEnabled)

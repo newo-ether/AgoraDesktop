@@ -127,7 +127,12 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 if (narrow) runtime.Settings.Update(root => root["toolCallDisplayMode"] = "timeline");
                 await tests.ToolAsync(narrow);
                 await tests.ImageToolAsync(narrow);
-                if (!narrow) await tests.AboutAsync();
+                if (!narrow)
+                {
+                    runtime.Settings.Update(root => root["localShellEnabled"] = true);
+                    await tests.AttachmentDefaultsAsync(runtime);
+                    await tests.AboutAsync();
+                }
                 Check(provider.Requests == 4, "only the expected model requests were made");
             }
             finally { window.Close(); }
@@ -401,9 +406,23 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         finally { probe.Close(); }
     }
 
-    private async Task AboutAsync()
+    private async Task AttachmentDefaultsAsync(DesktopRuntime runtime)
     {
         Click("SettingsButton");
+        await UntilAsync(() => Lookup<Button>("SettingsNavgeneration") is { IsEffectivelyVisible: true }, "Generation navigation");
+        Click("SettingsNavgeneration");
+        await UntilAsync(() => Lookup<Button>("AttachmentDelivery_image") is { IsEffectivelyVisible: true }, "Attachment defaults");
+        foreach (var (kind, label) in new[] { ("image", "Embed Image"), ("video", "Embed Frames"), ("pdf", "Embed Pages"), ("file", "Embed Text") })
+            Check(Find<TextBlock>("AttachmentDelivery_" + kind + "Value").Text == label, kind + " defaults to embedded");
+        Click("AttachmentDelivery_image");
+        await UntilAsync(() => Lookup<Button>("AttachmentDelivery_imageFile") is { IsEffectivelyVisible: true }, "File delivery menu");
+        Click("AttachmentDelivery_imageFile");
+        await UntilAsync(() => Lookup<TextBlock>("AttachmentDelivery_imageValue") is { Text: "As File" }, "File delivery applied");
+        Check(runtime.AttachmentAsFile("image") && !runtime.AttachmentAsFile("video"), "delivery preferences are independent");
+    }
+
+    private async Task AboutAsync()
+    {
         await UntilAsync(() => Lookup<Button>("SettingsNavabout") is { IsEffectivelyVisible: true }, "About navigation");
         Click("SettingsNavabout");
         await UntilAsync(() => Lookup<Border>("AboutSponsor") is { Focusable: false }, "Sponsor has no button semantics");

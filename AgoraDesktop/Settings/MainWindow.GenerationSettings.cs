@@ -2,7 +2,10 @@ using System;
 using System.Globalization;
 using System.Linq;
 using Agora.Storage;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace AgoraDesktop;
 
@@ -28,6 +31,7 @@ public partial class MainWindow
         var values = _runtime.ReadGenerationDefaults();
         var body = _settingsPage.Body; body.Children.Clear();
         AddGenerationControls(body);
+        AddAttachmentDefaults(body);
         AddImageQuality(body);
         string[] fields = ["temperature", "maxTokens", "topP", "frequencyPenalty", "presencePenalty"];
         string[] titles = ["Temperature", "Max Output Tokens", "Top P", "Frequency Penalty", "Presence Penalty"];
@@ -56,5 +60,45 @@ public partial class MainWindow
                 }, Specified, () => ApplyGenerationDefault(field, null, true));
         }
         body.Children.Add(DesktopSettingsPage.Group("Default Generation Parameters", rows));
+    }
+
+    private void AddAttachmentDefaults(StackPanel body)
+    {
+        // Material Icons Rounded, PictureAsPdf (same 24-unit viewport as Compose).
+        const string pdf = "M20 2L8 2c-1.1 0 -2 0.9 -2 2v12c0 1.1 0.9 2 2 2h12c1.1 0 2 -0.9 2 -2L22 4c0 -1.1 -0.9 -2 -2 -2ZM11.5 9.5c0 0.83 -0.67 1.5 -1.5 1.5L9 11v1.25c0 0.41 -0.34 0.75 -0.75 0.75s-0.75 -0.34 -0.75 -0.75L7.5 8c0 -0.55 0.45 -1 1 -1L10 7c0.83 0 1.5 0.67 1.5 1.5v1ZM16.5 11.5c0 0.83 -0.67 1.5 -1.5 1.5h-2c-0.28 0 -0.5 -0.22 -0.5 -0.5v-5c0 -0.28 0.22 -0.5 0.5 -0.5h2c0.83 0 1.5 0.67 1.5 1.5v3ZM20.5 7.75c0 0.41 -0.34 0.75 -0.75 0.75L19 8.5v1h0.75c0.41 0 0.75 0.34 0.75 0.75s-0.34 0.75 -0.75 0.75L19 11v1.25c0 0.41 -0.34 0.75 -0.75 0.75s-0.75 -0.34 -0.75 -0.75L17.5 8c0 -0.55 0.45 -1 1 -1h1.25c0.41 0 0.75 0.34 0.75 0.75ZM9 9.5h1v-1L9 8.5v1ZM3 6c-0.55 0 -1 0.45 -1 1v13c0 1.1 0.9 2 2 2h13c0.55 0 1 -0.45 1 -1s-0.45 -1 -1 -1L5 20c-0.55 0 -1 -0.45 -1 -1L4 7c0 -0.55 -0.45 -1 -1 -1ZM14 11.5h1v-3h-1v3Z";
+        bool available = _runtime.ShellEnabled && _runtime.LocalShellEnabled;
+        Button Delivery(string type, string title, string icon, string embed)
+        {
+            string name = "AttachmentDelivery_" + type;
+            bool linked = available && _runtime.AttachmentAsFile(type);
+            var label = new TextBlock
+            {
+                Name = name + "Value", Text = UiText.Get(linked ? "As File" : embed),
+                FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium,
+                MaxWidth = 150, TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(available ? "Primary" : "Muted"));
+            void Save(bool value)
+            {
+                try { _runtime.ConfigureAttachmentAsFile(type, value); }
+                catch (Exception error) { Notice(error.Message); }
+                RenderGenerationSettings();
+            }
+            Button selector = null!;
+            selector = DesktopSettingsPage.Row(name, UiText.Get(title), "", icon, () => OpenMessageMenu(selector,
+            [
+                new WebMenuItem(name + "File", UiText.Get("As File"), "", () => Save(true), Selected: linked),
+                new WebMenuItem(name + "Embed", UiText.Get(embed), "", () => Save(false), Selected: !linked)
+            ]), label);
+            selector.MinHeight = 64;
+            selector.IsEnabled = available;
+            return selector;
+        }
+        body.Children.Add(DesktopSettingsPage.Group("Attachments",
+            Delivery("image", "Photos", WebChatIcons.Image, "Embed Image"),
+            Delivery("video", "Videos", WebChatIcons.Video, "Embed Frames"),
+            Delivery("pdf", "PDF", pdf, "Embed Pages"),
+            Delivery("file", "Other Files", WebChatIcons.AttachFile, "Embed Text")));
     }
 }

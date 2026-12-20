@@ -28,6 +28,8 @@ public sealed partial class DesktopRuntime
             ResolveVoicePromptAsync(configuration, conversationId, token, promptId))
             .WithMediaRoot(Path.Combine(Paths.Root, "media"))), conversationId);
         result.ReplayReasoning = ReplayReasoning;
+        if (conversationId != null)
+            result.LocalFilesAvailable = () => CanLinkAttachments(conversationId);
         return result;
     }
 

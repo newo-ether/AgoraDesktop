@@ -43,7 +43,7 @@ internal sealed partial class WebBrowserSession
         {
             ["canChange"] = false, ["canLink"] = false, ["canEmbed"] = true, ["blocked"] = false
         };
-        if (item.Type != "file")
+        if (!item.AsFile && item.Type != "file")
         {
             json["tokensPerImage"] = ImageReservationTokens;
             if (prepared > 0)
@@ -55,7 +55,7 @@ internal sealed partial class WebBrowserSession
         json["lazyPages"] = (item.PageCount ?? 0) > PdfEagerPages;
         if (item.SelectedPages is { } original) json["originalPages"] = Pages(original);
         json["id"] = BrowserId(item);
-        json["type"] = item.Type;
+        json["type"] = item.AsFile ? "file" : item.Type;
         json["name"] = item.FileName;
         json["state"] = item.State == "selecting" ? "PROCESSING" : item.State.ToUpperInvariant();
         json["storage"] = "APP_PRIVATE";
@@ -111,7 +111,7 @@ internal sealed partial class WebBrowserSession
             !int.TryParse(index, out var position) || position < 0)
         { response.StatusCode = 404; return; }
         var item = runtime.ReadComposerDraft(owner.Owner).Attachments.SingleOrDefault(entry => BrowserId(entry) == browserId);
-        if (item == null || !Guid.TryParseExact(item.Id, "N", out _)) { response.StatusCode = 404; return; }
+        if (item == null || item.AsFile || !Guid.TryParseExact(item.Id, "N", out _)) { response.StatusCode = 404; return; }
         var file = kind switch
         {
             "source" when position == 0 && item.Type is "image" or "video" => item.StagedPath,
@@ -139,6 +139,7 @@ internal sealed partial class WebBrowserSession
     private async Task ChangeAttachmentAsync(JsonElement command)
     {
         var item = runtime.ReadComposerDraft(Owner).Attachments.Single(entry => BrowserId(entry) == Text(command, "attachmentId"));
+        if (item.AsFile && Text(command, "type") != "attachment_remove") return;
         switch (Text(command, "type"))
         {
             case "attachment_retry": runtime.RetryComposerImage(Owner, item.Id); break;

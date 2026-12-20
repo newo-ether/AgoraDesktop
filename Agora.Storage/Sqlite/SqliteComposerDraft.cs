@@ -5,7 +5,8 @@ namespace Agora.Storage;
 
 public sealed record DraftAttachment(string Id, string FileName, string StagedPath, string? Path, string State, string? Error = null,
     string Type = "image", string? Text = null, IReadOnlyList<string>? Artifacts = null, IReadOnlyList<string>? Previews = null,
-    int? PageCount = null, long? DurationMs = null, IReadOnlyList<int>? SelectedPages = null, int? FrameCount = null, long? IntervalMs = null);
+    int? PageCount = null, long? DurationMs = null, IReadOnlyList<int>? SelectedPages = null, int? FrameCount = null, long? IntervalMs = null,
+    bool AsFile = false);
 public sealed record ComposerDraft(long Revision, long TextRevision, string Text, IReadOnlyList<DraftAttachment> Attachments)
 {
     public string? SyncPair { get; init; }

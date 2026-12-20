@@ -33,6 +33,7 @@ internal static class UserInputPayload
                 throw new ArgumentException("Attachment metadata requires an items array.", nameof(input));
             foreach (var item in items.EnumerateArray())
             {
+                hasFile |= OpenAiChatContext.IsFileReference(item);
                 if (item.TryGetProperty("text_content", out var file))
                 {
                     if (file.ValueKind != JsonValueKind.String || file.GetString()!.Length > 500_000)

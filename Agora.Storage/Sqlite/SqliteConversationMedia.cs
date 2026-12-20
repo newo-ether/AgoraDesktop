@@ -232,6 +232,15 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    public static bool IsManagedAttachment(string path, string root)
+    {
+        try { CheckMediaPath(path, root); return true; }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsManagedFile(string path, string root)
     {
         var file = new FileInfo(path);
