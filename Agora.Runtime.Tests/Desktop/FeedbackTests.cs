@@ -104,7 +104,9 @@ public sealed class FeedbackTests
         var error = new InvalidOperationException("sensitive");
         for (int i = 0; i < 2000; i++) error = new InvalidOperationException("sensitive", error);
         string report = reporter.Write(error);
-        Assert.Equal(DesktopCrashReporter.MaxTraceChars, DesktopCrashReporter.TraceOf(report).Length);
+        var chain = DesktopCrashReporter.TraceOf(report).Split(Environment.NewLine);
+        Assert.Equal(64, chain.Length);
+        Assert.All(chain.Skip(1), line => Assert.Equal("Caused by: System.InvalidOperationException", line));
         Assert.DoesNotContain("sensitive", report);
         Assert.Equal(report, reporter.PendingReport());
         using var json = JsonDocument.Parse(report);
@@ -160,7 +162,7 @@ public sealed class FeedbackTests
     }
 
     [Fact]
-    public async Task OldCrashReportsStayLocalWithoutOfferingOrSendingTheirTrace()
+    public async Task UnknownCrashReportsStayLocalWithoutOfferingOrSendingTheirTrace()
     {
         var root = Path.Combine(TestStorage.Root, "crash-" + Guid.NewGuid().ToString("N"));
         var reporter = new DesktopCrashReporter(root);
@@ -174,6 +176,45 @@ public sealed class FeedbackTests
         Assert.False((await reporter.SubmitAsync(http, legacy, "AgoraDesktop", Token)).Accepted);
         Assert.Null(handler.Uri);
         Assert.Equal(legacy, File.ReadAllText(reporter.PendingPath));
+    }
+
+    [Fact]
+    public void OnlyCompleteLegacyDesktopReportsAreRetired()
+    {
+        var root = Path.Combine(TestStorage.Root, "crash-" + Guid.NewGuid().ToString("N"));
+        var reporter = new DesktopCrashReporter(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(reporter.PendingPath)!);
+        const string legacy = """{"packageName":"AgoraDesktop","trace":"raw","appVersion":"1","versionCode":1,"os":"Windows","arch":"x64","ts":1,"breadcrumbs":[]}""";
+        foreach (string unknown in new[] { legacy.Replace("AgoraDesktop", "Other"), legacy[..^1],
+            legacy.Replace("{", """{"traceFormat":"future",""") })
+        {
+            File.WriteAllText(reporter.PendingPath, unknown);
+            Assert.Null(reporter.PendingReport());
+            Assert.Equal(unknown, File.ReadAllText(reporter.PendingPath));
+        }
+        File.WriteAllText(reporter.PendingPath, legacy);
+        Assert.Null(reporter.PendingReport());
+        Assert.False(File.Exists(reporter.PendingPath));
+        var report = reporter.Write(new Exception("private"));
+        Assert.Equal(report, reporter.PendingReport());
+    }
+
+    [Fact]
+    public void TraceLengthLimitDoesNotSplitFrames()
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void RecursiveFrame(int depth)
+        {
+            if (depth == 0) throw new InvalidOperationException();
+            RecursiveFrame(depth - 1);
+            GC.KeepAlive(depth);
+        }
+        var reporter = new DesktopCrashReporter(Path.Combine(TestStorage.Root, Guid.NewGuid().ToString("N")));
+        var trace = DesktopCrashReporter.TraceOf(reporter.Write(Assert.Throws<InvalidOperationException>(() => RecursiveFrame(1200))));
+        var lines = trace.Split(Environment.NewLine);
+        Assert.InRange(trace.Length, DesktopCrashReporter.MaxTraceChars - lines[1].Length - Environment.NewLine.Length + 1,
+            DesktopCrashReporter.MaxTraceChars);
+        Assert.All(lines.Skip(1), line => Assert.Equal(lines[1], line));
     }
 
     [Fact]

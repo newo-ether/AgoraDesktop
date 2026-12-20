@@ -18,6 +18,8 @@ public sealed class DesktopCrashReporter
     public const int MaxTraceChars = 60_000;
     public const int MaxBreadcrumbs = 60;
     private const string TraceFormat = "methods-v1";
+    // Startup reporting and the main window use separate reporter instances.
+    private static readonly object PendingGate = new();
     private readonly string directory;
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> breadcrumbs = new();
     private DesktopCrashInfo info = new("", "?", 0);
@@ -58,19 +60,23 @@ public sealed class DesktopCrashReporter
     private static string AnonymousTrace(Exception error)
     {
         var trace = new StringBuilder();
-        for (Exception? current = error; current != null && trace.Length < MaxTraceChars; current = current.InnerException)
+        int depth = 0;
+        for (Exception? current = error; current != null && depth++ < 64; current = current.InnerException)
         {
-            if (trace.Length > 0) trace.AppendLine().Append("Caused by: ");
-            trace.Append(current.GetType().FullName);
+            string heading = (trace.Length > 0 ? Environment.NewLine + "Caused by: " : "") + current.GetType().FullName;
+            if (trace.Length + heading.Length > MaxTraceChars) break;
+            trace.Append(heading);
             var stack = new StackTrace(current, false);
             for (int i = 0; i < stack.FrameCount && trace.Length < MaxTraceChars; i++)
             {
                 var method = stack.GetFrame(i)?.GetMethod();
                 if (method?.DeclaringType is not { } type) continue;
-                trace.AppendLine().Append("   at ").Append(type.FullName).Append('.').Append(method.Name);
+                string frame = Environment.NewLine + "   at " + type.FullName + "." + method.Name;
+                if (trace.Length + frame.Length > MaxTraceChars) return trace.ToString();
+                trace.Append(frame);
             }
         }
-        return trace.ToString(0, Math.Min(trace.Length, MaxTraceChars));
+        return trace.ToString();
     }
 
     internal string Write(Exception error)
@@ -89,7 +95,7 @@ public sealed class DesktopCrashReporter
         };
         string report = json.ToJsonString();
         Directory.CreateDirectory(directory);
-        File.WriteAllText(PendingPath, report);
+        lock (PendingGate) File.WriteAllText(PendingPath, report);
         return report;
     }
 
@@ -98,14 +104,28 @@ public sealed class DesktopCrashReporter
     {
         try
         {
-            if (!File.Exists(PendingPath)) return null;
-            string text = File.ReadAllText(PendingPath);
-            return TraceOf(text).Length == 0 ? null : text;
+            lock (PendingGate)
+            {
+                if (!File.Exists(PendingPath) || new DirectoryInfo(directory).LinkTarget != null ||
+                    new FileInfo(PendingPath).LinkTarget != null) return null;
+                string text = File.ReadAllText(PendingPath);
+                if (ReadReport(text) != null) return text;
+                // Retire only the exact pre-methods-v1 desktop envelope. Do not touch
+                // truncated, third-party, or future reports we cannot identify.
+                if (JsonNode.Parse(text) is JsonObject legacy && legacy.Count == 8 &&
+                    legacy["packageName"]?.GetValue<string>() == "AgoraDesktop" &&
+                    legacy["trace"]?.GetValue<string>() is { Length: > 0 and <= MaxTraceChars } &&
+                    legacy["appVersion"]?.GetValue<string>() != null && legacy["versionCode"]?.GetValue<long>() != null &&
+                    legacy["os"]?.GetValue<string>() != null && legacy["arch"]?.GetValue<string>() != null &&
+                    legacy["ts"]?.GetValue<long>() > 0 && legacy["breadcrumbs"] is JsonArray { Count: <= MaxBreadcrumbs })
+                    File.Delete(PendingPath);
+                return null;
+            }
         }
         catch (Exception) { return null; }
     }
 
-    // Leave legacy reports on disk, but never offer or forward unsanitized traces.
+    // Never offer or forward unsanitized traces, even if local cleanup failed.
     private static JsonObject? ReadReport(string report)
     {
         try
@@ -123,7 +143,7 @@ public sealed class DesktopCrashReporter
 
     public void Clear()
     {
-        try { File.Delete(PendingPath); }
+        try { lock (PendingGate) File.Delete(PendingPath); }
         catch (Exception) { }
     }
 
