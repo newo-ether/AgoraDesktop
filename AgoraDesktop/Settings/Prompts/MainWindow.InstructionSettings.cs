@@ -183,8 +183,8 @@ public partial class MainWindow
             }
             TextBox Field(string fieldName, string? text, string label, bool multiline = false)
             {
-                var input = new MaterialPlainTextField { Name = fieldName, Text = text ?? "", FontSize = multiline ? 12 : 16, LineHeight = multiline ? 16 : 24,
-                    FontFamily = multiline ? FontFamily.Parse("Consolas") : FontFamily, Padding = new Thickness(16), MinHeight = multiline ? name is null ? 150 : 200 : 56,
+                var input = new MaterialPlainTextField { Name = fieldName, Text = text ?? "", FontSize = multiline ? skills ? 12 : 11 : 16, LetterSpacing = multiline && !skills ? .4 : 0, LineHeight = multiline ? 16 : 24,
+                    FontFamily = multiline ? AgoraFontCollection.Code : FontFamily, Padding = new Thickness(16), MinHeight = multiline ? name is null ? 150 : 200 : 56,
                     MaxHeight = multiline && name is not null ? 400 : double.PositiveInfinity, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                     VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center };
                 var field = new WebOutlinedField(UiText.Get(label), input, floating: skills);

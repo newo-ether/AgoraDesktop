@@ -166,7 +166,7 @@ public partial class MainWindow
             dialog.Section.Children.Add(logRow);
 
             var traceText = new SelectableTextBlock { Name = "CrashTrace", Text = payload,
-                FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"), FontSize = 12,
+                FontFamily = AgoraFontCollection.Code, FontSize = 12,
                 LineHeight = 16, TextWrapping = TextWrapping.Wrap };
             traceText.Bind(TextBlock.ForegroundProperty, traceText.GetResourceObservable("Muted"));
             var traceScroll = new ScrollViewer { Padding = new Thickness(12), Content = traceText,

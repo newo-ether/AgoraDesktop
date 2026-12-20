@@ -93,7 +93,7 @@ public partial class MainWindow
         {
             var stack = new StackPanel { Spacing = 10 };
             var command = Body(shell.Summary);
-            command.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"); command.FontSize = 13; command.LineHeight = 20;
+            command.FontFamily = AgoraFontCollection.Code; command.FontSize = 13; command.LineHeight = 20;
             command.TextWrapping = TextWrapping.NoWrap;
             command.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
             var code = new Border
@@ -104,7 +104,7 @@ public partial class MainWindow
             };
             code.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
             stack.Children.Add(code);
-            var trust = new MaterialCheckBox { Name = "TrustShellServer", Content = new TextBlock {
+            var trust = new MaterialCheckBox(reduced: ReducedMotion) { Name = "TrustShellServer", Content = new TextBlock {
                 Text = UiText.Get("Always allow this server"), TextWrapping = TextWrapping.Wrap },
                 IsChecked = _shellTrust.GetValueOrDefault(shell.Id) };
             trust.IsCheckedChanged += (_, _) => _shellTrust[shell.Id] = trust.IsChecked == true;

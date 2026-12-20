@@ -159,7 +159,7 @@ public partial class MainWindow
             return item;
         }
 
-        private static readonly FontFamily Mono = new("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono");
+        private static readonly FontFamily Mono = AgoraFontCollection.Code;
 
         private static SelectableTextBlock Label(string value, string ink = "OnSurface", int size = 13, int height = 19,
             bool mono = false, FontWeight? weight = null)

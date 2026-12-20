@@ -59,6 +59,7 @@ internal static class DesktopWebUiTheme
         css.Append("@font-face{font-family:\"AgoraApp\";src:url(\"/fonts/app\") format(\"truetype\");font-weight:100 900;font-display:swap}\n");
         css.Append(":root{color-scheme:").Append(dark ? "dark" : "light").Append(';');
         foreach (var (role, color) in map) css.Append("--md-").Append(role).Append(':').Append(Hex(color)).Append(';');
+        css.Append("--mono-font:\"AgoraMono\",\"AgoraApp\",ui-monospace,monospace;");
         css.Append("--app-font:\"AgoraApp\",").Append(SystemStack).Append("}\n");
         return css.ToString();
     }

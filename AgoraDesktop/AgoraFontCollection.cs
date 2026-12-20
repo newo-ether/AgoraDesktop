@@ -18,6 +18,8 @@ public sealed class AgoraFontCollection : FontCollectionBase
     private static byte[]? _source;
     public override Uri Key { get; } = new("fonts:Agora");
 
+    public static FontFamily Code { get; } = new("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono, fonts:Agora#Mi Outfit");
+
     public static void Register() => FontManager.Current.AddFontCollection(new AgoraFontCollection());
 
     private static byte[] Source

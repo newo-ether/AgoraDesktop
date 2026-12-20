@@ -132,16 +132,29 @@ public partial class MainWindow
         var executable = Fields.Row("McpCommandField", RoundedIcons.Terminal, "Executable path", Fields.Outlined(command));
         var arguments = Fields.Row("McpArgumentsField", RoundedIcons.DataObject, "Arguments (JSON array)", Fields.Outlined(args));
         var folder = Fields.Row("McpDirectoryField", RoundedIcons.Folder, "Working directory", Fields.Outlined(directory));
+        // Detaching the protocol tabs stops their spring and snaps to the target.
+        // Only the transport-specific rows change. Keep both drafts alive.
+        var common = Page.Group(null, protocols, title, network);
+        common.Children.Remove(network);
+        while (common.Children.Count > 0)
+        {
+            var row = common.Children[0];
+            common.Children.RemoveAt(0);
+            connection.Children.Add(row);
+        }
+        var localRows = Page.Group(null, executable, arguments, folder);
+        ((Border)executable).CornerRadius = Page.GroupCorners(2, 5);
+        executable.Margin = new Thickness(0, 2, 0, 0);
+        var remoteFields = new DesktopSettingsReveal(network, !Local(), ReducedMotion);
+        var localFields = new DesktopSettingsReveal(localRows, Local(), ReducedMotion);
+        connection.Children.Add(remoteFields);
+        connection.Children.Add(localFields);
         void DrawConnection()
         {
-            while (connection.Children.Count > 1) connection.Children.RemoveAt(1);
-            var fields = Local() ? Page.Group(null, protocols, title, executable, arguments, folder)
-                : Page.Group(null, protocols, title, network);
-            while (fields.Children.Count > 0)
-            {
-                var row = fields.Children[0];
-                fields.Children.RemoveAt(0); connection.Children.Add(row);
-            }
+            localFields.IsEnabled = Local();
+            remoteFields.IsEnabled = !Local();
+            localFields.SetExpanded(Local());
+            remoteFields.SetExpanded(!Local());
         }
         redrawConnection = DrawConnection;
         DrawConnection();

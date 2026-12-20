@@ -85,7 +85,7 @@ public sealed partial class MarkdownView
                 case HtmlInline html: AppendRun(target, html.Tag, ref position); break;
                 case LineBreakInline line: AppendRun(target, line.IsHard ? "\n" : " ", ref position); break;
                 case CodeInline code:
-                    var run = new Run(code.Content) { FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono"), FontSize = _thought ? 12 : 14 };
+                    var run = new Run(code.Content) { FontFamily = AgoraFontCollection.Code, FontSize = _thought ? 12 : 14 };
                     target.Add(run); position += code.Content.Length; break;
                 case EmphasisInline emphasis:
                     var span = new Span();

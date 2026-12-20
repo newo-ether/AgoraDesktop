@@ -20,6 +20,18 @@ namespace AgoraDesktop;
 
 internal sealed class DesktopPromptEditor
 {
+    internal static string VariableIcon(string key) => key switch
+    {
+        "time" => RoundedIcons.Schedule,
+        "date" or "sent_date" => RoundedIcons.CalendarMonth,
+        "sent_time" => RoundedIcons.History,
+        "active_memory" => RoundedIcons.Memory,
+        "memory_catalog" => RoundedIcons.Description,
+        "skill_catalog" => RoundedIcons.Extension,
+        "prompt" => RoundedIcons.TextFields,
+        _ => RoundedIcons.Info
+    };
+
     public DesktopSettingsPage Page { get; }
     private readonly JsonObject draft;
     private readonly PromptDocument[] documents;
@@ -79,12 +91,12 @@ internal sealed class DesktopPromptEditor
         {
             RememberSelection();
             var doc = Document;
-            menu(insert, doc.Available.Select(key => new WebMenuItem("PromptVariable_"+key, doc.Label(key), RoundedIcons.DataObject, () =>
+            menu(insert, doc.Available.Select(key => new WebMenuItem("PromptVariable_"+key, doc.Label(key), VariableIcon(key), () =>
             {
                 if (doc != Document) return;
                 doc.Replace(Math.Min(doc.Start,doc.End), Math.Max(doc.Start,doc.End), "{{"+key+"}}");
                 RefreshField(); input.Focus();
-            })).ToArray());
+            }, PrimaryIcon: true)).ToArray());
         };
         var plainButton = new MaterialSelectionPill("Plain Text", reduced)
         {

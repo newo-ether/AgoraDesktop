@@ -48,46 +48,72 @@ internal sealed class MaterialRadioButton : RadioButton
 internal sealed class MaterialCheckBox : CheckBox
 {
     protected override Type StyleKeyOverride => typeof(CheckBox);
-    internal void AnimateMark(bool selected)
+    private bool? _initialAnimation;
+    private FrameTimer? _clock;
+    private Action<bool>? _animate;
+    internal void AnimateMark(bool selected) => _initialAnimation = selected;
+
+    public MaterialCheckBox(bool compact = true, bool reduced = false)
     {
+        if (compact) Classes.Add("interactionChoice");
+        if (reduced) return;
+        IsCheckedChanged += (_, _) => _animate?.Invoke(IsChecked == true);
+        DetachedFromVisualTree += (_, _) => _finish?.Invoke();
         TemplateApplied += (_, e) =>
         {
+            _finish?.Invoke();
+            _animate = null;
+            _finish = null;
             if (e.NameScope.Find("ChoiceCheck") is not WebIcon mark ||
-                e.NameScope.Find("ChoiceBox") is not Border box) return;
-            var clip = new Avalonia.Media.RectangleGeometry();
-            mark.Clip = clip;
-            mark.IsVisible = true;
-            var fill = new Avalonia.Media.SolidColorBrush();
-            box.Background = fill;
-            void Draw(double t)
+                (e.NameScope.Find("ChoiceBox") ?? e.NameScope.Find("ChoiceMark")) is not Border box) return;
+            var clip = new RectangleGeometry();
+            var fill = new SolidColorBrush();
+            double progress = IsChecked == true ? 1 : 0;
+            _finish = () =>
             {
-                double fraction = selected ? t : 1 - t;
-                clip.Rect = new Rect(0, 0, mark.Width * fraction, mark.Height);
-                if (this.TryFindResource("Primary", out var brush) && brush is Avalonia.Media.ISolidColorBrush primary)
-                    fill.Color = primary.Color;
-                fill.Opacity = fraction;
-            }
-            Draw(0);
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            FrameTimer? timer = null;
-            timer = new FrameTimer(this, () =>
-            {
-                var t = Math.Min(1, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / 120);
-                Draw(t);
-                if (t < 1) return;
-                timer!.Stop();
+                if (_clock is null) return;
+                _clock.Stop();
+                _clock = null;
                 mark.Clip = null;
                 mark.ClearValue(IsVisibleProperty);
                 box.ClearValue(Border.BackgroundProperty);
-            });
-            timer.Start();
+                progress = IsChecked == true ? 1 : 0;
+            };
+            _animate = selected =>
+            {
+                _clock?.Stop();
+                mark.Clip = clip;
+                mark.IsVisible = true;
+                if (this.TryFindResource("Primary", out var brush) && brush is ISolidColorBrush primary)
+                    fill.Color = primary.Color;
+                box.Background = fill;
+                double from = progress, target = selected ? 1 : 0;
+                void Draw(double t)
+                {
+                    progress = from + (target - from) * t;
+                    clip.Rect = new Rect(0, 0, mark.Width * progress, mark.Height);
+                    fill.Opacity = progress;
+                }
+                Draw(0);
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                _clock = new FrameTimer(this, () =>
+                {
+                    var t = Math.Min(1, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds / 120);
+                    Draw(t);
+                    if (t >= 1) _finish();
+                });
+                _clock.Start();
+            };
+            if (_initialAnimation is bool selected)
+            {
+                _initialAnimation = null;
+                progress = selected ? 0 : 1;
+                _animate(selected);
+            }
         };
     }
+    private Action? _finish;
 
-    public MaterialCheckBox(bool compact = true)
-    {
-        if (compact) Classes.Add("interactionChoice");
-    }
 }
 
 internal sealed class MaterialPlainTextField : MaterialTextFieldBase

@@ -63,7 +63,7 @@ public sealed partial class MarkdownView
             if (at < value.Length && value[at] == '\n') positions[at++] = slice.End + 1;
         }
         body.SetSourcePositions(positions);
-        body.Name = "MarkdownCode"; body.FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono");
+        body.Name = "MarkdownCode"; body.FontFamily = AgoraFontCollection.Code;
         (body.FontSize, body.LineHeight) = CodeMetrics(_codeSize, _thought);
         body.TextWrapping = _wrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap;
         var scroll = new ScrollViewer { Content = body, Padding = new Thickness(8),

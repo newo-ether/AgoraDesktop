@@ -516,7 +516,7 @@ public partial class MainWindow
         edit.Click += (_, e) => { e.Handled = true;
             if (namePrefix == "Custom") _ = OpenCustomModelDialogAsync(reference);
             else _ = OpenRenameModelDialogAsync(provider, model); };
-        var check = new MaterialCheckBox(compact: false) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
+        var check = new MaterialCheckBox(compact: false, reduced: ReducedMotion) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(check, (on ? "Disable " : "Enable ") + provider.Name + " " + model);
         if (_changingModel == reference.Prefixed) check.AnimateMark(on);
         check.IsCheckedChanged += (_, _) => ToggleEnabledModel(provider, model, check.IsChecked == true);

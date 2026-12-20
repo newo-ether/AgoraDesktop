@@ -149,6 +149,9 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 {
                     runtime.Settings.Update(root => root["localShellEnabled"] = true);
                     await tests.AttachmentDefaultsAsync(runtime);
+                    await runtime.SetMcpToolsEnabledAsync(true);
+                    await tests.McpTransportAsync();
+                    await runtime.SetMcpToolsEnabledAsync(false);
                     await tests.OpenCodeAsync(runtime);
                     await tests.AboutAsync();
                 }
@@ -250,11 +253,31 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             var check = new MaterialCheckBox(false) { Classes = { "modelCheck" }, IsChecked = true };
             check.AnimateMark(true);
             rows.Children.Add(check);
+            var trust = new MaterialCheckBox { Content = "Always allow this server" };
+            rows.Children.Add(trust);
+            var sample = new TextBlock { Text = "A中", FontFamily = AgoraFontCollection.Code };
+            rows.Children.Add(sample);
             rows.Children.Add(new Border { Height = 900 });
             await UntilAsync(() => viewport.Extent.Height > 800, "late dialog list laid out");
+            var families = sample.TextLayout.TextLines.SelectMany(line => line.TextRuns)
+                .OfType<Avalonia.Media.TextFormatting.ShapedTextRun>()
+                .Select(run => run.GlyphRun.GlyphTypeface.FamilyName).ToArray();
+            Check(families.SequenceEqual(new[] { "JetBrains Mono", "Mi Outfit" }),
+                "code font fallback: " + string.Join(",", families));
+            var icons = new[] { "time", "date", "sent_time", "active_memory", "memory_catalog", "skill_catalog", "prompt", "current_model_id" }
+                .Select(DesktopPromptEditor.VariableIcon).Distinct().ToArray();
+            Check(icons.Length == 8 && icons.All(icon => StreamGeometry.Parse(icon).Bounds.Width > 0), "prompt variable glyphs");
+            var tick = trust.GetVisualDescendants().OfType<WebIcon>().Single(i => i.Name == "ChoiceCheck");
+            trust.IsChecked = true;
+            Check(tick.Clip != null, "approval animates the shared checkbox");
+            trust.IsChecked = false;
+            trust.IsChecked = true;
+            await UntilAsync(() => tick.Clip == null && tick.IsVisible, "fast checkbox reversal finishes checked");
             label.Update("After");
             await UntilAsync(() => label.Children.OfType<Image>().Any(image => image.Source != null),
                 "crossfade uses one blended text layer");
+            var layer = label.Children.OfType<Image>().Single();
+            Check(layer.Stretch == Stretch.None && label.ClipToBounds, "tool text is clipped without scaling during resize");
             rows.RaiseEvent(new PointerWheelEventArgs(rows, new Pointer(121, PointerType.Mouse, true), host,
                 default, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
                 KeyModifiers.None, new Vector(0, -1)));
@@ -547,6 +570,26 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         Click("AttachmentDelivery_imageFile");
         await UntilAsync(() => Lookup<TextBlock>("AttachmentDelivery_imageValue") is { Text: "As File" }, "File delivery applied");
         Check(runtime.AttachmentAsFile("image"), "file delivery preference restored");
+    }
+
+    private async Task McpTransportAsync()
+    {
+        Click("SettingsNavmcp");
+        await UntilAsync(() => Lookup<Button>("SettingsAddMcp") is { IsEffectivelyVisible: true }, "MCP navigation");
+        Click("SettingsAddMcp");
+        await UntilAsync(() => Lookup<Button>("McpTransportStdio") is { IsEffectivelyVisible: true }, "MCP editor");
+        var tabs = Find<Button>("McpTransportStdio").GetVisualAncestors().OfType<DesktopPillTabs>().First();
+        var detached = false;
+        tabs.DetachedFromVisualTree += (_, _) => detached = true;
+        Click("McpTransportStdio");
+        Check(!detached && tabs.IsTransitioning && Find<TextBox>("McpCommand").IsEffectivelyEnabled &&
+            !Find<TextBox>("McpUrl").IsEffectivelyEnabled, "Stdio keeps the active tab spring and disables network fields");
+        await UntilAsync(() => !tabs.IsTransitioning, "Stdio settles");
+        Click("McpTransportStreamable HTTP");
+        Check(!detached && tabs.IsTransitioning && Find<TextBox>("McpUrl").IsEffectivelyEnabled &&
+            !Find<TextBox>("McpCommand").IsEffectivelyEnabled, "return to HTTP animates without detaching");
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("SettingsAddMcp") is { IsEffectivelyVisible: true }, "exit unsaved MCP editor");
     }
 
     private async Task AboutAsync()

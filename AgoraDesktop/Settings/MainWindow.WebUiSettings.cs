@@ -106,7 +106,7 @@ public partial class MainWindow
             var fingerprint = new SelectableTextBlock
             {
                 Name = "WebUiSha256", Text = service.Fingerprint, FontSize = 14, LineHeight = 20,
-                TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono")
+                TextWrapping = TextWrapping.Wrap, FontFamily = AgoraFontCollection.Code
             };
             security.Add(Fields.Row("WebUiFingerprint", WebUiIcons.Fingerprint, "SHA-256 Fingerprint",
                 new StackPanel { Spacing = 8, Children =

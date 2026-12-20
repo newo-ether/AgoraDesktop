@@ -16,7 +16,14 @@ public sealed class WebCrossfadeText : Panel
     private TextBlock? _outgoing;
     private FrameTimer? _clock;
     private string _text;
-    private readonly Image _blend = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
+    // The group animates its width as tool results arrive. Keep raster pixels
+    // at their original DPI and clip the edge instead of scaling the glyphs.
+    private readonly Image _blend = new()
+    {
+        IsHitTestVisible = false, Stretch = Stretch.None,
+        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+    };
     private WriteableBitmap? _frame;
     private byte[]? _from, _to, _pixels;
     private long _start;
@@ -88,6 +95,7 @@ public sealed class WebCrossfadeText : Panel
     public WebCrossfadeText(string text, double size, double lineHeight, FontWeight weight, string? name = null,
         double letterSpacing = 0, int durationMs = 280)
     {
+        ClipToBounds = true;
         _text = text;
         _duration = durationMs;
         Current = new TextBlock { Name = name, Text = text, FontSize = size, LineHeight = lineHeight,
@@ -121,14 +129,14 @@ public sealed class WebCrossfadeText : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        _blend.Measure(availableSize);
+        _blend.Measure(Size.Infinity);
         Current.Measure(availableSize); _outgoing?.Measure(availableSize);
         return Current.DesiredSize;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        foreach (var child in Children) child.Arrange(new Rect(finalSize));
+        foreach (var child in Children) child.Arrange(new Rect(child == _blend ? _blend.DesiredSize : finalSize));
         return finalSize;
     }
 }

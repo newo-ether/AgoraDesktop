@@ -15,7 +15,7 @@ namespace AgoraDesktop;
 
 public sealed record WebMenuItem(string Name, string Label, string Geometry, Action Execute,
     bool Enabled = true, bool Destructive = false, Func<bool>? ReadChecked = null, bool KeepOpen = false, Control? Trailing = null,
-    Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24, string? Badge = null);
+    Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24, string? Badge = null, bool PrimaryIcon = false);
 
 // MoreMenu keeps its modal layer until the same scale/alpha springs settle.
 public sealed class WebMoreMenu : Panel
@@ -48,7 +48,7 @@ public sealed class WebMoreMenu : Panel
         {
             string geometry = entry.Selected == true ? (above ? WebChatIcons.Check : RoundedIcons.Check) : entry.Geometry;
             string ink = entry.Destructive ? entry.Enabled ? "Error" : "DisabledErrorInk"
-                : !entry.Enabled ? "DisabledMenuIcon" : entry.Selected == true && !above ? "Primary" : "Muted";
+                : !entry.Enabled ? "DisabledMenuIcon" : entry.PrimaryIcon || (entry.Selected == true && !above) ? "Primary" : "Muted";
             var icon = new WebIcon { Data = StreamGeometry.Parse(geometry), Width = entry.IconSize, Height = entry.IconSize };
             icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable(ink));
             var label = new TextBlock { Text = entry.Label, FontSize = 13, LineHeight = 18, FontWeight = FontWeight.Medium,

@@ -208,7 +208,7 @@ public partial class MainWindow
             var code = new SelectableTextBlock
             {
                 Text = comparison, FontSize = 18, LineHeight = 26, TextWrapping = TextWrapping.Wrap,
-                FontFamily = new FontFamily("avares://AgoraDesktop/Assets/Fonts#JetBrains Mono")
+                FontFamily = AgoraFontCollection.Code
             };
             controls.Add(Fields.Row("PeerComparison", WebUiIcons.Fingerprint, "Verify Code", code, 8));
             Task Confirm(bool allow) => Change(() =>
