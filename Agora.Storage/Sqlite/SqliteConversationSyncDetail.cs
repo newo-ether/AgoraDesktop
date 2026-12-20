@@ -45,8 +45,15 @@ public sealed partial class SqliteConversationStore
 
     private void UpgradeDetail(SqliteTransaction tx, SyncMessage row, string? local)
     {
+        // Preserve only the previous commitment. The original masked message
+        // may still be in flight after a revision or deletion erased its wire.
+        var digest = Commitment(row);
+        Execute(tx, """
+            INSERT OR IGNORE INTO sync_prior_facts(portable,commitment)
+            SELECT portable,commitment FROM sync_nodes WHERE portable=$p AND commitment<>$c
+            """, ("$p", row.Id), ("$c", digest));
         Execute(tx, "UPDATE sync_nodes SET commitment=$c WHERE portable=$p",
-            ("$c", Commitment(row)), ("$p", row.Id));
+            ("$c", digest), ("$p", row.Id));
         if (row.Detail is null) return;
         Execute(tx, """
             INSERT INTO sync_details(portable,wire,commitment) VALUES($p,$w,$c)

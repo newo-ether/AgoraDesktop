@@ -155,6 +155,68 @@ public sealed class SqliteTraceTests
     }
 
     [Fact]
+    public void FirstFullOfferContainsLocalTargetAndTimingWithoutReissuingAnOlderGrant()
+    {
+        string path = DatabasePath();
+        using var source = new SqliteConversationStore(path);
+        Send(source, "c", "a", payload: Trace("token=first", "/tmp/sample", "token=thought"));
+        using (var raw = Open(path))
+            Sql(raw, """
+                UPDATE messages SET payload=json_set(payload,'$.inputTokenCount',12,'$.generationDurationMs',88)
+                WHERE id='aanswer'
+                """);
+        var root = source.ShareSync(Pair, "c");
+        var first = source.ExportSyncRoot(Pair, root, null, true)!;
+        var target = first.Messages.Single(m => m.Role == 0).Detail;
+        Assert.Contains("toolTarget", target);
+        Assert.Contains("token=first", target);
+        var answer = first.Messages.Single(m => m.Role == 1).Detail;
+        Assert.Contains("inputTokenCount", answer);
+        Assert.Contains("generationDurationMs", answer);
+        var legacy = source.ExportSyncRoot(Pair, root)!;
+        Assert.DoesNotContain("toolTarget", legacy.Messages.Single(m => m.Role == 0).Detail);
+        Assert.DoesNotContain("generationDurationMs", legacy.Messages.Single(m => m.Role == 1).Detail);
+        Assert.Equal(first.Messages, source.ExportSyncRoot(Pair, root, null, true)!.Messages);
+    }
+
+    [Fact]
+    public void ReplayingMaskedResultCannotResurrectOrBlockRetiredRawHistory()
+    {
+        string path = DatabasePath();
+        SyncChat masked;
+        SyncChat original;
+        using (var store = new SqliteConversationStore(path))
+        {
+            Send(store, "c", "a");
+            Send(store, "c", "b", "aanswer", "arun",
+                """{"text":"[redacted]","segments":[{"type":"tool","toolResult":"[redacted]"}]}""");
+            var root = store.ShareSync(Pair, "c");
+            masked = Assert.Single(store.ExportSync(Pair));
+            SetLegacySeal(path, masked.Messages.Single(m => m.Text == "[redacted]"));
+            using (var raw = Open(path))
+                Sql(raw, "UPDATE messages SET payload=json_set(payload,'$.text','/tmp/path','$.segments[0].toolResult','/tmp/path') WHERE id='buser'");
+            original = store.ExportSyncRoot(Pair, root, null, true)!;
+            Assert.Contains(original.Messages, m => m.Text == "/tmp/path");
+            Assert.Equal(masked.Runs, original.Runs);
+        }
+        using (var store = new SqliteConversationStore(path))
+        {
+            Assert.False(store.ApplySync(Pair, masked, true));
+            Assert.Equal(original.Messages, store.ExportSyncRoot(Pair, masked.Root, null, true)!.Messages);
+            var graph = store.ReadSnapshot("c")!;
+            var result = graph.Messages.Single(m => m.Id == "buser");
+            Assert.True(store.DeleteMessageBranch("c", result, graph.MessageSelections, 100));
+        }
+        using var reopened = new SqliteConversationStore(path);
+        Assert.False(reopened.ApplySync(Pair, masked, true));
+        Assert.False(reopened.ApplySync(Pair, original, true));
+        var changed = original with { Messages = original.Messages.Select(m =>
+            m.Text == "/tmp/path" ? m with { Text = "/tmp/different" } : m).ToArray() };
+        Assert.Throws<InvalidDataException>(() => reopened.ApplySync(Pair, changed, true));
+        Assert.Equal(2, reopened.ExportSyncRoot(Pair, masked.Root, null, true)!.Messages.Count);
+    }
+
+    [Fact]
     public void ProtocolResultTextAndItsDetailMustBothMatchLegacyProjection()
     {
         string path = DatabasePath();

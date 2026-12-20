@@ -72,6 +72,22 @@ public sealed class SqliteStorageSchemaTests
     }
 
     [Fact]
+    public void VersionEightAddsPriorFactsWithoutDroppingMediaBindings()
+    {
+        string path = DatabasePath();
+        using (var store = new SqliteConversationStore(path))
+            Assert.True(store.ApplySync(new string('a', 64), SqliteConversationTreeTests.Tree(), true));
+        using (var raw = Open(path))
+            Sql(raw, RemovePriorFactsSchema + "PRAGMA user_version=8");
+        using (var migrated = new SqliteConversationStore(path))
+            Assert.Single(Assert.Single(migrated.ExportSync(new string('a', 64))).Blobs!);
+        using var check = Open(path);
+        using var cmd = check.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM sync_media";
+        Assert.Equal(2L, cmd.ExecuteScalar());
+    }
+
+    [Fact]
     public void VersionOneMigratesWithBackupAndPreservesGraph()
     {
         var path = DatabasePath();
@@ -98,7 +114,7 @@ public sealed class SqliteStorageSchemaTests
         {
             using var version = raw.CreateCommand();
             version.CommandText = "PRAGMA user_version";
-            Assert.Equal(8L, version.ExecuteScalar());
+            Assert.Equal(9L, version.ExecuteScalar());
             Sql(raw, "INSERT INTO automation_state VALUES(1,'{\"tasks\":[]}')");
             Assert.Throws<SqliteException>(() => Sql(raw, "UPDATE automation_state SET payload='[]'"));
         }
@@ -162,7 +178,8 @@ public sealed class SqliteStorageSchemaTests
         Assert.DoesNotContain(typeof(ConversationRuntimeReducer).Assembly.GetReferencedAssemblies(), name => name.Name == "Microsoft.Data.Sqlite");
     }
 
-    internal const string RemoveMediaSchema = "DROP TABLE sync_media; ";
+    internal const string RemovePriorFactsSchema = "DROP TABLE sync_prior_facts; ";
+    internal const string RemoveMediaSchema = RemovePriorFactsSchema + "DROP TABLE sync_media; ";
     internal const string RemoveClockSchema = RemoveMediaSchema + "DROP TABLE sync_trash_clock; ";
     internal const string RemoveStateSchema = RemoveClockSchema + "DROP VIEW sync_hidden; DROP TABLE sync_recovery; DROP TABLE sync_states; ";
     internal const string RemoveRichSyncSchema = RemoveStateSchema + "DROP TABLE sync_details; DROP TABLE sync_full; ";

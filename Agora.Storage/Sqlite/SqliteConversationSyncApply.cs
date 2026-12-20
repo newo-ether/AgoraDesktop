@@ -59,7 +59,7 @@ public sealed partial class SqliteConversationStore
             }
 
             var known = ReadBindings(tx, chat.Root);
-            var hidden = HiddenHistory(chat, existing, known);
+            var hidden = HiddenHistory(tx, chat, existing, known, allowPendingMedia);
             if (entry is { State.Removed.Length: > 0 })
             {
                 hidden.UnionWith(entry.State.Removed);

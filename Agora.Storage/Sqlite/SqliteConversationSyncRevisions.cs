@@ -56,8 +56,8 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private static HashSet<string> HiddenHistory(SyncChat incoming, SyncChat? local,
-        Dictionary<(int Kind, string Local), SyncBinding> known)
+    private HashSet<string> HiddenHistory(SqliteTransaction tx, SyncChat incoming, SyncChat? local,
+        Dictionary<(int Kind, string Local), SyncBinding> known, bool acceptPriorFacts)
     {
         var excluded = new HashSet<string>();
         if (local is not { Full: true }) return excluded;
@@ -68,7 +68,10 @@ public sealed partial class SqliteConversationStore
         void Check<T>(int kind, string key, T fact)
         {
             if (!retired.TryGetValue(key, out var old)) return;
-            if (old.Kind != kind || !old.Commitment.AsSpan().SequenceEqual(Commitment(fact)))
+            var digest = Commitment(fact);
+            if (old.Kind != kind || !old.Commitment.AsSpan().SequenceEqual(digest) &&
+                !(acceptPriorFacts && fact is SyncMessage row &&
+                    IsRetiredTrace(tx, row, digest, old.Commitment)))
                 throw new InvalidDataException("A retired sync identity changed.");
             excluded.Add(key);
         }
@@ -76,5 +79,15 @@ public sealed partial class SqliteConversationStore
         foreach (var message in incoming.Messages) Check(1, message.Id, message);
         if (excluded.Count > 0) ExpandExclusions(excluded, incoming.Runs, incoming.Messages, wholeGeneration: false);
         return excluded;
+    }
+
+    private bool IsRetiredTrace(SqliteTransaction tx, SyncMessage row, byte[] digest, byte[] retired)
+    {
+        if (row.Text == "[redacted]")
+            return ScalarLong(tx, "SELECT count(*) FROM sync_prior_facts WHERE portable=$p AND commitment=$c",
+                ("$p", row.Id), ("$c", digest)) == 1;
+        // A message deleted while still masked may arrive unfiltered for
+        // the first time. It stays excluded, as do all of its descendants.
+        return LegacyFiltered(row.Text) && Commitment(row with { Text = "[redacted]" }).AsSpan().SequenceEqual(retired);
     }
 }
