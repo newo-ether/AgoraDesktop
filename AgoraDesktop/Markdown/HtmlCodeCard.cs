@@ -14,6 +14,7 @@ namespace AgoraDesktop;
 
 internal sealed class HtmlCodeCard : Border
 {
+    internal const int Radius = 24;
     private const string Expand = "M5 5h5v2H7v3H5zm9 0h5v5h-2V7h-3zm3 9h2v5h-5v-2h3zM5 14h2v3h3v2H5z";
     private readonly string _value;
     private readonly MarkdownView _owner;
@@ -28,7 +29,8 @@ internal sealed class HtmlCodeCard : Border
     public HtmlCodeCard(MarkdownView owner, int end, bool auto, string value, TextBlock label, Button copy, ScrollViewer source)
     {
         Name = "MarkdownCodeBlock";
-        CornerRadius = new CornerRadius(24);
+        CornerRadius = new CornerRadius(Radius);
+        ClipToBounds = true;
         Margin = new Thickness(0, 8);
         this.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
         _value = value;
@@ -105,16 +107,21 @@ internal sealed class HtmlCodeCard : Border
     {
         if (_dialog != null || TopLevel.GetTopLevel(this) is not Window owner) return;
         var canvas = new HtmlCanvas(_value, _owner.HtmlImages);
-        var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(8) };
+        var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var shell = new Border
+        {
+            Child = panel, CornerRadius = new CornerRadius(Radius), ClipToBounds = true, Margin = new Thickness(8)
+        };
+        shell.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
         var dialog = _dialog = new Window
         {
-            ShowInTaskbar = false, WindowState = WindowState.FullScreen, Content = panel,
+            ShowInTaskbar = false, WindowState = WindowState.FullScreen, Content = shell,
             Width = owner.ClientSize.Width, Height = owner.ClientSize.Height,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
             Title = "HTML", RequestedThemeVariant = owner.ActualThemeVariant
         };
         dialog.Bind(Window.BackgroundProperty, this.GetResourceObservable("Surface"));
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children =
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0), Children =
         {
             Action("Reload", RoundedIcons.Refresh, canvas.Reload),
             Action("Save HTML", RoundedIcons.Download, () => _ = Save(dialog)),

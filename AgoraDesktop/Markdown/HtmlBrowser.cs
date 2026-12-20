@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 
 // A browser per visible card, isolated from the user's normal Edge profile. Chromium's
 // own network is disabled. Only synthetic responses and the bounded asset loader are used.
-internal sealed class HtmlBrowser : IDisposable
+internal sealed partial class HtmlBrowser : IDisposable
 {
     private static Task<CoreWebView2Environment>? _environment;
     private readonly CancellationTokenSource _lifetime = new();
@@ -32,6 +32,11 @@ internal sealed class HtmlBrowser : IDisposable
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int cmd);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(nint hwnd, nint region, bool redraw);
+    [DllImport("gdi32.dll")] private static extern nint CreateRoundRectRgn(int l, int t, int r, int b, int width, int height);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
+    private (System.Drawing.Rectangle Bounds, int Radius)? _shape;
+    internal nint Host => _host;
 
     internal HtmlBrowser(nint parent, string html, string background, string foreground, Action failure,
         Action<Uri> external, HtmlImageSet? images = null)
@@ -57,7 +62,7 @@ internal sealed class HtmlBrowser : IDisposable
         return _environment;
     }
 
-    public async Task StartAsync()
+    public async Task<MemoryStream> StartAsync(Action<double>? wheel)
     {
         var token = _lifetime.Token;
         var env = await EnvironmentAsync();
@@ -67,7 +72,7 @@ internal sealed class HtmlBrowser : IDisposable
         options.IsInPrivateModeEnabled = true;
         options.ProfileName = "Preview";
         var controller = await env.CreateCoreWebView2ControllerAsync(_host, options);
-        if (_disposed) { controller.Close(); return; }
+        if (_disposed) { controller.Close(); throw new OperationCanceledException(token); }
         _controller = controller;
         Stage = "settings";
         controller.IsVisible = false;
@@ -127,6 +132,7 @@ internal sealed class HtmlBrowser : IDisposable
             "if(globalThis.chrome) Object.defineProperty(chrome,'webview',{value:undefined,configurable:false});");
         token.ThrowIfCancellationRequested();
         await web.CallDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":true,\"cancel\":true}");
+        if (wheel != null) await InstallWheelAsync(web, wheel);
         token.ThrowIfCancellationRequested();
         Stage = "navigation";
         web.Navigate(_resources.Root);
@@ -135,10 +141,21 @@ internal sealed class HtmlBrowser : IDisposable
         // suspend compositing indefinitely when a controller is itself marked invisible.
         Stage = "paint";
         controller.IsVisible = true;
-        using var image = new MemoryStream();
-        await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image).WaitAsync(token);
-        token.ThrowIfCancellationRequested();
-        if (image.Length == 0) throw new InvalidDataException();
+        return await CaptureAsync();
+    }
+
+    public async Task<MemoryStream> CaptureAsync()
+    {
+        var image = new MemoryStream();
+        try
+        {
+            await _controller!.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image)
+                .WaitAsync(_lifetime.Token);
+            if (image.Length == 0) throw new InvalidDataException();
+            image.Position = 0;
+            return image;
+        }
+        catch { image.Dispose(); throw; }
     }
 
     internal static Uri? ExternalLink(string url, bool userInitiated, bool redirected) =>
@@ -149,9 +166,12 @@ internal sealed class HtmlBrowser : IDisposable
     public void Show(bool visible)
     {
         if (_controller == null || _disposed) return;
-        _controller.IsVisible = true;
+        if (Visible == visible) return;
+        Visible = visible;
         ShowWindow(_host, visible ? 4 : 0);
     }
+
+    internal bool Visible { get; private set; }
 
     public void Position(Rect viewport, Rect clipped, double scale)
     {
@@ -160,6 +180,20 @@ internal sealed class HtmlBrowser : IDisposable
         var bounds = new System.Drawing.Rectangle(Pixel(viewport.X - clipped.X), Pixel(viewport.Y - clipped.Y),
             Pixel(viewport.Width), Pixel(viewport.Height));
         SetWindowPos(_host, 0, Pixel(clipped.X), Pixel(clipped.Y), Pixel(clipped.Width), Pixel(clipped.Height), 0x14);
+        // The HWND paints above Avalonia's clip. Round the actual card bottom, never
+        // the edge of the scrolling viewport. The header owns both top corners.
+        int radius = Math.Min(Pixel(HtmlCodeCard.Radius), Math.Min(bounds.Width / 2, bounds.Height));
+        if (_shape != (bounds, radius))
+        {
+            var region = CreateRoundRectRgn(bounds.Left, bounds.Top - radius, bounds.Right + 1,
+                bounds.Bottom + 1, 2 * radius, 2 * radius);
+            if (region != 0)
+            {
+                // Windows owns the region only after a successful call.
+                if (SetWindowRgn(_host, region, true) == 0) DeleteObject(region);
+                else _shape = (bounds, radius);
+            }
+        }
         if (_controller != null && bounds != _bounds) _controller.Bounds = bounds;
         _bounds = bounds;
     }

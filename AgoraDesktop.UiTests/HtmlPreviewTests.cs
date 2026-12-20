@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -9,6 +10,26 @@ namespace AgoraDesktop.UiTests;
 
 internal sealed partial class WindowTests
 {
+    [DllImport("user32.dll")] private static extern int GetWindowRgn(nint hwnd, nint region);
+    [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] private static extern bool PtInRegion(nint region, int x, int y);
+    [DllImport("gdi32.dll", EntryPoint = "DeleteObject")] private static extern bool DeleteTestRegion(nint region);
+
+    private static void CheckPreviewClip(HtmlCanvas canvas, Window window)
+    {
+        var region = CreateRectRgn(0, 0, 1, 1);
+        try
+        {
+            int width = (int)Math.Round(canvas.Bounds.Width * window.RenderScaling);
+            int height = (int)Math.Round(canvas.Bounds.Height * window.RenderScaling);
+            int radius = (int)Math.Round(24 * window.RenderScaling);
+            Check(GetWindowRgn(canvas.BrowserHost, region) > 1 && PtInRegion(region, 1, 1) &&
+                !PtInRegion(region, 1, height - 2) && !PtInRegion(region, width - 2, height - 2) &&
+                PtInRegion(region, radius, height - 2), "The native browser follows the 24 dp card corners below its header");
+        }
+        finally { DeleteTestRegion(region); }
+    }
+
     public static async Task CheckHtmlPreviewAsync()
     {
         await CheckPreviewAssetsAsync();
@@ -48,6 +69,7 @@ internal sealed partial class WindowTests
             await Render(start + "\n~~~\n", true);
             var loaded = await Loaded();
             Check(loaded.Bounds.Height == 360, "Inline HTML uses a fixed viewport");
+            CheckPreviewClip(loaded, window);
             Check(await loaded.EvaluateFixtureAsync("document.querySelector('#label').textContent") == "\"after\"",
                 "Generated inline JavaScript executes");
             Check(await loaded.EvaluateFixtureAsync("self.origin") == "\"null\"", "Frame has an opaque origin");
@@ -65,6 +87,34 @@ internal sealed partial class WindowTests
             Check(await loaded.EvaluateFixtureAsync("innerHeight > 0") == "true", "Sandbox frame has a viewport");
             await Render(start + "\n~~~\n\n" + string.Join("\n\n", Enumerable.Repeat("tail", 64)), true);
             Check(ReferenceEquals(Canvas(), loaded) && loaded.Ready, "Appending Markdown retains the running card");
+            Check(loaded.Live && loaded.HasStill, "An inline preview has a frame for in-tree scrolling");
+            await loaded.EvaluateFixtureAsync("""
+                document.body.innerHTML="<div id='box' style='height:130px;overflow-y:auto'><div style='height:600px'>Nested</div></div>";
+                window.stateBeforeScroll=17
+                """);
+            await Task.Delay(100);
+            await loaded.WheelFixtureAsync(100);
+            await Task.Delay(340);
+            Check(await loaded.EvaluateFixtureAsync("document.querySelector('#box').scrollTop>0") == "true" &&
+                viewer.Offset.Y == 0, "Scrollable HTML owns the wheel before reaching its edge");
+            await loaded.EvaluateFixtureAsync("document.querySelector('#box').scrollTop=600");
+            await Task.Delay(80);
+            await loaded.WheelFixtureAsync(100);
+            for (int i = 0; i < 60 && viewer.Offset.Y == 0; i++) await Task.Delay(16);
+            window.UpdateLayout();
+            Check(viewer.Offset.Y > 0 && !loaded.Live && loaded.HasStill,
+                $"Wheel at the HTML edge moves chat with an in-tree frame (offset {viewer.Offset.Y}, live {loaded.Live})");
+            for (int i = 0; i < 60 && !loaded.Live; i++) await Task.Delay(16);
+            Check(loaded.Live && await loaded.EvaluateFixtureAsync("window.stateBeforeScroll") == "17",
+                "Live preview resumes without losing script state");
+            var before = viewer.Offset.Y;
+            await loaded.EvaluateFixtureAsync("dispatchEvent(new WheelEvent('wheel',{deltaY:100}))");
+            await Task.Delay(120);
+            Check(viewer.Offset.Y == before, "Generated wheel events cannot scroll chat");
+            await loaded.EvaluateFixtureAsync("document.body.innerHTML='flat';void 0");
+            await loaded.WheelFixtureAsync(-100, 200);
+            for (int i = 0; i < 60 && viewer.Offset.Y == before; i++) await Task.Delay(16);
+            Check(viewer.Offset.Y < before, "Short HTML hands upward scrolling back to chat");
             viewer.Offset = new Vector(0, 900);
             window.UpdateLayout();
             await Task.Delay(80);
@@ -94,6 +144,9 @@ internal sealed partial class WindowTests
                 await Task.Delay(25);
             Check(fullscreen.Ready && !manual.Hosting,
                 $"Fullscreen replaces the inline browser (active={dialog.IsActive}, hosted={fullscreen.Hosting}, inline={manual.Hosting}, error={fullscreen.Failure})");
+            CheckPreviewClip(fullscreen, dialog);
+            Check(dialog.Content is Border { ClipToBounds: true } shell && shell.CornerRadius == new CornerRadius(24)
+                && shell.Margin == new Thickness(8), "Fullscreen uses the inset rounded code surface");
             var commands = dialog.GetVisualDescendants().OfType<Button>().Select(b => b.Name).ToArray();
             Check(commands.SequenceEqual(["HtmlReload", "HtmlSaveHTML", "HtmlClose"]), "Fullscreen only offers reload, save and close");
             dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HtmlClose")

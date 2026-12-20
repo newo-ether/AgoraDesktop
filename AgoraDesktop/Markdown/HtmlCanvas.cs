@@ -3,8 +3,12 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
@@ -21,6 +25,11 @@ internal sealed class HtmlCanvas : Grid
     private (Rect View, Rect Clip, double Scale)? _placed;
     private bool _failed;
     private bool _menuVisible;
+    private readonly Image _still = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
+    private readonly DispatcherTimer _resume = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    private readonly Pointer _wheelPointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+    private ScrollViewer? _parent;
+    private bool _capturing;
 
     public HtmlCanvas(string value, HtmlImageSet? images = null)
     {
@@ -31,11 +40,18 @@ internal sealed class HtmlCanvas : Grid
         _label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
         _loader = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Spacing = 12, Children = { _spinner, _label } };
+        Children.Add(_still);
+        _resume.Tick += (_, _) =>
+        {
+            _resume.Stop();
+            if (Ready && !_menuVisible) _browser?.Show(true);
+        };
         Children.Add(_loader);
         AttachedToVisualTree += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this) is not Window window) return;
             _window = window;
+            _parent = this.FindAncestorOfType<ScrollViewer>();
             window.Activated += Update;
             window.Deactivated += Suspend;
             window.LayoutUpdated += Update;
@@ -50,6 +66,7 @@ internal sealed class HtmlCanvas : Grid
             window.LayoutUpdated -= Update;
             EffectiveViewportChanged -= ViewportChanged;
             _window = null;
+            _parent = null;
             Stop();
         };
     }
@@ -60,6 +77,10 @@ internal sealed class HtmlCanvas : Grid
     internal bool Hosting => _browser != null;
     internal string? Failure { get; private set; }
     internal Task<string> EvaluateFixtureAsync(string script) => _browser!.EvaluateFixtureAsync(script);
+    internal Task WheelFixtureAsync(double delta, int y = 36) => _browser!.WheelFixtureAsync(delta, y);
+    internal bool Live => _browser?.Visible == true;
+    internal nint BrowserHost => _browser?.Host ?? 0;
+    internal bool HasStill => _still.Source != null;
     public void Reload()
     {
         Stop();
@@ -70,10 +91,44 @@ internal sealed class HtmlCanvas : Grid
 
     private void Stop()
     {
+        _resume.Stop();
+        SetStill(null);
         _browser?.Dispose();
         _browser = null;
         Ready = false;
         _placed = null;
+    }
+
+    private void SetStill(Bitmap? frame)
+    {
+        var previous = _still.Source as Bitmap;
+        _still.Source = frame;
+        previous?.Dispose();
+    }
+
+    // A child HWND and Avalonia present on different clocks. During parent motion
+    // draw the last Chromium frame in the same visual tree as the text. The live
+    // document stays mounted and resumes at the final position without reloading.
+    private async Task RefreshStillAsync(HtmlBrowser browser)
+    {
+        if (_capturing) return;
+        _capturing = true;
+        try
+        {
+            using var data = await browser.CaptureAsync();
+            if (_browser == browser) SetStill(new Bitmap(data));
+        }
+        catch (Exception) { /* Keep the last painted frame while the browser is busy. */ }
+        finally { _capturing = false; }
+    }
+
+    private void OuterWheel(double ticks)
+    {
+        if (!Ready || _menuVisible || _parent == null || _window is not { IsActive: true } root ||
+            this.TranslatePoint(default, root) is not { } position) return;
+        RaiseEvent(new PointerWheelEventArgs(this, _wheelPointer, root, position, (ulong)Environment.TickCount64,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None,
+            new Vector(0, ticks)));
     }
 
     private void Fail()
@@ -113,6 +168,7 @@ internal sealed class HtmlCanvas : Grid
         double scale = window.RenderScaling;
         bool menu = window is MainWindow { HtmlMenuVisible: true };
         if (_placed == (view, clip, scale) && _menuVisible == menu) return;
+        bool moving = Ready && _parent != null && _placed is { } old && old.View.Position != view.Position;
         _menuVisible = menu;
         _placed = (view, clip, scale);
         try
@@ -128,8 +184,15 @@ internal sealed class HtmlCanvas : Grid
             }
             else
             {
+                if (moving)
+                {
+                    if (!_resume.IsEnabled) _ = RefreshStillAsync(_browser);
+                    _browser.Show(false);
+                    _resume.Stop();
+                    _resume.Start();
+                }
                 _browser.Position(view, clip, scale);
-                if (Ready) _browser.Show(!_menuVisible);
+                if (Ready) _browser.Show(!_menuVisible && !_resume.IsEnabled);
             }
         }
         catch (Exception e) { Failure = e.GetType().Name; Fail(); }
@@ -149,7 +212,7 @@ internal sealed class HtmlCanvas : Grid
             _spinner.IsVisible = _loader.IsVisible = true;
             _loader.Opacity = 1;
             _label.Text = UiText.Get("Loading preview");
-            await browser.StartAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            using var frame = await browser.StartAsync(_parent == null ? null : OuterWheel).WaitAsync(TimeSpan.FromSeconds(20));
             if (_browser != browser) return;
             for (int i = 1; i <= 12; i++)
             {
@@ -158,6 +221,7 @@ internal sealed class HtmlCanvas : Grid
                 _loader.Opacity = 1 - i / 12d;
             }
             _loader.IsVisible = false;
+            if (_parent != null) SetStill(new Bitmap(frame));
             browser.Show(!_menuVisible);
             Ready = true;
         }
