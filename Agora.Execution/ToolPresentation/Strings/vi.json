@@ -36,8 +36,6 @@
   "generation_stopped": "Đã dừng tạo",
   "google_search": "Tìm kiếm Google",
   "learn_more": "Tìm hiểu thêm...",
-  "local_model_limitations_body": "Mô hình cục bộ bị giới hạn bởi bộ nhớ khả dụng trên thiết bị di động. Kích thước ngữ cảnh là một trong những giới hạn chính. Ngữ cảnh thường bao gồm lời nhắc hệ thống, định nghĩa công cụ hoặc hàm và kỹ năng. Để giảm mức sử dụng ngữ cảnh ban đầu, hãy mở menu ba chấm bên cạnh bộ chọn mô hình và bật chế độ ngữ cảnh thấp.",
-  "local_model_limitations_title": "Giới hạn của mô hình cục bộ",
   "ok": "OK",
   "openai_search": "Tìm kiếm OpenAI",
   "phone_app_launch": "Mở ứng dụng",

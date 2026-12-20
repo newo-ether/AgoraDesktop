@@ -36,8 +36,6 @@
   "generation_stopped": "생성이 중지되었습니다",
   "google_search": "Google 검색",
   "learn_more": "자세히 알아보기...",
-  "local_model_limitations_body": "로컬 모델은 모바일 기기에서 사용할 수 있는 메모리의 제약을 받습니다. 컨텍스트 크기는 주요 제한 중 하나입니다. 컨텍스트에는 보통 시스템 프롬프트, 도구 또는 함수 정의, 스킬이 포함됩니다. 초기 컨텍스트 사용량을 줄이려면 모델 선택기 옆의 점 3개 메뉴를 열고 낮은 컨텍스트 모드를 사용하세요.",
-  "local_model_limitations_title": "로컬 모델의 제한",
   "ok": "확인",
   "openai_search": "OpenAI 검색",
   "phone_app_launch": "앱 실행",

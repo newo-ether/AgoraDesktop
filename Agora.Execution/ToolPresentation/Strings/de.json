@@ -36,8 +36,6 @@
   "generation_stopped": "Generierung gestoppt",
   "google_search": "Google-Suche",
   "learn_more": "Mehr erfahren...",
-  "local_model_limitations_body": "Lokale Modelle sind durch den auf Mobilgeräten verfügbaren Arbeitsspeicher begrenzt. Die Kontextgröße ist eine der wichtigsten Einschränkungen. Der Kontext enthält häufig den System-Prompt, Werkzeug- oder Funktionsdefinitionen und Skills. Um den anfänglichen Kontextverbrauch zu verringern, öffnen Sie das Drei-Punkte-Menü neben der Modellauswahl und aktivieren Sie den Modus mit kleinem Kontext.",
-  "local_model_limitations_title": "Einschränkungen lokaler Modelle",
   "ok": "OK",
   "openai_search": "OpenAI-Suche",
   "phone_app_launch": "App öffnen",

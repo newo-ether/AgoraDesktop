@@ -36,8 +36,6 @@
   "generation_stopped": "生成已停止",
   "google_search": "Google 搜尋",
   "learn_more": "瞭解更多...",
-  "local_model_limitations_body": "本地模型受行動裝置可用記憶體限制，上下文大小是主要限制之一。上下文通常包含系統提示詞、工具或函式定義以及技能。若要減少初始上下文用量，請開啟模型選擇器旁的三點選單並啟用低上下文模式。",
-  "local_model_limitations_title": "本地模型的限制",
   "ok": "確定",
   "openai_search": "OpenAI 搜尋",
   "phone_app_launch": "啟動應用程式",

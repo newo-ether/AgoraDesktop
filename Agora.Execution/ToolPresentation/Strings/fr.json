@@ -36,8 +36,6 @@
   "generation_stopped": "Génération arrêtée",
   "google_search": "Recherche Google",
   "learn_more": "En savoir plus...",
-  "local_model_limitations_body": "Les modèles locaux sont limités par la mémoire disponible sur les appareils mobiles. La taille du contexte est l’une des principales contraintes. Le contexte comprend souvent le prompt système, les définitions d’outils ou de fonctions et les compétences. Pour réduire l’utilisation initiale du contexte, ouvrez le menu à trois points près du sélecteur de modèle et activez le mode à faible contexte.",
-  "local_model_limitations_title": "Limites des modèles locaux",
   "ok": "OK",
   "openai_search": "Recherche OpenAI",
   "phone_app_launch": "Ouvrir une application",
