@@ -34,13 +34,14 @@ public sealed class WebContextMenu : Border
         Legend.Children.Clear();
         foreach (var part in usage.Parts)
         {
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("10,8,Auto,*,Auto"), Height = 20 };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("10,8,*,Auto"), MinHeight = 20 };
             var dot = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center };
             dot.Bind(BackgroundProperty, this.GetResourceObservable(Role(part.Key, usage.OverCompactThreshold)));
-            var title = Label(part.Key switch { "system" => "System prompt", "tools" => "Tools", "messages" => "Messages", "free" => "Free", _ => "Reserved" });
+            var title = Label(UiText.ContextPartLabel(part.Key));
+            title.TextWrapping = TextWrapping.Wrap;
             var count = Label(part.Label); count.Margin = new Thickness(12, 0, 0, 0);
             count.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-            Grid.SetColumn(title, 2); Grid.SetColumn(count, 4);
+            Grid.SetColumn(title, 2); Grid.SetColumn(count, 3);
             row.Children.Add(dot); row.Children.Add(title); row.Children.Add(count); Legend.Children.Add(row);
         }
     }

@@ -107,6 +107,10 @@ internal sealed partial class WindowTests
     private async Task VerifyPeerListAsync(bool narrow)
     {
         VerifyDrawerStatusLayout();
+        var legend = new WebContextMenu(new ContextUsage(4096, 10, 20, 30, 80, true), true).Legend;
+        var labels = legend.Children.Cast<Grid>().Select(row => ((TextBlock)row.Children[1]).Text);
+        Check(labels.SequenceEqual(narrow ? new[] { "系统提示", "工具", "消息", "空闲", "预留" }
+            : new[] { "System prompt", "Tools", "Messages", "Free", "Reserved" }), "Context legend uses the active language");
         Find<Button>("SettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var nav = narrow ? "SettingsHomesync" : "SettingsNavsync";
         await UntilAsync(() => Lookup<Button>(nav) is { IsEffectivelyVisible: true }, "Device Sync navigation");

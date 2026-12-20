@@ -52,6 +52,20 @@ internal static class UiText
             .Replace("%1$s", ContextUsage.CompactLabel(usage.EstimatedTokens))
             .Replace("%2$s", ContextUsage.CompactLabel(usage.TokenBudget));
 
+    // Storage's "Messages" denotes a count. The context legend names the content instead.
+    internal static string ContextPartLabel(string key) => key switch
+    {
+        "system" => Get("System prompt"),
+        "tools" => language == "de" ? "Tools" : Get("Tools"),
+        "messages" => language switch
+        {
+            "zh" => "消息", "zh-Hant" => "訊息", "ja" => "メッセージ", "ko" => "메시지", _ => Get("Messages")
+        },
+        "free" => Get("Free"),
+        "reserved" => Get("Reserved"),
+        _ => key
+    };
+
     public static string Get(string text) => language != "en" && Strings.TryGetValue(text, out var translations)
         && translations.TryGetValue(language, out var translated) ? translated : text;
 }
