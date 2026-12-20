@@ -20,6 +20,7 @@ internal sealed class WebOutlinedField : Grid
     private readonly double labelInset;
     private readonly bool labelTop;
     private IDisposable? outlineInk, captionInk;
+    private (bool Disabled, bool Focused, bool Invalid)? lastState;
     private bool expanded;
     private bool invalid;
     private bool floating;
@@ -125,6 +126,10 @@ internal sealed class WebOutlinedField : Grid
     {
         bool disabled = !field.IsEnabled;
         bool focused = !disabled && (expanded || field.IsKeyboardFocusWithin);
+        // Avoid restarting brush transitions when focus moves into an open popup.
+        var state = (disabled, focused, invalid);
+        if (lastState == state) return;
+        lastState = state;
         outline.BorderThickness = new Thickness(focused ? 2 : 1);
         var oldOutline = outlineInk; var oldCaption = captionInk;
         outlineInk = outline.Bind(Border.BorderBrushProperty, this.GetResourceObservable(disabled ? "DisabledFill" : invalid ? "Error" : focused ? "Primary" : "Outline"));

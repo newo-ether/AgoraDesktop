@@ -84,7 +84,7 @@ internal sealed partial class WebAttachmentViewer
             if (i != Index) { image.RenderTransform = null; continue; }
             _image = image;
             image.RenderTransformOrigin = RelativePoint.Center;
-            image.RenderTransform = new TransformGroup { Children = { _scale, _pan } };
+            image.RenderTransform = _pictureTransform;
         }
         ResetPaging();
     }

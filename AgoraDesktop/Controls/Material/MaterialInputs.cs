@@ -48,10 +48,8 @@ internal sealed class MaterialRadioButton : RadioButton
 internal sealed class MaterialCheckBox : CheckBox
 {
     protected override Type StyleKeyOverride => typeof(CheckBox);
-    private bool? _initialAnimation;
     private FrameTimer? _clock;
     private Action<bool>? _animate;
-    internal void AnimateMark(bool selected) => _initialAnimation = selected;
 
     public MaterialCheckBox(bool compact = true, bool reduced = false)
     {
@@ -104,12 +102,6 @@ internal sealed class MaterialCheckBox : CheckBox
                 });
                 _clock.Start();
             };
-            if (_initialAnimation is bool selected)
-            {
-                _initialAnimation = null;
-                progress = selected ? 0 : 1;
-                _animate(selected);
-            }
         };
     }
     private Action? _finish;

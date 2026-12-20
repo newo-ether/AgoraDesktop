@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -18,8 +19,12 @@ internal sealed partial class WebAttachmentViewer : Grid
     private readonly TextBlock _count = new() { FontSize = 14, LineHeight = 20 };
     private readonly Button _previous, _next;
     private readonly TaskCompletionSource _completion = new();
-    private readonly ScaleTransform _scale = new(1, 1);
-    private readonly TranslateTransform _pan = new();
+    private readonly MatrixTransform _pictureTransform = new();
+    private (double X, double Y) _pan;
+    private double _wheelTarget;
+    private Point _wheelAnchor;
+    private bool _wheeling;
+    internal double Zoom => _zoom;
     private WebAttachmentImage? _image;
     private WebVideoPlayer? _video;
     private Task _releasedVideos = Task.CompletedTask;
@@ -91,7 +96,7 @@ internal sealed partial class WebAttachmentViewer : Grid
             ApplyZoom(_pinchZoom.Value * e.Scale, e.ScaleOrigin); e.Handled = true;
         };
         _viewport.PinchEnded += (_, _) => _pinchZoom = null;
-        _viewport.PointerWheelChanged += (_, e) => { ZoomAt(_zoom * Math.Pow(1.2, e.Delta.Y), e.GetPosition(_viewport)); e.Handled = true; };
+        _viewport.PointerWheelChanged += (_, e) => { if (WheelZoom(e.Delta.Y, e.GetPosition(_viewport))) e.Handled = true; };
         _viewport.PointerPressed += (_, e) =>
         {
             if (_closing || _pinchZoom is not null || e.Pointer.Type == PointerType.Mouse && !e.GetCurrentPoint(_viewport).Properties.IsLeftButtonPressed) return;
@@ -107,7 +112,7 @@ internal sealed partial class WebAttachmentViewer : Grid
         };
         _viewport.PointerReleased += (_, e) => { _drag = null; e.Pointer.Capture(null); };
         _viewport.PointerCaptureLost += (_, _) => _drag = null;
-        _viewport.SizeChanged += (_, _) => { _zoomMotion?.Stop(); _pinchZoom = null; _pan.X = _pan.Y = 0; };
+        _viewport.SizeChanged += (_, _) => { _zoomMotion?.Stop(); _pinchZoom = null; _pan = default; ClampPan(); };
         AttachedToVisualTree += (_, _) => { if (!_closing) AnimateAppearance(false); };
         DetachedFromVisualTree += (_, _) => { _zoomMotion?.Stop(); _appearance.Stop(); _paintAppearance = null; _completion.TrySetResult(); };
         Navigate(index);
@@ -126,7 +131,7 @@ internal sealed partial class WebAttachmentViewer : Grid
     private void Navigate(int index)
     {
         if (index < 0 || index >= _items.Length) return;
-        Index = index; _zoomMotion?.Stop(); _pinchZoom = null; _drag = null; _zoom = 1; _scale.ScaleX = _scale.ScaleY = 1; _pan.X = _pan.Y = 0;
+        Index = index; _zoomMotion?.Stop(); _pinchZoom = null; _drag = null; _zoom = 1; _pan = default; ClampPan();
         var previousVideo = _video; _video = null;
         if (_pages == null) _viewport.Children.Clear();
         if (previousVideo is not null) _releasedVideos = Task.WhenAll(_releasedVideos, previousVideo.Release);
@@ -165,7 +170,7 @@ internal sealed partial class WebAttachmentViewer : Grid
         else
         {
             _image = new WebAttachmentImage(item.Path, _root, true, _reduced) { RenderTransformOrigin = RelativePoint.Center,
-                RenderTransform = new TransformGroup { Children = { _scale, _pan } } };
+                RenderTransform = _pictureTransform };
             _viewport.Children.Add(_image); _count.Text = $"{index + 1} / {_items.Length}";
         }
         _count.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -173,37 +178,58 @@ internal sealed partial class WebAttachmentViewer : Grid
         _previous.IsEnabled = index > 0; _next.IsEnabled = index < _items.Length - 1;
     }
 
-    private void ZoomAt(double zoom, Point point)
+    internal bool WheelZoom(double delta, Point point)
     {
-        _zoomMotion?.Stop(); ApplyZoom(zoom, point);
+        if (_closing || _image?.IsImageLoaded != true || _pinchZoom != null || _drag != null ||
+            !double.IsFinite(delta) || delta == 0 || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return false;
+        bool running = _wheeling && _zoomMotion?.IsEnabled == true;
+        _wheelAnchor = point;
+        _wheelTarget = Math.Clamp((running ? _wheelTarget : _zoom) * Math.Pow(1.2, delta), 1, 10);
+        if (running) return true;
+        _zoomMotion?.Stop();
+        if (_reduced) { ApplyZoom(_wheelTarget, point); return true; }
+        _wheeling = true;
+        long last = Stopwatch.GetTimestamp();
+        _zoomMotion = new FrameTimer(this, () =>
+        {
+            long now = Stopwatch.GetTimestamp();
+            double remaining = (_zoom - _wheelTarget) * Math.Exp(-Stopwatch.GetElapsedTime(last, now).TotalSeconds / .045);
+            last = now;
+            if (Math.Abs(remaining) < .0005) { ApplyZoom(_wheelTarget, _wheelAnchor); _zoomMotion?.Stop(); }
+            else ApplyZoom(_wheelTarget + remaining, _wheelAnchor);
+        });
+        _zoomMotion.Start();
+        return true;
     }
 
     private void ApplyZoom(double zoom, Point point)
     {
         if (_closing || _image?.IsImageLoaded != true || !double.IsFinite(zoom) || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return;
         zoom = Math.Clamp(zoom, 1, 10);
-        if (_pages != null) ResetPaging();
+        if (_paging != null || _settle != null || _offset != 0) ResetPaging();
         double ratio = zoom / _zoom;
         _pan.X = (point.X - _viewport.Bounds.Width / 2) * (1 - ratio) + _pan.X * ratio;
         _pan.Y = (point.Y - _viewport.Bounds.Height / 2) * (1 - ratio) + _pan.Y * ratio;
-        _zoom = zoom; _scale.ScaleX = _scale.ScaleY = zoom; ClampPan();
+        _zoom = zoom; ClampPan();
     }
 
     private void ClampPan()
     {
         double x = _viewport.Bounds.Width * (_zoom - 1) / 2, y = _viewport.Bounds.Height * (_zoom - 1) / 2;
         _pan.X = Math.Clamp(_pan.X, -x, x); _pan.Y = Math.Clamp(_pan.Y, -y, y);
+        _pictureTransform.Matrix = new Matrix(_zoom, 0, 0, _zoom, _pan.X, _pan.Y);
     }
 
-    private void ToggleZoom(Point point)
+    internal void ToggleZoom(Point point)
     {
+        _wheeling = false;
         _zoomMotion?.Stop();
         double from = _zoom, target = from <= 1.05 ? 3 : 1;
         if (_reduced) { ApplyZoom(target, point); return; }
-        long started = Environment.TickCount64;
+        long started = Stopwatch.GetTimestamp();
         _zoomMotion = new FrameTimer(this, () =>
         {
-            double seconds = (Environment.TickCount64 - started) / 1000d;
+            double seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
             double progress = 1 - (1 + 20 * seconds) * Math.Exp(-20 * seconds);
             if (1 - progress < .001) { ApplyZoom(target, point); _zoomMotion?.Stop(); return; }
             ApplyZoom(from + (target - from) * progress, point);
@@ -219,10 +245,10 @@ internal sealed partial class WebAttachmentViewer : Grid
         double targetAlpha = closing ? 0 : 1, targetScale = _reduced || !closing ? 1 : .96;
         var fade = MotionClock.Standard;
         var spatial = closing ? MotionClock.Bezier(.4, 0, 1, 1) : fade;
-        long started = Environment.TickCount64;
+        long started = Stopwatch.GetTimestamp();
         _paintAppearance = () =>
         {
-            double elapsed = Environment.TickCount64 - started;
+            double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             double a = fade.Ease(Math.Clamp(elapsed / alphaDuration, 0, 1));
             double s = spatial.Ease(Math.Clamp(elapsed / scaleDuration, 0, 1));
             _surface.Opacity = alpha + (targetAlpha - alpha) * a;

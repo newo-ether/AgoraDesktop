@@ -150,6 +150,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 {
                     runtime.Settings.Update(root => root["localShellEnabled"] = true);
                     await tests.AttachmentDefaultsAsync(runtime);
+                    await tests.ModelInputStabilityAsync();
                     await tests.ImageSettingsAsync(runtime);
                     await runtime.SetMcpToolsEnabledAsync(true);
                     await tests.McpTransportAsync();
@@ -252,8 +253,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             dialog.Section.Children.Add(viewport);
             var label = new WebCrossfadeText("Before", 14, 20, FontWeight.Medium);
             rows.Children.Add(label);
-            var check = new MaterialCheckBox(false) { Classes = { "modelCheck" }, IsChecked = true };
-            check.AnimateMark(true);
+            var check = new MaterialCheckBox(false) { Classes = { "modelCheck" }, IsChecked = false };
             rows.Children.Add(check);
             var trust = new MaterialCheckBox { Content = "Always allow this server" };
             rows.Children.Add(trust);
@@ -269,6 +269,10 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             var icons = new[] { "time", "date", "sent_time", "active_memory", "memory_catalog", "skill_catalog", "prompt", "current_model_id" }
                 .Select(DesktopPromptEditor.VariableIcon).Distinct().ToArray();
             Check(icons.Length == 8 && icons.All(icon => StreamGeometry.Parse(icon).Bounds.Width > 0), "prompt variable glyphs");
+            check.Focus();
+            check.IsChecked = true;
+            Check(check.IsFocused && check.GetVisualDescendants().OfType<WebIcon>().Single(i => i.Name == "ChoiceCheck").Clip != null,
+                "mounted model checkbox animates without dropping focus");
             var tick = trust.GetVisualDescendants().OfType<WebIcon>().Single(i => i.Name == "ChoiceCheck");
             trust.IsChecked = true;
             Check(tick.Clip != null, "approval animates the shared checkbox");
@@ -601,6 +605,41 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             !Find<TextBox>("McpCommand").IsEffectivelyEnabled, "return to HTTP animates without detaching");
         Click("SettingsBack");
         await UntilAsync(() => Lookup<Button>("SettingsAddMcp") is { IsEffectivelyVisible: true }, "exit unsaved MCP editor");
+    }
+
+    private async Task ModelInputStabilityAsync()
+    {
+        Click("SettingsNavmodels");
+        const string name = "SettingsModelGroupautoOpenAI";
+        await UntilAsync(() => Lookup<Button>(name) is { IsEffectivelyVisible: true }, "model list mounted");
+        Click(name);
+        MaterialCheckBox? Box() => window.GetVisualDescendants().OfType<MaterialCheckBox>()
+            .FirstOrDefault(x => x.Classes.Contains("modelCheck") && x.IsEffectivelyVisible);
+        await UntilAsync(() => Box() != null, "fetched model is visible");
+        var check = Box()!;
+        bool detached = false;
+        check.DetachedFromVisualTree += (_, _) => detached = true;
+        check.Focus();
+        check.IsChecked = false;
+        Check(!detached && check.IsFocused && Box() == check, "model off preserves input target and focus");
+        Check(Find<TextBlock>(name + "Description").Text!.StartsWith("0 "), "provider count updated in place");
+        check.IsChecked = true;
+        Check(!detached && check.IsFocused && Box() == check, "model on preserves input target and focus");
+        Click("SettingsAddCustomModel");
+        await UntilAsync(() => Lookup<Button>("CustomModelProvider") != null, "provider selector visible");
+        var trigger = Find<Button>("CustomModelProvider");
+        trigger.Focus();
+        Click("CustomModelProvider");
+        var menu = await MenuAsync("provider menu mounted");
+        var field = trigger.GetVisualAncestors().OfType<WebOutlinedField>().First();
+        var outline = field.Children.OfType<Border>().First();
+        await UntilAsync(() => menu.Surface.Opacity > .99 && outline.BorderThickness.Left == 2, "open provider keeps focus outline");
+        Check(Avalonia.Media.RenderOptions.GetRequiresFullOpacityHandling(menu.Surface) == true, "menu ink and background use group opacity");
+        menu.Close();
+        await UntilAsync(() => !menu.IsAttachedToVisualTree(), "provider exit finishes");
+        Check(trigger.IsFocused && outline.BorderThickness.Left == 2, "provider restores focus without losing outline");
+        Click("CancelCustomModel");
+        await UntilAsync(() => Lookup<Button>("CustomModelProvider") == null, "model editor closed");
     }
 
     private async Task AboutAsync()

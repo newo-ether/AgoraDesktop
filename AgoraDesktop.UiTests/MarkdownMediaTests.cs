@@ -186,6 +186,16 @@ internal sealed partial class WindowTests
             await Wait(() => viewer.Index == 1);
             Check(viewer.Index == 1 && pictures[1].IsImageLoaded,
                 "A short quick flick returns to the previous picture");
+            var anchor = new Point(105, 100);
+            Check(viewer.WheelZoom(1, anchor) && viewer.WheelZoom(1, anchor), "image accepts accumulated wheel input");
+            Check(width < 300 || viewer.Zoom == 1, "wheel waits for animation frame");
+            await Wait(() => Math.Abs(viewer.Zoom - 1.44) < .00001);
+            Check(Math.Abs(viewer.Zoom - 1.44) < .00001, "two wheel notches land on accumulated target");
+            viewer.ToggleZoom(anchor);
+            await Wait(() => viewer.Zoom == 1);
+            viewer.ToggleZoom(anchor);
+            await Wait(() => viewer.Zoom == 3);
+            Check(viewer.Zoom == 3 && pictures[1].IsAttachedToVisualTree(), "double-click zoom reuses decoded bitmap");
             viewer.Close();
             await viewer.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         }

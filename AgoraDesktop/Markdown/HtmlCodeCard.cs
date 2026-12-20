@@ -39,8 +39,8 @@ internal sealed class HtmlCodeCard : Border
         _preview = auto;
         _source = source;
         _copy = copy;
-        _run = Action("Run", RoundedIcons.PlayArrow, () => Toggle(true));
-        _sourceMode = Action("Source", RoundedIcons.Code, () => Toggle(false));
+        _run = Action("Run", RoundedIcons.PlayArrow, () => Toggle(true), emphasized: true);
+        _sourceMode = Action("Source", RoundedIcons.Code, () => Toggle(false), emphasized: true);
         _save = Action("Save HTML", RoundedIcons.Download, () => _ = Save(this));
         _full = Action("Full Screen", Expand, Fullscreen);
         _more = Action("More", RoundedIcons.MoreVert, More);
@@ -89,10 +89,10 @@ internal sealed class HtmlCodeCard : Border
         }
     }
 
-    private static Button Action(string label, string path, Action callback)
+    private static Button Action(string label, string path, Action callback, bool emphasized = false)
     {
         var icon = new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(path) };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(emphasized ? "Primary" : "Muted"));
         var button = MaterialControls.IconButton("Html" + label.Replace(" ", ""), UiText.Get(label), icon, 40);
         button.Click += (_, e) => { e.Handled = true; callback(); };
         return button;
@@ -147,8 +147,65 @@ internal sealed class HtmlCodeCard : Border
             owner.ActualThemeVariantChanged -= SyncTheme;
             _dialog = null;
         };
+        if (owner is not MainWindow { FeedbackReducedMotion: true })
+            AnimateFullscreen(dialog, shell, canvas);
         _ = dialog.ShowDialog(owner);
         dialog.Activate();
+    }
+
+    private static void AnimateFullscreen(Window dialog, Border shell, HtmlCanvas canvas)
+    {
+        var scale = new ScaleTransform();
+        shell.RenderTransform = scale;
+        shell.RenderTransformOrigin = RelativePoint.Center;
+        canvas.Transition(true);
+        bool closing = false, closed = false, finish = false;
+        double progress = 0;
+        void Paint(double t)
+        {
+            progress = t;
+            double eased = t * t * (3 - 2 * t);
+            shell.Opacity = eased;
+            scale.ScaleX = scale.ScaleY = .966 + .034 * eased;
+        }
+        Paint(0);
+        dialog.Closed += (_, _) => closed = true;
+        dialog.Opened += (_, _) =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            void Frame(TimeSpan _)
+            {
+                if (closed || closing) return;
+                Paint(Math.Min(1, clock.Elapsed.TotalMilliseconds / 190));
+                if (progress < 1) dialog.RequestAnimationFrame(Frame);
+                else canvas.Transition(false);
+            }
+            dialog.RequestAnimationFrame(Frame);
+        };
+        dialog.Closing += async (_, e) =>
+        {
+            if (finish || closed || e.CloseReason != WindowCloseReason.WindowClosing) return;
+            e.Cancel = true;
+            if (closing) return;
+            closing = true;
+            await canvas.FreezeAsync().WaitAsync(TimeSpan.FromMilliseconds(100)).ConfigureAwait(
+                ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            if (closed) return;
+            canvas.Transition(true);
+            var start = progress;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            void Frame(TimeSpan _)
+            {
+                if (closed || finish) return;
+                Paint(Math.Max(0, start - clock.Elapsed.TotalMilliseconds / 165));
+                if (progress > 0) dialog.RequestAnimationFrame(Frame);
+                else { finish = true; dialog.Close(); }
+            }
+            dialog.RequestAnimationFrame(Frame);
+            // Minimized or occluded windows may stop producing frames entirely.
+            await Task.Delay(300);
+            if (!closed && !finish) { finish = true; dialog.Close(); }
+        };
     }
 
     private async Task Save(Control owner)

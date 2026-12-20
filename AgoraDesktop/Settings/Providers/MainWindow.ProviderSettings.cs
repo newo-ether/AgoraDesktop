@@ -351,16 +351,9 @@ public partial class MainWindow
     // Expansion state of the provider group headers, keyed "manual:<provider>" / "auto:<provider>".
     private readonly Dictionary<string, bool> _modelGroupExpanded = new(StringComparer.Ordinal);
 
-    private void RenderModelsSettings()
+    private Control DefaultModelsGroup()
     {
-        if (_settingsPage is null || _settingsDestination != "models") return;
-        var body = _settingsPage.Body;
-        var previous = body.GetVisualDescendants().OfType<MaterialSyncButton>().FirstOrDefault()?.Progress;
-        body.Children.Clear();
-        var providers = _runtime.ReadProviders();
         var enabled = _runtime.ReadEnabledModels();
-        var enabledKeys = enabled.Select(reference => reference.Prefixed).ToHashSet(StringComparer.Ordinal);
-        var fetched = _runtime.ReadFetchedModels();
         var names = _runtime.ReadModelNames();
         var (activeProvider, activeModel) = ReadActiveSelection();
 
@@ -376,7 +369,21 @@ public partial class MainWindow
                 chosen?.Provider ?? "", chosen is null ? ModelIcon : ProviderIcons.For(chosen.Provider),
                 () => _ = OpenDefaultModelPickerAsync()));
         }
-        body.Children.Add(DesktopSettingsPage.Group("Default Model", defaultRows.ToArray()));
+        return DesktopSettingsPage.Group("Default Model", defaultRows.ToArray());
+    }
+
+    private void RenderModelsSettings()
+    {
+        if (_settingsPage is null || _settingsDestination != "models") return;
+        var body = _settingsPage.Body;
+        var previous = body.GetVisualDescendants().OfType<MaterialSyncButton>().FirstOrDefault()?.Progress;
+        body.Children.Clear();
+        var providers = _runtime.ReadProviders();
+        var enabled = _runtime.ReadEnabledModels();
+        var enabledKeys = enabled.Select(reference => reference.Prefixed).ToHashSet(StringComparer.Ordinal);
+        var fetched = _runtime.ReadFetchedModels();
+        var names = _runtime.ReadModelNames();
+        body.Children.Add(DefaultModelsGroup());
 
         var customRows = new List<Control>();
         var customGroups = providers.Where(provider => provider.Models.Count > 0).ToList();
@@ -474,12 +481,12 @@ public partial class MainWindow
         HashSet<string> enabledKeys, bool searchActive, DesktopModelNames names, string prefix)
     {
         bool expanded = _modelGroupExpanded.GetValueOrDefault(key);
-        int enabledCount = models.Count(model => enabledKeys.Contains(provider.Name + ":" + model));
-        string status = $"{enabledCount} enabled · {models.Count} " + (searchActive ? "matches" : "total");
+        string Status() => $"{models.Count(model => enabledKeys.Contains(provider.Name + ":" + model))} enabled · {models.Count} " +
+            (searchActive ? "matches" : "total");
         var arrow = new WebIcon { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
         arrow.Bind(WebIcon.ForegroundProperty, arrow.GetResourceObservable("Muted"));
         DesktopModelGroup group = null!;
-        var header = DesktopSettingsPage.Row("SettingsModelGroup" + SafeName(key), provider.Name, status,
+        var header = DesktopSettingsPage.Row("SettingsModelGroup" + SafeName(key), provider.Name, Status(),
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () =>
             {
                 _modelGroupExpanded[key] = expanded = !expanded;
@@ -489,7 +496,11 @@ public partial class MainWindow
         {
             var block = new StackPanel();
             foreach (var model in models)
-                block.Children.Add(BuildModelRow(provider, model, enabledKeys, names, prefix));
+                block.Children.Add(BuildModelRow(provider, model, enabledKeys, names, prefix, () =>
+                {
+                    var label = header.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == header.Name + "Description");
+                    if (label != null) label.Text = Status();
+                }));
             return block;
         }, ReducedMotion);
         rows.Add(group);
@@ -503,7 +514,7 @@ public partial class MainWindow
     }
 
     private Control BuildModelRow(DesktopProviderInfo provider, string model, HashSet<string> enabledKeys,
-        DesktopModelNames names, string namePrefix)
+        DesktopModelNames names, string namePrefix, Action changed)
     {
         var reference = new DesktopModelReference(provider.Name, model);
         bool on = enabledKeys.Contains(reference.Prefixed);
@@ -518,8 +529,14 @@ public partial class MainWindow
             else _ = OpenRenameModelDialogAsync(provider, model); };
         var check = new MaterialCheckBox(compact: false, reduced: ReducedMotion) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(check, (on ? "Disable " : "Enable ") + provider.Name + " " + model);
-        if (_changingModel == reference.Prefixed) check.AnimateMark(on);
-        check.IsCheckedChanged += (_, _) => ToggleEnabledModel(provider, model, check.IsChecked == true);
+        check.IsCheckedChanged += (_, _) =>
+        {
+            bool selected = check.IsChecked == true;
+            ToggleEnabledModel(provider, model, selected);
+            if (selected) enabledKeys.Add(reference.Prefixed); else enabledKeys.Remove(reference.Prefixed);
+            Avalonia.Automation.AutomationProperties.SetName(check, (selected ? "Disable " : "Enable ") + provider.Name + " " + model);
+            changed();
+        };
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         trailing.Children.Add(edit); trailing.Children.Add(check);
         var row = DesktopSettingsPage.Row(namePrefix + "Model" + SafeName(provider.Name + model),
@@ -527,8 +544,6 @@ public partial class MainWindow
         row.CornerRadius = default;
         return row;
     }
-
-    private string? _changingModel;
 
     private void ToggleEnabledModel(DesktopProviderInfo provider, string model, bool enable)
     {
@@ -547,9 +562,9 @@ public partial class MainWindow
             if (enabled.Count > 0 && _runtime.GetProvider(enabled[0].Provider) is { } next)
                 ApplyProviderModel(next, enabled[0].Model);
         }
-        _changingModel = ReducedMotion ? null : reference.Prefixed;
-        try { RenderModelsSettings(); }
-        finally { _changingModel = null; }
+        // Keep the input target, focus, ripple and check animation mounted.
+        if (_settingsPage is { } page && _settingsDestination == "models" && page.Body.Children.Count > 0)
+            page.Body.Children[0] = DefaultModelsGroup();
     }
 
     private async Task OpenDefaultModelPickerAsync()

@@ -132,6 +132,8 @@ public sealed class WebMoreMenu : Panel
             BoxShadow = BoxShadows.Parse("0 1 2 0 #4D000000, 0 2 6 2 #26000000"),
             Child = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = content ?? list } };
+        // Fade the opaque menu and its ink as one layer over the underlying chat.
+        RenderOptions.SetRequiresFullOpacityHandling(Surface, true);
         Surface.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
         Children.Add(new Border { Background = Brushes.Transparent }); Children.Add(Surface);
         PointerPressed += (_, e) =>

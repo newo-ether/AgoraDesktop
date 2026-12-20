@@ -53,7 +53,7 @@ internal sealed class HtmlCanvas : Grid
         _resume.Tick += (_, _) =>
         {
             _resume.Stop();
-            if (Ready && !_menuVisible) _browser?.Show(true);
+            if (Ready && !_menuVisible && !_transitioning) _browser?.Show(true);
         };
         Children.Add(_loader);
         AttachedToVisualTree += (_, _) =>
@@ -113,6 +113,19 @@ internal sealed class HtmlCanvas : Grid
     internal Task WheelFixtureAsync(double delta, int y = 36) => _browser!.WheelFixtureAsync(delta, y);
     internal bool Live => _browser?.Visible == true;
     internal nint BrowserHost => _browser?.Host ?? 0;
+    private bool _transitioning;
+    internal void Transition(bool active)
+    {
+        _transitioning = active;
+        if (Ready) _browser?.Show(!active && !_menuVisible && !_resume.IsEnabled);
+    }
+
+    internal async Task FreezeAsync()
+    {
+        if (Ready && _browser != null) await RefreshStillAsync(_browser);
+        Transition(true);
+    }
+
     internal bool HasStill => _still.Source != null;
     public void Reload()
     {
@@ -232,7 +245,7 @@ internal sealed class HtmlCanvas : Grid
                     _resume.Start();
                 }
                 _browser.Position(view, clip, scale);
-                if (Ready) _browser.Show(!_menuVisible && !_resume.IsEnabled);
+                if (Ready) _browser.Show(!_transitioning && !_menuVisible && !_resume.IsEnabled);
             }
         }
         catch (Exception e) { Failure = e.GetType().Name; Fail(); }
@@ -261,8 +274,8 @@ internal sealed class HtmlCanvas : Grid
                 _loader.Opacity = 1 - i / 12d;
             }
             _loader.IsVisible = false;
-            if (_parent != null) SetStill(new Bitmap(frame));
-            browser.Show(!_menuVisible);
+            SetStill(new Bitmap(frame));
+            browser.Show(!_transitioning && !_menuVisible);
             Ready = true;
         }
         catch (Exception e) { if (_browser == browser) { Failure = browser.Stage + ": " + e.GetType().Name; Fail(); } }
