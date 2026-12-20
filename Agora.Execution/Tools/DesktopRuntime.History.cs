@@ -116,7 +116,7 @@ public sealed partial class DesktopRuntime
     {
         int offset = HistoryInt(args, "offset", 0, 0, int.MaxValue);
         int limit = HistoryInt(args, "limit", 20, 1, 50);
-        var list = Store.ReadConversations().Where(c => SqliteConversationStore.AgentParent(c) is null).ToArray();
+        var list = ReadChatCatalog().Where(c => SqliteConversationStore.AgentParent(c) is null).ToArray();
         if ("asc".Equals(HistoryText(args, "order"), StringComparison.OrdinalIgnoreCase)) Array.Reverse(list);
         var active = ReadGeneratingConversations();
         return new(JsonSerializer.Serialize(new

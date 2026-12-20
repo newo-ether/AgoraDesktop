@@ -31,7 +31,7 @@ public sealed partial class DesktopRuntime
         yield return Tool("task_list", "List task definitions, enabled state and next occurrence.",
             """{"type":"object","properties":{},"additionalProperties":false}""",
             _ => Task.FromResult<object>(Automation.Tasks));
-        yield return Tool("task_delete", "Delete a task by exact ID or unique name.",
+        yield return Tool("task_delete", "Delete a task and all its execution history by exact ID or unique name.",
             """{"type":"object","properties":{"id_or_name":{"type":"string"}},"required":["id_or_name"],"additionalProperties":false}""",
             args =>
             {

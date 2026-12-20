@@ -18,6 +18,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public ShellConfirmationController ShellConfirmation { get; }
     public bool ShellEnabled => ReadSwitch("shellEnabled", true);
     public bool ShellConfirmEnabled => ReadSwitch("shellConfirmEnabled", true);
+    public bool NotifyReplies => ReadSwitch("notifyReplies", true);
+    public bool NotifyTasks => ReadSwitch("notifyTasks", true);
     private bool ReadSwitch(string name, bool fallback)
     {
         var settings = Settings.Read().Element;
@@ -153,7 +155,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     }
 
     private DirectSendRequest BuildRequest(string conversationId, JsonObjectPayload input,
-        OpenAiChatConfiguration configuration, string? parentMessageId, DraftConsumption? consumption = null)
+        OpenAiChatConfiguration configuration, string? parentMessageId, DraftConsumption? consumption = null, string? taskId = null)
     {
         var text = input.Element.GetProperty("text").GetString()!;
         if (string.IsNullOrWhiteSpace(text)) text = "New Chat";
@@ -165,7 +167,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         return new DirectSendRequest(conversationId,
             input, configuration.Model, parent?.Id, parent?.RunId,
-            graph is null ? new StoredConversation(conversationId, InitialTitle(text), null, now, now, payload: NewConversationPrompt(conversationId)) : null,
+            graph is null ? new StoredConversation(conversationId, InitialTitle(text), null, now, now, payload: NewConversationPrompt(conversationId, taskId)) : null,
             graph?.Conversation.ModelId == configuration.Model ? null : configuration.Model, expectedSelections: graph?.MessageSelections, draftConsumption: consumption);
     }
 

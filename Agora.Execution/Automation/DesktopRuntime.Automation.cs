@@ -7,6 +7,26 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
+    private Lazy<HashSet<string>> legacyTasks = null!;
+    private static string? StoredTask(StoredConversation chat) =>
+        chat.Payload.Element.TryGetProperty("taskId", out var id) && id.ValueKind == System.Text.Json.JsonValueKind.String
+            ? id.GetString() : null;
+
+    // Older runs only carried their ownership in automation history.
+    public string? TaskSource(StoredConversation chat)
+    {
+        if (StoredTask(chat) is { } owner) return owner;
+        if (!legacyTasks.Value.Contains(chat.Id)) return null;
+        return Automation.History.FirstOrDefault(h => h.Kind == "task" && h.ConversationId == chat.Id)?.SourceId ?? "";
+    }
+
+    public IReadOnlyList<StoredConversation> ReadChatCatalog(bool creationOrder = false)
+    {
+        var chats = Store.ReadConversations(creationOrder);
+        var tasks = Automation.History.Where(h => h.Kind == "task").Select(h => h.ConversationId).ToHashSet();
+        return chats.Where(chat => StoredTask(chat) == null && !tasks.Contains(chat.Id) && !legacyTasks.Value.Contains(chat.Id)).ToArray();
+    }
+
     public AutomationStore Automation { get; private set; } = null!;
     private readonly object automationGate = new();
     private readonly Dictionary<string, OpenAiChatConfiguration> automationProviders = new(StringComparer.Ordinal);
@@ -63,6 +83,7 @@ public sealed partial class DesktopRuntime
     {
         automationClock = clock ?? TimeProvider.System;
         Automation = new AutomationStore(Paths.Root, Store);
+        legacyTasks = new Lazy<HashSet<string>>(Store.LegacyTaskChats);
         Automation.ReconcileStartup(automationClock.GetUtcNow());
         automationPump = Task.Run(async () =>
         {
@@ -176,7 +197,7 @@ public sealed partial class DesktopRuntime
                 return null;
             }
             var selected = configuration.WithSystemPrompt(_ => ValueTask.FromResult<string?>(task.SystemPrompt));
-            var request = BuildAutomationRequest(conversation, task.Prompt, selected, "task");
+            var request = BuildAutomationRequest(conversation, task.Prompt, selected, "task", task.Id);
             var instructions = task.SystemPromptId is null && task.SystemPrompt.Length > 0
                 ? ResolveInstructions(selected)
                 : ResolveInstructions(selected, conversation, task.SystemPromptId);
@@ -223,13 +244,13 @@ public sealed partial class DesktopRuntime
     }
 
     private DirectSendRequest BuildAutomationRequest(string conversation, string prompt, OpenAiChatConfiguration configuration,
-        string requestKind)
+        string requestKind, string? taskId = null)
     {
         // Android TaskExecutionEngine: an automation prompt carries the source its run kind stamps.
         var payload = new JsonObject { ["text"] = prompt };
         if (MessageSource.Encode(MessageSource.ForAutomationRequestKind(requestKind)) is { } source)
             payload["source"] = source;
-        var ordinary = BuildRequest(conversation, new JsonObjectPayload(payload.ToJsonString()), configuration, null);
+        var ordinary = BuildRequest(conversation, new JsonObjectPayload(payload.ToJsonString()), configuration, null, taskId: taskId);
         return new DirectSendRequest(conversation, ordinary.Input, configuration.Model, ordinary.ParentMessageId,
             ordinary.ParentRunId, ordinary.NewConversation, ordinary.ConversationModelId, touchConversation: false,
             expectedSelections: ordinary.ExpectedSelections);

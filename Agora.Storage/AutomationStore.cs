@@ -152,12 +152,21 @@ public sealed partial class AutomationStore
             var data = Data;
             if (data.History.Any(item => item.Kind == "task" && item.SourceId == id && item.Status == "claimed"))
                 throw new InvalidOperationException("This task is running.");
-            Commit(data with
+            var ids = data.History.Where(item => item.Kind == "task" && item.SourceId == id)
+                .Select(item => item.ConversationId).ToHashSet(StringComparer.Ordinal);
+            if (data.History.Any(item => ids.Contains(item.ConversationId) &&
+                (item.Status == "claimed" || item.Kind == "task" && item.SourceId != id)))
+                throw new InvalidOperationException("Task history is busy or shared.");
+            var next = data with
             {
                 Tasks = data.Tasks.Where(value => value.Id != id).ToArray(),
-                Failures = data.Failures?.Where(f => f.Key != "task:" + id).ToArray(),
-                History = data.History.Where(item => item.Kind != "task" || item.SourceId != id).ToArray()
-            });
+                Loops = data.Loops.Where(loop => !ids.Contains(loop.ConversationId)).ToArray(),
+                Failures = data.Failures?.Where(f => f.Key != "task:" + id &&
+                    !(f.Key.StartsWith("loop:", StringComparison.Ordinal) && ids.Contains(f.Key[5..]))).ToArray(),
+                History = data.History.Where(item => !ids.Contains(item.ConversationId)).ToArray()
+            };
+            if (storage == null || ids.Count == 0) Commit(next);
+            else storage.DeleteTaskHistory(id, ids, JsonSerializer.Serialize(next));
         }
     }
     public ConversationLoop StartLoop(string conversation, int seconds, int maximum, string? prompt, DateTimeOffset now)

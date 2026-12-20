@@ -38,7 +38,7 @@ internal sealed partial class WebBrowserSession
 
     private Task CatalogAsync()
     {
-        var rows = runtime.Store.ReadConversations();
+        var rows = runtime.ReadChatCatalog();
         var running = runtime.ReadGeneratingConversations();
         var interactions = DrawerInteractions(rows);
         displayedDelivery.Clear();

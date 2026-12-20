@@ -70,6 +70,11 @@ public sealed partial class SqliteConversationStore
     private void CommitChange(Microsoft.Data.Sqlite.SqliteTransaction transaction, string conversationId)
     {
         transaction.Commit();
+        PublishConversationChange(conversationId);
+    }
+
+    private void PublishConversationChange(string conversationId)
+    {
         var observers = Changed;
         if (observers is null) return;
         ThreadPool.QueueUserWorkItem(_ =>

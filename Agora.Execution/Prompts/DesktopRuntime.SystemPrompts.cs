@@ -43,8 +43,9 @@ public sealed partial class DesktopRuntime
             return true;
         }, token);
 
-    private JsonObjectPayload NewConversationPrompt(string conversationId) => new(new JsonObject
+    private JsonObjectPayload NewConversationPrompt(string conversationId, string? taskId) => new(new JsonObject
     {
+        ["taskId"] = taskId,
         ["systemPromptId"] = draftSystemPrompts.GetValueOrDefault(conversationId),
         ["conversationSettings"] = InitialChatSettings(conversationId)
     }.ToJsonString());

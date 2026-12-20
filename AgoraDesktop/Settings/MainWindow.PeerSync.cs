@@ -391,7 +391,7 @@ public partial class MainWindow
             {
                 if (pair == null || _runtime.Store.NewChatSync.Pair != pair) return;
                 var result = await Task.Run(() => (Ids: service.Shared().Keys.ToHashSet(),
-                    Chats: _runtime.Store.ReadConversations(creationOrder: true)));
+                    Chats: _runtime.ReadChatCatalog(creationOrder: true)));
                 var records = await service.ManagedChatsAsync(pair);
                 if (_peerPageVersion != version || current != generation || _runtime.Store.NewChatSync.Pair != pair) return;
                 RenderManagedGroups(managed, service, pair, records);

@@ -99,6 +99,13 @@ public sealed class AutomationTests
         Assert.Single(graph.Runs);
         Assert.Equal(1, graph.Runs[0].CurrentPass);
         Assert.Equal("scheduled input", graph.Conversation.Title);
+        Assert.Equal("t", runtime.TaskSource(graph.Conversation));
+        Assert.Empty(runtime.ReadChatCatalog());
+        Assert.True(runtime.NotifyReplies && runtime.NotifyTasks);
+        runtime.Automation.DeleteTask("t");
+        Assert.Empty(runtime.Automation.History);
+        Assert.Null(runtime.Store.ReadSnapshot(history.ConversationId));
+        Assert.Empty(runtime.Store.ReadConversations());
     }
 
     [Fact]
