@@ -66,6 +66,7 @@ public sealed class TestApplication : Application
                 CheckVariableFont();
                 await WindowTests.CheckFormulaAndScrollAsync();
                 await WindowTests.CheckMarkdownEdgesAsync();
+                await WindowTests.CheckMarkdownParityAsync();
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
                 await WindowTests.RunPeerListAsync(desktop, 1280);

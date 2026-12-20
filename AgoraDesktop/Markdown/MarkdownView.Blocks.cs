@@ -54,6 +54,7 @@ public sealed partial class MarkdownView
         body.TextWrapping = _wrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap;
         var scroll = new ScrollViewer { Content = body, Padding = new Thickness(8),
             HorizontalScrollBarVisibility = _wrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        if (!_wrapCode) TrackHorizontalInteraction(scroll);
         var stack = new StackPanel { Children = { header, scroll } };
         var surface = new Border { Name = "MarkdownCodeBlock", CornerRadius = new CornerRadius(24), Child = stack,
             Margin = new Thickness(0, 8) };
@@ -67,6 +68,7 @@ public sealed partial class MarkdownView
         int number = int.TryParse(list.OrderedStart, NumberStyles.None, CultureInfo.InvariantCulture, out var start) ? start : 1;
         foreach (var item in list.OfType<ListItemBlock>())
         {
+            if (MetadataOnly(item, _publishedDefinitions)) continue;
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 4) };
             var marker = PlainText(list.IsOrdered ? (number++).ToString(CultureInfo.InvariantCulture) + ". " : "\u2022 ");
             if (!list.IsOrdered) marker.Margin = new Thickness(0, 0, 0, 4);
@@ -98,6 +100,7 @@ public sealed partial class MarkdownView
         }
         var viewport = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        TrackHorizontalInteraction(viewport);
         var border = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = viewport };
         border.Bind(BackgroundProperty, this.GetResourceObservable("TableSurface"));
         return border;

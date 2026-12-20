@@ -147,10 +147,15 @@ public sealed partial class MarkdownView
         if (_selAnchorBlock is not { } anchor || _selFocusBlock is not { } focus) return "";
         int a = _text.IndexOf(anchor), f = _text.IndexOf(focus);
         if (a < 0 || f < 0) return "";
+        return SelectedSource(_text, a, f);
+    }
+
+    internal static string SelectedSource(System.Collections.Generic.IReadOnlyList<SelectableTextBlock> blocks, int a, int f)
+    {
         var builder = new StringBuilder();
         for (int index = Math.Min(a, f); index <= Math.Max(a, f); index++)
         {
-            var block = _text[index];
+            var block = blocks[index];
             if (block.SelectionStart == block.SelectionEnd) continue;
             string part = block is WebSearchText text ? text.SelectedSourceText() : block.SelectedText;
             if (part.Length == 0) continue;

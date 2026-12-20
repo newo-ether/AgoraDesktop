@@ -89,6 +89,7 @@ public sealed partial class MarkdownView : StackPanel
         }
         _pendingStream = streaming;
         _revision++;
+        _horizontalWake?.TrySetResult();
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
 
@@ -101,6 +102,7 @@ public sealed partial class MarkdownView : StackPanel
     private bool _signatureWrap = true;
     private bool _signatureDollar;
     private long _lastParseAt;
+    private (string? Label, string? Url, string? Title)[] _definitions = [];
 
     private async Task ParseLatestAsync()
     {
@@ -135,10 +137,18 @@ public sealed partial class MarkdownView : StackPanel
                     }
                 }
                 _lastParseAt = Environment.TickCount64;
+                LinkReferenceDefinition[] metadata = [];
                 var parsed = await Task.Run(() =>
                 {
                     var document = Markdown.Parse(source, pipeline);
-                    return document.Where(block => block is not LinkReferenceDefinitionGroup).Select(block =>
+                    metadata = document.OfType<LinkReferenceDefinitionGroup>()
+                        .SelectMany(group => group.OfType<LinkReferenceDefinition>()).OrderBy(d => d.Span.Start).ToArray();
+                    var definitions = metadata.Select(d => (d.Label, d.Url, d.Title)).ToArray();
+                    // A later definition can turn plain text in an unchanged earlier
+                    // span into a link. Recompute signatures, not unaffected controls.
+                    if (!definitions.SequenceEqual(_definitions)) signatures.Clear();
+                    _definitions = definitions;
+                    return document.Where(block => !MetadataOnly(block, metadata)).Select(block =>
                     {
                         var key = (block.Span.Start, block.Span.End);
                         if (reuseSignatures && signatures.TryGetValue(key, out var cached)) return (Block: block, Signature: cached);
@@ -155,15 +165,25 @@ public sealed partial class MarkdownView : StackPanel
                 // correction or rendering option change always supersedes them.
                 if (revision != _revision && (!_streaming || !_source.StartsWith(source, StringComparison.Ordinal)
                     || wrapCode != _wrapCode || pipeline != (_inlineDollar ? DollarPipeline : Pipeline))) continue;
-                if (!await PublishAsync(parsed, source, revision)) continue;
+                if (_horizontalOwners.Count > 0)
+                {
+                    if (revision != _revision) continue;
+                    _horizontalWake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    await _horizontalWake.Task;
+                    _horizontalWake = null;
+                    if (revision != _revision || _horizontalOwners.Count > 0) continue;
+                }
+                if (!await PublishAsync(parsed, source, revision, metadata)) continue;
                 if (revision == _revision) return;
             }
         }
         finally { _parsing = false; }
     }
 
-    private async Task<bool> PublishAsync((Block Block, string Signature)[] parsed, string source, long revision)
+    private async Task<bool> PublishAsync((Block Block, string Signature)[] parsed, string source, long revision,
+        LinkReferenceDefinition[] metadata)
     {
+        _publishedDefinitions = metadata;
         PlanCitations(parsed.Select(p => p.Block), source);
         int previousEnd = -1;
         // A large settled document builds thousands of controls. Attach it in
@@ -177,8 +197,8 @@ public sealed partial class MarkdownView : StackPanel
         for (int index = 0; index < parsed.Length; index++)
         {
             var (block, signature) = parsed[index];
-            int newlines = CountBreaks(source, previousEnd + 1, block.Span.Start);
-            int tail = index == parsed.Length - 1 ? CountBreaks(source, block.Span.End + 1, source.Length) : 0;
+            int newlines = VisibleBreaks(source, previousEnd + 1, block.Span.Start, metadata, index == 0);
+            int tail = index == parsed.Length - 1 ? VisibleBreaks(source, block.Span.End + 1, source.Length, metadata, true) : 0;
             signature = $"{_citationRevision}:{newlines}:{signature}";
             Control control;
             if (index < previousBlocks.Count && previousBlocks[index].Signature == signature)
@@ -296,7 +316,8 @@ public sealed partial class MarkdownView : StackPanel
     private StackPanel ContainerControl(ContainerBlock container, string source)
     {
         var panel = new StackPanel { Spacing = _thought ? 5 : 8 };
-        foreach (var child in container) panel.Children.Add(BlockControl(child, source));
+        foreach (var child in container)
+            if (!MetadataOnly(child, _publishedDefinitions)) panel.Children.Add(BlockControl(child, source));
         return panel;
     }
 
