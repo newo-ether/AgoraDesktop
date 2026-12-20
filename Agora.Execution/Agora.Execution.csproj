@@ -15,6 +15,8 @@
     <PackageReference Include="Markdig" Version="1.4.0" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="Generation/Tokens/O200kBase.br" LogicalName="O200kBase.br" />
+    <EmbeddedResource Include="Generation/Tokens/O200k.LICENSE.txt" LogicalName="O200k.LICENSE.txt" />
     <EmbeddedResource Include="ToolPresentation/Strings/*.json" LogicalName="ToolStrings/%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="WebUi/Assets/**/*" LogicalName="WebUi/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../AgoraDesktop/Assets/Fonts/*.ttf" LogicalName="WebUi/Fonts/%(Filename)%(Extension)" />
