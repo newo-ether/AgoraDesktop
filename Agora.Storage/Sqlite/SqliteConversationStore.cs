@@ -8,7 +8,7 @@ public sealed partial class SqliteConversationStore : IDisposable
 {
     private readonly SqliteConnection connection;
     private readonly object gate = new();
-    private const int SchemaVersion = 7;
+    private const int SchemaVersion = 8;
     private static readonly string[] Schema =
     [
         """
@@ -121,6 +121,13 @@ public sealed partial class SqliteConversationStore : IDisposable
             root TEXT PRIMARY KEY NOT NULL REFERENCES sync_states(root) ON DELETE CASCADE,
             ticks INTEGER NOT NULL CHECK(ticks>=0),
             elapsed INTEGER NOT NULL CHECK(elapsed BETWEEN 0 AND 2592000000))
+        """,
+        """
+        CREATE TABLE sync_media (
+            portable TEXT NOT NULL REFERENCES sync_details(portable) ON DELETE CASCADE,
+            hash TEXT NOT NULL CHECK(length(hash)=64 AND hash NOT GLOB '*[^a-f0-9]*'),
+            size INTEGER NOT NULL CHECK(size BETWEEN -1 AND 134217728),
+            PRIMARY KEY(portable,hash))
         """
     ];
 
@@ -157,7 +164,7 @@ public sealed partial class SqliteConversationStore : IDisposable
             }
             else if (version is >= 1 and < SchemaVersion)
             {
-                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, 5 => 13, _ => 16 };
+                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, 5 => 13, 6 => 16, _ => 17 };
                 ValidateSchema(transaction, Schema[..priorCount]);
                 foreach (var statement in Schema[priorCount..]) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");

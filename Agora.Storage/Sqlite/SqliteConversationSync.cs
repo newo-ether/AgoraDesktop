@@ -227,13 +227,13 @@ public sealed partial class SqliteConversationStore
 
     public SyncChat? ExportSyncRoot(string pair, string root) => ExportSyncRoot(pair, root, null);
 
-    public SyncChat? ExportSyncRoot(string pair, string root, Action<string>? failure)
+    public SyncChat? ExportSyncRoot(string pair, string root, Action<string>? failure, bool allowPendingMedia = false)
     {
         CheckSyncId(pair);
         CheckSyncId(root);
         try
         {
-            var media = PrepareSyncMedia(pair, root, null);
+            var media = PrepareSyncMedia(pair, root, null, allowPendingMedia: allowPendingMedia);
             lock (gate)
             {
                 using var tx = connection.BeginTransaction();
@@ -344,7 +344,8 @@ public sealed partial class SqliteConversationStore
         new(key, parent, owner, row.RunSequence, (int)row.Role, (int)row.Status, row.Timestamp,
             full ? HistoryText(row) : PlainText(row), row.ModelName);
 
-    private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media, bool revised = false)
+    private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media,
+        Dictionary<string, string>? priorMedia = null, Dictionary<string, long>? sizes = null)
     {
         var chat = ReadConversation(tx, id) ?? throw new SyncUnavailableException("Conversation no longer exists.");
         var metadata = chat.Payload.Element;
@@ -413,40 +414,54 @@ public sealed partial class SqliteConversationStore
             Bind(0, run.Id, entry, run.Id);
             return entry;
         }).OrderBy(run => run.Id, StringComparer.Ordinal).ToArray();
-        var files = new OutgoingFiles(media);
+        if (media.AllowPending) sizes ??= ReadSizes(tx, root);
+        var files = new OutgoingFiles(media, sizes);
         var details = ReadDetails(tx, root);
         var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var outgoingMessages = rows.Select(row =>
         {
-            var detail = full ? ExportDetail(row, key => portable.GetValueOrDefault((1, key)), files.Map) : null;
             var entry = MessageFact(row, portable[(1, row.Id)],
                 row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)], full);
-            if (details.TryGetValue(entry.Id, out var stored))
+            bool hasStored = details.TryGetValue(entry.Id, out var stored);
+            var detail = full ? ProjectBoundDetail(row, key => portable.GetValueOrDefault((1, key)), files,
+                media.AllowPending ? stored.Wire ?? priorMedia?.GetValueOrDefault(row.Id) : null,
+                media.AllowPending || PriorDetail(stored.Wire) != stored.Wire) : null;
+            if (hasStored)
             {
-                if (!full || !MatchesTrace(tx, row, callParents.Contains((row.Id, row.RunId)), ref entry,
-                        detail, map[(1, row.Id)].Commitment, stored.Seal))
+                if (!full || !UsePublishedTrace(tx, row, callParents.Contains((row.Id, row.RunId)), ref entry,
+                        ref detail, map[(1, row.Id)].Commitment, stored, media.AllowPending))
                 {
                     if (!MediaReferences(stored.Wire).SetEquals(MediaReferences(detail)))
                         throw new SyncUnavailableException("A previously shared attachment changed.", "media");
                     edited.Add(row.RunId);
+                    detail = stored.Wire;
                 }
-                detail = stored.Wire;
             }
-            else if (detail is not null) newDetails.Add((entry.Id, detail, entry.Text));
-            Bind(1, row.Id, entry, row.RunId);
+            else
+            {
+                if (detail is not null) newDetails.Add((entry.Id, detail, entry.Text));
+                Bind(1, row.Id, entry, row.RunId);
+            }
             return entry with { Detail = detail };
         }).OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
         if (edited.Count != 0)
         {
-            if (!full || revised) throw new SyncUnavailableException("Shared history changed during capture.");
+            if (!full || priorMedia != null) throw new SyncUnavailableException("Shared history changed during capture.");
+            // A revision allocates new node IDs, not new file permissions. Keep
+            // binding the old slots to their original hashes on the second pass.
+            var inherited = new Dictionary<string, string>();
+            if (media.AllowPending)
+                foreach (var row in rows)
+                    if (details.TryGetValue(portable[(1, row.Id)], out var bound))
+                        inherited.Add(row.Id, bound.Wire);
             ReissueGenerations(tx, root, edited, outgoingRuns, outgoingMessages, portable);
-            return CaptureSync(tx, root, id, media, revised: true);
+            return CaptureSync(tx, root, id, media, inherited, sizes);
         }
         foreach (var (kind, local, seal) in additions)
             AddBinding(tx, root, id, kind, local, portable[(kind, local)], seal);
         foreach (var (key, detail, text) in newDetails) RememberDetail(tx, key, detail, detail, text);
         var result = new SyncChat(root, chat.Title, outgoingRuns, outgoingMessages, full, files.Manifest);
-        try { ValidateSyncChat(result); }
+        try { ValidateSyncChat(result); SaveSizes(tx, result); }
         catch (InvalidDataException e) { throw new SyncUnavailableException(e.Message); }
         return result;
     }

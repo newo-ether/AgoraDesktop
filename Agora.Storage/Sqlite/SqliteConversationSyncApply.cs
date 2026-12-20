@@ -11,7 +11,7 @@ public sealed partial class SqliteConversationStore
 {
     // Only an authenticated, locally authorized peer can reach this entry point.
     // The transaction never enters a live run, restores a queue or invokes a tool.
-    public bool ApplySync(string pair, SyncChat chat)
+    public bool ApplySync(string pair, SyncChat chat, bool allowPendingMedia = false)
     {
         CheckSyncId(pair);
         ArgumentNullException.ThrowIfNull(chat);
@@ -22,7 +22,7 @@ public sealed partial class SqliteConversationStore
         if (!CanSyncRoot(pair, chat.Root)) throw new InvalidDataException("Sync relationship is not active.");
         if (chat.Full && !CanReceiveFull(pair, chat.Root))
             throw new InvalidOperationException("Enable full history on this device first.");
-        var media = PrepareSyncMedia(pair, chat.Root, null);
+        var media = PrepareSyncMedia(pair, chat.Root, null, allowPendingMedia: allowPendingMedia);
         using var files = new IncomingFiles(media, chat);
         files.Prepare();
 
@@ -67,29 +67,43 @@ public sealed partial class SqliteConversationStore
             }
             var oldRuns = existing?.Runs.ToDictionary(r => r.Id) ?? [];
             var oldRows = existing?.Messages.ToDictionary(m => m.Id) ?? [];
+            var upgrades = new Dictionary<string, SyncMessage>();
+            var details = chat.Messages.Where(row => row.Detail != null)
+                .ToDictionary(row => row.Id, row => ReadDetail(row.Detail!));
+            var calls = chat.Messages.Where(m => m.ParentId != null && details.TryGetValue(m.Id, out var detail) &&
+                detail["kind"] is JsonValue kind && kind.TryGetValue<string>(out var text) && text == "result")
+                .Select(m => (m.ParentId, m.RunId)).ToHashSet();
             foreach (var run in chat.Runs)
                 if (oldRuns.TryGetValue(run.Id, out var previous) && run != previous)
                     throw new InvalidDataException("A shared generation changed.");
             foreach (var row in chat.Messages)
             {
                 if (hidden.Contains(row.Id) && !oldRows.ContainsKey(row.Id)) continue;
-                if (oldRows.TryGetValue(row.Id, out var previous)
-                    ? (row with { Detail = null }) != (previous with { Detail = null }) ||
-                        (row.Detail != null && previous.Detail != null && row.Detail != previous.Detail)
-                    : oldRuns.ContainsKey(row.RunId))
-                    throw new InvalidDataException("A shared message conflicts with immutable history.");
+                if (oldRows.TryGetValue(row.Id, out var previous))
+                {
+                    if (row == previous || (row.Detail == null || previous.Detail == null) &&
+                        (row with { Detail = null }) == (previous with { Detail = null })) continue;
+                    bool call = calls.Contains((row.Id, row.RunId));
+                    if (allowPendingMedia && CanEnrichTrace(previous, row, call))
+                    {
+                        upgrades.Add(row.Id, row);
+                        continue;
+                    }
+                    if (allowPendingMedia && CanEnrichTrace(row, previous, call)) continue;
+                }
+                else if (!oldRuns.ContainsKey(row.RunId)) continue;
+                throw new InvalidDataException("A shared message conflicts with immutable history.");
             }
             var newRuns = chat.Runs.Where(r => !hidden.Contains(r.Id) && !oldRuns.ContainsKey(r.Id)).ToArray();
             var newRows = chat.Messages.Where(m => !hidden.Contains(m.Id) && !oldRows.ContainsKey(m.Id)).ToArray();
             var enriched = chat.Messages.Where(row => !hidden.Contains(row.Id) && row.Detail != null
                 && oldRows.TryGetValue(row.Id, out var old) && old.Detail == null).ToDictionary(m => m.Id);
+            foreach (var (key, row) in upgrades) enriched[key] = row;
             if (existing is not null)
                 ValidateSyncChat(new(chat.Root, existing.Title, existing.Runs.Concat(newRuns).ToArray(),
                     existing.Messages.Select(m => enriched.GetValueOrDefault(m.Id) ?? m).Concat(newRows).ToArray(), existing.Full));
 
             var local = known.ToDictionary(kv => kv.Value.Portable, kv => kv.Key.Local);
-            var details = chat.Messages.Where(row => row.Detail != null)
-                .ToDictionary(row => row.Id, row => ReadDetail(row.Detail!));
             string? Parent(string? parent) => parent is null ? null : local[parent];
             foreach (var portable in newRuns.Select(r => r.Id).Concat(newRows.Select(m => m.Id)))
             {
@@ -112,7 +126,9 @@ public sealed partial class SqliteConversationStore
                 {
                     if (enriched.ContainsKey(key) && !local[key].StartsWith(SyncRowPrefix(row, detail), StringComparison.Ordinal))
                         throw new InvalidDataException("Shared message kind changed.");
-                    var body = new DetailMapper(true, Round, path => files.Resolve(path, !ignored)).Project(detail);
+                    bool importing = !ignored && (!oldRows.ContainsKey(key) || enriched.ContainsKey(key));
+                    var body = new DetailMapper(true, Round, path => files.Resolve(path, importing), allowPendingMedia)
+                        .Project(detail);
                     if (!ignored) mapped.Add(key, body);
                 }
                 catch (Exception error) when (error is InvalidOperationException or JsonException or FormatException)
@@ -121,8 +137,15 @@ public sealed partial class SqliteConversationStore
                 }
             }
             files.Validate();
-            if (newRuns.Length == 0 && newRows.Length == 0 && enriched.Count == 0)
+            bool repaired = false;
+            if (allowPendingMedia && chat.Blobs is { Count: > 0 })
+                foreach (var (key, body) in mapped)
+                    if (oldRows.ContainsKey(key) && !enriched.ContainsKey(key) &&
+                        MediaReferences(messages[key].Detail).Count > 0)
+                        repaired |= RepairSyncMedia(tx, id, local[key], body, files);
+            if (!repaired && newRuns.Length == 0 && newRows.Length == 0 && enriched.Count == 0)
             {
+                SaveSizes(tx, chat, hidden);
                 tx.Commit();
                 return false;
             }
@@ -152,9 +175,11 @@ public sealed partial class SqliteConversationStore
                 int? pass = row.Role == 0 && !local[row.Id].StartsWith("result_", StringComparison.Ordinal)
                     ? checked((int)(body["consumedAtPass"]?.GetValue<long>() ?? 0)) : null;
                 body.Remove("consumedAtPass");
+                if (upgrades.ContainsKey(row.Id))
+                    body = EnrichLocalTrace(tx, id, local[row.Id], body);
+                else if (row.Detail != null || row.Role == 2) body["syncHistory"] = true;
                 if (body["attachmentMeta"] is JsonObject meta) body["attachmentMeta"] = meta.ToJsonString();
                 body["text"] = row.Text;
-                if (row.Detail != null || row.Role == 2) body["syncHistory"] = true;
                 var payload = new JsonObjectPayload(body.ToJsonString());
                 var message = new StoredMessage(local[row.Id], id, Parent(row.ParentId), local[row.RunId],
                     row.Sequence, (StoredMessageRole)row.Role, (StoredMessageStatus)row.Status,
@@ -162,9 +187,11 @@ public sealed partial class SqliteConversationStore
                 if (enriched.ContainsKey(row.Id))
                 {
                     if (Execute(tx, """
-                        UPDATE messages SET payload=json_patch(payload,$payload),consumed_at_pass=$pass
+                        UPDATE messages SET payload=CASE WHEN $upgrade THEN $payload ELSE json_patch(payload,$payload) END,
+                            consumed_at_pass=$pass
                         WHERE id=$id AND conversation_id=$c
-                        """, ("$payload", payload.Json), ("$pass", pass), ("$id", message.Id), ("$c", id)) != 1)
+                        """, ("$payload", payload.Json), ("$pass", pass), ("$id", message.Id),
+                        ("$upgrade", upgrades.ContainsKey(row.Id)), ("$c", id)) != 1)
                         throw new InvalidDataException("Missing history to enrich.");
                 }
                 else
@@ -172,10 +199,12 @@ public sealed partial class SqliteConversationStore
                     InsertMessage(tx, message);
                     AddBinding(tx, chat.Root, id, 1, message.Id, row.Id, Commitment(row));
                 }
-                if (row.Detail != null)
-                    RememberDetail(tx, row.Id, row.Detail,
-                        ExportDetail(message, key => remoteIds.GetValueOrDefault(key), exported.Map), row.Text);
+                string? projection = row.Detail == null ? null :
+                    ExportDetail(message, key => remoteIds.GetValueOrDefault(key), exported.Map, allowPendingMedia);
+                if (upgrades.ContainsKey(row.Id)) UpgradeDetail(tx, row, projection);
+                else if (row.Detail != null) RememberDetail(tx, row.Id, row.Detail, projection, row.Text);
             }
+            SaveSizes(tx, chat, hidden);
 
             // Never take the cursor from a local sibling. Even an implicit selection
             // on an older graph gets priority over the first deterministic remote edge.
@@ -218,9 +247,9 @@ public sealed partial class SqliteConversationStore
 
             Execute(tx, "UPDATE sync_states SET eviction=0,empty=0 WHERE root=$r", ("$r", chat.Root));
             Execute(tx, """
-                UPDATE conversations SET last_updated=max(last_updated,$now),
+                UPDATE conversations SET last_updated=CASE WHEN $append THEN max(last_updated,$now) ELSE last_updated END,
                     data_changed_at=max(data_changed_at,$now) WHERE id=$c
-                """, ("$now", now), ("$c", id));
+                """, ("$append", newRows.Length > 0), ("$now", now), ("$c", id));
             CommitChange(tx, id);
             files.Published();
             return true;

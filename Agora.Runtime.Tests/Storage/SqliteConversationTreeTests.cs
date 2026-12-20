@@ -15,13 +15,13 @@ public sealed class SqliteConversationTreeTests
     private static readonly string Pair = new('a', 64);
     private static string Id(int number) => number.ToString("x64");
 
-    private static string PrivatePath()
+    internal static string PrivatePath()
     {
         var directory = Directory.CreateDirectory(Path.Combine(TestStorage.Root, Guid.NewGuid().ToString("N")));
         return Path.Combine(directory.FullName, "test.sqlite");
     }
 
-    private static SyncChat Tree()
+    internal static SyncChat Tree()
     {
         var path = Path.ChangeExtension(DatabasePath(), ".png");
         var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=");

@@ -43,6 +43,18 @@ public sealed partial class SqliteConversationStore
             ("$p", portable), ("$w", wire),
             ("$c", HasTracePlaceholder(text, local) ? TraceSeal(text, local) : Commitment(local)));
 
+    private void UpgradeDetail(SqliteTransaction tx, SyncMessage row, string? local)
+    {
+        Execute(tx, "UPDATE sync_nodes SET commitment=$c WHERE portable=$p",
+            ("$c", Commitment(row)), ("$p", row.Id));
+        if (row.Detail is null) return;
+        Execute(tx, """
+            INSERT INTO sync_details(portable,wire,commitment) VALUES($p,$w,$c)
+            ON CONFLICT(portable) DO UPDATE SET wire=excluded.wire,commitment=excluded.commitment
+            """, ("$p", row.Id), ("$w", row.Detail),
+            ("$c", HasTracePlaceholder(row.Text, local) ? TraceSeal(row.Text, local) : Commitment(local)));
+    }
+
     // A removed or replaced branch keeps its opaque binding to block resurrection,
     // but no longer needs a second copy of the deleted message's private content.
     private void EraseStaleSyncDetails(SqliteTransaction tx, string conversationId, string? replaced = null) =>
@@ -70,7 +82,8 @@ public sealed partial class SqliteConversationStore
             ? field.GetString()! : "";
     }
 
-    private static string? ExportDetail(StoredMessage row, Func<string, string?> messageId, Func<string, string> file)
+    private static string? ExportDetail(StoredMessage row, Func<string, string?> messageId, Func<string, string> file,
+        bool targets = false)
     {
         var body = JsonNode.Parse(row.Payload.Json)!.AsObject();
         if (body["segments"] == null && body["toolCallJson"] is JsonValue tools &&
@@ -84,7 +97,7 @@ public sealed partial class SqliteConversationStore
         else if (row.Id.StartsWith("result_", StringComparison.Ordinal) ||
             body["syncHistory"] is null && ProtocolResult(row)) body["kind"] = "result";
         else body.Remove("kind");
-        var detail = new DetailMapper(false, messageId, file).Project(body);
+        var detail = new DetailMapper(false, messageId, file, targets).Project(body);
         return detail.Count == 0 ? null : detail.ToJsonString();
     }
 
@@ -114,7 +127,8 @@ public sealed partial class SqliteConversationStore
 
     // Both directions pass through the same typed projection. No deserialized peer
     // object can become a native payload, a file path or an execution capability.
-    private sealed class DetailMapper(bool incoming, Func<string, string?> messageId, Func<string, string> file)
+    private sealed class DetailMapper(bool incoming, Func<string, string?> messageId, Func<string, string> file,
+        bool targets = false)
     {
         private static InvalidDataException Bad() => new("Invalid or unavailable synced message detail.");
 
@@ -164,6 +178,8 @@ public sealed partial class SqliteConversationStore
                 "thoughts" or "thoughtTitle" => Text(value),
                 "thoughtTimeMs" => Number(value, long.MaxValue),
                 "tokenCount" or "consumedAtPass" => Number(value),
+                "generationDurationMs" when targets => Number(value, long.MaxValue),
+                _ when targets && TraceCounts.Contains(key) => Number(value),
                 "segments" => Items(value, Segment),
                 "images" => Items(value, image => JsonValue.Create(file(Text(image)))!),
                 "attachmentMeta" => Copy(value, (name, item) => name == "items" ? Items(item, Attachment) : Unknown()),
@@ -243,6 +259,7 @@ public sealed partial class SqliteConversationStore
                 "toolName" or "toolDisplayName" or "toolCallId" or "toolResultText" or "toolResult" or
                     "toolTranscription" or "errorCode" => Text(value),
                 "toolArgs" or "toolStructuredResult" => Text(value),
+                "toolTarget" when targets => Text(value),
                 "durationMs" => Number(value, long.MaxValue),
                 "toolState" => Text(value) is "succeeded" or "empty" or "failed" or "stopped"
                     ? Text(value) : incoming ? throw Bad() : "stopped",

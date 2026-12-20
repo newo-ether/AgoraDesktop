@@ -90,6 +90,59 @@ public sealed class SqliteTraceTests
     }
 
     [Fact]
+    public void NewProtocolRestoresRawTraceTargetAndUsageInPlaceWithoutDiscardingLocalData()
+    {
+        string path = DatabasePath();
+        string remotePath = DatabasePath();
+        using var peer = new SqliteConversationStore(remotePath);
+        using var source = new SqliteConversationStore(path);
+        Send(source, "c", "a", payload: Trace("{}", "[redacted]", "[redacted]"));
+        string root = source.ShareSync(Pair, "c");
+        var published = Assert.Single(source.ExportSync(Pair));
+        Assert.True(peer.ApplySync(Pair, published));
+        var original = published.Messages.Single(m => m.Role == 0);
+        using (var raw = Open(remotePath))
+            Sql(raw, """
+                UPDATE messages SET payload=json_set(payload,'$.segments[1].providerMetadata','local-only')
+                WHERE parent_id IS NULL
+                """);
+        SetLegacySeal(path, original);
+        ReplaceTrace(path, Trace("password=first", "/tmp/test", "token=thought"));
+        using (var raw = Open(path))
+            Sql(raw, """
+                UPDATE messages SET payload=json_set(payload,'$.inputTokenCount',42,'$.cachedInputTokenCount',7,
+                  '$.cacheWriteInputTokenCount',2,'$.uncachedInputTokenCount',33,'$.outputTokenCount',12,
+                  '$.reasoningTokenCount',3,'$.generationDurationMs',3000) WHERE id='auser'
+                """);
+        Assert.Equal(published.Messages, Assert.Single(source.ExportSync(Pair)).Messages);
+        var refreshed = source.ExportSyncRoot(Pair, root, null, true)!;
+        var trace = refreshed.Messages.Single(m => m.Id == original.Id);
+        Assert.Contains("password=first", trace.Detail);
+        Assert.Contains("token=thought", trace.Detail);
+        Assert.Contains("/tmp/test", trace.Detail);
+        Assert.Contains("toolTarget", trace.Detail);
+        Assert.DoesNotContain("headers", trace.Detail);
+        Assert.DoesNotContain("apiKey", trace.Detail);
+        Assert.Equal(published.Runs, refreshed.Runs);
+        Assert.False(source.ApplySync(Pair, published, true));
+        Assert.True(peer.ApplySync(Pair, refreshed, true));
+        Assert.False(peer.ApplySync(Pair, published, true));
+        Assert.False(peer.ApplySync(Pair, refreshed, true));
+        Assert.Equal(refreshed.Messages, peer.ExportSyncRoot(Pair, root, null, true)!.Messages);
+        var graph = peer.ReadSnapshot(Assert.Single(peer.FullSync(Pair)).Key)!;
+        var payload = graph.Messages.Single(m => m.ParentId == null).Payload.Element;
+        Assert.Equal(3000L, payload.GetProperty("generationDurationMs").GetInt64());
+        Assert.Equal(42, payload.GetProperty("inputTokenCount").GetInt32());
+        Assert.Equal("private", payload.GetProperty("segments")[1].GetProperty("toolTarget").GetString());
+        Assert.Equal("local-only", payload.GetProperty("segments")[1].GetProperty("providerMetadata").GetString());
+        Assert.DoesNotContain("local-only", trace.Detail);
+        var forged = refreshed with { Messages = refreshed.Messages.Select(m => m == trace
+            ? m with { Detail = m.Detail!.Replace("password=first", "password=second") } : m).ToArray() };
+        Assert.Throws<InvalidDataException>(() => peer.ApplySync(Pair, forged, true));
+        Assert.Equal(refreshed.Messages, peer.ExportSyncRoot(Pair, root, null, true)!.Messages);
+    }
+
+    [Fact]
     public void NewLiteralPlaceholdersDoNotHideRealEdits()
     {
         string path = DatabasePath();
