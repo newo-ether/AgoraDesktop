@@ -83,6 +83,10 @@ internal sealed partial class WindowTests
 
     private static async Task CheckDragSelectionAsync(Window host, ScrollViewer viewer, MarkdownView view)
     {
+        // Real pointer input activates the window. Synthetic events skip that OS step.
+        if (!host.IsActive) host.Activate();
+        await WaitFor(() => host.IsActive);
+        Check(host.IsActive, $"{viewer.Name} receives drag input in an active window");
         viewer.Offset = default;
         host.UpdateLayout();
         var blocks = view.GetVisualDescendants().OfType<WebSearchText>().ToList();
@@ -104,7 +108,9 @@ internal sealed partial class WindowTests
             while (!condition() && timer.ElapsedMilliseconds < 2000) await Task.Delay(15);
         }
         Move(Edge(viewer.Viewport.Height - 2));
-        await WaitFor(() => viewer.Offset.Y > 100);
+        await WaitFor(() => viewer.Offset.Y > 100 && Selected());
+        Console.WriteLine($"Selection {viewer.Name} active={host.IsActive} captured={pointer.Captured == first} " +
+            $"offset={viewer.Offset.Y} selected={Selected()} blocks={blocks.Count}");
         Check(viewer.Offset.Y > 100 && Selected(),
             $"{viewer.Name} extends selection while the pointer stays at the bottom");
         Move(Edge(1));
