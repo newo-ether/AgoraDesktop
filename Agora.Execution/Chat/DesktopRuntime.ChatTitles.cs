@@ -61,7 +61,39 @@ public sealed partial class DesktopRuntime
     public Task<bool> ToggleChatPinAsync(string id, bool expected) =>
         Host.OpenConversation(id).InvokeAsync(() => Store.TryTogglePin(id, expected, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
 
+    private readonly Dictionary<string, CancellationTokenSource> titleRequests = new(StringComparer.Ordinal);
+
     public async Task<bool> GenerateChatTitleAsync(string id, CancellationToken token, bool automatic = false)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        lock (titleRequests)
+        {
+            if (titleRequests.TryGetValue(id, out var previous))
+            {
+                if (automatic) return false;
+                _ = previous.CancelAsync();
+            }
+            titleRequests[id] = stop;
+        }
+        stop.CancelAfter(TimeSpan.FromSeconds(60));
+        try
+        {
+            return await GenerateTitleCoreAsync(id, stop.Token, automatic).WaitAsync(stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            lock (titleRequests)
+                if (titleRequests.GetValueOrDefault(id) != stop) throw;
+            throw new TimeoutException("Title generation timed out.");
+        }
+        finally
+        {
+            lock (titleRequests)
+                if (titleRequests.GetValueOrDefault(id) == stop) titleRequests.Remove(id);
+        }
+    }
+
+    private async Task<bool> GenerateTitleCoreAsync(string id, CancellationToken token, bool automatic)
     {
         var graph = await Host.OpenConversation(id).InvokeAsync(() => Store.ReadSnapshot(id), token).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Conversation was deleted.");
@@ -92,7 +124,12 @@ public sealed partial class DesktopRuntime
         var request = new OpenAiChatRequest(config.Endpoint, config.CompilePayload(JsonSerializer.SerializeToElement(body)),
             config.BearerToken, config.Headers, protocol: config.Protocol);
         var output = new ProviderOutputAccumulator();
-        await foreach (var item in MeteredClient().StreamAsync(request, token).ConfigureAwait(false)) output.Accept(item);
+        await foreach (var item in MeteredClient().StreamAsync(request, token).ConfigureAwait(false))
+        {
+            output.Accept(item);
+            if (output.Completed || output.Failure != null) break;
+        }
+        token.ThrowIfCancellationRequested();
         if (!output.Completed || output.Failure is not null || output.HasTools)
             throw new InvalidOperationException("Title generation failed.");
         string title = output.Snapshot().Element.GetProperty("text").GetString() ?? "";
@@ -102,6 +139,6 @@ public sealed partial class DesktopRuntime
         if (title.Length == 0 || Regex.IsMatch(title, @"<(?:think|thinking|reasoning|analysis|thought)>", RegexOptions.IgnoreCase))
             throw new InvalidOperationException("The model returned an empty title.");
         return await RenameChatAsync(graph.Conversation, string.Concat(title.EnumerateRunes().Take(60)), token,
-            manual: false).ConfigureAwait(false);
+            manual: !automatic).ConfigureAwait(false);
     }
 }

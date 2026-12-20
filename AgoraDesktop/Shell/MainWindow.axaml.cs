@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     private bool _windowClosed;
     private readonly MaterialTextFieldMenu _textFieldMenu;
 
-    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) { }
+    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) { _windowsNotifications = new WindowsNotifications(); }
 
     public MainWindow(DesktopRuntime runtime)
     {
@@ -53,6 +53,7 @@ public partial class MainWindow : Window
             _modelSyncStop.Dispose();
             _runtime.Store.Changed -= OnStoreChanged;
             _runtime.StreamingCheckpoint -= OnStreamingCheckpoint;
+            _runtime.Host.ReplyFinished -= OnReplyFinished;
             _runtime.AgentActivityChanged -= OnStoreChanged;
             _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
             _runtime.Questions.Changed -= ShellInteractionChanged;
@@ -93,6 +94,8 @@ public partial class MainWindow : Window
         KeyDown += HandleKey;
         _runtime.Store.Changed += OnStoreChanged;
         _runtime.StreamingCheckpoint += OnStreamingCheckpoint;
+        _runtime.Host.ReplyFinished += OnReplyFinished;
+        Activated += (_, _) => ClearVisibleNotification();
         _runtime.AgentActivityChanged += OnStoreChanged;
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
@@ -138,7 +141,16 @@ public partial class MainWindow : Window
 
     private void ToggleDrawer(object? sender, RoutedEventArgs e)
     {
-        if (_agentParent != null && _conversations.FirstOrDefault(c => c.Id == _agentParent) is { } parent)
+        if (_taskSource != null)
+        {
+            var task = _runtime.Automation.Tasks.FirstOrDefault(item => item.Id == _taskSource);
+            SelectConversation(null);
+            OpenSection(true);
+            if (task != null) EditTask(task);
+            return;
+        }
+        if (_agentParent != null && (_conversations.FirstOrDefault(c => c.Id == _agentParent) ??
+            _runtime.Store.ReadChatHeader(_agentParent)) is { } parent)
         {
             SelectConversation(parent);
             return;
@@ -242,6 +254,7 @@ public partial class MainWindow : Window
         _messageScrollMotion?.Release();
         _loadingConversation = conversation is not null;
         _conversationId = conversation?.Id ?? Guid.NewGuid().ToString("N");
+        ClearVisibleNotification();
         _graph = null;
         _graphCosts = null;
         _selectionEpoch++;

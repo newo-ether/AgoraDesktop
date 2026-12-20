@@ -100,21 +100,19 @@ public partial class MainWindow
             .FirstOrDefault(row => (string?)row.Tag == id)?.Row.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
     }
 
-    private readonly HashSet<string> _titleRequests = new();
     private readonly System.Threading.CancellationTokenSource _titleStop = new();
 
     private async Task GenerateDrawerTitleAsync(string id, bool automatic = false)
     {
-        if (_windowClosed || !_titleRequests.Add(id)) return;
+        if (_windowClosed) return;
         try
         {
             if (_runtime.TitleNotifications) Notice("Generating title…");
             bool applied = await _runtime.GenerateChatTitleAsync(id, _titleStop.Token, automatic);
             if (!_windowClosed && _runtime.TitleNotifications) Notice(applied ? "Title generated" : "The conversation was renamed or deleted.");
         }
-        catch (OperationCanceledException) when (_windowClosed) { }
+        catch (OperationCanceledException) { }
         catch (Exception error) { if (!_windowClosed && (!automatic || _runtime.TitleNotifications)) Notice("Could not generate title: " + error.GetType().Name); }
-        finally { _titleRequests.Remove(id); }
     }
 
     private void OpenConversationMenu(StoredConversation conversation, Control anchor)
@@ -124,9 +122,9 @@ public partial class MainWindow
         [
             new("PinConversation", IsPinned(conversation) ? "Unpin" : "Pin", "M16 9V4h1V2H7v2h1v5l-2 2v2h5v9h2v-9h5v-2z",
                 async () => await ChangeConversationAsync(() => _runtime.ToggleChatPinAsync(conversation.Id, IsPinned(conversation))), enabled),
-            new("GenerateConversationTitle", "Generate Title", "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z",
-                async () => await GenerateDrawerTitleAsync(conversation.Id), enabled && !_titleRequests.Contains(conversation.Id)),
-            .. SyncMenuEntries(conversation, enabled),
+            new("GenerateConversationTitle", UiText.Get("Regenerate Title"), "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z",
+                async () => await GenerateDrawerTitleAsync(conversation.Id), enabled),
+            .. SyncMenuEntries(conversation, enabled, drawer: true),
             new("RenameConversation", "Rename", EditGeometry, async () => await RenameConversationAsync(conversation), enabled),
             new("DeleteConversation", ChatDeleteLabel(conversation.Id), DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_generatingConversations.Contains(conversation.Id), true)
         ]);

@@ -17,7 +17,7 @@ public partial class MainWindow
 {
     private const string ReviewNewChat = "Review sync";
 
-    private IEnumerable<WebMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled)
+    private IEnumerable<WebMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled, bool drawer = false)
     {
         var policy = _runtime.Store.NewChatSync;
         if (chat == null)
@@ -41,9 +41,10 @@ public partial class MainWindow
                     : policy.Enabled ? policy.Device! : Get("Paused"));
             yield break;
         }
-        if (policy.Pair == null || _peer is not { } peer || SqliteConversationStore.AgentParent(chat) != null) yield break;
+        if (policy.Pair == null || _peer is not { } peer || SqliteConversationStore.AgentParent(chat) != null || _runtime.TaskSource(chat) != null) yield break;
         bool shared = peer.ChatStatus(chat.Id).Length > 0;
-        yield return new("ConversationSync", Get("Sync Chat"), SettingsSymbols.SyncDesktop,
+        yield return new("ConversationSync", Get(drawer && shared ? "Stop Sync" : "Sync Chat"),
+            drawer && shared ? "M2.8 1.4 1.4 2.8 5 6.4A8 8 0 0 0 4 12H1l4 4 4-4H6q0-2 .5-4L16 17.5Q14 19 12 18v2q3 0 5.5-1.1l3.7 3.7 1.4-1.4zM12 4v2a6 6 0 0 1 6 6h-3l4 4 4-4h-3a8 8 0 0 0-8-8Z" : SettingsSymbols.SyncDesktop,
             async () =>
             {
                 if (_peer != peer || _runtime.Store.NewChatSync.Pair != policy.Pair ||
@@ -55,8 +56,8 @@ public partial class MainWindow
                     UpdateDrawerSyncLabels();
                 }
                 catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
-            }, enabled, ReadChecked: () => shared, SupportingText: _ => policy.Device!);
-        if (shared)
+            }, enabled, ReadChecked: drawer ? null : () => shared, SupportingText: drawer ? null : _ => policy.Device!);
+        if (drawer && shared)
             yield return new("ConversationSyncDetails", Get("Sync Details"), RoundedIcons.Info,
                 async () => await ShowPeerDetailsAsync(peer, chat.Id));
     }

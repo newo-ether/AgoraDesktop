@@ -85,6 +85,8 @@ public partial class MainWindow
             "Context management"),
         new("titlegen", "Title Generation", "Responses", RoundedIcons.Edit, () => NavigateSettings("titlegen"),
             "Auto-generate conversation titles"),
+        new("notifications", "Notifications", "Responses", NotificationIcon, () => NavigateSettings("notifications"),
+            "Windows notifications"),
         new("transcription", "Image Transcription", "Multimodal", ImageSearchPath, () => NavigateSettings("transcription"),
             "Use a vision model to describe images for non-vision models"),
         new("imagegen", "Image Generation", "Multimodal", AddPhotoAlternateIcon, () => NavigateSettings("imagegen"),
@@ -190,6 +192,7 @@ public partial class MainWindow
         else if (destination == "shell") RenderShellAccess();
         else if (destination == "titlegen") RenderTitleSettings();
         else if (destination == "automation") RenderAutomationSettings();
+        else if (destination == "notifications") RenderNotifications();
         else if (destination == "tasks") RenderTasks();
         else if (destination == "mcp") OpenMcpSettings(_settingsPage, !returningToMcp);
         else if (destination == "appearance") RenderAppearanceSettings();
@@ -232,6 +235,7 @@ public partial class MainWindow
             Shell.Children.Remove(shell); _settingsNavigation = null; _settingsShell = null; _settingsPage = null; _settingsDestination = "";
             UpdateDrawer();
             _settingsFocusReturn?.Focus();
+            ClearVisibleNotification();
         });
     }
 

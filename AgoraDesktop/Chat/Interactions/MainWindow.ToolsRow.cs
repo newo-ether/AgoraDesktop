@@ -20,6 +20,7 @@ public partial class MainWindow
     private const string ProgressPath = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z";
     private const string PendingPath = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z";
     private StoredConversation[] _agentChats = [];
+    private string? _taskSource;
     private string? _agentParent;
     private Control? _menuVisual;
     private void RefreshToolsRow()
@@ -29,13 +30,15 @@ public partial class MainWindow
         var header = _graph?.Conversation ?? _agentChats.FirstOrDefault(c => c.Id == owner)
             ?? _conversations.FirstOrDefault(c => c.Id == owner);
         _agentParent = SqliteConversationStore.AgentParent(header);
+        _taskSource = header == null || _conversations.Any(c => c.Id == owner) ? null : _runtime.TaskSource(header);
+        bool back = _agentParent != null || _taskSource != null;
         _menuVisual ??= DrawerToggle.Content as Control;
-        if (_agentParent != null && ReferenceEquals(DrawerToggle.Content, _menuVisual))
+        if (back && ReferenceEquals(DrawerToggle.Content, _menuVisual))
         {
             DrawerToggle.Content = ChatIcon("M20 12a1 1 0 0 1-1 1H7.83l4.88 4.88a1 1 0 1 1-1.42 1.42l-6.59-6.59a1 1 0 0 1 0-1.42l6.59-6.59a1 1 0 1 1 1.42 1.42L7.83 11H19a1 1 0 0 1 1 1Z", 24);
         }
-        else if (_agentParent == null && _menuVisual != null) DrawerToggle.Content = _menuVisual;
-        Avalonia.Automation.AutomationProperties.SetName(DrawerToggle, UiText.Get(_agentParent != null ? "Back to parent conversation" : "Conversations"));
+        else if (!back && _menuVisual != null) DrawerToggle.Content = _menuVisual;
+        Avalonia.Automation.AutomationProperties.SetName(DrawerToggle, UiText.Get(_taskSource != null ? "Back" : _agentParent != null ? "Back to parent conversation" : "Conversations"));
         string family = _agentParent ?? owner;
         var items = new List<WebToolsRow.Capsule>();
         var plan = DesktopRuntime.ReadPlan(header);

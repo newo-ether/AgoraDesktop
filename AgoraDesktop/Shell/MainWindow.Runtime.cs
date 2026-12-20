@@ -200,7 +200,7 @@ public partial class MainWindow
         {
             var data = await Task.Run(async () =>
             {
-                var conversations = _runtime.Store.ReadConversations(creationOrder: true);
+                var conversations = _runtime.ReadChatCatalog(creationOrder: true);
                 var generating = _runtime.ReadGeneratingConversations();
                 var graph = recover ? await _runtime.OpenAsync(id) : _runtime.Store.ReadSnapshot(id);
                 // Paging estimates token costs across the history. Do it next to
@@ -466,8 +466,6 @@ public partial class MainWindow
             var result = await receipt.Run!.Completion;
             if (!result.Persisted) Notice("The generation could not be saved. Recovery is required.");
             else if (result.Error is not null) Notice("Generation failed: " + result.Error.GetType().Name);
-            else if (frozen.Owner == "new-chat" && _runtime.AutoGenerateTitle)
-                _ = GenerateDrawerTitleAsync(id, automatic: true);
             await ReloadAsync();
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
