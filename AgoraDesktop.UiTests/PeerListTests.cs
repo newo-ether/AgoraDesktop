@@ -75,8 +75,8 @@ internal sealed partial class WindowTests
         var icon = body.GetVisualDescendants().OfType<WebIcon>().Single(t => t.Name == "ConversationSyncStatus");
         foreach (var (status, generating, unread, interaction, used) in new[]
         {
-            ("Pending", true, false, (string?)null, 48), ("Synced", false, true, null, 38),
-            ("Paused", false, false, "Question", 48), ("Sync blocked", false, false, null, 24),
+            ("Syncing", true, false, (string?)null, 50), ("Synced", false, true, null, 50),
+            ("Paused", false, false, "Question", 50), ("Sync blocked", false, false, null, 24),
             ("Synced", false, false, null, 24), ("", false, false, null, 0)
         })
         {
@@ -92,8 +92,10 @@ internal sealed partial class WindowTests
             Check(Math.Abs(start + icon.Bounds.Width - 300) < .1, "Sync icon is right aligned");
             if (!row.Indicator.IsVisible) continue;
             var glyph = row.Indicator.Child!;
-            double end = glyph.TranslatePoint(new Point(glyph.Bounds.Width, 0), body)!.Value.X;
-            Check(Math.Abs(start - end - 6) < .1, "Activity and sync icons keep their gap");
+            double end = row.Indicator.TranslatePoint(new Point(18, 0), body)!.Value.X;
+            Check(Math.Abs(start - end - 8) < .1, "Activity and sync icons keep their gap");
+            var center = glyph.TranslatePoint(new Point(glyph.Bounds.Width / 2, glyph.Bounds.Height / 2), body)!.Value;
+            Check(Math.Abs(center.X - 267) < .1 && Math.Abs(center.Y - 20) < .1, "Activity indicators share the same center");
         }
     }
 

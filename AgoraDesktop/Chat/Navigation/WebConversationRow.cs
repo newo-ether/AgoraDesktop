@@ -19,7 +19,7 @@ public sealed class WebConversationRow : Grid
     private string _syncState = "";
     private readonly WebIcon _sync = new()
     {
-        Name = "ConversationSyncStatus", Width = 16, Height = 16,
+        Name = "ConversationSyncStatus", Width = 16, Height = 16, Margin = new Thickness(8, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center, IsVisible = false
     };
     private bool _reduced;
@@ -40,7 +40,7 @@ public sealed class WebConversationRow : Grid
         Title = new TextBlock { FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Normal, LetterSpacing = .5,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         _spinner = new WebCircularProgress(18, 2, reduced);
-        _unread = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4) };
+        _unread = new Border { Width = 8, Height = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(4) };
         _unread.Bind(BackgroundProperty, this.GetResourceObservable("Primary"));
         Indicator = new Border { Width = 18, Height = 18, Margin = new Thickness(8, 0, 0, 0) };
         _body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -97,8 +97,6 @@ public sealed class WebConversationRow : Grid
     public void SetPeerStatus(string status)
     {
         _sync.IsVisible = status.Length != 0;
-        Indicator.Width = _sync.IsVisible && Indicator.Child == _unread ? 8 : 18;
-        _sync.Margin = new Thickness(Indicator.IsVisible ? 6 : 8, 0, 0, 0);
         if (status != _syncState)
         {
             _syncState = status;
