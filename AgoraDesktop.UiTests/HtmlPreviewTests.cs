@@ -1,0 +1,155 @@
+using System.Net;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+
+namespace AgoraDesktop.UiTests;
+
+internal sealed partial class WindowTests
+{
+    public static async Task CheckHtmlPreviewAsync()
+    {
+        await CheckPreviewAssetsAsync();
+        var view = new MarkdownView { AllowHtmlPreview = true };
+        var viewer = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var window = new Window { Width = 440, Height = 550, ShowInTaskbar = false, Content = viewer };
+        window.Show();
+        window.Activate();
+        try
+        {
+            async Task Render(string value, bool live = false)
+            {
+                view.Update(value, live);
+                await view.RenderCompletion;
+                window.UpdateLayout();
+            }
+            T? Child<T>(string name) where T : Control =>
+                view.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
+            Button? Action(string name) => Child<Button>("Html" + name);
+            HtmlCanvas? Canvas() => Child<HtmlCanvas>("HtmlPreviewCanvas");
+            async Task<HtmlCanvas> Loaded()
+            {
+                window.UpdateLayout();
+                var canvas = Canvas() ?? throw new InvalidDataException("No HTML canvas");
+                var start = Environment.TickCount64;
+                while (!canvas.Ready && canvas.Failure == null && Environment.TickCount64 - start < 24000)
+                    await Task.Delay(20);
+                Check(canvas.Ready, $"WebView renders HTML ({canvas.Failure ?? "no error"}, active {window.IsActive}, hosted {canvas.Hosting})");
+                return canvas;
+            }
+            const string html = "<main id='label'>before</main><script>document.querySelector('#label').textContent='after'</script>";
+            string start = "~~~html-preview\n" + html;
+            await Render(start);
+            Check(Canvas() == null && Action("Run") == null, "Unclosed HTML never runs");
+            await Render(start + "\n~~~", true);
+            Check(Canvas() == null, "Live closing fence requires a complete line");
+            await Render(start + "\n~~~\n", true);
+            var loaded = await Loaded();
+            Check(loaded.Bounds.Height == 360, "Inline HTML uses a fixed viewport");
+            Check(await loaded.EvaluateFixtureAsync("document.querySelector('#label').textContent") == "\"after\"",
+                "Generated inline JavaScript executes");
+            Check(await loaded.EvaluateFixtureAsync("self.origin") == "\"null\"", "Frame has an opaque origin");
+            Check(await loaded.EvaluateFixtureAsync("(()=>{try{void parent.document;return false}catch{return true}})()") == "true",
+                "Frame has no access to the parent document");
+            Check(await loaded.EvaluateFixtureAsync("(()=>{try{void localStorage;return false}catch{return true}})()") == "true",
+                "Generated content cannot access storage");
+            Check(await loaded.EvaluateFixtureAsync("typeof window.chrome?.webview?.postMessage") == "\"undefined\"",
+                "Generated content has no WebView host messaging");
+            Check(await loaded.EvaluateFixtureAsync("(()=>{try{return window.open('about:blank')===null}catch{return true}})()") == "true",
+                "Sandbox blocks popups");
+            await loaded.EvaluateFixtureAsync("fetch('https://not-a-service.invalid/').catch(()=>window.blocked=true);void 0");
+            await Task.Delay(120);
+            Check(await loaded.EvaluateFixtureAsync("window.blocked") == "true", "CSP rejects script fetch");
+            Check(await loaded.EvaluateFixtureAsync("innerHeight > 0") == "true", "Sandbox frame has a viewport");
+            await Render(start + "\n~~~\n\n" + string.Join("\n\n", Enumerable.Repeat("tail", 64)), true);
+            Check(ReferenceEquals(Canvas(), loaded) && loaded.Ready, "Appending Markdown retains the running card");
+            viewer.Offset = new Vector(0, 900);
+            window.UpdateLayout();
+            await Task.Delay(80);
+            Check(!loaded.Hosting, "Offscreen card releases its WebView");
+            viewer.Offset = default;
+            view.HtmlSearchActive = true;
+            window.UpdateLayout();
+            Check(Canvas() == null && Action("Run") is { IsEnabled: false } &&
+                Child<WebSearchText>("MarkdownCode")?.Text == html, "Search forces source and disables Run");
+            view.HtmlSearchActive = false;
+            await Render("~~~html\n" + html + "\n~~~");
+            Check(Canvas() == null && Action("Run") is { IsEnabled: true }, "Plain HTML requires explicit Run");
+            Action("Run")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var manual = await Loaded();
+            await manual.EvaluateFixtureAsync("window.interaction=42");
+            manual.Reload();
+            manual = await Loaded();
+            Check(await manual.EvaluateFixtureAsync("typeof window.interaction") == "\"undefined\"", "Reload replaces the browsing context");
+            Action("FullScreen")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            var dialog = window.OwnedWindows.Single();
+            var fullscreen = dialog.GetVisualDescendants().OfType<HtmlCanvas>().Single();
+            dialog.UpdateLayout();
+            Console.WriteLine($"Fullscreen {dialog.ClientSize} bounds {fullscreen.Bounds} active {dialog.IsActive} visible {fullscreen.IsEffectivelyVisible} showing {fullscreen.Hosting}");
+            var since = Environment.TickCount64;
+            while (!fullscreen.Ready && fullscreen.Failure == null && Environment.TickCount64 - since < 23500)
+                await Task.Delay(25);
+            Check(fullscreen.Ready && !manual.Hosting,
+                $"Fullscreen replaces the inline browser (active={dialog.IsActive}, hosted={fullscreen.Hosting}, inline={manual.Hosting}, error={fullscreen.Failure})");
+            var commands = dialog.GetVisualDescendants().OfType<Button>().Select(b => b.Name).ToArray();
+            Check(commands.SequenceEqual(["HtmlReload", "HtmlSaveHTML", "HtmlClose"]), "Fullscreen only offers reload, save and close");
+            dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HtmlClose")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.Activate();
+            manual = await Loaded();
+            Check(!fullscreen.Hosting, "Closing fullscreen returns to inline preview");
+            Action("Source")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Canvas() == null && !manual.Hosting, "Source releases the active browser");
+            await Render(start + "\n~~~", true);
+            await Render(start + "\n~~~");
+            Check(Canvas() != null, "Settlement admits a complete fence without trailing newline");
+            await Render("~~~html-preview\n" + new string('a', HtmlPreviewResources.MaxSource+1) + "\n~~~");
+            Check(Canvas() is { Hosting: false, Failure: not null } && Action("Source")!.IsVisible,
+                "Over-budget preview remains recoverable as source");
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class PreviewHandler : HttpMessageHandler
+    {
+        public int Count;
+        public HttpStatusCode Code = HttpStatusCode.OK;
+        public string Mime = "application/javascript";
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Count++;
+            return Task.FromResult(new HttpResponseMessage(Code) { Content = new StringContent("script", null, Mime) });
+        }
+    }
+
+    private static async Task CheckPreviewAssetsAsync()
+    {
+        var handler = new PreviewHandler();
+        Check(HtmlBrowser.ExternalLink("https://example.org", true, false) != null &&
+            HtmlBrowser.ExternalLink("https://example.org", false, false) == null &&
+            HtmlBrowser.ExternalLink("https://example.org", true, true) == null &&
+            HtmlBrowser.ExternalLink("https://user@example.org", true, false) == null &&
+            HtmlBrowser.ExternalLink("https://card.invalid/frame", true, false) == null &&
+            HtmlBrowser.ExternalLink("file:///c:/test.html", true, false) == null,
+            "Only explicit HTTP(S) links can leave the preview");
+        using var resources = new HtmlPreviewResources("", "#fff", "#000", handler);
+        var uri = new Uri("https://cdn.jsdelivr.net/npm/example/index.js");
+        Check(await resources.LoadAsync(uri, default) != null, "Allowed script response passes bounded loader");
+        handler.Code = HttpStatusCode.Redirect;
+        Check(await resources.LoadAsync(uri, default) == null, "Redirect is rejected");
+        handler.Code = HttpStatusCode.OK;
+        handler.Mime = "text/html";
+        Check(await resources.LoadAsync(uri, default) == null, "Script content type is checked");
+        foreach (string denied in new[] { "file:///test.js", "https://unpkg.com:444/test.js", "https://unpkg.com/test.js?token",
+            "https://user@unpkg.com/test.js", "https://unpkg.com/test.htm", "http://unpkg.com/test.js", "https://localhost/test.js" })
+            Check(!HtmlPreviewResources.Allowed(new Uri(denied)), "Blocked HTML resource " + denied);
+        Check(new[] { "127.0.0.1", "::1", "169.254.0.1", "10.0.0.1", "192.168.1.2", "::ffff:127.0.0.1", "fd00::1" }
+            .All(ip => !HtmlPreviewResources.Public(IPAddress.Parse(ip))), "HTML network rejects private destinations");
+        handler.Mime = "application/javascript";
+        for (int i = 0; i < 125; i++) await resources.LoadAsync(uri, default);
+        Check(await resources.LoadAsync(uri, default) == null && handler.Count == 128, "Refused responses count against request budget");
+    }
+}

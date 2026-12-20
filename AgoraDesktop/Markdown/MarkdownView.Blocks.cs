@@ -55,6 +55,13 @@ public sealed partial class MarkdownView
         var scroll = new ScrollViewer { Content = body, Padding = new Thickness(8),
             HorizontalScrollBarVisibility = _wrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (!_wrapCode) TrackHorizontalInteraction(scroll);
+        if (AllowHtmlPreview && language is "HTML" or "HTML-PREVIEW" &&
+            code is FencedCodeBlock { ClosingFencedCharCount: > 0 } complete &&
+            complete.ClosingFencedCharCount >= complete.OpeningFencedCharCount)
+        {
+            header.Children.Clear();
+            return new HtmlCodeCard(this, complete.Span.End, language == "HTML-PREVIEW", value, label, copy, scroll);
+        }
         var stack = new StackPanel { Children = { header, scroll } };
         var surface = new Border { Name = "MarkdownCodeBlock", CornerRadius = new CornerRadius(24), Child = stack,
             Margin = new Thickness(0, 8) };

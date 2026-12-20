@@ -82,6 +82,7 @@ public sealed partial class MarkdownView : StackPanel
         foreach (var text in _text) text.IsHitTestVisible = !streaming;
         if (!changed)
         {
+            if (!streaming && !_parsing) RefreshHtmlCards();
             // Settlement may arrive before the final streaming parse publishes.
             // Existing masks keep their own timestamps for the rest of the fade.
             if (!streaming && !_parsing) _births = [];
@@ -247,6 +248,7 @@ public sealed partial class MarkdownView : StackPanel
         CollectText(this);
         foreach (var text in _text) text.IsHitTestVisible = !_streaming;
         UpdateStream(source);
+        RefreshHtmlCards();
         Rendered?.Invoke();
         return true;
     }

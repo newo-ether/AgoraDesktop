@@ -67,10 +67,13 @@ public sealed class TestApplication : Application
                 await WindowTests.CheckFormulaAndScrollAsync();
                 await WindowTests.CheckMarkdownEdgesAsync();
                 await WindowTests.CheckMarkdownParityAsync();
+                await WindowTests.CheckHtmlPreviewAsync();
+                await WindowTests.CheckPreviewImagesAsync();
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
                 await WindowTests.RunPeerListAsync(desktop, 1280);
                 await WindowTests.RunPeerListAsync(desktop, 480);
+                await WindowTests.CheckMessageVirtualizationAsync(desktop);
                 desktop.Shutdown(0);
             }
             catch (Exception e)
@@ -362,8 +365,11 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await response.PushAsync(new { tool_calls = new[] { new { index = 0, function = new { arguments = "12345}" } } } });
         await UntilAsync(() => HasText("12345"), "tool arguments grew without reopening");
         var argument = Details.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text == "12345");
+        // The visual may already contain text before its first layout and Loaded event.
+        await UntilAsync(() => argument.IsLoaded && argument.Bounds.Width > 0, "tool argument ready for selection");
         argument.SelectionStart = 1;
         argument.SelectionEnd = 3;
+        Check(argument.SelectedText == "23", "partial tool argument selected before result");
         // An unknown test tool exercises the registry's failure response without executing an action.
         await response.EndToolsAsync();
         await using var followUp = await provider.NextAsync().WaitAsync(Limit);

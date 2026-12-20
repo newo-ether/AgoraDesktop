@@ -1,0 +1,227 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+
+namespace AgoraDesktop;
+
+internal sealed class HtmlCodeCard : Border
+{
+    private const string Expand = "M5 5h5v2H7v3H5zm9 0h5v5h-2V7h-3zm3 9h2v5h-5v-2h3zM5 14h2v3h3v2H5z";
+    private readonly string _value;
+    private readonly MarkdownView _owner;
+    private readonly int _end;
+    private readonly ScrollViewer _source;
+    private readonly Button _run, _sourceMode, _full, _copy, _save, _more;
+    private readonly StackPanel _body;
+    private bool _preview;
+    private HtmlCanvas? _canvas;
+    private Window? _dialog;
+
+    public HtmlCodeCard(MarkdownView owner, int end, bool auto, string value, TextBlock label, Button copy, ScrollViewer source)
+    {
+        Name = "MarkdownCodeBlock";
+        CornerRadius = new CornerRadius(24);
+        Margin = new Thickness(0, 8);
+        this.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
+        _value = value;
+        _owner = owner;
+        _end = end;
+        _preview = auto;
+        _source = source;
+        _copy = copy;
+        _run = Action("Run", RoundedIcons.PlayArrow, () => Toggle(true));
+        _sourceMode = Action("Source", RoundedIcons.Code, () => Toggle(false));
+        _save = Action("Save HTML", RoundedIcons.Download, () => _ = Save(this));
+        _full = Action("Full Screen", Expand, Fullscreen);
+        _more = Action("More", RoundedIcons.MoreVert, More);
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(8, 0) };
+        var actions = new WrapPanel { MaxWidth = 160, Children = { _run, _sourceMode, _copy, _full, _save, _more } };
+        Grid.SetColumn(actions, 1);
+        header.Children.Add(label);
+        header.Children.Add(actions);
+        _body = new StackPanel { Children = { header, source } };
+        Child = _body;
+        AttachedToVisualTree += (_, _) => { owner.HtmlChanged += Refresh; Refresh(); };
+        DetachedFromVisualTree += (_, _) => { owner.HtmlChanged -= Refresh; _dialog?.Close(); };
+        Refresh();
+        void Toggle(bool preview)
+        {
+            _preview = preview;
+            Refresh();
+        }
+    }
+
+    private void Refresh()
+    {
+        string markdown = _owner.Source;
+        bool streaming = _owner.IsStreaming;
+        bool searching = _owner.HtmlSearchActive;
+        int next = _end + 1;
+        while (next < markdown.Length && markdown[next] is ' ' or '\t') next++;
+        bool complete = next == markdown.Length ? !streaming :
+            next < markdown.Length && markdown[next] is '\r' or '\n';
+        bool preview = complete && !searching && _preview;
+        _run.IsVisible = complete && !preview;
+        _run.IsEnabled = !searching;
+        _more.IsVisible = _save.IsVisible = complete;
+        _full.IsVisible = _sourceMode.IsVisible = preview;
+        _source.IsVisible = _copy.IsVisible = !preview;
+        if (preview && _canvas == null)
+        {
+            _canvas = new HtmlCanvas(_value, _owner.HtmlImages) { Height = 360 };
+            _body.Children.Add(_canvas);
+        }
+        else if (!preview && _canvas != null)
+        {
+            _dialog?.Close();
+            _body.Children.Remove(_canvas);
+            _canvas = null;
+        }
+    }
+
+    private static Button Action(string label, string path, Action callback)
+    {
+        var button = MaterialControls.IconButton("Html" + label.Replace(" ", ""), UiText.Get(label),
+            SettingsControls.Glyph(path, 20), 40);
+        button.Click += (_, e) => { e.Handled = true; callback(); };
+        return button;
+    }
+
+    private void More()
+    {
+        if (TopLevel.GetTopLevel(this) is MainWindow window)
+            window.OpenHtmlMenu(_more, _canvas == null ? null : _canvas.Reload, _value);
+    }
+
+    private void Fullscreen()
+    {
+        if (_dialog != null || TopLevel.GetTopLevel(this) is not Window owner) return;
+        var canvas = new HtmlCanvas(_value, _owner.HtmlImages);
+        var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(8) };
+        var dialog = _dialog = new Window
+        {
+            ShowInTaskbar = false, WindowState = WindowState.FullScreen, Content = panel,
+            Width = owner.ClientSize.Width, Height = owner.ClientSize.Height,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+            Title = "HTML", RequestedThemeVariant = owner.ActualThemeVariant
+        };
+        dialog.Bind(Window.BackgroundProperty, this.GetResourceObservable("Surface"));
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children =
+        {
+            Action("Reload", RoundedIcons.Refresh, canvas.Reload),
+            Action("Save HTML", RoundedIcons.Download, () => _ = Save(dialog)),
+            Action("Close", WebChatIcons.Close, () => dialog.Close())
+        } };
+        panel.Children.Add(actions);
+        Grid.SetRow(canvas, 1);
+        panel.Children.Add(canvas);
+        dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) dialog.Close(); };
+        dialog.Closed += (_, _) => _dialog = null;
+        _ = dialog.ShowDialog(owner);
+        dialog.Activate();
+    }
+
+    private async Task Save(Control owner)
+    {
+        if (TopLevel.GetTopLevel(owner) is not { } top) return;
+        try
+        {
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = UiText.Get("Save HTML"), SuggestedFileName = "preview.html", DefaultExtension = "html",
+                FileTypeChoices = [new("HTML") { Patterns = ["*.html"] }]
+            });
+            if (file == null) return;
+            await using var stream = await file.OpenWriteAsync();
+            stream.SetLength(0);
+            await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(_value));
+        }
+        catch (Exception)
+        {
+            if (TopLevel.GetTopLevel(this) is MainWindow window) window.HtmlExportFailed();
+        }
+    }
+}
+
+public partial class MainWindow
+{
+    internal bool HtmlOccluded => (ActiveOverlay != null && ActiveOverlay != _moreMenu) || ConversationSwitching;
+    internal bool HtmlMenuVisible => _moreMenu != null;
+    internal void HtmlExportFailed() => Notice(UiText.Get("Could not export HTML"));
+
+    internal void OpenHtmlMenu(Control anchor, Action? reload, string value)
+    {
+        var share = new WebMenuItem("HtmlShare", UiText.Get("Share HTML"), ShareGeometry, async () =>
+        {
+            var dialog = new WebPageDialog(UiText.Get("Share HTML"), ReducedMotion);
+            var source = new MaterialPlainTextField { IsReadOnly = true, AcceptsReturn = true, Text = value, MaxHeight = 320 };
+            var close = MaterialControls.DialogAction("Close", "CloseHtmlShare");
+            var copy = MaterialControls.DialogAction("Copy", "CopyHtmlShare");
+            copy.Click += async (_, _) =>
+            {
+                try
+                {
+                    if (Clipboard == null) throw new InvalidOperationException();
+                    await CopyHtmlFileAsync(value);
+                    Notice("Copied");
+                }
+                catch (Exception) { Notice("Copy failed"); }
+            };
+            dialog.Section.Children.Add(source);
+            dialog.Footer.Children.Add(close);
+            dialog.Footer.Children.Add(copy);
+            dialog.Section.Children.Add(dialog.Footer);
+            close.Click += (_, _) => dialog.Dismiss();
+            await OpenPageDialogAsync(dialog, close);
+        });
+        if (reload == null) OpenMessageMenu(anchor, [share]);
+        else OpenMessageMenu(anchor, [new("HtmlReload", UiText.Get("Reload"), RoundedIcons.Refresh, reload), share]);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
+    private async Task CopyHtmlFileAsync(string value)
+    {
+        if (Clipboard is not { } clipboard) throw new InvalidOperationException();
+        var folder = Directory.CreateTempSubdirectory("Agora-HTML-");
+        string path = Path.Combine(folder.FullName, "preview.html");
+        try
+        {
+            await File.WriteAllTextAsync(path, value);
+            var file = await StorageProvider.TryGetFileFromPathAsync(new Uri(path)) ?? throw new IOException();
+            await clipboard.SetFileAsync(file);
+            _ = ReleaseHtmlFileAsync(path, folder, GetClipboardSequenceNumber());
+        }
+        catch { RemoveHtmlFile(path, folder); throw; }
+    }
+
+    private async Task ReleaseHtmlFileAsync(string path, DirectoryInfo folder, uint sequence)
+    {
+        void Cleanup(object? sender, EventArgs e) => RemoveHtmlFile(path, folder);
+        Closed += Cleanup;
+        try
+        {
+            while (IsVisible && GetClipboardSequenceNumber() == sequence) await Task.Delay(1000);
+        }
+        finally
+        {
+            Closed -= Cleanup;
+            RemoveHtmlFile(path, folder);
+        }
+    }
+
+    private static void RemoveHtmlFile(string path, DirectoryInfo folder)
+    {
+        try { File.Delete(path); folder.Delete(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}

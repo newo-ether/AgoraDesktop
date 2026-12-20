@@ -23,7 +23,8 @@ internal static class MessageAttachments
             try
             {
                 using var document = JsonDocument.Parse(raw.GetString() ?? "{}");
-                if (document.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+                if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                    document.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
                     metadata.AddRange(items.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object).Select(item => item.Clone()));
             }
             catch (JsonException) { }
