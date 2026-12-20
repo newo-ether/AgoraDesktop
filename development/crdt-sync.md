@@ -19,6 +19,11 @@ candidate, linked subagent conversation and eligible attachment reference.
 A device may download these incrementally. A branch, a generated answer and
 a subagent cannot independently expand the audience of their root.
 
+The [conversation family amendment](sync-conversation-family.md) specifies
+root-only synchronization controls, inherited descendant scope, causal Todo
+and Goal state, and unconditional Compact snapshots. Its upgrade and lifecycle
+choices are under review. The current v3 profile still excludes child chats.
+
 The Drawer has one conversation list. A conversation appears once, under its
 usual pin and ordering rules. **All**, **Synced** and **Local only** filter
 that list and its search results. The Synced filter includes shared conversations
