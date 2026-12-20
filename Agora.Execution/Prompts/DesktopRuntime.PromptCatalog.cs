@@ -18,18 +18,12 @@ public sealed partial class DesktopRuntime
             ?? throw new InvalidOperationException("System prompt is no longer available.")).ToJsonString());
     }
 
-    // The desktop UI initializes an absent catalog once. An explicitly emptied catalog stays empty.
+    // Check first to avoid writing to disk on every launch. Re-evaluate the latest durable
+    // settings under the store lock so a concurrent edit or deletion always wins.
     public void InitializeDefaultSystemPrompt()
     {
-        var snapshot = Settings.Read().Element;
-        if (snapshot.TryGetProperty("systemPrompts", out _) || snapshot.TryGetProperty("activeSystemPromptId", out _)) return;
-        Settings.Update(settings =>
-        {
-            if (settings.ContainsKey("systemPrompts") || settings.ContainsKey("activeSystemPromptId")) return;
-            var prompt = BuiltInSystemPrompt.Create();
-            settings["systemPrompts"] = new JsonArray(prompt);
-            settings["activeSystemPromptId"] = prompt["id"]!.DeepClone();
-        });
+        if (BuiltInSystemPrompt.Initialize(JsonNode.Parse(Settings.Read().Json)!.AsObject()))
+            Settings.Update(settings => BuiltInSystemPrompt.Initialize(settings));
     }
 
     public void SetDefaultSystemPrompt(string id)
@@ -56,6 +50,7 @@ public sealed partial class DesktopRuntime
             if (expected is null)
             {
                 if (existing is not null) throw new InvalidOperationException("A system prompt with this identity already exists.");
+                BuiltInSystemPrompt.AcceptEdit(desired);
                 current.Add(desired.DeepClone());
                 if (settings["activeSystemPromptId"] is null) settings["activeSystemPromptId"] = id;
             }
@@ -64,6 +59,7 @@ public sealed partial class DesktopRuntime
                 if (existing is null || !JsonNode.DeepEquals(existing, JsonNode.Parse(expected.Json)))
                     throw new InvalidOperationException("System prompt changed while the editor was open. Reopen it before saving.");
                 foreach (string field in PromptFields) existing[field] = desired[field]?.DeepClone();
+                if (!JsonNode.DeepEquals(existing, JsonNode.Parse(expected.Json))) BuiltInSystemPrompt.AcceptEdit(existing);
             }
             settings["systemPrompts"] = current;
         });
@@ -84,9 +80,10 @@ public sealed partial class DesktopRuntime
         });
     }
 
-    public static JsonObjectPayload CreateSystemPromptDraft(JsonObjectPayload? source = null, bool duplicate = false, bool builtIn = false)
+    public static JsonObjectPayload CreateSystemPromptDraft(JsonObjectPayload? source = null, bool duplicate = false,
+        bool builtIn = false, string? language = null)
     {
-        var draft = source is null ? builtIn ? BuiltInSystemPrompt.Create() : new JsonObject
+        var draft = source is null ? builtIn ? BuiltInSystemPrompt.Create(language) : new JsonObject
             { ["id"] = Guid.NewGuid().ToString(), ["title"] = "", ["content"] = "" } : JsonNode.Parse(source.Json)!.AsObject();
         if (source is not null) _ = NativePromptArchive.Read(JsonSerializer.SerializeToElement(new JsonArray(draft.DeepClone())));
         if (duplicate)

@@ -21,6 +21,7 @@ public sealed class PromptCatalogTests
         var paths = DesktopRuntimeTests.Paths();
         await using (var runtime = new DesktopRuntime(paths))
         {
+            runtime.Settings.Update(settings => settings["appLanguage"] = "en");
             runtime.InitializeDefaultSystemPrompt();
             var prompt = Assert.Single(runtime.ReadSystemPrompts());
             Assert.Equal("Default", prompt.Title);

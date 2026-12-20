@@ -101,7 +101,7 @@ public partial class MainWindow
     private void OpenPromptEditor(JsonObjectPayload? source = null, bool duplicate = false, bool builtIn = false)
     {
         if (_settingsNavigation is null || _pageDialog is not null) return;
-        var draft = DesktopRuntime.CreateSystemPromptDraft(source, duplicate, builtIn);
+        var draft = DesktopRuntime.CreateSystemPromptDraft(source, duplicate, builtIn, UiText.Language);
         JsonObjectPayload? expected = duplicate ? null : source;
         var editor = new DesktopPromptEditor(draft, source is not null && !duplicate, ReducedMotion,
             () => _ = LeavePromptEditorAsync(), desired =>
