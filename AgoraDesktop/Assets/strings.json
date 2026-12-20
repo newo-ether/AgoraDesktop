@@ -15416,19 +15416,6 @@
     "ar": "إرفاق ملف",
     "vi": "Đính kèm tệp"
   },
-  "Regenerate Title": {
-    "zh": "重新生成标题",
-    "zh-Hant": "重新產生標題",
-    "es": "Regenerar título",
-    "fr": "Régénérer le titre",
-    "de": "Titel neu generieren",
-    "ru": "Создать заголовок заново",
-    "pt-BR": "Gerar título novamente",
-    "ja": "タイトルを再生成",
-    "ko": "제목 다시 생성",
-    "ar": "إعادة إنشاء العنوان",
-    "vi": "Tạo lại tiêu đề"
-  },
   "Stop Sync": {
     "zh": "停止同步",
     "zh-Hant": "停止同步",

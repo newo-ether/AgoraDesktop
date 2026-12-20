@@ -122,7 +122,7 @@ public partial class MainWindow
         [
             new("PinConversation", IsPinned(conversation) ? "Unpin" : "Pin", "M16 9V4h1V2H7v2h1v5l-2 2v2h5v9h2v-9h5v-2z",
                 async () => await ChangeConversationAsync(() => _runtime.ToggleChatPinAsync(conversation.Id, IsPinned(conversation))), enabled),
-            new("GenerateConversationTitle", UiText.Get("Regenerate Title"), "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z",
+            new("GenerateConversationTitle", UiText.Get("Generate Title"), "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z",
                 async () => await GenerateDrawerTitleAsync(conversation.Id), enabled),
             .. SyncMenuEntries(conversation, enabled, drawer: true),
             new("RenameConversation", "Rename", EditGeometry, async () => await RenameConversationAsync(conversation), enabled),
