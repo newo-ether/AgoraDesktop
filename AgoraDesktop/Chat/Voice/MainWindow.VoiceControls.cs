@@ -265,7 +265,7 @@ public partial class MainWindow
         ApplyVoiceMotion();
     }
 
-    private void SetCapsuleTarget(double target)
+    internal void SetCapsuleTarget(double target)
     {
         if (_capsuleTarget == target) return;
         _capsuleTarget = target;
@@ -372,7 +372,6 @@ public partial class MainWindow
         _voiceTest?.Cancel();
         _voiceMeterClock.Stop();
         _voiceRecorder.Reset();
-        _voiceHistory?.Sync();
         _runtime.SetVoiceCall(null);
     }
 
@@ -393,7 +392,6 @@ public partial class MainWindow
         long epoch = _selectionEpoch;
         VoiceSendDraft? authorized = null;
         if (_voiceTimer is not null) _voiceTimer.Text = "0:00";
-        _voiceHistory?.Sync();
         UpdateCommands();
         try
         {
@@ -438,12 +436,10 @@ public partial class MainWindow
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             _voiceRecorder.Reset();
-            _voiceHistory?.Sync();
         }
         catch (Exception)
         {
             _voiceRecorder.Reset();
-            _voiceHistory?.Sync();
             Notice(Get("Unable to record audio"));
             return;
         }

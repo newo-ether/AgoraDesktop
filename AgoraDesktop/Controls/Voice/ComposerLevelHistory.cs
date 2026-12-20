@@ -40,8 +40,18 @@ public sealed class ComposerLevelHistory : Control
     {
         Height = 24;
         IsHitTestVisible = false;
-        AttachedToVisualTree += (_, _) => { attached = true; SyncClock(); };
-        DetachedFromVisualTree += (_, _) => { attached = false; frame?.Stop(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            attached = true;
+            if (recorder != null) recorder.RunningChanged += RecordingChanged;
+            RecordingChanged();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (recorder != null) recorder.RunningChanged -= RecordingChanged;
+            attached = false;
+            frame?.Stop();
+        };
     }
 
     static ComposerLevelHistory() => AffectsRender<ComposerLevelHistory>(ForegroundProperty, AlphaProperty);
@@ -52,7 +62,13 @@ public sealed class ComposerLevelHistory : Control
     public SpeechLevelRecorder? Recorder
     {
         get => recorder;
-        set { recorder = value; SyncClock(); InvalidateVisual(); }
+        set
+        {
+            if (attached && recorder != null) recorder.RunningChanged -= RecordingChanged;
+            recorder = value;
+            if (attached && recorder != null) recorder.RunningChanged += RecordingChanged;
+            RecordingChanged();
+        }
     }
 
     public bool Transcribing
@@ -75,8 +91,14 @@ public sealed class ComposerLevelHistory : Control
     private bool ShouldRun() => attached && recorder is not null &&
         (recorder.IsRunning || transcribing || sweepStrength != strengthTo || sweepActive);
 
-    /// <summary>Restarts the frame clock after the recorder starts or stops.</summary>
-    public void Sync() => SyncClock();
+    // Device startup is asynchronous. Begin advancing when capture actually starts,
+    // even if the recording capsule has already finished its entrance.
+    private void RecordingChanged()
+    {
+        if (recorder?.IsRunning == true) head = -HeadLag;
+        SyncClock();
+        InvalidateVisual();
+    }
 
     private void SyncClock()
     {

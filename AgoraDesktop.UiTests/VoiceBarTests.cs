@@ -2,6 +2,7 @@ using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 
 namespace AgoraDesktop.UiTests;
 
@@ -24,6 +25,7 @@ internal sealed partial class WindowTests
             Find<Control>("Welcome").RenderTransform is Avalonia.Media.ScaleTransform { ScaleX: 1 } &&
             Find<Control>("Welcome").Opacity == 1, "voice starts from settled composer");
         var original = composer.Bounds;
+        await RecordingHistoryAsync();
         var spectrum = Find<VoiceSpectrum>("VoiceCallSpectrum");
         var end = Find<Button>("VoiceCallEnd");
         var mute = Find<Button>("VoiceCallMute");
@@ -53,5 +55,41 @@ internal sealed partial class WindowTests
         host.SetCall(false, true, field, strip);
         await UntilAsync(() => composer.IsVisible && !end.IsEffectivelyVisible && strip.Parent == field &&
             Math.Abs(original.Height - composer.Bounds.Height) < 1, "Exiting restores the editor and original attachment strip");
+    }
+
+    private async Task RecordingHistoryAsync()
+    {
+        var capsule = Find<ComposerCapsuleHost>("VoiceCapsule");
+        var history = capsule.GetVisualDescendants().OfType<ComposerLevelHistory>().Single();
+        var recorder = history.Recorder!;
+        window.SetCapsuleTarget(1);
+        try
+        {
+            await UntilAsync(() => capsule.Progress == 1 && history.IsEffectivelyVisible &&
+                history.Bounds.Width > 40, "recording controls settle before device startup");
+            recorder.Start();
+            for (int i = 0; i < 12; i++)
+            {
+                recorder.AddPeak(.85);
+                await Task.Delay(65);
+            }
+            using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(capsule.Bounds.Size, 1));
+            bitmap.Render(capsule);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+            using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+            var origin = history.TranslatePoint(default, capsule)!.Value;
+            int y = (int)origin.Y + 6;
+            int right = (int)(origin.X + history.Bounds.Width);
+            var background = pixels.GetPixel((int)origin.X + 2, y);
+            Check(Enumerable.Range(right - 40, 35).Count(x => pixels.GetPixel(x, y) != background) >= 4,
+                "recording bars actually paint above the capsule after delayed startup");
+        }
+        finally
+        {
+            recorder.Reset();
+            window.SetCapsuleTarget(0);
+        }
+        await UntilAsync(() => capsule.Progress == 0 && !history.IsEffectivelyVisible, "recording capsule closed");
     }
 }

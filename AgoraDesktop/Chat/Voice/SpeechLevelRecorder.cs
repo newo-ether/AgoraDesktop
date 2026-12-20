@@ -29,6 +29,7 @@ public sealed class SpeechLevelRecorder
 
     /// <summary>Raised on the UI thread after each sample tick, so elapsed text can follow it.</summary>
     public event Action? Advanced;
+    internal event Action? RunningChanged;
 
     public bool IsRunning
     {
@@ -69,12 +70,14 @@ public sealed class SpeechLevelRecorder
             running = true;
         }
         Schedule();
+        RunningChanged?.Invoke();
     }
 
     public void Stop()
     {
         lock (gate) running = false;
         timer.Stop();
+        RunningChanged?.Invoke();
     }
 
     /// <summary>Drops the history and its clock once the capsule has collapsed.</summary>
@@ -87,6 +90,7 @@ public sealed class SpeechLevelRecorder
             peak = 0; tick = 0; total = 0; elapsedMilliseconds = 0; start = 0;
         }
         timer.Stop();
+        RunningChanged?.Invoke();
     }
 
     private void Schedule()
