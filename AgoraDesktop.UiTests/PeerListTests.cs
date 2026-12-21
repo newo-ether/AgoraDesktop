@@ -128,6 +128,22 @@ internal sealed partial class WindowTests
             Find<Button>("PeerEnabled").GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text?.StartsWith("Android · ") == true), "Devices identify the local PC and paired phone");
         Check(Find<Border>("Welcome").Child == Find<TextBlock>("WelcomeText"), "New Chat contains only the greeting");
+        var library = Find<Button>("LibraryRow2");
+        double libraryHeight = library.Bounds.Height;
+        Click("LibraryRow2");
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Library row opens consent");
+        Click("ConfirmShellDialog");
+        await UntilAsync(() => Find<ToggleButton>("Library2").IsChecked == true &&
+            Find<TextBlock>("LibraryRow2Description").Text == (narrow ? "等待另一台设备确认" : "Waiting for the other device"),
+            "Library row reports pending consent inline");
+        Check(ReferenceEquals(library, Find<Button>("LibraryRow2")) && library.Bounds.Height == libraryHeight &&
+            Lookup<Button>("ReviewLibrary2") == null, "No second review row or layout shift on consent");
+        Click("Library2");
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Independent library switch opens stop");
+        Click("ConfirmShellDialog");
+        await UntilAsync(() => Find<ToggleButton>("Library2").IsChecked == false &&
+            Find<TextBlock>("LibraryRow2Description").Text == (narrow ? "仅限本机" : "This device only"),
+            "Stopping library sync restores the same row");
         Check(Find<ToggleButton>("PeerSyncNewChats").IsChecked == false, "Sync New Chats starts off on an existing device");
         Click("PeerSyncNewChats");
         await UntilAsync(() => Find<ToggleButton>("PeerSyncNewChats").IsChecked == true, "Sync New Chats accepts a local preference while paused");
