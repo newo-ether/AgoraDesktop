@@ -135,10 +135,47 @@ internal sealed class LibraryJournal
         try { action(); } catch (Exception e) when (e is not OperationCanceledException) { Failed = true; }
     }
     internal LibraryRow[] Reviews() => rows.Values.Where(r => r.Phase >= 2).ToArray();
+    private string auditAfter = "";
+    private string nextDigest = "";
+    private long auditTime;
+    private readonly HashSet<string> repair = new();
+    internal object[] RepairRequests()
+    {
+        if (rows.Count == 0) return [];
+        var candidates = rows.Keys.Where(k => string.CompareOrdinal(k, auditAfter) > 0)
+            .Concat(rows.Keys.Where(k => string.CompareOrdinal(k, auditAfter) <= 0)).Take(16).ToArray();
+        long now = Environment.TickCount64;
+        bool verify = auditTime == 0 || now - auditTime >= 60000;
+        if (verify) nextDigest = rows.Keys.FirstOrDefault(k => string.CompareOrdinal(k, nextDigest) > 0) ?? rows.Keys.First();
+        foreach (var id in (verify ? candidates.Append(nextDigest).Distinct() : candidates))
+        {
+            try
+            {
+                foreach (var address in Codec.Refs(rows[id].State))
+                {
+                    var file = new FileInfo(Codec.PathOf(address));
+                    if (!file.Exists || file.Length != (int)LibraryCodec.Ref(address)[1]) throw Bad();
+                    if (verify && id == nextDigest || repair.Contains(id)) Codec.Load(address);
+                }
+                repair.Remove(id);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException) { repair.Add(id); }
+        }
+        if (verify) auditTime = now;
+        auditAfter = candidates[^1];
+        return repair.Take(16).Select(id => (object)Convert.FromHexString(id)).ToArray();
+    }
+    internal void Reoffer(object?[] requested)
+    {
+        Check(requested.Length <= 16);
+        foreach (var entry in requested)
+            if (rows.TryGetValue(Hex(Bytes(entry)), out var row) && row.Ack.Length != 0)
+                Save(row with { Ack = "" });
+    }
     internal LibraryRow[] Page()
     {
         var last = File.Exists(cursor) ? File.ReadAllText(cursor) : "";
-        return rows.Values.Where(r => r.Phase is not (1 or 3) && r.Ack != Revision(r))
+        return rows.Values.Where(r => !repair.Contains(r.Id) && r.Phase is not (1 or 3) && r.Ack != Revision(r))
             .OrderBy(r => string.CompareOrdinal(r.Id, last) <= 0).Take(32).ToArray();
     }
     internal void Advance(string id) => LibraryCodec.Save(cursor, Utf8.GetBytes(id));

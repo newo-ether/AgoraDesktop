@@ -28,6 +28,16 @@ internal sealed class LibraryExchange(PeerIdentity peer, Stream stream, LibraryG
         await Send(0, controls);
         int actor = string.CompareOrdinal(Hex(peer.Id), Hex(peer.RemoteId!)) < 0 ? 0 : 1;
         var journals = grants.Agree(peer.Pair, actor, controls, ArrayOf(request[1], 4));
+        foreach (var j in journals)
+        {
+            var requestPage = ArrayOf(await Next(), 3);
+            Expect(requestPage[..2], new object[] { 9, j.Codec.Scope });
+            await grants.Guarded(j, () =>
+            {
+                j.Reoffer(ArrayOf(requestPage[2]));
+                return Send(9, j.Codec.Scope, j.RepairRequests());
+            });
+        }
         foreach (var j in journals) await Receive(j);
         foreach (var j in journals) await Offer(j);
     }

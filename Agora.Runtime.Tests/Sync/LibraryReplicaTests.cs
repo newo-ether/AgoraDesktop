@@ -80,6 +80,13 @@ public class LibraryReplicaTests
         journal.Ack(first.Id, journal.Revision(next));
         var opened = new LibraryJournal(codec, 0, owner);
         Assert.Empty(opened.Page());
+        var lost = Assert.Single(next.State.Values(5));
+        File.Delete(codec.PathOf(lost));
+        Assert.Single(opened.RepairRequests());
+        journal.Reoffer(opened.RepairRequests());
+        Assert.Equal(next.Id, Assert.Single(journal.Page()).Id);
+        Assert.Equal(lost, codec.Put(1, Encoding.UTF8.GetBytes(owner.Body)));
+        Assert.Empty(opened.RepairRequests());
         var body = new Dictionary<int,string> { [5] = codec.Put(1, "remote"u8.ToArray()) };
         var remote = first.State.Write(1, body, codec.Life(body));
         var review = opened.Receive(first.Id, remote);
