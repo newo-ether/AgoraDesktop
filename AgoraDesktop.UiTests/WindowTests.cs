@@ -73,6 +73,8 @@ public sealed class TestApplication : Application
                 await WindowTests.CheckHtmlPreviewAsync();
                 await WindowTests.CheckPreviewImagesAsync();
                 await WindowTests.CheckMarkdownMediaAsync();
+                await WindowTests.CheckThinkingSwitchAsync(desktop, 1280);
+                await WindowTests.CheckThinkingSwitchAsync(desktop, 480);
                 await WindowTests.RunAsync(desktop, 1280);
                 await WindowTests.RunAsync(desktop, 480);
                 await WindowTests.RunPeerListAsync(desktop, 1280);

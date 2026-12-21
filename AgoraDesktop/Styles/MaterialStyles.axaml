@@ -258,7 +258,11 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="ToggleButton.materialSwitch:disabled, ToggleButton.desktopSettingsSwitch:disabled">
+  <!-- MaterialSwitch already paints disabled track and thumb colors. -->
+  <Style Selector="ToggleButton.materialSwitch:disabled">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="ToggleButton.desktopSettingsSwitch:disabled">
     <Setter Property="Opacity" Value="0.38" />
   </Style>
   <Style Selector="ToggleSwitch">

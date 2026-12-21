@@ -43,7 +43,7 @@ public sealed class MaterialSwitch : Control
             if (_owner is null) return;
             _owner.PropertyChanged += OwnerChanged;
             IsChecked = _owner.IsChecked == true;
-            _pressed = _owner.IsPressed;
+            _pressed = _owner.IsPressed && _owner.IsEffectivelyEnabled;
             Snap();
             if (_owner.Name is { Length: > 0 } name && this.FindAncestorOfType<DesktopSettingsPage>() is { } page)
             {
@@ -81,7 +81,11 @@ public sealed class MaterialSwitch : Control
             change.Property != Button.IsPressedProperty && change.Property != IsEffectivelyEnabledProperty)) return;
         bool next = _owner.IsChecked == true;
         bool down = _owner.IsPressed && _owner.IsEffectivelyEnabled;
-        if (IsChecked == next && _pressed == down) return;
+        if (IsChecked == next && _pressed == down)
+        {
+            if (change.Property == IsEffectivelyEnabledProperty) InvalidateVisual();
+            return;
+        }
         // IsChecked can change before the pointer releases. Press affects only the
         // diameter, never the thumb's current position or its direction of travel.
         IsChecked = next;
@@ -139,10 +143,30 @@ public sealed class MaterialSwitch : Control
             return new SolidColorBrush(Color.FromArgb(Mix(a.Color.A, b.Color.A), Mix(a.Color.R, b.Color.R),
                 Mix(a.Color.G, b.Color.G), Mix(a.Color.B, b.Color.B)));
         }
-        context.DrawRectangle(Blend("SurfaceHighest", "Primary"), new Pen(Blend("Outline", "Primary"), 2 * _scale),
-            new Rect(_scale, _scale, 50 * _scale, 30 * _scale), 16 * _scale, 16 * _scale);
+        var track = new Rect(_scale, _scale, 50 * _scale, 30 * _scale);
+        double corner = 16 * _scale;
+        IBrush? thumb;
+        if (IsEffectivelyEnabled)
+        {
+            context.DrawRectangle(Blend("SurfaceHighest", "Primary"), new Pen(Blend("Outline", "Primary"), 2 * _scale),
+                track, corner, corner);
+            thumb = Blend("Outline", "OnPrimary");
+        }
+        else
+        {
+            // Material disabled colors are surface-based, independent of the accent.
+            this.TryFindResource("Surface", ActualThemeVariant, out var surface);
+            this.TryFindResource("DisabledFill", ActualThemeVariant, out var fill);
+            var bounds = track.Inflate(_scale);
+            context.DrawRectangle(surface as IBrush, null, bounds, corner, corner);
+            if (IsChecked)
+                context.DrawRectangle(fill as IBrush, null, bounds, corner, corner);
+            else
+                context.DrawRectangle(null, new Pen(fill as IBrush, 2 * _scale), track, corner, corner);
+            thumb = Blend("DisabledInk", "Surface");
+        }
         double radius = ThumbSize / 2;
-        context.DrawEllipse(Blend("Outline", "OnPrimary"), null,
+        context.DrawEllipse(thumb, null,
             new Point(Bounds.Width / 2 + (progress * 20 - 10) * _scale, Bounds.Height / 2), radius, radius);
     }
 }

@@ -79,9 +79,10 @@ public partial class MainWindow
         var entries = new List<WebMenuItem>();
         bool ready = !ConversationSwitching && !ComposerLocked && !_loadingConversation;
         var thinking = _runtime.ReadChatThinking(id);
-        void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null, bool disabled = false, string? badge = null)
+        void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null, bool disabled = false, string? badge = null, bool toggleDisabled = false)
         {
             var mark = SwitchControl(key, label, value, next => _runtime.SetChatSwitchAsync(id, key, next));
+            mark.IsEnabled = !disabled && !toggleDisabled;
             entries.Add(new("Chat_" + key, label, icon, details ??
                 (() => mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))), ready && !disabled, KeepOpen: details is null, Trailing: mark,
                 SupportingText: summary is null ? null : enabled => enabled ? summary : "Off", Badge: badge));
@@ -93,10 +94,10 @@ public partial class MainWindow
         string effort = thinking.BudgetEnabled ? $"{thinking.BudgetTokens} tokens" :
             controls.Efforts.Length == 0 ? UiText.Get("On") : TitleWords(thinking.Effort);
         Action? panel = config is not null && (controls.Budget || controls.Efforts.Length > 0) ? () => ShowThinkingPanel(id, false) : null;
-        if (controls.Thinking && !controls.CanDisable && thinking.Enabled)
-            entries.Add(new("ChatThinking", "Thinking", ThinkingSettingsIcon, () => ShowThinkingPanel(id, false), ready,
-                SupportingText: _ => effort));
-        else Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, panel, effort, config is null || !controls.Thinking);
+        // A locked switch must not disable the separate effort/budget action.
+        bool locked = !controls.CanDisable && thinking.Enabled;
+        Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, panel, effort,
+            disabled: !controls.Thinking || (locked && panel is null), toggleDisabled: locked);
         if (config is not null)
         {
             if (config.Protocol == ProviderProtocol.Gemini)
