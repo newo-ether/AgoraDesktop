@@ -7,7 +7,7 @@ using static Agora.Runtime.Tests.SqliteStorageSchemaTests;
 
 namespace Agora.Runtime.Tests;
 
-public sealed class SqliteConversationSyncTests
+public sealed class SqliteConversationSyncTests(ITestOutputHelper output)
 {
     private static readonly string Pair = new('a', 64);
     private static readonly string OtherPair = new('b', 64);
@@ -40,6 +40,30 @@ public sealed class SqliteConversationSyncTests
             """);
         Assert.True(store.FinishRun(input, RunStatus.Completed, RunEndReason.ModelCompleted,
             [new StoredCheckpoint(answer, StoredMessageStatus.Success, patch)], 3, false));
+    }
+
+    [Fact]
+    public void DraftNeverInvalidatesSharedHistoryAndLargeTextIsUnchanged()
+    {
+        using var store = new SqliteConversationStore(DatabasePath());
+        var text = new string('x', 1024 * 1024) + "中🙂";
+        Send(store, "c", "a", payload: JsonSerializer.Serialize(new
+        {
+            text, images = Array.Empty<string>(), attachmentMeta = "{\"items\":[]}"
+        }));
+        var root = store.ShareSync(Pair, "c");
+        var notifications = new List<string>();
+        store.Changed += notifications.Add;
+        for (int i = 0; i < 4; i++) store.UpdateComposerDraft("c", d => d with { Text = $"private{i}" });
+        Assert.Empty(notifications);
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var snapshot = store.ExportSyncRoot(Pair, root, null, allowPendingMedia: true)!;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        output.WriteLine($"SQLite repeated export allocated {allocated:N0} bytes");
+        Assert.True(allocated < 12 * 1024 * 1024, $"Large message export allocated {allocated:N0} bytes");
+        Assert.Contains(snapshot.Messages, m => m.Text == text);
+        Assert.DoesNotContain(snapshot.Messages, m => m.Text.Contains("private3", StringComparison.Ordinal));
+        Assert.Equal("private3", store.ReadComposerDraft("c").Text);
     }
 
     [Fact]

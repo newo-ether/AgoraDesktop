@@ -70,11 +70,26 @@ public sealed partial class SqliteConversationStore
                 throw new SyncUnavailableException("Wait for generation to finish before sharing.", "busy");
             var family = SyncFamilyIds(tx, id!);
             var all = new List<StoredMessage>();
+            long total = 0;
             foreach (var member in family)
             {
-                if (ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", member)) > 8192 - all.Count)
+                total += ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", member));
+                if (total > 8192)
                     throw new SyncUnavailableException("This family exceeds the history limit.", "limit");
-                all.AddRange(ReadMessages(tx, member));
+                // Only these top-level fields can reference files (including tool images).
+                // Keep the full validation in CaptureMember, inside the write transaction.
+                using var candidates = Command(tx, """
+                    SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,
+                           model_name,consumed_at_pass,json_remove(payload,'$.text','$.thoughts','$.thoughtTitle')
+                    FROM messages AS m WHERE conversation_id=$id AND EXISTS (
+                        SELECT 1 FROM json_each(m.payload) AS j
+                        WHERE j.key IN ('images','attachmentMeta','segments','toolCallJson')
+                        AND j.type != 'null' AND (j.type != 'array' OR j.value != '[]')
+                        AND NOT (j.key='attachmentMeta' AND j.value='{"items":[]}'))
+                    ORDER BY run_id,run_sequence
+                    """, ("$id", member));
+                using var reader = candidates.ExecuteReader();
+                while (reader.Read()) all.Add(ReadMessageRow(reader));
             }
             rows = all;
         }

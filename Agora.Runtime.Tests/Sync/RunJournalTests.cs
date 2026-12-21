@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Agora.Runtime.Tests.Sync;
 
-public sealed class RunJournalTests
+public sealed class RunJournalTests(ITestOutputHelper output)
 {
     private static string Id(int index) => index.ToString("x64");
     private static readonly byte[] Root = Convert.FromHexString(Id(0));
@@ -97,6 +97,38 @@ public sealed class RunJournalTests
     }
 
     [Fact]
+    public void CheckpointUsesTheSameStrictUtf8AcrossBufferBoundaries()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var checkpoint = new RunCheckpoint(dir.FullName, Id(0), true);
+            var source = Graph(1);
+            var row = source.Messages.Single() with
+            {
+                Text = new string('a', 8191) + "🙂中",
+                Detail = new string('中', 8192) + "尾"
+            };
+            source = source with { Messages = [row] };
+            RunJournal.Capture(source).Confirm(checkpoint, Root);
+            var r = source.Runs.Single();
+            var wire = Wire.Pack(new object[] {
+                new object?[] { Convert.FromHexString(r.Id), null, r.Status, r.StartedAt, r.EndedAt },
+                new object[] { new object?[] {
+                    Convert.FromHexString(row.Id), null, Convert.FromHexString(r.Id), row.Sequence,
+                    row.Role, row.Status, row.Timestamp, Wire.Hash(Wire.Utf8.GetBytes(row.Text)),
+                    row.Model, Wire.Hash(Wire.Utf8.GetBytes(row.Detail))
+                } }
+            }, true);
+            Assert.True(checkpoint.Load().ContainsKey(Wire.Hex(Wire.Hash(wire))));
+            Assert.Throws<System.Text.EncoderFallbackException>(() => RunJournal.Capture(source with {
+                Messages = [row with { Text = row.Text + "\ud800" }]
+            }, checkpoint));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void LargeBackfillAndSingleAppendAfterRestart()
     {
         var dir = Directory.CreateTempSubdirectory();
@@ -119,7 +151,11 @@ public sealed class RunJournalTests
             sent.Confirm(Checkpoint(true), Root);
             var next = Graph(129);
             next = next with { Messages = [.. source.Messages, next.Messages.Last()] };
+            var before = GC.GetAllocatedBytesForCurrentThread();
             var delta = RunJournal.Capture(next, Checkpoint(true));
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            output.WriteLine($"ACK append allocated {allocated:N0} bytes");
+            Assert.True(allocated < 8 * 1024 * 1024, $"ACK append allocated {allocated:N0} bytes");
             Assert.Equal(1, delta.EncodedCount);
             var request = RunJournal.Open(delta.Manifest(), Root, restored, Checkpoint(false));
             var only = Assert.Single(request.Missing());

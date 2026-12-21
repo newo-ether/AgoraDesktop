@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Agora.Runtime.Sync;
 using static Agora.Execution.Sync.Wire;
 
@@ -19,11 +20,24 @@ internal sealed class RunJournal
 
         public byte[] Data(bool compact = false)
         {
-            byte[] Field(string value)
+            static byte[] StampField(string value)
             {
-                var bytes = Utf8.GetBytes(value);
-                return compact ? Hash(bytes) : bytes;
+                if (value.Length < 2048) return Hash(Utf8.GetBytes(value));
+                // Same strict UTF-8 digest as the wire encoder, without a large temporary
+                // byte array for every already acknowledged text and trace field.
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var encoder = Utf8.GetEncoder();
+                Span<byte> buffer = stackalloc byte[8192];
+                var remaining = value.AsSpan();
+                while (!remaining.IsEmpty)
+                {
+                    encoder.Convert(remaining, buffer, true, out var used, out var written, out _);
+                    hash.AppendData(buffer[..written]);
+                    remaining = remaining[used..];
+                }
+                return hash.GetHashAndReset();
             }
+            byte[] Field(string value) => compact ? StampField(value) : Utf8.GetBytes(value);
             static byte[]? Parent(string? value) => value == null ? null : TextPayload.Id(value);
             object?[] header = [TextPayload.Id(run.Id), Parent(run.ParentId), run.Status, run.StartedAt, run.EndedAt];
             return Pack(new object[] { header, rows.Select(m => new object?[] {

@@ -24,12 +24,14 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private Dictionary<string, (string Wire, byte[] Seal)> ReadDetails(SqliteTransaction tx, string root)
+    private Dictionary<string, (string Wire, byte[] Seal)> ReadDetails(SqliteTransaction tx, string root, string member)
     {
         using var cmd = Command(tx, """
             SELECT d.portable,d.wire,d.commitment FROM sync_details d
-            JOIN sync_nodes n ON n.portable=d.portable WHERE n.root=$r
-            """, ("$r", root));
+            JOIN sync_nodes n ON n.portable=d.portable
+            JOIN messages m ON m.id=n.local_id
+            WHERE n.root=$r AND n.kind=1 AND m.conversation_id=$member
+            """, ("$r", root), ("$member", member));
         using var reader = cmd.ExecuteReader();
         var details = new Dictionary<string, (string, byte[])>(StringComparer.Ordinal);
         while (reader.Read()) details.Add(reader.GetString(0), (reader.GetString(1), (byte[])reader[2]));
@@ -92,7 +94,7 @@ public sealed partial class SqliteConversationStore
     private static string? ExportDetail(StoredMessage row, Func<string, string?> messageId, Func<string, string> file,
         bool targets = false)
     {
-        var body = JsonNode.Parse(row.Payload.Json)!.AsObject();
+        var body = JsonObject.Create(row.Payload.Element)!;
         if (body["segments"] == null && body["toolCallJson"] is JsonValue tools &&
             tools.TryGetValue<string>(out var raw) && !string.IsNullOrWhiteSpace(raw))
             body["segments"] = JsonNode.Parse(raw);

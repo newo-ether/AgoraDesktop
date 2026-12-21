@@ -273,10 +273,26 @@ public sealed partial class SqliteConversationStore
     private static string FreshSyncId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
     // Retain the original v4 commitment byte sequence when enriching a text grant.
-    private static byte[] Commitment<T>(T value) => value is SyncMessage m
-        ? SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-            { m.Id, m.ParentId, m.RunId, m.Sequence, m.Role, m.Status, m.Timestamp, m.Text, m.Model }))
-        : SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value));
+    private static byte[] Commitment<T>(T value)
+    {
+        // Preserve the existing JSON representation, including escaping and property order.
+        // Stream large seals through the serializer's pooled writer instead of copying the
+        // entire serialized object into a second, short-lived array.
+        static byte[] Digest<TValue>(TValue item, bool large)
+        {
+            if (!large) return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(item));
+            using var hash = SHA256.Create();
+            using var sink = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
+            JsonSerializer.Serialize(sink, item);
+            sink.FlushFinalBlock();
+            return hash.Hash!;
+        }
+
+        return value is SyncMessage m
+            ? Digest(new { m.Id, m.ParentId, m.RunId, m.Sequence, m.Role, m.Status, m.Timestamp, m.Text, m.Model },
+                m.Text.Length >= 16384)
+            : Digest(value, value is string { Length: >= 16384 });
+    }
 
     // The seal covers the whole detail, but only the attachment references are
     // immutable between two projections of one message. A real text-only
@@ -419,7 +435,7 @@ public sealed partial class SqliteConversationStore
         }).OrderBy(run => run.Id, StringComparer.Ordinal).ToArray();
         if (media.AllowPending) sizes ??= ReadSizes(tx, root);
         var files = new OutgoingFiles(media, sizes);
-        var details = ReadDetails(tx, root);
+        var details = ReadDetails(tx, root, id);
         var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var outgoingMessages = rows.Select(row =>
         {
