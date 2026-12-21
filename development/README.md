@@ -17,9 +17,10 @@ Use the linked wire schema and test vectors together with the product contract.
 tracks branch integration, delivery dependencies, acceptance and rollback.
 
 [System Prompts, Skills, saved Memory and Active Memory](sync-libraries.md)
-proposes an independent two-device library profile. It owns category consent,
+defines an independent two-device library profile. It owns category consent,
 CRDT state, persistence, projection and [logical join cases](sync-library-cases.json).
-It grants no access to existing pairs.
+Existing pairs start with all categories off. See the [implementation and
+qualification record](sync-library-implementation.md).
 
 ## Source size
 

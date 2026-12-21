@@ -275,15 +275,16 @@ public partial class MainWindow
                     string label = Get(labels[kind - 1]);
                     bool selected = libraries.Enabled(pair, kind);
                     rows.Add(Page.SwitchAsync("Library" + kind, label,
-                        selected ? Get("Review sync status and conflicts below") : Get("On this device"), SettingsSymbols.SyncDesktop,
+                        selected ? Get("Check for pending approvals and conflicting changes") : Get("On this device"), SettingsSymbols.SyncDesktop,
                         () => libraries.Enabled(pair, kind), () => Change(async () =>
                         {
                             string message = Get("Stop syncing this category? Both devices keep their copies.");
                             if (!selected)
                             {
                                 var (count, bytes) = await Task.Run(() => libraries.Preview(kind));
-                                message = $"Android · {service.PhoneTag} · {count} items · {bytes} bytes\n\n" +
-                                    Get("Both devices must agree. Share current items, future changes by you and tools even in private chats, and confirmed deletions. Selected prompts and Active Memory may change future model requests. Update both devices first.");
+                                message = Get("Share with %1$s after approval on both devices? This includes %2$d local items (%3$d bytes), future edits by you and tools even in private chats, and confirmed deletions. Changes to selected prompts or Active Memory can affect future model requests. Both devices need the updated app.")
+                                    .Replace("%1$s", $"Android · {service.PhoneTag}")
+                                    .Replace("%2$d", count.ToString()).Replace("%3$d", bytes.ToString());
                             }
                             if (await ConfirmDestructiveActionAsync(label, message, selected ? "Stop Sync" : "Share", "Cancel")
                                 && pair == _runtime.Store.NewChatSync.Pair)
@@ -293,7 +294,9 @@ public partial class MainWindow
                         Get("Check for pending approvals and conflicting changes"), SettingsSymbols.SyncDesktop, async () =>
                         await Change(async () =>
                         {
-                            var review = await Task.Run(() => libraries.Review(pair, kind));
+                            var deleteLabel = Get("Delete on both devices");
+                            var clearLabel = Get("Clear Active Memory on both devices");
+                            var review = await Task.Run(() => libraries.Review(pair, kind, deleteLabel, clearLabel));
                             if (review == null)
                             {
                                 int status = await Task.Run(() => libraries.Status(pair, kind));
@@ -301,7 +304,7 @@ public partial class MainWindow
                                 return;
                             }
                             var dialog = new WebPageDialog(label, ReducedMotion);
-                            dialog.Section.Children.Add(new TextBlock { Text = Get("Choose one version for both devices."), TextWrapping = TextWrapping.Wrap });
+                            dialog.Section.Children.Add(new TextBlock { Text = Get("Choose the version to keep on both devices. Confirming deletion removes both copies."), TextWrapping = TextWrapping.Wrap });
                             var rename = new TextBox { PlaceholderText = Get(kind == 1 ? "New title (optional)" : "Rename selected file (optional, .md)") };
                             if (kind is 1 or 2 or 3) dialog.Section.Children.Add(rename);
                             foreach (var (key, text) in review.Options)

@@ -210,7 +210,7 @@ encrypted backup profile. Ordinary exports keep their existing behavior.
 
 ## 4. What crosses the boundary
 
-The proposed [library sync profile](sync-libraries.md) defines separate
+The [library sync profile](sync-libraries.md) defines separate
 grants for System Prompts, Skills, saved Memory and Active Memory. No
 conversation grant includes a global library. Portable references and
 content already embedded in a shared trace retain the rules below.

@@ -129,7 +129,7 @@ public sealed class LibraryGrants
             return !Enabled(pair, kind) ? 0 : j == null ? 1 : j.Reviews().Length != 0 ? 3 : j.Failed ? 4 : 2;
         }
     }
-    public LibraryReview? Review(string pair, int kind)
+    public LibraryReview? Review(string pair, int kind, string deleteLabel, string clearLabel)
     {
         lock (fence)
         {
@@ -138,7 +138,7 @@ public sealed class LibraryGrants
             var options = j.Choices(row);
             return new(row.Id, j.ReviewToken(row), options.ToDictionary(a => a, a => j.Value(a) is { } v ?
                 string.Join("\n", v.Select(p => p.Key == 2 ? System.Text.Json.JsonSerializer.Serialize(LibraryCodec.Template(p.Value)) :
-                    kind == 4 && p.Value.Length == 0 ? "Clear Active Memory on both devices" : Utf8.GetString(p.Value))) : "Delete on both devices"));
+                    kind == 4 && p.Value.Length == 0 ? clearLabel : Utf8.GetString(p.Value))) : deleteLabel));
         }
     }
     public void Resolve(string pair, int kind, LibraryReview review, string choice, string name = "")

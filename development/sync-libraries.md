@@ -1,10 +1,11 @@
 # System Prompts, Skills, saved Memory and Active Memory
 
-**Proposed two-device CRDT profile L1 · 2026-12-21 · Android and Desktop**
+**Two-device CRDT profile L1 · 2026-12-21 · Android and Desktop**
 
-Design for review. No feature, consent, migration or protocol change ships with this
-document. The deployed [v5 conversation profile](sync-text-prototype.md) stays in
-force. This amendment owns replication of four global resource types. The
+This document specifies the target behavior. See the [implementation and
+qualification record](sync-library-implementation.md) for current limits, wire
+details and verification. The [v5 conversation profile](sync-text-prototype.md)
+stays in force. This amendment owns replication of four global resource types. The
 [conversation contract](crdt-sync.md) owns history and embedded trace. The
 [transport contract](e2e-transport.md) owns device trust and secure delivery.
 The Android generation, Skills and archive contracts still govern local use.
