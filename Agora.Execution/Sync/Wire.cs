@@ -19,7 +19,7 @@ internal static class Wire
 
     internal static byte[] Encode(params object?[] fields) => Pack(fields);
     internal const int TreeLimit = 16 * 1024 * 1024;
-    internal static byte[] Pack(object? value, bool tree = false)
+    internal static byte[] Pack(object? value, bool tree = false, int textLimit = 4096)
     {
         using var output = new MemoryStream();
         int remaining = tree ? 128000 : 8192;
@@ -47,9 +47,9 @@ internal static class Wire
                     output.Write(data);
                     break;
                 case string text:
-                    Check(text.Length <= 4096);
+                    Check(text.Length <= textLimit);
                     var bytes = Utf8.GetBytes(text);
-                    Check(bytes.Length <= 4096);
+                    Check(bytes.Length <= textLimit);
                     Head(3, bytes.Length);
                     output.Write(bytes);
                     break;
@@ -66,7 +66,7 @@ internal static class Wire
         return output.ToArray();
     }
 
-    internal static object?[] Decode(byte[] data, bool tree = false)
+    internal static object?[] Decode(byte[] data, bool tree = false, int textLimit = 4096)
     {
         Check(data.Length > 0 && data.Length <= (tree ? TreeLimit : Limit));
         int offset = 0, remaining = tree ? 128000 : 8192;
@@ -97,7 +97,7 @@ internal static class Wire
                 for (int i = 0; i < count; i++) array[i] = Item(depth + 1);
                 return array;
             }
-            Check(type != 3 || count <= 4096);
+            Check(type != 3 || count <= textLimit);
             offset += count;
             return type == 2 ? data[(offset - count)..offset] : Utf8.GetString(data, offset - count, count);
         }
