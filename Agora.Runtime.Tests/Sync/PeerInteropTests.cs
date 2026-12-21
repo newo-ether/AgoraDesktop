@@ -25,12 +25,21 @@ public sealed class PeerInteropTests
             File.WriteAllText(path + ".tmp", data);
             File.Move(path + ".tmp", path);
         }
-        string Read(string key) => File.ReadAllText(Path.Combine(lab, key));
+        string Read(string key)
+        {
+            for (int attempt = 0;; attempt++)
+                try { return File.ReadAllText(Path.Combine(lab, key)); }
+                catch (IOException) when (attempt < 20) { Thread.Sleep(20); }
+        }
         Task Await(string key) => Wait(() => File.Exists(Path.Combine(lab, key)));
         using var f = new StoreFixture(lab);
+        await using var runtime = new Agora.Execution.DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.Skills.Create("desktop.md", "tool\r\n中", " 中文\r\n🙂 ");
+        runtime.Skills.Create("A.md", "body");
         string pair;
-        using (var sync = new PeerSyncService(f.Store, lab))
+        using (var sync = new PeerSyncService(f.Store, lab, runtime))
         {
+            sync.ExchangeFailed += error => Send("failed", error.ToString());
             await sync.InviteAsync("127.0.0.1");
             await Wait(() => sync.Invitation != null || !sync.Enabled);
             Assert.NotNull(sync.Invitation);
@@ -44,6 +53,7 @@ public sealed class PeerInteropTests
             Assert.True(sync.Paired);
             Assert.Empty(sync.Shared());
             string root = f.Seed(pair);
+            foreach (int category in Enumerable.Range(1, 4)) sync.Libraries!.Set(pair, category, true);
             Send("root", root);
             string chatId = f.Store.SyncConversationId(pair, root)!;
             foreach (string reason in new[] { "sharing", "busy" })
@@ -56,6 +66,11 @@ public sealed class PeerInteropTests
                 Send(reason + "-checked", "ok");
             }
             await Await("offline");
+            Assert.Equal(1048576, runtime.Memories.Read("paired.md").Length);
+            Assert.Equal("", runtime.ActiveMemory.Read("active_memory.md"));
+            Assert.Contains(runtime.ReadSystemPrompts(), p => p.Title == "paired");
+            var pairedFile = runtime.Memories.ReadFile("paired.md");
+            runtime.Memories.Save(pairedFile, pairedFile with { Content = "changed" });
             Assert.NotNull(sync.Details(chatId)?.LastSynced);
             Assert.Null(sync.Details(chatId)?.Failure);
             Assert.Equal("Synced", sync.Details(chatId)?.Status);
@@ -63,16 +78,22 @@ public sealed class PeerInteropTests
             f.Branch(pair);
             f.Check(pair, 2, 4, "desktop branch");
         }
-        using var resumed = new PeerSyncService(f.Store, lab);
+        using var resumed = new PeerSyncService(f.Store, lab, runtime);
         Assert.True(resumed.Paired);
         Assert.False(resumed.Enabled);
+        resumed.ExchangeFailed += error => Send("failed", error.ToString());
         await resumed.ResumeAsync();
         await Wait(() => resumed.Status == "Waiting for phone" || !resumed.Enabled);
         Assert.True(resumed.Enabled);
         Send("reconnect", "ready");
         await Await("digest");
+        Assert.Equal("changed", runtime.Memories.Read("renamed.md"));
         f.Check(pair, 3, 6, "desktop branch");
         var snapshot = f.Snapshot(pair);
+        var template = runtime.ReadSystemPromptDefinition(runtime.ReadSystemPrompts().Single(p => p.Title == "paired").Id);
+        var projection = Agora.Execution.PromptTemplate.Compile(template.Element, Agora.Execution.PromptTemplate.Values(
+            DateTimeOffset.Now, "model", runtime.ActiveMemory.Read("active_memory.md"), runtime.Skills.SkillCatalog(), runtime.Memories.Catalog()));
+        Assert.Equal(Read("cache-check"), projection.System);
         Assert.Equal(Read("digest"), Wire.Hex(Wire.Hash(TextPayload.Serialize(snapshot))));
         Assert.Equal(2, snapshot.Messages.Count(m => m.Text == "same input"));
         Assert.Contains(snapshot.Messages, m => m.Text == "phone branch");
@@ -180,6 +201,7 @@ public sealed class PeerInteropTests
         resumed.Forget();
         Assert.False(resumed.Paired);
         Assert.Empty(f.Store.SharedSync(pair));
+        Send("relink", f.Store.ShareSync(new string('b', 64), restored));
         Send("done", "ok");
     }
 

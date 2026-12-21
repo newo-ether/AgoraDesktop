@@ -50,6 +50,7 @@ public sealed partial class DesktopRuntime
         ["conversationSettings"] = InitialChatSettings(conversationId)
     }.ToJsonString());
 
+    internal volatile HashSet<string> BlockedPrompts = [];
     private async ValueTask<CompiledPrompt> ResolveConversationPromptAsync(OpenAiChatConfiguration configuration, string? conversationId,
         CancellationToken token, string? promptId = null)
     {
@@ -57,7 +58,7 @@ public sealed partial class DesktopRuntime
         {
             var text = await configuration.ResolveSystemPromptAsync(token).ConfigureAwait(false);
             return new(text is null ? null : PromptTemplate.ExpandLegacy(text,
-                BuildPromptValues(configuration.Model, PromptTemplate.LegacyVariables(text))));
+                BuildPromptValues(conversationId, configuration.Model, PromptTemplate.LegacyVariables(text))));
         }
         if (conversationId is null) return await Fallback().ConfigureAwait(false);
         string? selected = promptId ?? ReadConversationSystemPromptId(conversationId);
@@ -65,9 +66,10 @@ public sealed partial class DesktopRuntime
         string? active = settings.TryGetProperty("activeSystemPromptId", out var activeId) && activeId.ValueKind == JsonValueKind.String ? activeId.GetString() : null;
         string? id = selected ?? active;
         if (id is null) return await Fallback().ConfigureAwait(false);
+        if (BlockedPrompts.Contains(id)) throw new InvalidOperationException("Review the system prompt conflict before sending.");
         var item = ReadSystemPrompts().SingleOrDefault(item => item.Id == id);
         if (item is null) throw new InvalidOperationException("Selected system prompt is missing; it was not replaced silently.");
         var raw = settings.GetProperty("systemPrompts").EnumerateArray().Single(value => value.GetProperty("id").GetString() == id);
-        return PromptTemplate.Compile(raw, BuildPromptValues(configuration.Model, PromptTemplate.Variables(raw)));
+        return PromptTemplate.Compile(raw, BuildPromptValues(conversationId, configuration.Model, PromptTemplate.Variables(raw)));
     }
 }

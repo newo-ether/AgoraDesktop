@@ -71,18 +71,20 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
     private Task Send(params object?[] fields) => Write(stream, fields, token);
     private Task<object?[]> Next() => Read(stream, token);
 
-    internal async Task AuthenticateSession()
+    internal async Task<byte[]?> AuthenticateSession(bool supportLibraries, bool requireLibraries)
     {
         var hello = ArrayOf(await Next(), 7);
-        if (Number(hello[1]) != 5) throw new PeerUpgradeRequired();
-        Expect(hello, new object[] { 1, 5, 0, owner, remote, Bytes(hello[5]), roster });
-        object[] reply = [1, 5, 1, owner, local, PeerIdentity.Random(), roster];
+        long version = Number(hello[1]);
+        if (!(version == 5 && !requireLibraries || version == 6 && supportLibraries)) throw new PeerUpgradeRequired();
+        Expect(hello, new object[] { 1, version, 0, owner, remote, Bytes(hello[5]), roster });
+        object[] reply = [1, version, 1, owner, local, PeerIdentity.Random(), roster];
         await Send(reply);
         var session = Hash(Domain("session", hello, reply));
         var proof = ArrayOf(await Next(), 2);
         Expect(proof[0], 2);
         PeerIdentity.Verify(Bytes(identity.Remote![0]), Domain("proof", session, 0), Bytes(proof[1], 64));
         await Send(2, identity.Sign(Domain("proof", session, 1)));
+        return version == 6 ? session : null;
     }
 
     private object[] Audience => new[] { local, remote }.OrderBy(Hex, StringComparer.Ordinal).Cast<object>().ToArray();

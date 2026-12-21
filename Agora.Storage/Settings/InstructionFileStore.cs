@@ -12,7 +12,15 @@ public sealed partial class InstructionFileStore
     private readonly string root;
     private readonly string metadata;
     private readonly object gate = new();
+    public volatile HashSet<string> BlockedNames = new(StringComparer.OrdinalIgnoreCase);
+    public bool Available(string name) => BlockedNames.Count == 0 ||
+        !BlockedNames.Contains(NormalizeName(name).Normalize());
+    public IEnumerable<SavedInstructionFile> AvailableFiles() => List().Where(f => Available(f.Name));
+
     public event Action? CatalogChanged;
+    public event Action<string, string?>? LibraryMoved;
+    public T WithSnapshot<T>(Func<T> action) { lock (gate) return action(); }
+    public long ModifiedTicks(string name) { lock (gate) return File.GetLastWriteTimeUtc(FilePath(name)).Ticks; }
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public InstructionFileStore(string directory, string metadataName)
     {
@@ -78,10 +86,12 @@ public sealed partial class InstructionFileStore
         foreach (var file in obsolete) File.Delete(FilePath(file.Name));
     }
 
-    public string Catalog() => string.Join("\n", List().Select(item => JsonSerializer.Serialize(item)));
+    public string Catalog() => string.Join("\n", AvailableFiles().Select(item =>
+        ("- " + item.Name + (item.Description.Trim() is { Length: > 0 } text ? ": " + text : ""))
+            .Replace('\n', ' ').Replace('\r', ' ').Replace("<", "&lt;").Replace(">", "&gt;")));
     public string SkillCatalog()
     {
-        var skills = List();
+        var skills = AvailableFiles().ToList();
         if (skills.Count == 0) return "";
         var catalog = new StringBuilder("<available_skills>\n")
             .Append("Use the skill file tools to read a relevant skill before following it. Only names and descriptions are preloaded.\n");
@@ -139,6 +149,7 @@ public sealed partial class InstructionFileStore
                     File.Move(path, target, overwrite: false);
                     try { WriteDescriptions(descriptions); }
                     catch { File.Move(target, path, overwrite: false); throw; }
+                    LibraryMoved?.Invoke(Path.GetFileName(path), Path.GetFileName(target));
                     break;
                 case "describe":
                     if (!SetDescription(Path.GetFileName(path), description ?? throw new ArgumentException("Description is required."))) return false;
@@ -167,6 +178,7 @@ public sealed partial class InstructionFileStore
                 catch (Exception rollback) { throw new AggregateException("Instruction delete and rollback failed.", failure, rollback); }
                 throw;
             }
+            LibraryMoved?.Invoke(file, null);
         }
         CatalogChanged?.Invoke();
     }

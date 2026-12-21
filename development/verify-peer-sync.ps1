@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$AndroidRoot)
 $ErrorActionPreference = 'Stop'
 $desktop = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $android = (Resolve-Path -LiteralPath $AndroidRoot).Path
-$artifacts = Join-Path $desktop 'Agora.Runtime.Tests/obj/interop-build'
+$artifacts = Join-Path $desktop ("Agora.Runtime.Tests/obj/lab-build-" + [guid]::NewGuid().ToString('N'))
 $directory = Join-Path $desktop ("Agora.Runtime.Tests/obj/interop-" + [guid]::NewGuid().ToString('N'))
 $previous = $env:AGORA_SYNC_LAB_DIR
 $listener = $null
@@ -33,8 +33,8 @@ try {
     if (!(Test-Path -LiteralPath (Join-Path $directory 'done'))) { throw 'Peer exchange did not finish.' }
     $xml = 'app/build/test-results/testFdroidDebugUnitTest/TEST-com.newoether.agora.sync.PeerInteropTest.xml'
     $suite = ([xml](Get-Content -LiteralPath $xml -Raw)).testsuite
-    if ([int]$suite.tests -ne 1 -or [int]$suite.skipped -ne 0) { throw 'Android interop test skipped.' }
-    Write-Output 'PASS enrollment, refusal, busy retry, forks, replay, media, resumption, tools, paging, metadata, reopen, Trash, offline recovery, restore and purge'
+    if ([int]$suite.tests -ne 2 -or [int]$suite.skipped -ne 0) { throw 'Android interop test skipped.' }
+    Write-Output 'PASS bilateral L1, 1 MiB resume, rename/edit merge, enrollment, refusal, busy retry, forks, replay, media, resumption, tools, paging, metadata, reopen, Trash, offline recovery, restore and purge'
 } finally {
     $env:AGORA_SYNC_LAB_DIR = $previous
     Pop-Location

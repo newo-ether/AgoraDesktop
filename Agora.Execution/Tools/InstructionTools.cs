@@ -81,12 +81,13 @@ public static class InstructionTools
         if (action == "list")
             return new(JsonSerializer.Serialize(new
             {
-                type = kind + "_list", files = store.List().Select(item => new { name = item.Name, description = item.Description })
+                type = kind + "_list", files = store.AvailableFiles().Select(item => new { name = item.Name, description = item.Description })
             }));
         if (action == "read" && args.TryGetProperty("names", out var names) && names.ValueKind == JsonValueKind.Array)
         {
             var files = names.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String)
                 .Select(item => item.GetString()!).Where(item => !string.IsNullOrWhiteSpace(item)).ToArray();
+            if (files.Any(file => !store.Available(file))) return Error("Review the library conflict first.");
             if (files.Length > 0)
                 return new(string.Join("\n\n", files.Select(file => $"--- {file} ---\n{store.Read(file)}")));
         }
@@ -94,6 +95,8 @@ public static class InstructionTools
         if (string.IsNullOrWhiteSpace(fileName))
             return Error(action == "read" ? "Provide name or names." : "Provide a file name.");
         string normalized = InstructionFileStore.NormalizeName(fileName);
+        if (!store.Available(normalized) || Field("new_name") is { Length: > 0 } rename && !store.Available(rename))
+            return Error("Review the library conflict first.");
         string? content = Field("content"), description = Field("description");
         switch (action)
         {
@@ -139,13 +142,13 @@ public static class InstructionTools
     {
         string Read() { try { return store.Read("active_memory.md"); } catch (FileNotFoundException) { return ""; } catch (DirectoryNotFoundException) { return ""; } }
         yield return new AgentTool("active_memory_read", "Read the current stored active memory.", JsonObjectPayload.Empty,
-            (_, _) => Task.FromResult(enabled() ? new AgentToolResult(Read()) : new AgentToolResult("Active Memory access is disabled.", true)));
+            (_, _) => Task.FromResult(enabled() && store.BlockedNames.Count == 0 ? new AgentToolResult(Read()) : new AgentToolResult("Active Memory access is disabled.", true)));
         yield return new AgentTool("active_memory_update", "Update active memory. patch requires exactly one nonempty match; append/prepend preserve current content.",
             new JsonObjectPayload("{\"type\":\"object\",\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"replace\",\"append\",\"prepend\",\"patch\"]},\"content\":{\"type\":\"string\"},\"old_string\":{\"type\":\"string\"},\"new_string\":{\"type\":\"string\"}},\"required\":[\"mode\"]}"),
             (args, token) =>
             {
                 token.ThrowIfCancellationRequested();
-                if (!enabled()) return Task.FromResult(new AgentToolResult("Active Memory access is disabled.", true));
+                if (!enabled() || store.BlockedNames.Count != 0) return Task.FromResult(new AgentToolResult("Active Memory access is disabled.", true));
                 var mode = args.GetProperty("mode").GetString();
                 lock (store)
                 {

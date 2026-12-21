@@ -77,6 +77,8 @@ public sealed partial class DesktopRuntime
         return new(conversations, messages, tasks, memories, prompts, settings);
     }
 
+    internal Sync.LibraryGrants? InstructionGrants { get; set; }
+
     public Task<NativeArchiveResult> ImportConversationsAsync(NativeArchive archive, bool replace, CancellationToken token = default) =>
         ImportArchiveAsync(archive, new(replace ? NativeImportStrategy.Replace : NativeImportStrategy.Merge), token);
 
@@ -92,6 +94,12 @@ public sealed partial class DesktopRuntime
         var instructionSnapshot = selection.Memories == NativeImportStrategy.Skip ? null : NativeInstructionArchive.Read(archive, token);
         var importedPrompts = selection.SystemPrompts == NativeImportStrategy.Skip ? null : NativePromptArchive.Read(archive.ReadJson("system_prompts.json"));
         var importedSettings = selection.Settings == NativeImportStrategy.Skip ? null : NativeSettingsArchive.Read(archive.ReadJson("settings.json"));
+        if (Store.NewChatSync.Pair is { } pair && InstructionGrants is { } grants)
+        {
+            if (importedPrompts != null) grants.Set(pair, 1, false);
+            if (instructionSnapshot != null)
+                for (int kind = 2; kind <= 4; kind++) grants.Set(pair, kind, false);
+        }
         using var font = importedSettings is null ? null : NativeSettingsFont.Stage(archive, Paths.Root, token);
         return await Host.MutateArchiveAsync(() =>
         {

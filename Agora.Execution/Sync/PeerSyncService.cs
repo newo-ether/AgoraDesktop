@@ -30,12 +30,16 @@ public sealed partial class PeerSyncService : IDisposable
     public bool IdentityUnavailable { get; private set; }
     public bool Enabled => worker != null || profile?.Enabled == true;
     public event Action? Changed;
+    internal event Action<Exception>? ExchangeFailed;
     public event Action? HistoryChanged;
 
-    public PeerSyncService(SqliteConversationStore store, string directory)
+    public LibraryGrants? Libraries { get; internal set; }
+    public PeerSyncService(SqliteConversationStore store, string directory, DesktopRuntime? runtime = null)
     {
         this.store = store;
         path = Path.Combine(directory, "device.v1");
+        string libraryPath = Path.Combine(directory, "libraries");
+        if (runtime != null) Libraries = runtime.InstructionGrants = new(libraryPath, new LibraryNative(runtime, libraryPath));
         if (!File.Exists(path))
         {
             store.Changed += OnHistoryWritten;
@@ -64,6 +68,7 @@ public sealed partial class PeerSyncService : IDisposable
             return;
         }
         string pair = Hex(Hash(profile!.Roster!));
+        if (Libraries?.Upgraded(pair) == true) Libraries.Restore(profile);
         InstallNewChatPolicy();
         store.IncludeSharedHistory(pair);
         lifePending = store.ReadSyncStates(pair).Keys.ToHashSet();
@@ -224,8 +229,9 @@ public sealed partial class PeerSyncService : IDisposable
                     await Exchange(client, identity, inventory, deadline.Token);
                 }
                 catch (PeerUpgradeRequired) { Publish(token, "Update both devices to sync"); }
-                catch (Exception) when (!token.IsCancellationRequested)
+                catch (Exception ex) when (!token.IsCancellationRequested)
                 {
+                    ExchangeFailed?.Invoke(ex);
                     Publish(token, "Connection failed");
                     await Task.Delay(300, token);
                 }
@@ -301,7 +307,8 @@ public sealed partial class PeerSyncService : IDisposable
         var protocol = new PeerProtocol(identity, tls, token, staging, exchange.Report,
             Export, root => store.CanSyncRoot(pair, root) && store.CanReceiveFull(pair, root), inventory,
             root => store.SyncConversationId(pair, root) is { } id && store.ReadGeneratingConversations().Contains(id));
-        await protocol.AuthenticateSession();
+        var transcript = await protocol.AuthenticateSession(Libraries != null, Libraries?.Upgraded(pair) == true);
+        if (transcript != null) Libraries!.Negotiated(pair);
         bool metadata = await ExchangeLifecycle(protocol, pair, inventory, token);
         bool Allowed(string root) => !token.IsCancellationRequested && store.SyncConversationId(pair, root) != null;
         inventory.Prune(store.SharedSync(pair).Values);
@@ -339,6 +346,7 @@ public sealed partial class PeerSyncService : IDisposable
                 if (id is null || store.ReadGeneratingConversations().Contains(id)) return "Some chats pending";
                 return "Sync blocked";
             });
+        if (transcript != null) await new LibraryExchange(identity, tls, Libraries!, transcript, token).Exchange();
         exchange.Finish(metadata && received && sent);
         NotifyChanged();
     }
@@ -382,6 +390,7 @@ public sealed partial class PeerSyncService : IDisposable
             if (profile?.Roster is { } roster)
             {
                 string pair = Hex(Hash(roster));
+                Libraries?.Forget(pair);
                 store.ForgetSync(pair, clearLocalTrash: confirmedPair != null);
                 PeerProtocol.PruneIncoming(Path.Combine(Path.GetDirectoryName(path)!, "incoming", pair));
             }

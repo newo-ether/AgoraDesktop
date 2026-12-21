@@ -43,7 +43,7 @@ public partial class MainWindow
         try
         {
             var directory = Path.Combine(_runtime.Paths.Root, "peer-sync");
-            var service = await Task.Run(() => new PeerSyncService(_runtime.Store, directory));
+            var service = await Task.Run(() => new PeerSyncService(_runtime.Store, directory, _runtime));
             if (_windowClosed || _closingRuntime) { service.Dispose(); return; }
             _peer = service;
             _runtime.BrowserSync = service;
@@ -266,6 +266,65 @@ public partial class MainWindow
                         try { await service.SetSyncNewChatsAsync(!service.SyncNewChats); }
                         catch (Exception) { Notice(Get("Storage unavailable")); }
                     })));
+            if (service.Libraries is { } libraries && _runtime.Store.NewChatSync.Pair is { } pair)
+            {
+                var rows = new List<Control>();
+                string[] labels = ["System Prompts", "Skills", "Saved Memories", "Active Memory"];
+                foreach (int kind in Enumerable.Range(1, 4))
+                {
+                    string label = Get(labels[kind - 1]);
+                    bool selected = libraries.Enabled(pair, kind);
+                    rows.Add(Page.SwitchAsync("Library" + kind, label,
+                        selected ? Get("Review sync status and conflicts below") : Get("On this device"), SettingsSymbols.SyncDesktop,
+                        () => libraries.Enabled(pair, kind), () => Change(async () =>
+                        {
+                            string message = Get("Stop syncing this category? Both devices keep their copies.");
+                            if (!selected)
+                            {
+                                var (count, bytes) = await Task.Run(() => libraries.Preview(kind));
+                                message = $"Android · {service.PhoneTag} · {count} items · {bytes} bytes\n\n" +
+                                    Get("Both devices must agree. Share current items, future changes by you and tools even in private chats, and confirmed deletions. Selected prompts and Active Memory may change future model requests. Update both devices first.");
+                            }
+                            if (await ConfirmDestructiveActionAsync(label, message, selected ? "Stop Sync" : "Share", "Cancel")
+                                && pair == _runtime.Store.NewChatSync.Pair)
+                                await Task.Run(() => libraries.Set(pair, kind, !selected));
+                        }), translate: false));
+                    if (selected) rows.Add(Page.Row("ReviewLibrary" + kind, Get("Review") + " · " + label,
+                        Get("Check for pending approvals and conflicting changes"), SettingsSymbols.SyncDesktop, async () =>
+                        await Change(async () =>
+                        {
+                            var review = await Task.Run(() => libraries.Review(pair, kind));
+                            if (review == null)
+                            {
+                                int status = await Task.Run(() => libraries.Status(pair, kind));
+                                Notice(Get(status switch { 1 => "Waiting for phone", 2 => "No pending conflicts", 0 => "Off", _ => "Storage unavailable" }));
+                                return;
+                            }
+                            var dialog = new WebPageDialog(label, ReducedMotion);
+                            dialog.Section.Children.Add(new TextBlock { Text = Get("Choose one version for both devices."), TextWrapping = TextWrapping.Wrap });
+                            var rename = new TextBox { PlaceholderText = Get(kind == 1 ? "New title (optional)" : "Rename selected file (optional, .md)") };
+                            if (kind is 1 or 2 or 3) dialog.Section.Children.Add(rename);
+                            foreach (var (key, text) in review.Options)
+                            {
+                                dialog.Section.Children.Add(new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+                                var keep = MaterialControls.DialogAction(Get("Choose"), "PickLibraryVersion");
+                                keep.Click += (_, _) => dialog.Dismiss(key);
+                                dialog.Section.Children.Add(keep);
+                            }
+                            var cancel = MaterialControls.DialogAction(Get("Cancel"), "CancelLibrary");
+                            cancel.Click += (_, _) => dialog.Dismiss();
+                            dialog.Footer.Children.Add(cancel);
+                            dialog.Section.Children.Add(dialog.Footer);
+                            var choice = await OpenPageDialogAsync(dialog, cancel);
+                            var name = rename.Text ?? "";
+                            if (choice != null && review.Options.ContainsKey(choice)
+                                && await ConfirmDestructiveActionAsync(label, review.Options[choice], "Save", "Cancel")
+                                && pair == _runtime.Store.NewChatSync.Pair)
+                                await Task.Run(() => libraries.Resolve(pair, kind, review, choice, name));
+                        })));
+                }
+                page.Body.Children.Add(Page.Group("Libraries", rows.ToArray()));
+            }
             RenderPeerChatList(page, service, version);
         }
     }
