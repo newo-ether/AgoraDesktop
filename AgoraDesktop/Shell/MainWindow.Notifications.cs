@@ -21,7 +21,9 @@ public partial class MainWindow
         if (!_windowClosed && ReadingChat(_conversationId)) _windowsNotifications?.Clear(_conversationId);
     }
 
-    private void OnReplyFinished(string id, bool first, RunStatus status) =>
+    private void OnReplyFinished(string id, bool first, RunStatus status)
+    {
+        bool inCallAtCompletion = _runtime.IsVoiceCall(id);
         Dispatcher.UIThread.Post(async () =>
         {
             if (_windowClosed) return;
@@ -34,12 +36,13 @@ public partial class MainWindow
                 if (first && completed && _runtime.AutoGenerateTitle)
                     _ = GenerateDrawerTitleAsync(id, automatic: true);
                 if (ReadingChat(id)) ClearVisibleNotification();
-                else if (task ? _runtime.NotifyTasks : completed && _runtime.NotifyReplies)
+                else if (_runtime.ShouldNotifyCompletion(id, task, completed, inCallAtCompletion))
                     _windowsNotifications?.Show(id, Get(task ? completed ? "Task completed" : "Task failed" : "Response ready"));
             }
             catch (Exception) when (_windowClosed || _closingRuntime) { }
             catch (Exception) { Notice(Get("Storage unavailable")); }
         });
+    }
 
     private void RenderNotifications()
     {

@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     private bool _windowClosed;
     private readonly MaterialTextFieldMenu _textFieldMenu;
 
-    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) { _windowsNotifications = new WindowsNotifications(); }
+    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) { _windowsNotifications = new WindowsNotifications(_runtime.IsVoiceCall); }
 
     public MainWindow(DesktopRuntime runtime)
     {

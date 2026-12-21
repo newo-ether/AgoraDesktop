@@ -107,6 +107,7 @@ public partial class MainWindow
             },
             () => Notice(Get("Unable to record audio")), call.Stop.Token);
         _runtime.SetVoiceCall(_conversationId);
+        _windowsNotifications?.Clear(_conversationId);
         UpdateCommands();
         try
         {

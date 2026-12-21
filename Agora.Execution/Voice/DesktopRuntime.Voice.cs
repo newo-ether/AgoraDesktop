@@ -64,6 +64,12 @@ public sealed partial class DesktopRuntime
     private readonly object voiceGate = new();
     private volatile Tuple<string, string?>? voiceCall;
 
+    public bool IsVoiceCall(string conversationId) => voiceCall?.Item1 == conversationId;
+
+    // Completion can wait on both the UI dispatcher and a storage lookup.
+    public bool ShouldNotifyCompletion(string id, bool task, bool completed, bool inCallAtCompletion) =>
+        !inCallAtCompletion && !IsVoiceCall(id) && (task ? NotifyTasks : completed && NotifyReplies);
+
     public void SetVoiceCall(string? conversationId, string? cut = null) =>
         voiceCall = conversationId is null ? null : Tuple.Create(conversationId, cut);
 

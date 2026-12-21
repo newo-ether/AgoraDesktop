@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 
 // One group per conversation, so visiting one chat never clears another's toast.
 // Keep native calls on an ordered background queue, including activation and removal.
-internal sealed class WindowsNotifications
+internal sealed class WindowsNotifications(Func<string, bool> inVoiceCall)
 {
     private const string AppId = "NewoEther.AgoraDesktop";
     private const string Manager = "Windows.UI.Notifications.ToastNotificationManager";
@@ -28,7 +28,11 @@ internal sealed class WindowsNotifications
         if (!OperatingSystem.IsWindows()) return;
         _tail = _tail.ContinueWith(_ =>
         {
-            try { if (OperatingSystem.IsWindows()) Deliver(Group(id), message); }
+            try
+            {
+                if (OperatingSystem.IsWindows() && (message == null || !inVoiceCall(id)))
+                    Deliver(Group(id), message);
+            }
             catch (Exception error) { Trace.WriteLine("Notification unavailable: " + error.GetType().Name); }
         }, TaskScheduler.Default);
     }
