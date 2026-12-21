@@ -14,7 +14,7 @@ or authorize execution.
 
 ## 1. What belongs together
 
-The unit of sync is **one root conversation**. It includes every branch,
+The unit of conversation sync is **one root conversation**. It includes every branch,
 candidate, linked subagent conversation and eligible attachment reference.
 A device may download these incrementally. A branch, a generated answer and
 a subagent cannot independently expand the audience of their root.
@@ -209,6 +209,11 @@ This recovery promise applies to backups created for this identity under the
 encrypted backup profile. Ordinary exports keep their existing behavior.
 
 ## 4. What crosses the boundary
+
+The proposed [library sync profile](sync-libraries.md) defines separate
+grants for System Prompts, Skills, saved Memory and Active Memory. No
+conversation grant includes a global library. Portable references and
+content already embedded in a shared trace retain the rules below.
 
 | Data | Rule |
 | --- | --- |

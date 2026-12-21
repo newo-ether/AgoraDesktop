@@ -16,6 +16,11 @@ Use the linked wire schema and test vectors together with the product contract.
 [Android and desktop sync implementation plan](sync-implementation-plan.md)
 tracks branch integration, delivery dependencies, acceptance and rollback.
 
+[System Prompts, Skills, saved Memory and Active Memory](sync-libraries.md)
+proposes an independent two-device library profile. It owns category consent,
+CRDT state, persistence, projection and [logical join cases](sync-library-cases.json).
+It grants no access to existing pairs.
+
 ## Source size
 
 Keep each handwritten C# and AXAML file, including tests, at or below 800 physical
