@@ -22,7 +22,8 @@ public sealed partial class SqliteConversationStore
         if (!CanSyncRoot(pair, chat.Root)) throw new InvalidDataException("Sync relationship is not active.");
         if (chat.Full && !CanReceiveFull(pair, chat.Root))
             throw new InvalidOperationException("Enable full history on this device first.");
-        var media = PrepareSyncMedia(pair, chat.Root, null, allowPendingMedia: allowPendingMedia);
+        var target = chat.Full ? RelinkTarget(pair, chat.Root) : null;
+        var media = PrepareSyncMedia(pair, chat.Root, target, target != null, allowPendingMedia);
         using var files = new IncomingFiles(media, chat);
         files.Prepare();
 
@@ -43,10 +44,25 @@ public sealed partial class SqliteConversationStore
                 }
             }
 
+            if (id == null && target != null)
+            {
+                var prior = Detached(tx, target).Single(p => RelinkRoot(pair, p.Root) == chat.Root);
+                id = target;
+                GrantSync(tx, pair, chat.Root, id, publisher: false);
+                Execute(tx, "INSERT INTO sync_full(root) VALUES($r)", ("$r", chat.Root));
+                MoveBindings(tx, prior.Root, chat.Root);
+            }
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var entry = id == null ? null : LookupSync(tx, pair, chat.Root);
             var existing = id is null || entry is { Empty: true } or { Eviction: 2 }
                 ? null : CaptureSync(tx, chat.Root, id, media);
+            if (existing != null && target != null)
+            {
+                var present = chat.Runs.Select(r => r.Id).ToHashSet();
+                if (existing.Runs.Any(r => !present.Contains(r.Id)) ||
+                    JsonSerializer.Serialize(existing.Members ?? []) != JsonSerializer.Serialize(chat.Members ?? []))
+                    throw new SyncUnavailableException("Share this conversation here too to include offline changes.");
+            }
             if (existing is { Full: false } && chat.Full)
                 throw new InvalidOperationException("Enable full history on this device first.");
             if (id is null)
@@ -161,7 +177,7 @@ public sealed partial class SqliteConversationStore
             {
                 SaveSizes(tx, chat, hidden);
                 tx.Commit();
-                return false;
+                return target != null;
             }
 
             void BindIncoming(int kind, string key, byte[] digest)
