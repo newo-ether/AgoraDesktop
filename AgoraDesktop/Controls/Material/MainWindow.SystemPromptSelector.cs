@@ -45,13 +45,13 @@ public partial class MainWindow
             var settings = _runtime.Settings.Read().Element;
             string? active = settings.TryGetProperty("activeSystemPromptId", out var value) ? value.GetString() : null;
             var dialog = new WebPageDialog(Get("System Prompt"), ReducedMotion);
-            var options = new StackPanel { Name = "PromptOptions" };
+            var options = new StackPanel { Name = "PromptOptions", HorizontalAlignment = HorizontalAlignment.Stretch };
             var viewport = new ScrollViewer { Content = options, MaxHeight = ClientSize.Height * .5,
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
             void Add(string? id, string title)
             {
                 var choice = new MaterialRadioButton { Name = id is null ? "GlobalPromptOption" : null, GroupName = "conversation-system-prompt",
-                    Classes = { "promptChoice" }, IsChecked = selected == id,
+                    HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "promptChoice" }, IsChecked = selected == id,
                     Content = new TextBlock { Text = title, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap } };
                 AutomationProperties.SetName(choice, title);
                 choice.IsCheckedChanged += (_, _) => { if (choice.IsChecked == true) selected = id; };

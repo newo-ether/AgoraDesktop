@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -25,7 +26,7 @@ public sealed class WebTouchFeedback : Control
     public double WaveProgress => _waves.Count > 0 ? _waves[^1].Progress : 0;
     private readonly FrameTimer _clock;
     private readonly SplineEasing _ease = MotionClock.Standard;
-    private Button? _owner;
+    private ToggleButton? _owner;
     private bool _focusVisible;
     private double _state, _from, _target;
     private long _stateStart;
@@ -53,7 +54,7 @@ public sealed class WebTouchFeedback : Control
 
     private void Attach()
     {
-        _owner = this.GetVisualAncestors().OfType<Button>().FirstOrDefault();
+        _owner = this.GetVisualAncestors().OfType<ToggleButton>().FirstOrDefault();
         if (_owner is null) return;
         _focusVisible = _focusVisible && _owner.IsFocused;
         _owner.PointerEntered += PointerChanged;
@@ -118,8 +119,8 @@ public sealed class WebTouchFeedback : Control
     }
     private void KeyReleased(object? sender, KeyEventArgs e) { if (e.Key is Key.Space or Key.Enter) Release(); }
 
-    private bool Owns(object? source) => source is Visual visual && ReferenceEquals(visual is Button button ? button :
-        visual.GetVisualAncestors().OfType<Button>().FirstOrDefault(), _owner);
+    private bool Owns(object? source) => source is Visual visual && ReferenceEquals(visual is ToggleButton toggle ? toggle :
+        visual.GetVisualAncestors().OfType<ToggleButton>().FirstOrDefault(), _owner);
 
     private void UpdateState()
     {

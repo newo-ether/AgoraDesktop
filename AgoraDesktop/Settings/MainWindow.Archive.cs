@@ -84,12 +84,12 @@ public partial class MainWindow
 
     private Func<NativeImportStrategy> AddArchiveStrategy(WebPageDialog dialog, string label, string prefix, string warningText)
     {
-        var strategies = new StackPanel { Spacing = 4, Margin = new Thickness(0, 16, 0, 0) };
+        var strategies = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 16, 0, 0) };
         var heading = ArchiveText(label); heading.Margin = default; strategies.Children.Add(heading);
         string group = prefix == "Archive" ? "archive-strategy" : prefix + "-strategy";
-        var skip = new MaterialRadioButton { Name = prefix + "Skip", Content = "Skip", GroupName = group };
-        var merge = new MaterialRadioButton { Name = prefix + "Merge", Content = "Merge", GroupName = group, IsChecked = true };
-        var replace = new MaterialRadioButton { Name = prefix + "Replace", Content = "Replace", GroupName = group };
+        var skip = new MaterialRadioButton { Name = prefix + "Skip", Content = "Skip", GroupName = group, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var merge = new MaterialRadioButton { Name = prefix + "Merge", Content = "Merge", GroupName = group, IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var replace = new MaterialRadioButton { Name = prefix + "Replace", Content = "Replace", GroupName = group, HorizontalAlignment = HorizontalAlignment.Stretch };
         strategies.Children.Add(skip); strategies.Children.Add(merge); strategies.Children.Add(replace); dialog.Section.Children.Add(strategies);
         var warning = ArchiveText(warningText); warning.IsVisible = false;
         warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Error"));
@@ -121,10 +121,10 @@ public partial class MainWindow
     private async Task<NativeExportSelection?> ExportArchiveCategoriesAsync()
     {
         var dialog = new WebPageDialog("Export .agora", ReducedMotion);
-        var conversations = new MaterialCheckBox { Name = "ExportConversations", Content = "Conversations", IsChecked = true };
-        var memories = new MaterialCheckBox { Name = "ExportMemories", Content = "Memories and Skills", IsChecked = true };
-        var prompts = new MaterialCheckBox { Name = "ExportPrompts", Content = "System Prompts", IsChecked = true };
-        var settings = new MaterialCheckBox { Name = "ExportSettings", Content = "Settings", IsChecked = true };
+        var conversations = new MaterialCheckBox { Name = "ExportConversations", Content = "Conversations", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var memories = new MaterialCheckBox { Name = "ExportMemories", Content = "Memories and Skills", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var prompts = new MaterialCheckBox { Name = "ExportPrompts", Content = "System Prompts", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var settings = new MaterialCheckBox { Name = "ExportSettings", Content = "Settings", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
         dialog.Section.Children.Add(conversations); dialog.Section.Children.Add(memories); dialog.Section.Children.Add(prompts); dialog.Section.Children.Add(settings);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelArchiveExport"); var next = MaterialControls.DialogAction("Export", "ConfirmArchiveExport");
         void Update() => next.IsEnabled = conversations.IsChecked == true || memories.IsChecked == true || prompts.IsChecked == true || settings.IsChecked == true;

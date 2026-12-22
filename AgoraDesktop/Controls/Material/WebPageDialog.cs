@@ -13,7 +13,7 @@ public class WebPageDialog : Grid
 {
     public TextBlock Heading { get; }
     public Border Surface { get; }
-    public StackPanel Section { get; } = new() { Margin = new Thickness(24) };
+    public StackPanel Section { get; } = new() { Margin = new Thickness(24), HorizontalAlignment = HorizontalAlignment.Stretch };
     public StackPanel Footer { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         Margin = new Thickness(0, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
     protected readonly Border _scrim = new() { Background = new SolidColorBrush(Color.FromArgb(82, 0, 0, 0)) };

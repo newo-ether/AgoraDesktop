@@ -97,6 +97,7 @@ public partial class MainWindow
 
         var options = new ItemsControl
         {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
             // A virtualized container briefly has no content while recycling. Only the explicit preference row can be empty.
             ItemTemplate = new FuncDataTemplate<DesktopModelReference>((model, _) => model is null ? null : Choice(model))

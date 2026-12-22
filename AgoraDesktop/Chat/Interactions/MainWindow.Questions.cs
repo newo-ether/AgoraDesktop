@@ -5,6 +5,7 @@ using Agora.Execution;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace AgoraDesktop;
@@ -26,7 +27,7 @@ public partial class MainWindow
         if (question.Options.Count == 0) draft.Own[page] = true;
         var answer = draft.Answers[page];
         var selected = answer.Choices.ToHashSet(StringComparer.Ordinal);
-        var panel = new StackPanel { Spacing = 0 };
+        var panel = new StackPanel { Spacing = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         panel.Children.Add(new TextBlock { Text = question.Question, FontSize = 14, LineHeight = 20,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
         var text = new MaterialTextField { Name = "QuestionAnswer", Text = answer.Text ?? "", PlaceholderText = UiText.Get("Your answer..."),
@@ -47,6 +48,7 @@ public partial class MainWindow
         ToggleButton Choice(string label, bool chosen)
         {
             ToggleButton control = question.AllowMultiple ? new MaterialCheckBox() : new MaterialRadioButton();
+            control.HorizontalAlignment = HorizontalAlignment.Stretch;
             control.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20 };
             control.IsChecked = chosen;
             panel.Children.Add(control);
@@ -100,7 +102,8 @@ public partial class MainWindow
         }
         text.TextChanging += (_, _) => { if (!updating) SaveDraft(); };
         panel.Children.Add(text);
-        var body = new ScrollViewer { MaxHeight = 200, Content = panel, IsEnabled = !request.Delivering };
+        var body = new ScrollViewer { MaxHeight = 200, Content = panel, IsEnabled = !request.Delivering,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var skip = InteractionAction("Skip", "SkipAnswers");
         async System.Threading.Tasks.Task Submit(bool skipped)
         {

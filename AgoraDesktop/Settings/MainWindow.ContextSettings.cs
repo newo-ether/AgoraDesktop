@@ -81,14 +81,14 @@ public partial class MainWindow
     {
         var dialog = new WebPageDialog("Select Compact Model", ReducedMotion);
         var models = _runtime.ReadChatModels(null).Choices.Select(m => m.Reference.Prefixed).ToHashSet(StringComparer.Ordinal);
-        var options = new StackPanel();
+        var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = _runtime.ReadModelNames();
         string? selected = _runtime.ReadContextOptions().Model;
         bool restoring = false;
         void Add(string? id)
         {
             var choice = new MaterialRadioButton { Name = id is null ? "CompactSettingCurrentModel" : "CompactSettingModel", Tag = id, GroupName = "compact-setting-model",
-                Classes = { "promptChoice" }, IsChecked = selected == id,
+                HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "promptChoice" }, IsChecked = selected == id,
                 MinHeight = id == null ? 48 : 64, Content = MaterialModelChoice.Labels(names, id, id == selected, UiText.Get("Use Current Model")) };
             choice.IsCheckedChanged += (_, _) =>
             {
@@ -108,7 +108,8 @@ public partial class MainWindow
         }
         Add(null); foreach (string id in models.Order(StringComparer.Ordinal)) Add(id);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelCompactSettingModel"); cancel.Click += (_, _) => dialog.Dismiss();
-        dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, ClientSize.Height - 240) });
+        dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, ClientSize.Height - 240),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         dialog.Footer.Children.Add(cancel); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, dialog);
     }

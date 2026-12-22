@@ -575,7 +575,7 @@ public partial class MainWindow
         var (activeProvider, activeModel) = ReadActiveSelection();
         var names = _runtime.ReadModelNames();
         var dialog = new WebPageDialog("Select Default Model", ReducedMotion);
-        var options = new StackPanel { Name = "DefaultModelOptions" };
+        var options = new StackPanel { Name = "DefaultModelOptions", HorizontalAlignment = HorizontalAlignment.Stretch };
         DesktopModelReference? picked = null;
         foreach (var reference in enabled)
         {
@@ -583,7 +583,7 @@ public partial class MainWindow
                 && string.Equals(reference.Model, activeModel, StringComparison.Ordinal);
             var labels = MaterialModelChoice.Labels(names, reference.Prefixed, selected, "");
             var radio = new MaterialRadioButton { Name = "DefaultModelChoice" + SafeName(reference.Prefixed), GroupName = "default-model",
-                IsChecked = selected,
+                HorizontalAlignment = HorizontalAlignment.Stretch, IsChecked = selected,
                 Content = labels, Padding = new Thickness(0, 8) };
             radio.IsCheckedChanged += (_, _) => { if (radio.IsChecked == true) { picked = reference; dialog.Dismiss("picked"); } };
             options.Children.Add(radio);

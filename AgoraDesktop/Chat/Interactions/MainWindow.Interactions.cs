@@ -104,7 +104,7 @@ public partial class MainWindow
             };
             code.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
             stack.Children.Add(code);
-            var trust = new MaterialCheckBox(reduced: ReducedMotion) { Name = "TrustShellServer", Content = new TextBlock {
+            var trust = new MaterialCheckBox(reduced: ReducedMotion) { Name = "TrustShellServer", HorizontalAlignment = HorizontalAlignment.Stretch, Content = new TextBlock {
                 Text = UiText.Get("Always allow this server"), TextWrapping = TextWrapping.Wrap },
                 IsChecked = _shellTrust.GetValueOrDefault(shell.Id) };
             trust.IsCheckedChanged += (_, _) => _shellTrust[shell.Id] = trust.IsChecked == true;

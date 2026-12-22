@@ -102,6 +102,7 @@
   <!-- Base-type selector matches MaterialRadioButton/MaterialCheckBox via StyleKeyOverride.
        Surface and ripple follow CornerRadius (default 24, overridden on grouped cards). -->
   <Style Selector="CheckBox.interactionChoice, RadioButton.interactionChoice">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
     <Setter Property="FontSize" Value="14" />
     <Setter Property="MinHeight" Value="36" />

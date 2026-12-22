@@ -4,6 +4,7 @@ using Agora.Execution;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -151,7 +152,7 @@ public partial class MainWindow
     private async Task ChooseWebProviderAsync(Page page, string current)
     {
         var dialog = new WebPageDialog(Get("Select Search Provider"), ReducedMotion) { PreferredWidth = 560 };
-        var options = new StackPanel();
+        var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var provider in DesktopRuntime.WebProviders)
         {
             string description = provider switch
@@ -180,7 +181,8 @@ public partial class MainWindow
         }
         var cancel = MaterialControls.DialogAction("Cancel", "CancelWebProvider");
         cancel.Click += (_, _) => dialog.Dismiss();
-        var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(ClientSize.Height - 240, 112, 480) };
+        var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(ClientSize.Height - 240, 112, 480),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         SmoothScroll.Attach(scroll, () => ReducedMotion);
         WebOverlayScrollBar.Attach(scroll, () => ReducedMotion);
         dialog.Section.Children.Add(scroll);

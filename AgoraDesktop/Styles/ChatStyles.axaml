@@ -91,6 +91,7 @@
     </Setter>
   </Style>
   <Style Selector="RadioButton.promptChoice">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="MinHeight" Value="64" />
     <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     <Setter Property="Template">

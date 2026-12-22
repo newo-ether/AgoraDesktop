@@ -365,7 +365,7 @@ public partial class MainWindow
         var dialog = new WebPageDialog("Choose Backup Content", ReducedMotion);
         string[] names = ["Conversations", "Memories and Skills", "System Prompts", "Settings"];
         bool[] values = [original.Conversations, original.Memories, original.SystemPrompts, original.Settings];
-        var choices = names.Select((name, index) => new MaterialCheckBox { Name = "BackupCategory" + index, Content = name, IsChecked = values[index] }).ToArray();
+        var choices = names.Select((name, index) => new MaterialCheckBox { Name = "BackupCategory" + index, Content = name, IsChecked = values[index], HorizontalAlignment = HorizontalAlignment.Stretch }).ToArray();
         var cancel = MaterialControls.DialogAction("Cancel", "CancelBackupContent");
         var accept = MaterialControls.DialogAction("OK", "AcceptBackupContent");
         foreach (var choice in choices)

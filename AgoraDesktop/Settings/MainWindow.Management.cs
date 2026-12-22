@@ -17,7 +17,7 @@ public partial class MainWindow
     private async Task PickSettingsModelAsync(string title, string? selected, bool current, Action<string?> apply)
     {
         var dialog = new WebPageDialog(title, ReducedMotion);
-        var list = new StackPanel();
+        var list = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = _runtime.ReadModelNames();
         void Choice(string? id, string label)
         {
@@ -32,7 +32,8 @@ public partial class MainWindow
         if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = "Enable a model in Models first." });
         var cancel = MaterialControls.DialogAction("Cancel", "CancelModelChoice");
         cancel.Click += (_, _) => dialog.Dismiss();
-        dialog.Section.Children.Add(new ScrollViewer { Content = list, MaxHeight = Math.Max(100, ClientSize.Height - 280) });
+        dialog.Section.Children.Add(new ScrollViewer { Content = list, MaxHeight = Math.Max(100, ClientSize.Height - 280),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         dialog.Footer.Children.Add(cancel); dialog.Section.Children.Add(dialog.Footer);
         if (await OpenPageDialogAsync(dialog, list.Children.OfType<RadioButton>().FirstOrDefault() ?? (Control)cancel) is { } model)
         {

@@ -61,7 +61,7 @@ public partial class MainWindow
 
     private async Task<int[]?> TaskWeekdaysAsync(int[] selected)
     {
-        var list = new StackPanel();
+        var list = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = CultureInfo.CurrentCulture.DateTimeFormat.DayNames;
         for (int i = 0; i < 7; i++)
         {
@@ -70,7 +70,8 @@ public partial class MainWindow
             list.Children.Add(check);
         }
         int[] Days() => list.Children.OfType<CheckBox>().Where(box => box.IsChecked == true).Select(box => (int)box.Tag!).ToArray();
-        var scroll = new ScrollViewer { MaxHeight = Math.Max(120, ClientSize.Height - 260), Content = list };
+        var scroll = new ScrollViewer { MaxHeight = Math.Max(120, ClientSize.Height - 260), Content = list,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         return await ShowFieldDialogAsync("Days of Week", scroll, () => Days().Length > 0) ? Days() : null;
     }
 }
