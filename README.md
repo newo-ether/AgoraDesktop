@@ -1,58 +1,132 @@
 <div align="center">
   <img src="AgoraDesktop/Assets/agora.png" alt="Agora" width="96" />
 
-  # Agora Desktop
+# Agora Desktop
 
-  **A Windows client for [Agora](https://github.com/newo-ether/Agora) built with Avalonia and .NET 10.**
+**Continue a chat between Windows and Android. Give one AI agent shell access to multiple machines.**
 
-  [**Download for Windows x64**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Getting started](#getting-started) · [Device Sync](#device-sync) · [Build from source](#build-from-source)
+[**Download for Windows x64**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Getting started](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora)
+
 </div>
 
-Bring your own API key, switch models within a conversation, and keep your chat history on your PC. Pair with [Agora for Android](https://github.com/newo-ether/Agora) to continue selected conversations on either device.
+Agora Desktop is an open-source AI client for Windows. Your conversations live on your PC. Use your own provider or model server, with or without a phone.
+
+| What you want to do | Where to start |
+| --- | --- |
+| Pick up a chat from your phone on Windows, including its branches, files and tool history. Switch models and keep going. | [Cross-device sync](#cross-device-sync) |
+| Ask one agent to run tests on your PC, compare the output with a Linux build host and copy a report to your file server. | [Multi-device shell access](#multi-device-shell-access) |
+| Let an agent operate Android apps on a separate screen with Shizuku. Requires the F-Droid or GitHub build. | [Phone Use on Android](https://github.com/newo-ether/Agora#phone-use) |
+| Follow a native Codex or Claude Code session from your phone and send a follow-up where the session permits it. | [Remote sessions on Android](https://github.com/newo-ether/Agora#remote-codex-and-claude-code-sessions) |
+
+**Pairing does not grant shell access.** Phone Use and Remote are features of the Android app. For native coding sessions, install [Filo](https://github.com/newo-ether/filo) on the computer running Codex or Claude. Agora Desktop is not required for that connection.
 
 ![Agora Desktop in dark mode showing an example conversation about comparing models](docs/images/chat.png)
 
+[Conversations](#conversations-and-context) · [Agent tools](#agent-tools) · [Voice and media](#voice-and-media) · [Browser access](#browser-access) · [Data and privacy](#data-and-privacy)
+
+## Cross-device sync
+
+Pair **one Windows 11 PC and one [Android phone](https://github.com/newo-ether/Agora/releases/latest)** over a private network. The devices exchange selected data directly with end-to-end encryption. If you continue a chat offline on both devices, you can switch between the replies as branches after reconnecting.
+
+1. Open **Settings → Device Sync** on each device. Choose **Pair Device** on Windows. Scan the QR code on Android or paste the invitation.
+2. Compare the verification codes. Approve only if every group matches.
+3. Choose **Sync Chat** on a conversation. **Sync New Chats** starts off on each device. Enabling it includes future ordinary chats created there and leaves existing chats alone.
+
+Keep Desktop running and Agora in the foreground on Android for transfers. If the apps report incompatible sync protocols, update both before trying to pair again.
+
+| Scope | What crosses devices |
+| --- | --- |
+| **Shared conversation** | Branches, tool history, eligible attachments, Compact summaries, Goals, Todos and the conversation's subagents. Sharing the parent includes its child conversations. |
+| **Libraries** | System Prompts, Skills, Saved Memories and Active Memory each need separate approval on both devices. Review conflicting versions in **Device Sync → Libraries**. |
+| **Local setup** | Configure credentials, model connections and tool permissions independently. Receiving a transcript does not run its commands or transfer control of a running agent. |
+
+**Library sharing applies beyond shared chats.** An enabled category includes existing entries, future edits and confirmed deletions. A tool running in a private chat can change a shared library. Changes to Active Memory or a selected prompt can affect future model requests on the other device.
+
+**Move to Trash** moves a shared chat to Trash on both devices for 30 days. Deleting a single message or branch bypasses Trash. Choose **Save a Local Copy** for an independent copy, or **Remove from This Device** to leave the other device's history in place.
+
+## Multi-device shell access
+
+Open **Settings → Shell**. Give each machine a distinct name and review its confirmation policy. A model with tool support can choose a different machine for each step of a request.
+
+> Run the failing test on `Local Windows`. Check the same test on `Linux Builder` at the same commit. Save the two logs on `File Server` and explain where the results diverge.
+
+For this example, enable Local Shell and add both remote machines as Conch hosts. The agent can run the test commands and transfer the logs in the same conversation. No phone pairing is needed.
+
+| Target | What it can do |
+| --- | --- |
+| **Local Windows** | Turn on **Enable Local Shell** to run PowerShell and access files as the current Windows user. This is off by default. Commands run on your PC with your account's permissions. |
+| **[Conch](https://github.com/newo-ether/conch)** | Run commands and manage jobs on other computers. Search and edit remote files, inspect images and transfer results back to Windows or another Conch host. |
+| **SSH** | Connect with a password or private key. Run commands and use SFTP for file operations. Verify the server's host key. Durable jobs and `file_transfer` are unavailable over SSH. |
+
+**Long jobs.** On Local Windows and Conch, a foreground wait can expire while the command keeps running. Ask for the existing job's output, wait longer or stop it by ID. Keep Desktop running for local jobs.
+
+**File tools.** Search by filename or content, read sections of a file, apply exact replacements or inspect an image. The `file_transfer` tool copies one file up to **1 GiB** between or within Local Windows and Conch targets. It retains the source and verifies SHA-256. The model receives a transfer receipt without the file bytes.
+
 ## Getting started
 
-Download the [Windows x64 ZIP](https://github.com/newo-ether/AgoraDesktop/releases/latest), extract the whole folder and open `AgoraDesktop.exe`. The smaller 7z archive contains the same files. Both include the .NET runtime. The first release is unsigned. Check the archive against `SHA256SUMS.txt` on the release page before opening it.
+Download a [Windows x64 release](https://github.com/newo-ether/AgoraDesktop/releases/latest). Choose the **Setup.exe** installer, or extract the entire **ZIP** or **7z** archive and run `AgoraDesktop.exe`. All three packages include the .NET runtime. The packages are unsigned. Compare your download's SHA-256 with `SHA256SUMS.txt` on the release page before opening it.
 
-1. Open **Settings → Providers**. Choose a provider or configure a compatible endpoint, then enter your API key.
-2. In **Settings → Models**, sync the model list or add a custom model. Enable the models you want to use.
-3. Start a **New Chat** and pick a model in the composer. The subtitle shows an estimate of the context in use. You can queue another message while a reply is streaming.
+1. Open **Settings → Providers**. Enter an API key, sign in to an account or configure a compatible server.
+2. Open **Settings → Models**. Sync the model list or add a custom model, then enable the ones you want to use.
+3. Start a **New Chat** and pick a model in the composer. You can send your first message without pairing a phone or granting shell access.
 
-Open **Tasks** in the sidebar to schedule a prompt. A running loop belongs to its conversation and appears above the composer. Keep Agora running for scheduled work. Launching the app again brings the existing window to the foreground.
+| Connection | Options |
+| --- | --- |
+| Built-in providers | OpenAI, Anthropic, Google Gemini, DeepSeek, Qwen (DashScope), Groq, OpenRouter and OpenCode Go |
+| Account sign-in | ChatGPT, DeepSeek and OpenCode |
+| Custom endpoints | OpenAI-compatible, Anthropic or Google protocols. The runtime supports both OpenAI Chat Completions and Responses. |
+| Self-hosted models | Point Agora at Ollama or another compatible endpoint on this PC or your network. Desktop does not load GGUF files itself. [Agora for Android](https://github.com/newo-ether/Agora#getting-started) includes its own llama.cpp runtime. |
 
-### Device Sync
+Keep multiple keys for a provider, choose the active key and give models shorter names. Adjust generation and reasoning controls where supported. Set separate models for title generation, context summaries, image transcription and image generation.
 
-Use Windows 11 and [Agora for Android](https://github.com/newo-ether/Agora/releases/latest). Keep both apps open on the same private network during setup.
+## Conversations and context
 
-**Update both devices together.** This build uses sync protocol v3. Agora for Android 2.3.8 and Agora Desktop 1.0.0 use v2 and can still sync with each other. If you update only one device, sync pauses until both apps support v3. Keep your existing pairing.
+- **Branch or fork.** Edit a previous message or regenerate a reply without losing the other path. Fork a new conversation at a particular turn to work on a separate copy.
+- **Keep writing.** Queue follow-ups while an answer streams. Search the current thread or find conversations in the sidebar. Pin frequently used chats to the top of the sidebar.
+- **Manage long chats.** The composer estimates context usage. Choose a token budget and run Compact manually or automatically. Choose a summary model and prompt, and keep recent messages verbatim. You can still read the original turns.
+- **Set up your workspace.** Edit system prompts with variable chips or plain text. Customize colors, fonts, motion, language, notifications and the presentation of reasoning and tool calls.
 
-1. Open **Settings → Device Sync** on both devices. Choose **Pair Device** on Windows and scan the QR code on Android.
-2. Compare the codes on both screens. Approve only if every group matches.
-3. Open a chat and choose **Sync Chat** from its menu. To include future chats automatically, turn on **Sync New Chats** on each device where you want that behavior. It starts off and leaves existing chats alone.
+## Agent tools
 
-One PC and one phone exchange selected conversations directly with end-to-end encryption. Branches, tool history and attachments travel with the chat. Configure provider credentials separately on each device. For changes to transfer, keep the PC running and Agora open in the foreground on Android.
+A tool-capable model can work through several steps in one conversation. Inspect its calls and results, answer questions or stop a run. Use the conversation's tool controls to narrow access for a particular task.
 
-**Move to Trash** affects both devices for a shared chat. You can restore it for 30 days. Use **Save a Local Copy** for an independent copy or **Remove from This Device** to keep the other device's history. Deleting individual messages or branches bypasses Trash.
+| Capability | How it works |
+| --- | --- |
+| **Plan and interaction** | Give a conversation a Goal and a Todo list that persist across branches. The model can ask you a question, wait for a decision or continue while you respond. |
+| **Subagents** | Delegate work to isolated conversations. Choose eligible models and concurrency limits. Inspect a child conversation, send follow-ups, collect results or stop the agent. |
+| **Memory and Skills** | Keep recurring context in Active Memory. Store detailed notes as named memories and reusable instructions as Markdown skills. With access enabled, the model can read relevant entries on demand. |
+| **Conversation search** | Search history by keyword. Choose whether the model can search and read past conversations, how many hits to return and how much surrounding text to include. |
+| **Web research** | Search with DuckDuckGo, Brave, Kagi, Serper, Tavily, Exa or SearXNG. Fetch page text and open source citations in replies. |
+| **MCP servers** | Connect Streamable HTTP or legacy SSE endpoints, or start a trusted local **stdio** server. Choose which tools to expose. The model can discover tools on demand. Supply session-only environment values again after reopening. |
+| **Tasks** | Save a prompt with a model and system prompt. Run it manually, once or on a recurring schedule, including custom cron expressions. Check run history from **Tasks** in the sidebar. |
+| **Loops** | Ask the same conversation to continue at intervals, with an optional follow-up prompt and a cycle limit. A running Loop appears above the composer. |
 
-### Optional services
+**Keep the app running for scheduled work.** Closing the window hides Agora in the system tray. Use the tray menu to reopen it, start a chat or exit. Launching Agora again brings the existing window forward.
 
-- **Voice** supports Windows speech services and cloud speech providers. Voice input and read-aloud are configured separately. Enable both for voice chat.
-- **Proxy** routes outgoing requests through an HTTP or SOCKS proxy. Check the bypass rules before using it with local services.
-- **WebUI** serves the browser interface bundled from [Agora](Agora.Execution/WebUi/README.md). Set a password and enable it only on a trusted network. Use HTTPS and compare the certificate fingerprint in Settings before signing in. A signed-in browser can read chats and submit requests.
-- **Usage** stores local request and token totals in 15-minute intervals. It counts new requests and keeps the statistics when you delete a conversation.
-- **Data Control** previews ChatGPT and Claude conversation exports before merging them. External imports focus on text and conversation branches. Keep the original files for unsupported attachments.
+## Voice and media
 
-### Data and privacy
+**Voice Chat** uses separate speech recognition and read-aloud settings. Choose Windows speech services or a remote provider, then enable both directions for a call. You can interrupt a spoken reply or share a camera or screen frame with a voice turn. Use dictation or playback independently if you prefer.
 
-- Conversations, attachments and settings live under `%LOCALAPPDATA%\AgoraDesktop`. Provider API keys are stored in Windows Credential Manager.
-- Sending a message shares its request context with the selected provider. Review which tools and remote servers are enabled before sending sensitive information.
-- Treat exported `.agora` archives as private. Use sample data when sharing screenshots, logs or bug reports.
+**Files and images.** Drop files into the chat or paste an image from the clipboard. Render selected PDF pages or sample video frames. Configure image transcription for text-only chat models. Generate and edit images with compatible OpenAI or Gemini endpoints, including reference images from Local Windows or Conch.
+
+**Rich replies.** Read Markdown, code, LaTeX and citations alongside inline media. Open interactive HTML previews in chat. HTML previews and voice vision use Microsoft Edge WebView2. Video frame extraction needs `ffmpeg` and `ffprobe` on `PATH`. PDF rendering needs Poppler's `pdfinfo` and `pdftoppm`.
+
+## Browser access
+
+Enable **Settings → WebUI** to use this PC's running Agora instance from a browser. Set a password, use HTTPS and compare the certificate fingerprint before signing in. A signed-in browser can read conversations and submit requests. Keep the service on a trusted network.
+
+The [bundled WebUI](Agora.Execution/WebUi/README.md) uses the desktop runtime. It needs no device pairing and does not create a separate synchronized library.
+
+## Data and privacy
+
+- **Local storage.** Conversations, attachments and settings live under `%LOCALAPPDATA%\AgoraDesktop`, including when you launch from an extracted archive. Provider API keys use Windows Credential Manager. **Usage** keeps local request and token totals in 15-minute intervals, even after a chat is deleted.
+- **Network access.** The selected provider receives the request context, which can include attachments, memories and tool results. Remote tools and speech services receive the inputs they process. Review HTTP or SOCKS proxy bypass rules for local services. Configure an API key for Conch application-layer encryption. Without a key, use HTTPS to protect plain JSON in transit.
+- **Portability.** In **Settings → Data Control**, export selected categories to a `.agora` archive or schedule backups. Preview ChatGPT and Claude exports before merging them. Keep the originals for unsupported attachments and treat backups as private.
+- **Diagnostics.** You can check for updates from About. After a crash, Agora keeps a pending report locally for you to review before deciding whether to submit it. Use sample data in public bug reports.
 
 ## Build from source
 
-Use Windows with the .NET 10 SDK. Framework-dependent builds also require the ASP.NET Core 10 runtime for the optional WebUI server. The SDK includes this runtime.
+Use Windows with the .NET 10 SDK. Framework-dependent builds also require the ASP.NET Core 10 runtime for the WebUI server. The SDK includes this runtime.
 
 ```powershell
 git clone https://github.com/newo-ether/AgoraDesktop.git
@@ -62,68 +136,39 @@ dotnet build AgoraDesktop.slnx -c Release --no-restore
 dotnet run --project AgoraDesktop/AgoraDesktop.csproj -c Release --no-build
 ```
 
-For video frame extraction, put `ffmpeg` and `ffprobe` on PATH. PDF page rendering uses Poppler's `pdfinfo` and `pdftoppm`.
-
 ### Package Windows x64
 
-Use Windows PowerShell 5.1 or PowerShell 7, the .NET 10 SDK, NSIS 3 and
-7-Zip on Windows. Run this from the repository root.
+Use Windows PowerShell 5.1 or PowerShell 7, the .NET 10 SDK, NSIS 3 and 7-Zip. Run this from the repository root.
 
 ```powershell
 .\build.ps1
 ```
 
-The script looks for `makensis.exe` and `7z.exe` on PATH and in their standard
-Program Files directories. For portable tools, pass `-MakeNsis` and `-SevenZip`
-with the executable paths. Alternatively, put the original `nsis-3.13.zip`
-in `artifacts/tools/`. The script verifies the archive checksum before use.
+The script looks for `makensis.exe` and `7z.exe` on `PATH` and in standard Program Files directories. For portable tools, pass `-MakeNsis` and `-SevenZip` with executable paths. Alternatively, put the original `nsis-3.13.zip` in `artifacts/tools/`. The script verifies the archive checksum before use.
 
-Each run builds the current working tree in Release mode, runs the runtime
-tests, and publishes a self-contained app using the version in
-`AgoraDesktop/AgoraDesktop.csproj`. Use `-SkipTests` for a local packaging
-check. The script extracts all three packages and compares each file with
-the staged app by SHA-256. The output directory printed at the end contains
-the unsigned installer, ZIP, 7z and `SHA256SUMS.txt`. Each run gets a fresh
-directory under `artifacts/`. Installation and upload are separate steps.
+Each run builds in Release mode, runs the runtime tests and publishes a self-contained app using the version in `AgoraDesktop/AgoraDesktop.csproj`. Use `-SkipTests` for a local packaging check. The script extracts all three packages and compares each file with the staged app by SHA-256. Installation and upload are separate steps.
 
-The final `Packages:` line gives the output path after verification. Launching
-the script from Explorer keeps the successful result open until you press Enter.
-From an existing terminal, use `.\build.ps1 -PauseOnSuccess` to request the
-same pause. CI and redirected runs finish without prompting.
+The final `Packages:` line points to a fresh directory under `artifacts/` containing the installer, ZIP, 7z and `SHA256SUMS.txt`. Launching from Explorer keeps the result open until you press Enter. From a terminal, use `.\build.ps1 -PauseOnSuccess` for the same behavior. CI and redirected runs finish without prompting.
 
 ## Development
 
 | Project | Responsibility |
 | --- | --- |
-| `AgoraDesktop` | Avalonia views, interaction, media playback and Windows integration |
-| `Agora.Execution` | Conversation execution, tools, scheduling and provider configuration |
-| `Agora.Providers` | Model APIs, request formats and response streaming |
-| `Agora.Runtime` | Conversation state and lifecycle transitions |
-| `Agora.Storage` | SQLite persistence, attachments and archive handling |
-| `Agora.Runtime.Tests` | Runtime, provider, storage and integration tests |
+| [AgoraDesktop](AgoraDesktop/) | Avalonia views, media playback, window and tray integration |
+| [Agora.Execution](Agora.Execution/) | Conversation execution, tools, scheduling, WebUI and provider configuration |
+| [Agora.Providers](Agora.Providers/) | Model APIs, request formats and response streaming |
+| [Agora.Runtime](Agora.Runtime/) | Conversation state and lifecycle transitions |
+| [Agora.Storage](Agora.Storage/) | SQLite persistence, attachments and archive handling |
+| [Agora.Runtime.Tests](Agora.Runtime.Tests/) | Runtime, provider, storage and integration tests |
+| [AgoraDesktop.UiTests](AgoraDesktop.UiTests/) | Desktop UI and interaction tests |
 
-### Source layout
+Start with [the development guide](development/README.md) for ownership and [the library sync implementation notes](development/sync-library-implementation.md) for cross-device behavior. The desktop project groups `MainWindow` partials by feature under `Shell/`, `Chat/`, `Settings/` and `Tasks/`. Shared controls live in `Controls/`.
 
-The desktop project groups views and their `MainWindow` partials by feature. Start in
-`Shell/` for window and tray behavior, `Chat/` for conversations, `Settings/` for
-preferences, or `Tasks/` for the scheduler. Chat has separate folders for navigation,
-messages, the composer and interactions. Reusable controls and motion live under
-`Controls/`. Styles, theme resources, Markdown rendering and media playback have
-their own folders.
-
-`Agora.Execution/Conversations/` coordinates the conversation lifecycle with
-`Agora.Runtime`. The execution project separates generation, tools, automation,
-provider configuration, prompts and archives. Wire formats live in the protocol
-folders under `Agora.Providers/`. Database operations and archive codecs live in
-`Agora.Storage/Sqlite/` and `Agora.Storage/Archives/`.
-
-Tests are grouped by feature under `Agora.Runtime.Tests/`. Shared test servers,
-synthetic media and temporary storage helpers live in `Fixtures/`.
-
-Run the tests after building the solution.
+Run the tests after building the solution. The UI suite requires an interactive Windows desktop.
 
 ```powershell
 dotnet test Agora.Runtime.Tests/Agora.Runtime.Tests.csproj -c Release --no-build
+dotnet run --project AgoraDesktop.UiTests/AgoraDesktop.UiTests.csproj -c Release --no-build
 ```
 
 The Windows credential integration test is opt-in. Set `AGORA_TEST_WINDOWS_VAULT=1` for the test process to exercise temporary credentials in an isolated namespace.
