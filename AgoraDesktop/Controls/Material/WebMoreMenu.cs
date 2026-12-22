@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -15,7 +16,8 @@ namespace AgoraDesktop;
 
 public sealed record WebMenuItem(string Name, string Label, string Geometry, Action Execute,
     bool Enabled = true, bool Destructive = false, Func<bool>? ReadChecked = null, bool KeepOpen = false, Control? Trailing = null,
-    Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24, string? Badge = null, bool PrimaryIcon = false);
+    Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24, string? Badge = null, bool PrimaryIcon = false,
+    Func<Task>? ExecuteAsync = null);
 
 // MoreMenu keeps its modal layer until the same scale/alpha springs settle.
 public sealed class WebMoreMenu : Panel
@@ -111,10 +113,19 @@ public sealed class WebMoreMenu : Panel
                 e.Handled = true;
                 if (entry.KeepOpen)
                 {
-                    entry.Execute();
-                    if (entry.ReadChecked is not null)
+                    if (entry.ExecuteAsync is { } runAsync)
                     {
-                        ((ToggleButton)button).IsChecked = entry.ReadChecked();
+                        // The shared state only changes when the async work
+                        // finishes, so refresh the toggle after it settles.
+                        _ = RefreshToggleAfterAsync(runAsync, button, entry);
+                    }
+                    else
+                    {
+                        entry.Execute();
+                        if (entry.ReadChecked is not null)
+                        {
+                            ((ToggleButton)button).IsChecked = entry.ReadChecked();
+                        }
                     }
                 }
                 else if (above && entry.Selected.HasValue)
@@ -164,6 +175,14 @@ public sealed class WebMoreMenu : Panel
             Dispatcher.UIThread.Post(() => Items.FirstOrDefault(item => item.IsEnabled)?.Focus(), DispatcherPriority.Loaded);
         };
         DetachedFromVisualTree += (_, _) => _clock.Stop();
+    }
+
+    private static async Task RefreshToggleAfterAsync(Func<Task> run, Button button, WebMenuItem entry)
+    {
+        try { await run(); }
+        catch { return; }
+        if (entry.ReadChecked is not null && button is ToggleButton toggle && toggle.IsAttachedToVisualTree())
+            toggle.IsChecked = entry.ReadChecked();
     }
 
     public void Close(Action? action = null)
