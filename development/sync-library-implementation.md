@@ -21,6 +21,27 @@ goals in the acceptance matrix. It applies to one paired phone and desktop.
   conservatively, including a merge or an interrupted import. Native copies
   remain on disk when sync stops. Pair-wide suspension stops delivery.
 
+## Retained identity across category grants
+
+A category switch retires the grant, not the item. Each client stores a
+private, one-to-one binding between its native prompt UUID or movable file
+handle and the shared random object ID. The binding is scoped to the current
+pair and category. Active Memory keeps its single reserved ID. Forgetting the
+pair or importing a replacement category invalidates bindings in that scope.
+
+After both sides approve again, scan the current native copies with the
+retained IDs. Start fresh clocks, staging, receipts and transfer cursors.
+Never publish an old journal as the new inventory. Equal values converge
+without review. Divergent versions, including offline renames, enter one
+review for that ID. Resolving the review updates the existing native items.
+An acceptance naming a retired contribution cannot satisfy a new proposal.
+
+Upgrade both clients before cycling category grants. For older installations
+use the current journal, or recover unique handle-to-ID pairs from retained
+journal headers if sharing was already off. Never infer identity from matching
+filenames, titles, contents or timestamps. Previously independent duplicates
+remain separate. No wire or archive format change is required.
+
 ## Incremental exchange
 
 The conversation round runs first. Frame 15 carries a signed envelope

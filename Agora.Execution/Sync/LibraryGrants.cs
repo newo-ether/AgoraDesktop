@@ -56,7 +56,15 @@ public sealed class LibraryGrants
             }
         }
     }
-    internal void Forget(string pair) { for (int i = 1; i <= 4; i++) Set(pair, i, false); }
+    internal void Invalidate(string pair, int kind)
+    {
+        lock (fence)
+        {
+            Set(pair, kind, false);
+            LibraryBindings.Reset(DirectoryOf(pair), kind);
+        }
+    }
+    internal void Forget(string pair) { for (int i = 1; i <= 4; i++) Invalidate(pair, i); }
 
     private bool Matches(string pair, LibraryJournal j)
     {
@@ -69,7 +77,7 @@ public sealed class LibraryGrants
         object[] epoch = [1, Convert.FromHexString(pair), kind, mine[actor]!, mine[1 - actor]!];
         string id = Hex(Hash(Pack(epoch)));
         if (!cache.TryGetValue(id, out var j))
-            cache[id] = j = new(new(Path.Combine(DirectoryOf(pair), id), epoch, kind), actor, owner);
+            cache[id] = j = new(new(Path.Combine(DirectoryOf(pair), id), epoch, kind), actor, owner, DirectoryOf(pair));
         return j;
     }
     internal void Restore(PeerProfile profile)
@@ -101,6 +109,8 @@ public sealed class LibraryGrants
                 }
                 if (mine[1] == null)
                 {
+                    // The peer may still be advertising acceptance of our retired contribution.
+                    if (theirs[1] != null && !Same(Bytes(theirs[1]), Bytes(mine[0]))) continue;
                     LibraryCodec.Save(Grant(pair, kind), Encode(mine[0], Bytes(theirs[0])));
                     continue;
                 }

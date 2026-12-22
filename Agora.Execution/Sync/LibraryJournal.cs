@@ -24,18 +24,20 @@ internal sealed class LibraryJournal
     private int Kind => Codec.Kind;
     internal bool Failed { get; private set; }
 
-    internal LibraryJournal(LibraryCodec codec, int actor, ILibraryOwner owner)
+    private readonly LibraryBindings? bindings;
+
+    internal LibraryJournal(LibraryCodec codec, int actor, ILibraryOwner owner, string? pairDirectory = null)
     {
         (Codec, Actor, this.owner) = (codec, actor, owner);
         cursor = Path.Combine(codec.Folder, "cursor");
         directory = Path.Combine(codec.Folder, "rows");
-        if (!Directory.Exists(directory)) return;
-        foreach (var file in Directory.EnumerateFiles(directory, "*.row"))
+        foreach (var file in Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*.row") : [])
         {
             string id = Path.GetFileNameWithoutExtension(file);
             var f = ArrayOf(Decode(File.ReadAllBytes(file)), 5);
             rows[id] = new(id, Str(f[1]), Codec.Parse(id, Bytes(f[0], -1)), Str(f[2]), Str(f[3]), (int)Number(f[4]));
         }
+        if (pairDirectory != null) bindings = LibraryBindings.Open(pairDirectory, codec, rows.Values);
         Isolate();
     }
     private void Isolate()
@@ -60,6 +62,8 @@ internal sealed class LibraryJournal
     internal string ReviewToken(LibraryRow row) => Hex(Hash(Encode(Revision(row), row.Base, row.Key, row.Phase)));
     private LibraryRow Save(LibraryRow row)
     {
+        // Publish the identity before an offer or a native write can escape this journal.
+        bindings?.Bind(row.Id, row.Key);
         LibraryCodec.Save(Path.Combine(directory, row.Id + ".row"), Encode(Data(row), row.Key, row.Base, row.Ack, row.Phase));
         var previous = rows.GetValueOrDefault(row.Id);
         rows[row.Id] = row;
@@ -110,7 +114,8 @@ internal sealed class LibraryJournal
             string life = Codec.Life(rec);
             if (life != old?.Base)
             {
-                var id = old?.Id ?? (Kind == 4 ? LibraryCodec.ActiveId : Hex(PeerIdentity.Random()));
+                var id = old?.Id ?? bindings?.Id(key) ?? (Kind == 4 ? LibraryCodec.ActiveId : Hex(PeerIdentity.Random()));
+                Check(old != null || !rows.ContainsKey(id));
                 if (Kind == 4 && old != null && life == EmptyLife())
                 {
                     if (old.Phase != 3) Save(old with { Phase = 3 });
@@ -193,7 +198,9 @@ internal sealed class LibraryJournal
         var merged = local.Join(remote);
         Codec.Validate(merged);
         string received = Hex(Hash(Codec.State(id, remote)));
-        string key = old?.Key ?? (Kind switch { 1 => Guid.NewGuid().ToString(), 4 => "active", _ => Hex(PeerIdentity.Random()) });
+        string? retained = old == null ? bindings?.Key(id) : null;
+        if (retained != null) Check(!owner.Items(Kind).Any(i => i.Key == retained));
+        string key = old?.Key ?? retained ?? (Kind switch { 1 => Guid.NewGuid().ToString(), 4 => "active", _ => Hex(PeerIdentity.Random()) });
         if (old != null && Hex(Hash(Codec.State(id, merged))) == Revision(old))
         {
             if (Revision(old) == received) Ack(id, received);

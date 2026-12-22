@@ -96,9 +96,9 @@ public sealed partial class DesktopRuntime
         var importedSettings = selection.Settings == NativeImportStrategy.Skip ? null : NativeSettingsArchive.Read(archive.ReadJson("settings.json"));
         if (Store.NewChatSync.Pair is { } pair && InstructionGrants is { } grants)
         {
-            if (importedPrompts != null) grants.Set(pair, 1, false);
+            if (importedPrompts != null) grants.Invalidate(pair, 1);
             if (instructionSnapshot != null)
-                for (int kind = 2; kind <= 4; kind++) grants.Set(pair, kind, false);
+                for (int kind = 2; kind <= 4; kind++) grants.Invalidate(pair, kind);
         }
         using var font = importedSettings is null ? null : NativeSettingsFont.Stage(archive, Paths.Root, token);
         return await Host.MutateArchiveAsync(() =>

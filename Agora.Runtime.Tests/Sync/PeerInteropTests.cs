@@ -99,6 +99,19 @@ public sealed class PeerInteropTests
         Assert.Contains(snapshot.Messages, m => m.Text == "phone branch");
         await Await("replayed");
         f.Check(pair, 3, 6, "desktop branch");
+        var libraries = resumed.Libraries!;
+        foreach (int category in Enumerable.Range(1, 4))
+        {
+            libraries.Set(pair, category, false);
+            libraries.Set(pair, category, true);
+        }
+        Send("regrant", "ready");
+        await Await("regranted");
+        Assert.Single(runtime.ReadSystemPrompts(), p => p.Title == "paired");
+        Assert.Equal(["A.md", "offline.md"], runtime.Skills.List().Select(x => x.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("tool\r\n中", runtime.Skills.Read("offline.md"));
+        Assert.Equal(["Z.md", "renamed.md"], runtime.Memories.List().Select(x => x.Name).Order(StringComparer.Ordinal));
+        foreach (int category in Enumerable.Range(1, 4)) Assert.Null(libraries.Review(pair, category));
         Send("reverse", "ready");
         await Await("phone-root");
         var reverse = f.Store.ExportSync(pair).Single(c => c.Root == Read("phone-root"));
