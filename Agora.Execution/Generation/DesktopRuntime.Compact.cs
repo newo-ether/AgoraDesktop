@@ -51,18 +51,12 @@ public sealed partial class DesktopRuntime
         if (automatic && cut == 0) return null;
         var retainedText = RetainedText(active.Skip(cut));
         var resolved = ResolveInstructions(configuration, conversationId);
-        var originalPrompt = preserveSystemPrompt ? await resolved.ResolveSystemPromptAsync(token).ConfigureAwait(false) : compactPrompt;
-        const string invocation = "Produce the requested context summary now.";
-        var output = resolved.WithSystemPrompt(_ => ValueTask.FromResult(originalPrompt))
-            .ForCompact(
-                preserveSystemPrompt ? compactPrompt + "\n\n" + invocation : invocation,
-                text => CompactText(text, retainedText));
+        var output = resolved.ForCompact(compactPrompt, preserveSystemPrompt,
+            (text, success) => CompactText(text, success, retainedText));
         var id = target?.Id ?? "compact_" + Guid.NewGuid().ToString("N");
         var request = new DirectSendRequest(conversationId, JsonObjectPayload.Empty, configuration.Model, boundary.Id,
             boundary.RunId, expectedSelections: graph.MessageSelections, outputMessageId: id,
             persistInput: false, touchConversation: !automatic, replaceOutput: target);
-        output.ErrorLanguage = resolved.ErrorLanguage;
-        output.ReplayReasoning = preserveSystemPrompt && resolved.ReplayReasoning;
         output.CompactPlanJson = CompactPlanProjection.Capture(ReadPlan(graph.Conversation));
         // Preserve the same tool definitions for a same-model compact. Execution remains prohibited
         // by ToolsDisabled, including when a provider ignores the summary instruction.
@@ -78,7 +72,7 @@ public sealed partial class DesktopRuntime
             output.CheckCompactCapacity(JsonSerializer.SerializeToElement(new { messages }),
                 definitions?.PricingDefinitions(output));
         }
-        return generation.Prepare(request, ConfigureImages(output), definitions);
+        return generation.Prepare(request, output, definitions);
     }
 
     public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default) =>
@@ -154,25 +148,61 @@ public sealed partial class DesktopRuntime
             segment.TryGetProperty("type", out var type) && type.GetString() == "tool" &&
             !segment.TryGetProperty("toolRoundId", out _));
 
-    private static string RetainedText(IEnumerable<StoredMessage> suffix) => string.Join("\n\n", suffix.Select(message =>
-        "[" + message.Role + "]\n" + MessageText(message) +
-        (IsNormalMessage(message) || (HasRoundReferences(message) && !HasUncommittedToolSegments(message))
-            ? "" : "\n" + message.Payload.Element.GetProperty("segments").GetRawText())));
+    private static string RetainedText(IEnumerable<StoredMessage> suffix) => string.Join("\n\n", suffix.Select(RetainedMessage));
+    internal static string RetainedMessage(StoredMessage message)
+    {
+        var payload = message.Payload.Element;
+        bool request = message.Id.StartsWith("tool_", StringComparison.Ordinal);
+        bool result = message.Id.StartsWith("result_", StringComparison.Ordinal);
+        string text;
+        if (request || result)
+        {
+            string label = request ? "Assistant tool request" : "Tool result";
+            var tools = OpenAiChatContext.ToolSegments(payload).ToArray();
+            text = tools.Length == 0 ? $"[{label}]\n" + MessageText(message) : string.Join("\n\n", tools.Select(tool =>
+            {
+                string name = Field(tool, "toolName");
+                if (string.IsNullOrWhiteSpace(name)) name = "unknown";
+                return $"[{label}: {name}]\n" + Field(tool, request ? "toolArgs" : "toolResult");
+            }));
+        }
+        else text = (message.Role == StoredMessageRole.User ? "[User]\n" : "[Assistant]\n") + MessageText(message);
+        if (payload.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array && images.GetArrayLength() > 0)
+            text += $"\n[Attached images: {images.GetArrayLength()}]";
+        return text;
 
-    private static string CompactText(string text, string retained)
+        static string Field(JsonElement item, string key) => item.TryGetProperty(key, out var field) &&
+            field.ValueKind == JsonValueKind.String ? field.GetString()! : "";
+    }
+
+    internal static string CompactText(string text, bool success, string retained)
+    {
+        string clean = NormalizeCompactOutput(text);
+        if (!success || string.IsNullOrWhiteSpace(clean)) return clean;
+        return retained.Length == 0 ? clean.Trim() : clean.Trim() + "\n\n--- Recent messages (verbatim) ---\n\n" + retained;
+    }
+
+    private static string NormalizeCompactOutput(string text)
     {
         const string start = "<context_summary>";
         const string end = "</context_summary>";
-        var clean = text.Trim();
-        if (start.StartsWith(clean, StringComparison.Ordinal)) return "";
-        if (clean.StartsWith(start, StringComparison.Ordinal))
+        string candidate = text.TrimStart();
+        if (candidate.Length == 0) return text;
+        if (start.StartsWith(candidate, StringComparison.Ordinal)) return "";
+        if (!candidate.StartsWith(start, StringComparison.Ordinal)) return text;
+        var body = candidate[start.Length..];
+        if (body.StartsWith("\r\n", StringComparison.Ordinal)) body = body[2..];
+        if (body.StartsWith('\n')) body = body[1..];
+        int closing = body.LastIndexOf(end, StringComparison.Ordinal);
+        if (closing >= 0 && body.AsSpan(closing + end.Length).IsWhiteSpace()) return body[..closing].TrimEnd();
+        for (int length = Math.Min(end.Length - 1, body.Length); length > 0; length--)
         {
-            clean = clean[start.Length..].TrimStart();
-            if (clean.EndsWith(end, StringComparison.Ordinal)) clean = clean[..^end.Length].TrimEnd();
-            else for (int length = Math.Min(end.Length - 1, clean.Length); length > 0; length--)
-                if (end.StartsWith(clean[^length..], StringComparison.Ordinal)) { clean = clean[..^length].TrimEnd(); break; }
+            if (!end.AsSpan().StartsWith(body.AsSpan(^length), StringComparison.Ordinal)) continue;
+            body = body[..^length];
+            if (body.EndsWith("\r\n", StringComparison.Ordinal)) body = body[..^2];
+            if (body.EndsWith('\n')) body = body[..^1];
+            break;
         }
-        if (retained.Length != 0 && clean.Length != 0) clean += "\n\n--- Recent messages (verbatim) ---\n\n" + retained;
-        return clean;
+        return body;
     }
 }

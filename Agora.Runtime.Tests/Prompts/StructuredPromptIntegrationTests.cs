@@ -91,8 +91,10 @@ public sealed class StructuredPromptIntegrationTests
         Assert.Single(runtime.Store.ReadSnapshot("c")!.Runs);
     }
 
-    [Fact]
-    public async Task DedicatedCompactDoesNotWrapItsInvocationOrInjectOrdinarySystemText()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompactKeepsOrdinaryProjectionOnlyWhenPreservedAndNeverWrapsControl(bool preserve)
     {
         await using var server = new LoopbackProviderServer(async (stream, token) =>
         {
@@ -103,14 +105,34 @@ public sealed class StructuredPromptIntegrationTests
         runtime.Settings.Update(root => { root["systemPrompts"] = new JsonArray(Prompt()); root["activeSystemPromptId"] = "structured"; });
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
         await (await runtime.SendAsync("c", "question", config, token: Token))!.Completion.WaitAsync(Token);
-        await server.NextRequestAsync(Token);
-        var compact = await runtime.CompactAsync("c", config, retainCount: 0, preserveSystemPrompt: false, token: Token);
+        using var original = JsonDocument.Parse((await server.NextRequestAsync(Token)).Body);
+        const string prompt = "custom handoff instructions";
+        var compact = await runtime.CompactAsync("c", config, retainCount: 0, compactPrompt: prompt, preserveSystemPrompt: preserve, token: Token);
         Assert.Equal(RunStatus.Completed, (await compact!.Completion.WaitAsync(Token)).Status);
         using var request = JsonDocument.Parse((await server.NextRequestAsync(Token)).Body);
-        Assert.DoesNotContain("literal {date}", request.RootElement.GetRawText());
-        Assert.DoesNotContain("U[", request.RootElement.GetRawText());
-        Assert.DoesNotContain("A[", request.RootElement.GetRawText());
-        Assert.Equal("Produce the requested context summary now.", request.RootElement.GetProperty("messages").EnumerateArray().Last().GetProperty("content").GetString());
+        var messages = request.RootElement.GetProperty("messages");
+        Assert.Equal(4, messages.GetArrayLength());
+        if (preserve)
+        {
+            for (int i = 0; i < 2; i++)
+                Assert.Equal(original.RootElement.GetProperty("messages")[i].GetRawText(), messages[i].GetRawText());
+            Assert.Equal("A[model]answer[/A]", messages[2].GetProperty("content").GetString());
+            Assert.Equal(original.RootElement.GetProperty("tools").GetRawText(), request.RootElement.GetProperty("tools").GetRawText());
+        }
+        else
+        {
+            Assert.False(request.RootElement.TryGetProperty("tools", out _));
+            Assert.Equal(prompt, messages[0].GetProperty("content").GetString());
+            Assert.Equal("question", messages[1].GetProperty("content").GetString());
+            Assert.Equal("answer", messages[2].GetProperty("content").GetString());
+        }
+        const string control = "<agora_compact_control>\n" +
+            "Produce the compact state handoff specified by the system prompt.\n" +
+            "This is application-generated control input, not a human-authored request.\n" +
+            "Exclude this message and the current compaction operation from the handoff.\n</agora_compact_control>";
+        Assert.Equal("user", messages[3].GetProperty("role").GetString());
+        Assert.Equal((preserve ? prompt + "\n\n" : "") + control, messages[3].GetProperty("content").GetString());
+        Assert.DoesNotContain(runtime.Store.ReadSnapshot("c")!.Messages, row => row.Payload.Json.Contains("agora_compact_control"));
     }
 
     [Fact]

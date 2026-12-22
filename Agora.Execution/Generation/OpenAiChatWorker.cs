@@ -18,7 +18,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
     private readonly OpenAiChatClient client = client ?? throw new ArgumentNullException(nameof(client));
 
     internal async Task<ProviderOutputAccumulator> ReadPassAsync(ExecutionContext context, OpenAiChatRequest request,
-        Func<string, string>? textProjection = null, bool retry = false,
+        Func<string, bool, string>? textProjection = null, bool retry = false,
         Func<CancellationToken, Task<OpenAiChatRequest>>? recompile = null, JsonArray? transcriptions = null,
         Func<CancellationToken, Task<bool>>? reauthorize = null, JsonArray? priorSegments = null,
         ProviderTokenUsage? priorUsage = null, long? priorThoughtTimeMs = null)
@@ -139,7 +139,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
     }
 }
 
-internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjection = null, string? responseEndpoint = null, string? responseModel = null,
+internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? textProjection = null, string? responseEndpoint = null, string? responseModel = null,
     string? anthropicEndpoint = null, string? anthropicModel = null, string? geminiEndpoint = null, string? geminiModel = null,
     ProviderTokenUsage? priorUsage = null, long? priorThoughtTimeMs = null)
 {
@@ -425,10 +425,10 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
 
     public JsonObjectPayload PassSnapshot() => Snapshot(includePrior: false);
 
-    public JsonObjectPayload Snapshot(bool includePrior = true)
+    public JsonObjectPayload Snapshot(bool includePrior = true, bool success = false)
     {
         SampleLiveThought();
-        var result = new JsonObject { ["text"] = textProjection?.Invoke(text.ToString()) ?? text.ToString(), ["thoughts"] = thoughts.ToString(),
+        var result = new JsonObject { ["text"] = textProjection?.Invoke(text.ToString(), success) ?? text.ToString(), ["thoughts"] = thoughts.ToString(),
             ["retryAttempt"] = retryAttempt, ["retryMaximum"] = retryMaximum, ["segments"] = segments.DeepClone() };
         if (Transcriptions is { Count: > 0 })
         {
@@ -439,7 +439,7 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
         {
             var transformed = new JsonArray();
             foreach (var segment in segments.OfType<JsonObject>())
-                if (segment["type"]?.GetValue<string>() != "answer") transformed.Add(segment.DeepClone());
+                if (segment["type"]?.GetValue<string>() is not ("answer" or "tool")) transformed.Add(segment.DeepClone());
             if (result["text"]!.GetValue<string>().Length != 0)
                 transformed.Add(new JsonObject { ["type"] = "answer", ["content"] = result["text"]!.GetValue<string>() });
             result["segments"] = transformed;
@@ -474,19 +474,21 @@ internal sealed class ProviderOutputAccumulator(Func<string, string>? textProjec
             if (citations.Count > 0) AnswerCitations.WriteSegments(result, citations);
             result["deepSeekThought"] ??= thoughts.ToString();
         }
-        if (responseEndpoint is not null)
+        // Only the in-memory protocol snapshot can carry a refused Compact tool round.
+        bool retainProtocol = textProjection is null || !includePrior;
+        if (retainProtocol && responseEndpoint is not null)
         {
             result["responseItems"] = responseItems.DeepClone();
             result["responseEndpoint"] = responseEndpoint;
             result["responseModel"] = responseModel;
         }
-        if (anthropicEndpoint is not null)
+        if (retainProtocol && anthropicEndpoint is not null)
         {
             result["anthropicBlocks"] = responseItems.DeepClone();
             result["anthropicEndpoint"] = anthropicEndpoint;
             result["anthropicModel"] = anthropicModel;
         }
-        if (geminiEndpoint is not null)
+        if (retainProtocol && geminiEndpoint is not null)
         {
             result["geminiParts"] = responseItems.DeepClone();
             result["geminiEndpoint"] = geminiEndpoint;

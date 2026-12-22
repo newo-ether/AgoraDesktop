@@ -129,6 +129,8 @@ public sealed partial class DesktopRuntime
                         if (importedSettings is not null)
                         {
                             var plan = NativeSettingsArchive.Apply(root, importedSettings, selection.Settings == NativeImportStrategy.Replace, ResolvePrompt);
+                            // An explicit import after upgrade is a new user choice, even on a fresh install.
+                            if (root.ContainsKey("contextCompactPrompt")) root[CompactPromptMigration] = true;
                             warnings.AddRange(plan.Warnings);
                             if (font is not null) root["portableFontPath"] = font.Path;
                             else if (selection.Settings == NativeImportStrategy.Replace) root.Remove("portableFontPath");

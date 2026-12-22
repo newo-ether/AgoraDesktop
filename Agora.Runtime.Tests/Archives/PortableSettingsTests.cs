@@ -121,6 +121,22 @@ public sealed class PortableSettingsTests
         Assert.False(cleared.ContainsKey("defaultTemperature"));
     }
 
+    [Theory]
+    [InlineData(NativeImportStrategy.Merge)]
+    [InlineData(NativeImportStrategy.Replace)]
+    public async Task ExplicitCompactPromptImportOnNewInstallSurvivesRestart(NativeImportStrategy strategy)
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        Directory.CreateDirectory(paths.Root);
+        string file = Path.Combine(paths.Root, "compact.agora");
+        WriteArchive(file, """{"contextCompactPrompt":"imported instructions"}""");
+        using var archive = new NativeArchive(file, Token);
+        await using (var runtime = new DesktopRuntime(paths))
+            await runtime.ImportArchiveAsync(archive, new(NativeImportStrategy.Skip, Settings: strategy), Token);
+        await using var reopened = new DesktopRuntime(paths);
+        Assert.Equal("imported instructions", reopened.ReadContextOptions().Prompt);
+    }
+
     [Fact]
     public async Task MissingActivePromptIsExplicitlyReportedAndDoesNotBindToAnUnrelatedPrompt()
     {

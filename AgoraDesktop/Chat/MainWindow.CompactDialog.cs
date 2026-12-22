@@ -106,7 +106,7 @@ public partial class MainWindow
             {
                 var selected = _runtime.CompactConfiguration(configuration, model, preserve);
                 int keep = int.Parse(retain.Text!, CultureInfo.InvariantCulture);
-                _runtime.Settings.Update(root => { if (!preserve) root["contextCompactModel"] = model == configuration.Model ? null : model; root["contextCompactPrompt"] = prompt.Text; root["contextCompactRetainCount"] = keep; });
+                _runtime.SaveCompactDialog(prompt.Text!, keep, preserve, model == configuration.Model ? null : model);
                 result = new CompactOptions(selected, keep, prompt.Text!, preserve);
                 dialog.Dismiss("compact");
             }

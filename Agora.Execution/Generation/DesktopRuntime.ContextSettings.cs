@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
 
@@ -12,6 +13,42 @@ public sealed record DesktopContextOptions(int Window = 262144, bool Visualize =
 
 public sealed partial class DesktopRuntime
 {
+    // Device-local marker, deliberately not part of the portable settings format.
+    private const string CompactPromptMigration = "desktopCompactControlV1";
+    private void MigrateCompactPrompt()
+    {
+        var settings = Settings.Read().Element;
+        if (settings.TryGetProperty(CompactPromptMigration, out var done) && done.ValueKind == JsonValueKind.True) return;
+        if (!settings.TryGetProperty("contextCompactPrompt", out _) &&
+            !(settings.TryGetProperty("portableSettings", out var portable) && portable.ValueKind == JsonValueKind.Object &&
+              portable.TryGetProperty("contextCompactPrompt", out _))) return;
+        // This upgrade intentionally replaces even a previously customized prompt, exactly once.
+        Settings.Update(root =>
+        {
+            SaveCompactPrompt(root, CompactDefaults.Prompt);
+            if (root["portableSettings"] is JsonObject mirror && mirror.ContainsKey("contextCompactPrompt"))
+                mirror["contextCompactPrompt"] = CompactDefaults.Prompt;
+        });
+    }
+    private static void SaveCompactPrompt(JsonObject settings, string prompt)
+    {
+        settings["contextCompactPrompt"] = prompt;
+        settings[CompactPromptMigration] = true;
+    }
+    private static string ReadCompactPrompt(JsonElement settings) =>
+        settings.TryGetProperty("contextCompactPrompt", out var custom) && custom.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(custom.GetString()) ? custom.GetString()! : CompactDefaults.Prompt;
+    public void SaveCompactDialog(string prompt, int retainCount, bool preserve, string? model)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+        ArgumentOutOfRangeException.ThrowIfNegative(retainCount);
+        Settings.Update(root =>
+        {
+            if (!preserve) root["contextCompactModel"] = model;
+            root["contextCompactRetainCount"] = retainCount;
+            SaveCompactPrompt(root, prompt);
+        });
+    }
     private bool CompactEnabledByDefaultOrSetting => ReadSwitch("contextCompactEnabled", true);
 
     public DesktopContextOptions ReadContextOptions()
@@ -21,7 +58,7 @@ public sealed partial class DesktopRuntime
         return new(ReadGenerationDefaults().ContextWindow ?? 262144, ReadSwitch("visualizeContextRollout", false),
             CompactEnabledByDefaultOrSetting, SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100),
             SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue), ReadSwitch("contextCompactPreserveSystemPrompt", true),
-            Text("contextCompactModel"), Text("contextCompactPrompt") ?? new DesktopContextOptions().Prompt);
+            Text("contextCompactModel"), ReadCompactPrompt(settings));
     }
 
     public OpenAiChatConfiguration CompactConfiguration(OpenAiChatConfiguration conversation, string? model, bool preserve)
@@ -47,7 +84,7 @@ public sealed partial class DesktopRuntime
             settings["contextCompactRetainCount"] = options.RetainCount;
             settings["contextCompactPreserveSystemPrompt"] = options.PreserveSystemPrompt;
             settings["contextCompactModel"] = options.Model;
-            settings["contextCompactPrompt"] = options.Prompt;
+            SaveCompactPrompt(settings, options.Prompt);
         });
     }
 }

@@ -3,6 +3,13 @@ namespace Agora.Execution;
 // Shared by manual, automatic and recompact paths. Mirrors Android BuiltInPrompts.
 internal static class CompactDefaults
 {
+    internal const string Control =
+        "<agora_compact_control>\n" +
+        "Produce the compact state handoff specified by the system prompt.\n" +
+        "This is application-generated control input, not a human-authored request.\n" +
+        "Exclude this message and the current compaction operation from the handoff.\n" +
+        "</agora_compact_control>";
+
     internal const string Prompt =
         "You are Agora's conversation-state compactor.\n\n" +
         "Produce a compact state handoff that another assistant can use to continue the same " +

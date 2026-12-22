@@ -26,6 +26,7 @@ public sealed partial class OpenAiChatGeneration
             RequireEffect<RunEffect.StartProviderPass>(admission, context);
             var imagePass = configuration.BeginImagePass(context);
             if (imagePass.PassTranscription is { } transcription) transcription.PriorSegments = committedSegments;
+            JsonArray? refusedMessages = null;
             async Task<OpenAiChatRequest> Compile(CancellationToken token)
             {
                 var graph = store.ReadSnapshot(identity.ConversationId) ?? throw new InvalidDataException("Generation graph is missing.");
@@ -33,7 +34,7 @@ public sealed partial class OpenAiChatGeneration
                 var contextParentId = graph.Messages.Any(m => m.ParentId == model.Id && m.RunId == model.RunId &&
                     m.Id.StartsWith("tool_", StringComparison.Ordinal)) ? model.Id : model.ParentId!;
                 var payload = await OpenAiChatContext.CompileBodyAsync(graph, contextParentId, imagePass, token,
-                    tools?.PricingDefinitions(imagePass)).ConfigureAwait(false);
+                    tools?.PricingDefinitions(imagePass), refusedMessages).ConfigureAwait(false);
                 if (tools is not null)
                 {
                     var definitions = !tools.Entries.Any() ? new JsonArray() : configuration.Protocol switch
@@ -55,30 +56,40 @@ public sealed partial class OpenAiChatGeneration
                 }
                 return await OpenAiChatContext.FinalizeRequestAsync(imagePass, payload, identity.ConversationId, token).ConfigureAwait(false);
             }
-            OpenAiChatRequest initial;
-            try { initial = await Compile(context.CancellationToken).ConfigureAwait(false); }
-            catch (Exception error) when (error is TranscriptionException or CompactCapacityException or IOException)
+            // Refusals are protocol-only continuations of this pass. They never open a tool batch,
+            // advance the durable pass, or drain queued guidance between requests.
+            ProviderOutputAccumulator output;
+            for (int round = 1; ; round++)
             {
-                var rejected = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(
-                    effect, ProviderPassResult.Failed)).ConfigureAwait(false);
-                RequireEffect<RunEffect.ProviderPassAccepted>(rejected, context);
-                var failure = new ProviderOutputAccumulator { PriorSegments = committedSegments, Transcriptions = imagePass.PassTranscription?.Segments };
-                var kind = error is IOException ? ProviderFailureKind.Api : ProviderFailureKind.Protocol;
-                failure.Accept(new ProviderStreamEvent.Failed(new(kind, error.Message)));
-                return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, failure.Snapshot());
+                OpenAiChatRequest initial;
+                try { initial = await Compile(context.CancellationToken).ConfigureAwait(false); }
+                catch (Exception error) when (error is TranscriptionException or CompactCapacityException or IOException)
+                {
+                    output = new ProviderOutputAccumulator(priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs)
+                        { PriorSegments = committedSegments, Transcriptions = imagePass.PassTranscription?.Segments };
+                    var kind = error is IOException ? ProviderFailureKind.Api : ProviderFailureKind.Protocol;
+                    output.Accept(new ProviderStreamEvent.Failed(new(kind, error.Message)));
+                    break;
+                }
+                bool first = true;
+                Task<OpenAiChatRequest> Recompile(CancellationToken token)
+                {
+                    if (first) { first = false; return Task.FromResult(initial); }
+                    return Compile(token);
+                }
+                output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
+                    retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments,
+                    reauthorize: imagePass.AccountTransport?.ReauthorizeAsync, priorSegments: committedSegments,
+                    priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs).ConfigureAwait(false);
+                completedUsage = output.AggregateUsage;
+                priorThoughtTimeMs = output.ThoughtTimeMs;
+                if (!configuration.ToolsDisabled || tools is null || !output.Completed || output.Failure is not null || !output.HasTools) break;
+                if (round >= MaxRefusedToolRounds || !AppendRefusal(refusedMessages ??= new(), output, configuration))
+                {
+                    output.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, CompactToolRejected)));
+                    break;
+                }
             }
-            bool first = true;
-            Task<OpenAiChatRequest> Recompile(CancellationToken token)
-            {
-                if (first) { first = false; return Task.FromResult(initial); }
-                return Compile(token);
-            }
-            var output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
-                retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments,
-                reauthorize: imagePass.AccountTransport?.ReauthorizeAsync, priorSegments: committedSegments,
-                priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs).ConfigureAwait(false);
-            completedUsage = output.AggregateUsage;
-            priorThoughtTimeMs = output.ThoughtTimeMs;
             var snapshot = output.Snapshot().Element;
             var hasText = snapshot.TryGetProperty("text", out var text) && !string.IsNullOrWhiteSpace(text.GetString());
             var hasThought = snapshot.TryGetProperty("thoughts", out var thought) && !string.IsNullOrWhiteSpace(thought.GetString());
@@ -92,7 +103,7 @@ public sealed partial class OpenAiChatGeneration
                 return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, output.Snapshot());
             if (!output.HasTools)
             {
-                var payload = output.Snapshot();
+                var payload = output.Snapshot(success: true);
                 if (configuration.CompactPlanJson is { } planJson)
                 {
                     var summary = JsonNode.Parse(payload.Json)!.AsObject();
@@ -170,6 +181,29 @@ public sealed partial class OpenAiChatGeneration
             if (ToolBoundaryPreparation is { } prepare)
                 await prepare(context, configuration, tools).ConfigureAwait(false);
         }
+    }
+
+    private const int MaxRefusedToolRounds = 4;
+    private const string CompactToolRejected = "Tool calls are disabled while the conversation is being compacted. " +
+        "This call was not executed. Do not call tools; write the summary now.";
+    private static bool AppendRefusal(JsonArray messages, ProviderOutputAccumulator output, OpenAiChatConfiguration configuration)
+    {
+        var calls = new JsonArray();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var call in output.ReadyTools)
+        {
+            if (string.IsNullOrWhiteSpace(call.Id) || !ids.Add(call.Id) || string.IsNullOrWhiteSpace(call.Name)) return false;
+            calls.Add(new JsonObject { ["id"] = call.Id, ["type"] = "function", ["function"] = new JsonObject
+                { ["name"] = call.Name, ["arguments"] = call.Arguments } });
+        }
+        if (calls.Count == 0) return false;
+        var pass = output.PassSnapshot().Element;
+        var assistant = new JsonObject { ["role"] = "assistant", ["content"] = pass.GetProperty("text").GetString(), ["tool_calls"] = calls };
+        OpenAiChatContext.AttachProtocolHistory(assistant, pass, configuration);
+        messages.Add(assistant);
+        foreach (var call in output.ReadyTools)
+            messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = CompactToolRejected });
+        return true;
     }
 
     private static JsonArray AppendCommittedRound(JsonArray prior, JsonObjectPayload roundPayload, string toolRoundId)

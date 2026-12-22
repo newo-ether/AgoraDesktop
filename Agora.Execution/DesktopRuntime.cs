@@ -45,6 +45,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         Paths = paths ?? throw new ArgumentNullException(nameof(paths));
         Directory.CreateDirectory(paths.Root);
         Settings = new DesktopSettingsStore(paths);
+        MigrateCompactPrompt();
         InitializeInstructions();
         ShellJobs = new LocalShellJobs(paths.Root);
         ShellConfirmation = new ShellConfirmationController(() => ShellConfirmEnabled);

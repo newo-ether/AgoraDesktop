@@ -35,7 +35,7 @@ public sealed class CompactRuntimeTests
         await (await runtime.SendAsync("c", "original input", configuration, token: token))!.Completion.WaitAsync(token);
         await server.NextRequestAsync(token);
         compactMode = true;
-        var run = await runtime.CompactAsync("c", configuration, retainCount: 0, token: token);
+        var run = await runtime.CompactAsync("c", configuration, retainCount: 2, token: token);
         await server.NextRequestAsync(token);
         Assert.Null(await runtime.CompactAsync("c", configuration, token: token));
         var session = runtime.Host.OpenConversation("c");
@@ -51,6 +51,7 @@ public sealed class CompactRuntimeTests
         var raw = capsule.Payload.Element.GetProperty("text").GetString();
         Assert.DoesNotContain("<context_summary>", raw);
         Assert.DoesNotContain("</context_", raw);
+        Assert.DoesNotContain("Recent messages", raw);
         if (!stop) Assert.Equal("", raw);
         var context = await OpenAiChatContext.CompileAsync(graph, capsule.Id, configuration, token);
         Assert.Contains("original input", context.Payload.GetRawText());
@@ -58,6 +59,28 @@ public sealed class CompactRuntimeTests
         var retained = await runtime.RetainedContextMessageIdsAsync("c", configuration, token);
         Assert.All(graph.Messages.Where(row => row.Id != capsule.Id), row => Assert.Contains(row.Id, retained));
         Assert.DoesNotContain(capsule.Id, retained);
+    }
+
+    [Fact]
+    public void StreamingStripsOnlySummaryWrappersAndDefersRetentionUntilSuccess()
+    {
+        const string partial = "  <context_summary>\r\n    code  \r\n</context_s";
+        Assert.Equal("    code  ", DesktopRuntime.CompactText(partial, false, "tail"));
+        Assert.Equal("", DesktopRuntime.CompactText("<context_s", false, "tail"));
+        Assert.Equal("  plain  ", DesktopRuntime.CompactText("  plain  ", false, "tail"));
+        Assert.Equal("code\n\n--- Recent messages (verbatim) ---\n\ntail", DesktopRuntime.CompactText(partial + "ummary>  ", true, "tail"));
+        Assert.Equal("", DesktopRuntime.CompactText("<context_summary></context_summary>", true, "tail"));
+    }
+
+    [Fact]
+    public void RetentionLabelsMultipleCallsAndCountsImagesWithoutLeakingPaths()
+    {
+        static StoredMessage Row(string id, string json) => new(id, "c", "p", "r", 1,
+            StoredMessageRole.Model, StoredMessageStatus.Success, 1, payload: new JsonObjectPayload(json));
+        var calls = Row("tool_1", """{"segments":[{"type":"tool","toolName":"one","toolArgs":"{}"},{"type":"tool","toolName":" ","toolArgs":"args"}],"images":["private1","private2"]}""");
+        Assert.Equal("[Assistant tool request: one]\n{}\n\n[Assistant tool request: unknown]\nargs\n[Attached images: 2]",
+            DesktopRuntime.RetainedMessage(calls));
+        Assert.Equal("[Tool result]\nlegacy", DesktopRuntime.RetainedMessage(Row("result_1", """{"text":"legacy"}""")));
     }
 
     [Theory]
@@ -83,7 +106,8 @@ public sealed class CompactRuntimeTests
         Assert.Equal(RunStatus.Completed, (await run.Completion.WaitAsync(token)).Status);
         Assert.Contains("short input", (await server.NextRequestAsync(token)).Body);
         var row = Assert.Single(runtime.Store.ReadSnapshot("c")!.Messages, m => m.Id.StartsWith("compact_", StringComparison.Ordinal));
-        Assert.Equal(keep > 0, row.Payload.Element.GetProperty("text").GetString()!.Contains("short input"));
+        Assert.Equal(keep > 0 ? "reply\n\n--- Recent messages (verbatim) ---\n\n[User]\nshort input\n\n[Assistant]\nreply" : "reply",
+            row.Payload.Element.GetProperty("text").GetString());
     }
 
     [Fact]

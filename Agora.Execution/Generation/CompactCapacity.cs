@@ -70,10 +70,10 @@ public sealed partial class OpenAiChatConfiguration
     internal string? CatalogProvider { get; init; }
     internal int? CompactInputLimit { get; set; }
 
-    internal void CheckCompactCapacity(JsonElement chat, JsonElement? definitions)
+    internal void CheckCompactCapacity(JsonElement chat, JsonElement? definitions, int trailingMessages = 0)
     {
         if (CompactInputLimit is not { } limit) return;
-        int estimate = ContextTokenEstimate.Measure(chat, definitions, ApiModel, InitialUserPrompt != null).Total;
+        int estimate = ContextTokenEstimate.Measure(chat, definitions, ApiModel, InitialUserPrompt != null, trailingMessages).Total;
         if (estimate > limit)
             throw new CompactCapacityException(estimate, limit);
     }

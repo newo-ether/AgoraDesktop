@@ -21,7 +21,7 @@ public static class ContextTokenEstimate
 
     internal static int Margin(long tokens) => (int)Math.Min(int.MaxValue, (tokens * 11 + 9) / 10);
 
-    internal static Estimate Measure(JsonElement payload, JsonElement? tools, string? model, bool initialUserPrompt = false)
+    internal static Estimate Measure(JsonElement payload, JsonElement? tools, string? model, bool initialUserPrompt = false, int trailingMessages = 0)
     {
         var costs = ModelTokenCosts.For("provider:" + model);
         var messages = payload.GetProperty(payload.TryGetProperty("messages", out _) ? "messages" : "input");
@@ -40,7 +40,7 @@ public static class ContextTokenEstimate
                     if (Text(call, "id") is { Length: > 0 } id) pending[id] = Function(call.GetProperty("function"));
             if (Text(message, "role") == "tool" && pending.Remove(Text(message, "tool_call_id"), out long request))
                 raw += request;
-            if (Text(message, "role") is "system" or "developer" || (initialUserPrompt && index == rows.Length - 1))
+            if (Text(message, "role") is "system" or "developer" || (initialUserPrompt && index == rows.Length - 1 - trailingMessages))
                 prompt += raw;
             else rows[index] = raw;
             index++;

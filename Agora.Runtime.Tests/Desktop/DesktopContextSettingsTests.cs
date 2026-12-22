@@ -36,6 +36,47 @@ public sealed class DesktopContextSettingsTests
         Assert.True(usage.CompactEnabled);
     }
 
+    [Theory]
+    [InlineData("legacy custom prompt")]
+    [InlineData("  ")]
+    public async Task UpgradeResetsOnlyCompactPromptOnceAndKeepsLaterEdits(string previous)
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        new DesktopSettingsStore(paths).Update(root =>
+        {
+            root["contextCompactPrompt"] = previous;
+            root["contextCompactRetainCount"] = 5;
+            root["contextCompactPreserveSystemPrompt"] = false;
+            root["contextCompactModel"] = "saved";
+            root["other"] = 42;
+        });
+        await using (var runtime = new DesktopRuntime(paths))
+        {
+            Assert.Equal(new DesktopContextOptions(RetainCount: 5, PreserveSystemPrompt: false, Model: "saved"), runtime.ReadContextOptions());
+            var settings = runtime.Settings.Read();
+            Assert.Equal(CompactDefaults.Prompt, settings.Element.GetProperty("contextCompactPrompt").GetString());
+            Assert.Equal(42, settings.Element.GetProperty("other").GetInt32());
+            var captured = NativeSettingsArchive.Capture(System.Text.Json.Nodes.JsonNode.Parse(settings.Json)!.AsObject());
+            Assert.Equal(CompactDefaults.Prompt, captured.Values["contextCompactPrompt"]!.GetValue<string>());
+            Assert.False(captured.Values.ContainsKey("desktopCompactControlV1"));
+            runtime.Settings.Update(root => root["contextCompactPrompt"] = "after upgrade");
+        }
+        await using var reopened = new DesktopRuntime(paths);
+        Assert.Equal("after upgrade", reopened.ReadContextOptions().Prompt);
+        reopened.Settings.Update(root => root["contextCompactPrompt"] = " \n");
+        Assert.Equal(CompactDefaults.Prompt, reopened.ReadContextOptions().Prompt);
+    }
+
+    [Fact]
+    public async Task FirstManualCompactOnFreshInstallSurvivesRestart()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using (var runtime = new DesktopRuntime(paths))
+            runtime.SaveCompactDialog("new custom", 4, true, null);
+        await using var reopened = new DesktopRuntime(paths);
+        Assert.Equal(new DesktopContextOptions(RetainCount: 4, Prompt: "new custom"), reopened.ReadContextOptions());
+    }
+
     [Fact]
     public async Task InvalidContextDraftNeverMutatesSettings()
     {

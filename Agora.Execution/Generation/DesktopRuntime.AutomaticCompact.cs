@@ -22,8 +22,7 @@ public sealed partial class DesktopRuntime
         var estimate = ContextTokenEstimate.Measure(JsonSerializer.SerializeToElement(new { messages }),
             Tools(conversationId, configuration).PricingDefinitions(configuration), resolved.ApiModel, resolved.InitialUserPrompt != null);
         if (estimate.Total < (budget * (long)threshold + 99) / 100) return null;
-        var prompt = settings.TryGetProperty("contextCompactPrompt", out var custom) && custom.ValueKind == JsonValueKind.String
-            ? custom.GetString()! : CompactDefaults.Prompt;
+        var prompt = ReadCompactPrompt(settings);
         var model = settings.TryGetProperty("contextCompactModel", out var compactModel) && compactModel.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(compactModel.GetString()) ? compactModel.GetString()! : configuration.Model;
         var preserve = ReadSwitch("contextCompactPreserveSystemPrompt", true);

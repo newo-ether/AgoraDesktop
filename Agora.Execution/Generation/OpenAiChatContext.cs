@@ -15,13 +15,25 @@ public static partial class OpenAiChatContext
     }
 
     internal static async Task<JsonObject> CompileBodyAsync(DurableGraphSnapshot graph, string parentMessageId,
-        OpenAiChatConfiguration configuration, CancellationToken cancellationToken = default, JsonElement? toolDefinitions = null)
+        OpenAiChatConfiguration configuration, CancellationToken cancellationToken = default, JsonElement? toolDefinitions = null,
+        JsonArray? refusedMessages = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(configuration);
         var messages = await CompileMessagesAsync(graph, parentMessageId, configuration, cancellationToken).ConfigureAwait(false);
         TrimRequestMessages(messages, configuration, toolDefinitions);
+        if (refusedMessages is not null)
+            foreach (var message in refusedMessages) messages.Add(message!.DeepClone());
         var body = JsonNode.Parse(configuration.Options.Json)!.AsObject();
+        if (configuration.ToolsDisabled)
+        {
+            // Tool declarations for Compact may only come from the local registry below.
+            body.Remove("tools");
+            body.Remove("tool_choice");
+            body.Remove("parallel_tool_calls");
+            body.Remove("functions");
+            body.Remove("function_call");
+        }
         body["model"] = configuration.ApiModel;
         body["stream"] = true;
         body["messages"] = messages;
@@ -30,7 +42,7 @@ public static partial class OpenAiChatContext
             body["stream_options"] = new JsonObject { ["include_usage"] = true };
         var chat = JsonSerializer.SerializeToElement(body);
         // Transcription and tool results can change the compiled input after admission.
-        configuration.CheckCompactCapacity(chat, toolDefinitions);
+        configuration.CheckCompactCapacity(chat, toolDefinitions, refusedMessages?.Count ?? 0);
         return JsonNode.Parse(configuration.CompilePayload(chat).GetRawText())!.AsObject();
     }
 
@@ -319,6 +331,10 @@ public static partial class OpenAiChatContext
     private static void AttachProtocolHistory(JsonObject message, StoredMessage row, OpenAiChatConfiguration configuration)
     {
         if (row.Role != StoredMessageRole.Model || row.Status != StoredMessageStatus.Success) return;
+        AttachProtocolHistory(message, row.Payload.Element, configuration);
+    }
+    internal static void AttachProtocolHistory(JsonObject message, JsonElement payload, OpenAiChatConfiguration configuration)
+    {
         var (itemsName, endpointName, modelName, target) = configuration.Protocol switch
         {
             ProviderProtocol.OpenAiResponses => ("responseItems", "responseEndpoint", "responseModel", "agora_response_items"),
@@ -326,7 +342,6 @@ public static partial class OpenAiChatContext
             ProviderProtocol.Gemini => ("geminiParts", "geminiEndpoint", "geminiModel", "agora_gemini_parts"),
             _ => ("", "", "", "")
         };
-        var payload = row.Payload.Element;
         if (configuration.ReplayReasoning && configuration.Protocol == ProviderProtocol.OpenAiChat)
             message["reasoning_content"] = Text(payload, "thoughts");
         if (configuration.SupportsDeepSeekSearch && Text(payload, "deepSeekEndpoint") == configuration.Endpoint.AbsoluteUri &&
@@ -366,7 +381,7 @@ public static partial class OpenAiChatContext
     private static bool IsCompact(StoredMessage message) => message.Id.StartsWith("compact_", StringComparison.Ordinal);
     private static string Text(JsonElement value, string name) => value.TryGetProperty(name, out var field) &&
         field.ValueKind == JsonValueKind.String ? field.GetString()! : "";
-    private static IEnumerable<JsonElement> ToolSegments(JsonElement payload) =>
+    internal static IEnumerable<JsonElement> ToolSegments(JsonElement payload) =>
         payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
             ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object && Text(s, "type") == "tool").ToArray() : [];
     private static bool HasRichProtocolItems(JsonObject value) => value.ContainsKey("agora_response_items") ||

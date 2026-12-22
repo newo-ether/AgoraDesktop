@@ -17,14 +17,19 @@ public sealed class ToolBoundaryTests
         finish_reason = "tool_calls"
     } } }) + "\n\ndata: [DONE]\n\n";
 
-    [Fact]
-    public async Task PreservedCompactAdvertisesLocalToolsButCannotExecuteThem()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PreservedCompactRefusesToolsInMemoryAndStopsAfterFourRounds(bool recovers)
     {
         var compacting = false;
+        int attempts = 0;
         await using var server = new LoopbackProviderServer(async (stream, token) =>
         {
             await LoopbackProviderServer.HeadersAsync(stream, token);
-            await LoopbackProviderServer.WriteAsync(stream, compacting ? ToolReply : Answer, token);
+            int round = compacting ? Interlocked.Increment(ref attempts) : 0;
+            var reply = round == 0 || recovers && round == 2 ? Answer : ToolReply.Replace("boundary-tool", "refused-" + round);
+            await LoopbackProviderServer.WriteAsync(stream, reply, token);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
@@ -37,9 +42,23 @@ public sealed class ToolBoundaryTests
         var compact = await runtime.CompactAsync("c", config, 0, preserveSystemPrompt: true, token: Token);
         var result = await compact!.Completion.WaitAsync(Token);
         Assert.Contains("memory_create", (await server.NextRequestAsync(Token)).Body);
-        Assert.Equal(RunStatus.Failed, result.Status);
+        Assert.Equal(recovers ? RunStatus.Completed : RunStatus.Failed, result.Status);
         Assert.Empty(runtime.Memories.List());
-        Assert.Equal(2, server.RequestCount);
+        Assert.Equal(recovers ? 3 : 5, server.RequestCount);
+        for (int i = 1; i < attempts; i++)
+        {
+            using var next = JsonDocument.Parse((await server.NextRequestAsync(Token)).Body);
+            var messages = next.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+            Assert.Single(messages, m => m.GetRawText().Contains("agora_compact_control"));
+            Assert.Equal(i, messages.Count(m => m.GetProperty("role").GetString() == "tool"));
+            Assert.Equal("refused-" + i, messages[^2].GetProperty("tool_calls")[0].GetProperty("id").GetString());
+            Assert.Equal("refused-" + i, messages[^1].GetProperty("tool_call_id").GetString());
+            Assert.Contains("This call was not executed.", messages[^1].GetProperty("content").GetString());
+        }
+        var graph = runtime.Store.ReadSnapshot("c")!;
+        Assert.Equal(3, graph.Messages.Count);
+        Assert.DoesNotContain(graph.Messages, m => m.Payload.Json.Contains("refused-"));
+        if (recovers) Assert.Equal("answer", graph.Messages.Single(m => m.Id.StartsWith("compact_", StringComparison.Ordinal)).Payload.Element.GetProperty("text").GetString());
     }
 
     [Theory]
@@ -96,7 +115,7 @@ public sealed class ToolBoundaryTests
             root["contextCompactEnabled"] = true;
             root["contextCompactPreserveSystemPrompt"] = preserve;
             root["contextTokenBudget"] = 4096;
-            root["contextCompactRetainCount"] = 2;
+            root["contextCompactRetainCount"] = 1; // The cut is inside the tool round.
         });
         if (outcome == "launch") session.BeforeAdmissionCommit = () => throw new IOException("compact launch fault");
         toolRelease.TrySetResult();
@@ -122,6 +141,14 @@ public sealed class ToolBoundaryTests
             (outcome != "success" || await session.PendingGuidanceCountAsync() == 0));
         var graph = runtime.Store.ReadSnapshot("c")!;
         Assert.Equal("saved", runtime.Memories.Read("boundary.md"));
+        if (outcome == "success")
+        {
+            var text = graph.Messages.Single(m => m.Id.StartsWith("compact_", StringComparison.Ordinal)).Payload.Element.GetProperty("text").GetString();
+            Assert.Contains("[Assistant tool request: memory_create]\n{", text);
+            Assert.Contains("[Tool result: memory_create]\n", text);
+            Assert.DoesNotContain("toolCallId", text);
+            Assert.DoesNotContain("tool origin", text);
+        }
         Assert.Equal(outcome == "success" ? 0 : 1, await session.PendingGuidanceCountAsync());
         Assert.Equal(outcome == "launch" ? 3 : outcome == "success" ? 5 : 4, graph.Runs.Count);
         Assert.Equal(outcome == "success" && queue ? 1 : 0,

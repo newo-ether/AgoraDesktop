@@ -43,7 +43,8 @@ public static partial class OpenAiChatContext
             {
                 // Resolve after sync/import, so provider text never stores a sender-specific path.
                 string path = Text(item, "originalUri");
-                text += !configuration.ToolsDisabled && configuration.LocalFilesAvailable?.Invoke() == true &&
+                // Preserved Compact keeps ordinary attachment references but cannot execute tools.
+                text += configuration.LocalFilesAvailable?.Invoke() == true &&
                     configuration.MediaRoot is { } root && SqliteConversationStore.IsManagedAttachment(path, root)
                     ? "\n\n--- File ---\n" + JsonSerializer.Serialize(new
                     {

@@ -44,12 +44,16 @@ public sealed class AutomaticCompactTests
             root["contextCompactEnabled"] = true;
             root["contextTokenBudget"] = 4096;
             root["contextCompactRetainCount"] = 2;
+            root["contextCompactPrompt"] = "  \n\t";
         });
         mode = 1;
         var receipt = await runtime.SendOrQueueAsync("c", "trigger exactly once", config, token);
         Assert.True(receipt.Queued);
         var compactWire = await server.NextRequestAsync(token);
         Assert.DoesNotContain("trigger exactly once", compactWire.Body);
+        using var request = System.Text.Json.JsonDocument.Parse(compactWire.Body);
+        Assert.Equal(CompactDefaults.Prompt + "\n\n" + CompactDefaults.Control,
+            request.RootElement.GetProperty("messages").EnumerateArray().Last().GetProperty("content").GetString());
         var inFlight = runtime.Store.ReadSnapshot("c")!;
         Assert.Equal(before.Messages.Count + 1, inFlight.Messages.Count);
         Assert.Equal(before.Conversation.LastUpdated, inFlight.Conversation.LastUpdated);
