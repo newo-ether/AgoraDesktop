@@ -95,7 +95,7 @@ public sealed class WebInfoItem : MaterialButton
         string state = segment.TryGetProperty("toolState", out var property) ? property.GetString() ?? "" : "";
         bool crossfade = tool && _state is not null && _state != state;
         string flat = summary.Replace('\n', ' ');
-        if (transcription && flat.Length == 0) flat = "Image transcription is empty.";
+        if (transcription && flat.Length == 0) flat = UiText.Get("Image transcription is empty.");
         if (!tool && !transcription && streaming)
         {
             var points = flat.EnumerateRunes().ToArray();

@@ -27,7 +27,7 @@ public sealed class WebBranchSelector : Border
                 RenderTransformOrigin = RelativePoint.Center };
             if (previous) icon.RenderTransform = new RotateTransform(180);
             var button = MaterialControls.IconButton(previous ? "PreviousBranch" : "NextBranch",
-                previous ? "Previous branch" : "Next branch", icon, 24);
+                previous ? UiText.Get("Previous branch") : UiText.Get("Next branch"), icon, 24);
             int destination = index + (previous ? -1 : 1);
             button.IsEnabled = enabled && destination >= 0 && destination < count;
             button.Tag = id;

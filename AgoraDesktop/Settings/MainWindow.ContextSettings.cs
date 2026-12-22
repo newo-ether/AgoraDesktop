@@ -79,7 +79,7 @@ public partial class MainWindow
 
     private async Task PickCompactSettingModelAsync()
     {
-        var dialog = new WebPageDialog("Select Compact Model", ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get("Select Compact Model"), ReducedMotion);
         var models = _runtime.ReadChatModels(null).Choices.Select(m => m.Reference.Prefixed).ToHashSet(StringComparer.Ordinal);
         var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = _runtime.ReadModelNames();

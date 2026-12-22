@@ -34,9 +34,9 @@ internal sealed class DesktopSettingsSlider : Border
         {
             resetButton = new MaterialButton { Name = name + "Reset", Classes = { "textAction" }, Padding = new Thickness(0),
                 MinHeight = 0, VerticalAlignment = VerticalAlignment.Center,
-                Content = new TextBlock { Text = "Reset", FontSize = 12, LineHeight = 20 } };
+                Content = new TextBlock { Text = UiText.Get("Reset"), FontSize = 12, LineHeight = 20 } };
             resetButton.Bind(Button.ForegroundProperty, this.GetResourceObservable("CardInk"));
-            AutomationProperties.SetName(resetButton, "Reset " + title);
+            AutomationProperties.SetName(resetButton, UiText.Format("Reset %1$s", title));
             resetButton.Click += (_, _) => { pending = false; reset(); };
             Grid.SetColumn(resetButton, 4); header.Children.Add(resetButton);
         }
@@ -48,7 +48,7 @@ internal sealed class DesktopSettingsSlider : Border
         void Feedback()
         {
             bool explicitValue = specified?.Invoke(Input.Value) ?? true;
-            label.Text = explicitValue ? format(Input.Value) : "Not specified";
+            label.Text = explicitValue ? format(Input.Value) : UiText.Get("Not specified");
             label.FontSize = explicitValue ? 13 : 12;
             label.FontWeight = explicitValue ? FontWeight.Bold : FontWeight.Normal;
             label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(explicitValue ? "Primary" : "PlaceholderInk"));

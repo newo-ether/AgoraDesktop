@@ -37,7 +37,7 @@ public partial class MainWindow
                 Classes = { "attachmentThumbnail" }, IsEnabled = !item.Unavailable && (index >= 0 || item.Type == "file" && item.Text is not null),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
             thumbnail.Bind(ForegroundProperty, this.GetResourceObservable("OnPrimaryContainer"));
-            AutomationProperties.SetName(thumbnail, item.Name.Length == 0 ? "Attachments" : item.Name);
+            AutomationProperties.SetName(thumbnail, item.Name.Length == 0 ? UiText.Get("Attachments") : item.Name);
             var frame = new Border { CornerRadius = new CornerRadius(15), ClipToBounds = true };
             frame.Bind(BackgroundProperty, this.GetResourceObservable("Selection"));
             if (!item.Unavailable && item.Type == "file")

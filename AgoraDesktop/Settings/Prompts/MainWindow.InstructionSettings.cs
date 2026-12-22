@@ -83,7 +83,7 @@ public partial class MainWindow
             var loading = new Border { MinHeight = 64, Child = new WebCircularProgress(20, 2, ReducedMotion)
                 { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             loading.Bind(Border.BackgroundProperty, this.GetResourceObservable("Tonal1"));
-            var add = DesktopSettingsPage.Add("InstructionAdd", skills ? "Add Skill" : "Add Memory", () => { });
+            var add = DesktopSettingsPage.Add("InstructionAdd", skills ? UiText.Get("Add Skill") : UiText.Get("Add Memory"), () => { });
             add.IsEnabled = false;
             page.Body.Children.Add(DesktopSettingsPage.Group(skills ? "Saved Skills" : "Saved Memories", loading, add));
         }
@@ -103,9 +103,9 @@ public partial class MainWindow
             page.Body.Children.RemoveRange(1, page.Body.Children.Count - 1);
             if (!skills)
             {
-                string summary = string.IsNullOrWhiteSpace(loaded.Active) ? "No active memory set. The model will remember this across all conversations."
+                string summary = string.IsNullOrWhiteSpace(loaded.Active) ? UiText.Get("No active memory set. The model will remember this across all conversations.")
                     : loaded.Active[..Math.Min(100, loaded.Active.Length)] + (loaded.Active.Length > 100 ? "..." : "");
-                page.Body.Children.Add(DesktopSettingsPage.Group("Active Memory", DesktopSettingsPage.Row("InstructionActiveMemory", "Active Memory Context", summary,
+                page.Body.Children.Add(DesktopSettingsPage.Group("Active Memory", DesktopSettingsPage.Row("InstructionActiveMemory", UiText.Get("Active Memory Context"), summary,
                     ContextSettingsIcon, async () => await EditInstructionAsync(false, "active_memory.md", true))));
             }
             var rows = new List<Control>();
@@ -121,7 +121,7 @@ public partial class MainWindow
                 var menu = MaterialControls.IconButton("InstructionFileMenu", UiText.Get("More"), ChatIcon(RoundedIcons.MoreVert, 24), 48);
                 menu.Bind(Button.ForegroundProperty, this.GetResourceObservable("Muted"));
                 menu.Tag = file.Name;
-                Avalonia.Automation.AutomationProperties.SetName(menu, UiText.Get("More") + " " + file.Name);
+                Avalonia.Automation.AutomationProperties.SetName(menu, UiText.Format("More %1$s", file.Name));
                 menu.Click += (_, e) =>
                 {
                     e.Handled = true;
@@ -142,7 +142,7 @@ public partial class MainWindow
                 }
                 else { row.Tag = file.Name; rows.Add(row); }
             }
-            rows.Add(DesktopSettingsPage.Add("InstructionAdd", skills ? "Add Skill" : "Add Memory", async () =>
+            rows.Add(DesktopSettingsPage.Add("InstructionAdd", skills ? UiText.Get("Add Skill") : UiText.Get("Add Memory"), async () =>
             {
                 if (skills) await AddSkillAsync(); else await EditInstructionAsync(false, null);
             }));
@@ -176,7 +176,7 @@ public partial class MainWindow
             var fields = new StackPanel { Spacing = skills ? 4 : 12 };
             if (active)
             {
-                var note = new TextBlock { Text = "This content is included in every API call. Write facts, preferences, or context the model should always remember.",
+                var note = new TextBlock { Text = UiText.Get("This content is included in every API call. Write facts, preferences, or context the model should always remember."),
                     FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap };
                 note.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("SubtitleInk"));
                 fields.Children.Add(note);
@@ -205,8 +205,8 @@ public partial class MainWindow
                 fields.Children.Add(field); return input;
             }
             var fileName = active ? null : Field("InstructionName", expected?.Name[..^3], skills ? "File name" : "Title");
-            var description = active ? null : Field("InstructionDescription", expected?.Description, "Description");
-            var content = Field("InstructionContent", expected?.Content, skills ? "Instructions" : "Content", true);
+            var description = active ? null : Field("InstructionDescription", expected?.Description, UiText.Get("Description"));
+            var content = Field("InstructionContent", expected?.Content, skills ? UiText.Get("Instructions") : UiText.Get("Content"), true);
             var errorText = new TextBlock { Name = "InstructionEditorError", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap, IsVisible = false };
             errorText.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Error")); fields.Children.Add(errorText);
             var viewport = new ScrollViewer { Content = fields, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };

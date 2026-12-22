@@ -20,7 +20,7 @@ public partial class MainWindow
         string id = _conversationId;
         var defaults = _runtime.ReadGenerationDefaults();
         var draft = _runtime.ReadGenerationParameters(id);
-        var dialog = new WebPageDialog("Advanced Settings", ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get("Advanced Settings"), ReducedMotion);
         var fields = new StackPanel { Name = "AdvancedParameters", Spacing = 0 };
         var viewport = new ScrollViewer { Name = "AdvancedViewport", Content = fields,
             MaxHeight = Math.Max(0, ClientSize.Height - 230), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
@@ -41,7 +41,7 @@ public partial class MainWindow
             };
         }
         Action[] refresh = new Action[6];
-        string[] labels = ["Context Window", "Temperature", "Max Tokens", "Top P", "Frequency Penalty", "Presence Penalty"];
+        string[] labels = [UiText.Get("Context Window"), UiText.Get("Temperature"), UiText.Get("Max Tokens"), UiText.Get("Top P"), UiText.Get("Frequency Penalty"), UiText.Get("Presence Penalty")];
         for (int index = 0; index < labels.Length; index++)
         {
             int field = index;
@@ -53,9 +53,9 @@ public partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             var valueLabel = new TextBlock { Name = "AdvancedValue_" + key, FontSize = 11, LineHeight = 15, VerticalAlignment = VerticalAlignment.Center };
             var reset = new MaterialButton { Name = "AdvancedReset_" + key, Classes = { "textAction" }, Padding = new Thickness(0), MinHeight = 0,
-                CornerRadius = new CornerRadius(0), Content = new TextBlock { Text = "Reset", FontSize = 11, LineHeight = 15, FontWeight = FontWeight.Medium } };
+                CornerRadius = new CornerRadius(0), Content = new TextBlock { Text = UiText.Get("Reset"), FontSize = 11, LineHeight = 15, FontWeight = FontWeight.Medium } };
             reset.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
-            AutomationProperties.SetName(reset, "Reset " + labels[index]);
+            AutomationProperties.SetName(reset, UiText.Format("Reset %1$s", labels[index]));
             header.Children.Add(label); Grid.SetColumn(valueLabel, 2); header.Children.Add(valueLabel); Grid.SetColumn(reset, 4); header.Children.Add(reset);
             var slider = new WebRangeSlider(presets is not null, ReducedMotion) { Name = "AdvancedSlider_" + key,
                 Minimum = presets is not null ? 0 : index is 1 or 3 ? 0 : -2,
@@ -67,7 +67,7 @@ public partial class MainWindow
                 updating = true;
                 var own = Read(draft, field);
                 var value = own ?? Read(defaults, field);
-                valueLabel.Text = value is null ? "Not specified" : field == 0 ? ContextUsage.CompactLabel((int)value)
+                valueLabel.Text = value is null ? UiText.Get("Not specified") : field == 0 ? ContextUsage.CompactLabel((int)value)
                     : presets is not null ? value.Value.ToString("0", CultureInfo.InvariantCulture) : value.Value.ToString("F2", CultureInfo.InvariantCulture);
                 valueLabel.FontWeight = own is null ? FontWeight.Normal : FontWeight.Bold;
                 valueLabel.Bind(ForegroundProperty, this.GetResourceObservable(own is null ? "Muted" : "Primary"));

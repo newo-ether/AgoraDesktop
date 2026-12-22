@@ -20,7 +20,7 @@ public partial class MainWindow
     {
         if (_pageDialog is not null) return;
         var providers = _runtime.ReadProviders();
-        if (providers.Count == 0) { Notice("Add a provider before adding a custom model."); return; }
+        if (providers.Count == 0) { Notice(UiText.Get("Add a provider before adding a custom model.")); return; }
         bool creating = original is null;
         var chosen = providers.FirstOrDefault(p => p.Name == (original?.Provider ?? _lastModelProvider)) ?? providers[0];
         _lastModelProvider = chosen.Name;

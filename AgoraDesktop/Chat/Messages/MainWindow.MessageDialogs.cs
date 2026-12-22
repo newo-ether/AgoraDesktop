@@ -20,14 +20,14 @@ public partial class MainWindow
 {
     private async void ShowMessageInfo(StoredMessage row)
     {
-        var dialog = new WebPageDialog("Message Info", ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get("Message Info"), ReducedMotion);
         var lines = new StackPanel { Name = "MessageInfoList", Spacing = 8 };
         void Line(string text)
         {
             var line = new SelectableTextBlock { Text = text, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
             line.Bind(ForegroundProperty, this.GetResourceObservable("Muted")); lines.Children.Add(line);
         }
-        Line("Time: " + DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+        Line(UiText.Format("Time: %1$s", DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
         if (row.Role == StoredMessageRole.Model)
         {
             var payload = row.Payload.Element;
@@ -55,15 +55,14 @@ public partial class MainWindow
                     speed = tokens * 1000.0 / duration;
             }
             string inputText = input is not { } inputValue ? "\u2014"
-                : cached is { } cachedValue ? inputValue.ToString(CultureInfo.InvariantCulture) + " tokens (" +
-                    cachedValue.ToString(CultureInfo.InvariantCulture) + " cached)"
-                : inputValue.ToString(CultureInfo.InvariantCulture) + " tokens";
-            string outputText = output is { } outputValue ? outputValue.ToString(CultureInfo.InvariantCulture) + " tokens" : "\u2014";
-            Line("Model: " + (string.IsNullOrEmpty(row.ModelName) ? "Unknown" : _runtime.ReadModelNames().Label(row.ModelName)));
-            Line("Input: " + inputText);
-            Line("Output: " + outputText);
-            Line("Average generation speed: " + (speed is { } rate && double.IsFinite(rate)
-                ? "~" + rate.ToString("F1", CultureInfo.InvariantCulture) + " token/s" : "\u2014"));
+                : cached is { } cachedValue ? UiText.Format("%1$d tokens (%2$d cached)", inputValue, cachedValue)
+                : UiText.Format("%1$d tokens", inputValue);
+            string outputText = output is { } outputValue ? UiText.Format("%1$d tokens", outputValue) : "\u2014";
+            Line(UiText.Format("Model: %1$s", (string.IsNullOrEmpty(row.ModelName) ? UiText.Get("Unknown") : _runtime.ReadModelNames().Label(row.ModelName))));
+            Line(UiText.Format("Input: %1$s", inputText));
+            Line(UiText.Format("Output: %1$s", outputText));
+            Line(UiText.Format("Average generation speed: %1$s", (speed is { } rate && double.IsFinite(rate)
+                ? UiText.Format("~%1$s token/s", rate.ToString("F1", CultureInfo.CurrentCulture)) : "\u2014")));
         }
         dialog.Section.Children.Add(lines);
         var close = MaterialControls.DialogAction("Close", "CloseMessageInfo");
@@ -74,13 +73,13 @@ public partial class MainWindow
 
     private async Task<string?> EditMessageTextAsync(StoredMessage row)
     {
-        var dialog = new WebPageDialog("Edit", ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get("Edit"), ReducedMotion);
         var input = new MaterialTextField { Name = "MessageEditText", Text = StringValue(row.Payload.Element, "text"),
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             VerticalContentAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             MinLines = 6, MaxLines = 6, MinHeight = 120, MaxHeight = Math.Max(120, ClientSize.Height * .4),
             FontSize = 16, LineHeight = 25 };
-        AutomationProperties.SetName(input, "Edit");
+        AutomationProperties.SetName(input, UiText.Get("Edit"));
         dialog.Section.Children.Add(input);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelMessageEdit");
         var save = MaterialControls.DialogAction("Save", "SaveMessageEdit");

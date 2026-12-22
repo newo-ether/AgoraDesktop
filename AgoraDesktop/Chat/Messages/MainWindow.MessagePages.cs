@@ -187,7 +187,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            if (request == _edgeRequest && !_windowClosed) Notice("Unable to load message page: " + error.GetType().Name);
+            if (request == _edgeRequest && !_windowClosed) Notice(UiText.Detail(UiText.Get("Unable to load message page"), error.GetType().Name));
         }
         finally
         {

@@ -85,7 +85,7 @@ public partial class MainWindow
         UpdateChatTitle();
         _contextRing.UpdateValue(usage?.Fraction ?? 0, ReducedMotion, animate);
         _contextRing.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable(usage?.OverCompactThreshold == true ? "Error" : "Primary"));
-        AutomationProperties.SetName(ContextButton, usage is null ? UiText.Get("Context") : UiText.Get("Context") + ": " + UiText.ContextLabel(usage));
+        AutomationProperties.SetName(ContextButton, usage is null ? UiText.Get("Context") : UiText.Detail(UiText.Get("Context"), UiText.ContextLabel(usage)));
         if (usage is not null) _contextMenuBody?.Update(usage, ReducedMotion, animate);
         else if (_contextMenuBody is not null) _moreMenu?.Close();
     }

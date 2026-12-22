@@ -45,7 +45,7 @@ public partial class MainWindow
     });
     private void DraftSaveFailed(string owner, Exception error) => Dispatcher.UIThread.Post(() =>
     {
-        if (!_windowClosed) Notice("Draft save failed: " + error.GetType().Name);
+        if (!_windowClosed) Notice(UiText.Detail(UiText.Get("Draft save failed"), error.GetType().Name));
     });
 
     private void RestoreComposerDraft(string owner)
@@ -65,10 +65,10 @@ public partial class MainWindow
     private void ShowAttachmentMenu(object? sender, RoutedEventArgs e)
     {
         OpenMessageMenu(sender as Button ?? AttachButton,
-        [new("PickPhotos", "Photos", WebChatIcons.Image, async () => await PickComposerImagesAsync(), !ComposerLocked),
-         new("PickVideos", "Videos", WebChatIcons.Video,
+        [new("PickPhotos", UiText.Get("Photos"), WebChatIcons.Image, async () => await PickComposerImagesAsync(), !ComposerLocked),
+         new("PickVideos", UiText.Get("Videos"), WebChatIcons.Video,
              async () => await PickComposerImagesAsync(video: true), !ComposerLocked),
-         new("PickFiles", "Files", AttachGeometry,
+         new("PickFiles", UiText.Get("Files"), AttachGeometry,
              async () => await PickComposerImagesAsync(true), !ComposerLocked)], true);
     }
     private async Task PickComposerImagesAsync(bool ordinaryFile = false, bool video = false)
@@ -76,14 +76,14 @@ public partial class MainWindow
         string owner = _draftOwner; long epoch = _selectionEpoch;
         try
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = video ? "Videos" : ordinaryFile ? "Files" : "Photos", AllowMultiple = true,
-                FileTypeFilter = video ? [new FilePickerFileType("Videos") { Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi", "*.3gp"] }] : ordinaryFile ? null : [new FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }] });
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = video ? UiText.Get("Videos") : ordinaryFile ? UiText.Get("Files") : UiText.Get("Photos"), AllowMultiple = true,
+                FileTypeFilter = video ? [new FilePickerFileType(UiText.Get("Videos")) { Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi", "*.3gp"] }] : ordinaryFile ? null : [new FilePickerFileType(UiText.Get("Photos")) { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }] });
             if (epoch != _selectionEpoch || owner != _draftOwner) return;
-            var sources = files.Select(file => file.TryGetLocalPath() ?? throw new NotSupportedException("Select local files."));
+            var sources = files.Select(file => file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select local files.")));
             if (ordinaryFile || video) await _runtime.AddComposerFilesAsync(owner, sources);
             else await _runtime.AddComposerImagesAsync(owner, sources);
         }
-        catch (Exception error) { Notice("Could not import attachment: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name)); }
     }
     private void RenderComposerAttachments()
     {

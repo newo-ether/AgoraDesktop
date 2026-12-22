@@ -25,12 +25,12 @@ public partial class MainWindow
         var current = _graph?.Conversation;
         OpenMessageMenu(MoreButton,
         [
-            new("ThreadSearchMenu", "Search", "M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 13.73 14.43l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z", OpenThreadSearch, ready),
-            new("SystemPromptMenu", "System Prompt", PromptGeometry, async () => await PickSystemPromptAsync(), !ConversationSwitching && !_pageActionBusy),
+            new("ThreadSearchMenu", UiText.Get("Search"), "M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 13.73 14.43l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z", OpenThreadSearch, ready),
+            new("SystemPromptMenu", UiText.Get("System Prompt"), PromptGeometry, async () => await PickSystemPromptAsync(), !ConversationSwitching && !_pageActionBusy),
             .. SyncMenuEntries(current, !ConversationSwitching && !_pageActionBusy && !ComposerLocked),
-            new("ForkConversationMenu", "Fork Conversation", ForkGeometry, async () => await ForkConversationDialogAsync(), enabled),
-            new("ShareConversationMenu", "Share", ShareGeometry, async () => await ShareConversationDialogAsync(), enabled),
-            new("RenameChatMenu", "Rename", EditGeometry, async () => await RenameConversationAsync(current!), ready),
+            new("ForkConversationMenu", UiText.Get("Fork Conversation"), ForkGeometry, async () => await ForkConversationDialogAsync(), enabled),
+            new("ShareConversationMenu", UiText.Get("Share"), ShareGeometry, async () => await ShareConversationDialogAsync(), enabled),
+            new("RenameChatMenu", UiText.Get("Rename"), EditGeometry, async () => await RenameConversationAsync(current!), ready),
             new("DeleteChatMenu", ChatDeleteLabel(current?.Id), DeleteGeometry, async () => await DeleteConversationAsync(current!), enabled, true)
         ]);
     }
@@ -38,8 +38,8 @@ public partial class MainWindow
     private async Task ForkConversationDialogAsync(string? messageId = null)
     {
         string source = _conversationId;
-        var dialog = new WebPageDialog(messageId is null ? "Fork Conversation?" : "Fork From Here?", ReducedMotion);
-        var body = new TextBlock { Text = "Create a copy of this conversation. The current conversation stays unchanged.", FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
+        var dialog = new WebPageDialog(messageId is null ? UiText.Get("Fork Conversation?") : UiText.Get("Fork From Here?"), ReducedMotion);
+        var body = new TextBlock { Text = UiText.Get("Create a copy of this conversation. The current conversation stays unchanged."), FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         body.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         dialog.Section.Children.Add(body);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelFork");
@@ -60,7 +60,7 @@ public partial class MainWindow
             catch (Exception error)
             {
                 Notice(error.Message); dialog.CanDismiss = true; cancel.IsEnabled = fork.IsEnabled = true;
-                fork.Content = new TextBlock { Text = "Fork", FontSize = 13, LineHeight = 18, FontWeight = FontWeight.Medium, LetterSpacing = .1 };
+                fork.Content = new TextBlock { Text = UiText.Get("Fork"), FontSize = 13, LineHeight = 18, FontWeight = FontWeight.Medium, LetterSpacing = .1 };
             }
             finally { _pageActionBusy = false; }
         };
@@ -72,7 +72,7 @@ public partial class MainWindow
     private async Task ShareConversationDialogAsync(string? messageId = null)
     {
         string source = _conversationId;
-        var dialog = new WebPageDialog("Share", ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get("Share"), ReducedMotion);
         var output = new MaterialPlainTextField { Name = "ShareOutput", IsReadOnly = true, AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 20, Padding = new Thickness(2),
             VerticalContentAlignment = VerticalAlignment.Top,
@@ -89,20 +89,20 @@ public partial class MainWindow
         close.Click += (_, _) => dialog.Dismiss();
         copy.Click += async (_, _) =>
         {
-            try { if (Clipboard is null) throw new InvalidOperationException(); await Clipboard.SetTextAsync(output.Text ?? ""); Notice("Copied"); }
-            catch (Exception) { Notice("Copy failed"); }
+            try { if (Clipboard is null) throw new InvalidOperationException(); await Clipboard.SetTextAsync(output.Text ?? ""); Notice(UiText.Get("Copied")); }
+            catch (Exception) { Notice(UiText.Get("Copy failed")); }
         };
         download.Click += async (_, _) =>
         {
             try
             {
-                var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Share", SuggestedFileName = "conversation.md", DefaultExtension = "md",
+                var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = UiText.Get("Share"), SuggestedFileName = "conversation.md", DefaultExtension = "md",
                     FileTypeChoices = [new FilePickerFileType("Markdown") { Patterns = ["*.md"], MimeTypes = ["text/markdown"] }] });
                 if (file is null) return;
                 await using var stream = await file.OpenWriteAsync(); stream.SetLength(0);
                 await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)); await writer.WriteAsync(output.Text);
             }
-            catch (Exception error) { Notice("Download failed: " + error.GetType().Name); }
+            catch (Exception error) { Notice(UiText.Detail(UiText.Get("Download Failed"), error.GetType().Name)); }
         };
         dialog.Footer.Children.Add(close); dialog.Footer.Children.Add(copy); dialog.Footer.Children.Add(download); dialog.Section.Children.Add(dialog.Footer);
         var completion = OpenPageDialogAsync(dialog, close);

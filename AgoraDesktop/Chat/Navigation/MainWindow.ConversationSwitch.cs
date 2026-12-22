@@ -176,7 +176,7 @@ public partial class MainWindow
                     .Select(pair => pair.Value.RenderCompletion));
             }, CoverBottomSample);
         }
-        catch (Exception error) { Notice("Could not open conversation: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not open conversation"), error.GetType().Name)); }
     }
 
     private async Task SwitchBranchAsync(StoredMessage row, StoredMessage anchor, string destination, DurableGraphSnapshot graph)
@@ -198,7 +198,7 @@ public partial class MainWindow
                 await NextBranchLayoutAsync();
             }, () => CoverTargetSample(destination));
         }
-        catch (Exception error) { Notice("Could not switch branch: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not switch branch"), error.GetType().Name)); }
         finally { if (_switchDestination == destination) _switchDestination = null; }
     }
 }

@@ -61,7 +61,7 @@ public partial class MainWindow
             await FadeBranchAsync(visual.Outgoing, 0);
             if (!ReferenceEquals(_branchVisual, visual) || _conversationId != visual.Conversation || _selectionEpoch != visual.Epoch) return;
             run = await Task.Run(start);
-            if (run is null) { Notice("This conversation is busy."); return; }
+            if (run is null) { Notice(UiText.Get("This conversation is busy.")); return; }
             visual.TargetRun = run.Identity.RunId;
             // Admission returns before SQLite commits. Poll only this exact Run and retain the old geometry until it exists.
             while (ReferenceEquals(_branchVisual, visual) && _conversationId == visual.Conversation && _selectionEpoch == visual.Epoch)
@@ -91,7 +91,7 @@ public partial class MainWindow
                 await Task.Delay(16);
             }
         }
-        catch (Exception error) { Notice("Could not change message: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name)); }
         finally
         {
             if (ReferenceEquals(_branchVisual, visual))
@@ -123,8 +123,8 @@ public partial class MainWindow
         }
         if (run is null) return;
         var result = await run.Completion;
-        if (!result.Persisted) Notice("The generation could not be saved. Recovery is required.");
-        else if (result.Error is not null) Notice("Generation failed: " + result.Error.GetType().Name);
+        if (!result.Persisted) Notice(UiText.Get("The generation could not be saved. Recovery is required."));
+        else if (result.Error is not null) Notice(UiText.Detail(UiText.Get("Generation failed"), result.Error.GetType().Name));
         await ReloadAsync();
     }
 

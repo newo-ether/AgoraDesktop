@@ -34,7 +34,7 @@ public partial class MainWindow
             Classes = { "interactionAnswer" }, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             IsVisible = draft.Own[page], MaxHeight = 114, Margin = new Thickness(0, 10, 0, 0) };
         var optionControls = new List<ToggleButton>();
-        var send = InteractionAction("Send", "SendAnswers", true);
+        var send = InteractionAction(UiText.Get("Send"), "SendAnswers", true);
         send.IsVisible = last;
         send.IsEnabled = draft.Answers.Any(a => a.Answered);
         bool updating = false;
@@ -104,7 +104,7 @@ public partial class MainWindow
         panel.Children.Add(text);
         var body = new ScrollViewer { MaxHeight = 200, Content = panel, IsEnabled = !request.Delivering,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var skip = InteractionAction("Skip", "SkipAnswers");
+        var skip = InteractionAction(UiText.Get("Skip"), "SkipAnswers");
         async System.Threading.Tasks.Task Submit(bool skipped)
         {
             actions.IsEnabled = false; body.IsEnabled = false;
@@ -115,7 +115,7 @@ public partial class MainWindow
             }
             catch (Exception error)
             {
-                Notice("Could not deliver answers: " + error.GetType().Name);
+                Notice(UiText.Detail(UiText.Get("Could not deliver answers"), error.GetType().Name));
                 actions.IsEnabled = true; body.IsEnabled = true;
             }
         }

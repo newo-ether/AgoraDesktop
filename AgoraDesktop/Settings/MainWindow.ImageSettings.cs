@@ -136,7 +136,7 @@ public partial class MainWindow
         body.Children.Add(DesktopSettingsPage.Group("Advanced",
             DesktopSettingsPage.PromptRow("TranscriptionPrompt", "Transcription Prompt",
                 "Instruction sent with each image transcription request", prompt, async () =>
-                    await EditSettingPromptAsync("TranscriptionPromptInput", UiText.Get("Transcription Prompt"), prompt,
+                    await EditSettingPromptAsync("TranscriptionPromptInput", "Transcription Prompt", prompt,
                         text => SaveImageOption("imageTranscriptionPrompt", string.IsNullOrWhiteSpace(text) ? null : text, RenderTranscriptionSettings), required: false)),
             ImageSlider(options, "imageTranscriptionBatchSize", "Batch Size", "Number of images per API call (1–10)", 1, 10, 3)));
     }
@@ -184,7 +184,7 @@ public partial class MainWindow
     {
         var options = ImageOptions();
         string[] modes = ["light", "balanced", "high", "custom"];
-        string[] labels = ["Light", "Balanced", "High", "Custom"];
+        string[] labels = ["Light", "Balanced", "High quality", "Custom"];
         int[] lengths = [1024, 2048, 4096, Math.Clamp(options["imageQualityMaxLongEdge"]?.GetValue<int>() ?? 2048, 128, 8192)];
         int[] quality = [75, 80, 95, Math.Clamp(options["imageQualityJpegQuality"]?.GetValue<int>() ?? 80, 1, 100)];
         int index = Array.IndexOf(modes, options["imageQualityMode"]?.GetValue<string>());

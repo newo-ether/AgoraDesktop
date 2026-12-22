@@ -77,13 +77,13 @@ public partial class MainWindow
         }
         if (page > 0)
         {
-            var back = InteractionAction("Back", "InteractionBack");
+            var back = InteractionAction(UiText.Get("Back"), "InteractionBack");
             back.Click += (_, e) => { e.Handled = true; Move(-1); };
             navigation.Children.Add(back);
         }
         if (page + 1 < pages.Count)
         {
-            var next = InteractionAction("Next", "InteractionNext", current.Shell is null);
+            var next = InteractionAction(UiText.Get("Next"), "InteractionNext", current.Shell is null);
             next.Click += (_, e) => { e.Handled = true; Move(1); };
             navigation.Children.Add(next);
         }
@@ -110,9 +110,9 @@ public partial class MainWindow
             trust.IsCheckedChanged += (_, _) => _shellTrust[shell.Id] = trust.IsChecked == true;
             stack.Children.Add(trust);
             body = stack;
-            var deny = InteractionAction("Deny", "DenyShell");
+            var deny = InteractionAction(UiText.Get("Deny"), "DenyShell");
             deny.Classes.Add("denyAction");
-            var allow = InteractionAction("Allow once", "AllowShell", true);
+            var allow = InteractionAction(UiText.Get("Allow once"), "AllowShell", true);
             void Resolve(bool accepted)
             {
                 if (!_runtime.ShellConfirmation.Resolve(shell.Id, accepted, trust.IsChecked == true)) return;

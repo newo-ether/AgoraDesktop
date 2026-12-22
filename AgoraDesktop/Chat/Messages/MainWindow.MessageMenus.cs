@@ -35,14 +35,14 @@ public partial class MainWindow
 
     private WebMenuItem[] UserMenuEntries(StoredMessage row) =>
     [
-        new("CopyMessage", "Copy", CopyGeometry, async () => await CopyMessageAsync(row),
+        new("CopyMessage", UiText.Get("Copy"), CopyGeometry, async () => await CopyMessageAsync(row),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
-        new("EditMessage", "Edit", EditGeometry, async () => await EditRowAsync(row), MessageCommandsEnabled(row)),
-        new("SelectMessageText", "Select Text", RoundedIcons.SelectAll,
+        new("EditMessage", UiText.Get("Edit"), EditGeometry, async () => await EditRowAsync(row), MessageCommandsEnabled(row)),
+        new("SelectMessageText", UiText.Get("Select Text"), RoundedIcons.SelectAll,
             () => ShowSelectableText(StringValue(row.Payload.Element, "text")),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
-        new("MessageInfo", "Info", InfoGeometry, () => ShowMessageInfo(row)),
-        new("DeleteMessage", "Delete", DeleteGeometry, async () =>
+        new("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
+        new("DeleteMessage", UiText.Get("Delete"), DeleteGeometry, async () =>
         {
             if (_graph is { } graph) await DeleteMessageAsync(row, row, graph);
         }, MessageMutationAllowed(row), true)

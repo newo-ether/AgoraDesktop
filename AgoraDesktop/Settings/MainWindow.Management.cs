@@ -16,20 +16,20 @@ public partial class MainWindow
 
     private async Task PickSettingsModelAsync(string title, string? selected, bool current, Action<string?> apply)
     {
-        var dialog = new WebPageDialog(title, ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
         var list = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = _runtime.ReadModelNames();
         void Choice(string? id, string label)
         {
             var item = new MaterialRadioButton { Name = "SettingsModelChoice",
-                Content = MaterialModelChoice.Labels(names, id, id == selected, UiText.Get(label)), Tag = id, IsChecked = id == selected,
+                Content = MaterialModelChoice.Labels(names, id, id == selected, label), Tag = id, IsChecked = id == selected,
                 MinHeight = id == null ? 48 : 64, HorizontalAlignment = HorizontalAlignment.Stretch };
             item.Click += (_, _) => dialog.Dismiss(id ?? "");
             list.Children.Add(item);
         }
-        if (current) Choice(null, "Use Current Model");
+        if (current) Choice(null, UiText.Get("Use Current Model"));
         foreach (var choice in _runtime.ReadChatModels(null).Choices) Choice(choice.Reference.Prefixed, choice.Label);
-        if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = "Enable a model in Models first." });
+        if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = UiText.Get("Enable a model in Models first.") });
         var cancel = MaterialControls.DialogAction("Cancel", "CancelModelChoice");
         cancel.Click += (_, _) => dialog.Dismiss();
         dialog.Section.Children.Add(new ScrollViewer { Content = list, MaxHeight = Math.Max(100, ClientSize.Height - 280),
@@ -85,7 +85,7 @@ public partial class MainWindow
 
     private async Task EditSettingPromptAsync(string name, string title, string initial, Action<string> apply, bool required = false)
     {
-        var dialog = new WebPageDialog(title, ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
         var input = new MaterialPlainTextField { Name = name, Text = initial, FontSize = 16, LineHeight = 24, VerticalContentAlignment = VerticalAlignment.Top,
             MinHeight = 180, MaxHeight = Math.Clamp(ClientSize.Height - 260, 180, 320),
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(16) };

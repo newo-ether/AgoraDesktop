@@ -39,11 +39,11 @@ internal sealed class HtmlCodeCard : Border
         _preview = auto;
         _source = source;
         _copy = copy;
-        _run = Action("Run", RoundedIcons.PlayArrow, () => Toggle(true), emphasized: true);
-        _sourceMode = Action("Source", RoundedIcons.Code, () => Toggle(false), emphasized: true);
-        _save = Action("Save HTML", RoundedIcons.Download, () => _ = Save(this));
-        _full = Action("Full Screen", Expand, Fullscreen);
-        _more = Action("More", RoundedIcons.MoreVert, More);
+        _run = Action(UiText.Get("Run"), RoundedIcons.PlayArrow, () => Toggle(true), emphasized: true);
+        _sourceMode = Action(UiText.Get("Source"), RoundedIcons.Code, () => Toggle(false), emphasized: true);
+        _save = Action(UiText.Get("Save HTML"), RoundedIcons.Download, () => _ = Save(this));
+        _full = Action(UiText.Get("Full Screen"), Expand, Fullscreen);
+        _more = Action(UiText.Get("More"), RoundedIcons.MoreVert, More);
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(8, 0) };
         var actions = new WrapPanel { MaxWidth = 160, Children = { _run, _sourceMode, _copy, _full, _save, _more } };
         Grid.SetColumn(actions, 1);
@@ -134,9 +134,9 @@ internal sealed class HtmlCodeCard : Border
         dialog.Bind(Window.BackgroundProperty, this.GetResourceObservable("Surface"));
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0), Children =
         {
-            Action("Reload", RoundedIcons.Refresh, canvas.Reload),
-            Action("Save HTML", RoundedIcons.Download, () => _ = Save(dialog)),
-            Action("Close", WebChatIcons.Close, () => dialog.Close())
+            Action(UiText.Get("Reload"), RoundedIcons.Refresh, canvas.Reload),
+            Action(UiText.Get("Save HTML"), RoundedIcons.Download, () => _ = Save(dialog)),
+            Action(UiText.Get("Close"), WebChatIcons.Close, () => dialog.Close())
         } };
         panel.Children.Add(actions);
         Grid.SetRow(canvas, 1);
@@ -250,9 +250,9 @@ public partial class MainWindow
                 {
                     if (Clipboard == null) throw new InvalidOperationException();
                     await CopyHtmlFileAsync(value);
-                    Notice("Copied");
+                    Notice(UiText.Get("Copied"));
                 }
-                catch (Exception) { Notice("Copy failed"); }
+                catch (Exception) { Notice(UiText.Get("Copy failed")); }
             };
             dialog.Section.Children.Add(source);
             dialog.Footer.Children.Add(close);

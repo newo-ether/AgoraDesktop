@@ -185,7 +185,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            Notice("Could not read conversation: " + error.GetType().Name);
+            Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
             return true;
         }
     }
@@ -251,7 +251,7 @@ public partial class MainWindow
                 _loadingConversation = false;
                 _branchVisual?.Presented.TrySetResult(false);
             }
-            Notice("Could not read conversation: " + error.GetType().Name);
+            Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
         }
     }
 
@@ -306,7 +306,7 @@ public partial class MainWindow
         if (_composerState == state) return;
         var previous = _composerState;
         _composerState = state;
-        Avalonia.Automation.AutomationProperties.SetName(SendButton, send.Action);
+        Avalonia.Automation.AutomationProperties.SetName(SendButton, UiText.Get(send.Action));
         if (previous?.ValidModel != (_configuration is not null))
         {
             _modelInk?.Dispose();
@@ -413,7 +413,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             _submitting.Remove(id);
-            Notice("Draft save failed: " + error.GetType().Name);
+            Notice(UiText.Detail(UiText.Get("Draft save failed"), error.GetType().Name));
             UpdateCommands();
             return;
         }
@@ -442,7 +442,7 @@ public partial class MainWindow
             }
             var receipt = await _runtime.SendComposerInputAsync(frozen,id,configuration,cancel.Token,()=>
                 Dispatcher.UIThread.Post(()=> { if (_windowClosed) return; submission.Waiting=false; UpdateCommands(); RenderComposerAttachments(); }), spoken?.Input);
-            if (receipt.Run is null && !receipt.Queued) { Notice("This conversation is busy."); return; }
+            if (receipt.Run is null && !receipt.Queued) { Notice(UiText.Get("This conversation is busy.")); return; }
             if (spoken != null) _ = FollowVoiceReplyAsync(spoken.Call, receipt);
             if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
             // Edits typed during admission belong to the next draft. Flush them
@@ -464,13 +464,13 @@ public partial class MainWindow
             await ReloadAsync();
             if (receipt.Queued) return;
             var result = await receipt.Run!.Completion;
-            if (!result.Persisted) Notice("The generation could not be saved. Recovery is required.");
-            else if (result.Error is not null) Notice("Generation failed: " + result.Error.GetType().Name);
+            if (!result.Persisted) Notice(UiText.Get("The generation could not be saved. Recovery is required."));
+            else if (result.Error is not null) Notice(UiText.Detail(UiText.Get("Generation failed"), result.Error.GetType().Name));
             await ReloadAsync();
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         catch (SyncScopeChangedException) { Notice(UiText.Get("Review sync")); }
-        catch (Exception error) { Notice("Could not send message: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not send message"), error.GetType().Name)); }
         finally
         {
             if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
@@ -497,7 +497,7 @@ public partial class MainWindow
         _closingRuntime = true;
         DisposePeerSync();
         try { await _runtime.DisposeAsync(); }
-        catch (Exception error) { Notice("Exit could not settle all writes: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Exit could not settle all writes"), error.GetType().Name)); }
         _runtime.Store.Changed -= OnStoreChanged;
         _runtime.AgentActivityChanged -= OnStoreChanged;
         _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;

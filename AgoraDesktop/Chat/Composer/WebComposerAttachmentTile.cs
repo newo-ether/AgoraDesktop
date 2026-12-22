@@ -57,7 +57,7 @@ internal sealed class WebComposerAttachmentTile : Grid
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -5, -5, 0),
             Content = new WebIcon { Data = StreamGeometry.Parse(WebChatIcons.Close), Viewport = 24, Width = 10, Height = 10 } };
         _remove.Click += (_, _) => remove();
-        AutomationProperties.SetName(_remove, "Remove"); Children.Add(_remove);
+        AutomationProperties.SetName(_remove, UiText.Get("Remove")); Children.Add(_remove);
         _clock = new FrameTimer(this, Advance);
         _delay = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Render, (sender, _) =>
         {
@@ -75,7 +75,7 @@ internal sealed class WebComposerAttachmentTile : Grid
     {
         _item = item; _editable = editable;
         _caption.Text = item.FileName; _caption.IsVisible = item.Type is "file" or "pdf" || item.AsFile && item.Type != "image";
-        _remove.IsEnabled = editable; AutomationProperties.SetName(_remove, "Remove " + item.FileName);
+        _remove.IsEnabled = editable; AutomationProperties.SetName(_remove, UiText.Format("Remove %1$s", item.FileName));
         string? source = item.State is "ready" or "selecting" && (!item.AsFile || item.Type == "image") && item.Type != "file" ? item.Path : null;
         if (source != _decodePath)
         {
@@ -104,7 +104,7 @@ internal sealed class WebComposerAttachmentTile : Grid
         _busy = busy;
         _retryable = state is "import-failed" or "media-error";
         _preview.IsEnabled = _retryable ? _editable : state is "media-success" or "pdf" || state == "file" && item.Text is not null;
-        AutomationProperties.SetName(_preview, _retryable ? "Retry " + item.FileName : item.FileName);
+        AutomationProperties.SetName(_preview, _retryable ? UiText.Format("Retry %1$s", item.FileName) : item.FileName);
         Presentation = state;
         string key = state + ":" + _loading + ":" + _decodePath + ":" + item.FileName + ":" + item.Type;
         if (_key == key) return;

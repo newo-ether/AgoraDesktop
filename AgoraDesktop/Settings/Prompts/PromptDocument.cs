@@ -36,10 +36,10 @@ internal sealed class PromptDocument
 
     public string Label(string key) => key switch
     {
-        "time" => "Current Time", "date" => "Current Date", "sent_time" => "Send Time", "sent_date" => "Send Date",
-        "active_memory" => "Active Memory", "memory_catalog" => "Memory Catalog", "skill_catalog" => "Skill Catalog",
-        "current_model_id" => "Current Model ID", "message_model_id" => "Message Model ID", "model_id" => "Current Model ID (Legacy)",
-        "prompt" => role == 1 ? "User Message" : role == 2 ? "Assistant Reply" : "Prompt", _ => key
+        "time" => UiText.Get("Current Time"), "date" => UiText.Get("Current Date"), "sent_time" => UiText.Get("Send Time"), "sent_date" => UiText.Get("Send Date"),
+        "active_memory" => UiText.Get("Active Memory"), "memory_catalog" => UiText.Get("Memory Catalog"), "skill_catalog" => UiText.Get("Skill Catalog"),
+        "current_model_id" => UiText.Get("Current Model ID"), "message_model_id" => UiText.Get("Message Model ID"), "model_id" => UiText.Get("Current Model ID (Legacy)"),
+        "prompt" => role == 1 ? UiText.Get("User Message") : role == 2 ? UiText.Get("Assistant Reply") : UiText.Get("Prompt"), _ => key
     };
     private static string Escape(string s) => s.Replace("\\", "\\\\").Replace("{{", "\\{{");
     private IEnumerable<Match> Markers() => Tokens.Matches(Text).Where(m => known.Contains(m.Groups[1].Value));

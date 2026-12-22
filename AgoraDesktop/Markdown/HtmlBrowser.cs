@@ -129,7 +129,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         web.NavigationCompleted += (_, args) =>
         {
             if (args.IsSuccess && _frameNavigated) _loaded.TrySetResult();
-            else _loaded.TrySetException(new InvalidDataException("Preview load failed."));
+            else _loaded.TrySetException(new InvalidDataException(UiText.Get("Preview load failed.")));
         };
         web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         web.WebResourceRequested += (_, args) => Respond(env, args, token);

@@ -66,6 +66,14 @@ internal static class UiText
         _ => key
     };
 
+    // Replace indexed Android placeholders in a single pass. Arguments can contain literal
+    // placeholders themselves (e.g. user titles) and translations may reorder them.
+    internal static string Format(string template, params object?[] values) =>
+        System.Text.RegularExpressions.Regex.Replace(Get(template), @"%([1-9])\$[ds]", match =>
+            Convert.ToString(values[match.Groups[1].Value[0] - '1'], CultureInfo.CurrentCulture) ?? "");
+
+    internal static string Detail(string label, object? value) => Format("%1$s: %2$s", label, value);
+
     public static string Get(string text) => language != "en" && Strings.TryGetValue(text, out var translations)
         && translations.TryGetValue(language, out var translated) ? translated : text;
 }

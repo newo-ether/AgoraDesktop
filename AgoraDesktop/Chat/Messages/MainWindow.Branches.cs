@@ -31,11 +31,11 @@ public partial class MainWindow
         {
             if (!string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text")))
             {
-                var copy = MessageButton("CopyMessage", "Copy", CopyGeometry, iconSize: 16);
+                var copy = MessageButton("CopyMessage", UiText.Get("Copy"), CopyGeometry, iconSize: 16);
                 copy.Click += async (_, e) => { e.Handled = true; await CopyMessageAsync(row); };
                 actions.Children.Add(copy);
             }
-            var regenerate = MessageButton("RegenerateMessage", "Regenerate", RefreshGeometry, iconSize: 19);
+            var regenerate = MessageButton("RegenerateMessage", UiText.Get("Regenerate"), RefreshGeometry, iconSize: 19);
             regenerate.Tag = row.Id; regenerate.IsEnabled = MessageCommandsEnabled(row);
             regenerate.Click += async (_, e) =>
             {
@@ -44,25 +44,25 @@ public partial class MainWindow
                     await RunBranchReplacementAsync(row, false, () => _runtime.RegenerateAsync(row.ConversationId, row, configuration));
             };
             actions.Children.Add(regenerate);
-            var fork = MessageButton("ForkFromHere", "Fork From Here", ForkGeometry, iconSize: 18);
+            var fork = MessageButton("ForkFromHere", UiText.Get("Fork From Here"), ForkGeometry, iconSize: 18);
             fork.Tag = row.Id; fork.IsEnabled = MessageMutationAllowed(row);
             fork.Click += async (_, e) => { e.Handled = true; await ForkConversationDialogAsync(row.Id); };
             actions.Children.Add(fork);
-            var share = MessageButton("ShareRun", "Share", ShareGeometry, iconSize: 16);
+            var share = MessageButton("ShareRun", UiText.Get("Share"), ShareGeometry, iconSize: 16);
             share.Tag = row.Id; share.IsEnabled = MessageMutationAllowed(row);
             share.Click += async (_, e) => { e.Handled = true; await ShareConversationDialogAsync(row.Id); };
             actions.Children.Add(share);
             if (_voiceOutputAvailable && !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text")))
                 actions.Children.Add(ReadAloudButton(row));
-            var more = MessageButton("AssistantMessageMore", "Options", MoreGeometry);
+            var more = MessageButton("AssistantMessageMore", UiText.Get("Options"), MoreGeometry);
             more.Tag = row.Id;
             more.Click += (_, e) =>
             {
                 e.Handled = true;
                 OpenMessageMenu(more, new[]
                 {
-                    new WebMenuItem("MessageInfo", "Info", InfoGeometry, () => ShowMessageInfo(row)),
-                    new WebMenuItem("DeleteMessage", "Delete", DeleteGeometry,
+                    new WebMenuItem("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
+                    new WebMenuItem("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
                         async () => await DeleteMessageAsync(row, anchor, graph), MessageMutationAllowed(row), true)
                 });
             };
@@ -92,21 +92,21 @@ public partial class MainWindow
             ? CitationPolicy.CopyText(StringValue(row.Payload.Element, "text") ?? "",
                 CitationSegments.Read(row.Payload.Element))
             : StringValue(row.Payload.Element, "text")); }
-        catch (Exception error) { Notice("Could not copy text: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not copy text"), error.GetType().Name)); }
     }
     private async Task DeleteMessageAsync(StoredMessage row, StoredMessage anchor, DurableGraphSnapshot graph)
     {
         bool warnsConversation = DesktopRuntime.SelectedMessages(graph).FirstOrDefault()?.Id == row.Id;
         var scope = IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null;
-        var dialog = new WebPageDialog(warnsConversation && scope == null ? "Delete Conversation?" : "Delete Message?", ReducedMotion);
+        var dialog = new WebPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
         var body = new TextBlock { Text = scope != null ? SharedBranchWarning() : warnsConversation
-            ? "Deleting this message will remove the entire conversation. This action cannot be undone."
-            : "This message and all follow-up replies will be permanently removed.",
+            ? UiText.Get("Deleting this message will remove the entire conversation. This action cannot be undone.")
+            : UiText.Get("This message and all follow-up replies will be permanently removed."),
             FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily };
         body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         dialog.PreferredWidth = Math.Clamp(Math.Ceiling(body.DesiredSize.Width) + 48, 480, 560);
         body.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-        var failure = new TextBlock { Name = "MessageDeleteFailure", Text = "Failed", FontSize = 13, LineHeight = 19,
+        var failure = new TextBlock { Name = "MessageDeleteFailure", Text = UiText.Get("Failed"), FontSize = 13, LineHeight = 19,
             LetterSpacing = .25, IsVisible = false, Margin = new Thickness(0, 16, 0, 0) };
         failure.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         dialog.Section.Children.Add(body); dialog.Section.Children.Add(failure);
@@ -147,9 +147,9 @@ public partial class MainWindow
             {
                 dialog.CanDismiss = true; cancel.IsEnabled = confirm.IsEnabled = true;
                 failure.IsVisible = true;
-                confirm.Content = new TextBlock { Text = "Retry", FontSize = 13, LineHeight = 18,
+                confirm.Content = new TextBlock { Text = UiText.Get("Retry"), FontSize = 13, LineHeight = 18,
                     FontWeight = FontWeight.Medium, LetterSpacing = .1 };
-                AutomationProperties.SetName(confirm, "Retry");
+                AutomationProperties.SetName(confirm, UiText.Get("Retry"));
             }
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);

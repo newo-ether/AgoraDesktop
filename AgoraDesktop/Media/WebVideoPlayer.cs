@@ -104,10 +104,10 @@ internal sealed class WebVideoPlayer : Grid
         _time.Text = Format(Position) + " / " + Format(Duration);
         _playIcon.Data = StreamGeometry.Parse(_playing ? "M8 19 C9.1 19 10 18.1 10 17 L10 7 C10 5.9 9.1 5 8 5 C6.9 5 6 5.9 6 7 V17 C6 18.1 6.9 19 8 19 z M14 7 V17 C14 18.1 14.9 19 16 19 C17.1 19 18 18.1 18 17 L18 7 C18 5.9 17.1 5 16 5 C14.9 5 14 5.9 14 7 z" : "M8 6.82 V17.18 C8 17.97 8.87 18.45 9.54 18.02 L17.68 12.84 C18.3 12.45 18.3 11.55 17.68 11.15 L9.54 5.98 C8.87 5.55 8 6.03 8 6.82 z");
         _muteIcon.Data = StreamGeometry.Parse(_muted ? "M3.63 3.63 C3.24 4.02 3.24 4.65 3.63 5.04 L7.29 8.7 L7 9 L4 9 C3.45 9 3 9.45 3 10 V14 C3 14.55 3.45 15 4 15 H7 L10.29 18.29 C10.92 18.92 12 18.47 12 17.58 V13.41 L16.18 17.59 C15.69 17.96 15.16 18.27 14.58 18.5 C14.22 18.65 14 19.03 14 19.42 C14 20.14 14.73 20.6 15.39 20.33 C16.19 20 16.94 19.56 17.61 19.02 L18.95 20.36 C19.34 20.75 19.97 20.75 20.36 20.36 C20.75 19.97 20.75 19.34 20.36 18.95 L5.05 3.63 C4.66 3.24 4.03 3.24 3.63 3.63 z M19 12 C19 12.82 18.85 13.61 18.59 14.34 L20.12 15.87 C20.68 14.7 21 13.39 21 12 C21 8.17 18.6 4.89 15.22 3.6 C14.63 3.37 14 3.83 14 4.46 V4.65 C14 5.03 14.25 5.36 14.61 5.5 C17.18 6.54 19 9.06 19 12 z M10.29 5.71 L10.12 5.88 L12 7.76 L12 6.41 C12 5.52 10.92 5.08 10.29 5.71 z M16.5 12 C16.5 10.23 15.48 8.71 14 7.97 V9.76 L16.48 12.24 C16.49 12.16 16.5 12.08 16.5 12 z" : "M3 10 V14 C3 14.55 3.45 15 4 15 H7 L10.29 18.29 C10.92 18.92 12 18.47 12 17.58 L12 6.41 C12 5.52 10.92 5.07 10.29 5.7 L7 9 L4 9 C3.45 9 3 9.45 3 10 z M16.5 12 C16.5 10.23 15.48 8.71 14 7.97 V16.02 C15.48 15.29 16.5 13.77 16.5 12 z M14 4.45 V4.65 C14 5.03 14.25 5.36 14.6 5.5 C17.18 6.53 19 9.06 19 12 C19 14.94 17.18 17.47 14.6 18.5 C14.24 18.64 14 18.97 14 19.35 V19.55 C14 20.18 14.63 20.62 15.21 20.4 C18.6 19.11 21 15.84 21 12 C21 8.16 18.6 4.89 15.21 3.6 C14.63 3.37 14 3.82 14 4.45 z");
-        string command = _playing ? "Pause" : "Play";
+        string command = _playing ? UiText.Get("Pause") : UiText.Get("Play");
         AutomationProperties.SetName(_play, command);
-        AutomationProperties.SetName(_seek, "Video position");
-        string audioLabel = AudioOutputUnavailable ? "Audio output unavailable" : _muted ? "Unmute" : "Mute";
+        AutomationProperties.SetName(_seek, UiText.Get("Video position"));
+        string audioLabel = AudioOutputUnavailable ? UiText.Get("Audio output unavailable") : _muted ? UiText.Get("Unmute") : UiText.Get("Mute");
         AutomationProperties.SetName(_mute, audioLabel);
     }
 }

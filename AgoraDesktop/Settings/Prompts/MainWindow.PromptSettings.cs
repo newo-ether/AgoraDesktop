@@ -26,26 +26,26 @@ public partial class MainWindow
             var rows = new List<Control>();
             if (prompts.Count == 0)
             {
-                var empty = DesktopSettingsPage.Empty("SettingsPromptEmpty", "No System Prompts", "Create custom personalities and instructions", PromptGeometry);
+                var empty = DesktopSettingsPage.Empty("SettingsPromptEmpty", UiText.Get("No System Prompts"), UiText.Get("Create custom personalities and instructions"), PromptGeometry);
                 rows.Add(empty);
             }
             foreach (var prompt in prompts)
             {
                 var definition = _runtime.ReadSystemPromptDefinition(prompt.Id);
-                var menu = SettingsControls.More("More " + prompt.Title);
+                var menu = SettingsControls.More(UiText.Format("More %1$s", prompt.Title));
                 menu.Name = "SettingsPromptMore"; menu.Tag = prompt.Id;
                 menu.Click += (_, e) =>
                 {
                     e.Handled = true;
-                    OpenMessageMenu(menu, [new("PromptEdit", "Edit", RoundedIcons.Edit, () => OpenPromptEditor(definition)),
-                        new("PromptDuplicate", "Duplicate", RoundedIcons.ContentCopy, () => OpenPromptEditor(definition, duplicate: true)),
-                        new("PromptDelete", "Delete", RoundedIcons.Delete, async () => await DeletePromptAsync(prompt.Id, definition), Destructive: true)]);
+                    OpenMessageMenu(menu, [new("PromptEdit", UiText.Get("Edit"), RoundedIcons.Edit, () => OpenPromptEditor(definition)),
+                        new("PromptDuplicate", UiText.Get("Duplicate"), RoundedIcons.ContentCopy, () => OpenPromptEditor(definition, duplicate: true)),
+                        new("PromptDelete", UiText.Get("Delete"), RoundedIcons.Delete, async () => await DeletePromptAsync(prompt.Id, definition), Destructive: true)]);
                 };
                 string preview = prompt.Content;
                 var raw = JsonNode.Parse(definition.Json)!.AsObject();
                 if (raw["systemItems"] is JsonArray items)
                     preview = items.OfType<JsonObject>().Select(item => item["value"]?.GetValue<string>() ?? "").FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? preview;
-                var row = DesktopSettingsPage.Row("SettingsPromptRow", prompt.Title, string.IsNullOrWhiteSpace(preview) ? "Empty prompt" : preview.Split('\n')[0].TrimEnd(),
+                var row = DesktopSettingsPage.Row("SettingsPromptRow", prompt.Title, string.IsNullOrWhiteSpace(preview) ? UiText.Get("Empty prompt") : preview.Split('\n')[0].TrimEnd(),
                     PromptGeometry, () =>
                     {
                         try { _runtime.SetDefaultSystemPrompt(prompt.Id); RenderPromptSettings(); RefreshContextUsage(); }
@@ -61,22 +61,22 @@ public partial class MainWindow
                 summary.MaxLines = 1; summary.TextTrimming = TextTrimming.CharacterEllipsis;
                 rows.Add(row);
             }
-            rows.Add(DesktopSettingsPage.Add("SettingsPromptAdd", "Add New Prompt", async () => await AddPromptAsync()));
+            rows.Add(DesktopSettingsPage.Add("SettingsPromptAdd", UiText.Get("Add New Prompt"), async () => await AddPromptAsync()));
             body.Children.Add(DesktopSettingsPage.Group("System Prompts", rows.ToArray()));
         }
         catch (Exception error)
         {
-            body.Children.Add(DesktopSettingsPage.Row("SettingsPromptRetry", "Retry", error.Message, SettingsControls.RefreshIcon, RenderPromptSettings));
+            body.Children.Add(DesktopSettingsPage.Row("SettingsPromptRetry", UiText.Get("Retry"), error.Message, SettingsControls.RefreshIcon, RenderPromptSettings));
         }
     }
 
     private async Task AddPromptAsync()
     {
         if (_pageDialog is not null) return;
-        var dialog = new MaterialBottomSheet("Choose a Template", ReducedMotion);
-        dialog.AddOption("PromptTemplateBlank", "Blank", "Start with an empty editable system prompt.", RoundedIcons.Add, "blank");
-        dialog.AddOption("PromptTemplateDefault", "Default",
-            "Use Agora's default response rules, tool guidance, skill catalog, and active memory.", RoundedIcons.Psychology, "default");
+        var dialog = new MaterialBottomSheet(UiText.Get("Choose a Template"), ReducedMotion);
+        dialog.AddOption("PromptTemplateBlank", UiText.Get("Blank"), UiText.Get("Start with an empty editable system prompt."), RoundedIcons.Add, "blank");
+        dialog.AddOption("PromptTemplateDefault", UiText.Get("Default"),
+            UiText.Get("Use Agora's default response rules, tool guidance, skill catalog, and active memory."), RoundedIcons.Psychology, "default");
         var choice = await OpenPageDialogAsync(dialog, dialog);
         if (choice is not null && _settingsDestination == "prompts") OpenPromptEditor(builtIn: choice == "default");
     }
@@ -84,8 +84,8 @@ public partial class MainWindow
     private async Task DeletePromptAsync(string id, JsonObjectPayload expected)
     {
         if (_pageDialog is not null) return;
-        var dialog = new WebPageDialog("Delete System Instruction?", ReducedMotion);
-        var text = new TextBlock { Text = "Are you sure you want to delete '" + expected.Element.GetProperty("title").GetString() + "'? This action cannot be undone.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+        var dialog = new WebPageDialog(UiText.Get("Delete System Instruction?"), ReducedMotion);
+        var text = new TextBlock { Text = UiText.Format("Are you sure you want to delete '%1$s'? This cannot be undone.", expected.Element.GetProperty("title").GetString()), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         var cancel = MaterialControls.DialogAction("Cancel", "CancelPromptDelete"); var delete = MaterialControls.DialogAction("Delete", "ConfirmPromptDelete");
         delete.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
@@ -125,8 +125,8 @@ public partial class MainWindow
         if (editor is null || _pageDialog is not null || _moreMenu is not null) return;
         if (editor.IsDirty)
         {
-            var dialog = new WebPageDialog("Discard Changes?", ReducedMotion);
-            dialog.Section.Children.Add(new TextBlock { Text = "Your changes have not been saved.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
+            var dialog = new WebPageDialog(UiText.Get("Discard Changes?"), ReducedMotion);
+            dialog.Section.Children.Add(new TextBlock { Text = UiText.Get("Your changes have not been saved."), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
             var cancel = MaterialControls.DialogAction("Cancel", "CancelPromptDiscard"); var discard = MaterialControls.DialogAction("Discard", "ConfirmPromptDiscard");
             discard.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
             cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");

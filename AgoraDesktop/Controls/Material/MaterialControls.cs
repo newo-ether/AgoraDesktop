@@ -22,7 +22,7 @@ internal static class MaterialControls
     public static Button BackButton(string name, Action back)
     {
         var icon = new WebIcon { Data = StreamGeometry.Parse("M19 11 H7.83 L12.71 6.12 C13.1 5.73 13.1 5.09 12.71 4.7 C12.32 4.31 11.69 4.31 11.3 4.7 L4.71 11.29 C4.32 11.68 4.32 12.31 4.71 12.7 L11.3 19.29 C11.69 19.68 12.32 19.68 12.71 19.29 C13.1 18.9 13.1 18.27 12.71 17.88 L7.83 13 H19 C19.55 13 20 12.55 20 12 C20 11.45 19.55 11 19 11 z"), Width = 24, Height = 24 };
-        var button = IconButton(name, "Back", icon, 40);
+        var button = IconButton(name, UiText.Get("Back"), icon, 40);
         button.Bind(Button.BackgroundProperty, button.GetResourceObservable("Tonal6"));
         button.Click += (_, _) => back();
         return button;

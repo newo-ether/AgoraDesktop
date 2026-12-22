@@ -37,11 +37,11 @@ public partial class MainWindow
             }
             await ReloadAsync();
             var result = await run.Completion;
-            if (!result.Persisted) Notice("Compact could not be saved. Recovery is required.");
+            if (!result.Persisted) Notice(UiText.Get("Compact could not be saved. Recovery is required."));
             await ReloadAsync();
         }
         catch (CompactCapacityException error) { Notice(error.Message); }
-        catch (Exception error) { Notice("Compact failed: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Compact failed"), error.GetType().Name)); }
     }
 
     private async Task RecompactAsync(StoredMessage row)
@@ -59,11 +59,11 @@ public partial class MainWindow
 
     private async Task DeleteCompactAsync(StoredMessage row)
     {
-        var dialog = new WebPageDialog("Delete compact message?", ReducedMotion);
-        var body = new TextBlock { Text = "Only this compact message will be deleted.", FontSize = 13, LineHeight = 19,
+        var dialog = new WebPageDialog(UiText.Get("Delete compact message?"), ReducedMotion);
+        var body = new TextBlock { Text = UiText.Get("Only this compact message will be deleted."), FontSize = 13, LineHeight = 19,
             LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         body.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
-        var failure = new TextBlock { Text = "Failed", FontSize = 13, LineHeight = 19, LetterSpacing = .25, IsVisible = false };
+        var failure = new TextBlock { Text = UiText.Get("Failed"), FontSize = 13, LineHeight = 19, LetterSpacing = .25, IsVisible = false };
         failure.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
         dialog.Section.Children.Add(body); dialog.Section.Children.Add(failure);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelDeleteCompact");
@@ -92,9 +92,9 @@ public partial class MainWindow
             {
                 dialog.CanDismiss = true; cancel.IsEnabled = confirm.IsEnabled = true;
                 failure.IsVisible = true;
-                confirm.Content = new TextBlock { Text = "Retry", FontSize = 13, LineHeight = 18,
+                confirm.Content = new TextBlock { Text = UiText.Get("Retry"), FontSize = 13, LineHeight = 18,
                     FontWeight = FontWeight.Medium, LetterSpacing = .1 };
-                Avalonia.Automation.AutomationProperties.SetName(confirm, "Retry");
+                Avalonia.Automation.AutomationProperties.SetName(confirm, UiText.Get("Retry"));
             }
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
@@ -163,7 +163,7 @@ public partial class MainWindow
             var labels = new CrossfadeSurface(_labelSlot);
             Grid.SetColumn(labels, 2); header.Children.Add(labels);
             Content = header;
-            var actions = MessageButton("CompactActions", "Compact actions", MoreGeometry);
+            var actions = MessageButton("CompactActions", UiText.Get("Compact actions"), MoreGeometry);
             actions.Classes.Add("compactAction");
             Grid.SetColumn(actions, 4); header.Children.Add(actions);
             // The trailing IconButton rides the Surface content colour, never primary.
@@ -175,8 +175,8 @@ public partial class MainWindow
                 bool idle = !running && _owner._graph?.Runs.Any(run => run.IsLive) == false;
                 _owner.OpenMessageMenu(actions,
                 [
-                    new("RecompactMenu", "Recompact", RefreshGeometry, async () => await _owner.RecompactAsync(_row), idle && _owner._configuration is not null),
-                    new("DeleteCompactMenu", "Delete", DeleteGeometry, async () => await _owner.DeleteCompactAsync(_row), idle, true)
+                    new("RecompactMenu", UiText.Get("Recompact"), RefreshGeometry, async () => await _owner.RecompactAsync(_row), idle && _owner._configuration is not null),
+                    new("DeleteCompactMenu", UiText.Get("Delete"), DeleteGeometry, async () => await _owner.DeleteCompactAsync(_row), idle, true)
                 ]);
             };
             Click += (_, _) => _owner.ShowCompactDetails(_row);

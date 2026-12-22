@@ -57,7 +57,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             if (!_windowClosed && dropping)
-                Notice("Could not import attachment: " + error.GetType().Name);
+                Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name));
         }
     }
 
@@ -90,6 +90,6 @@ public partial class MainWindow
                 await _runtime.AddComposerImageAsync(owner, "Clipboard.png", bytes);
             }
         }
-        catch (Exception error) { if (!_windowClosed) Notice("Could not paste image: " + error.GetType().Name); }
+        catch (Exception error) { if (!_windowClosed) Notice(UiText.Detail(UiText.Get("Could not paste image"), error.GetType().Name)); }
     }
 }

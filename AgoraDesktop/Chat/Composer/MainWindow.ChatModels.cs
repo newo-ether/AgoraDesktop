@@ -20,7 +20,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             _chatModels = new([], null, null);
-            Notice("Could not load models: " + error.GetType().Name);
+            Notice(UiText.Detail(UiText.Get("Could not load models"), error.GetType().Name));
         }
         ModelSlot.ShowLabel(_chatModels.Selected?.Label ?? UiText.Get(_chatModels.Choices.Count > 0 ? "Select Model" : "No model selected"), ReducedMotion);
     }

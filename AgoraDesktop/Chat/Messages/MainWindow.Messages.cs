@@ -71,10 +71,10 @@ public partial class MainWindow
         bubble.Bind(BackgroundProperty, this.GetResourceObservable("PrimaryContainer"));
         textBody.Bind(ForegroundProperty, this.GetResourceObservable("OnPrimaryContainer"));
         var hover = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-        var edit = MessageButton("EditMessage", "Edit", EditGeometry);
+        var edit = MessageButton("EditMessage", UiText.Get("Edit"), EditGeometry);
         edit.Tag = row.Id; edit.Classes.Add("userHover"); edit.IsEnabled = MessageCommandsEnabled(row);
         edit.Click += async (_, e) => { e.Handled = true; await EditRowAsync(row); };
-        var more = MessageButton("UserMessageMore", "Options", MoreGeometry);
+        var more = MessageButton("UserMessageMore", UiText.Get("Options"), MoreGeometry);
         more.Tag = row.Id; more.Classes.Add("userHover");
         more.Click += (_, e) => { e.Handled = true; OpenMessageMenu(more, UserMenuEntries(row)); };
         bubble.ContextRequested += (_, e) => { e.Handled = true; OpenMessageMenu(more, UserMenuEntries(row)); };

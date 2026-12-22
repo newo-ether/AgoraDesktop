@@ -137,7 +137,7 @@ public partial class MainWindow
                 return (Control)TaskHistoryRow(h, data?.Conversation, data?.Preview, Discard);
             }).ToArray();
             history.Content = Page.Group("History", rows.Length > 0 ? rows :
-                [Page.Empty("TaskHistoryEmpty", "No runs yet", "Run this task to create execution history.", RoundedIcons.History, compactLabels: false)]);
+                [Page.Empty("TaskHistoryEmpty", UiText.Get("No runs yet"), UiText.Get("Run this task to create execution history."), RoundedIcons.History, compactLabels: false)]);
         }
         WhileVisible(history, RefreshHistory);
         RefreshHistory();

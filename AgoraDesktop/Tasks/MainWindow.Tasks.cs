@@ -76,8 +76,8 @@ public partial class MainWindow
             cards.Add(card);
             if (task.Enabled) countdowns.Add((task, summary));
         }
-        if (cards.Count == 0) cards.Add(Page.Empty("SettingsNoTasks", "No tasks yet",
-            "Create a task to run a prompt now or on a schedule.", RoundedIcons.Repeat, compactLabels: false));
+        if (cards.Count == 0) cards.Add(Page.Empty("SettingsNoTasks", UiText.Get("No tasks yet"),
+            UiText.Get("Create a task to run a prompt now or on a schedule."), RoundedIcons.Repeat, compactLabels: false));
         cards.Add(Page.Add("SettingsAddTask", "New Task", () => EditTask(null)));
         var list = Page.Group(null, cards.ToArray());
         page.Body.Children.Clear();
@@ -173,7 +173,7 @@ public partial class MainWindow
     private void ResolveTaskModel(string model)
     {
         if (_runtime.ReadChatModels(model).Configuration is not { } config || (model.Length > 0 && config.Model != model))
-            throw new InvalidOperationException(Get("Select an available model."));
+            throw new InvalidOperationException(Get("Select an available model"));
     }
 
     private async Task RunTaskFromListAsync(ScheduledAgentTask task)

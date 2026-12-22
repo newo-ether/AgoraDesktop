@@ -160,7 +160,7 @@ public sealed partial class MarkdownView
             text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("CardInk"));
         }
         string context = $"{first.Title}, {label}";
-        var button = MainWindow.SourceButton(group.Length > 1 ? $"{group.Length} Sources, {context}" : context, labels);
+        var button = MainWindow.SourceButton(group.Length > 1 ? UiText.Format("%1$d Sources, %2$s", group.Length, context) : context, labels);
         button.Name = "InlineCitation";
         button.Tag = new CitationTag($"[{label}{suffix}]");
         button.Height = 22; button.Padding = new Thickness(7, 0); button.Margin = new Thickness(2, 0);

@@ -20,12 +20,12 @@ public partial class MainWindow
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            { Title = "Import .agora", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType("Agora archive") { Patterns = ["*.agora"] }] });
+            { Title = UiText.Get("Import") + " .agora", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType(UiText.Get("Agora archive")) { Patterns = ["*.agora"] }] });
             if (files.Count == 0) return;
-            string path = files[0].TryGetLocalPath() ?? throw new NotSupportedException("Select a downloaded local archive.");
+            string path = files[0].TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a downloaded local archive."));
             await ImportArchiveDialogAsync(path);
         }
-        catch (Exception error) { Notice("Import failed: " + error.Message); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Import failed"), error.Message)); }
     }
 
     private async Task ImportArchiveDialogAsync(string path)
@@ -34,7 +34,7 @@ public partial class MainWindow
         NativeArchivePreview? preview = null;
         try
         {
-            await ArchiveProgressAsync("Loading\u2026", async () =>
+            await ArchiveProgressAsync(UiText.Get("Loading…"), async () =>
             {
                 await Task.Run(() => { archive = new NativeArchive(path); preview = _runtime.PreviewArchive(archive); });
             });
@@ -43,25 +43,28 @@ public partial class MainWindow
         using (archive)
         {
             if (archive is null || preview is null) return;
-            var dialog = new WebPageDialog("Import .agora", ReducedMotion);
+            var dialog = new WebPageDialog(UiText.Get("Import") + " .agora", ReducedMotion);
             dialog.Section.Children.Add(ArchiveText(Path.GetFileName(path)));
             if (archive.Categories.Contains("conversations"))
-                dialog.Section.Children.Add(ArchiveText($"Conversations: {preview.Conversations}\nMessages: {preview.Messages}\nTasks: {preview.Tasks}"));
-            if (archive.Categories.Contains("memories")) dialog.Section.Children.Add(ArchiveText("Memories and Skills: " + preview.Memories));
-            if (archive.Categories.Contains("system_prompts")) dialog.Section.Children.Add(ArchiveText("System Prompts: " + preview.SystemPrompts));
-            if (archive.Categories.Contains("settings")) dialog.Section.Children.Add(ArchiveText("Settings: " + preview.Settings));
+                dialog.Section.Children.Add(ArchiveText(string.Join("\n",
+            UiText.Detail(UiText.Get("Conversations"), preview.Conversations),
+            UiText.Detail(UiText.Get("Messages"), preview.Messages),
+            UiText.Detail(UiText.Get("Tasks"), preview.Tasks))));
+            if (archive.Categories.Contains("memories")) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Memories and Skills"), preview.Memories)));
+            if (archive.Categories.Contains("system_prompts")) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("System Prompts"), preview.SystemPrompts)));
+            if (archive.Categories.Contains("settings")) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Settings"), preview.Settings)));
             foreach (var category in archive.Categories.Where(category => category is not ("conversations" or "memories" or "system_prompts" or "settings")))
-                dialog.Section.Children.Add(ArchiveText("Skipped category: " + category));
+                dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Skipped category"), category)));
             var decisions = new Dictionary<string, Func<NativeImportStrategy>>(StringComparer.Ordinal);
-            foreach (var (category, label, prefix) in new[] { ("conversations", "Conversations", "Archive"),
-                ("memories", "Memories and Skills", "ArchiveMemories"), ("system_prompts", "System Prompts", "ArchivePrompts"),
-                ("settings", "Settings", "ArchiveSettings") })
+            foreach (var (category, label, prefix) in new[] { ("conversations", UiText.Get("Conversations"), "Archive"),
+                ("memories", UiText.Get("Memories and Skills"), "ArchiveMemories"), ("system_prompts", UiText.Get("System Prompts"), "ArchivePrompts"),
+                ("settings", UiText.Get("Settings"), "ArchiveSettings") })
             {
                 if (!archive.Categories.Contains(category)) continue;
                 decisions.Add(category, AddArchiveStrategy(dialog, label, prefix,
-                    category == "conversations" ? "Replace deletes all existing conversations. Imported Tasks and Loops stay disabled."
-                    : category == "memories" ? "Replace deletes existing Memories, Skills, and Active Memory."
-                    : category == "settings" ? "Replace resets portable settings only. Imported tools and connections are not enabled." : "Replace removes existing System Prompts."));
+                    category == "conversations" ? UiText.Get("Replace deletes all existing conversations. Imported Tasks and Loops stay disabled.")
+                    : category == "memories" ? UiText.Get("Replace deletes existing Memories, Skills, and Active Memory.")
+                    : category == "settings" ? UiText.Get("Replace resets portable settings only. Imported tools and connections are not enabled.") : UiText.Get("Replace removes existing System Prompts.")));
             }
             NativeImportStrategy Strategy(string category) => decisions.TryGetValue(category, out var read) ? read() : NativeImportStrategy.Skip;
             var cancel = MaterialControls.DialogAction("Cancel", "CancelArchiveImport");
@@ -72,13 +75,13 @@ public partial class MainWindow
             string? choice = await OpenPageDialogAsync(dialog, dialog);
             if (choice is null) return;
             NativeArchiveResult? result = null;
-            await ArchiveProgressAsync("Importing\u2026", async () => result = await _runtime.ImportArchiveAsync(archive,
+            await ArchiveProgressAsync(UiText.Get("Importing…"), async () => result = await _runtime.ImportArchiveAsync(archive,
                 new(Strategy("conversations"), Strategy("memories"), Strategy("system_prompts"), Strategy("settings"))));
             if (Strategy("conversations") != NativeImportStrategy.Skip) SelectConversation(null);
             ApplyAppearance();
             await ReloadAsync();
             await ArchiveResultAsync(result!.Warnings.Any(warning => warning.StartsWith("Memories category failed:", StringComparison.Ordinal))
-                ? "Import incomplete" : "Import complete", result);
+                ? UiText.Get("Import incomplete") : UiText.Get("Import complete"), result);
         }
     }
 
@@ -87,9 +90,9 @@ public partial class MainWindow
         var strategies = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 16, 0, 0) };
         var heading = ArchiveText(label); heading.Margin = default; strategies.Children.Add(heading);
         string group = prefix == "Archive" ? "archive-strategy" : prefix + "-strategy";
-        var skip = new MaterialRadioButton { Name = prefix + "Skip", Content = "Skip", GroupName = group, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var merge = new MaterialRadioButton { Name = prefix + "Merge", Content = "Merge", GroupName = group, IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var replace = new MaterialRadioButton { Name = prefix + "Replace", Content = "Replace", GroupName = group, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var skip = new MaterialRadioButton { Name = prefix + "Skip", Content = UiText.Get("Skip"), GroupName = group, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var merge = new MaterialRadioButton { Name = prefix + "Merge", Content = UiText.Get("Merge"), GroupName = group, IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var replace = new MaterialRadioButton { Name = prefix + "Replace", Content = UiText.Get("Replace"), GroupName = group, HorizontalAlignment = HorizontalAlignment.Stretch };
         strategies.Children.Add(skip); strategies.Children.Add(merge); strategies.Children.Add(replace); dialog.Section.Children.Add(strategies);
         var warning = ArchiveText(warningText); warning.IsVisible = false;
         warning.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Error"));
@@ -106,25 +109,25 @@ public partial class MainWindow
             if (selection is null) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Export .agora", SuggestedFileName = "Agora_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".agora", DefaultExtension = "agora",
-                FileTypeChoices = [new FilePickerFileType("Agora archive") { Patterns = ["*.agora"] }]
+                Title = UiText.Get("Export") + " .agora", SuggestedFileName = "Agora_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".agora", DefaultExtension = "agora",
+                FileTypeChoices = [new FilePickerFileType(UiText.Get("Agora archive")) { Patterns = ["*.agora"] }]
             });
             if (file is null) return;
-            string path = file.TryGetLocalPath() ?? throw new NotSupportedException("Select a local destination.");
+            string path = file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a local destination."));
             NativeArchiveResult? result = null;
-            await ArchiveProgressAsync("Exporting\u2026", async () => result = await _runtime.ExportArchiveAsync(path, selection));
-            await ArchiveResultAsync("Export complete", result!);
+            await ArchiveProgressAsync(UiText.Get("Exporting…"), async () => result = await _runtime.ExportArchiveAsync(path, selection));
+            await ArchiveResultAsync(UiText.Get("Export complete"), result!);
         }
-        catch (Exception error) { Notice("Export failed: " + error.Message); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Export failed"), error.Message)); }
     }
 
     private async Task<NativeExportSelection?> ExportArchiveCategoriesAsync()
     {
-        var dialog = new WebPageDialog("Export .agora", ReducedMotion);
-        var conversations = new MaterialCheckBox { Name = "ExportConversations", Content = "Conversations", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var memories = new MaterialCheckBox { Name = "ExportMemories", Content = "Memories and Skills", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var prompts = new MaterialCheckBox { Name = "ExportPrompts", Content = "System Prompts", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var settings = new MaterialCheckBox { Name = "ExportSettings", Content = "Settings", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var dialog = new WebPageDialog(UiText.Get("Export") + " .agora", ReducedMotion);
+        var conversations = new MaterialCheckBox { Name = "ExportConversations", Content = UiText.Get("Conversations"), IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var memories = new MaterialCheckBox { Name = "ExportMemories", Content = UiText.Get("Memories and Skills"), IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var prompts = new MaterialCheckBox { Name = "ExportPrompts", Content = UiText.Get("System Prompts"), IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var settings = new MaterialCheckBox { Name = "ExportSettings", Content = UiText.Get("Settings"), IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
         dialog.Section.Children.Add(conversations); dialog.Section.Children.Add(memories); dialog.Section.Children.Add(prompts); dialog.Section.Children.Add(settings);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelArchiveExport"); var next = MaterialControls.DialogAction("Export", "ConfirmArchiveExport");
         void Update() => next.IsEnabled = conversations.IsChecked == true || memories.IsChecked == true || prompts.IsChecked == true || settings.IsChecked == true;
@@ -148,10 +151,10 @@ public partial class MainWindow
     private async Task ArchiveResultAsync(string title, NativeArchiveResult result)
     {
         var dialog = new WebPageDialog(title, ReducedMotion);
-        dialog.Section.Children.Add(ArchiveText("Conversations: " + result.Conversations));
-        if (result.Memories != 0) dialog.Section.Children.Add(ArchiveText("Memories and Skills: " + result.Memories));
-        if (result.SystemPrompts != 0) dialog.Section.Children.Add(ArchiveText("System Prompts: " + result.SystemPrompts));
-        if (result.Settings != 0) dialog.Section.Children.Add(ArchiveText("Settings: " + result.Settings));
+        dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Conversations"), result.Conversations)));
+        if (result.Memories != 0) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Memories and Skills"), result.Memories)));
+        if (result.SystemPrompts != 0) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("System Prompts"), result.SystemPrompts)));
+        if (result.Settings != 0) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Settings"), result.Settings)));
         foreach (string warning in result.Warnings) dialog.Section.Children.Add(ArchiveText(warning));
         var close = MaterialControls.DialogAction("Close", "CloseArchiveResult"); close.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(close); dialog.Section.Children.Add(dialog.Footer);

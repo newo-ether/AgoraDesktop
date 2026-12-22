@@ -61,14 +61,14 @@ internal sealed class DesktopPromptEditor
         draft = JsonNode.Parse(value.Json)!.AsObject();
         documents = Fields.Select((field,i) => new PromptDocument(draft[field]!.AsArray(), i)).ToArray();
         originalTitle = draft["title"]!.GetValue<string>();
-        Page = new DesktopSettingsPage(edit ? "Edit System Prompt" : "Add System Prompt", back, () => reduced);
+        Page = new DesktopSettingsPage(edit ? UiText.Get("Edit System Prompt") : UiText.Get("Add System Prompt"), back, () => reduced);
         var body = Page.Body;
         body.Spacing = 0;
         title = new MaterialPlainTextField { Name = "PromptTitle", Text = originalTitle, FontSize = 16,
             LineHeight = 24, Padding = new Thickness(15), MinHeight = 56, VerticalContentAlignment = VerticalAlignment.Center };
         title.TextChanging += (_, _) => error.IsVisible = false;
-        body.Children.Add(new WebOutlinedField("Title (e.g. Translator)", title, floating: true));
-        tabs = new DesktopPillTabs(["System", "User", "Assistant"], "PromptTab", reduced, SelectTab) { Margin = new Thickness(0,16,0,12) };
+        body.Children.Add(new WebOutlinedField(UiText.Get("Title (e.g. Translator)"), title, floating: true));
+        tabs = new DesktopPillTabs([UiText.Get("System"), UiText.Get("User"), UiText.Get("Assistant")], "PromptTab", reduced, SelectTab) { Margin = new Thickness(0,16,0,12) };
         body.Children.Add(tabs);
         description.Bind(TextBlock.ForegroundProperty, Page.GetResourceObservable("Muted"));
         body.Children.Add(description);
@@ -84,7 +84,7 @@ internal sealed class DesktopPromptEditor
             actions.Children.Add(button);
             return button;
         }
-        var insert = Pill("PromptInsert", "Add Variable", RoundedIcons.Add);
+        var insert = Pill("PromptInsert", UiText.Get("Add Variable"), RoundedIcons.Add);
         insert.Bind(Button.BackgroundProperty, Page.GetResourceObservable("Selection"));
         insert.Bind(Button.ForegroundProperty, Page.GetResourceObservable("OnSelection"));
         insert.Click += (_, _) =>
@@ -98,7 +98,7 @@ internal sealed class DesktopPromptEditor
                 RefreshField(); input.Focus();
             }, PrimaryIcon: true)).ToArray());
         };
-        var plainButton = new MaterialSelectionPill("Plain Text", reduced)
+        var plainButton = new MaterialSelectionPill(UiText.Get("Plain Text"), reduced)
         {
             Name = "PromptPlain", Margin = new Thickness(0, 0, 6, 6)
         };
@@ -108,16 +108,16 @@ internal sealed class DesktopPromptEditor
         body.Children.Add(editorHost);
         error.Bind(TextBlock.ForegroundProperty, Page.GetResourceObservable("Error"));
         body.Children.Add(error);
-        body.Children.Add(new TextBlock { Text = "Preview", FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Bold, Margin = new Thickness(0,12,0,6) });
+        body.Children.Add(new TextBlock { Text = UiText.Get("Preview Version"), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Bold, Margin = new Thickness(0,12,0,6) });
         var surface = new Border { Child = preview, Padding = new Thickness(16), CornerRadius = new CornerRadius(16) };
         surface.Bind(Border.BackgroundProperty, Page.GetResourceObservable("SurfaceContainer")); body.Children.Add(surface);
-        var accept = SettingsControls.Action(RoundedIcons.Save,"Save");
+        var accept = SettingsControls.Action(RoundedIcons.Save, UiText.Get("Save"));
         accept.Name = "SavePromptEditor";
         accept.Click += (_, _) =>
         {
             int invalid = Array.FindIndex(documents,d => !d.Valid);
             if (invalid >= 0) { SelectTab(invalid); input.Focus(); return; }
-            if (string.IsNullOrWhiteSpace(title.Text)) { ShowError("A title is required"); title.Focus(); return; }
+            if (string.IsNullOrWhiteSpace(title.Text)) { ShowError(UiText.Get("A title is required")); title.Focus(); return; }
             var desired = draft.DeepClone().AsObject();
             desired["title"] = title.Text;
             for (int i=0; i<Fields.Length; i++)
@@ -143,7 +143,7 @@ internal sealed class DesktopPromptEditor
         RememberSelection();
         selected = index;
         tabs.Select(index);
-        description.Text = Descriptions[index];
+        description.Text = UiText.Get(Descriptions[index]);
         BuildField();
         if (!animate) return;
         var content = (Grid)editorHost.Children[0];
@@ -200,7 +200,7 @@ internal sealed class DesktopPromptEditor
         editorHost.Children.Clear();
         input = new MaterialTextField { Name = "PromptDocument", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             FontSize = 14, LineHeight = 20, Padding = new Thickness(15), MinHeight = 160, MaxHeight = 420, VerticalContentAlignment = VerticalAlignment.Top };
-        AutomationProperties.SetName(input, Descriptions[selected]);
+        AutomationProperties.SetName(input, UiText.Get(Descriptions[selected]));
         chips = new PromptChipLayer(input, Document);
         editorHost.Children.Add(new Grid { Children = { input, chips } });
         input.CopyingToClipboard += CopySource;
@@ -237,7 +237,7 @@ internal sealed class DesktopPromptEditor
                 RefreshField();
             }
         }
-        catch (Exception) { ShowError("Could not copy to the clipboard."); }
+        catch (Exception) { ShowError(UiText.Get("Could not copy to the clipboard.")); }
     }
 
     private void RefreshField()
@@ -259,7 +259,7 @@ internal sealed class DesktopPromptEditor
     {
         chips.InvalidateVisual();
         error.IsVisible = !Document.Valid;
-        error.Text = "Keep exactly one {{prompt}} in this template.";
+        error.Text = UiText.Get("Keep exactly one {{prompt}} in this template.");
         preview.Text = string.Concat(Document.Items().OfType<JsonObject>().Select(item =>
         {
             var key = item["value"]!.GetValue<string>();

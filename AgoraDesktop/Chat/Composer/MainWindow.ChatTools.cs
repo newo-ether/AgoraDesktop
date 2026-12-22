@@ -85,55 +85,55 @@ public partial class MainWindow
             mark.IsEnabled = !disabled && !toggleDisabled;
             entries.Add(new("Chat_" + key, label, icon, details ??
                 (() => mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))), ready && !disabled, KeepOpen: details is null, Trailing: mark,
-                SupportingText: summary is null ? null : enabled => enabled ? summary : "Off", Badge: badge));
+                SupportingText: summary is null ? null : enabled => enabled ? summary : UiText.Get("Off"), Badge: badge));
         }
         // The webui and Android bottom bar always list the Thinking entry; a model without
         // thinking capability keeps a disabled row instead of hiding it.
         var controls = config?.ControlsFor(thinking) ?? new ModelControls(false, false, false, false, [], false);
         thinking = config?.DisplayThinking(thinking) ?? new DesktopThinkingOptions(Enabled: false);
-        string effort = thinking.BudgetEnabled ? $"{thinking.BudgetTokens} tokens" :
-            controls.Efforts.Length == 0 ? UiText.Get("On") : TitleWords(thinking.Effort);
+        string effort = thinking.BudgetEnabled ? UiText.Format("%1$d tokens", thinking.BudgetTokens) :
+            controls.Efforts.Length == 0 ? UiText.Get("On") : ThinkingOptionLabel(thinking.Effort);
         Action? panel = config is not null && (controls.Budget || controls.Efforts.Length > 0) ? () => ShowThinkingPanel(id, false) : null;
         // A locked switch must not disable the separate effort/budget action.
         bool locked = !controls.CanDisable && thinking.Enabled;
-        Setting("thinkingEnabled", "Thinking", ThinkingSettingsIcon, thinking.Enabled, panel, effort,
+        Setting("thinkingEnabled", UiText.Get("Thinking"), ThinkingSettingsIcon, thinking.Enabled, panel, effort,
             disabled: !controls.Thinking || (locked && panel is null), toggleDisabled: locked);
         if (config is not null)
         {
             if (config.Protocol == ProviderProtocol.Gemini)
             {
-                Setting("codeExecutionEnabled", "Code Execution", TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"), badge: "Gemini");
-                Setting("googleSearchEnabled", "Google Search", ProviderIcons.For("Google"), _runtime.ChatSwitch(id, "googleSearchEnabled"), badge: "Gemini");
+                Setting("codeExecutionEnabled", UiText.Get("Code Execution"), TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"), badge: "Gemini");
+                Setting("googleSearchEnabled", UiText.Get("Google Search"), ProviderIcons.For("Google"), _runtime.ChatSwitch(id, "googleSearchEnabled"), badge: "Gemini");
             }
             if (config.SupportsDeepSeekSearch)
             {
                 if (thinking.Enabled && thinking.Effort != "none")
-                    Setting("openAiWebSearchEnabled", "DeepSeek Search", ProviderIcons.For("DeepSeek"), _runtime.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "DeepSeek");
+                    Setting("openAiWebSearchEnabled", UiText.Get("DeepSeek Search"), ProviderIcons.For("DeepSeek"), _runtime.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "DeepSeek");
                 else
-                    entries.Add(new("Chat_DeepSeekSearch", "DeepSeek Search", ProviderIcons.For("DeepSeek"), () => { }, false,
-                        Trailing: SwitchControl("DeepSeekOff", "DeepSeek Search", false, _ => Task.CompletedTask),
+                    entries.Add(new("Chat_DeepSeekSearch", UiText.Get("DeepSeek Search"), ProviderIcons.For("DeepSeek"), () => { }, false,
+                        Trailing: SwitchControl("DeepSeekOff", UiText.Get("DeepSeek Search"), false, _ => Task.CompletedTask),
                         SupportingText: _ => UiText.Get("Enable Thinking first"), Badge: "DeepSeek"));
             }
             if (controls.ServiceTier)
-                Setting("openAiServiceTierEnabled", "Service Tier", ServiceTierSettingsIcon, thinking.ServiceTierEnabled,
-                    () => ShowThinkingPanel(id, true), TitleWords(thinking.ServiceTier));
+                Setting("openAiServiceTierEnabled", UiText.Get("Service Tier"), ServiceTierSettingsIcon, thinking.ServiceTierEnabled,
+                    () => ShowThinkingPanel(id, true), ThinkingOptionLabel(thinking.ServiceTier));
             if (config.ResponsesApi)
-                Setting("openAiWebSearchEnabled", "OpenAI Search", ProviderIcons.For("OpenAI"), _runtime.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "OpenAI");
+                Setting("openAiWebSearchEnabled", UiText.Get("OpenAI Search"), ProviderIcons.For("OpenAI"), _runtime.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "OpenAI");
         }
-        if (_runtime.WebSearchEnabled) Setting("webSearchEnabled", "Web Search", RoundedIcons.Language, _runtime.ChatSwitch(id, "webSearchEnabled"));
-        if (_runtime.ShellEnabled) Setting("shellEnabled", "Shell", TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));
+        if (_runtime.WebSearchEnabled) Setting("webSearchEnabled", UiText.Get("Web Search"), RoundedIcons.Language, _runtime.ChatSwitch(id, "webSearchEnabled"));
+        if (_runtime.ShellEnabled) Setting("shellEnabled", UiText.Get("Shell"), TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));
         bool idle = ready && _graph?.Runs.Any(run => run.IsLive) != true;
-        entries.Add(new("ChatTools", "Tools", BuildIcon, () => ShowSessionTools(id), ready && config is not null));
-        entries.Add(new("ComposerCompactMenu", "Context Compact", "M8 19h3v3h2v-3h3l-4-4-4 4zM16 4h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zM4 12h16v2H4z",
+        entries.Add(new("ChatTools", UiText.Get("Tools"), BuildIcon, () => ShowSessionTools(id), ready && config is not null));
+        entries.Add(new("ComposerCompactMenu", UiText.Get("Context Compact"), "M8 19h3v3h2v-3h3l-4-4-4 4zM16 4h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zM4 12h16v2H4z",
             async () => await ConfigureCompactAsync(), idle && _graph is not null && config is not null));
-        entries.Add(new("ComposerAdvancedMenu", "Advanced", GenerationSettingsIcon, async () => await AdvancedSettingsAsync(), idle));
+        entries.Add(new("ComposerAdvancedMenu", UiText.Get("Advanced"), GenerationSettingsIcon, async () => await AdvancedSettingsAsync(), idle));
         OpenMessageMenu(ToolsButton, entries, above: true);
     }
 
     private void ShowThinkingPanel(string id, bool tier)
     {
         if (_conversationId != id || _configuration is not { } config) return;
-        string title = tier ? "Service Tier" : "Thinking";
+        string title = tier ? UiText.Get("Service Tier") : UiText.Get("Thinking");
         string icon = tier ? ServiceTierSettingsIcon : ThinkingSettingsIcon;
         BeginDetails(title, settings: true);
         DetailScroll.Margin = default;
@@ -183,7 +183,7 @@ public partial class MainWindow
             {
                 var slider = new DesktopSettingsSlider("Panel_" + key, label, description, icon,
                     0, values.Length - 1, Math.Max(0, Array.IndexOf(values, current)), true, ReducedMotion,
-                    v => key == "thinkingBudgetTokens" ? values[(int)Math.Round(v)] + " tokens" : TitleWords(values[(int)Math.Round(v)]),
+                    v => key == "thinkingBudgetTokens" ? UiText.Format("%1$d tokens", values[(int)Math.Round(v)]) : ThinkingOptionLabel(values[(int)Math.Round(v)]),
                     async v =>
                     {
                         try { await _runtime.SetChatLevelAsync(id, key, values[(int)Math.Round(v)]); RefreshContextUsage(); }
@@ -193,36 +193,36 @@ public partial class MainWindow
                 slider.Margin = new Thickness(0, 32, 0, key == "thinkingBudgetTokens" ? 0 : 8);
                 return slider;
             }
-            string summary = !enabled ? "Off" : tier ? TitleWords(options.ServiceTier) :
-                budget ? $"{options.BudgetTokens} tokens" : controls.Efforts.Length == 0 ? UiText.Get("On") : TitleWords(options.Effort);
+            string summary = !enabled ? UiText.Get("Off") : tier ? ThinkingOptionLabel(options.ServiceTier) :
+                budget ? UiText.Format("%1$d tokens", options.BudgetTokens) : controls.Efforts.Length == 0 ? UiText.Get("On") : ThinkingOptionLabel(options.Effort);
             DetailContent.Children.Add(Toggle(title, tier ? "openAiServiceTierEnabled" : "thinkingEnabled",
                 summary, enabled, tier || controls.CanDisable || !enabled));
             if (tier)
             {
-                DetailContent.Children.Add(Levels("openAiServiceTier", title, "Controls latency and processing priority for OpenAI-protocol requests.",
+                DetailContent.Children.Add(Levels("openAiServiceTier", title, UiText.Get("Controls latency and processing priority for OpenAI-protocol requests."),
                     options.ServiceTier, DesktopThinkingOptions.ServiceTiers, enabled));
                 return;
             }
             if (controls.Efforts.Length > 0)
-                DetailContent.Children.Add(Levels("thinkingLevel", "Thinking Effort",
-                    "Controls how thoroughly the model reasons before answering", options.Effort,
+                DetailContent.Children.Add(Levels("thinkingLevel", UiText.Get("Thinking Effort"),
+                    UiText.Get("Controls how thoroughly the model reasons before answering"), options.Effort,
                     controls.Efforts, enabled && !budget));
             if (!supportsBudget) return;
             var extra = new StackPanel { IsEnabled = advanced && enabled && supportsBudget,
                 Opacity = enabled && supportsBudget ? 1 : .38, Margin = new Thickness(0, 8, 0, 0) };
-            extra.Children.Add(Toggle("Use Thinking Budget", "thinkingBudgetEnabled",
-                "Thinking budget uses hidden output tokens before the visible answer. Higher values can improve hard tasks but may be slower and more expensive.",
+            extra.Children.Add(Toggle(UiText.Get("Use Thinking Budget"), "thinkingBudgetEnabled",
+                UiText.Get("Thinking budget uses hidden output tokens before the visible answer. Higher values can improve hard tasks but may be slower and more expensive."),
                 budget, enabled && !controls.RequiredBudget));
             if (budget || animateBudget)
             {
-                var slider = Levels("thinkingBudgetTokens", "Budget (tokens)", null, options.BudgetTokens.ToString(),
+                var slider = Levels("thinkingBudgetTokens", UiText.Get("Budget (tokens)"), null, options.BudgetTokens.ToString(),
                     DesktopThinkingOptions.BudgetPresets.Select(t => t.ToString()).ToArray(), enabled && budget);
                 var section = new DesktopSettingsReveal(slider, animateBudget ? !budget : budget, ReducedMotion);
                 extra.Children.Add(section);
                 section.SetExpanded(budget);
             }
             var reveal = new DesktopSettingsReveal(extra, advanced, ReducedMotion);
-            var caption = new TextBlock { Text = advanced ? "Hide advanced" : "Advanced", FontSize = 13,
+            var caption = new TextBlock { Text = advanced ? UiText.Get("Hide advanced") : UiText.Get("Advanced"), FontSize = 13,
                 LineHeight = 18, FontWeight = FontWeight.Medium };
             var arrow = ChatIcon(advanced ? ChevronUpIcon : ChevronDownIcon, 18);
             var button = new MaterialButton { Name = "ThinkingAdvanced", HorizontalAlignment = HorizontalAlignment.Left,
@@ -233,7 +233,7 @@ public partial class MainWindow
             {
                 advanced = !advanced;
                 extra.IsEnabled = advanced && enabled && supportsBudget;
-                caption.Text = advanced ? "Hide advanced" : "Advanced";
+                caption.Text = advanced ? UiText.Get("Hide advanced") : UiText.Get("Advanced");
                 arrow.Data = StreamGeometry.Parse(advanced ? ChevronUpIcon : ChevronDownIcon);
                 if (advanced) ExpandForOptions();
                 reveal.SetExpanded(advanced);

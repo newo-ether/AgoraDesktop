@@ -299,7 +299,7 @@ public partial class MainWindow
                     Selected: hours == options.PeriodHours))));
             rows.Add(period);
             var selection = options.Categories ?? new(true, true, true, true);
-            string[] names = ["Conversations", "Memories and Skills", "System Prompts", "Settings"];
+            string[] names = [UiText.Get("Conversations"), UiText.Get("Memories and Skills"), UiText.Get("System Prompts"), UiText.Get("Settings")];
             bool[] flags = [selection.Conversations, selection.Memories, selection.SystemPrompts, selection.Settings];
             rows.Add(DesktopSettingsPage.Row("SettingsBackupContent", UiText.Get("Backup Content"), flags.All(value => value) ? UiText.Get("Choose what to back up")
                 : string.Join(", ", names.Where((_, i) => flags[i]).Select(UiText.Get)), RoundedIcons.Topic, async () => await BackupCategoriesAsync()));
@@ -314,7 +314,7 @@ public partial class MainWindow
     }
 
     private static string BackupPeriodLabel(int hours) => UiText.Get(hours switch
-    { 24 => "1 day", 72 => "3 days", 120 => "5 days", 168 => "1 week", 720 => "1 month", _ => hours + " hours" });
+    { 24 => "1 day", 72 => "3 days", 120 => "5 days", 168 => "1 week", 720 => "1 month", _ => UiText.Format("%1$d hours", hours) });
 
     private void ApplyBackup(DesktopBackupOptions options)
     {
@@ -346,7 +346,7 @@ public partial class MainWindow
             _backupUiError = null;
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = UiText.Get("Backup Location"), AllowMultiple = false });
             if (folders.Count == 0) return;
-            string directory = folders[0].TryGetLocalPath() ?? throw new NotSupportedException("Select a local backup directory.");
+            string directory = folders[0].TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a local backup directory."));
             ApplyBackup(_runtime.ReadBackupOptions() with { Directory = directory, Enabled = enable || _runtime.ReadBackupOptions().Enabled });
         }
         catch (Exception error) { BackupFailure(error); }
@@ -362,8 +362,8 @@ public partial class MainWindow
     {
         if (_pageDialog is not null) return;
         var original = _runtime.ReadBackupOptions().Categories ?? new(true, true, true, true);
-        var dialog = new WebPageDialog("Choose Backup Content", ReducedMotion);
-        string[] names = ["Conversations", "Memories and Skills", "System Prompts", "Settings"];
+        var dialog = new WebPageDialog(UiText.Get("Choose Backup Content"), ReducedMotion);
+        string[] names = [UiText.Get("Conversations"), UiText.Get("Memories and Skills"), UiText.Get("System Prompts"), UiText.Get("Settings")];
         bool[] values = [original.Conversations, original.Memories, original.SystemPrompts, original.Settings];
         var choices = names.Select((name, index) => new MaterialCheckBox { Name = "BackupCategory" + index, Content = name, IsChecked = values[index], HorizontalAlignment = HorizontalAlignment.Stretch }).ToArray();
         var cancel = MaterialControls.DialogAction("Cancel", "CancelBackupContent");

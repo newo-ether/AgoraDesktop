@@ -66,14 +66,14 @@ internal static class MessageAttachments
 
     internal static Stream OpenOwned(string path, string root)
     {
-        if (!System.IO.Path.IsPathFullyQualified(path)) throw new IOException("Attachment is unavailable.");
+        if (!System.IO.Path.IsPathFullyQualified(path)) throw new IOException(UiText.Get("Attachment is unavailable."));
         string full = System.IO.Path.GetFullPath(path);
         string owned = System.IO.Path.GetFullPath(root).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
-        if (!full.StartsWith(owned, StringComparison.OrdinalIgnoreCase)) throw new IOException("Attachment is unavailable.");
+        if (!full.StartsWith(owned, StringComparison.OrdinalIgnoreCase)) throw new IOException(UiText.Get("Attachment is unavailable."));
         for (FileSystemInfo? item = new FileInfo(full); item is not null; item = item is FileInfo file ? file.Directory : ((DirectoryInfo)item).Parent)
-            if ((item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Attachment is unavailable.");
+            if ((item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException(UiText.Get("Attachment is unavailable."));
         var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > 20 * 1024 * 1024) { stream.Dispose(); throw new IOException("Attachment is too large."); }
+        if (stream.Length > 20 * 1024 * 1024) { stream.Dispose(); throw new IOException(UiText.Get("Attachment is too large.")); }
         return stream;
     }
 

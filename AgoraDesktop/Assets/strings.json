@@ -111,7 +111,10 @@
     "ja": "%1$d 分",
     "ko": "%1$d분",
     "ar": "%1$d دقيقة",
-    "vi": "%1$d phút"
+    "vi": "%1$d phút",
+    "es": "%1$d min",
+    "fr": "%1$d min",
+    "pt-BR": "%1$d min"
   },
   "%1$d ms": {
     "zh": "%1$d 毫秒",
@@ -1076,7 +1079,17 @@
     "pt-BR": "Adicione modelos acima para ativar a transcrição de imagens"
   },
   "Add only headers required by the server. Values are available for this session only.": {
-    "zh": "仅添加服务器需要的请求头，值仅在当前会话中有效。"
+    "zh": "仅添加服务器需要的请求头，值仅在当前会话中有效。",
+    "zh-Hant": "僅新增伺服器所需的標頭，值僅在本次工作階段有效。",
+    "es": "Añade solo las cabeceras que exige el servidor. Los valores solo duran esta sesión.",
+    "fr": "Ajoutez uniquement les en-têtes requis par le serveur. Les valeurs ne sont valables que pour cette session.",
+    "de": "Nur die vom Server benötigten Header hinzufügen. Die Werte gelten nur für diese Sitzung.",
+    "ru": "Добавьте только нужные серверу заголовки. Значения действуют только в этом сеансе.",
+    "pt-BR": "Adicione apenas os cabeçalhos exigidos pelo servidor. Os valores só valem nesta sessão.",
+    "ja": "サーバーに必要なヘッダーのみ追加してください。値はこのセッションでのみ有効です。",
+    "ko": "서버에 필요한 헤더만 추가하세요. 값은 이 세션에서만 유효합니다.",
+    "ar": "أضف فقط الترويسات التي يتطلبها الخادم. تتوفر القيم لهذه الجلسة فقط.",
+    "vi": "Chỉ thêm tiêu đề mà máy chủ yêu cầu. Giá trị chỉ có hiệu lực trong phiên này."
   },
   "Add only headers required by the server. Values are stored encrypted.": {
     "zh": "仅添加服务器必需的请求头。请求头值会加密存储。",
@@ -1092,7 +1105,17 @@
     "vi": "Chỉ thêm các tiêu đề máy chủ yêu cầu. Giá trị được lưu mã hóa."
   },
   "Add only variables required by the command. Values are available for this session only.": {
-    "zh": "仅添加命令需要的变量，值仅在当前会话中有效。"
+    "zh": "仅添加命令需要的变量，值仅在当前会话中有效。",
+    "zh-Hant": "僅新增指令所需的變數，值僅在本次工作階段有效。",
+    "es": "Añade solo las variables que exige el comando. Los valores solo duran esta sesión.",
+    "fr": "Ajoutez uniquement les variables requises par la commande. Les valeurs ne sont valables que pour cette session.",
+    "de": "Nur die vom Befehl benötigten Variablen hinzufügen. Die Werte gelten nur für diese Sitzung.",
+    "ru": "Добавьте только нужные команде переменные. Значения действуют только в этом сеансе.",
+    "pt-BR": "Adicione apenas as variáveis exigidas pelo comando. Os valores só valem nesta sessão.",
+    "ja": "コマンドに必要な変数のみ追加してください。値はこのセッションでのみ有効です。",
+    "ko": "명령에 필요한 변수만 추가하세요. 값은 이 세션에서만 유효합니다.",
+    "ar": "أضف فقط المتغيرات التي يتطلبها الأمر. تتوفر القيم لهذه الجلسة فقط.",
+    "vi": "Chỉ thêm biến mà lệnh yêu cầu. Giá trị chỉ có hiệu lực trong phiên này."
   },
   "Add the device with the service address and API key shown by the installer.": {
     "ar": "أضف الجهاز باستخدام عنوان الخدمة ومفتاح API اللذين يعرضهما برنامج التثبيت.",
@@ -1206,7 +1229,10 @@
     "ja": "エイリアス",
     "ko": "별칭",
     "ar": "اسم مستعار",
-    "vi": "Tên thay thế"
+    "vi": "Tên thay thế",
+    "es": "Alias",
+    "fr": "Alias",
+    "de": "Alias"
   },
   "All": {
     "zh": "全部",
@@ -1716,7 +1742,17 @@
     "vi": "Bạn có chắc chắn muốn xóa cuộc trò chuyện này? Hành động này không thể hoàn tác."
   },
   "Arguments (JSON array)": {
-    "zh": "参数（JSON 数组）"
+    "zh": "参数（JSON 数组）",
+    "zh-Hant": "引數（JSON 陣列）",
+    "es": "Argumentos (matriz JSON)",
+    "fr": "Arguments (tableau JSON)",
+    "de": "Argumente (JSON-Array)",
+    "ru": "Аргументы (массив JSON)",
+    "pt-BR": "Argumentos (matriz JSON)",
+    "ja": "引数（JSON 配列）",
+    "ko": "인수(JSON 배열)",
+    "ar": "الوسائط (مصفوفة JSON)",
+    "vi": "Đối số (mảng JSON)"
   },
   "Ask Agora anything...": {
     "zh": "向 Agora 提问...",
@@ -1793,7 +1829,8 @@
     "ja": "アシスタント",
     "ko": "어시스턴트",
     "ar": "المساعد",
-    "vi": "Trợ lý"
+    "vi": "Trợ lý",
+    "fr": "Assistant"
   },
   "Assistant Reply": {
     "zh": "助手回复正文",
@@ -2428,7 +2465,9 @@
     "ja": "予算（トークン）",
     "ko": "예산(토큰)",
     "ar": "الميزانية (رموز)",
-    "vi": "Giới hạn (token)"
+    "vi": "Giới hạn (token)",
+    "fr": "Budget (tokens)",
+    "de": "Budget (tokens)"
   },
   "Build server in the office": {
     "ar": "خادم البناء في المكتب",
@@ -2444,7 +2483,17 @@
     "zh-Hant": "辦公室的建置伺服器"
   },
   "Built-in Microphone": {
-    "zh": "内置麦克风"
+    "zh": "内置麦克风",
+    "zh-Hant": "內建麥克風",
+    "es": "Micrófono integrado",
+    "fr": "Micro intégré",
+    "de": "Integriertes Mikrofon",
+    "ru": "Встроенный микрофон",
+    "pt-BR": "Microfone integrado",
+    "ja": "内蔵マイク",
+    "ko": "내장 마이크",
+    "ar": "الميكروفون المدمج",
+    "vi": "Micrô tích hợp"
   },
   "Built-in Providers": {
     "zh": "内置提供商",
@@ -2811,7 +2860,17 @@
     "vi": "Chọn nơi mở các phân đoạn suy luận"
   },
   "Choose whether voice input uses the built-in microphone or a connected headset": {
-    "zh": "选择使用内置麦克风或已连接的耳机进行语音输入"
+    "zh": "选择使用内置麦克风或已连接的耳机进行语音输入",
+    "zh-Hant": "選擇使用內建麥克風或已連接的耳機進行語音輸入",
+    "es": "Elige el micrófono integrado o unos auriculares conectados para la entrada de voz",
+    "fr": "Utiliser le micro intégré ou un casque connecté pour la saisie vocale",
+    "de": "Integriertes Mikrofon oder angeschlossenes Headset für die Spracheingabe wählen",
+    "ru": "Выберите встроенный микрофон или подключённую гарнитуру для голосового ввода",
+    "pt-BR": "Escolha o microfone integrado ou um headset conectado para a entrada de voz",
+    "ja": "音声入力に内蔵マイクと接続中のヘッドセットのどちらを使うか選択します",
+    "ko": "음성 입력에 내장 마이크 또는 연결된 헤드셋을 선택하세요",
+    "ar": "اختر الميكروفون المدمج أو سماعة الرأس المتصلة للإدخال الصوتي",
+    "vi": "Chọn micrô tích hợp hoặc tai nghe đã kết nối để nhập bằng giọng nói"
   },
   "Choose whether voice input uses the phone or a connected headset": {
     "zh": "选择使用手机内置麦克风还是已连接的耳机麦克风",
@@ -3590,7 +3649,8 @@
     "ja": "会話",
     "ko": "대화",
     "ar": "المحادثات",
-    "vi": "Cuộc trò chuyện"
+    "vi": "Cuộc trò chuyện",
+    "fr": "Conversations"
   },
   "Copy": {
     "zh": "复制",
@@ -3992,7 +4052,8 @@
     "ja": "サイクル %1$d/%2$d",
     "ko": "주기 %1$d/%2$d",
     "ar": "الدورة %1$d/%2$d",
-    "vi": "Chu kỳ %1$d/%2$d"
+    "vi": "Chu kỳ %1$d/%2$d",
+    "fr": "Cycle %1$d/%2$d"
   },
   "Daily": {
     "ar": "يوميًا",
@@ -4567,7 +4628,17 @@
     "zh-Hant": "刪除任務"
   },
   "Delete Variable": {
-    "zh": "删除变量"
+    "zh": "删除变量",
+    "zh-Hant": "刪除變數",
+    "es": "Eliminar variable",
+    "fr": "Supprimer la variable",
+    "de": "Variable löschen",
+    "ru": "Удалить переменную",
+    "pt-BR": "Excluir variável",
+    "ja": "変数を削除",
+    "ko": "변수 삭제",
+    "ar": "حذف المتغير",
+    "vi": "Xóa biến"
   },
   "Delete compact message?": {
     "zh": "删除压缩消息？",
@@ -4657,7 +4728,8 @@
     "ja": "説明",
     "ko": "설명",
     "ar": "الوصف",
-    "vi": "Mô tả"
+    "vi": "Mô tả",
+    "fr": "Description"
   },
   "Deselect All": {
     "zh": "取消全选",
@@ -4764,7 +4836,17 @@
     "vi": "Hủy bỏ"
   },
   "Discard Changes?": {
-    "zh": "放弃更改？"
+    "zh": "放弃更改？",
+    "zh-Hant": "捨棄變更？",
+    "es": "¿Descartar cambios?",
+    "fr": "Ignorer les modifications ?",
+    "de": "Änderungen verwerfen?",
+    "ru": "Отменить изменения?",
+    "pt-BR": "Descartar alterações?",
+    "ja": "変更を破棄しますか？",
+    "ko": "변경사항을 취소할까요?",
+    "ar": "هل تريد تجاهل التغييرات؟",
+    "vi": "Bỏ thay đổi?"
   },
   "Display documentation button on settings pages": {
     "zh": "在设置页面显示文档按钮",
@@ -5352,13 +5434,43 @@
     "vi": "Kết thúc trò chuyện thoại"
   },
   "Enter a JSON array of strings.": {
-    "zh": "请输入由字符串组成的 JSON 数组。"
+    "zh": "请输入由字符串组成的 JSON 数组。",
+    "zh-Hant": "請輸入由字串組成的 JSON 陣列。",
+    "es": "Introduce una matriz JSON de cadenas.",
+    "fr": "Saisissez un tableau JSON de chaînes.",
+    "de": "Ein JSON-Array mit Zeichenfolgen eingeben.",
+    "ru": "Введите массив строк JSON.",
+    "pt-BR": "Insira uma matriz JSON de strings.",
+    "ja": "文字列の JSON 配列を入力してください。",
+    "ko": "문자열로 된 JSON 배열을 입력하세요.",
+    "ar": "أدخل مصفوفة JSON من السلاسل النصية.",
+    "vi": "Nhập mảng JSON gồm các chuỗi."
   },
   "Enter a unique name.": {
-    "zh": "请输入未被使用的名称。"
+    "zh": "请输入未被使用的名称。",
+    "zh-Hant": "請輸入未使用的名稱。",
+    "es": "Introduce un nombre único.",
+    "fr": "Saisissez un nom unique.",
+    "de": "Einen eindeutigen Namen eingeben.",
+    "ru": "Введите уникальное имя.",
+    "pt-BR": "Insira um nome exclusivo.",
+    "ja": "未使用の名前を入力してください。",
+    "ko": "중복되지 않는 이름을 입력하세요.",
+    "ar": "أدخل اسمًا فريدًا.",
+    "vi": "Nhập tên chưa dùng."
   },
   "Enter a valid base URL and model ID.": {
-    "zh": "请输入有效的基础网址和模型 ID。"
+    "zh": "请输入有效的基础网址和模型 ID。",
+    "zh-Hant": "請輸入有效的基礎網址和模型 ID。",
+    "es": "Introduce una URL base y un ID de modelo válidos.",
+    "fr": "Saisissez une URL de base et un ID de modèle valides.",
+    "de": "Gültige Basis-URL und Modell-ID eingeben.",
+    "ru": "Введите верные базовый URL и ID модели.",
+    "pt-BR": "Insira um URL base e um ID de modelo válidos.",
+    "ja": "有効なベース URL とモデル ID を入力してください。",
+    "ko": "유효한 기본 URL과 모델 ID를 입력하세요.",
+    "ar": "أدخل عنوان URL أساسيًا ومعرّف نموذج صالحين.",
+    "vi": "Nhập URL cơ sở và ID mô hình hợp lệ."
   },
   "Enter a valid http:// or https:// URL": {
     "zh": "请输入有效的 http:// 或 https:// URL",
@@ -5452,7 +5564,17 @@
     "pt-BR": "Chave de API do Exa (opcional)"
   },
   "Executable path": {
-    "zh": "可执行文件路径"
+    "zh": "可执行文件路径",
+    "zh-Hant": "執行檔路徑",
+    "es": "Ruta del ejecutable",
+    "fr": "Chemin de l’exécutable",
+    "de": "Pfad zur ausführbaren Datei",
+    "ru": "Путь к исполняемому файлу",
+    "pt-BR": "Caminho do executável",
+    "ja": "実行ファイルのパス",
+    "ko": "실행 파일 경로",
+    "ar": "مسار الملف التنفيذي",
+    "vi": "Đường dẫn tệp thực thi"
   },
   "Expand": {
     "zh": "展开",
@@ -5919,7 +6041,8 @@
     "ja": "全般",
     "ko": "일반",
     "ar": "عام",
-    "vi": "Chung"
+    "vi": "Chung",
+    "es": "General"
   },
   "Generate": {
     "zh": "生成",
@@ -6073,7 +6196,9 @@
     "ko": "전역 기본값(%1$s)",
     "pt-BR": "Padrão global (%1$s)",
     "ru": "Глобальное значение по умолчанию (%1$s)",
-    "vi": "Mặc định toàn cục (%1$s)"
+    "vi": "Mặc định toàn cục (%1$s)",
+    "zh": "全局默认（%1$s）",
+    "zh-Hant": "全域預設（%1$s）"
   },
   "Goal": {
     "zh": "目标",
@@ -6297,17 +6422,17 @@
     "vi": "Ẩn nâng cao"
   },
   "High": {
-    "zh": "高清",
-    "zh-Hant": "高畫質",
-    "de": "Hoch",
-    "ru": "Высокое",
-    "ja": "高画質",
-    "ko": "고화질",
-    "ar": "عالية",
-    "vi": "Cao",
+    "zh": "高",
+    "zh-Hant": "高",
     "es": "Alta",
-    "fr": "Élevé",
-    "pt-BR": "Alta"
+    "fr": "Élevée",
+    "de": "Hoch",
+    "ru": "Высокая",
+    "pt-BR": "Alta",
+    "ja": "高",
+    "ko": "높음",
+    "ar": "عالية",
+    "vi": "Cao"
   },
   "Higher reacts to quieter speech but may pick up speaker echo": {
     "zh": "越高越容易被小声说话触发，也越容易误触扬声器回声",
@@ -6852,7 +6977,8 @@
     "ja": "指示",
     "ko": "지침",
     "ar": "التعليمات",
-    "vi": "Hướng dẫn"
+    "vi": "Hướng dẫn",
+    "fr": "Instructions"
   },
   "Interaction": {
     "zh": "交互",
@@ -6864,7 +6990,8 @@
     "ja": "インタラクション",
     "ko": "상호작용",
     "ar": "التفاعل",
-    "vi": "Tương tác"
+    "vi": "Tương tác",
+    "fr": "Interaction"
   },
   "Interrupt by Speaking": {
     "zh": "说话打断",
@@ -7330,7 +7457,9 @@
     "ja": "リンク",
     "ko": "링크",
     "ar": "روابط",
-    "vi": "Liên kết"
+    "vi": "Liên kết",
+    "de": "Links",
+    "pt-BR": "Links"
   },
   "Linux": {
     "ar": "Linux",
@@ -7346,7 +7475,17 @@
     "zh-Hant": "Linux"
   },
   "List Conversations": {
-    "zh": "列出会话"
+    "zh": "列出会话",
+    "zh-Hant": "列出對話",
+    "es": "Listar conversaciones",
+    "fr": "Lister les conversations",
+    "de": "Unterhaltungen auflisten",
+    "ru": "Показать диалоги",
+    "pt-BR": "Listar conversas",
+    "ja": "会話を一覧表示",
+    "ko": "대화 목록 표시",
+    "ar": "عرض المحادثات",
+    "vi": "Liệt kê cuộc trò chuyện"
   },
   "List MCP servers": {
     "zh": "列出 MCP 服务器",
@@ -7787,7 +7926,8 @@
     "ja": "メッセージ数",
     "ko": "메시지 수",
     "ar": "الرسائل",
-    "vi": "Tin nhắn"
+    "vi": "Tin nhắn",
+    "fr": "Messages"
   },
   "Messages preserved verbatim after each compact": {
     "zh": "每次压缩后按原文保留的消息",
@@ -8137,7 +8277,8 @@
     "ja": "ニュートラル",
     "ko": "뉴트럴",
     "ar": "محايد",
-    "vi": "Trung tính"
+    "vi": "Trung tính",
+    "de": "Neutral"
   },
   "Never run": {
     "ar": "لم تُشغَّل قط",
@@ -8452,7 +8593,17 @@
     "vi": "Chưa cấu hình thiết bị nào"
   },
   "No environment variables": {
-    "zh": "未设置环境变量"
+    "zh": "未设置环境变量",
+    "zh-Hant": "未設定環境變數",
+    "es": "Sin variables de entorno",
+    "fr": "Aucune variable d’environnement",
+    "de": "Keine Umgebungsvariablen",
+    "ru": "Нет переменных среды",
+    "pt-BR": "Sem variáveis de ambiente",
+    "ja": "環境変数なし",
+    "ko": "환경 변수 없음",
+    "ar": "لا توجد متغيرات بيئة",
+    "vi": "Không có biến môi trường"
   },
   "No fetched models": {
     "zh": "尚未获取模型",
@@ -8585,10 +8736,30 @@
     "vi": "Không tìm thấy địa chỉ mạng."
   },
   "No published release found.": {
-    "zh": "尚无已发布的版本。"
+    "zh": "尚无已发布的版本。",
+    "zh-Hant": "找不到已發布的版本。",
+    "es": "No se encontraron versiones publicadas.",
+    "fr": "Aucune version publiée trouvée.",
+    "de": "Keine veröffentlichte Version gefunden.",
+    "ru": "Опубликованные версии не найдены.",
+    "pt-BR": "Nenhuma versão publicada encontrada.",
+    "ja": "公開済みのバージョンが見つかりません。",
+    "ko": "배포된 버전을 찾을 수 없습니다.",
+    "ar": "لم يتم العثور على إصدار منشور.",
+    "vi": "Không tìm thấy bản phát hành."
   },
   "No published releases yet.": {
-    "zh": "暂无发布版本。"
+    "zh": "暂无发布版本。",
+    "zh-Hant": "尚無已發布的版本。",
+    "es": "Aún no hay versiones publicadas.",
+    "fr": "Aucune version publiée pour le moment.",
+    "de": "Noch keine Version veröffentlicht.",
+    "ru": "Пока нет опубликованных версий.",
+    "pt-BR": "Ainda não há versões publicadas.",
+    "ja": "まだ公開されたバージョンはありません。",
+    "ko": "아직 배포된 버전이 없습니다.",
+    "ar": "لا توجد إصدارات منشورة بعد.",
+    "vi": "Chưa có bản phát hành nào."
   },
   "No recognizers yet": {
     "zh": "还没有识别器",
@@ -8916,7 +9087,17 @@
     "vi": "Đang tắt hoặc chưa cấu hình. Chạm để thiết lập"
   },
   "Off. Runs a web server on this computer while Agora is open.": {
-    "zh": "已关闭。开启后，Agora 运行期间会在此电脑上启动网页服务。"
+    "zh": "已关闭。开启后，Agora 运行期间会在此电脑上启动网页服务。",
+    "zh-Hant": "已關閉。啟用後，Agora 開啟期間會在這台電腦上執行網頁伺服器。",
+    "es": "Desactivado. Ejecuta un servidor web en este equipo mientras Agora está abierto.",
+    "fr": "Désactivé. Lance un serveur web sur cet ordinateur tant qu’Agora est ouvert.",
+    "de": "Aus. Führt bei geöffnetem Agora einen Webserver auf diesem Computer aus.",
+    "ru": "Выключено. Пока открыта Agora, на компьютере запускается веб-сервер.",
+    "pt-BR": "Desativado. Executa um servidor web neste computador enquanto o Agora está aberto.",
+    "ja": "オフ。Agora の起動中、このコンピューターでウェブサーバーを実行します。",
+    "ko": "꺼짐. Agora가 열려 있는 동안 이 컴퓨터에서 웹 서버를 실행합니다.",
+    "ar": "متوقف. يُشغّل خادم ويب على هذا الكمبيوتر أثناء فتح Agora.",
+    "vi": "Đã tắt. Chạy máy chủ web trên máy tính này khi Agora đang mở."
   },
   "Off. Runs a web server on this phone with a notification while on.": {
     "zh": "未开启。开启后会在手机上运行网页服务，并显示常驻通知。",
@@ -8932,7 +9113,17 @@
     "vi": "Đang tắt. Khi bật, điện thoại này chạy một máy chủ web kèm thông báo."
   },
   "Off. While Agora is open, browsers on this computer and the private network can connect with your password.": {
-    "zh": "已关闭。Agora 运行期间，此电脑和专用网络上的浏览器可使用你的密码连接。"
+    "zh": "已关闭。Agora 运行期间，此电脑和专用网络上的浏览器可使用你的密码连接。",
+    "zh-Hant": "已關閉。Agora 開啟期間，這台電腦和私人網路上的瀏覽器可使用你的密碼連線。",
+    "es": "Desactivado. Con Agora abierto, los navegadores de este equipo y de la red privada pueden conectarse con tu contraseña.",
+    "fr": "Désactivé. Quand Agora est ouvert, les navigateurs de cet ordinateur et du réseau privé peuvent se connecter avec votre mot de passe.",
+    "de": "Aus. Bei geöffnetem Agora können sich Browser auf diesem Computer und im privaten Netzwerk mit deinem Passwort verbinden.",
+    "ru": "Выключено. Пока открыта Agora, браузеры на этом компьютере и в частной сети могут подключаться по вашему паролю.",
+    "pt-BR": "Desativado. Com o Agora aberto, navegadores deste computador e da rede privada podem se conectar com sua senha.",
+    "ja": "オフ。Agora の起動中、このコンピューターとプライベートネットワーク上のブラウザーからパスワードで接続できます。",
+    "ko": "꺼짐. Agora가 열려 있는 동안 이 컴퓨터와 사설 네트워크의 브라우저에서 비밀번호로 연결할 수 있습니다.",
+    "ar": "متوقف. أثناء فتح Agora، يمكن للمتصفحات على هذا الكمبيوتر والشبكة الخاصة الاتصال باستخدام كلمة مرورك.",
+    "vi": "Đã tắt. Khi Agora đang mở, các trình duyệt trên máy tính này và mạng riêng có thể kết nối bằng mật khẩu của bạn."
   },
   "On": {
     "ar": "في",
@@ -9217,7 +9408,8 @@
     "ja": "オプション",
     "ko": "옵션",
     "ar": "الخيارات",
-    "vi": "Tùy chọn"
+    "vi": "Tùy chọn",
+    "fr": "Options"
   },
   "Other": {
     "zh": "其他",
@@ -9515,7 +9707,8 @@
     "ja": "写真",
     "ko": "사진",
     "ar": "الصور",
-    "vi": "Ảnh"
+    "vi": "Ảnh",
+    "fr": "Photos"
   },
   "Pick a schedule first.": {
     "ar": "اختر جدولًا أولًا.",
@@ -9669,7 +9862,9 @@
     "ru": "Порт",
     "vi": "Cổng",
     "zh": "端口",
-    "zh-Hant": "連接埠"
+    "zh-Hant": "連接埠",
+    "fr": "Port",
+    "de": "Port"
   },
   "Prefer On-Device": {
     "zh": "优先设备端识别",
@@ -10010,7 +10205,17 @@
     "vi": "Đọc To"
   },
   "Read Conversation": {
-    "zh": "读取会话"
+    "zh": "读取会话",
+    "zh-Hant": "閱讀對話",
+    "es": "Leer conversación",
+    "fr": "Lire la conversation",
+    "de": "Unterhaltung lesen",
+    "ru": "Прочитать диалог",
+    "pt-BR": "Ler conversa",
+    "ja": "会話を読む",
+    "ko": "대화 읽기",
+    "ar": "قراءة المحادثة",
+    "vi": "Đọc cuộc trò chuyện"
   },
   "Read Skills": {
     "zh": "读取技能",
@@ -11040,7 +11245,17 @@
     "vi": "Tìm kiếm"
   },
   "Search Conversations": {
-    "zh": "搜索会话"
+    "zh": "搜索会话",
+    "zh-Hant": "搜尋對話",
+    "es": "Buscar conversaciones",
+    "fr": "Rechercher dans les conversations",
+    "de": "Unterhaltungen durchsuchen",
+    "ru": "Поиск по беседам",
+    "pt-BR": "Pesquisar conversas",
+    "ja": "会話を検索",
+    "ko": "대화 검색",
+    "ar": "البحث في المحادثات",
+    "vi": "Tìm kiếm cuộc trò chuyện"
   },
   "Search MCP tools": {
     "zh": "搜索 MCP 工具",
@@ -11494,13 +11709,34 @@
     "ja": "サービス",
     "ko": "서비스",
     "ar": "الخدمات",
-    "vi": "Dịch vụ"
+    "vi": "Dịch vụ",
+    "fr": "Services"
   },
   "Session environment required": {
-    "zh": "请重新输入当前会话的环境变量"
+    "zh": "请重新输入当前会话的环境变量",
+    "zh-Hant": "請重新輸入本次工作階段的環境變數",
+    "es": "Se requieren variables de sesión",
+    "fr": "Variables de session requises",
+    "de": "Sitzungsvariablen erforderlich",
+    "ru": "Нужны переменные среды сеанса",
+    "pt-BR": "Variáveis de sessão necessárias",
+    "ja": "セッションの環境変数が必要です",
+    "ko": "세션 환경 변수 필요",
+    "ar": "متغيرات بيئة الجلسة مطلوبة",
+    "vi": "Cần biến môi trường cho phiên"
   },
   "Session headers required": {
-    "zh": "请重新输入当前会话的请求头"
+    "zh": "请重新输入当前会话的请求头",
+    "zh-Hant": "請重新輸入本次工作階段的標頭",
+    "es": "Se requieren cabeceras de sesión",
+    "fr": "En-têtes de session requis",
+    "de": "Sitzungsheader erforderlich",
+    "ru": "Нужны заголовки сеанса",
+    "pt-BR": "Cabeçalhos de sessão necessários",
+    "ja": "セッションのヘッダーが必要です",
+    "ko": "세션 헤더 필요",
+    "ar": "ترويسات الجلسة مطلوبة",
+    "vi": "Cần tiêu đề cho phiên"
   },
   "Set Password": {
     "zh": "设置密码",
@@ -11945,7 +12181,17 @@
     "vi": "Bỏ qua"
   },
   "Skipped items or unsupported attachments": {
-    "zh": "已跳过的项目或不支持的附件"
+    "zh": "已跳过的项目或不支持的附件",
+    "zh-Hant": "已略過的項目或不支援的附件",
+    "es": "Elementos omitidos o adjuntos no compatibles",
+    "fr": "Éléments ignorés ou pièces jointes non prises en charge",
+    "de": "Übersprungene Elemente oder nicht unterstützte Anhänge",
+    "ru": "Пропущенные элементы или неподдерживаемые вложения",
+    "pt-BR": "Itens ignorados ou anexos incompatíveis",
+    "ja": "スキップした項目または未対応の添付ファイル",
+    "ko": "건너뛴 항목 또는 지원되지 않는 첨부 파일",
+    "ar": "عناصر تم تخطيها أو مرفقات غير مدعومة",
+    "vi": "Mục bị bỏ qua hoặc tệp đính kèm không được hỗ trợ"
   },
   "Soft tone": {
     "zh": "提示音",
@@ -12698,7 +12944,8 @@
     "ja": "システム",
     "ko": "시스템",
     "ar": "النظام",
-    "vi": "Hệ thống"
+    "vi": "Hệ thống",
+    "de": "System"
   },
   "System Default": {
     "zh": "跟随系统",
@@ -13325,7 +13572,17 @@
     "vi": "Mô hình này đã tồn tại"
   },
   "This permanently deletes the selected conversations and their subagents.": {
-    "zh": "这会永久删除选中的会话及其子代理。"
+    "zh": "这会永久删除选中的会话及其子代理。",
+    "zh-Hant": "這會永久刪除選取的對話及其子代理。",
+    "es": "Se eliminarán permanentemente las conversaciones seleccionadas y sus subagentes.",
+    "fr": "Les conversations sélectionnées et leurs sous-agents seront définitivement supprimés.",
+    "de": "Die ausgewählten Unterhaltungen und ihre Unteragenten werden dauerhaft gelöscht.",
+    "ru": "Выбранные чаты и их субагенты будут удалены навсегда.",
+    "pt-BR": "As conversas selecionadas e seus subagentes serão excluídos permanentemente.",
+    "ja": "選択した会話とサブエージェントを完全に削除します。",
+    "ko": "선택한 대화와 해당 하위 에이전트가 영구 삭제됩니다.",
+    "ar": "سيتم حذف المحادثات المحددة ووكلائها الفرعيين نهائيًا.",
+    "vi": "Các cuộc trò chuyện đã chọn và tác nhân phụ của chúng sẽ bị xóa vĩnh viễn."
   },
   "This permanently deletes the selected conversations, their subagents and their attachments.": {
     "zh": "所选对话及其子代理和附件将被永久删除。",
@@ -13778,7 +14035,9 @@
     "ja": "トランスポート",
     "ko": "전송 방식",
     "ar": "طريقة النقل",
-    "vi": "Phương thức truyền"
+    "vi": "Phương thức truyền",
+    "fr": "Transport",
+    "de": "Transport"
   },
   "Trust & Pin": {
     "ar": "الوثوق والتثبيت",
@@ -13803,7 +14062,8 @@
     "ru": "Тип",
     "vi": "Loại",
     "zh": "类型",
-    "zh-Hant": "類型"
+    "zh-Hant": "類型",
+    "fr": "Type"
   },
   "Ultra Fast": {
     "zh": "超高速",
@@ -13819,10 +14079,30 @@
     "vi": "Siêu nhanh"
   },
   "Unable to play speech": {
-    "zh": "无法播放语音"
+    "zh": "无法播放语音",
+    "zh-Hant": "無法播放語音",
+    "es": "No se puede reproducir la voz",
+    "fr": "Lecture vocale impossible",
+    "de": "Sprachausgabe fehlgeschlagen",
+    "ru": "Не удалось воспроизвести речь",
+    "pt-BR": "Não foi possível reproduzir a fala",
+    "ja": "音声を再生できません",
+    "ko": "음성을 재생할 수 없습니다",
+    "ar": "تعذر تشغيل الكلام",
+    "vi": "Không thể phát giọng nói"
   },
   "Unable to record audio": {
-    "zh": "无法录音"
+    "zh": "无法录音",
+    "zh-Hant": "無法錄音",
+    "es": "No se puede grabar audio",
+    "fr": "Enregistrement audio impossible",
+    "de": "Audioaufnahme fehlgeschlagen",
+    "ru": "Не удалось записать звук",
+    "pt-BR": "Não foi possível gravar áudio",
+    "ja": "録音できません",
+    "ko": "녹음할 수 없습니다",
+    "ar": "تعذر تسجيل الصوت",
+    "vi": "Không thể ghi âm"
   },
   "Unknown": {
     "zh": "未知",
@@ -13938,7 +14218,8 @@
     "ja": "アップデート",
     "ko": "업데이트",
     "ar": "التحديثات",
-    "vi": "Cập nhật"
+    "vi": "Cập nhật",
+    "de": "Updates"
   },
   "Upload the recording to a speech-to-text API": {
     "zh": "把录音上传到语音转文字 API",
@@ -14019,7 +14300,17 @@
     "vi": "Sử dụng giới hạn suy nghĩ"
   },
   "Use Windows speech recognition without uploading recordings": {
-    "zh": "使用 Windows 语音识别，无需上传录音"
+    "zh": "使用 Windows 语音识别，无需上传录音",
+    "zh-Hant": "使用 Windows 語音辨識，無需上傳錄音",
+    "es": "Usar el reconocimiento de voz de Windows sin subir grabaciones",
+    "fr": "Utiliser la reconnaissance vocale Windows sans envoyer d’enregistrements",
+    "de": "Windows-Spracherkennung ohne Hochladen der Aufnahmen verwenden",
+    "ru": "Использовать распознавание речи Windows без отправки записей",
+    "pt-BR": "Usar o reconhecimento de fala do Windows sem enviar gravações",
+    "ja": "録音をアップロードせずに Windows 音声認識を使用",
+    "ko": "녹음을 업로드하지 않고 Windows 음성 인식 사용",
+    "ar": "استخدام التعرّف على الكلام في Windows دون رفع التسجيلات",
+    "vi": "Dùng nhận dạng giọng nói của Windows mà không tải bản ghi lên"
   },
   "Use a unique, non-reserved HTTP header name": {
     "zh": "请输入唯一且非保留的 HTTP 请求头名称",
@@ -14230,10 +14521,30 @@
     "vi": "Theo mô hình của cuộc trò chuyện khi bật «Giữ ngữ cảnh»"
   },
   "Variable name": {
-    "zh": "变量名"
+    "zh": "变量名",
+    "zh-Hant": "變數名稱",
+    "es": "Nombre de variable",
+    "fr": "Nom de variable",
+    "de": "Variablenname",
+    "ru": "Имя переменной",
+    "pt-BR": "Nome da variável",
+    "ja": "変数名",
+    "ko": "변수 이름",
+    "ar": "اسم المتغير",
+    "vi": "Tên biến"
   },
   "Variable value": {
-    "zh": "变量值"
+    "zh": "变量值",
+    "zh-Hant": "變數值",
+    "es": "Valor de variable",
+    "fr": "Valeur de variable",
+    "de": "Variablenwert",
+    "ru": "Значение переменной",
+    "pt-BR": "Valor da variável",
+    "ja": "変数の値",
+    "ko": "변수 값",
+    "ar": "قيمة المتغير",
+    "vi": "Giá trị biến"
   },
   "Verify & Pin Host Key": {
     "ar": "التحقق من مفتاح المضيف وتثبيته",
@@ -14296,7 +14607,9 @@
     "ja": "バージョン",
     "ko": "버전",
     "ar": "الإصدار",
-    "vi": "Phiên bản"
+    "vi": "Phiên bản",
+    "fr": "Version",
+    "de": "Version"
   },
   "Versions up to v2.1.0 were released under the MIT License.": {
     "zh": "v2.1.0 及更早版本以 MIT 许可证发布。",
@@ -14334,7 +14647,8 @@
     "ja": "動画",
     "ko": "동영상",
     "ar": "الفيديوهات",
-    "vi": "Video"
+    "vi": "Video",
+    "de": "Videos"
   },
   "View Release": {
     "zh": "查看版本",
@@ -14480,7 +14794,17 @@
     "vi": "Nhập bằng giọng nói"
   },
   "Voice is unavailable": {
-    "zh": "语音不可用"
+    "zh": "语音不可用",
+    "zh-Hant": "語音無法使用",
+    "es": "Voz no disponible",
+    "fr": "Voix indisponible",
+    "de": "Sprache nicht verfügbar",
+    "ru": "Голос недоступен",
+    "pt-BR": "Voz indisponível",
+    "ja": "音声が利用できません",
+    "ko": "음성을 사용할 수 없습니다",
+    "ar": "الصوت غير متاح",
+    "vi": "Giọng nói không khả dụng"
   },
   "Wait Before It Plays": {
     "zh": "提示音等待时长",
@@ -14622,7 +14946,8 @@
     "ja": "公式サイト",
     "ko": "공식 웹사이트",
     "ar": "الموقع الإلكتروني",
-    "vi": "Trang web"
+    "vi": "Trang web",
+    "de": "Website"
   },
   "Weekly": {
     "ar": "أسبوعيًا",
@@ -14716,7 +15041,17 @@
     "zh-Hant": "Windows"
   },
   "Working directory": {
-    "zh": "工作目录"
+    "zh": "工作目录",
+    "zh-Hant": "工作目錄",
+    "es": "Directorio de trabajo",
+    "fr": "Répertoire de travail",
+    "de": "Arbeitsverzeichnis",
+    "ru": "Рабочий каталог",
+    "pt-BR": "Diretório de trabalho",
+    "ja": "作業ディレクトリ",
+    "ko": "작업 디렉터리",
+    "ar": "دليل العمل",
+    "vi": "Thư mục làm việc"
   },
   "Wrap long lines inside code blocks instead of scrolling them horizontally.": {
     "zh": "开启后，代码块中的长行自动换行显示；关闭后恢复横向滚动。",
@@ -14771,7 +15106,17 @@
     "vi": "Bạn đang dùng phiên bản mới nhất (v%1$s)"
   },
   "You're up to date.": {
-    "zh": "已是最新版本。"
+    "zh": "已是最新版本。",
+    "zh-Hant": "已是最新版本。",
+    "es": "Tienes la última versión.",
+    "fr": "Vous êtes à jour.",
+    "de": "Du bist auf dem neuesten Stand.",
+    "ru": "Установлена последняя версия.",
+    "pt-BR": "Você está na versão mais recente.",
+    "ja": "最新バージョンです。",
+    "ko": "최신 버전입니다.",
+    "ar": "لديك أحدث إصدار.",
+    "vi": "Bạn đang dùng phiên bản mới nhất."
   },
   "Your answer...": {
     "zh": "你的回答…",
@@ -14787,13 +15132,43 @@
     "vi": "Câu trả lời của bạn…"
   },
   "Your changes have not been saved.": {
-    "zh": "你的更改尚未保存。"
+    "zh": "你的更改尚未保存。",
+    "zh-Hant": "你的變更尚未儲存。",
+    "es": "No se han guardado los cambios.",
+    "fr": "Vos modifications n’ont pas été enregistrées.",
+    "de": "Deine Änderungen wurden nicht gespeichert.",
+    "ru": "Изменения не сохранены.",
+    "pt-BR": "Suas alterações não foram salvas.",
+    "ja": "変更は保存されていません。",
+    "ko": "변경사항이 저장되지 않았습니다.",
+    "ar": "لم تُحفظ تغييراتك.",
+    "vi": "Thay đổi chưa được lưu."
   },
   "day": {
-    "zh": "天"
+    "zh": "天",
+    "zh-Hant": "天",
+    "es": "día",
+    "fr": "jour",
+    "de": "Tag",
+    "ru": "день",
+    "pt-BR": "dia",
+    "ja": "日",
+    "ko": "일",
+    "ar": "يوم",
+    "vi": "ngày"
   },
   "days": {
-    "zh": "天"
+    "zh": "天",
+    "zh-Hant": "天",
+    "es": "días",
+    "fr": "jours",
+    "de": "Tage",
+    "ru": "дней",
+    "pt-BR": "dias",
+    "ja": "日",
+    "ko": "일",
+    "ar": "أيام",
+    "vi": "ngày"
   },
   "http://192.168.1.100:14216": {
     "zh": "http://192.168.1.100:14216",
@@ -14855,7 +15230,10 @@
     "ru": "~%1$s / %2$s токенов",
     "ja": "約 %1$s / %2$s tokens",
     "ko": "약 %1$s / %2$s tokens",
-    "vi": "~%1$s / %2$s token"
+    "vi": "~%1$s / %2$s token",
+    "es": "~%1$s / %2$s tokens",
+    "pt-BR": "~%1$s / %2$s tokens",
+    "ar": "~%1$s / %2$s tokens"
   },
   "%1$d star(s)": {
     "zh": "%1$d 星",
@@ -15987,5 +16365,1851 @@
     "ko": "두 기기에서 모두 켜면 동기화가 자동으로 재개됩니다.",
     "ar": "تُستأنف المزامنة تلقائيًا عندما تكون مفعّلة على كلا الجهازين.",
     "vi": "Đồng bộ sẽ tự động tiếp tục khi cả hai thiết bị đều bật."
+  },
+  "%1$d enabled · %2$d matches": {
+    "zh": "已启用 %1$d 个 · %2$d 个匹配项",
+    "zh-Hant": "已啟用 %1$d 個 · %2$d 個符合項目",
+    "es": "%1$d activados · %2$d coincidencias",
+    "fr": "%1$d activés · %2$d résultats",
+    "de": "%1$d aktiviert · %2$d Treffer",
+    "ru": "%1$d включено · совпадений: %2$d",
+    "pt-BR": "%1$d ativados · %2$d correspondências",
+    "ja": "%1$d 件有効 · %2$d 件一致",
+    "ko": "%1$d개 사용 · %2$d개 일치",
+    "ar": "تم تمكين %1$d · %2$d نتائج مطابقة",
+    "vi": "Đã bật %1$d · %2$d kết quả"
+  },
+  "%1$d enabled · %2$d total": {
+    "zh": "已启用 %1$d 个 · 共 %2$d 个",
+    "zh-Hant": "已啟用 %1$d 個 · 共 %2$d 個",
+    "es": "%1$d activados · %2$d en total",
+    "fr": "%1$d activés · %2$d au total",
+    "de": "%1$d aktiviert · %2$d insgesamt",
+    "ru": "%1$d включено · всего %2$d",
+    "pt-BR": "%1$d ativados · %2$d no total",
+    "ja": "%1$d 件有効 · 全 %2$d 件",
+    "ko": "%1$d개 사용 · 총 %2$d개",
+    "ar": "تم تمكين %1$d · المجموع %2$d",
+    "vi": "Đã bật %1$d · tổng cộng %2$d"
+  },
+  "%1$d frames": {
+    "zh": "%1$d 帧",
+    "zh-Hant": "%1$d 幀",
+    "es": "%1$d fotogramas",
+    "fr": "%1$d images",
+    "de": "%1$d Frames",
+    "ru": "Кадров: %1$d",
+    "pt-BR": "%1$d quadros",
+    "ja": "%1$d フレーム",
+    "ko": "%1$d프레임",
+    "ar": "الإطارات %1$d",
+    "vi": "%1$d khung hình"
+  },
+  "%1$d selected": {
+    "zh": "已选 %1$d 页",
+    "zh-Hant": "已選 %1$d 頁",
+    "es": "%1$d seleccionadas",
+    "fr": "%1$d sélectionnées",
+    "de": "%1$d ausgewählt",
+    "ru": "Выбрано: %1$d",
+    "pt-BR": "%1$d selecionadas",
+    "ja": "%1$d 件選択",
+    "ko": "%1$d개 선택됨",
+    "ar": "%1$d محدد",
+    "vi": "Đã chọn %1$d trang"
+  },
+  "%1$d tokens (%2$d cached)": {
+    "zh": "%1$d tokens（%2$d 已缓存）",
+    "zh-Hant": "%1$d tokens（%2$d 已快取）",
+    "es": "%1$d tokens (%2$d en caché)",
+    "fr": "%1$d tokens (dont %2$d en cache)",
+    "de": "%1$d Tokens (%2$d im Cache)",
+    "ru": "%1$d токенов (из них %2$d из кэша)",
+    "pt-BR": "%1$d tokens (%2$d em cache)",
+    "ja": "%1$d トークン（%2$d キャッシュ済み）",
+    "ko": "%1$d 토큰 (캐시 %2$d)",
+    "ar": "%1$d رمزًا (%2$d مخزنة مؤقتًا)",
+    "vi": "%1$d token (%2$d đã lưu đệm)"
+  },
+  "%1$s API Key": {
+    "zh": "%1$s API 密钥",
+    "zh-Hant": "%1$s API 金鑰",
+    "es": "Clave de API de %1$s",
+    "fr": "Clé API %1$s",
+    "de": "%1$s-API-Schlüssel",
+    "ru": "Ключ API %1$s",
+    "pt-BR": "Chave de API do %1$s",
+    "ja": "%1$s APIキー",
+    "ko": "%1$s API 키",
+    "ar": "مفتاح API لـ %1$s",
+    "vi": "Khóa API %1$s"
+  },
+  "Average generation speed: %1$s": {
+    "zh": "平均生成速度：%1$s",
+    "zh-Hant": "平均生成速度：%1$s",
+    "es": "Velocidad media de generación: %1$s",
+    "fr": "Vitesse moyenne de génération : %1$s",
+    "de": "Durchschnittliche Generierungsgeschwindigkeit: %1$s",
+    "ru": "Средняя скорость генерации: %1$s",
+    "pt-BR": "Velocidade média de geração: %1$s",
+    "ja": "平均生成速度: %1$s",
+    "ko": "평균 생성 속도: %1$s",
+    "ar": "متوسط سرعة التوليد: %1$s",
+    "vi": "Tốc độ tạo trung bình: %1$s"
+  },
+  "Duration: %1$s": {
+    "zh": "时长: %1$s",
+    "zh-Hant": "時長: %1$s",
+    "es": "Duración: %1$s",
+    "fr": "Durée : %1$s",
+    "de": "Dauer: %1$s",
+    "ru": "Длительность: %1$s",
+    "pt-BR": "Duração: %1$s",
+    "ja": "長さ: %1$s",
+    "ko": "길이: %1$s",
+    "ar": "المدة: %1$s",
+    "vi": "Thời lượng: %1$s"
+  },
+  "Exporting…": {
+    "zh": "导出中…",
+    "zh-Hant": "匯出中…",
+    "es": "Exportando…",
+    "fr": "Exportation…",
+    "de": "Exportieren…",
+    "ru": "Экспорт…",
+    "pt-BR": "Exportando…",
+    "ja": "エクスポート中…",
+    "ko": "내보내는 중…",
+    "ar": "جارٍ التصدير…",
+    "vi": "Đang xuất…"
+  },
+  "Extract %1$d frames": {
+    "zh": "提取 %1$d 帧",
+    "zh-Hant": "擷取 %1$d 幀",
+    "es": "Extraer %1$d fotogramas",
+    "fr": "Extraire %1$d images",
+    "de": "%1$d Bilder extrahieren",
+    "ru": "Извлечь %1$d кадров",
+    "pt-BR": "Extrair %1$d quadros",
+    "ja": "%1$d フレームを抽出",
+    "ko": "%1$d개의 프레임 추출",
+    "ar": "استخراج %1$d إطار",
+    "vi": "Trích xuất %1$d khung hình"
+  },
+  "Input: %1$s": {
+    "zh": "输入：%1$s",
+    "zh-Hant": "輸入：%1$s",
+    "es": "Entrada: %1$s",
+    "fr": "Entrée : %1$s",
+    "de": "Eingabe: %1$s",
+    "ru": "Ввод: %1$s",
+    "pt-BR": "Entrada: %1$s",
+    "ja": "入力: %1$s",
+    "ko": "입력: %1$s",
+    "ar": "إدخال: %1$s",
+    "vi": "Đầu vào: %1$s"
+  },
+  "Interval: %1$ds": {
+    "zh": "间隔: %1$ds",
+    "zh-Hant": "間隔: %1$ds",
+    "es": "Intervalo: %1$ds",
+    "fr": "Intervalle : %1$ds",
+    "de": "Intervall: %1$ds",
+    "ru": "Интервал: %1$d с",
+    "pt-BR": "Intervalo: %1$ds",
+    "ja": "間隔: %1$d 秒",
+    "ko": "간격: %1$d초",
+    "ar": "الفاصل: %1$d ث",
+    "vi": "Khoảng thời gian: %1$d giây"
+  },
+  "Model: %1$s": {
+    "zh": "模型：%1$s",
+    "zh-Hant": "模型：%1$s",
+    "es": "Modelo: %1$s",
+    "fr": "Modèle : %1$s",
+    "de": "Modell: %1$s",
+    "ru": "Модель: %1$s",
+    "pt-BR": "Modelo: %1$s",
+    "ja": "モデル: %1$s",
+    "ko": "모델: %1$s",
+    "ar": "النموذج: %1$s",
+    "vi": "Mô hình: %1$s"
+  },
+  "No keys configured for %1$s": {
+    "zh": "未为 %1$s 配置密钥",
+    "zh-Hant": "尚未為 %1$s 設定金鑰",
+    "es": "No hay claves configuradas para %1$s",
+    "fr": "Aucune clé configurée pour %1$s",
+    "de": "Keine Schlüssel für %1$s konfiguriert",
+    "ru": "Нет ключей, настроенных для %1$s",
+    "pt-BR": "Nenhuma chave configurada para %1$s",
+    "ja": "%1$s 用のキーが設定されていません",
+    "ko": "%1$s에 구성된 키가 없습니다",
+    "ar": "لا توجد مفاتيح مهيأة لـ %1$s",
+    "vi": "Chưa cấu hình khóa cho %1$s"
+  },
+  "Output: %1$s": {
+    "zh": "输出：%1$s",
+    "zh-Hant": "輸出：%1$s",
+    "es": "Salida: %1$s",
+    "fr": "Sortie : %1$s",
+    "de": "Ausgabe: %1$s",
+    "ru": "Вывод: %1$s",
+    "pt-BR": "Saída: %1$s",
+    "ja": "出力: %1$s",
+    "ko": "출력: %1$s",
+    "ar": "إخراج: %1$s",
+    "vi": "Đầu ra: %1$s"
+  },
+  "Page %1$d": {
+    "zh": "第 %1$d 页",
+    "zh-Hant": "第 %1$d 頁",
+    "es": "Página %1$d",
+    "fr": "Page %1$d",
+    "de": "Seite %1$d",
+    "ru": "Страница %1$d",
+    "pt-BR": "Página %1$d",
+    "ja": "ページ %1$d",
+    "ko": "페이지 %1$d",
+    "ar": "الصفحة %1$d",
+    "vi": "Trang %1$d"
+  },
+  "Search…": {
+    "zh": "搜索…",
+    "zh-Hant": "搜尋…",
+    "es": "Buscar…",
+    "fr": "Rechercher…",
+    "de": "Suchen…",
+    "ru": "Поиск…",
+    "pt-BR": "Pesquisar…",
+    "ja": "検索…",
+    "ko": "검색…",
+    "ar": "بحث…",
+    "vi": "Tìm kiếm…"
+  },
+  "Send %1$d pages": {
+    "zh": "发送 %1$d 页",
+    "zh-Hant": "傳送 %1$d 頁",
+    "es": "Enviar %1$d páginas",
+    "fr": "Envoyer %1$d pages",
+    "de": "%1$d Seiten senden",
+    "ru": "Отправить %1$d страниц",
+    "pt-BR": "Enviar %1$d páginas",
+    "ja": "%1$d ページを送信",
+    "ko": "%1$d 페이지 보내기",
+    "ar": "إرسال %1$d صفحة",
+    "vi": "Gửi %1$d trang"
+  },
+  "Successfully synced %1$d provider(s)": {
+    "zh": "成功同步了 %1$d 个提供商",
+    "zh-Hant": "成功同步了 %1$d 個服務商",
+    "es": "%1$d proveedor(es) sincronizado(s) correctamente",
+    "fr": "%1$d fournisseur(s) synchronisé(s) avec succès",
+    "de": "%1$d Anbieter erfolgreich synchronisiert",
+    "ru": "Успешно синхронизировано провайдеров: %1$d",
+    "pt-BR": "%1$d provedor(es) sincronizado(s) com sucesso",
+    "ja": "%1$d 個のプロバイダーを正常に同期しました",
+    "ko": "%1$d개의 제공자를 성공적으로 동기화했습니다",
+    "ar": "تمت مزامنة %1$d مزوّد بنجاح",
+    "vi": "Đã đồng bộ thành công %1$d nhà cung cấp"
+  },
+  "Synced: %1$s; Failed: %2$s": {
+    "zh": "已同步：%1$s；失败：%2$s",
+    "zh-Hant": "已同步：%1$s；失敗：%2$s",
+    "es": "Sincronizados: %1$s; Fallidos: %2$s",
+    "fr": "Synchronisés : %1$s ; Échoués : %2$s",
+    "de": "Synchronisiert: %1$s; Fehlgeschlagen: %2$s",
+    "ru": "Синхронизировано: %1$s; Ошибки: %2$s",
+    "pt-BR": "Sincronizados: %1$s; Falharam: %2$s",
+    "ja": "同期成功: %1$s、失敗: %2$s",
+    "ko": "동기화됨: %1$s, 실패: %2$s",
+    "ar": "تمت المزامنة: %1$s؛ فشل: %2$s",
+    "vi": "Đã đồng bộ: %1$s; Thất bại: %2$s"
+  },
+  "Time: %1$s": {
+    "zh": "时间：%1$s",
+    "zh-Hant": "時間：%1$s",
+    "es": "Hora: %1$s",
+    "fr": "Heure : %1$s",
+    "de": "Zeit: %1$s",
+    "ru": "Время: %1$s",
+    "pt-BR": "Hora: %1$s",
+    "ja": "時刻: %1$s",
+    "ko": "시간: %1$s",
+    "ar": "الوقت: %1$s",
+    "vi": "Thời gian: %1$s"
+  },
+  "~%1$s between frames": {
+    "zh": "每帧间隔约 %1$s",
+    "zh-Hant": "每幀間隔約 %1$s",
+    "es": "~%1$s entre fotogramas",
+    "fr": "~%1$s entre les images",
+    "de": "~%1$s zwischen Bildern",
+    "ru": "~%1$s между кадрами",
+    "pt-BR": "~%1$s entre quadros",
+    "ja": "フレーム間隔 約%1$s",
+    "ko": "프레임 간격 ~%1$s",
+    "ar": "~%1$s بين الإطارات",
+    "vi": "~%1$s giữa các khung hình"
+  },
+  "%1$d Sources, %2$s": {
+    "zh": "%1$d 个来源，%2$s",
+    "zh-Hant": "%1$d 個來源，%2$s",
+    "es": "%1$d fuentes, %2$s",
+    "fr": "%1$d sources, %2$s",
+    "de": "%1$d Quellen, %2$s",
+    "ru": "Источников: %1$d, %2$s",
+    "pt-BR": "%1$d fontes, %2$s",
+    "ja": "出典 %1$d 件、%2$s",
+    "ko": "출처 %1$d개, %2$s",
+    "ar": "عدد المصادر %1$d، %2$s",
+    "vi": "%1$d nguồn, %2$s"
+  },
+  "%1$d hours": {
+    "zh": "%1$d 小时",
+    "zh-Hant": "%1$d 小時",
+    "es": "%1$d horas",
+    "fr": "%1$d heures",
+    "de": "%1$d Stunden",
+    "ru": "%1$d ч",
+    "pt-BR": "%1$d horas",
+    "ja": "%1$d 時間",
+    "ko": "%1$d시간",
+    "ar": "%1$d ساعة",
+    "vi": "%1$d giờ"
+  },
+  "%1$s: %2$s": {
+    "zh": "%1$s：%2$s",
+    "zh-Hant": "%1$s：%2$s",
+    "es": "%1$s: %2$s",
+    "fr": "%1$s : %2$s",
+    "de": "%1$s: %2$s",
+    "ru": "%1$s: %2$s",
+    "pt-BR": "%1$s: %2$s",
+    "ja": "%1$s：%2$s",
+    "ko": "%1$s: %2$s",
+    "ar": "%1$s: %2$s",
+    "vi": "%1$s: %2$s"
+  },
+  "A message is being submitted into this chat.": {
+    "zh": "正在向此对话发送消息。",
+    "zh-Hant": "正在傳送訊息至此對話。",
+    "es": "Se está enviando un mensaje a este chat.",
+    "fr": "Un message est en cours d’envoi dans cette conversation.",
+    "de": "Eine Nachricht wird an diesen Chat gesendet.",
+    "ru": "В этот чат отправляется сообщение.",
+    "pt-BR": "Enviando uma mensagem para esta conversa.",
+    "ja": "この会話にメッセージを送信中です。",
+    "ko": "이 대화에 메시지를 보내고 있습니다.",
+    "ar": "جارٍ إرسال رسالة إلى هذه المحادثة.",
+    "vi": "Đang gửi tin nhắn vào cuộc trò chuyện này."
+  },
+  "A title is required": {
+    "zh": "请输入标题",
+    "zh-Hant": "請輸入標題",
+    "es": "Se requiere un título",
+    "fr": "Titre requis",
+    "de": "Titel erforderlich",
+    "ru": "Введите заголовок",
+    "pt-BR": "Informe um título",
+    "ja": "タイトルを入力してください",
+    "ko": "제목을 입력하세요",
+    "ar": "العنوان مطلوب",
+    "vi": "Cần có tiêu đề"
+  },
+  "Add a provider before adding a custom model.": {
+    "zh": "添加自定义模型前，请先添加提供商。",
+    "zh-Hant": "新增自訂模型前，請先新增供應商。",
+    "es": "Añade un proveedor antes del modelo personalizado.",
+    "fr": "Ajoutez un fournisseur avant d’ajouter un modèle personnalisé.",
+    "de": "Vor dem Hinzufügen eines eigenen Modells einen Anbieter hinzufügen.",
+    "ru": "Сначала добавьте провайдера, затем свою модель.",
+    "pt-BR": "Adicione um provedor antes de adicionar um modelo personalizado.",
+    "ja": "カスタムモデルを追加する前にプロバイダーを追加してください。",
+    "ko": "사용자 지정 모델을 추가하기 전에 제공업체를 추가하세요.",
+    "ar": "أضف مزودًا قبل إضافة نموذج مخصص.",
+    "vi": "Hãy thêm nhà cung cấp trước khi thêm mô hình tùy chỉnh."
+  },
+  "Agora archive": {
+    "zh": "Agora 归档文件",
+    "zh-Hant": "Agora 封存檔",
+    "es": "Archivo de Agora",
+    "fr": "Archive Agora",
+    "de": "Agora-Archiv",
+    "ru": "Архив Agora",
+    "pt-BR": "Arquivo do Agora",
+    "ja": "Agora アーカイブ",
+    "ko": "Agora 보관 파일",
+    "ar": "أرشيف Agora",
+    "vi": "Tệp lưu trữ Agora"
+  },
+  "Attachment is too large.": {
+    "zh": "附件过大。",
+    "zh-Hant": "附件過大。",
+    "es": "El adjunto es demasiado grande.",
+    "fr": "La pièce jointe est trop volumineuse.",
+    "de": "Der Anhang ist zu groß.",
+    "ru": "Вложение слишком большое.",
+    "pt-BR": "O anexo é grande demais.",
+    "ja": "添付ファイルが大きすぎます。",
+    "ko": "첨부 파일이 너무 큽니다.",
+    "ar": "المرفق كبير جدًا.",
+    "vi": "Tệp đính kèm quá lớn."
+  },
+  "Attachment is unavailable.": {
+    "zh": "附件不可用。",
+    "zh-Hant": "附件無法使用。",
+    "es": "Adjunto no disponible.",
+    "fr": "Pièce jointe indisponible.",
+    "de": "Anhang nicht verfügbar.",
+    "ru": "Вложение недоступно.",
+    "pt-BR": "Anexo indisponível.",
+    "ja": "添付ファイルが利用できません。",
+    "ko": "첨부 파일을 사용할 수 없습니다.",
+    "ar": "المرفق غير متاح.",
+    "vi": "Tệp đính kèm không khả dụng."
+  },
+  "Audio output unavailable": {
+    "zh": "音频输出不可用",
+    "zh-Hant": "無法輸出音訊",
+    "es": "Salida de audio no disponible",
+    "fr": "Sortie audio indisponible",
+    "de": "Audioausgabe nicht verfügbar",
+    "ru": "Аудиовыход недоступен",
+    "pt-BR": "Saída de áudio indisponível",
+    "ja": "音声出力が利用できません",
+    "ko": "오디오 출력 사용 불가",
+    "ar": "إخراج الصوت غير متاح",
+    "vi": "Đầu ra âm thanh không khả dụng"
+  },
+  "Base URL is required.": {
+    "zh": "请输入基础网址。",
+    "zh-Hant": "請輸入基礎網址。",
+    "es": "La URL base es obligatoria.",
+    "fr": "URL de base requise.",
+    "de": "Basis-URL erforderlich.",
+    "ru": "Введите базовый URL.",
+    "pt-BR": "Informe o URL base.",
+    "ja": "ベース URL を入力してください。",
+    "ko": "기본 URL을 입력하세요.",
+    "ar": "عنوان URL الأساسي مطلوب.",
+    "vi": "Cần có URL cơ sở."
+  },
+  "Collapse composer": {
+    "zh": "收起输入框",
+    "zh-Hant": "收合輸入框",
+    "es": "Contraer editor",
+    "fr": "Réduire la zone de saisie",
+    "de": "Eingabefeld verkleinern",
+    "ru": "Свернуть поле ввода",
+    "pt-BR": "Recolher editor",
+    "ja": "入力欄を折りたたむ",
+    "ko": "입력창 접기",
+    "ar": "طي مربع الكتابة",
+    "vi": "Thu gọn ô nhập"
+  },
+  "Collapse interaction": {
+    "zh": "收起交互面板",
+    "zh-Hant": "收合互動面板",
+    "es": "Contraer interacción",
+    "fr": "Réduire l’interaction",
+    "de": "Interaktion einklappen",
+    "ru": "Свернуть взаимодействие",
+    "pt-BR": "Recolher interação",
+    "ja": "操作パネルを折りたたむ",
+    "ko": "상호작용 접기",
+    "ar": "طي التفاعل",
+    "vi": "Thu gọn tương tác"
+  },
+  "Compact actions": {
+    "zh": "上下文压缩操作",
+    "zh-Hant": "上下文壓縮操作",
+    "es": "Opciones de compactación",
+    "fr": "Options de compression",
+    "de": "Aktionen zur Komprimierung",
+    "ru": "Действия со сжатием",
+    "pt-BR": "Ações de compactação",
+    "ja": "圧縮の操作",
+    "ko": "압축 작업",
+    "ar": "إجراءات الضغط",
+    "vi": "Thao tác nén ngữ cảnh"
+  },
+  "Compact could not be saved. Recovery is required.": {
+    "zh": "压缩结果保存失败，需要恢复。",
+    "zh-Hant": "壓縮結果儲存失敗，需要復原。",
+    "es": "No se pudo guardar el resumen. Se requiere recuperación.",
+    "fr": "Résumé non enregistré. Récupération nécessaire.",
+    "de": "Komprimierung nicht gespeichert. Wiederherstellung erforderlich.",
+    "ru": "Не удалось сохранить сжатый контекст. Требуется восстановление.",
+    "pt-BR": "Falha ao salvar o resumo. É necessário recuperar os dados.",
+    "ja": "圧縮結果を保存できませんでした。復旧が必要です。",
+    "ko": "압축 결과를 저장할 수 없습니다. 복구가 필요합니다.",
+    "ar": "تعذر حفظ نتيجة الضغط. يلزم الاسترداد.",
+    "vi": "Không thể lưu kết quả nén. Cần khôi phục."
+  },
+  "Configure a provider before syncing.": {
+    "zh": "同步前请先配置提供商。",
+    "zh-Hant": "同步前請先設定供應商。",
+    "es": "Configura un proveedor antes de sincronizar.",
+    "fr": "Configurez un fournisseur avant la synchronisation.",
+    "de": "Vor dem Synchronisieren einen Anbieter einrichten.",
+    "ru": "Перед синхронизацией настройте провайдера.",
+    "pt-BR": "Configure um provedor antes de sincronizar.",
+    "ja": "同期する前にプロバイダーを設定してください。",
+    "ko": "동기화 전에 제공업체를 설정하세요.",
+    "ar": "اضبط مزودًا قبل المزامنة.",
+    "vi": "Cấu hình nhà cung cấp trước khi đồng bộ."
+  },
+  "Copied": {
+    "zh": "已复制",
+    "zh-Hant": "已複製",
+    "es": "Copiado",
+    "fr": "Copié",
+    "de": "Kopiert",
+    "ru": "Скопировано",
+    "pt-BR": "Copiado",
+    "ja": "コピーしました",
+    "ko": "복사됨",
+    "ar": "تم النسخ",
+    "vi": "Đã sao chép"
+  },
+  "Copy code": {
+    "zh": "复制代码",
+    "zh-Hant": "複製程式碼",
+    "es": "Copiar código",
+    "fr": "Copier le code",
+    "de": "Code kopieren",
+    "ru": "Копировать код",
+    "pt-BR": "Copiar código",
+    "ja": "コードをコピー",
+    "ko": "코드 복사",
+    "ar": "نسخ الكود",
+    "vi": "Sao chép mã"
+  },
+  "Copy failed": {
+    "zh": "复制失败",
+    "zh-Hant": "複製失敗",
+    "es": "Error al copiar",
+    "fr": "Échec de la copie",
+    "de": "Kopieren fehlgeschlagen",
+    "ru": "Ошибка копирования",
+    "pt-BR": "Falha ao copiar",
+    "ja": "コピーに失敗しました",
+    "ko": "복사 실패",
+    "ar": "فشل النسخ",
+    "vi": "Sao chép thất bại"
+  },
+  "Could not change message": {
+    "zh": "修改消息失败",
+    "zh-Hant": "修改訊息失敗",
+    "es": "No se pudo editar el mensaje",
+    "fr": "Modification du message impossible",
+    "de": "Nachricht konnte nicht geändert werden",
+    "ru": "Не удалось изменить сообщение",
+    "pt-BR": "Falha ao alterar mensagem",
+    "ja": "メッセージを変更できませんでした",
+    "ko": "메시지 수정 실패",
+    "ar": "تعذر تعديل الرسالة",
+    "vi": "Không thể sửa tin nhắn"
+  },
+  "Could not copy text": {
+    "zh": "复制文本失败",
+    "zh-Hant": "複製文字失敗",
+    "es": "No se pudo copiar el texto",
+    "fr": "Copie du texte impossible",
+    "de": "Text konnte nicht kopiert werden",
+    "ru": "Не удалось скопировать текст",
+    "pt-BR": "Falha ao copiar texto",
+    "ja": "テキストをコピーできませんでした",
+    "ko": "텍스트 복사 실패",
+    "ar": "تعذر نسخ النص",
+    "vi": "Không thể sao chép văn bản"
+  },
+  "Could not copy to the clipboard.": {
+    "zh": "无法复制到剪贴板。",
+    "zh-Hant": "無法複製到剪貼簿。",
+    "es": "No se pudo copiar al portapapeles.",
+    "fr": "Copie dans le presse-papiers impossible.",
+    "de": "Kopieren in die Zwischenablage fehlgeschlagen.",
+    "ru": "Не удалось скопировать в буфер обмена.",
+    "pt-BR": "Falha ao copiar para a área de transferência.",
+    "ja": "クリップボードにコピーできませんでした。",
+    "ko": "클립보드에 복사할 수 없습니다.",
+    "ar": "تعذر النسخ إلى الحافظة.",
+    "vi": "Không thể sao chép vào bảng tạm."
+  },
+  "Could not deliver answers": {
+    "zh": "提交回答失败",
+    "zh-Hant": "提交回答失敗",
+    "es": "No se pudieron enviar las respuestas",
+    "fr": "Envoi des réponses impossible",
+    "de": "Antworten konnten nicht gesendet werden",
+    "ru": "Не удалось отправить ответы",
+    "pt-BR": "Falha ao enviar respostas",
+    "ja": "回答を送信できませんでした",
+    "ko": "답변 전송 실패",
+    "ar": "تعذر إرسال الإجابات",
+    "vi": "Không thể gửi câu trả lời"
+  },
+  "Could not edit attachment": {
+    "zh": "编辑附件失败",
+    "zh-Hant": "編輯附件失敗",
+    "es": "No se pudo editar el adjunto",
+    "fr": "Modification de la pièce jointe impossible",
+    "de": "Anhang konnte nicht bearbeitet werden",
+    "ru": "Не удалось изменить вложение",
+    "pt-BR": "Falha ao editar anexo",
+    "ja": "添付ファイルを編集できませんでした",
+    "ko": "첨부 파일 편집 실패",
+    "ar": "تعذر تعديل المرفق",
+    "vi": "Không thể chỉnh sửa tệp đính kèm"
+  },
+  "Could not generate title": {
+    "zh": "生成标题失败",
+    "zh-Hant": "產生標題失敗",
+    "es": "No se pudo generar el título",
+    "fr": "Génération du titre impossible",
+    "de": "Titel konnte nicht erstellt werden",
+    "ru": "Не удалось создать заголовок",
+    "pt-BR": "Falha ao gerar título",
+    "ja": "タイトルを生成できませんでした",
+    "ko": "제목 생성 실패",
+    "ar": "تعذر إنشاء العنوان",
+    "vi": "Không thể tạo tiêu đề"
+  },
+  "Could not import attachment": {
+    "zh": "导入附件失败",
+    "zh-Hant": "匯入附件失敗",
+    "es": "No se pudo importar el adjunto",
+    "fr": "Importation de la pièce jointe impossible",
+    "de": "Anhang konnte nicht importiert werden",
+    "ru": "Не удалось импортировать вложение",
+    "pt-BR": "Falha ao importar anexo",
+    "ja": "添付ファイルをインポートできませんでした",
+    "ko": "첨부 파일 가져오기 실패",
+    "ar": "تعذر استيراد المرفق",
+    "vi": "Không thể nhập tệp đính kèm"
+  },
+  "Could not load models": {
+    "zh": "加载模型失败",
+    "zh-Hant": "載入模型失敗",
+    "es": "No se pudieron cargar los modelos",
+    "fr": "Chargement des modèles impossible",
+    "de": "Modelle konnten nicht geladen werden",
+    "ru": "Не удалось загрузить модели",
+    "pt-BR": "Falha ao carregar modelos",
+    "ja": "モデルを読み込めませんでした",
+    "ko": "모델 로드 실패",
+    "ar": "تعذر تحميل النماذج",
+    "vi": "Không thể tải mô hình"
+  },
+  "Could not open conversation": {
+    "zh": "打开对话失败",
+    "zh-Hant": "開啟對話失敗",
+    "es": "No se pudo abrir la conversación",
+    "fr": "Ouverture de la conversation impossible",
+    "de": "Chat konnte nicht geöffnet werden",
+    "ru": "Не удалось открыть чат",
+    "pt-BR": "Falha ao abrir conversa",
+    "ja": "会話を開けませんでした",
+    "ko": "대화 열기 실패",
+    "ar": "تعذر فتح المحادثة",
+    "vi": "Không thể mở cuộc trò chuyện"
+  },
+  "Could not open the credential store.": {
+    "zh": "无法打开凭据存储。",
+    "zh-Hant": "無法開啟認證存放區。",
+    "es": "No se pudo abrir el almacén de credenciales.",
+    "fr": "Impossible d’ouvrir le coffre d’identifiants.",
+    "de": "Anmeldedatenspeicher konnte nicht geöffnet werden.",
+    "ru": "Не удалось открыть хранилище учётных данных.",
+    "pt-BR": "Falha ao abrir o cofre de credenciais.",
+    "ja": "資格情報ストアを開けませんでした。",
+    "ko": "자격 증명 저장소를 열 수 없습니다.",
+    "ar": "تعذر فتح مخزن بيانات الاعتماد.",
+    "vi": "Không thể mở kho thông tin xác thực."
+  },
+  "Could not paste image": {
+    "zh": "粘贴图片失败",
+    "zh-Hant": "貼上圖片失敗",
+    "es": "No se pudo pegar la imagen",
+    "fr": "Collage de l’image impossible",
+    "de": "Bild konnte nicht eingefügt werden",
+    "ru": "Не удалось вставить изображение",
+    "pt-BR": "Falha ao colar imagem",
+    "ja": "画像を貼り付けられませんでした",
+    "ko": "이미지 붙여넣기 실패",
+    "ar": "تعذر لصق الصورة",
+    "vi": "Không thể dán ảnh"
+  },
+  "Could not read conversation": {
+    "zh": "读取对话失败",
+    "zh-Hant": "讀取對話失敗",
+    "es": "No se pudo leer la conversación",
+    "fr": "Lecture de la conversation impossible",
+    "de": "Chat konnte nicht gelesen werden",
+    "ru": "Не удалось прочитать чат",
+    "pt-BR": "Falha ao ler conversa",
+    "ja": "会話を読み込めませんでした",
+    "ko": "대화 읽기 실패",
+    "ar": "تعذر قراءة المحادثة",
+    "vi": "Không thể đọc cuộc trò chuyện"
+  },
+  "Could not restore the model": {
+    "zh": "恢复模型失败",
+    "zh-Hant": "還原模型失敗",
+    "es": "No se pudo restaurar el modelo",
+    "fr": "Restauration du modèle impossible",
+    "de": "Modell konnte nicht wiederhergestellt werden",
+    "ru": "Не удалось восстановить модель",
+    "pt-BR": "Falha ao restaurar modelo",
+    "ja": "モデルを復元できませんでした",
+    "ko": "모델 복원 실패",
+    "ar": "تعذر استعادة النموذج",
+    "vi": "Không thể khôi phục mô hình"
+  },
+  "Could not save": {
+    "zh": "保存失败",
+    "zh-Hant": "儲存失敗",
+    "es": "No se pudo guardar",
+    "fr": "Enregistrement impossible",
+    "de": "Speichern fehlgeschlagen",
+    "ru": "Не удалось сохранить",
+    "pt-BR": "Falha ao salvar",
+    "ja": "保存できませんでした",
+    "ko": "저장 실패",
+    "ar": "تعذر الحفظ",
+    "vi": "Không thể lưu"
+  },
+  "Could not send message": {
+    "zh": "发送消息失败",
+    "zh-Hant": "傳送訊息失敗",
+    "es": "No se pudo enviar el mensaje",
+    "fr": "Envoi du message impossible",
+    "de": "Nachricht konnte nicht gesendet werden",
+    "ru": "Не удалось отправить сообщение",
+    "pt-BR": "Falha ao enviar mensagem",
+    "ja": "メッセージを送信できませんでした",
+    "ko": "메시지 전송 실패",
+    "ar": "تعذر إرسال الرسالة",
+    "vi": "Không thể gửi tin nhắn"
+  },
+  "Could not switch branch": {
+    "zh": "切换分支失败",
+    "zh-Hant": "切換分支失敗",
+    "es": "No se pudo cambiar de rama",
+    "fr": "Changement de branche impossible",
+    "de": "Zweig konnte nicht gewechselt werden",
+    "ru": "Не удалось сменить ветку",
+    "pt-BR": "Falha ao trocar de ramificação",
+    "ja": "分岐を切り替えられませんでした",
+    "ko": "분기 전환 실패",
+    "ar": "تعذر تبديل الفرع",
+    "vi": "Không thể chuyển nhánh"
+  },
+  "Could not update conversation": {
+    "zh": "更新对话失败",
+    "zh-Hant": "更新對話失敗",
+    "es": "No se pudo actualizar la conversación",
+    "fr": "Mise à jour de la conversation impossible",
+    "de": "Chat konnte nicht aktualisiert werden",
+    "ru": "Не удалось обновить чат",
+    "pt-BR": "Falha ao atualizar conversa",
+    "ja": "会話を更新できませんでした",
+    "ko": "대화 업데이트 실패",
+    "ar": "تعذر تحديث المحادثة",
+    "vi": "Không thể cập nhật cuộc trò chuyện"
+  },
+  "Could not use this model": {
+    "zh": "无法使用此模型",
+    "zh-Hant": "無法使用此模型",
+    "es": "No se pudo usar este modelo",
+    "fr": "Utilisation de ce modèle impossible",
+    "de": "Dieses Modell konnte nicht verwendet werden",
+    "ru": "Не удалось использовать эту модель",
+    "pt-BR": "Falha ao usar este modelo",
+    "ja": "このモデルを使用できませんでした",
+    "ko": "이 모델을 사용할 수 없습니다",
+    "ar": "تعذر استخدام هذا النموذج",
+    "vi": "Không thể dùng mô hình này"
+  },
+  "Current Date": {
+    "zh": "当前日期",
+    "zh-Hant": "目前日期",
+    "es": "Fecha actual",
+    "fr": "Date actuelle",
+    "de": "Aktuelles Datum",
+    "ru": "Текущая дата",
+    "pt-BR": "Data atual",
+    "ja": "現在の日付",
+    "ko": "현재 날짜",
+    "ar": "التاريخ الحالي",
+    "vi": "Ngày hiện tại"
+  },
+  "Current Model ID": {
+    "zh": "当前模型 ID",
+    "zh-Hant": "目前模型 ID",
+    "es": "ID del modelo actual",
+    "fr": "ID du modèle actuel",
+    "de": "Aktuelle Modell-ID",
+    "ru": "ID текущей модели",
+    "pt-BR": "ID do modelo atual",
+    "ja": "現在のモデル ID",
+    "ko": "현재 모델 ID",
+    "ar": "معرّف النموذج الحالي",
+    "vi": "ID mô hình hiện tại"
+  },
+  "Current Model ID (Legacy)": {
+    "zh": "当前模型 ID（旧版）",
+    "zh-Hant": "目前模型 ID（舊版）",
+    "es": "ID del modelo actual (anterior)",
+    "fr": "ID du modèle actuel (ancien)",
+    "de": "Aktuelle Modell-ID (veraltet)",
+    "ru": "ID текущей модели (устар.)",
+    "pt-BR": "ID do modelo atual (legado)",
+    "ja": "現在のモデル ID（旧形式）",
+    "ko": "현재 모델 ID(이전 버전)",
+    "ar": "معرّف النموذج الحالي (قديم)",
+    "vi": "ID mô hình hiện tại (cũ)"
+  },
+  "Current Time": {
+    "zh": "当前时间",
+    "zh-Hant": "目前時間",
+    "es": "Hora actual",
+    "fr": "Heure actuelle",
+    "de": "Aktuelle Uhrzeit",
+    "ru": "Текущее время",
+    "pt-BR": "Hora atual",
+    "ja": "現在時刻",
+    "ko": "현재 시간",
+    "ar": "الوقت الحالي",
+    "vi": "Giờ hiện tại"
+  },
+  "Disable %1$s": {
+    "zh": "停用 %1$s",
+    "zh-Hant": "停用 %1$s",
+    "es": "Desactivar %1$s",
+    "fr": "Désactiver %1$s",
+    "de": "%1$s deaktivieren",
+    "ru": "Отключить %1$s",
+    "pt-BR": "Desativar %1$s",
+    "ja": "%1$s を無効化",
+    "ko": "%1$s 비활성화",
+    "ar": "تعطيل %1$s",
+    "vi": "Tắt %1$s"
+  },
+  "Draft save failed": {
+    "zh": "保存草稿失败",
+    "zh-Hant": "儲存草稿失敗",
+    "es": "Error al guardar el borrador",
+    "fr": "Échec de l’enregistrement du brouillon",
+    "de": "Entwurf konnte nicht gespeichert werden",
+    "ru": "Ошибка сохранения черновика",
+    "pt-BR": "Falha ao salvar rascunho",
+    "ja": "下書きの保存に失敗しました",
+    "ko": "초안 저장 실패",
+    "ar": "فشل حفظ المسودة",
+    "vi": "Không thể lưu bản nháp"
+  },
+  "Edit %1$s": {
+    "zh": "编辑 %1$s",
+    "zh-Hant": "編輯 %1$s",
+    "es": "Editar %1$s",
+    "fr": "Modifier %1$s",
+    "de": "%1$s bearbeiten",
+    "ru": "Изменить %1$s",
+    "pt-BR": "Editar %1$s",
+    "ja": "%1$s を編集",
+    "ko": "%1$s 편집",
+    "ar": "تعديل %1$s",
+    "vi": "Sửa %1$s"
+  },
+  "Enable %1$s": {
+    "zh": "启用 %1$s",
+    "zh-Hant": "啟用 %1$s",
+    "es": "Activar %1$s",
+    "fr": "Activer %1$s",
+    "de": "%1$s aktivieren",
+    "ru": "Включить %1$s",
+    "pt-BR": "Ativar %1$s",
+    "ja": "%1$s を有効化",
+    "ko": "%1$s 활성화",
+    "ar": "تمكين %1$s",
+    "vi": "Bật %1$s"
+  },
+  "Enable a model in Models first.": {
+    "zh": "请先在“模型”中启用一个模型。",
+    "zh-Hant": "請先在「模型」中啟用模型。",
+    "es": "Primero activa un modelo en Modelos.",
+    "fr": "Activez d’abord un modèle dans Modèles.",
+    "de": "Zuerst unter „Modelle“ ein Modell aktivieren.",
+    "ru": "Сначала включите модель в разделе «Модели».",
+    "pt-BR": "Ative um modelo em Modelos primeiro.",
+    "ja": "先に「モデル」でモデルを有効にしてください。",
+    "ko": "먼저 모델에서 모델을 활성화하세요.",
+    "ar": "فعّل نموذجًا في قسم النماذج أولًا.",
+    "vi": "Hãy bật một mô hình trong mục Mô hình trước."
+  },
+  "Enter a provider name.": {
+    "zh": "请输入提供商名称。",
+    "zh-Hant": "請輸入供應商名稱。",
+    "es": "Introduce un nombre de proveedor.",
+    "fr": "Saisissez un nom de fournisseur.",
+    "de": "Anbieternamen eingeben.",
+    "ru": "Введите имя провайдера.",
+    "pt-BR": "Insira o nome do provedor.",
+    "ja": "プロバイダー名を入力してください。",
+    "ko": "제공업체 이름을 입력하세요.",
+    "ar": "أدخل اسم المزود.",
+    "vi": "Nhập tên nhà cung cấp."
+  },
+  "Exit could not settle all writes": {
+    "zh": "退出时部分数据未能写入",
+    "zh-Hant": "結束時部分資料未能寫入",
+    "es": "No se completaron todas las escrituras al salir",
+    "fr": "Certaines écritures n’ont pas abouti à la fermeture",
+    "de": "Beim Beenden konnten nicht alle Daten geschrieben werden",
+    "ru": "При выходе не все данные записаны",
+    "pt-BR": "Nem todos os dados foram gravados ao sair",
+    "ja": "終了時に一部のデータを書き込めませんでした",
+    "ko": "종료 시 일부 데이터를 기록하지 못했습니다",
+    "ar": "تعذرت كتابة بعض البيانات عند الخروج",
+    "vi": "Không thể ghi hết dữ liệu khi thoát"
+  },
+  "Expand composer": {
+    "zh": "展开输入框",
+    "zh-Hant": "展開輸入框",
+    "es": "Ampliar editor",
+    "fr": "Agrandir la zone de saisie",
+    "de": "Eingabefeld vergrößern",
+    "ru": "Развернуть поле ввода",
+    "pt-BR": "Expandir editor",
+    "ja": "入力欄を展開",
+    "ko": "입력창 펼치기",
+    "ar": "توسيع مربع الكتابة",
+    "vi": "Mở rộng ô nhập"
+  },
+  "Expand details": {
+    "zh": "展开详情",
+    "zh-Hant": "展開詳細資訊",
+    "es": "Mostrar detalles",
+    "fr": "Afficher les détails",
+    "de": "Details anzeigen",
+    "ru": "Развернуть сведения",
+    "pt-BR": "Expandir detalhes",
+    "ja": "詳細を展開",
+    "ko": "세부정보 펼치기",
+    "ar": "توسيع التفاصيل",
+    "vi": "Mở rộng chi tiết"
+  },
+  "Expand interaction": {
+    "zh": "展开交互面板",
+    "zh-Hant": "展開互動面板",
+    "es": "Ampliar interacción",
+    "fr": "Développer l’interaction",
+    "de": "Interaktion ausklappen",
+    "ru": "Развернуть взаимодействие",
+    "pt-BR": "Expandir interação",
+    "ja": "操作パネルを展開",
+    "ko": "상호작용 펼치기",
+    "ar": "توسيع التفاعل",
+    "vi": "Mở rộng tương tác"
+  },
+  "Export complete": {
+    "zh": "导出完成",
+    "zh-Hant": "匯出完成",
+    "es": "Exportación completada",
+    "fr": "Exportation terminée",
+    "de": "Export abgeschlossen",
+    "ru": "Экспорт завершён",
+    "pt-BR": "Exportação concluída",
+    "ja": "エクスポート完了",
+    "ko": "내보내기 완료",
+    "ar": "اكتمل التصدير",
+    "vi": "Xuất xong"
+  },
+  "Export failed": {
+    "zh": "导出失败",
+    "zh-Hant": "匯出失敗",
+    "es": "Error al exportar",
+    "fr": "Échec de l’exportation",
+    "de": "Export fehlgeschlagen",
+    "ru": "Ошибка экспорта",
+    "pt-BR": "Falha ao exportar",
+    "ja": "エクスポート失敗",
+    "ko": "내보내기 실패",
+    "ar": "فشل التصدير",
+    "vi": "Xuất thất bại"
+  },
+  "Extract Video Frames": {
+    "zh": "提取视频帧",
+    "zh-Hant": "擷取影片畫格",
+    "es": "Extraer fotogramas",
+    "fr": "Extraire des images vidéo",
+    "de": "Videobilder extrahieren",
+    "ru": "Извлечь кадры видео",
+    "pt-BR": "Extrair quadros do vídeo",
+    "ja": "動画のフレームを抽出",
+    "ko": "동영상 프레임 추출",
+    "ar": "استخراج إطارات الفيديو",
+    "vi": "Trích xuất khung hình video"
+  },
+  "Fork From Here": {
+    "zh": "从这里创建分支",
+    "zh-Hant": "從這裡建立分支",
+    "es": "Ramificar desde aquí",
+    "fr": "Créer une branche ici",
+    "de": "Ab hier verzweigen",
+    "ru": "Создать ветку отсюда",
+    "pt-BR": "Criar ramificação aqui",
+    "ja": "ここから分岐",
+    "ko": "여기서 분기",
+    "ar": "إنشاء فرع من هنا",
+    "vi": "Tạo nhánh từ đây"
+  },
+  "Fork From Here?": {
+    "zh": "从这里创建分支？",
+    "zh-Hant": "從這裡建立分支？",
+    "es": "¿Ramificar desde aquí?",
+    "fr": "Créer une branche ici ?",
+    "de": "Ab hier verzweigen?",
+    "ru": "Создать ветку отсюда?",
+    "pt-BR": "Criar ramificação aqui?",
+    "ja": "ここから分岐しますか？",
+    "ko": "여기서 분기할까요?",
+    "ar": "إنشاء فرع من هنا؟",
+    "vi": "Tạo nhánh từ đây?"
+  },
+  "Frame count": {
+    "zh": "帧数",
+    "zh-Hant": "畫格數",
+    "es": "Número de fotogramas",
+    "fr": "Nombre d’images",
+    "de": "Bildanzahl",
+    "ru": "Число кадров",
+    "pt-BR": "Número de quadros",
+    "ja": "フレーム数",
+    "ko": "프레임 수",
+    "ar": "عدد الإطارات",
+    "vi": "Số khung hình"
+  },
+  "Generating": {
+    "zh": "正在生成",
+    "zh-Hant": "正在產生",
+    "es": "Generando",
+    "fr": "Génération en cours",
+    "de": "Wird generiert",
+    "ru": "Генерация",
+    "pt-BR": "Gerando",
+    "ja": "生成中",
+    "ko": "생성 중",
+    "ar": "جارٍ الإنشاء",
+    "vi": "Đang tạo"
+  },
+  "Generating title…": {
+    "zh": "正在生成标题…",
+    "zh-Hant": "正在產生標題…",
+    "es": "Generando título…",
+    "fr": "Génération du titre…",
+    "de": "Titel wird erstellt…",
+    "ru": "Создание заголовка…",
+    "pt-BR": "Gerando título…",
+    "ja": "タイトルを生成中…",
+    "ko": "제목 생성 중…",
+    "ar": "جارٍ إنشاء العنوان…",
+    "vi": "Đang tạo tiêu đề…"
+  },
+  "Image transcription is empty.": {
+    "zh": "图片转写结果为空。",
+    "zh-Hant": "圖片轉錄結果為空。",
+    "es": "La transcripción de la imagen está vacía.",
+    "fr": "La transcription de l’image est vide.",
+    "de": "Die Bildtranskription ist leer.",
+    "ru": "Описание изображения пустое.",
+    "pt-BR": "A transcrição da imagem está vazia.",
+    "ja": "画像の文字起こし結果が空です。",
+    "ko": "이미지 변환 결과가 비어 있습니다.",
+    "ar": "نسخ الصورة فارغ.",
+    "vi": "Bản chép ảnh trống."
+  },
+  "Import complete": {
+    "zh": "导入完成",
+    "zh-Hant": "匯入完成",
+    "es": "Importación completada",
+    "fr": "Importation terminée",
+    "de": "Import abgeschlossen",
+    "ru": "Импорт завершён",
+    "pt-BR": "Importação concluída",
+    "ja": "インポート完了",
+    "ko": "가져오기 완료",
+    "ar": "اكتمل الاستيراد",
+    "vi": "Nhập xong"
+  },
+  "Import failed": {
+    "zh": "导入失败",
+    "zh-Hant": "匯入失敗",
+    "es": "Error al importar",
+    "fr": "Échec de l’importation",
+    "de": "Import fehlgeschlagen",
+    "ru": "Ошибка импорта",
+    "pt-BR": "Falha ao importar",
+    "ja": "インポート失敗",
+    "ko": "가져오기 실패",
+    "ar": "فشل الاستيراد",
+    "vi": "Nhập thất bại"
+  },
+  "Import incomplete": {
+    "zh": "部分内容未导入",
+    "zh-Hant": "部分內容未匯入",
+    "es": "Importación incompleta",
+    "fr": "Importation incomplète",
+    "de": "Import unvollständig",
+    "ru": "Импорт не завершён",
+    "pt-BR": "Importação incompleta",
+    "ja": "一部の項目をインポートできませんでした",
+    "ko": "일부 항목을 가져오지 못했습니다",
+    "ar": "الاستيراد غير مكتمل",
+    "vi": "Nhập chưa hoàn tất"
+  },
+  "Key options": {
+    "zh": "密钥选项",
+    "zh-Hant": "金鑰選項",
+    "es": "Opciones de clave",
+    "fr": "Options de clé",
+    "de": "Schlüsseloptionen",
+    "ru": "Параметры ключа",
+    "pt-BR": "Opções de chave",
+    "ja": "キーのオプション",
+    "ko": "키 옵션",
+    "ar": "خيارات المفتاح",
+    "vi": "Tùy chọn khóa"
+  },
+  "Loading": {
+    "zh": "正在加载",
+    "zh-Hant": "正在載入",
+    "es": "Cargando",
+    "fr": "Chargement",
+    "de": "Wird geladen",
+    "ru": "Загрузка",
+    "pt-BR": "Carregando",
+    "ja": "読み込み中",
+    "ko": "로드 중",
+    "ar": "جارٍ التحميل",
+    "vi": "Đang tải"
+  },
+  "Memories and Skills": {
+    "zh": "记忆和技能",
+    "zh-Hant": "記憶與技能",
+    "es": "Memorias y habilidades",
+    "fr": "Mémoires et compétences",
+    "de": "Erinnerungen und Fähigkeiten",
+    "ru": "Воспоминания и навыки",
+    "pt-BR": "Memórias e habilidades",
+    "ja": "メモリとスキル",
+    "ko": "메모리 및 스킬",
+    "ar": "الذكريات والمهارات",
+    "vi": "Bộ nhớ và kỹ năng"
+  },
+  "Memory Catalog": {
+    "zh": "记忆目录",
+    "zh-Hant": "記憶目錄",
+    "es": "Catálogo de memorias",
+    "fr": "Catalogue de mémoires",
+    "de": "Erinnerungskatalog",
+    "ru": "Каталог воспоминаний",
+    "pt-BR": "Catálogo de memórias",
+    "ja": "メモリ一覧",
+    "ko": "메모리 목록",
+    "ar": "دليل الذكريات",
+    "vi": "Danh mục bộ nhớ"
+  },
+  "Message Model ID": {
+    "zh": "消息使用的模型 ID",
+    "zh-Hant": "訊息使用的模型 ID",
+    "es": "ID del modelo del mensaje",
+    "fr": "ID du modèle du message",
+    "de": "Modell-ID der Nachricht",
+    "ru": "ID модели сообщения",
+    "pt-BR": "ID do modelo da mensagem",
+    "ja": "メッセージのモデル ID",
+    "ko": "메시지 모델 ID",
+    "ar": "معرّف نموذج الرسالة",
+    "vi": "ID mô hình của tin nhắn"
+  },
+  "Message draft": {
+    "zh": "消息草稿",
+    "zh-Hant": "訊息草稿",
+    "es": "Borrador de mensaje",
+    "fr": "Brouillon du message",
+    "de": "Nachrichtenentwurf",
+    "ru": "Черновик сообщения",
+    "pt-BR": "Rascunho da mensagem",
+    "ja": "メッセージの下書き",
+    "ko": "메시지 초안",
+    "ar": "مسودة الرسالة",
+    "vi": "Bản nháp tin nhắn"
+  },
+  "More %1$s": {
+    "zh": "%1$s 的更多选项",
+    "zh-Hant": "%1$s 的更多選項",
+    "es": "Más opciones de %1$s",
+    "fr": "Plus d’options pour %1$s",
+    "de": "Weitere Optionen für %1$s",
+    "ru": "Другие действия с %1$s",
+    "pt-BR": "Mais opções de %1$s",
+    "ja": "%1$s のその他の操作",
+    "ko": "%1$s 옵션 더보기",
+    "ar": "خيارات أخرى لـ %1$s",
+    "vi": "Thêm tùy chọn cho %1$s"
+  },
+  "Move down": {
+    "zh": "下移",
+    "zh-Hant": "下移",
+    "es": "Bajar",
+    "fr": "Descendre",
+    "de": "Nach unten",
+    "ru": "Вниз",
+    "pt-BR": "Mover para baixo",
+    "ja": "下へ移動",
+    "ko": "아래로 이동",
+    "ar": "نقل لأسفل",
+    "vi": "Di chuyển xuống"
+  },
+  "Move up": {
+    "zh": "上移",
+    "zh-Hant": "上移",
+    "es": "Subir",
+    "fr": "Monter",
+    "de": "Nach oben",
+    "ru": "Вверх",
+    "pt-BR": "Mover para cima",
+    "ja": "上へ移動",
+    "ko": "위로 이동",
+    "ar": "نقل لأعلى",
+    "vi": "Di chuyển lên"
+  },
+  "Mute": {
+    "zh": "静音",
+    "zh-Hant": "靜音",
+    "es": "Silenciar",
+    "fr": "Couper le son",
+    "de": "Stummschalten",
+    "ru": "Выключить звук",
+    "pt-BR": "Silenciar",
+    "ja": "ミュート",
+    "ko": "음소거",
+    "ar": "كتم الصوت",
+    "vi": "Tắt tiếng"
+  },
+  "Next branch": {
+    "zh": "下一分支",
+    "zh-Hant": "下一個分支",
+    "es": "Rama siguiente",
+    "fr": "Branche suivante",
+    "de": "Nächster Zweig",
+    "ru": "Следующая ветка",
+    "pt-BR": "Próxima ramificação",
+    "ja": "次の分岐",
+    "ko": "다음 분기",
+    "ar": "الفرع التالي",
+    "vi": "Nhánh tiếp theo"
+  },
+  "Next match": {
+    "zh": "下一处匹配",
+    "zh-Hant": "下一個相符項目",
+    "es": "Siguiente coincidencia",
+    "fr": "Résultat suivant",
+    "de": "Nächster Treffer",
+    "ru": "Следующее совпадение",
+    "pt-BR": "Próxima ocorrência",
+    "ja": "次の一致",
+    "ko": "다음 일치 항목",
+    "ar": "التطابق التالي",
+    "vi": "Kết quả tiếp theo"
+  },
+  "No system prompt": {
+    "zh": "无系统提示词",
+    "zh-Hant": "無系統提示詞",
+    "es": "Sin prompt del sistema",
+    "fr": "Aucune invite système",
+    "de": "Kein Systemprompt",
+    "ru": "Нет системного промпта",
+    "pt-BR": "Sem prompt do sistema",
+    "ja": "システムプロンプトなし",
+    "ko": "시스템 프롬프트 없음",
+    "ar": "بلا توجيه نظام",
+    "vi": "Không có lời nhắc hệ thống"
+  },
+  "Open Agora": {
+    "zh": "打开 Agora",
+    "zh-Hant": "開啟 Agora",
+    "es": "Abrir Agora",
+    "fr": "Ouvrir Agora",
+    "de": "Agora öffnen",
+    "ru": "Открыть Agora",
+    "pt-BR": "Abrir Agora",
+    "ja": "Agora を開く",
+    "ko": "Agora 열기",
+    "ar": "فتح Agora",
+    "vi": "Mở Agora"
+  },
+  "Preview load failed.": {
+    "zh": "加载预览失败。",
+    "zh-Hant": "載入預覽失敗。",
+    "es": "Error al cargar la vista previa.",
+    "fr": "Échec du chargement de l’aperçu.",
+    "de": "Vorschau konnte nicht geladen werden.",
+    "ru": "Ошибка загрузки предпросмотра.",
+    "pt-BR": "Falha ao carregar prévia.",
+    "ja": "プレビューを読み込めませんでした。",
+    "ko": "미리보기를 로드하지 못했습니다.",
+    "ar": "فشل تحميل المعاينة.",
+    "vi": "Không thể tải bản xem trước."
+  },
+  "Previous branch": {
+    "zh": "上一分支",
+    "zh-Hant": "上一個分支",
+    "es": "Rama anterior",
+    "fr": "Branche précédente",
+    "de": "Vorheriger Zweig",
+    "ru": "Предыдущая ветка",
+    "pt-BR": "Ramificação anterior",
+    "ja": "前の分岐",
+    "ko": "이전 분기",
+    "ar": "الفرع السابق",
+    "vi": "Nhánh trước"
+  },
+  "Previous match": {
+    "zh": "上一处匹配",
+    "zh-Hant": "上一個相符項目",
+    "es": "Coincidencia anterior",
+    "fr": "Résultat précédent",
+    "de": "Vorheriger Treffer",
+    "ru": "Предыдущее совпадение",
+    "pt-BR": "Ocorrência anterior",
+    "ja": "前の一致",
+    "ko": "이전 일치 항목",
+    "ar": "التطابق السابق",
+    "vi": "Kết quả trước"
+  },
+  "Provider options": {
+    "zh": "提供商选项",
+    "zh-Hant": "供應商選項",
+    "es": "Opciones del proveedor",
+    "fr": "Options du fournisseur",
+    "de": "Anbieteroptionen",
+    "ru": "Параметры провайдера",
+    "pt-BR": "Opções do provedor",
+    "ja": "プロバイダーのオプション",
+    "ko": "제공업체 옵션",
+    "ar": "خيارات المزود",
+    "vi": "Tùy chọn nhà cung cấp"
+  },
+  "Queue paused. Press Send to retry.": {
+    "zh": "队列已暂停。点击发送以重试。",
+    "zh-Hant": "佇列已暫停。按下傳送以重試。",
+    "es": "Cola en pausa. Pulsa Enviar para reintentar.",
+    "fr": "File en pause. Appuyez sur Envoyer pour réessayer.",
+    "de": "Warteschlange pausiert. Zum Wiederholen auf Senden drücken.",
+    "ru": "Очередь приостановлена. Нажмите «Отправить» для повтора.",
+    "pt-BR": "Fila pausada. Pressione Enviar para tentar novamente.",
+    "ja": "キューを一時停止しました。送信を押して再試行してください。",
+    "ko": "대기열이 일시중지되었습니다. 보내기를 눌러 다시 시도하세요.",
+    "ar": "توقف الطابور مؤقتًا. اضغط على إرسال لإعادة المحاولة.",
+    "vi": "Hàng đợi đã tạm dừng. Nhấn Gửi để thử lại."
+  },
+  "Quit Agora": {
+    "zh": "退出 Agora",
+    "zh-Hant": "結束 Agora",
+    "es": "Salir de Agora",
+    "fr": "Quitter Agora",
+    "de": "Agora beenden",
+    "ru": "Выйти из Agora",
+    "pt-BR": "Sair do Agora",
+    "ja": "Agora を終了",
+    "ko": "Agora 종료",
+    "ar": "إنهاء Agora",
+    "vi": "Thoát Agora"
+  },
+  "Remove %1$s": {
+    "zh": "移除 %1$s",
+    "zh-Hant": "移除 %1$s",
+    "es": "Quitar %1$s",
+    "fr": "Retirer %1$s",
+    "de": "%1$s entfernen",
+    "ru": "Убрать %1$s",
+    "pt-BR": "Remover %1$s",
+    "ja": "%1$s を削除",
+    "ko": "%1$s 삭제",
+    "ar": "إزالة %1$s",
+    "vi": "Gỡ %1$s"
+  },
+  "Remove '%1$s'? Its models stop working until you add it again. This cannot be undone.": {
+    "zh": "移除“%1$s”？重新添加前，其模型将无法使用。此操作无法撤销。",
+    "zh-Hant": "移除「%1$s」？重新新增前將無法使用其模型。此操作無法復原。",
+    "es": "¿Quitar «%1$s»? Sus modelos no funcionarán hasta que lo vuelvas a añadir. No se puede deshacer.",
+    "fr": "Retirer « %1$s » ? Ses modèles seront indisponibles jusqu’à son prochain ajout. Cette action est irréversible.",
+    "de": "„%1$s“ entfernen? Die Modelle sind erst nach erneutem Hinzufügen verfügbar. Dies lässt sich nicht rückgängig machen.",
+    "ru": "Убрать «%1$s»? Модели не будут работать до повторного добавления. Это действие необратимо.",
+    "pt-BR": "Remover “%1$s”? Os modelos ficarão indisponíveis até você adicioná-lo novamente. Isso não pode ser desfeito.",
+    "ja": "「%1$s」を削除しますか？再追加するまでモデルは使えません。元に戻せません。",
+    "ko": "‘%1$s’을 삭제할까요? 다시 추가할 때까지 모델을 사용할 수 없습니다. 되돌릴 수 없습니다.",
+    "ar": "هل تريد إزالة «%1$s»؟ ستتوقف نماذجه حتى تضيفه مجددًا. لا يمكن التراجع عن ذلك.",
+    "vi": "Gỡ “%1$s”? Các mô hình sẽ ngừng hoạt động cho đến khi bạn thêm lại. Không thể hoàn tác."
+  },
+  "Remove '%1$s'? Its stored API key is deleted and its models stop working. This cannot be undone.": {
+    "zh": "移除“%1$s”？保存的 API 密钥将被删除，其模型将无法使用。此操作无法撤销。",
+    "zh-Hant": "移除「%1$s」？已儲存的 API 金鑰將刪除，其模型將無法使用。此操作無法復原。",
+    "es": "¿Quitar «%1$s»? Se eliminará su clave API guardada y sus modelos dejarán de funcionar. No se puede deshacer.",
+    "fr": "Retirer « %1$s » ? La clé API enregistrée sera supprimée et ses modèles cesseront de fonctionner. Cette action est irréversible.",
+    "de": "„%1$s“ entfernen? Der gespeicherte API-Schlüssel wird gelöscht und die Modelle funktionieren nicht mehr. Dies ist endgültig.",
+    "ru": "Убрать «%1$s»? Сохранённый ключ API будет удалён, а модели перестанут работать. Действие необратимо.",
+    "pt-BR": "Remover “%1$s”? A chave de API salva será excluída e os modelos deixarão de funcionar. Isso não pode ser desfeito.",
+    "ja": "「%1$s」を削除しますか？保存済みの API キーが削除され、モデルは使えなくなります。元に戻せません。",
+    "ko": "‘%1$s’을 삭제할까요? 저장된 API 키가 삭제되며 모델을 사용할 수 없게 됩니다. 되돌릴 수 없습니다.",
+    "ar": "هل تريد إزالة «%1$s»؟ سيُحذف مفتاح API المحفوظ وستتوقف نماذجه. لا يمكن التراجع عن ذلك.",
+    "vi": "Gỡ “%1$s”? Khóa API đã lưu sẽ bị xóa và các mô hình sẽ ngừng hoạt động. Không thể hoàn tác."
+  },
+  "Remove Provider?": {
+    "zh": "移除提供商？",
+    "zh-Hant": "移除供應商？",
+    "es": "¿Quitar proveedor?",
+    "fr": "Retirer le fournisseur ?",
+    "de": "Anbieter entfernen?",
+    "ru": "Убрать провайдера?",
+    "pt-BR": "Remover provedor?",
+    "ja": "プロバイダーを削除しますか？",
+    "ko": "제공업체를 삭제할까요?",
+    "ar": "إزالة المزود؟",
+    "vi": "Gỡ nhà cung cấp?"
+  },
+  "Rename %1$s": {
+    "zh": "重命名 %1$s",
+    "zh-Hant": "重新命名 %1$s",
+    "es": "Renombrar %1$s",
+    "fr": "Renommer %1$s",
+    "de": "%1$s umbenennen",
+    "ru": "Переименовать %1$s",
+    "pt-BR": "Renomear %1$s",
+    "ja": "%1$s の名前を変更",
+    "ko": "%1$s 이름 변경",
+    "ar": "تغيير اسم %1$s",
+    "vi": "Đổi tên %1$s"
+  },
+  "Replace deletes all existing conversations. Imported Tasks and Loops stay disabled.": {
+    "zh": "替换会删除所有现有对话。导入的任务和循环将保持停用。",
+    "zh-Hant": "取代會刪除所有現有對話。匯入的任務和迴圈將維持停用。",
+    "es": "Reemplazar elimina todas las conversaciones actuales. Las tareas y bucles importados seguirán desactivados.",
+    "fr": "Le remplacement supprime toutes les conversations existantes. Les tâches et boucles importées restent désactivées.",
+    "de": "Ersetzen löscht alle vorhandenen Chats. Importierte Aufgaben und Schleifen bleiben deaktiviert.",
+    "ru": "Замена удалит все текущие чаты. Импортированные задачи и циклы останутся отключёнными.",
+    "pt-BR": "Substituir apaga todas as conversas existentes. Tarefas e ciclos importados continuam desativados.",
+    "ja": "置換すると既存の会話がすべて削除されます。インポートしたタスクとループは無効のままです。",
+    "ko": "교체하면 기존 대화가 모두 삭제됩니다. 가져온 작업과 루프는 비활성화 상태로 유지됩니다.",
+    "ar": "يؤدي الاستبدال إلى حذف كل المحادثات الحالية. تظل المهام والحلقات المستوردة معطلة.",
+    "vi": "Thay thế sẽ xóa mọi cuộc trò chuyện hiện có. Các tác vụ và vòng lặp đã nhập vẫn bị tắt."
+  },
+  "Replace deletes existing Memories, Skills, and Active Memory.": {
+    "zh": "替换会删除现有记忆、技能和活跃记忆。",
+    "zh-Hant": "取代會刪除現有記憶、技能和主動記憶。",
+    "es": "Reemplazar elimina las memorias, habilidades y memoria activa actuales.",
+    "fr": "Le remplacement supprime les mémoires, les compétences et la mémoire active existantes.",
+    "de": "Ersetzen löscht vorhandene Erinnerungen, Fähigkeiten und den aktiven Speicher.",
+    "ru": "Замена удалит существующие воспоминания, навыки и активную память.",
+    "pt-BR": "Substituir apaga as memórias, habilidades e a memória ativa existentes.",
+    "ja": "置換すると既存のメモリ、スキル、アクティブメモリが削除されます。",
+    "ko": "교체하면 기존 메모리, 스킬, 활성 메모리가 삭제됩니다.",
+    "ar": "يؤدي الاستبدال إلى حذف الذكريات والمهارات والذاكرة النشطة الحالية.",
+    "vi": "Thay thế sẽ xóa bộ nhớ, kỹ năng và bộ nhớ hoạt động hiện có."
+  },
+  "Replace removes existing System Prompts.": {
+    "zh": "替换会删除现有系统提示词。",
+    "zh-Hant": "取代會刪除現有系統提示詞。",
+    "es": "Reemplazar elimina los prompts del sistema actuales.",
+    "fr": "Le remplacement supprime les invites système existantes.",
+    "de": "Ersetzen löscht vorhandene Systemprompts.",
+    "ru": "Замена удалит существующие системные промпты.",
+    "pt-BR": "Substituir apaga os prompts de sistema existentes.",
+    "ja": "置換すると既存のシステムプロンプトが削除されます。",
+    "ko": "교체하면 기존 시스템 프롬프트가 삭제됩니다.",
+    "ar": "يؤدي الاستبدال إلى حذف توجيهات النظام الحالية.",
+    "vi": "Thay thế sẽ xóa các lời nhắc hệ thống hiện có."
+  },
+  "Replace resets portable settings only. Imported tools and connections are not enabled.": {
+    "zh": "替换仅重置可迁移的设置。导入的工具和连接不会自动启用。",
+    "zh-Hant": "取代只會重設可移轉的設定。匯入的工具和連線不會自動啟用。",
+    "es": "Solo se restablecen los ajustes transferibles. No se activan las herramientas ni conexiones importadas.",
+    "fr": "Seuls les paramètres transférables sont réinitialisés. Les outils et connexions importés ne sont pas activés.",
+    "de": "Nur übertragbare Einstellungen werden zurückgesetzt. Importierte Tools und Verbindungen werden nicht aktiviert.",
+    "ru": "Замена сбросит только переносимые настройки. Импортированные инструменты и подключения не включатся.",
+    "pt-BR": "A substituição redefine apenas configurações portáteis. Ferramentas e conexões importadas não serão ativadas.",
+    "ja": "置換すると移行可能な設定のみリセットされます。インポートしたツールと接続は有効になりません。",
+    "ko": "교체하면 이전 가능한 설정만 초기화됩니다. 가져온 도구와 연결은 활성화되지 않습니다.",
+    "ar": "يعيد الاستبدال ضبط الإعدادات القابلة للنقل فقط. لا يتم تفعيل الأدوات والاتصالات المستوردة.",
+    "vi": "Chỉ đặt lại các cài đặt có thể chuyển. Công cụ và kết nối đã nhập sẽ không được bật."
+  },
+  "Reset %1$s": {
+    "zh": "重置 %1$s",
+    "zh-Hant": "重設 %1$s",
+    "es": "Restablecer %1$s",
+    "fr": "Réinitialiser %1$s",
+    "de": "%1$s zurücksetzen",
+    "ru": "Сбросить %1$s",
+    "pt-BR": "Redefinir %1$s",
+    "ja": "%1$s をリセット",
+    "ko": "%1$s 초기화",
+    "ar": "إعادة ضبط %1$s",
+    "vi": "Đặt lại %1$s"
+  },
+  "Retry %1$s": {
+    "zh": "重试 %1$s",
+    "zh-Hant": "重試 %1$s",
+    "es": "Reintentar %1$s",
+    "fr": "Réessayer %1$s",
+    "de": "%1$s erneut versuchen",
+    "ru": "Повторить %1$s",
+    "pt-BR": "Tentar %1$s novamente",
+    "ja": "%1$s を再試行",
+    "ko": "%1$s 다시 시도",
+    "ar": "إعادة محاولة %1$s",
+    "vi": "Thử lại %1$s"
+  },
+  "Seconds between frames": {
+    "zh": "帧间隔（秒）",
+    "zh-Hant": "畫格間隔（秒）",
+    "es": "Segundos entre fotogramas",
+    "fr": "Secondes entre les images",
+    "de": "Sekunden zwischen Bildern",
+    "ru": "Секунд между кадрами",
+    "pt-BR": "Segundos entre quadros",
+    "ja": "フレーム間隔（秒）",
+    "ko": "프레임 간격(초)",
+    "ar": "الثواني بين الإطارات",
+    "vi": "Số giây giữa các khung hình"
+  },
+  "Select a downloaded local archive.": {
+    "zh": "请选择已下载到本地的归档文件。",
+    "zh-Hant": "請選擇已下載到本機的封存檔。",
+    "es": "Elige un archivo descargado en este equipo.",
+    "fr": "Sélectionnez une archive téléchargée en local.",
+    "de": "Ein lokal heruntergeladenes Archiv auswählen.",
+    "ru": "Выберите скачанный локальный архив.",
+    "pt-BR": "Selecione um arquivo baixado neste dispositivo.",
+    "ja": "ダウンロード済みのローカルアーカイブを選択してください。",
+    "ko": "다운로드한 로컬 보관 파일을 선택하세요.",
+    "ar": "اختر أرشيفًا تم تنزيله محليًا.",
+    "vi": "Chọn tệp lưu trữ đã tải về máy."
+  },
+  "Select a folder": {
+    "zh": "选择文件夹",
+    "zh-Hant": "選取資料夾",
+    "es": "Elegir carpeta",
+    "fr": "Choisir un dossier",
+    "de": "Ordner auswählen",
+    "ru": "Выберите папку",
+    "pt-BR": "Selecionar pasta",
+    "ja": "フォルダーを選択",
+    "ko": "폴더 선택",
+    "ar": "اختيار مجلد",
+    "vi": "Chọn thư mục"
+  },
+  "Select a local backup directory.": {
+    "zh": "请选择本地备份目录。",
+    "zh-Hant": "請選擇本機備份目錄。",
+    "es": "Elige una carpeta local de respaldo.",
+    "fr": "Sélectionnez un dossier de sauvegarde local.",
+    "de": "Lokalen Sicherungsordner auswählen.",
+    "ru": "Выберите локальную папку резервных копий.",
+    "pt-BR": "Selecione uma pasta de backup local.",
+    "ja": "ローカルのバックアップ先を選択してください。",
+    "ko": "로컬 백업 폴더를 선택하세요.",
+    "ar": "اختر مجلد نسخ احتياطي محليًا.",
+    "vi": "Chọn thư mục sao lưu cục bộ."
+  },
+  "Select a local destination.": {
+    "zh": "请选择本地保存位置。",
+    "zh-Hant": "請選擇本機儲存位置。",
+    "es": "Elige un destino local.",
+    "fr": "Sélectionnez une destination locale.",
+    "de": "Lokales Ziel auswählen.",
+    "ru": "Выберите локальное место сохранения.",
+    "pt-BR": "Selecione um destino local.",
+    "ja": "ローカルの保存先を選択してください。",
+    "ko": "로컬 저장 위치를 선택하세요.",
+    "ar": "اختر وجهة محلية.",
+    "vi": "Chọn vị trí lưu cục bộ."
+  },
+  "Select local files.": {
+    "zh": "请选择本地文件。",
+    "zh-Hant": "請選擇本機檔案。",
+    "es": "Elige archivos locales.",
+    "fr": "Sélectionnez des fichiers locaux.",
+    "de": "Lokale Dateien auswählen.",
+    "ru": "Выберите локальные файлы.",
+    "pt-BR": "Selecione arquivos locais.",
+    "ja": "ローカルファイルを選択してください。",
+    "ko": "로컬 파일을 선택하세요.",
+    "ar": "اختر ملفات محلية.",
+    "vi": "Chọn tệp cục bộ."
+  },
+  "Send Date": {
+    "zh": "发送日期",
+    "zh-Hant": "傳送日期",
+    "es": "Fecha de envío",
+    "fr": "Date d’envoi",
+    "de": "Sendedatum",
+    "ru": "Дата отправки",
+    "pt-BR": "Data de envio",
+    "ja": "送信日",
+    "ko": "전송 날짜",
+    "ar": "تاريخ الإرسال",
+    "vi": "Ngày gửi"
+  },
+  "Send Time": {
+    "zh": "发送时间",
+    "zh-Hant": "傳送時間",
+    "es": "Hora de envío",
+    "fr": "Heure d’envoi",
+    "de": "Sendezeit",
+    "ru": "Время отправки",
+    "pt-BR": "Hora de envio",
+    "ja": "送信時刻",
+    "ko": "전송 시간",
+    "ar": "وقت الإرسال",
+    "vi": "Giờ gửi"
+  },
+  "Skill Catalog": {
+    "zh": "技能目录",
+    "zh-Hant": "技能目錄",
+    "es": "Catálogo de habilidades",
+    "fr": "Catalogue de compétences",
+    "de": "Fähigkeitskatalog",
+    "ru": "Каталог навыков",
+    "pt-BR": "Catálogo de habilidades",
+    "ja": "スキル一覧",
+    "ko": "스킬 목록",
+    "ar": "دليل المهارات",
+    "vi": "Danh mục kỹ năng"
+  },
+  "Skipped category": {
+    "zh": "已跳过的类别",
+    "zh-Hant": "已略過的類別",
+    "es": "Categoría omitida",
+    "fr": "Catégorie ignorée",
+    "de": "Übersprungene Kategorie",
+    "ru": "Пропущенная категория",
+    "pt-BR": "Categoria ignorada",
+    "ja": "スキップしたカテゴリ",
+    "ko": "건너뛴 카테고리",
+    "ar": "الفئة المتخطاة",
+    "vi": "Danh mục đã bỏ qua"
+  },
+  "The conversation has changed. Try again.": {
+    "zh": "对话已更改，请重试。",
+    "zh-Hant": "對話已變更，請重試。",
+    "es": "La conversación ha cambiado. Inténtalo de nuevo.",
+    "fr": "La conversation a changé. Réessayez.",
+    "de": "Der Chat wurde geändert. Erneut versuchen.",
+    "ru": "Чат изменён. Повторите попытку.",
+    "pt-BR": "A conversa mudou. Tente novamente.",
+    "ja": "会話が変更されました。再試行してください。",
+    "ko": "대화가 변경되었습니다. 다시 시도하세요.",
+    "ar": "تغيرت المحادثة. حاول مجددًا.",
+    "vi": "Cuộc trò chuyện đã thay đổi. Hãy thử lại."
+  },
+  "The conversation was renamed or deleted.": {
+    "zh": "对话已重命名或删除。",
+    "zh-Hant": "對話已重新命名或刪除。",
+    "es": "La conversación se ha renombrado o eliminado.",
+    "fr": "La conversation a été renommée ou supprimée.",
+    "de": "Der Chat wurde umbenannt oder gelöscht.",
+    "ru": "Чат переименован или удалён.",
+    "pt-BR": "A conversa foi renomeada ou excluída.",
+    "ja": "会話の名前が変更されたか削除されました。",
+    "ko": "대화 이름이 변경되었거나 대화가 삭제되었습니다.",
+    "ar": "تم تغيير اسم المحادثة أو حذفها.",
+    "vi": "Cuộc trò chuyện đã bị đổi tên hoặc xóa."
+  },
+  "The generation could not be saved. Recovery is required.": {
+    "zh": "生成结果保存失败，需要恢复。",
+    "zh-Hant": "產生結果儲存失敗，需要復原。",
+    "es": "No se pudo guardar la respuesta. Se requiere recuperación.",
+    "fr": "Réponse non enregistrée. Récupération nécessaire.",
+    "de": "Antwort nicht gespeichert. Wiederherstellung erforderlich.",
+    "ru": "Не удалось сохранить ответ. Требуется восстановление.",
+    "pt-BR": "Falha ao salvar a resposta. É necessário recuperar os dados.",
+    "ja": "生成結果を保存できませんでした。復旧が必要です。",
+    "ko": "생성 결과를 저장할 수 없습니다. 복구가 필요합니다.",
+    "ar": "تعذر حفظ الرد. يلزم الاسترداد.",
+    "vi": "Không thể lưu kết quả. Cần khôi phục."
+  },
+  "This conversation is busy.": {
+    "zh": "此对话正在处理中。",
+    "zh-Hant": "此對話正在處理中。",
+    "es": "Esta conversación está ocupada.",
+    "fr": "Cette conversation est occupée.",
+    "de": "Dieser Chat ist beschäftigt.",
+    "ru": "Чат занят.",
+    "pt-BR": "Esta conversa está ocupada.",
+    "ja": "この会話は処理中です。",
+    "ko": "이 대화가 처리 중입니다.",
+    "ar": "هذه المحادثة مشغولة.",
+    "vi": "Cuộc trò chuyện đang bận."
+  },
+  "Title generated": {
+    "zh": "标题已生成",
+    "zh-Hant": "標題已產生",
+    "es": "Título generado",
+    "fr": "Titre généré",
+    "de": "Titel erstellt",
+    "ru": "Заголовок создан",
+    "pt-BR": "Título gerado",
+    "ja": "タイトルを生成しました",
+    "ko": "제목 생성됨",
+    "ar": "تم إنشاء العنوان",
+    "vi": "Đã tạo tiêu đề"
+  },
+  "Unable to load message page": {
+    "zh": "无法加载这一页消息",
+    "zh-Hant": "無法載入此頁訊息",
+    "es": "No se pudo cargar la página de mensajes",
+    "fr": "Chargement de la page de messages impossible",
+    "de": "Nachrichtenseite konnte nicht geladen werden",
+    "ru": "Не удалось загрузить страницу сообщений",
+    "pt-BR": "Falha ao carregar a página de mensagens",
+    "ja": "メッセージのページを読み込めませんでした",
+    "ko": "메시지 페이지를 로드할 수 없습니다",
+    "ar": "تعذر تحميل صفحة الرسائل",
+    "vi": "Không thể tải trang tin nhắn"
+  },
+  "Unmute": {
+    "zh": "取消静音",
+    "zh-Hant": "取消靜音",
+    "es": "Activar sonido",
+    "fr": "Réactiver le son",
+    "de": "Ton einschalten",
+    "ru": "Включить звук",
+    "pt-BR": "Ativar som",
+    "ja": "ミュート解除",
+    "ko": "음소거 해제",
+    "ar": "إلغاء كتم الصوت",
+    "vi": "Bật tiếng"
+  },
+  "Unread response": {
+    "zh": "未读回复",
+    "zh-Hant": "未讀回覆",
+    "es": "Respuesta sin leer",
+    "fr": "Réponse non lue",
+    "de": "Ungelesene Antwort",
+    "ru": "Непрочитанный ответ",
+    "pt-BR": "Resposta não lida",
+    "ja": "未読の返信",
+    "ko": "읽지 않은 응답",
+    "ar": "رد غير مقروء",
+    "vi": "Phản hồi chưa đọc"
+  },
+  "Using %1$s": {
+    "zh": "已切换到 %1$s",
+    "zh-Hant": "已切換至 %1$s",
+    "es": "Usando %1$s",
+    "fr": "Utilisation de %1$s",
+    "de": "%1$s wird verwendet",
+    "ru": "Используется %1$s",
+    "pt-BR": "Usando %1$s",
+    "ja": "%1$s を使用中",
+    "ko": "%1$s 사용 중",
+    "ar": "يُستخدم %1$s",
+    "vi": "Đang dùng %1$s"
+  },
+  "Video position": {
+    "zh": "视频播放位置",
+    "zh-Hant": "影片播放位置",
+    "es": "Posición del vídeo",
+    "fr": "Position de la vidéo",
+    "de": "Videoposition",
+    "ru": "Позиция видео",
+    "pt-BR": "Posição do vídeo",
+    "ja": "動画の再生位置",
+    "ko": "동영상 재생 위치",
+    "ar": "موضع الفيديو",
+    "vi": "Vị trí video"
+  },
+  "~%1$s token/s": {
+    "zh": "约 %1$s token/秒",
+    "zh-Hant": "約 %1$s token/秒",
+    "es": "~%1$s tokens/s",
+    "fr": "~%1$s jetons/s",
+    "de": "~%1$s Token/s",
+    "ru": "~%1$s токенов/с",
+    "pt-BR": "~%1$s tokens/s",
+    "ja": "約 %1$s トークン/秒",
+    "ko": "약 %1$s 토큰/초",
+    "ar": "نحو %1$s رمز/ث",
+    "vi": "~%1$s token/giây"
+  },
+  "Minimal": {
+    "zh": "极低",
+    "zh-Hant": "極低",
+    "es": "Muy bajo",
+    "fr": "Très faible",
+    "de": "Sehr niedrig",
+    "ru": "Очень низкий",
+    "pt-BR": "Muito baixo",
+    "ja": "極低",
+    "ko": "매우 낮음",
+    "ar": "منخفض جدًا",
+    "vi": "Tối thiểu"
+  },
+  "Max": {
+    "zh": "最大",
+    "zh-Hant": "最大",
+    "es": "Máximo",
+    "fr": "Max.",
+    "de": "Maximum",
+    "ru": "Максимум",
+    "pt-BR": "Máximo",
+    "ja": "最大",
+    "ko": "최대",
+    "ar": "الحد الأقصى",
+    "vi": "Tối đa"
+  },
+  "Fast": {
+    "zh": "快速",
+    "zh-Hant": "快速",
+    "es": "Rápido",
+    "fr": "Rapide",
+    "de": "Schnell",
+    "ru": "Быстрый",
+    "pt-BR": "Rápido",
+    "ja": "高速",
+    "ko": "빠름",
+    "ar": "سريع",
+    "vi": "Nhanh"
+  },
+  "Flex": {
+    "zh": "弹性",
+    "zh-Hant": "彈性",
+    "es": "Flexible",
+    "fr": "Flexible",
+    "de": "Flexibel",
+    "ru": "Гибкий",
+    "pt-BR": "Flexível",
+    "ja": "フレックス",
+    "ko": "유연",
+    "ar": "مرن",
+    "vi": "Linh hoạt"
+  },
+  "High quality": {
+    "zh": "高清",
+    "zh-Hant": "高畫質",
+    "de": "Hoch",
+    "ru": "Высокое",
+    "ja": "高画質",
+    "ko": "고화질",
+    "ar": "عالية",
+    "vi": "Cao",
+    "es": "Alta",
+    "fr": "Élevé",
+    "pt-BR": "Alta"
   }
 }

@@ -56,7 +56,7 @@ public partial class MainWindow
             var items = await owner.ReadQueueAsync();
             if (_windowClosed || revision != _queueRevision) return;
             if (owner.PendingGuidanceError is { } error && !ReferenceEquals(error, _lastQueueError))
-                Notice("Queue paused. Press Send to retry.");
+                Notice(UiText.Get("Queue paused. Press Send to retry."));
             _lastQueueError = owner.PendingGuidanceError;
             if (_queued.SequenceEqual(items)) return;
             _queued = items;

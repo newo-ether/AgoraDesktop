@@ -27,7 +27,7 @@ public partial class MainWindow
         string owner = _draftOwner;
         _mediaEditorActive = true;
         try { await EditComposerMediaAsync(owner, item); }
-        catch (Exception error) { Notice("Could not edit attachment: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not edit attachment"), error.GetType().Name)); }
         finally { _mediaEditorActive = false; if (!_windowClosed) Dispatcher.UIThread.Post(TryOpenMediaEditor, DispatcherPriority.Background); }
     }
 
@@ -35,7 +35,7 @@ public partial class MainWindow
     {
         if (_pageDialog is not null) return;
         bool pdf = item.Type == "pdf";
-        var dialog = new WebPageDialog(pdf ? "Select PDF Pages" : "Extract Video Frames", ReducedMotion);
+        var dialog = new WebPageDialog(pdf ? UiText.Get("Select PDF Pages") : UiText.Get("Extract Video Frames"), ReducedMotion);
         var body = new StackPanel { Name = "AttachmentEditorBody" };
         TextBlock Label(string text, string? name = null)
         {
@@ -62,11 +62,11 @@ public partial class MainWindow
             var checks = new List<CheckBox>();
             void Refresh()
             {
-                count.Text = $"{selected.Count} pages selected";
-                ((TextBlock)toggleAll.Content!).Text = selected.Count == item.PageCount ? "Deselect All" : "Select All";
-                ((TextBlock)apply.Content!).Text = $"Send {selected.Count} Pages";
+                count.Text = UiText.Format("%1$d selected", selected.Count);
+                ((TextBlock)toggleAll.Content!).Text = selected.Count == item.PageCount ? UiText.Get("Deselect All") : UiText.Get("Select All");
+                ((TextBlock)apply.Content!).Text = UiText.Format("Send %1$d pages", selected.Count);
                 apply.IsEnabled = selected.Count > 0;
-                AutomationProperties.SetName(apply, $"Send {selected.Count} Pages");
+                AutomationProperties.SetName(apply, UiText.Format("Send %1$d pages", selected.Count));
             }
             for (int index = 0; index < (item.Previews?.Count ?? 0); index++)
             {
@@ -75,7 +75,7 @@ public partial class MainWindow
                 var preview = new MaterialButton { Name = "PreviewPdfPage", Tag = page, Padding = new Thickness(0), MinHeight = 0,
                     CornerRadius = new CornerRadius(0), Classes = { "attachmentThumbnail" },
                     Content = new WebAttachmentImage(item.Previews![page], System.IO.Path.Combine(_runtime.Paths.Root, "media"), false, ReducedMotion) };
-                AutomationProperties.SetName(preview, "Page " + (page + 1));
+                AutomationProperties.SetName(preview, UiText.Format("Page %1$d", page + 1));
                 preview.Click += async (_, _) => await OpenAttachmentViewerAsync(item.Previews!.Select(path => new MessageAttachment(path, item.FileName, "image", false)).ToArray(),
                     page, System.IO.Path.Combine(_runtime.Paths.Root, "media"), dialog);
                 content.Children.Add(preview);
@@ -86,7 +86,7 @@ public partial class MainWindow
                 var check = new MaterialCheckBox { Name = "SelectPdfPage", Tag = page, Width = 20, Height = 20, MinWidth = 20, MinHeight = 20,
                     Padding = new Thickness(0), Classes = { "pdfPageChoice" }, Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                     IsChecked = selected.Contains(page) };
-                AutomationProperties.SetName(check, "Page " + (page + 1));
+                AutomationProperties.SetName(check, UiText.Format("Page %1$d", page + 1));
                 void Paint() { border.BorderThickness = new Thickness(check.IsChecked == true ? 2 : 1); border.Bind(Border.BorderBrushProperty,
                     this.GetResourceObservable(check.IsChecked == true ? "Primary" : "OutlineVariant")); }
                 check.IsCheckedChanged += (_, _) => { if (check.IsChecked == true) selected.Add(page); else selected.Remove(page); Paint(); Refresh(); };
@@ -101,7 +101,7 @@ public partial class MainWindow
         else
         {
             long seconds = (item.DurationMs ?? 0) / 1000;
-            body.Children.Add(Label($"Duration: {seconds / 60}:{seconds % 60:00}"));
+            body.Children.Add(Label(UiText.Format("Duration: %1$s", $"{seconds / 60}:{seconds % 60:00}")));
             body.Children.Add(new Border { Height = 120, CornerRadius = new CornerRadius(8), ClipToBounds = true,
                 Child = new WebVideoPlayer(item.StagedPath, System.IO.Path.Combine(_runtime.Paths.Root, "media"), ReducedMotion, preview: true), Name = "VideoEditPreview" });
             var modes = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*"), Margin = new Thickness(0, 12) };
@@ -111,10 +111,10 @@ public partial class MainWindow
             modes.Children.Add(byCount); Grid.SetColumn(byInterval, 2); modes.Children.Add(byInterval); body.Children.Add(modes);
             var countInput = new MaterialTextField { Name = "VideoFrameCount", Text = frames.ToString(CultureInfo.InvariantCulture),
                 Padding = new Thickness(12), FontSize = 13 };
-            AutomationProperties.SetName(countInput, "Frame count");
+            AutomationProperties.SetName(countInput, UiText.Get("Frame count"));
             var slider = new WebRangeSlider(true, ReducedMotion) { Name = "VideoFrameInterval", Minimum = 1, Maximum = Math.Max(1, Math.Min(seconds, 30)),
                 Value = Math.Max(1, seconds / frames) };
-            AutomationProperties.SetName(slider, "Seconds between frames");
+            AutomationProperties.SetName(slider, UiText.Get("Seconds between frames"));
             var fieldLabel = Label("", "VideoConfigurationLabel"); fieldLabel.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
             var details = Label("", "VideoFrameDetails");
             var field = new StackPanel { Spacing = 8 }; field.Children.Add(fieldLabel); field.Children.Add(countInput); field.Children.Add(slider);
@@ -127,22 +127,22 @@ public partial class MainWindow
                 {
                     valid = int.TryParse(countInput.Text, NumberStyles.None, CultureInfo.InvariantCulture, out frames) && frames >= 2;
                     intervalMs = (item.DurationMs ?? 0) / Math.Max(2, frames);
-                    fieldLabel.Text = $"{(valid ? frames : 2)} frames";
-                    details.Text = "Between frames: " + (intervalMs < 1000 ? intervalMs + "ms" : Math.Round(intervalMs / 1000d) + "s");
+                    fieldLabel.Text = UiText.Format("%1$d frames", valid ? frames : 2);
+                    details.Text = UiText.Format("~%1$s between frames", intervalMs < 1000 ? intervalMs + "ms" : Math.Round(intervalMs / 1000d) + "s");
                 }
                 else
                 {
                     long secondsApart = (long)Math.Round(slider.Value); intervalMs = secondsApart * 1000;
                     frames = (int)Math.Clamp(seconds / secondsApart, 2, int.MaxValue); valid = true;
-                    fieldLabel.Text = $"Interval: {secondsApart}s"; details.Text = $"{frames} frames";
+                    fieldLabel.Text = UiText.Format("Interval: %1$ds", secondsApart); details.Text = UiText.Format("%1$d frames", frames);
                 }
                 countInput.IsVisible = countMode; slider.IsVisible = !countMode;
                 byCount.Bind(BackgroundProperty, this.GetResourceObservable(countMode ? "PrimaryContainer" : "SurfaceVariant"));
                 byInterval.Bind(BackgroundProperty, this.GetResourceObservable(countMode ? "SurfaceVariant" : "PrimaryContainer"));
                 byCount.Bind(ForegroundProperty, this.GetResourceObservable(countMode ? "OnPrimaryContainer" : "Primary"));
                 byInterval.Bind(ForegroundProperty, this.GetResourceObservable(countMode ? "Primary" : "OnPrimaryContainer"));
-                apply.IsEnabled = valid; ((TextBlock)apply.Content!).Text = $"Extract {(valid ? frames : 2)} Frames";
-                AutomationProperties.SetName(apply, $"Extract {(valid ? frames : 2)} Frames");
+                apply.IsEnabled = valid; ((TextBlock)apply.Content!).Text = UiText.Format("Extract %1$d frames", valid ? frames : 2);
+                AutomationProperties.SetName(apply, UiText.Format("Extract %1$d frames", valid ? frames : 2));
             }
             countInput.TextChanging += (_, _) => Refresh(); slider.ValueChanged += (_, _) => Refresh();
             byCount.Click += (_, _) => { countMode = true; Refresh(); }; byInterval.Click += (_, _) => { countMode = false; Refresh(); }; Refresh();

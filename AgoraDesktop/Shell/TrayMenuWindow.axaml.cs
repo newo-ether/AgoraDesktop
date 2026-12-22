@@ -48,6 +48,10 @@ public partial class TrayMenuWindow : Window
 
     public void ShowNear(PixelPoint cursor)
     {
+        OpenLabel.Text = UiText.Get("Open Agora");
+        NewChatLabel.Text = UiText.Get("New Chat");
+        SettingsLabel.Text = UiText.Get("Settings");
+        QuitLabel.Text = UiText.Get("Quit Agora");
         Position = cursor;
         Show();
     }

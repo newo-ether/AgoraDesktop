@@ -28,6 +28,25 @@ public partial class MainWindow
         DraftInput.PlaceholderText = Get("Ask Agora anything...");
         ConversationSearch.PlaceholderText = Get("Search");
         AutomationProperties.SetName(LoopStop, Get("Stop loop"));
+        AutomationProperties.SetName(DrawerToggle, Get("Conversations"));
+        AutomationProperties.SetName(MoreButton, Get("More"));
+        AutomationProperties.SetName(ScrollBottomButton, Get("Scroll to bottom"));
+        AutomationProperties.SetName(DraftInput, Get("Message draft"));
+        AutomationProperties.SetName(ExpandComposer, Get("Expand composer"));
+        AutomationProperties.SetName(AttachButton, Get("Attach File"));
+        AutomationProperties.SetName(ModelButton, Get("Select Model"));
+        AutomationProperties.SetName(ContextButton, _contextUsage == null
+            ? Get("Context") : UiText.Detail(Get("Context"), UiText.ContextLabel(_contextUsage)));
+        AutomationProperties.SetName(SendButton, Get(_composerState?.Send.Action ?? "Send"));
+        AutomationProperties.SetName(ToolsButton, Get("Tools"));
+        AutomationProperties.SetName(VoiceMic, Get("Voice input"));
+        AutomationProperties.SetName(CollapseComposer, Get("Collapse composer"));
+        AutomationProperties.SetName(DrawerSearchToggle, Get("Search Conversations"));
+        AutomationProperties.SetName(ConversationSearch, Get("Search Conversations"));
+        AutomationProperties.SetName(ClearConversationSearch, Get("Clear search"));
+        AutomationProperties.SetName(DetailHandle, Get("Expand details"));
+        AutomationProperties.SetName(DetailBack, Get("Back"));
+        AutomationProperties.SetName(CloseDetails, Get("Close"));
     }
 
     private void RenderLanguageSettings(Page page)
@@ -58,6 +77,7 @@ public partial class MainWindow
                 var previousFocus = _settingsFocusReturn;
                 UiText.Initialize(_runtime);
                 ApplyLanguage();
+                RenderConversations();
                 UpdateChatTitle();
                 UpdateLoopCountdown();
                 RefreshChatModel(_presentedModel);

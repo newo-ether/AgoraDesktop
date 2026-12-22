@@ -37,11 +37,11 @@ public partial class MainWindow
         var providers = _runtime.ReadProviders();
         var rows = new List<Control>();
         if (providers.Count == 0)
-            rows.Add(DesktopSettingsPage.Empty("SettingsProviderEmpty", "No Providers yet", "", ProviderIcon));
+            rows.Add(DesktopSettingsPage.Empty("SettingsProviderEmpty", UiText.Get("No Providers yet"), "", ProviderIcon));
         var reorder = new ProviderReorder(_settingsPage.Viewport, () => ReducedMotion, _runtime.ReorderProviders, message => Notice(message));
         foreach (var provider in providers)
             rows.Add(BuildProviderRow(provider, reorder, providers.Count));
-        rows.Add(DesktopSettingsPage.Add("SettingsAddProvider", "Add Provider", OpenProviderAddPage));
+        rows.Add(DesktopSettingsPage.Add("SettingsAddProvider", UiText.Get("Add Provider"), OpenProviderAddPage));
         // Unlike the phone this page carries no Local Models group: the desktop has no local runner.
         body.Children.Add(DesktopSettingsPage.Group("Providers", rows.ToArray()));
     }
@@ -60,7 +60,7 @@ public partial class MainWindow
         }
         // Reserve the same 24 dp slot as Compose while keeping a 40 dp desktop hit area.
         var handle = MaterialControls.IconButton("ProviderHandle" + SafeName(provider.Name),
-            "Provider options", SettingsControls.Glyph(RoundedIcons.DragHandle), 40);
+            UiText.Get("Provider options"), SettingsControls.Glyph(RoundedIcons.DragHandle), 40);
         handle.Margin = new Thickness(-8, 0);
         trailing.Children.Add(handle);
 
@@ -85,14 +85,14 @@ public partial class MainWindow
         if (_moreMenu is not null || _pageDialog is not null) return;
         var entries = new List<WebMenuItem>
         {
-            new("ProviderEdit", "Edit", RoundedIcons.Edit, () => OpenProviderEditor(provider)),
-            new("ProviderMoveUp", "Move up", ProviderMoveUpIcon, () => MoveProvider(provider, -1), index > 0),
-            new("ProviderMoveDown", "Move down", ProviderMoveDownIcon, () => MoveProvider(provider, 1), index < count - 1)
+            new("ProviderEdit", UiText.Get("Edit"), RoundedIcons.Edit, () => OpenProviderEditor(provider)),
+            new("ProviderMoveUp", UiText.Get("Move up"), ProviderMoveUpIcon, () => MoveProvider(provider, -1), index > 0),
+            new("ProviderMoveDown", UiText.Get("Move down"), ProviderMoveDownIcon, () => MoveProvider(provider, 1), index < count - 1)
         };
         if (provider.BuiltIn)
-            entries.Add(new("ProviderRemove", "Remove", DeleteGeometry, () => _ = DeleteProviderAsync(provider), Destructive: true));
+            entries.Add(new("ProviderRemove", UiText.Get("Remove"), DeleteGeometry, () => _ = DeleteProviderAsync(provider), Destructive: true));
         else
-            entries.Add(new("ProviderDelete", "Delete", DeleteGeometry, () => _ = DeleteProviderAsync(provider), Destructive: true));
+            entries.Add(new("ProviderDelete", UiText.Get("Delete"), DeleteGeometry, () => _ = DeleteProviderAsync(provider), Destructive: true));
         OpenMessageMenu(anchor, entries);
     }
 
@@ -120,7 +120,7 @@ public partial class MainWindow
         void Rebuild()
         {
             page.Body.Children.Clear();
-            var searchCard = new MaterialSearchField("SettingsAddSearch", query, "Search Providers");
+            var searchCard = new MaterialSearchField("SettingsAddSearch", query, UiText.Get("Search Providers"));
             var input = searchCard.Input;
             searchInput = input;
             input.TextChanged += (_, _) =>
@@ -133,8 +133,8 @@ public partial class MainWindow
             };
             page.Body.Children.Add(searchCard);
             page.Body.Children.Add(DesktopSettingsPage.Group("Custom Providers",
-                DesktopSettingsPage.Row("SettingsAddCustomProvider", "Custom Provider",
-                    "OpenAI, Anthropic or Google compatible endpoint", SettingsControls.AddIcon,
+                DesktopSettingsPage.Row("SettingsAddCustomProvider", UiText.Get("Custom Provider"),
+                    UiText.Get("OpenAI, Anthropic or Google compatible endpoint"), SettingsControls.AddIcon,
                     () => OpenProviderEditor(), compactLabels: false)));
             var builtInRows = new List<Control>();
             foreach (var option in _runtime.ReadBuiltInProviderOptions())
@@ -144,7 +144,7 @@ public partial class MainWindow
                 var summary = added
                     ? UiText.Get("Added")
                     : _runtime.GetAccount(option.Name) is { } account
-                        ? UiText.Get(account.State.SignedIn ? (account.State.Account ?? "Signed in") : "Not signed in")
+                        ? account.State.SignedIn ? account.State.Account ?? UiText.Get("Signed in") : UiText.Get("Not signed in")
                         : _runtime.GetProvider(option.Name) is { } listed
                             ? UiText.Get(_runtime.ProviderStatus(listed).Summary)
                             : UiText.Get("Not configured");
@@ -165,7 +165,7 @@ public partial class MainWindow
             // The phone's no-match row is a single plain line without a leading icon, at least 64dp tall.
             if (builtInRows.Count == 0)
             {
-                var heading = new TextBlock { Text = "No matching Providers", FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium };
+                var heading = new TextBlock { Text = UiText.Get("No matching Providers"), FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium };
                 heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("Muted"));
                 var noMatch = new MaterialButton { Name = "SettingsAddNoMatch", Content = heading, Padding = new Thickness(16, 12, 16, 12),
                     MinHeight = 64, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -250,7 +250,7 @@ public partial class MainWindow
         if (source is not null && account is null)
         {
             try { (storedKeys, activeKeyId) = _runtime.ReadProviderKeyState(source.Name); }
-            catch (System.ComponentModel.Win32Exception) { Notice("Could not open the credential store."); return; }
+            catch (System.ComponentModel.Win32Exception) { Notice(UiText.Get("Could not open the credential store.")); return; }
         }
         // Keep the picker and its search/scroll state only for the pending add route.
         var picker = _settingsDestination == "provider-add" ? _settingsPage : null;
@@ -286,7 +286,7 @@ public partial class MainWindow
         }
         catch (Exception failure)
         {
-            return failure is InvalidOperationException or ArgumentException ? failure.Message : "Could not save: " + failure.GetType().Name;
+            return failure is InvalidOperationException or ArgumentException ? UiText.Get(failure.Message) : UiText.Detail(UiText.Get("Could not save"), failure.GetType().Name);
         }
     }
 
@@ -296,8 +296,8 @@ public partial class MainWindow
         if (editor is null || _pageDialog is not null || _moreMenu is not null) return;
         if (editor.IsDirty)
         {
-            var dialog = new WebPageDialog("Discard Changes?", ReducedMotion);
-            dialog.Section.Children.Add(new TextBlock { Text = "Your changes have not been saved.", FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
+            var dialog = new WebPageDialog(UiText.Get("Discard Changes?"), ReducedMotion);
+            dialog.Section.Children.Add(new TextBlock { Text = UiText.Get("Your changes have not been saved."), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
             var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDiscard"); var discard = MaterialControls.DialogAction("Discard", "ConfirmProviderDiscard");
             discard.Bind(Button.ForegroundProperty, this.GetResourceObservable("Error"));
             cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");
@@ -321,10 +321,10 @@ public partial class MainWindow
     {
         if (_pageDialog is not null) return;
         bool builtIn = provider.BuiltIn;
-        var dialog = new WebPageDialog(builtIn ? "Remove Provider?" : "Delete Provider?", ReducedMotion);
+        var dialog = new WebPageDialog(builtIn ? UiText.Get("Remove Provider?") : UiText.Get("Delete Provider?"), ReducedMotion);
         string warning = provider.IsAccountProvider
-            ? "Remove '" + provider.Name + "'? Its models stop working until you add it again. This cannot be undone."
-            : "Remove '" + provider.Name + "'? Its stored API key is deleted and its models stop working. This cannot be undone.";
+            ? UiText.Format("Remove '%1$s'? Its models stop working until you add it again. This cannot be undone.", provider.Name)
+            : UiText.Format("Remove '%1$s'? Its stored API key is deleted and its models stop working. This cannot be undone.", provider.Name);
         var text = new TextBlock { Text = warning,
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
@@ -359,13 +359,13 @@ public partial class MainWindow
 
         var defaultRows = new List<Control>();
         if (enabled.Count == 0)
-            defaultRows.Add(DesktopSettingsPage.Empty("SettingsModelsEmpty", "No models enabled", "", ModelIcon, minHeight: 66));
+            defaultRows.Add(DesktopSettingsPage.Empty("SettingsModelsEmpty", UiText.Get("No models enabled"), "", ModelIcon, minHeight: 66));
         else
         {
             var chosen = enabled.FirstOrDefault(reference => string.Equals(reference.Provider, activeProvider, StringComparison.Ordinal)
                 && string.Equals(reference.Model, activeModel, StringComparison.Ordinal));
             defaultRows.Add(DesktopSettingsPage.Row("SettingsModelDefault",
-                chosen is null ? "Select Default Model" : names.Alias(chosen),
+                chosen is null ? UiText.Get("Select Default Model") : names.Alias(chosen),
                 chosen?.Provider ?? "", chosen is null ? ModelIcon : ProviderIcons.For(chosen.Provider),
                 () => _ = OpenDefaultModelPickerAsync()));
         }
@@ -393,12 +393,12 @@ public partial class MainWindow
             AddModelGroup(customRows, key, provider, provider.Models.Order(StringComparer.OrdinalIgnoreCase).ToArray(), enabledKeys, false, names, "Custom");
         }
         if (customGroups.Count == 0)
-            customRows.Insert(0, DesktopSettingsPage.Empty("SettingsModelsManualEmpty", "No custom models added", "", ModelIcon));
-        customRows.Add(DesktopSettingsPage.Add("SettingsAddCustomModel", "Add Custom Model", () => _ = OpenCustomModelDialogAsync()));
+            customRows.Insert(0, DesktopSettingsPage.Empty("SettingsModelsManualEmpty", UiText.Get("No custom models added"), "", ModelIcon));
+        customRows.Add(DesktopSettingsPage.Add("SettingsAddCustomModel", UiText.Get("Add Custom Model"), () => _ = OpenCustomModelDialogAsync()));
         body.Children.Add(DesktopSettingsPage.Group("Custom Models", customRows.ToArray()));
 
-        var sync = new MaterialSyncButton("SettingsModelsSync", "Sync from All Providers", "Syncing...",
-            "Fetch the latest model list for all configured APIs", "ModelSyncSpinner", _syncingModels, ReducedMotion, previous);
+        var sync = new MaterialSyncButton("SettingsModelsSync", UiText.Get("Sync from All Providers"), UiText.Get("Syncing..."),
+            UiText.Get("Fetch the latest model list for all configured APIs"), "ModelSyncSpinner", _syncingModels, ReducedMotion, previous);
         sync.Click += (_, _) => _ = SyncAllModelsAsync(sync);
         var fetchedRows = new List<Control> { sync, BuildModelSearchField() };
         string query = _modelSearchQuery.Trim();
@@ -417,7 +417,7 @@ public partial class MainWindow
         }
         if (!any)
             fetchedRows.Add(DesktopSettingsPage.Empty("SettingsModelsFetchedEmpty",
-                searchActive ? "No matching models" : "No fetched models", "", SearchIcon));
+                searchActive ? UiText.Get("No matching models") : UiText.Get("No fetched models"), "", SearchIcon));
         body.Children.Add(DesktopSettingsPage.Group("Fetched Models", fetchedRows.ToArray()));
     }
 
@@ -425,7 +425,7 @@ public partial class MainWindow
     {
         if (_syncingModels || _pageDialog is not null) return;
         var targets = _runtime.ReadProviders().Where(p => _runtime.ProviderStatus(p).Configured).Select(p => p.Name).ToList();
-        if (targets.Count == 0) { Notice("Configure a provider before syncing."); return; }
+        if (targets.Count == 0) { Notice(UiText.Get("Configure a provider before syncing.")); return; }
         _syncingModels = true;
         button.SetSyncing(true);
         var synced = 0;
@@ -448,13 +448,14 @@ public partial class MainWindow
         finally { _syncingModels = false; }
         if (_windowClosed) return;
         RenderModelsSettings();
-        Notice(failures.Count == 0 ? "Synced " + synced + " provider" + (synced == 1 ? "" : "s") + "."
-            : "Synced " + synced + ". Failed: " + string.Join("; ", failures));
+        Notice(failures.Count == 0
+                ? UiText.Format("Successfully synced %1$d provider(s)", synced)
+                : UiText.Format("Synced: %1$s; Failed: %2$s", synced, string.Join("; ", failures)));
     }
 
     private Control BuildModelSearchField()
     {
-        var border = new MaterialSearchField("SettingsModelSearch", _modelSearchQuery, "Search models…", fullSize: true);
+        var border = new MaterialSearchField("SettingsModelSearch", _modelSearchQuery, UiText.Get("Search models…"), fullSize: true);
         var input = border.Input;
         _modelSearchInput = input;
         input.TextChanged += (_, _) =>
@@ -481,8 +482,8 @@ public partial class MainWindow
         HashSet<string> enabledKeys, bool searchActive, DesktopModelNames names, string prefix)
     {
         bool expanded = _modelGroupExpanded.GetValueOrDefault(key);
-        string Status() => $"{models.Count(model => enabledKeys.Contains(provider.Name + ":" + model))} enabled · {models.Count} " +
-            (searchActive ? "matches" : "total");
+        string Status() => UiText.Format(searchActive ? "%1$d enabled · %2$d matches" : "%1$d enabled · %2$d total",
+            models.Count(model => enabledKeys.Contains(provider.Name + ":" + model)), models.Count);
         var arrow = new WebIcon { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
         arrow.Bind(WebIcon.ForegroundProperty, arrow.GetResourceObservable("Muted"));
         DesktopModelGroup group = null!;
@@ -522,19 +523,19 @@ public partial class MainWindow
         // Custom models edit their ID and alias; fetched models only rename (alias).
         var editGlyph = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.Edit), Width = 20, Height = 20 };
         editGlyph.Bind(WebIcon.ForegroundProperty, editGlyph.GetResourceObservable("Primary"));
-        var edit = MaterialControls.IconButton(namePrefix + "Edit" + SafeName(reference.Prefixed), (namePrefix == "Custom" ? "Edit " : "Rename ") + model, editGlyph, 40);
+        var edit = MaterialControls.IconButton(namePrefix + "Edit" + SafeName(reference.Prefixed), UiText.Format(namePrefix == "Custom" ? "Edit %1$s" : "Rename %1$s", model), editGlyph, 40);
         edit.Margin = new Thickness(4, 0);
         edit.Click += (_, e) => { e.Handled = true;
             if (namePrefix == "Custom") _ = OpenCustomModelDialogAsync(reference);
             else _ = OpenRenameModelDialogAsync(provider, model); };
         var check = new MaterialCheckBox(compact: false, reduced: ReducedMotion) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
-        Avalonia.Automation.AutomationProperties.SetName(check, (on ? "Disable " : "Enable ") + provider.Name + " " + model);
+        Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(on ? "Disable %1$s" : "Enable %1$s", provider.Name + " " + model));
         check.IsCheckedChanged += (_, _) =>
         {
             bool selected = check.IsChecked == true;
             ToggleEnabledModel(provider, model, selected);
             if (selected) enabledKeys.Add(reference.Prefixed); else enabledKeys.Remove(reference.Prefixed);
-            Avalonia.Automation.AutomationProperties.SetName(check, (selected ? "Disable " : "Enable ") + provider.Name + " " + model);
+            Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(selected ? "Disable %1$s" : "Enable %1$s", provider.Name + " " + model));
             changed();
         };
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -574,7 +575,7 @@ public partial class MainWindow
         if (enabled.Count == 0) return;
         var (activeProvider, activeModel) = ReadActiveSelection();
         var names = _runtime.ReadModelNames();
-        var dialog = new WebPageDialog("Select Default Model", ReducedMotion);
+        var dialog = new WebPageDialog(UiText.Get("Select Default Model"), ReducedMotion);
         var options = new StackPanel { Name = "DefaultModelOptions", HorizontalAlignment = HorizontalAlignment.Stretch };
         DesktopModelReference? picked = null;
         foreach (var reference in enabled)
@@ -651,15 +652,15 @@ public partial class MainWindow
             var reference = new DesktopModelReference(provider.Name, model);
             _runtime.SelectProviderModel(reference);
             RefreshProviderControls();
-            Notice("Using " + _runtime.ReadModelNames().Label(reference));
+            Notice(UiText.Format("Using %1$s", _runtime.ReadModelNames().Label(reference)));
         }
-        catch (Exception error) { Notice("Could not use this model: " + error.Message); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not use this model"), error.Message)); }
     }
 
     private void RestoreActiveProvider()
     {
         try { _runtime.RefreshProviderBindings(); }
-        catch (Exception error) { Notice("Could not restore the model: " + error.GetType().Name); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not restore the model"), error.GetType().Name)); }
     }
 
     // ---------------------------------------------------------------- small helpers
@@ -674,7 +675,7 @@ public partial class MainWindow
 
     private void ShowProviderDialogError(TextBlock error, Exception failure)
     {
-        error.Text = failure is InvalidOperationException or ArgumentException ? failure.Message : "Could not save: " + failure.GetType().Name;
+        error.Text = failure is InvalidOperationException or ArgumentException ? UiText.Get(failure.Message) : UiText.Detail(UiText.Get("Could not save"), failure.GetType().Name);
         error.IsVisible = true;
     }
 }

@@ -56,7 +56,7 @@ public sealed class WebConversationRow : Grid
             Margin = new Thickness(0, 2), Padding = new Thickness(16, 0), CornerRadius = new CornerRadius(20),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Tag = id };
-        More = MaterialControls.IconButton("ConversationMore", "Options",
+        More = MaterialControls.IconButton("ConversationMore", UiText.Get("Options"),
             new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(RoundedIcons.MoreVert) }, 32);
         More.Margin = new Thickness(0, 0, 4, 0);
         More.HorizontalAlignment = HorizontalAlignment.Right;
@@ -81,7 +81,8 @@ public sealed class WebConversationRow : Grid
     public void Update(string title, bool selected, bool generating, bool unread, string? interaction = null)
     {
         title = title.ReplaceLineEndings(" ").Trim();
-        if (title.Length == 0) title = "New Chat";
+        if (title.Length == 0) title = UiText.Get("New Chat");
+        AutomationProperties.SetName(More, UiText.Get("Options"));
         Title.Text = title;
         if (_selected != selected)
         {
@@ -91,7 +92,7 @@ public sealed class WebConversationRow : Grid
         Indicator.IsVisible = interaction is not null || generating || unread && !selected;
         Indicator.Child = interaction is not null ? _question : generating ? _spinner : _unread;
         SetPeerStatus(_syncState);
-        AutomationProperties.SetName(Indicator, interaction ?? (generating ? "Generating" : "Unread response"));
+        AutomationProperties.SetName(Indicator, interaction ?? (generating ? UiText.Get("Generating") : UiText.Get("Unread response")));
         Paint();
     }
 

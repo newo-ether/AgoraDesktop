@@ -68,14 +68,14 @@ internal sealed partial class WebAttachmentViewer : Grid
         badge.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
         _count.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
         controls.Children.Add(badge);
-        CloseButton = IconButton("CloseAttachmentViewer", "Close", "M18.3 5.71 12 12l6.3 6.29-1.42 1.42L10.59 13.41 4.3 19.71l-1.42-1.42L9.17 12 2.88 5.71 4.3 4.29l6.29 6.3 6.29-6.3z");
+        CloseButton = IconButton("CloseAttachmentViewer", UiText.Get("Close"), "M18.3 5.71 12 12l6.3 6.29-1.42 1.42L10.59 13.41 4.3 19.71l-1.42-1.42L9.17 12 2.88 5.71 4.3 4.29l6.29 6.3 6.29-6.3z");
         Grid.SetColumn(CloseButton, 2); controls.Children.Add(CloseButton); _surface.Children.Add(controls);
         CloseButton.Click += (_, _) => Close();
         const string chevron = "M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z";
-        _previous = IconButton("PreviousAttachment", "Previous", chevron);
+        _previous = IconButton("PreviousAttachment", UiText.Get("Previous"), chevron);
         ((Control)_previous.Content!).RenderTransform = new RotateTransform(180);
         _previous.HorizontalAlignment = HorizontalAlignment.Left; _previous.Margin = new Thickness(20, 0, 0, 0);
-        _next = IconButton("NextAttachment", "Next", chevron);
+        _next = IconButton("NextAttachment", UiText.Get("Next"), chevron);
         _next.HorizontalAlignment = HorizontalAlignment.Right; _next.Margin = new Thickness(0, 0, 20, 0);
         _previous.VerticalAlignment = _next.VerticalAlignment = VerticalAlignment.Center;
         _previous.IsVisible = _next.IsVisible = items.Length > 1;

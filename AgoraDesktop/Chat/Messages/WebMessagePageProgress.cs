@@ -39,7 +39,7 @@ public sealed class WebMessagePageProgress : Panel
         if (active) IsVisible = true;
         spinner.IsPaused = !active;
         AutomationProperties.SetAccessibilityView(this, active ? AccessibilityView.Content : AccessibilityView.Raw);
-        AutomationProperties.SetName(this, active ? "Loading" : "");
+        AutomationProperties.SetName(this, active ? UiText.Get("Loading") : "");
         fade = new FrameTimer(this, () =>
         {
             double t = Math.Clamp((DateTime.UtcNow - started).TotalMilliseconds / 180, 0, 1);

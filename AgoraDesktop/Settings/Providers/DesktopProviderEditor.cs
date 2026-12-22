@@ -103,7 +103,7 @@ internal sealed class DesktopProviderEditor
         activeKeyId = storedActiveKeyId ?? (keys.Count == 1 ? keys[0].Id : null);
         // The phone titles the page after the provider; a custom provider follows the draft name,
         // while the create route keeps the fixed "Custom Provider" heading.
-        Page = new DesktopSettingsPage(creating ? "Custom Provider" : providerName, back, () => reduced);
+        Page = new DesktopSettingsPage(creating ? UiText.Get("Custom Provider") : providerName, back, () => reduced);
         var body = Page.Body;
 
         if (account is not null)
@@ -120,15 +120,15 @@ internal sealed class DesktopProviderEditor
         // General (custom only): the provider name, an McpLabeledField caption above an outlined field.
         if (!builtIn)
         {
-            var nameBox = new MaterialTextField { Name = "ProviderEditorName", Text = name, PlaceholderText = "Provider name" };
+            var nameBox = new MaterialTextField { Name = "ProviderEditorName", Text = name, PlaceholderText = UiText.Get("Provider Name") };
             nameBox.TextChanging += (_, _) => { name = nameBox.Text ?? ""; if (!creating) UpdateTitle(); HideError(); };
             body.Children.Add(DesktopSettingsPage.Group("General",
-                DesktopSettingsPage.IconFieldRow("ProviderEditorGeneralName", LabelIcon, "Provider Name", nameBox)));
+                DesktopSettingsPage.IconFieldRow("ProviderEditorGeneralName", LabelIcon, UiText.Get("Provider Name"), nameBox)));
         }
 
         bool responses = protocol == ProviderProtocol.OpenAiResponses;
         var responseRow = DesktopSettingsPage.Switch("ProviderResponses", "Responses API",
-            "Use the provider’s /responses endpoint instead of Chat Completions.", DataObjectIcon, () => responses,
+            UiText.Get("Use the provider’s /responses endpoint instead of Chat Completions."), DataObjectIcon, () => responses,
             () => { responses = !responses; protocol = responses ? ProviderProtocol.OpenAiResponses : ProviderProtocol.OpenAiChat; });
         bool ShowResponses() => builtIn ? providerName == "OpenAI" :
             protocol is ProviderProtocol.OpenAiChat or ProviderProtocol.OpenAiResponses;
@@ -136,7 +136,7 @@ internal sealed class DesktopProviderEditor
         var urlBox = new MaterialTextField { Name = "ProviderEditorBaseUrl", Text = baseUrl, FontSize = 14, FontWeight = FontWeight.Normal, Height = 56, Padding = new Thickness(15, 0),
             VerticalContentAlignment = VerticalAlignment.Center, PlaceholderText = "https://..." };
         urlBox.TextChanging += (_, _) => { baseUrl = urlBox.Text ?? ""; HideError(); };
-        var connectionRows = new List<Control> { DesktopSettingsPage.IconFieldRow("ProviderEditorConnectionUrl", LinkIcon, "Base URL", urlBox) };
+        var connectionRows = new List<Control> { DesktopSettingsPage.IconFieldRow("ProviderEditorConnectionUrl", LinkIcon, UiText.Get("Base URL"), urlBox) };
         if (!builtIn)
         {
             // Same three selectable wire protocols as Android's CustomEndpointProtocolSelector; a stored
@@ -151,7 +151,7 @@ internal sealed class DesktopProviderEditor
                     RenderConnection();
                 });
             protocolTabs.Select(ProtocolTabIndex(protocol), false);
-            connectionRows.Add(DesktopSettingsPage.IconFieldRow("ProviderEditorConnectionProtocol", DataObjectIcon, "API format", protocolTabs));
+            connectionRows.Add(DesktopSettingsPage.IconFieldRow("ProviderEditorConnectionProtocol", DataObjectIcon, UiText.Get("API format"), protocolTabs));
         }
         void RenderConnection()
         {
@@ -171,7 +171,7 @@ internal sealed class DesktopProviderEditor
         error.Bind(TextBlock.ForegroundProperty, Page.GetResourceObservable("Error"));
         body.Children.Add(error);
 
-        var accept = SettingsControls.Action(SaveIcon, "Save");
+        var accept = SettingsControls.Action(SaveIcon, UiText.Get("Save"));
         accept.Name = "ProviderEditorSave";
         accept.Click += (_, _) => Commit();
         Page.HeaderActions.Children.Add(accept);
@@ -202,7 +202,7 @@ internal sealed class DesktopProviderEditor
     private string KeyDisplayName()
     {
         string display = (creating ? name : providerName).Trim();
-        return display.Length > 0 ? display : "Custom Provider";
+        return display.Length > 0 ? display : UiText.Get("Custom Provider");
     }
 
     private static string MaskKey(string key) =>
@@ -214,12 +214,12 @@ internal sealed class DesktopProviderEditor
         var rows = new List<Control>();
         if (keys.Count == 0)
         {
-            var empty = DesktopSettingsPage.Empty("ProviderEditorKeysEmpty", "No keys configured for " + KeyDisplayName(), "", KeyIcon);
+            var empty = DesktopSettingsPage.Empty("ProviderEditorKeysEmpty", UiText.Format("No keys configured for %1$s", KeyDisplayName()), "", KeyIcon);
             empty.MinHeight = 64;
             rows.Add(empty);
         }
         for (int index = 0; index < keys.Count; index++) rows.Add(BuildKeyRow(keys[index], index));
-        rows.Add(DesktopSettingsPage.Add("ProviderEditorAddKey", "Add New Key", () => _ = OpenKeyDialogAsync(null)));
+        rows.Add(DesktopSettingsPage.Add("ProviderEditorAddKey", UiText.Get("Add New Key"), () => _ = OpenKeyDialogAsync(null)));
         if (keysHost is not null) keysHost.Content = DesktopSettingsPage.Group("API Keys", [.. rows]);
     }
 
@@ -236,11 +236,11 @@ internal sealed class DesktopProviderEditor
             TextTrimming = TextTrimming.CharacterEllipsis };
         masked.Bind(TextBlock.ForegroundProperty, masked.GetResourceObservable("Muted"));
         labels.Children.Add(heading); labels.Children.Add(masked);
-        var more = SettingsControls.More("Key options");
+        var more = SettingsControls.More(UiText.Get("Key options"));
         more.VerticalAlignment = VerticalAlignment.Center;
         more.Click += (_, e) => { e.Handled = true; menu(more,
-            [new("ProviderEditorKeyEdit" + index, "Edit", EditIcon, () => _ = OpenKeyDialogAsync(key)),
-             new("ProviderEditorKeyDelete" + index, "Delete", DeleteIcon, () => _ = ConfirmDeleteKeyAsync(key), Destructive: true)]); };
+            [new("ProviderEditorKeyEdit" + index, UiText.Get("Edit"), EditIcon, () => _ = OpenKeyDialogAsync(key)),
+             new("ProviderEditorKeyDelete" + index, UiText.Get("Delete"), DeleteIcon, () => _ = ConfirmDeleteKeyAsync(key), Destructive: true)]); };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,Auto") };
         grid.Children.Add(radio);
         Grid.SetColumn(labels, 2); grid.Children.Add(labels);
@@ -257,7 +257,7 @@ internal sealed class DesktopProviderEditor
     private async Task OpenKeyDialogAsync(DesktopProviderKeyDraft? existing)
     {
         bool isEdit = existing is not null;
-        var dialog = new WebPageDialog(isEdit ? "Edit API Key" : "Add API Key", reduced) { PreferredWidth = 560 };
+        var dialog = new WebPageDialog(isEdit ? UiText.Get("Edit API Key") : UiText.Get("Add API Key"), reduced) { PreferredWidth = 560 };
         var nameBox = new MaterialTextField { Name = "ProviderKeyName", Text = existing?.Name ?? "",
             FontSize = 16, Padding = new Thickness(15), MinHeight = 56, VerticalContentAlignment = VerticalAlignment.Center };
         var keyBox = new MaterialTextField { Name = "ProviderKeySecret", Text = existing?.Key ?? "",
@@ -267,20 +267,20 @@ internal sealed class DesktopProviderEditor
         var toggle = new MaterialButton { Content = eye, Width = 40, Height = 40, Classes = { "icon" },
             VerticalAlignment = VerticalAlignment.Center };
         bool visible = false;
-        AutomationProperties.SetName(toggle, "Show API key");
+        AutomationProperties.SetName(toggle, UiText.Get("Show API key"));
         toggle.Click += (_, _) =>
         {
             visible = !visible;
             keyBox.PasswordChar = visible ? '\0' : '\u2022';
             eye.Data = StreamGeometry.Parse(visible ? SecretEyeOffIcon : SecretEyeIcon);
-            AutomationProperties.SetName(toggle, visible ? "Hide API key" : "Show API key");
+            AutomationProperties.SetName(toggle, visible ? UiText.Get("Hide API key") : UiText.Get("Show API key"));
         };
         var keyGrid = new Grid { MinHeight = 56, ColumnDefinitions = new ColumnDefinitions("*,46") };
         keyBox.MinHeight = 0;
         keyGrid.Children.Add(keyBox); Grid.SetColumn(toggle, 1); keyGrid.Children.Add(toggle);
         var fields = new StackPanel { Spacing = 8 };
-        fields.Children.Add(new WebOutlinedField("Name (e.g. Workspace)", nameBox, floating: true));
-        fields.Children.Add(new WebOutlinedField(KeyDisplayName() + " API Key", keyGrid, floating: true));
+        fields.Children.Add(new WebOutlinedField(UiText.Get("Name (e.g. Workspace)"), nameBox, floating: true));
+        fields.Children.Add(new WebOutlinedField(UiText.Format("%1$s API Key", KeyDisplayName()), keyGrid, floating: true));
         dialog.Section.Children.Add(fields);
         dialog.Footer.MinHeight = 48;
         var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderKey");
@@ -309,8 +309,8 @@ internal sealed class DesktopProviderEditor
 
     private async Task ConfirmDeleteKeyAsync(DesktopProviderKeyDraft key)
     {
-        var dialog = new WebPageDialog("Delete API Key?", reduced);
-        var text = new TextBlock { Text = "Are you sure you want to delete '" + key.Name + "'? This action cannot be undone.",
+        var dialog = new WebPageDialog(UiText.Get("Delete API Key?"), reduced);
+        var text = new TextBlock { Text = UiText.Format("Are you sure you want to delete '%1$s'? This cannot be undone.", key.Name),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
         dialog.Section.Children.Add(text);
@@ -334,8 +334,8 @@ internal sealed class DesktopProviderEditor
     private void Commit()
     {
         string trimmed = name.Trim();
-        if (trimmed.Length == 0) { ShowError("Enter a provider name."); return; }
-        if (!builtIn && baseUrl.Trim().Length == 0) { ShowError("Base URL is required."); return; }
+        if (trimmed.Length == 0) { ShowError(UiText.Get("Enter a provider name.")); return; }
+        if (!builtIn && baseUrl.Trim().Length == 0) { ShowError(UiText.Get("Base URL is required.")); return; }
         string? failure = save(new DesktopProviderDraft(trimmed, protocol, baseUrl.Trim(), builtIn, [.. keys], activeKeyId));
         if (failure is not null) ShowError(failure);
     }
