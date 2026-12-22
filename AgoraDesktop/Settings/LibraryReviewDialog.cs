@@ -4,6 +4,7 @@ using System.Linq;
 using Agora.Execution.Sync;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -20,13 +21,16 @@ internal sealed class LibraryReviewDialog : WebPageDialog
     private readonly int kind;
     private readonly string peer;
     private readonly TextBox rename = MaterialControls.TextField("LibraryRename");
+    private readonly LibraryReviewSurface transition;
+    private readonly Grid renameField;
+    internal bool IsTransitioning => transition.IsTransitioning;
     private readonly Button save;
     private readonly Button renameButton;
     private readonly string title;
     private readonly string category;
     private readonly bool single;
     private bool editing;
-    private readonly StackPanel compare = new() { Spacing = 16 };
+    private readonly StackPanel compare = new() { Spacing = 12 };
     private readonly Grid cards = new() { ColumnSpacing = 12, RowSpacing = 12 };
     private readonly ScrollViewer scroll;
     private readonly StackPanel? navigation;
@@ -66,10 +70,12 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         var frame = new Grid { RowDefinitions = new("Auto,*,Auto"), Margin = new Thickness(24, 20, 16, 16) };
         Grid.SetRow(scroll, 1);
         Grid.SetRow(Footer, 2);
-        Footer.Margin = new Thickness(0, 20, 8, 0);
+        Footer.Margin = new Thickness(0, 16, 8, 0);
         frame.Children.Add(scroll);
         frame.Children.Add(Footer);
-        Surface.Child = frame;
+        transition = new LibraryReviewSurface(frame, reduced);
+        Surface.Child = transition;
+        Surface.Bind(BackgroundProperty, Surface.GetResourceObservable("SurfaceHigh"));
         var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12,
             Margin = new Thickness(0, 0, 8, 12) };
         Heading.VerticalAlignment = VerticalAlignment.Center;
@@ -99,23 +105,39 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         rename.PlaceholderText = Get(kind == 1 ? "New title (optional)" : "Rename selected file (optional, .md)");
         AutomationProperties.SetName(rename, rename.PlaceholderText);
         rename.TextChanged += (_, _) => Validate();
+        renameField = new Grid { Children = { rename } };
+        rename.Padding = new Thickness(16, 12, 48, 12);
+        var cancelEdit = MaterialControls.IconButton("CancelLibraryRename", Get("Cancel"),
+            SettingsControls.Glyph(RoundedIcons.Clear), 40);
+        cancelEdit.HorizontalAlignment = HorizontalAlignment.Right;
+        cancelEdit.Margin = new Thickness(0, 0, 6, 0);
+        cancelEdit.Click += (_, _) =>
+        {
+            transition.BeginChange();
+            editing = false;
+            rename.Text = "";
+            Validate();
+            renameButton?.Focus();
+        };
+        renameField.Children.Add(cancelEdit);
         renameButton = ActionButton("Rename", "RenameLibrary", () =>
         {
-            editing = !editing;
-            if (!editing) rename.Text = "";
+            transition.BeginChange();
+            editing = true;
             Validate();
-            if (editing) rename.Focus();
-        });
-        var actions = new WrapPanel { Orientation = Orientation.Horizontal };
+            rename.Focus();
+            rename.BringIntoView();
+        }, icon: RoundedIcons.Edit);
+        var actions = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 12 };
         actions.Children.Add(renameButton);
         foreach (var option in review.Options.Where(o => o.Destructive))
         {
             var remove = ActionButton(option.Clear ? "Clear" : "Delete",
-                "RemoveLibrary", () => ConfirmRemoval(option), true);
+                "RemoveLibrary", () => ConfirmRemoval(option), true, RoundedIcons.Delete);
             actions.Children.Add(remove);
         }
         compare.Children.Add(actions);
-        compare.Children.Add(rename);
+        compare.Children.Add(renameField);
         compare.Children.Add(invalid);
         save.Click += (_, _) =>
         {
@@ -135,6 +157,7 @@ internal sealed class LibraryReviewDialog : WebPageDialog
 
     private void ShowCompare()
     {
+        transition.BeginChange();
         details = false;
         Heading.Text = title;
         if (navigation != null) navigation.IsVisible = true;
@@ -150,9 +173,12 @@ internal sealed class LibraryReviewDialog : WebPageDialog
 
     private void Validate()
     {
-        renameButton.IsVisible = selected?.Name != null;
-        rename.IsVisible = editing && renameButton.IsVisible;
-        invalid.IsVisible = rename.IsVisible && !LibraryReview.ValidRename(kind, rename.Text ?? "");
+        bool showField = editing && selected?.Name != null;
+        bool showError = showField && !LibraryReview.ValidRename(kind, rename.Text ?? "");
+        if (showError != invalid.IsVisible) transition.BeginChange();
+        renameButton.IsVisible = !editing && selected?.Name != null;
+        renameField.IsVisible = rename.IsVisible = showField;
+        invalid.IsVisible = showError;
         save.IsEnabled = selected != null && !invalid.IsVisible;
         save.Classes.Set("filledAction", save.IsEnabled);
     }
@@ -165,9 +191,17 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         return label;
     }
 
-    private static Button ActionButton(string title, string name, Action action, bool destructive = false)
+    private static Button ActionButton(string title, string name, Action action, bool destructive = false, string? icon = null)
     {
         var button = MaterialControls.DialogAction(title, name);
+        if (icon != null)
+        {
+            var caption = (TextBlock)button.Content!;
+            button.Content = null;
+            var glyph = new WebIcon { Data = StreamGeometry.Parse(icon), Width = 18, Height = 18 };
+            button.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+                Children = { glyph, caption } };
+        }
         if (destructive) button.Bind(Button.ForegroundProperty, button.GetResourceObservable("Error"));
         button.Click += (_, _) => action();
         return button;
@@ -262,12 +296,13 @@ internal sealed class LibraryReviewDialog : WebPageDialog
             content.TextTrimming = TextTrimming.CharacterEllipsis;
             body.Children.Add(content);
         }
-        IDisposable? fill = null, stroke = null;
+        card.Bind(Border.BackgroundProperty, card.GetResourceObservable("Surface"));
+        if (!_reduced) card.Transitions = [new BrushTransition { Property = Border.BorderBrushProperty,
+            Duration = TimeSpan.FromMilliseconds(200), Easing = MotionClock.Standard }];
+        IDisposable? stroke = null;
         void Paint(bool active)
         {
-            fill?.Dispose();
             stroke?.Dispose();
-            fill = card.Bind(Border.BackgroundProperty, card.GetResourceObservable(active ? "PrimaryContainer" : "Surface"));
             stroke = card.Bind(Border.BorderBrushProperty, card.GetResourceObservable(active ? "Primary" : "Surface"));
         }
         Paint(false);
@@ -291,6 +326,7 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         {
             Paint(radio.IsChecked == true);
             if (radio.IsChecked != true) return;
+            if (editing || (selected?.Name != null) != (option.Name != null)) transition.BeginChange();
             selected = option;
             editing = false;
             rename.Text = "";
@@ -311,6 +347,7 @@ internal sealed class LibraryReviewDialog : WebPageDialog
 
     private void ShowDetail(string title)
     {
+        transition.BeginChange();
         if (!details) previousOffset = scroll.Offset;
         details = versions.Count != 0;
         Heading.Text = Get(title);
@@ -330,11 +367,17 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         foreach (var name in review.Options.Select(o => o.Name).OfType<string>().Distinct())
             Section.Children.Add(Label(name, "OnSurface", 16, FontWeight.SemiBold));
         Section.Children.Add(Label(Get(option.Clear ? "Clear Active Memory on both devices" : "Delete on both devices"), "Error"));
-        Footer.Children.Add(ActionButton(option.Clear ? "Clear" : "Delete", "ConfirmLibraryRemoval", () =>
+        var confirm = ActionButton(option.Clear ? "Clear" : "Delete", "ConfirmLibraryRemoval", () =>
         {
+            // A second click during the morph must not confirm a destructive action.
+            if (transition.IsTransitioning) return;
             Choice = option;
             Dismiss("save");
-        }, true));
+        });
+        confirm.Padding = new Thickness(24, 0);
+        confirm.Bind(Button.BackgroundProperty, confirm.GetResourceObservable("Error"));
+        confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("OnError"));
+        Footer.Children.Add(confirm);
     }
 
     private void Preview(LibraryOption option)

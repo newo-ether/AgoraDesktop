@@ -51,6 +51,7 @@ public partial class MainWindow
             (byte)Math.Round(color.G * ratio + background.G * (1 - ratio)), (byte)Math.Round(color.B * ratio + background.B * (1 - ratio)));
         WindowsFrame.ApplyCaption(this, surface);
         Brush("Surface", surface); Resources["SurfaceColor"] = surface;
+        Brush("OnError", dark ? Color.Parse("#690005") : Colors.White);
         Brush("ErrorContainer", Color.Parse(dark ? "#93000A" : "#FFDAD6"));
         Brush("OnErrorContainer", Color.Parse(dark ? "#FFDAD6" : "#410002"));
         Resources["TopSurface98"] = Alpha(surface, .98); Resources["TopSurface80"] = Alpha(surface, .8);

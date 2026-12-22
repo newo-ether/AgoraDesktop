@@ -186,8 +186,18 @@ internal sealed partial class WindowTests
         journal.Scan();
         await UntilAsync(() => Find<Button>("ReviewLibrary2").IsEffectivelyVisible, "Pending change shows Review");
         var reviewButton = Find<Button>("ReviewLibrary2");
-        Check(((TextBlock)reviewButton.Content!).Text == (narrow ? "处理" : "Review"), "Review has a dedicated action label");
         reviewButton.BringIntoView();
+        await UntilAsync(() => reviewButton.Bounds.Height >= 40, "Review action measured");
+        var action = (StackPanel)reviewButton.Content!;
+        var summary = Find<TextBlock>("LibraryRow2Description");
+        var buttonOrigin = reviewButton.TranslatePoint(default, library)!.Value;
+        var summaryOrigin = summary.TranslatePoint(default, library)!.Value;
+        Check(((TextBlock)action.Children[0]).Text == (narrow ? "处理" : "Review") &&
+            action.Children[1] is WebIcon { Width: 18, Height: 18 } && action.Spacing == 8,
+            "Tonal Review action has a localized label and forward icon");
+        Check(Math.Abs(buttonOrigin.X - summaryOrigin.X) < 1 && buttonOrigin.Y >= summaryOrigin.Y + summary.Bounds.Height &&
+            reviewButton.Background == window.Resources["Selection"] && reviewButton.Foreground == window.Resources["OnSelection"],
+            "Review follows the supporting text with the secondary container palette");
         await Snapshot("library-review-button");
         Click("ReviewLibrary2");
         await UntilAsync(() => Lookup<TextBlock>("PageDialogTitle")?.Text == "guide.md", "Review opens the pending item");

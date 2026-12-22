@@ -284,15 +284,16 @@ public partial class MainWindow
                     AutomationProperties.SetName(toggle, label);
                     bool selected = false, busy = false, pending = false;
                     int revision = 0;
-                    var reviewButton = MaterialControls.DialogAction("Review", "ReviewLibrary" + kind);
-                    reviewButton.Classes.Add("filledAction");
-                    reviewButton.Padding = new Thickness(16, 8);
-                    reviewButton.IsVisible = false;
-                    AutomationProperties.SetName(reviewButton, Get("Review") + " · " + label);
-                    var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16,
-                        Children = { reviewButton, toggle } };
+                    var reviewButton = LibraryReviewAction(kind, label);
                     var row = Page.Row("LibraryRow" + kind, label, Get("This device only"),
-                        icons[kind - 1], () => { }, actions);
+                        icons[kind - 1], () => { }, toggle, tonal: false);
+                    var padding = row.Padding;
+                    var category = new Border
+                    {
+                        ClipToBounds = true,
+                        Child = new StackPanel { Children = { row, reviewButton } }
+                    };
+                    category.Bind(Border.BackgroundProperty, category.GetResourceObservable("Tonal1"));
                     reviewButton.Click += async (_, e) =>
                     {
                         e.Handled = true;
@@ -309,6 +310,7 @@ public partial class MainWindow
                         if (!Current() || request != revision) return;
                         selected = status != 0;
                         pending = status == 3;
+                        row.Padding = pending ? new Thickness(padding.Left, padding.Top, padding.Right, 0) : padding;
                         reviewButton.IsVisible = pending;
                         toggle.IsChecked = selected;
                         if (PeerSummary(row) is { } summary)
@@ -332,7 +334,7 @@ public partial class MainWindow
                         }
                     };
                     MaterialControls.BindSwitch(toggle, () => selected, () => Activate(false));
-                    rows.Add(row);
+                    rows.Add(category);
 
                     async Task Activate(bool allowReview, bool explicitReview = false)
                     {
@@ -425,6 +427,27 @@ public partial class MainWindow
             await writer.WriteLineAsync(recovery);
         }
         catch (Exception) { Notice(Get("Storage unavailable")); }
+    }
+
+    // Compose LibraryCategoryRow: the action starts at the headline, below the
+    // description. The category switch keeps its own hit target and position.
+    private static Button LibraryReviewAction(int kind, string label)
+    {
+        var arrow = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.ArrowUpward), Width = 18, Height = 18,
+            RenderTransform = new RotateTransform(Language == "ar" ? -90 : 90) };
+        var caption = new TextBlock { Text = Get("Review"), FontSize = 14, LineHeight = 20,
+            LetterSpacing = .1, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
+        var action = new MaterialButton
+        {
+            Name = "ReviewLibrary" + kind, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(56, 4, 16, 16), Padding = new Thickness(16, 8),
+            MinHeight = 40, MinWidth = 58, CornerRadius = new CornerRadius(20),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { caption, arrow } }
+        };
+        action.Bind(BackgroundProperty, action.GetResourceObservable("Selection"));
+        action.Bind(ForegroundProperty, action.GetResourceObservable("OnSelection"));
+        AutomationProperties.SetName(action, Get("Review") + " · " + label);
+        return action;
     }
 
     private static TextBlock? PeerSummary(Button row) => (row.Content as Control)?.GetVisualDescendants()
