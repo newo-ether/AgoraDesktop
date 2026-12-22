@@ -162,6 +162,7 @@ internal sealed partial class WindowTests
             Find<Button>("PeerEnabled").GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text?.StartsWith("Android · ") == true), "Devices identify the local PC and paired phone");
         Check(Find<Border>("Welcome").Child == Find<TextBlock>("WelcomeText"), "New Chat contains only the greeting");
+        await VerifyLibraryReviewAsync(narrow);
         var library = Find<Button>("LibraryRow2");
         double libraryHeight = library.Bounds.Height;
         Click("LibraryRow2");

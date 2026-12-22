@@ -271,6 +271,7 @@ public partial class MainWindow
             {
                 var rows = new List<Control>();
                 string[] labels = ["System Prompts", "Skills", "Saved Memories", "Active Memory"];
+                string[] icons = [RoundedIcons.Psychology, RoundedIcons.Extension, RoundedIcons.Description, RoundedIcons.Memory];
                 foreach (int kind in Enumerable.Range(1, 4))
                 {
                     string label = Get(labels[kind - 1]);
@@ -281,10 +282,10 @@ public partial class MainWindow
                         VerticalAlignment = VerticalAlignment.Center
                     };
                     AutomationProperties.SetName(toggle, label);
-                    bool selected = false, busy = false;
+                    bool selected = false, busy = false, pending = false;
                     int revision = 0;
                     var row = Page.Row("LibraryRow" + kind, label, Get("This device only"),
-                        SettingsSymbols.SyncDesktop, () => { }, toggle);
+                        icons[kind - 1], () => { }, toggle);
                     row.Click += async (_, _) => await Activate(true);
                     bool Current() => version == _peerPageVersion && row.IsLoaded && !_windowClosed;
                     async Task RefreshStatus()
@@ -295,6 +296,7 @@ public partial class MainWindow
                         catch (Exception) { status = 4; }
                         if (!Current() || request != revision) return;
                         selected = status != 0;
+                        pending = status == 3;
                         toggle.IsChecked = selected;
                         if (PeerSummary(row) is { } summary)
                             summary.Text = Get(status switch
@@ -302,7 +304,7 @@ public partial class MainWindow
                                 0 => "This device only",
                                 1 => "Waiting for the other device",
                                 2 => "Shared with paired device",
-                                3 => "Check for pending approvals and conflicting changes",
+                                3 => "Review pending changes",
                                 _ => "Storage unavailable"
                             });
                     }
@@ -323,21 +325,18 @@ public partial class MainWindow
                     {
                         if (!Current() || busy) return;
                         busy = true;
+                        bool reviewing = allowReview && pending;
                         try
                         {
                             await RefreshStatus();
                             if (!Current() || pair != _runtime.Store.NewChatSync.Pair) return;
-                            if (allowReview && selected)
+                            if (reviewing || allowReview && pending)
                             {
-                                var deleteLabel = Get("Delete on both devices");
-                                var clearLabel = Get("Clear Active Memory on both devices");
-                                var review = await Task.Run(() => libraries.Review(pair, kind, deleteLabel, clearLabel));
+                                var review = await Task.Run(() => libraries.Review(pair, kind));
                                 if (!Current()) return;
-                                if (review != null)
-                                {
-                                    await ReviewVersion(review);
-                                    return;
-                                }
+                                if (review != null) await ReviewVersion(review);
+                                else Notice(Get("No pending conflicts"));
+                                return;
                             }
                             string message = Get("Stop syncing this category? Both devices keep their copies.");
                             if (!selected)
@@ -359,29 +358,26 @@ public partial class MainWindow
                         }
                     }
 
-                    async Task ReviewVersion(LibraryReview review)
+                    async Task ReviewVersion(LibraryReview first)
                     {
-                        var dialog = new WebPageDialog(label, ReducedMotion);
-                        dialog.Section.Children.Add(new TextBlock { Text = Get("Choose the version to keep on both devices. Confirming deletion removes both copies."), TextWrapping = TextWrapping.Wrap });
-                        var rename = new TextBox { PlaceholderText = Get(kind == 1 ? "New title (optional)" : "Rename selected file (optional, .md)") };
-                        if (kind is 1 or 2 or 3) dialog.Section.Children.Add(rename);
-                        foreach (var (key, text) in review.Options)
+                        LibraryReview? review = first;
+                        bool stale = false;
+                        while (review != null && Current() && pair == _runtime.Store.NewChatSync.Pair)
                         {
-                            dialog.Section.Children.Add(new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
-                            var keep = MaterialControls.DialogAction(Get("Choose"), "PickLibraryVersion");
-                            keep.Click += (_, _) => dialog.Dismiss(key);
-                            dialog.Section.Children.Add(keep);
+                            var dialog = new LibraryReviewDialog(review, kind, label, $"Android · {service.PhoneTag}",
+                                ReducedMotion, stale);
+                            var result = await OpenPageDialogAsync(dialog, dialog);
+                            if (result == null || !Current() || pair != _runtime.Store.NewChatSync.Pair) return;
+                            stale = false;
+                            if (result == "save" && dialog.Choice is { } choice)
+                            {
+                                var name = dialog.Rename;
+                                if (await Task.Run(() => libraries.Resolve(pair, kind, review, choice.Ref, name))) return;
+                                stale = true;
+                            }
+                            int index = dialog.RequestedIndex;
+                            review = await Task.Run(() => libraries.Review(pair, kind, index));
                         }
-                        var cancel = MaterialControls.DialogAction(Get("Cancel"), "CancelLibrary");
-                        cancel.Click += (_, _) => dialog.Dismiss();
-                        dialog.Footer.Children.Add(cancel);
-                        dialog.Section.Children.Add(dialog.Footer);
-                        var choice = await OpenPageDialogAsync(dialog, cancel);
-                        var name = rename.Text ?? "";
-                        if (choice != null && review.Options.ContainsKey(choice)
-                            && await ConfirmDestructiveActionAsync(label, review.Options[choice], "Save", "Cancel")
-                            && pair == _runtime.Store.NewChatSync.Pair)
-                            await Task.Run(() => libraries.Resolve(pair, kind, review, choice, name));
                     }
                 }
                 page.Body.Children.Add(Page.Group("Libraries", rows.ToArray()));

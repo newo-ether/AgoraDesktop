@@ -1,0 +1,58 @@
+using Agora.Execution.Sync;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+
+namespace AgoraDesktop.UiTests;
+
+internal sealed partial class WindowTests
+{
+    private async Task VerifyLibraryReviewAsync(bool narrow)
+    {
+        string shared = narrow ? "团队协作规范" : "Team writing guide";
+        string prefix = string.Concat(Enumerable.Repeat("Shared notes\n", 250));
+        LibraryOption Version(LibrarySource source, string body) => new(source.ToString(), source,
+            new Dictionary<LibraryField, string>
+            {
+                [LibraryField.Name] = "writing.md",
+                [LibraryField.Description] = shared,
+                [LibraryField.Content] = prefix + body
+            });
+        var local = Version(LibrarySource.Local, narrow ? "先说明结论，再补充背景。" : "Start with the conclusion, then add context.");
+        var peer = Version(LibrarySource.Peer, narrow ? "先介绍背景，再说明结论。" : "Start with the context, then give the conclusion.");
+        var remove = new LibraryOption("delete", LibrarySource.Copy, new Dictionary<LibraryField, string>());
+        var review = new LibraryReview("item", "token", 0, 3, [local, peer, remove]);
+        var dialog = new LibraryReviewDialog(review, 2, UiText.Get("Skills"), "Android · AB12", true, false) { ZIndex = 200 };
+        var shell = Find<Grid>("Shell");
+        shell.Children.Add(dialog);
+        try
+        {
+            await UntilAsync(() => Lookup<Border>("LibraryCard1") is { Bounds.Width: > 200 }, "Library comparison rendered");
+            var card = Find<Border>("LibraryCard1");
+            await UntilAsync(() => narrow ? Grid.GetRow(card) == 1 : Grid.GetColumn(card) == 1, "Responsive card placement");
+            Check(!Find<Button>("ApplyLibrary").IsEnabled, "No implicit version choice");
+            Find<RadioButton>("LibraryVersion1").IsChecked = true;
+            var name = Find<TextBox>("LibraryRename");
+            name.Text = "NUL.md";
+            await UntilAsync(() => !Find<Button>("ApplyLibrary").IsEnabled, "Invalid rename disables save");
+            name.Text = "guide.md";
+            await UntilAsync(() => Find<Button>("ApplyLibrary").IsEnabled, "Valid rename enables save");
+            if (narrow)
+                Check(((TextBlock)Find<Button>("PreviewLibrary1").Content!).Text == "预览", "Text preview has the correct translation");
+            await Snapshot("library-compare");
+            Click("PreviewLibrary1");
+            await UntilAsync(() => Lookup<Button>("LibraryNext") is { IsEnabled: true }, "Large preview has pages");
+            Click("LibraryNext");
+            await Snapshot("library-preview");
+            Click("BackLibrary");
+            Click("RemoveLibrary");
+            await Snapshot("library-remove");
+            Check(Lookup<Button>("ConfirmLibraryRemoval") != null && dialog.Choice == null, "Removal needs confirmation");
+            Click("BackLibrary");
+            Check(name.Text == "guide.md" && dialog.Choice == null, "Back keeps the draft only");
+            Click("ApplyLibrary");
+            Check(await dialog.Completion.WaitAsync(Limit) == "save" && dialog.Choice == peer &&
+                dialog.Rename == "guide.md", "Save returns the exact reviewed candidate and rename");
+        }
+        finally { shell.Children.Remove(dialog); }
+    }
+}

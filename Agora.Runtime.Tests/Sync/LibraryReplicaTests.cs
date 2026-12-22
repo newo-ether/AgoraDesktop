@@ -91,7 +91,9 @@ public class LibraryReplicaTests
         var remote = first.State.Write(1, body, codec.Life(body));
         var review = opened.Receive(first.Id, remote);
         Assert.True(owner.Blocked);
-        Assert.Equal(2, opened.Choices(review).Count());
+        var versions = LibraryReview.Describe(opened, review, 0, 1).Options;
+        Assert.Equal([LibrarySource.Local, LibrarySource.Peer], versions.Select(o => o.Source));
+        Assert.Equal(["two", "remote"], versions.Select(o => o.Fields[LibraryField.Content]));
         var restart = new LibraryJournal(codec, 0, owner);
         restart.Resolve(Assert.Single(restart.Reviews()), codec.Life(body));
         Assert.False(owner.Blocked);
@@ -101,6 +103,7 @@ public class LibraryReplicaTests
         restart.Scan();
         Assert.Empty(restart.Page());
         var clear = Assert.Single(restart.Reviews());
+        Assert.True(LibraryReview.Describe(restart, clear, 0, 1).Options.Last().Clear);
         restart.Resolve(clear, restart.Choices(clear).Last());
         Assert.Equal("", owner.Body);
         Assert.Equal(0, Assert.Single(restart.Page()).Phase);
@@ -128,6 +131,12 @@ public class LibraryReplicaTests
         Assert.Empty(runtime.Skills.SkillCatalog());
         Assert.Equal("local", runtime.Skills.Read("existing.md"));
         var restarted = new LibraryJournal(codec, 0, owner);
+        var options = LibraryReview.Describe(restarted, Assert.Single(restarted.Reviews()), 0, 1).Options;
+        Assert.Equal("EXISTING.md", options.First().Name);
+        Assert.Equal(LibrarySource.Peer, options.First().Source);
+        Assert.True(options.Last().Deleted);
+        Assert.False(LibraryReview.ValidRename(2, "NUL.md"));
+        Assert.True(LibraryReview.ValidRename(2, "other.md"));
         restarted.Resolve(Assert.Single(restarted.Reviews()), codec.Life(fields), "other.md");
         restarted.Receive(id, state);
         Assert.Equal("remote", runtime.Skills.Read("other.md"));

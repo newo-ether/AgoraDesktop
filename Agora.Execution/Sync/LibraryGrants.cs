@@ -4,7 +4,6 @@ using RecordMap = System.Collections.Generic.Dictionary<int, string>;
 
 namespace Agora.Execution.Sync;
 
-public sealed record LibraryReview(string Id, string Revision, IReadOnlyDictionary<string,string> Options);
 public sealed class LibraryGrants
 {
     private readonly string root;
@@ -129,26 +128,27 @@ public sealed class LibraryGrants
             return !Enabled(pair, kind) ? 0 : j == null ? 1 : j.Reviews().Length != 0 ? 3 : j.Failed ? 4 : 2;
         }
     }
-    public LibraryReview? Review(string pair, int kind, string deleteLabel, string clearLabel)
+    public LibraryReview? Review(string pair, int kind, int index = 0)
     {
         lock (fence)
         {
-            var j = Active(pair, kind);
-            if (j?.Reviews().FirstOrDefault() is not { } row) return null;
-            var options = j.Choices(row);
-            return new(row.Id, j.ReviewToken(row), options.ToDictionary(a => a, a => j.Value(a) is { } v ?
-                string.Join("\n", v.Select(p => p.Key == 2 ? System.Text.Json.JsonSerializer.Serialize(LibraryCodec.Template(p.Value)) :
-                    kind == 4 && p.Value.Length == 0 ? clearLabel : Utf8.GetString(p.Value))) : deleteLabel));
+            var journal = Active(pair, kind);
+            if (journal == null) return null;
+            var rows = journal.Reviews();
+            if (rows.Length == 0) return null;
+            index = Math.Clamp(index, 0, rows.Length - 1);
+            return LibraryReview.Describe(journal, rows[index], index, rows.Length);
         }
     }
-    public void Resolve(string pair, int kind, LibraryReview review, string choice, string name = "")
+    public bool Resolve(string pair, int kind, LibraryReview review, string choice, string name = "")
     {
         lock (fence)
         {
-            var j = Active(pair, kind) ?? throw Bad();
-            var row = j.Reviews().Single(r => r.Id == review.Id);
-            Check(j.ReviewToken(row) == review.Revision);
-            j.Resolve(row, choice, name);
+            var journal = Active(pair, kind);
+            var row = journal?.Reviews().SingleOrDefault(r => r.Id == review.Id);
+            if (journal == null || row == null || journal.ReviewToken(row) != review.Revision) return false;
+            journal.Resolve(row, choice, name);
+            return !journal.Reviews().Any(r => r.Id == review.Id);
         }
     }
 }

@@ -63,6 +63,13 @@ public sealed class TestApplication : Application
         {
             try
             {
+                if (Environment.GetCommandLineArgs().Contains("--peer-list"))
+                {
+                    await WindowTests.RunPeerListAsync(desktop, 1280);
+                    await WindowTests.RunPeerListAsync(desktop, 480);
+                    desktop.Shutdown(0);
+                    return;
+                }
                 CheckVariableFont();
                 await WindowTests.CheckSelectionFillAsync();
                 await WindowTests.CheckSyncMenuKeepOpenAsync();
