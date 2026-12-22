@@ -24,13 +24,15 @@ internal sealed class MaterialLoadingValue : CrossfadeSurface
     public bool IsLoading => loading;
 
     public MaterialLoadingValue(TextBlock text, double placeholderWidth, double placeholderHeight,
-        bool loading, bool reduced, string? placeholderName = null)
+        bool loading, bool reduced, string? placeholderName = null,
+        HorizontalAlignment alignment = HorizontalAlignment.Left)
     {
         this.text = text;
         this.loading = loading;
         this.reduced = reduced;
         text.VerticalAlignment = VerticalAlignment.Center;
         capsule = MaterialShimmer.Placeholder(placeholderWidth, placeholderHeight, reduced, placeholderName);
+        text.HorizontalAlignment = capsule.HorizontalAlignment = alignment;
         capsule.VerticalAlignment = VerticalAlignment.Center;
         textTo = loading ? 0 : 1;
         blockTo = loading ? 1 : 0;
@@ -53,6 +55,7 @@ internal sealed class MaterialLoadingValue : CrossfadeSurface
             Finish();
             return;
         }
+        capsule.IsVisible = true;
         textFrom = text.Opacity;
         blockFrom = capsule.Opacity;
         started = Stopwatch.GetTimestamp();
@@ -81,5 +84,6 @@ internal sealed class MaterialLoadingValue : CrossfadeSurface
     {
         text.Opacity = textTo;
         capsule.Opacity = blockTo;
+        capsule.IsVisible = loading;
     }
 }

@@ -3,7 +3,6 @@ using System.Linq;
 using System.Globalization;
 using Agora.Execution;
 using Avalonia;
-using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Input;
@@ -16,7 +15,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private static Control UsageBars(UsageDay[] days, bool reduced)
+    internal static Control UsageBars(UsageDay[] days, bool reduced)
     {
         var culture = UsageCulture();
         long maximum = Math.Max(1, days.Max(d => d.Tokens));
@@ -36,9 +35,9 @@ public partial class MainWindow
 
         Describe(days[^1]);
         var plot = new UsagePlot(days, maximum, culture, Describe);
-        var scroll = ChartScroll(plot);
+        var scroll = ChartScroll(plot, reduced);
         scroll.Name = "UsageDayScroll";
-        var root = new Grid { ColumnDefinitions = new("40,*"), Height = 138 };
+        var root = new Grid { ColumnDefinitions = new("40,*"), MinHeight = 138 };
         foreach (var (value, y) in new[] { (maximum, 10d), (maximum / 2, 65d), (0L, 120d) })
         {
             var tick = StatText(StatCount(value), 11, "Muted");
@@ -57,48 +56,10 @@ public partial class MainWindow
         Grid.SetColumn(scroll, 1);
         root.Children.Add(scroll);
 
-        // Keep the scale fixed. Only the bars and date labels scroll.
-        var left = new GradientStop(Colors.Black, 0);
-        var right = new GradientStop(Colors.Black, 1);
-        var leftEnd = new GradientStop(Colors.Black, .1);
-        var rightStart = new GradientStop(Colors.Black, .9);
-        var easing = MotionClock.Standard;
-        long started = 0;
-        double fromLeft = 1, fromRight = 1, toLeft = 1, toRight = 1;
-        void Draw(double progress)
-        {
-            left.Color = Color.FromArgb((byte)Math.Round(255 * (fromLeft + (toLeft - fromLeft) * progress)), 0, 0, 0);
-            right.Color = Color.FromArgb((byte)Math.Round(255 * (fromRight + (toRight - fromRight) * progress)), 0, 0, 0);
-        }
-        FrameTimer? fade = null;
-        fade = new FrameTimer(scroll, () =>
-        {
-            double t = Math.Min(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds / 200);
-            Draw(easing.Ease(t));
-            if (t >= 1) fade!.Stop();
-        });
-        scroll.DetachedFromVisualTree += (_, _) => fade.Stop();
-        scroll.OpacityMask = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-            GradientStops = { left, leftEnd, rightStart, right }
-        };
         void Update()
         {
             plot.Start = scroll.Offset.X;
             plot.VisibleWidth = scroll.Viewport.Width;
-            double l = scroll.Offset.X > .5 ? 0 : 1;
-            double r = scroll.Offset.X + scroll.Viewport.Width < scroll.Extent.Width - .5 ? 0 : 1;
-            if (toLeft != l || toRight != r)
-            {
-                fromLeft = left.Color.A / 255d;
-                fromRight = right.Color.A / 255d;
-                toLeft = l;
-                toRight = r;
-                started = Stopwatch.GetTimestamp();
-                if (reduced) Draw(1); else fade.Start();
-            }
             plot.InvalidateVisual();
         }
         scroll.ScrollChanged += (_, _) => Update();
@@ -106,9 +67,7 @@ public partial class MainWindow
         {
             double width = scroll.Bounds.Width;
             if (width <= 0) return;
-            plot.Width = width * days.Length / Math.Min(30, days.Length);
-            leftEnd.Offset = Math.Min(.5, 24 / width);
-            rightStart.Offset = 1 - leftEnd.Offset;
+            plot.Width = days.Length <= 30 ? width : width * days.Length / 30;
             Update();
             Dispatcher.UIThread.Post(() => scroll.Offset = new Vector(scroll.Extent.Width, 0), DispatcherPriority.Loaded);
         };

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Globalization;
 using System.Threading.Tasks;
@@ -56,7 +57,7 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group("Tokens per Day", StatCard(chart)));
         page.Body.Children.Add(Page.Group("Tokens per Model", StatCard(models)));
 
-        void ShowActivity() => activity.Update(UsageHeatmap(stats, today, selected, metric == 0, d => selected = d));
+        void ShowActivity() => activity.Update(UsageHeatmap(stats, today, selected, metric == 0, ReducedMotion, d => selected = d));
         void ShowPeriod()
         {
             bool loaded = rows is not null;
@@ -143,7 +144,7 @@ public partial class MainWindow
         page.DetachedFromVisualTree += (_, _) => { _runtime.Usage.Changed -= Changed; debounce.Stop(); revision++; };
     }
 
-    private static Control UsageHeatmap(UsageStats stats, DateOnly today, DateOnly selected, bool tokens, Action<DateOnly> choose)
+    internal static Control UsageHeatmap(UsageStats stats, DateOnly today, DateOnly selected, bool tokens, bool reduced, Action<DateOnly> choose)
     {
         long Value(DateOnly d) => stats.Activity.TryGetValue(d, out var v) ? tokens ? v.Tokens : v.Requests : 0;
         var culture = UsageCulture();
@@ -202,16 +203,19 @@ public partial class MainWindow
         legend.Children.Add(StatText(Get("More"), 10, "Muted"));
         var footer = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(legend, Dock.Right); footer.Children.Add(legend); footer.Children.Add(label);
-        var area = new DockPanel { Children = { weekdays, ChartScroll(surface) } };
+        var scroll = ChartScroll(surface, reduced);
+        scroll.Name = "UsageActivityScroll";
+        var area = new DockPanel { Children = { weekdays, scroll } };
         return new StackPanel { Spacing = 6, Children = { area, footer } };
     }
 
     private static CultureInfo UsageCulture() => Selection == "system" ? CultureInfo.CurrentUICulture
         : CultureInfo.GetCultureInfo(Selection switch { "en" => "en-US", "zh" => "zh-CN", _ => Selection });
 
-    private static ScrollViewer ChartScroll(Control content)
+    private static ScrollViewer ChartScroll(Control content, bool reduced)
     {
-        var scroll = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+        var scroll = new ScrollViewer { Content = content, AllowAutoHide = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
         scroll.Loaded += (_, _) => scroll.Offset = new Vector(scroll.Extent.Width, 0);
         scroll.PointerWheelChanged += (_, e) =>
@@ -221,6 +225,63 @@ public partial class MainWindow
             scroll.Offset = new Vector(before.X - e.Delta.Y * 48, 0);
             e.Handled = before != scroll.Offset;
         };
+        // Keep the scale fixed. Only the bars and date labels scroll.
+        var left = new GradientStop(Colors.Black, 0);
+        var right = new GradientStop(Colors.Black, 1);
+        var leftEnd = new GradientStop(Colors.Black, .1);
+        var rightStart = new GradientStop(Colors.Black, .9);
+        var easing = MotionClock.Standard;
+        long started = 0;
+        double fromLeft = 1, fromRight = 1, toLeft = 1, toRight = 1;
+        void Draw(double progress)
+        {
+            left.Color = Color.FromArgb((byte)Math.Round(255 * (fromLeft + (toLeft - fromLeft) * progress)), 0, 0, 0);
+            right.Color = Color.FromArgb((byte)Math.Round(255 * (fromRight + (toRight - fromRight) * progress)), 0, 0, 0);
+        }
+        FrameTimer? fade = null;
+        fade = new FrameTimer(scroll, () =>
+        {
+            double t = Math.Min(1, Stopwatch.GetElapsedTime(started).TotalMilliseconds / 200);
+            Draw(t >= 1 ? 1 : easing.Ease(t));
+            if (t >= 1) fade!.Stop();
+        });
+        scroll.DetachedFromVisualTree += (_, _) => fade.Stop();
+        var mask = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+            GradientStops = { left, leftEnd, rightStart, right }
+        };
+        void Update()
+        {
+            if (scroll.Presenter is not Control contentPresenter) return;
+            var width = scroll.Viewport.Width;
+            if (width <= 0 || scroll.Extent.Width <= width)
+            {
+                fade.Stop();
+                contentPresenter.OpacityMask = null;
+                fromLeft = fromRight = toLeft = toRight = 1;
+                Draw(1);
+                return;
+            }
+            leftEnd.Offset = Math.Min(.5, 24 / width);
+            rightStart.Offset = 1 - leftEnd.Offset;
+            contentPresenter.OpacityMask = mask;
+            double l = scroll.Offset.X > .5 ? 0 : 1;
+            double r = scroll.Offset.X + scroll.Viewport.Width < scroll.Extent.Width - .5 ? 0 : 1;
+            if (toLeft != l || toRight != r)
+            {
+                fromLeft = left.Color.A / 255d;
+                fromRight = right.Color.A / 255d;
+                toLeft = l;
+                toRight = r;
+                started = Stopwatch.GetTimestamp();
+                if (reduced) Draw(1); else fade.Start();
+            }
+        }
+        scroll.ScrollChanged += (_, e) => { if (e.Source == scroll) Update(); };
+        scroll.SizeChanged += (_, _) => Update();
+        scroll.Loaded += (_, _) => Update();
         return scroll;
     }
 

@@ -58,36 +58,6 @@ internal static class MaterialStats
 
     internal static Control EmptyTrack(bool reduced) => MaterialShimmer.Fill(1, 12, reduced, "EmptyUsageTrack");
 
-    // ShareGroup while its shares have not arrived: the same track and legend rows, with the
-    // figure slots carried by placeholder capsules.
-    internal static StackPanel BreakdownLoading(string[] labels, bool reduced, double gap = 12)
-    {
-        var chart = new StackPanel { Spacing = gap };
-        var track = new Border { Height = 12, CornerRadius = new(6), ClipToBounds = true };
-        track.Bind(Border.BackgroundProperty, track.GetResourceObservable("SurfaceVariant"));
-        var legend = new StackPanel { Spacing = 6 };
-        chart.Children.Add(track);
-        chart.Children.Add(legend);
-        for (int i = 0; i < labels.Length; i++)
-        {
-            var role = SegmentRoles[i % SegmentRoles.Length];
-            var row = new Grid { ColumnDefinitions = new("10,8,*,12,Auto") };
-            var dot = new Border { Width = 10, Height = 10, CornerRadius = new(5), VerticalAlignment = VerticalAlignment.Center };
-            dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(role));
-            var name = StatText(Get(labels[i]));
-            name.FontWeight = FontWeight.Normal;
-            var amount = MaterialShimmer.Placeholder(44, 12, reduced, "BreakdownValuePlaceholder" + i);
-            amount.HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetColumn(name, 2);
-            Grid.SetColumn(amount, 4);
-            row.Children.Add(dot);
-            row.Children.Add(name);
-            row.Children.Add(amount);
-            legend.Children.Add(row);
-        }
-        return chart;
-    }
-
     // Measure fractions against the full track, then leave a gap between neighboring segments.
     private sealed class SegmentTrack : Panel
     {
@@ -133,33 +103,49 @@ internal static class MaterialStats
         bool lastIsOther = false, double[]? previous = null)
     {
         var chart = new StackPanel { Spacing = gap };
-        long total = Math.Max(1, parts.Sum(x => x.Size));
-        var track = new SegmentTrack(parts.Select(p => (double)p.Size / total).ToArray(), previous);
-        var frame = new Border { Child = track, Height = 12, CornerRadius = new(6), ClipToBounds = true };
-        frame.Bind(Border.BackgroundProperty, frame.GetResourceObservable("SurfaceVariant"));
+        chart.Children.Add(BreakdownTrack(parts.Select(p => p.Size).ToArray(), lastIsOther, previous));
         var legend = new StackPanel { Spacing = 6 };
-        chart.Children.Add(frame);
         chart.Children.Add(legend);
         for (int i = 0; i < parts.Length; ++i)
         {
-            var (label, _, value) = parts[i];
-            var role = lastIsOther && i == parts.Length - 1 ? "OutlineVariant" : SegmentRoles[i % SegmentRoles.Length];
-            var segment = new Border();
-            segment.Bind(Border.BackgroundProperty, segment.GetResourceObservable(role));
-            track.Children.Add(segment);
-            var row = new Grid { ColumnDefinitions = new("10,8,*,12,Auto") };
-            var dot = new Border { Width = 10, Height = 10, CornerRadius = new(5), VerticalAlignment = VerticalAlignment.Center };
-            dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(role));
-            var name = StatText(label);
-            var amount = StatText(value, 13, "Muted");
-            name.FontWeight = amount.FontWeight = FontWeight.Normal;
-            Grid.SetColumn(name, 2);
-            Grid.SetColumn(amount, 4);
-            row.Children.Add(dot);
-            row.Children.Add(name);
-            row.Children.Add(amount);
-            legend.Children.Add(row);
+            var amount = StatText(parts[i].Value, 13, "Muted");
+            amount.FontWeight = FontWeight.Normal;
+            legend.Children.Add(LegendRow(i, parts[i].Label, amount, lastIsOther && i == parts.Length - 1));
         }
         return chart;
+    }
+
+    private static string SegmentRole(int index, bool other) =>
+        other ? "OutlineVariant" : SegmentRoles[index % SegmentRoles.Length];
+
+    internal static Border BreakdownTrack(long[] sizes, bool lastIsOther = false, double[]? previous = null)
+    {
+        long total = Math.Max(1, sizes.Sum());
+        var track = new SegmentTrack(sizes.Select(size => (double)size / total).ToArray(), previous);
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            var segment = new Border();
+            var role = SegmentRole(i, lastIsOther && i == sizes.Length - 1);
+            segment.Bind(Border.BackgroundProperty, segment.GetResourceObservable(role));
+            track.Children.Add(segment);
+        }
+        var frame = new Border { Child = track, Height = 12, CornerRadius = new(6), ClipToBounds = true };
+        frame.Bind(Border.BackgroundProperty, frame.GetResourceObservable("SurfaceVariant"));
+        return frame;
+    }
+
+    internal static Grid LegendRow(int index, string label, Control amount, bool other = false)
+    {
+        var row = new Grid { ColumnDefinitions = new("10,8,*,12,Auto") };
+        var dot = new Border { Width = 10, Height = 10, CornerRadius = new(5), VerticalAlignment = VerticalAlignment.Center };
+        dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(SegmentRole(index, other)));
+        var name = StatText(label);
+        name.FontWeight = FontWeight.Normal;
+        Grid.SetColumn(name, 2);
+        Grid.SetColumn(amount, 4);
+        row.Children.Add(dot);
+        row.Children.Add(name);
+        row.Children.Add(amount);
+        return row;
     }
 }

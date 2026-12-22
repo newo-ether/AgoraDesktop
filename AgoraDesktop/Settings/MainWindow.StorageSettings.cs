@@ -8,6 +8,7 @@ using Agora.Execution;
 using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Animation;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -32,7 +33,7 @@ public partial class MainWindow
                 FileTypeFilter = [new FilePickerFileType("ZIP / JSON") { Patterns = ["*.zip", "*.json"] }]
             });
             if (files.Count == 0) return;
-            var path = files[0].TryGetLocalPath() ?? throw new NotSupportedException("Select a downloaded local archive.");
+            var path = files[0].TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a downloaded local archive."));
             await ArchiveProgressAsync(Get("Loading…"), async () =>
                 history = await Task.Run(() => ExternalHistory.PrepareAsync(path, claude, Path.Combine(_runtime.Paths.Root, "archive-work"))));
             if (history is null) return;
@@ -74,6 +75,58 @@ public partial class MainWindow
     };
 
     private static readonly string[] StorageParts = ["Database", "Attachments", "Memory", "Skills", "Temporary Files"];
+
+    // Keep the measured figures mounted while the next scan is running. Only the
+    // numeric slots swap to capsules; the previous distribution remains readable.
+    internal sealed class StorageSummary : StackPanel
+    {
+        private readonly MaterialLoadingValue total;
+        private readonly MaterialLoadingValue[] values = new MaterialLoadingValue[StorageParts.Length];
+        private readonly WebCrossfade track;
+        private readonly StackPanel distribution = new() { Spacing = 16 };
+        private long[]? previous;
+
+        internal StorageSummary(bool reduced)
+        {
+            Spacing = 16;
+            total = new MaterialLoadingValue(StatText("", 28, bold: true), 120, 28, true, reduced, "StorageTotalPlaceholder")
+                { MinHeight = 36 };
+            Children.Add(total);
+            track = new WebCrossfade(MaterialShimmer.Fill(1, 12, reduced, "StorageTrackPlaceholder"), reduced ? 0 : 200);
+            distribution.Children.Add(track);
+            var legend = new StackPanel { Spacing = 6 };
+            for (int i = 0; i < StorageParts.Length; i++)
+            {
+                var amount = StatText("", 13, "Muted");
+                amount.FontWeight = FontWeight.Normal;
+                values[i] = new MaterialLoadingValue(amount, 44, 12, true, reduced,
+                    "BreakdownValuePlaceholder" + i, HorizontalAlignment.Right);
+                legend.Children.Add(LegendRow(i, Get(StorageParts[i]), values[i]));
+            }
+            distribution.Children.Add(legend);
+            EnableStaleFade(distribution, reduced);
+            Children.Add(distribution);
+        }
+
+        internal void Refresh(bool loading, long[]? sizes = null)
+        {
+            if (sizes != null)
+            {
+                previous = sizes;
+                track.Update(BreakdownTrack(sizes));
+            }
+            if (previous == null) return;
+            total.Update(StorageBytes(previous.Sum()), loading);
+            for (int i = 0; i < values.Length; i++) values[i].Update(StorageBytes(previous[i]), loading);
+            distribution.Opacity = loading ? .45 : 1;
+        }
+    }
+
+    private static void EnableStaleFade(Control view, bool reduced)
+    {
+        if (!reduced) view.Transitions = [new DoubleTransition { Property = OpacityProperty,
+            Duration = TimeSpan.FromMilliseconds(250), Easing = MotionClock.Standard }];
+    }
 
     // SettingsStoragePage: PlaceholderRow and TotalGroup before the first scan returns.
     private static Border StoragePlaceholderRow(bool reduced)
@@ -121,7 +174,6 @@ public partial class MainWindow
         var remove = MaterialControls.IconButton("DeleteSelectedChats", Get("Delete"), SettingsControls.Glyph(RoundedIcons.Delete), 48);
         remove.IsVisible = false;
         IReadOnlyList<ConversationFootprint> rows = [];
-        (string Name, long Size)[] sizes = [];
         var items = new Dictionary<string, MaterialExpandableRow>();
         void Back()
         {
@@ -135,20 +187,27 @@ public partial class MainWindow
         page.HeaderActions.Children.Add(remove);
         CancellationTokenSource? loading = null;
         page.DetachedFromVisualTree += (_, _) => loading?.Cancel();
-        void RenderLoading()
-        {
-            page.Body.Children.Clear();
-            var summary = new StackPanel { Spacing = 16 };
-            summary.Children.Add(MaterialShimmer.Placeholder(120, 28, ReducedMotion, "StorageTotalPlaceholder"));
-            summary.Children.Add(BreakdownLoading(StorageParts, ReducedMotion, 16));
-            page.Body.Children.Add(Page.Group("Total", StatCard(summary)));
-            Control[] rows = [.. Enumerable.Range(0, 3).Select(_ => (Control)StoragePlaceholderRow(ReducedMotion))];
-            page.Body.Children.Add(Page.Group("Conversations", rows));
-        }
+        var summary = new StorageSummary(ReducedMotion);
+        var totalGroup = Page.Group("Total", StatCard(summary));
+        var conversations = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        EnableStaleFade(conversations, ReducedMotion);
+        bool hasReport = false;
         async Task Load()
         {
             if (!ReferenceEquals(page, _settingsPage)) return;
-            if (page.Body.Children.Count == 0) RenderLoading();
+            if (hasReport)
+            {
+                summary.Refresh(true);
+                conversations.Opacity = .45;
+            }
+            else
+            {
+                page.Body.Children.Clear();
+                page.Body.Children.Add(totalGroup);
+                page.Body.Children.Add(conversations);
+                conversations.Content = Page.Group("Conversations",
+                    Enumerable.Range(0, 3).Select(_ => (Control)StoragePlaceholderRow(ReducedMotion)).ToArray());
+            }
             loading?.Cancel();
             using var pending = loading = new CancellationTokenSource();
             var token = pending.Token;
@@ -161,12 +220,33 @@ public partial class MainWindow
                 }, token);
                 if (!token.IsCancellationRequested && ReferenceEquals(page, _settingsPage))
                 {
-                    (sizes, rows) = data;
+                    var (sizes, report) = data;
+                    rows = report;
+                    hasReport = true;
+                    summary.Refresh(false, sizes.Select(part => part.Size).ToArray());
                     Render();
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            finally { if (ReferenceEquals(loading, pending)) loading = null; }
+            catch (Exception error) when (!token.IsCancellationRequested)
+            {
+                if (hasReport) summary.Refresh(false);
+                else
+                {
+                    page.Body.Children.Clear();
+                    page.Body.Children.Add(Page.Group("Storage",
+                        Page.Row("RetryStorage", Get("Retry"), "", RoundedIcons.Refresh, async () => await Load())));
+                }
+                Notice(error.Message);
+            }
+            finally
+            {
+                if (ReferenceEquals(loading, pending))
+                {
+                    loading = null;
+                    conversations.Opacity = 1;
+                }
+            }
         }
         remove.Click += async (_, _) =>
         {
@@ -206,16 +286,11 @@ public partial class MainWindow
 
         void Render()
         {
-            page.Body.Children.Clear();
             items.Clear();
-            var summary = new StackPanel { Spacing = 16 };
-            summary.Children.Add(StatText(StorageBytes(sizes.Sum(x => x.Size)), 28, bold: true));
-            summary.Children.Add(BreakdownBytes(sizes, 16));
-            page.Body.Children.Add(Page.Group("Total", StatCard(summary)));
             UpdateSelection();
             if (rows.Count == 0)
             {
-                page.Body.Children.Add(Page.Group("Conversations", StatCard(StatText(Get("No conversations"), 16, "Muted"))));
+                conversations.Content = Page.Group("Conversations", StatCard(StatText(Get("No conversations"), 16, "Muted")));
                 return;
             }
             foreach (var row in rows)
@@ -249,7 +324,7 @@ public partial class MainWindow
             tabs.Select(bySize ? 0 : 1, false);
             var sort = Page.IconFieldRow("StorageSort", SettingsSymbols.Sort, "Sort by", tabs, gap: 6);
             group = Page.Group("Conversations", [sort, .. OrderedItems()]);
-            page.Body.Children.Add(group);
+            conversations.Content = group;
             UpdateSelection();
 
             IEnumerable<MaterialExpandableRow> OrderedItems() => rows
@@ -267,7 +342,6 @@ public partial class MainWindow
                 group.Children.AddRange(ordered);
             }
         }
-        try { await Load(); }
-        catch (Exception error) { if (page == _settingsPage) Notice(error.Message); }
+        await Load();
     }
 }

@@ -75,7 +75,16 @@ internal static class MaterialShimmer
             offset.X = (phase * Travel - (Travel - 1)) * capsule.Bounds.Width;
         });
         capsule.SizeChanged += (_, _) => band.Width = BandFraction * capsule.Bounds.Width;
-        capsule.AttachedToVisualTree += (_, _) => timer.Start();
+        void SyncMotion()
+        {
+            if (capsule.IsVisible && TopLevel.GetTopLevel(capsule) != null) timer.Start();
+            else timer.Stop();
+        }
+        capsule.AttachedToVisualTree += (_, _) => SyncMotion();
+        capsule.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty) SyncMotion();
+        };
         capsule.DetachedFromVisualTree += (_, _) => timer.Stop();
         return capsule;
     }

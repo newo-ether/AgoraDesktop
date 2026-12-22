@@ -70,6 +70,12 @@ public sealed class TestApplication : Application
                     desktop.Shutdown(0);
                     return;
                 }
+                await WindowTests.CheckStatisticsAsync();
+                if (Environment.GetCommandLineArgs().Contains("--statistics"))
+                {
+                    desktop.Shutdown(0);
+                    return;
+                }
                 CheckVariableFont();
                 await WindowTests.CheckSelectionFillAsync();
                 await WindowTests.CheckSyncMenuKeepOpenAsync();
