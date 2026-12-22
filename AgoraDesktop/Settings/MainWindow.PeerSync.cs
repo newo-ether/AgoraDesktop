@@ -357,7 +357,8 @@ public partial class MainWindow
                                 var (count, bytes) = await Task.Run(() => libraries.Preview(kind));
                                 message = Get("Share with %1$s after approval on both devices? This includes %2$d local items (%3$d bytes), future edits by you and tools even in private chats, and confirmed deletions. Changes to selected prompts or Active Memory can affect future model requests. Both devices need the updated app.")
                                     .Replace("%1$s", $"Android · {service.PhoneTag}")
-                                    .Replace("%2$d", count.ToString()).Replace("%3$d", bytes.ToString());
+                                    .Replace("%2$d", count.ToString()).Replace("%3$d", bytes.ToString())
+                                    + "\n\n" + Get("Sync resumes automatically whenever both switches are on.");
                             }
                             if (Current() && await ConfirmDestructiveActionAsync(label, message, selected ? "Stop Sync" : "Share", "Cancel")
                                 && Current() && pair == _runtime.Store.NewChatSync.Pair)

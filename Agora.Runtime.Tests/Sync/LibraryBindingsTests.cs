@@ -52,7 +52,11 @@ public class LibraryBindingsTests
         Assert.Empty(a.Agree(Pair, 0, left, right));
         Assert.Empty(b.Agree(Pair, 1, right, left));
         Assert.Null(a.Controls(Pair)[1][1]);
-        Assert.False(b.Enabled(Pair, 2));
+        Assert.True(b.Enabled(Pair, 2));
+        Assert.Equal(1, b.Status(Pair, 2));
+        Assert.Null(b.Controls(Pair)[1][1]);
+        Assert.NotEqual((byte[])right[1][0]!, (byte[])b.Controls(Pair)[1][0]!);
+        Assert.Throws<InvalidDataException>(() => b.Guarded(y, () => y.Page()));
         Assert.Throws<InvalidDataException>(() => a.Guarded(x, () => x.Page()));
         if (rename) target.Skills.Edit("writing.md", "rename", newName: "guide.md");
         var restarted = new LibraryGrants(dir, owner);

@@ -162,6 +162,40 @@ public class LibraryReplicaTests
         a.Set(pair, 4, true);
         Assert.ThrowsAny<Exception>(() => a.Guarded(j, () => 1));
         Assert.Empty(b.Agree(pair, 1, b.Controls(pair), a.Controls(pair)));
-        Assert.Equal(0, b.Status(pair, 4));
+        Assert.Equal(1, b.Status(pair, 4));
+        Assert.Null(b.Controls(pair)[3][1]);
+    }
+
+    [Fact]
+    public void PeerWithdrawalDuringHandshakeKeepsOneStableProposalAcrossRestart()
+    {
+        string dir = Folder(), pair = new('a', 64);
+        var a = new LibraryGrants(dir, new Owner());
+        var b = new LibraryGrants(Folder(), new Owner());
+        a.Set(pair, 4, true);
+        b.Set(pair, 4, true);
+        var original = a.Controls(pair);
+        Assert.Empty(a.Agree(pair, 0, original, b.Controls(pair)));
+        b.Set(pair, 4, false);
+        Assert.Empty(a.Agree(pair, 0, a.Controls(pair), b.Controls(pair)));
+        var pending = a.Controls(pair);
+        Assert.NotEqual((byte[])original[3][0]!, (byte[])pending[3][0]!);
+        Assert.Null(pending[3][1]);
+        a = new LibraryGrants(dir, new Owner());
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.Empty(a.Agree(pair, 0, a.Controls(pair), b.Controls(pair)));
+            Assert.Equal(Wire.Pack(pending), Wire.Pack(a.Controls(pair)));
+            Assert.Equal(1, a.Status(pair, 4));
+            Assert.Equal(0, b.Status(pair, 4));
+        }
+        b.Set(pair, 4, true);
+        var right = b.Controls(pair);
+        Assert.Empty(a.Agree(pair, 0, pending, right));
+        Assert.Empty(b.Agree(pair, 1, right, pending));
+        Assert.Single(a.Agree(pair, 0, a.Controls(pair), b.Controls(pair)));
+        Assert.Equal(2, a.Status(pair, 4));
+        a.Set(pair, 4, false);
+        Assert.Equal(0, a.Status(pair, 4));
     }
 }

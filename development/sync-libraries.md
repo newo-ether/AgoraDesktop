@@ -60,7 +60,11 @@ revoke. A tool, generated page, WebUI client or received message cannot consent.
    in-flight publication, keeps local copies and queues a signed retirement ahead
    of all later content. The other side stops on receipt. Offline revocation
    cannot recall delivered data. Neither a late acceptance nor a late ACK reopens
-   a retired epoch. Re-enable requires fresh bilateral confirmation and review
+   a retired epoch. A switch records local intent. On peer withdrawal or a
+   changed contribution, an enabled device atomically replaces its agreement
+   with one fresh pending proposal. Only a local stop, import or Forget clears
+   local intent. With both switches on, devices automatically exchange fresh
+   bilateral confirmations before any content. Re-enable requires review
    of both current libraries, including copies retained after stopping.
 6. **Forget device** retires all grants for that pair. Invalidate session keys,
    cursors, mappings and receipts under the existing pairing owner. Clear private

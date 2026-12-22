@@ -100,11 +100,8 @@ public sealed class PeerInteropTests
         await Await("replayed");
         f.Check(pair, 3, 6, "desktop branch");
         var libraries = resumed.Libraries!;
-        foreach (int category in Enumerable.Range(1, 4))
-        {
-            libraries.Set(pair, category, false);
-            libraries.Set(pair, category, true);
-        }
+        foreach (int category in Enumerable.Range(1, 4)) Assert.Equal(1, libraries.Status(pair, category));
+        Assert.Equal("tool\r\n中", runtime.Skills.Read("desktop.md"));
         Send("regrant", "ready");
         await Await("regranted");
         Assert.Single(runtime.ReadSystemPrompts(), p => p.Title == "paired");
@@ -112,6 +109,18 @@ public sealed class PeerInteropTests
         Assert.Equal("tool\r\n中", runtime.Skills.Read("offline.md"));
         Assert.Equal(["Z.md", "renamed.md"], runtime.Memories.List().Select(x => x.Name).Order(StringComparer.Ordinal));
         foreach (int category in Enumerable.Range(1, 4)) Assert.Null(libraries.Review(pair, category));
+        foreach (int category in Enumerable.Range(1, 4)) libraries.Set(pair, category, false);
+        Send("desktop-stopped", "ok");
+        await Await("phone-waiting");
+        foreach (int category in Enumerable.Range(1, 4))
+        {
+            Assert.Equal(0, libraries.Status(pair, category));
+            libraries.Set(pair, category, true);
+        }
+        Send("desktop-enabled", "ok");
+        await Await("both-active");
+        foreach (int category in Enumerable.Range(1, 4)) Assert.Equal(2, libraries.Status(pair, category));
+        Assert.Equal(["A.md", "offline.md"], runtime.Skills.List().Select(x => x.Name).Order(StringComparer.Ordinal));
         Send("reverse", "ready");
         await Await("phone-root");
         var reverse = f.Store.ExportSync(pair).Single(c => c.Root == Read("phone-root"));

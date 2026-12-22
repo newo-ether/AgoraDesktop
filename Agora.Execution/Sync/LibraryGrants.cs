@@ -44,16 +44,22 @@ public sealed class LibraryGrants
             {
                 LibraryCodec.Save(path, Encode(PeerIdentity.Random(), null));
             }
-            else if (!enabled && File.Exists(path)) File.Delete(path);
-            if (enabled) return;
-            owner.Isolate(kind, []);
-            foreach (var (id, j) in cache.Where(p => p.Value.Codec.Kind == kind &&
-                         Hex(Bytes(p.Value.Codec.Scope[1])) == pair).ToArray())
-            {
-                cache.Remove(id);
-                var stage = Path.Combine(j.Codec.Folder, "partial");
-                if (File.Exists(stage)) File.Delete(stage);
-            }
+            else if (!enabled) Retire(pair, kind, keepEnabled: false);
+        }
+    }
+    private void Retire(string pair, int kind, bool keepEnabled)
+    {
+        // Replace the old agreement atomically so a peer stop cannot erase local intent.
+        string path = Grant(pair, kind);
+        if (keepEnabled) LibraryCodec.Save(path, Encode(PeerIdentity.Random(), null));
+        else if (File.Exists(path)) File.Delete(path);
+        owner.Isolate(kind, []);
+        foreach (var (id, j) in cache.Where(p => p.Value.Codec.Kind == kind &&
+                     Hex(Bytes(p.Value.Codec.Scope[1])) == pair).ToArray())
+        {
+            cache.Remove(id);
+            var stage = Path.Combine(j.Codec.Folder, "partial");
+            if (File.Exists(stage)) File.Delete(stage);
         }
     }
     internal void Invalidate(string pair, int kind)
@@ -104,7 +110,7 @@ public sealed class LibraryGrants
                 Expect(Read(pair, kind), mine);
                 if (theirs.Length == 0 || mine[1] != null && !Same(Bytes(mine[1]), Bytes(theirs[0])))
                 {
-                    if (mine[1] != null) Set(pair, kind, false);
+                    if (mine[1] != null) Retire(pair, kind, keepEnabled: true);
                     continue;
                 }
                 if (mine[1] == null)

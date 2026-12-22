@@ -17,7 +17,10 @@ goals in the acceptance matrix. It applies to one paired phone and desktop.
   peer nonce. Both peers must present the matching pair of accepted nonces
   before inventory. Scope contains profile 1, roster, category and the two
   contributions in device ID order. An off control or a changed peer
-  contribution retires the active agreement. Restores invalidate grants
+  contribution retires the active agreement. Preserve local opt-in with
+  one fresh pending contribution and reuse it while waiting, even after a
+  restart. Never exchange inventory until both new acceptances match.
+  Restores invalidate grants
   conservatively, including a merge or an interrupted import. Native copies
   remain on disk when sync stops. Pair-wide suspension stops delivery.
 
