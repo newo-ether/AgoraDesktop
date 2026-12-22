@@ -284,8 +284,20 @@ public partial class MainWindow
                     AutomationProperties.SetName(toggle, label);
                     bool selected = false, busy = false, pending = false;
                     int revision = 0;
+                    var reviewButton = MaterialControls.DialogAction("Review", "ReviewLibrary" + kind);
+                    reviewButton.Classes.Add("filledAction");
+                    reviewButton.Padding = new Thickness(16, 8);
+                    reviewButton.IsVisible = false;
+                    AutomationProperties.SetName(reviewButton, Get("Review") + " · " + label);
+                    var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16,
+                        Children = { reviewButton, toggle } };
                     var row = Page.Row("LibraryRow" + kind, label, Get("This device only"),
-                        icons[kind - 1], () => { }, toggle);
+                        icons[kind - 1], () => { }, actions);
+                    reviewButton.Click += async (_, e) =>
+                    {
+                        e.Handled = true;
+                        await Activate(true, explicitReview: true);
+                    };
                     row.Click += async (_, _) => await Activate(true);
                     bool Current() => version == _peerPageVersion && row.IsLoaded && !_windowClosed;
                     async Task RefreshStatus()
@@ -297,6 +309,7 @@ public partial class MainWindow
                         if (!Current() || request != revision) return;
                         selected = status != 0;
                         pending = status == 3;
+                        reviewButton.IsVisible = pending;
                         toggle.IsChecked = selected;
                         if (PeerSummary(row) is { } summary)
                             summary.Text = Get(status switch
@@ -304,7 +317,7 @@ public partial class MainWindow
                                 0 => "This device only",
                                 1 => "Waiting for the other device",
                                 2 => "Shared with paired device",
-                                3 => "Review pending changes",
+                                3 => "Changes need your review",
                                 _ => "Storage unavailable"
                             });
                     }
@@ -321,11 +334,11 @@ public partial class MainWindow
                     MaterialControls.BindSwitch(toggle, () => selected, () => Activate(false));
                     rows.Add(row);
 
-                    async Task Activate(bool allowReview)
+                    async Task Activate(bool allowReview, bool explicitReview = false)
                     {
                         if (!Current() || busy) return;
                         busy = true;
-                        bool reviewing = allowReview && pending;
+                        bool reviewing = explicitReview || allowReview && pending;
                         try
                         {
                             await RefreshStatus();

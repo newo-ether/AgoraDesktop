@@ -20,11 +20,16 @@ internal sealed class LibraryReviewDialog : WebPageDialog
     private readonly int kind;
     private readonly string peer;
     private readonly TextBox rename = MaterialControls.TextField("LibraryRename");
-    private readonly Button save = MaterialControls.DialogAction("Save", "ApplyLibrary");
-    private readonly StackPanel compare = new() { Spacing = 12 };
+    private readonly Button save;
+    private readonly Button renameButton;
+    private readonly string title;
+    private readonly string category;
+    private readonly bool single;
+    private bool editing;
+    private readonly StackPanel compare = new() { Spacing = 16 };
     private readonly Grid cards = new() { ColumnSpacing = 12, RowSpacing = 12 };
     private readonly ScrollViewer scroll;
-    private readonly StackPanel header = new() { Spacing = 4 };
+    private readonly StackPanel? navigation;
     private readonly TextBlock invalid = Label(Get("Name already exists or is invalid"), "Error");
     private readonly List<Border> versions = [];
     private LibraryOption? selected;
@@ -41,7 +46,18 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         this.kind = kind;
         this.peer = peer;
         RequestedIndex = review.Index;
-        PreferredWidth = review.Options.Count(o => !o.Destructive) > 1 ? 840 : 560;
+        this.category = category;
+        var copies = review.Options.Where(o => !o.Destructive).ToArray();
+        single = copies.Length == 1;
+        if (single) selected = copies[0];
+        editing = stale && selected?.Name != null;
+        var names = copies.Select(o => o.Name).Distinct().ToArray();
+        title = names.Length == 1 && !string.IsNullOrWhiteSpace(names[0]) ? names[0]!
+            : single ? category : Get("Compare Versions");
+        save = MaterialControls.DialogAction(single ? "Keep" : "Use version", "ApplyLibrary");
+        PreferredWidth = copies.Length > 1 ? 820 : 500;
+        Heading.MaxLines = 2;
+        Heading.TextTrimming = TextTrimming.CharacterEllipsis;
         Heading.TextWrapping = TextWrapping.Wrap;
         Section.Children.Clear();
         Section.Margin = new Thickness(0, 2, 8, 2);
@@ -50,50 +66,57 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         var frame = new Grid { RowDefinitions = new("Auto,*,Auto"), Margin = new Thickness(24, 20, 16, 16) };
         Grid.SetRow(scroll, 1);
         Grid.SetRow(Footer, 2);
-        Footer.Margin = new Thickness(0, 12, 8, 0);
-        frame.Children.Add(header);
+        Footer.Margin = new Thickness(0, 20, 8, 0);
         frame.Children.Add(scroll);
         frame.Children.Add(Footer);
         Surface.Child = frame;
-        header.Children.Add(Label(category, "Primary", 13, FontWeight.SemiBold));
-        header.Children.Add(Heading);
-        Heading.Margin = new Thickness(0, 0, 8, 12);
-        if (stale)
-            compare.Children.Add(Label(Get(kind is 2 or 3 && review.Options.Count(o => !o.Destructive) == 1
-                ? "Name already exists or is invalid" : "Versions changed. Review again before saving."), "Error"));
-        var hint = Label(Get("Choose one version for both devices.") +
-            (kind is 1 or 4 ? " " + Get("This may change future model requests.") : ""), "Muted");
+        var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12,
+            Margin = new Thickness(0, 0, 8, 12) };
+        Heading.VerticalAlignment = VerticalAlignment.Center;
+        Heading.Margin = default;
+        titleRow.Children.Add(Heading);
+        frame.Children.Add(titleRow);
         if (review.Count > 1)
         {
-            var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10 };
-            hint.VerticalAlignment = VerticalAlignment.Center;
-            var navigation = Pager(review.Index, review.Count, index =>
+            navigation = Pager(review.Index, review.Count, index =>
             {
                 RequestedIndex = index;
                 Dismiss("page");
             });
             Grid.SetColumn(navigation, 1);
-            row.Children.Add(hint);
-            row.Children.Add(navigation);
-            compare.Children.Add(row);
+            titleRow.Children.Add(navigation);
         }
-        else compare.Children.Add(hint);
+        if (stale)
+            compare.Children.Add(Label(Get(kind is 2 or 3 && single
+                ? "Name already exists or is invalid" : "Versions changed. Review again before saving."), "Error"));
+        compare.Children.Add(Label(Get(!single ? "Choose one version for both devices." : review.RemovedHere
+            ? "Removed on this device. Keep it on both devices?" : "Keep this version on both devices?"), "OnSurface", 16));
         compare.Children.Add(cards);
-        foreach (var option in review.Options.Where(o => !o.Destructive)) AddCard(option);
+        foreach (var option in copies) AddCard(option);
         cards.SizeChanged += (_, _) => ArrangeCards();
         ArrangeCards();
+        if (kind is 1 or 4) compare.Children.Add(Label(Get("This may change future model requests."), "Muted", 13));
         rename.PlaceholderText = Get(kind == 1 ? "New title (optional)" : "Rename selected file (optional, .md)");
         AutomationProperties.SetName(rename, rename.PlaceholderText);
         rename.TextChanged += (_, _) => Validate();
-        compare.Children.Add(rename);
-        compare.Children.Add(invalid);
+        renameButton = ActionButton("Rename", "RenameLibrary", () =>
+        {
+            editing = !editing;
+            if (!editing) rename.Text = "";
+            Validate();
+            if (editing) rename.Focus();
+        });
+        var actions = new WrapPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(renameButton);
         foreach (var option in review.Options.Where(o => o.Destructive))
         {
-            var remove = ActionButton(option.Clear ? "Clear Active Memory on both devices" : "Delete on both devices",
+            var remove = ActionButton(option.Clear ? "Clear" : "Delete",
                 "RemoveLibrary", () => ConfirmRemoval(option), true);
-            remove.HorizontalAlignment = HorizontalAlignment.Left;
-            compare.Children.Add(remove);
+            actions.Children.Add(remove);
         }
+        compare.Children.Add(actions);
+        compare.Children.Add(rename);
+        compare.Children.Add(invalid);
         save.Click += (_, _) =>
         {
             Validate();
@@ -106,13 +129,15 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         {
             if (details && e.Key == Key.Escape) { e.Handled = true; ShowCompare(); }
         }, RoutingStrategies.Tunnel);
-        ShowCompare();
+        if (copies.Length == 0 && review.Options.Count == 1) ConfirmRemoval(review.Options[0]);
+        else ShowCompare();
     }
 
     private void ShowCompare()
     {
         details = false;
-        Heading.Text = Get("Compare Versions");
+        Heading.Text = title;
+        if (navigation != null) navigation.IsVisible = true;
         Section.Children.Clear();
         Section.Children.Add(compare);
         Footer.Children.Clear();
@@ -125,7 +150,8 @@ internal sealed class LibraryReviewDialog : WebPageDialog
 
     private void Validate()
     {
-        rename.IsVisible = selected?.Name != null;
+        renameButton.IsVisible = selected?.Name != null;
+        rename.IsVisible = editing && renameButton.IsVisible;
         invalid.IsVisible = rename.IsVisible && !LibraryReview.ValidRename(kind, rename.Text ?? "");
         save.IsEnabled = selected != null && !invalid.IsVisible;
         save.Classes.Set("filledAction", save.IsEnabled);
@@ -191,22 +217,25 @@ internal sealed class LibraryReviewDialog : WebPageDialog
 
     private void AddCard(LibraryOption option)
     {
+        int index = versions.Count;
         var source = SourceLabel(option);
-        var radio = new MaterialRadioButton
-        {
-            Name = "LibraryVersion" + versions.Count, GroupName = "library-versions",
-            Content = Label(source, "OnSurface", 14, FontWeight.SemiBold), Padding = new Thickness(8, 10)
-        };
-        AutomationProperties.SetName(radio, source + " " + option.Name);
-        var preview = ActionButton("Preview Version", "PreviewLibrary" + versions.Count, () => Preview(option));
+        var preview = ActionButton("Preview Version", "PreviewLibrary" + index, () => Preview(option));
         Grid.SetColumn(preview, 1);
-        var top = new Grid { ColumnDefinitions = new("*,Auto"), Children = { radio, preview } };
-        var stack = new StackPanel { Spacing = 6, Children = { top } };
-        var card = new Border { CornerRadius = new CornerRadius(24), Padding = new Thickness(10, 6, 10, 16),
-            BorderThickness = new Thickness(2), Child = stack, Name = "LibraryCard" + versions.Count };
+        var top = new Grid { ColumnDefinitions = new("*,Auto"), Children = { preview } };
+        if (single)
+        {
+            var metadata = new StackPanel { Margin = new Thickness(8, 4), VerticalAlignment = VerticalAlignment.Center };
+            metadata.Children.Add(Label(source, "OnSurface", 15, FontWeight.SemiBold));
+            if (option.Name != null) metadata.Children.Add(Label(category, "Muted", 13));
+            top.Children.Add(metadata);
+        }
+        var stack = new StackPanel { Spacing = 10, Children = { top } };
+        var card = new Border { CornerRadius = new CornerRadius(20), Padding = new Thickness(10, 10, 10, 18),
+            BorderThickness = new Thickness(2), Child = stack, Name = "LibraryCard" + index };
         var body = new StackPanel { Spacing = 5, Margin = new Thickness(8, 0), Background = Brushes.Transparent,
-            Cursor = new Cursor(StandardCursorType.Hand) };
+            Cursor = single ? Cursor.Default : new Cursor(StandardCursorType.Hand) };
         stack.Children.Add(body);
+        var changes = new List<(LibraryField Field, string Value)>();
         foreach (var (field, value) in option.Fields)
         {
             int? offset = null;
@@ -216,12 +245,20 @@ internal sealed class LibraryReviewDialog : WebPageDialog
                 int prefix = value.AsSpan().CommonPrefixLength(otherValue.AsSpan());
                 offset = Math.Min(offset ?? prefix, prefix);
             }
-            if (field != LibraryField.Name || offset != null)
-                body.Children.Add(Label(Get(field.ToString()) + (offset == null ? "" : " · " + Get("Changed")),
-                    offset == null ? "Muted" : "Primary", 12, FontWeight.SemiBold));
-            var content = Label(value.Length == 0 ? "—" : Excerpt(value, offset), "OnSurface",
-                field == LibraryField.Name ? 16 : 14, field == LibraryField.Name ? FontWeight.SemiBold : FontWeight.Normal);
-            content.MaxLines = offset != null || field == LibraryField.Content ? 5 : 2;
+            if (offset != null) changes.Add((field, Excerpt(value, offset)));
+        }
+        if (changes.Count == 0)
+        {
+            var first = option.Fields.FirstOrDefault(f => f.Key != LibraryField.Name && !string.IsNullOrWhiteSpace(f.Value));
+            if (first.Value != null) changes.Add((first.Key, Excerpt(first.Value, null)));
+        }
+        foreach (var (field, value) in changes)
+        {
+            var label = Label(Get(field.ToString()), "Muted", 13, FontWeight.SemiBold);
+            if (body.Children.Count > 0) label.Margin = new Thickness(0, 8, 0, 0);
+            body.Children.Add(label);
+            var content = Label(value.Length == 0 ? "—" : value, "OnSurface", 15);
+            content.MaxLines = 4;
             content.TextTrimming = TextTrimming.CharacterEllipsis;
             body.Children.Add(content);
         }
@@ -234,6 +271,16 @@ internal sealed class LibraryReviewDialog : WebPageDialog
             stroke = card.Bind(Border.BorderBrushProperty, card.GetResourceObservable(active ? "Primary" : "Surface"));
         }
         Paint(false);
+        versions.Add(card);
+        cards.Children.Add(card);
+        if (single) return;
+        var radio = new MaterialRadioButton
+        {
+            Name = "LibraryVersion" + index, GroupName = "library-versions",
+            Content = Label(source, "OnSurface", 14, FontWeight.SemiBold), Padding = new Thickness(8, 10)
+        };
+        AutomationProperties.SetName(radio, source + " " + option.Name);
+        top.Children.Insert(0, radio);
         body.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed) return;
@@ -245,11 +292,10 @@ internal sealed class LibraryReviewDialog : WebPageDialog
             Paint(radio.IsChecked == true);
             if (radio.IsChecked != true) return;
             selected = option;
+            editing = false;
             rename.Text = "";
             Validate();
         };
-        versions.Add(card);
-        cards.Children.Add(card);
     }
 
     private static int Boundary(string value, int index) =>
@@ -266,12 +312,14 @@ internal sealed class LibraryReviewDialog : WebPageDialog
     private void ShowDetail(string title)
     {
         if (!details) previousOffset = scroll.Offset;
-        details = true;
+        details = versions.Count != 0;
         Heading.Text = Get(title);
+        if (navigation != null) navigation.IsVisible = false;
         Section.Children.Clear();
         scroll.Offset = default;
         Footer.Children.Clear();
-        var back = ActionButton("Back", "BackLibrary", ShowCompare);
+        var back = details ? ActionButton("Back", "BackLibrary", ShowCompare)
+            : ActionButton("Cancel", "CancelLibrary", () => Dismiss());
         Footer.Children.Add(back);
         back.Focus();
     }

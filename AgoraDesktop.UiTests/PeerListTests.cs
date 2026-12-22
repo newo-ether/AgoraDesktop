@@ -18,7 +18,7 @@ internal sealed partial class WindowTests
     {
         if (width == 1280)
             await RunPeerWindowAsync(desktop, width, (test, runtime) => test.ToggleExistingChatAsync(runtime));
-        await RunPeerWindowAsync(desktop, width, (test, _) => test.VerifyPeerListAsync(width == 480));
+        await RunPeerWindowAsync(desktop, width, (test, runtime) => test.VerifyPeerListAsync(width == 480, runtime));
     }
 
     private static async Task RunPeerWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, int width,
@@ -138,7 +138,7 @@ internal sealed partial class WindowTests
         }
     }
 
-    private async Task VerifyPeerListAsync(bool narrow)
+    private async Task VerifyPeerListAsync(bool narrow, DesktopRuntime runtime)
     {
         VerifyDrawerStatusLayout();
         var legend = new WebContextMenu(new ContextUsage(4096, 10, 20, 30, 80, true), true).Legend;
@@ -172,7 +172,32 @@ internal sealed partial class WindowTests
             Find<TextBlock>("LibraryRow2Description").Text == (narrow ? "等待另一台设备确认" : "Waiting for the other device"),
             "Library row reports pending consent inline");
         Check(ReferenceEquals(library, Find<Button>("LibraryRow2")) && library.Bounds.Height == libraryHeight &&
-            Lookup<Button>("ReviewLibrary2") == null, "No second review row or layout shift on consent");
+            !Find<Button>("ReviewLibrary2").IsVisible, "No second review row or layout shift on consent");
+        // Counterpart consent is synthetic. Only this window's temporary store is touched.
+        var grants = runtime.InstructionGrants!;
+        string pair = runtime.Store.NewChatSync.Pair!;
+        var controls = grants.Controls(pair);
+        object?[][] counterpart = [[], [RandomNumberGenerator.GetBytes(32), controls[1][0]], [], []];
+        grants.Agree(pair, 0, controls, counterpart);
+        var journal = grants.Agree(pair, 0, grants.Controls(pair), counterpart).Single();
+        runtime.Skills.Create("guide.md", "One paragraph");
+        journal.Scan();
+        runtime.Skills.Delete("guide.md");
+        journal.Scan();
+        await UntilAsync(() => Find<Button>("ReviewLibrary2").IsEffectivelyVisible, "Pending change shows Review");
+        var reviewButton = Find<Button>("ReviewLibrary2");
+        Check(((TextBlock)reviewButton.Content!).Text == (narrow ? "处理" : "Review"), "Review has a dedicated action label");
+        reviewButton.BringIntoView();
+        await Snapshot("library-review-button");
+        Click("ReviewLibrary2");
+        await UntilAsync(() => Lookup<TextBlock>("PageDialogTitle")?.Text == "guide.md", "Review opens the pending item");
+        Check(Lookup<Button>("ConfirmShellDialog") == null && Find<ToggleButton>("Library2").IsChecked == true,
+            "Review leaves sharing enabled");
+        await Snapshot("library-removed");
+        Click("ApplyLibrary");
+        await UntilAsync(() => !Find<Button>("ReviewLibrary2").IsVisible &&
+            Find<ToggleButton>("Library2").IsChecked == true, "Review disappears after keeping the copy");
+        Check(runtime.Skills.Read("guide.md") == "One paragraph", "Keep restores the removed copy");
         Click("Library2");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Independent library switch opens stop");
         Click("ConfirmShellDialog");

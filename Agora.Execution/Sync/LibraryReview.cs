@@ -15,6 +15,8 @@ public sealed record LibraryOption(string Ref, LibrarySource Source, IReadOnlyDi
 
 public sealed record LibraryReview(string Id, string Revision, int Index, int Count, IReadOnlyList<LibraryOption> Options)
 {
+    public bool RemovedHere { get; init; }
+
     internal static LibraryReview Describe(LibraryJournal journal, LibraryRow row, int index, int count)
     {
         LibraryOption DescribeOption(string address)
@@ -51,7 +53,7 @@ public sealed record LibraryReview(string Id, string Revision, int Index, int Co
             return new(address, source, fields);
         }
         var options = journal.Choices(row).Select(DescribeOption).OrderBy(o => o.Destructive).ThenBy(o => o.Source);
-        return new(row.Id, journal.ReviewToken(row), index, count, options.ToArray());
+        return new(row.Id, journal.ReviewToken(row), index, count, options.ToArray()) { RemovedHere = row.Phase == 3 };
     }
 
     public static bool ValidRename(int kind, string name)

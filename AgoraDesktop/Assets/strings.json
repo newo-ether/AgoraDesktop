@@ -15690,8 +15690,8 @@
     "vi": "Chọn"
   },
   "Review": {
-    "zh": "检查",
-    "zh-Hant": "檢查",
+    "zh": "处理",
+    "zh-Hant": "處理",
     "es": "Revisar",
     "fr": "Examiner",
     "de": "Prüfen",
@@ -15909,5 +15909,70 @@
     "ko": "이 기기",
     "ar": "هذا الجهاز",
     "vi": "Thiết bị này"
+  },
+  "Changes need your review": {
+    "zh": "有更改待确认",
+    "zh-Hant": "有變更待確認",
+    "es": "Cambios por revisar",
+    "fr": "Modifications à examiner",
+    "de": "Änderungen prüfen",
+    "ru": "Есть изменения для проверки",
+    "pt-BR": "Alterações pendentes",
+    "ja": "確認が必要な変更があります",
+    "ko": "확인할 변경 사항이 있습니다",
+    "ar": "تغييرات تحتاج إلى مراجعتك",
+    "vi": "Có thay đổi cần xem lại"
+  },
+  "Keep this version on both devices?": {
+    "zh": "在两台设备上保留这个版本吗？",
+    "zh-Hant": "要在兩台裝置上保留這個版本嗎？",
+    "es": "¿Conservar esta versión en ambos dispositivos?",
+    "fr": "Conserver cette version sur les deux appareils ?",
+    "de": "Diese Version auf beiden Geräten behalten?",
+    "ru": "Сохранить эту версию на обоих устройствах?",
+    "pt-BR": "Manter esta versão nos dois dispositivos?",
+    "ja": "両方のデバイスでこのバージョンを保持しますか？",
+    "ko": "두 기기에 이 버전을 유지할까요?",
+    "ar": "هل تريد الاحتفاظ بهذا الإصدار على كلا الجهازين؟",
+    "vi": "Giữ phiên bản này trên cả hai thiết bị?"
+  },
+  "Keep": {
+    "zh": "保留",
+    "zh-Hant": "保留",
+    "es": "Conservar",
+    "fr": "Conserver",
+    "de": "Behalten",
+    "ru": "Сохранить",
+    "pt-BR": "Manter",
+    "ja": "保持",
+    "ko": "유지",
+    "ar": "احتفاظ",
+    "vi": "Giữ"
+  },
+  "Use version": {
+    "zh": "使用所选版本",
+    "zh-Hant": "使用所選版本",
+    "es": "Usar versión",
+    "fr": "Utiliser",
+    "de": "Übernehmen",
+    "ru": "Применить",
+    "pt-BR": "Usar versão",
+    "ja": "選択を適用",
+    "ko": "선택 적용",
+    "ar": "استخدام الإصدار",
+    "vi": "Dùng bản này"
+  },
+  "Removed on this device. Keep it on both devices?": {
+    "zh": "本机已移除这项内容。要在两台设备上保留它吗？",
+    "zh-Hant": "本機已移除此項目。要在兩台裝置上保留它嗎？",
+    "es": "Se eliminó aquí. ¿Conservarlo en ambos dispositivos?",
+    "fr": "Supprimé ici. Le conserver sur les deux appareils ?",
+    "de": "Hier entfernt. Auf beiden Geräten behalten?",
+    "ru": "Удалено здесь. Сохранить на обоих устройствах?",
+    "pt-BR": "Removido aqui. Manter nos dois dispositivos?",
+    "ja": "この端末で削除しました。両方の端末で保持しますか？",
+    "ko": "이 기기에서 삭제되었습니다. 두 기기에 유지할까요?",
+    "ar": "تمت الإزالة هنا. هل تريد الاحتفاظ به على كلا الجهازين؟",
+    "vi": "Đã xóa trên thiết bị này. Giữ trên cả hai thiết bị?"
   }
 }

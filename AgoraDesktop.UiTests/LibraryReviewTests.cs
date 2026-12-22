@@ -31,6 +31,9 @@ internal sealed partial class WindowTests
             await UntilAsync(() => narrow ? Grid.GetRow(card) == 1 : Grid.GetColumn(card) == 1, "Responsive card placement");
             Check(!Find<Button>("ApplyLibrary").IsEnabled, "No implicit version choice");
             Find<RadioButton>("LibraryVersion1").IsChecked = true;
+            Check(!Find<TextBox>("LibraryRename").IsVisible, "Rename starts collapsed");
+            await Snapshot("library-compare");
+            Click("RenameLibrary");
             var name = Find<TextBox>("LibraryRename");
             name.Text = "NUL.md";
             await UntilAsync(() => !Find<Button>("ApplyLibrary").IsEnabled, "Invalid rename disables save");
@@ -38,7 +41,7 @@ internal sealed partial class WindowTests
             await UntilAsync(() => Find<Button>("ApplyLibrary").IsEnabled, "Valid rename enables save");
             if (narrow)
                 Check(((TextBlock)Find<Button>("PreviewLibrary1").Content!).Text == "预览", "Text preview has the correct translation");
-            await Snapshot("library-compare");
+            await Snapshot("library-rename");
             Click("PreviewLibrary1");
             await UntilAsync(() => Lookup<Button>("LibraryNext") is { IsEnabled: true }, "Large preview has pages");
             Click("LibraryNext");
@@ -54,5 +57,24 @@ internal sealed partial class WindowTests
                 dialog.Rename == "guide.md", "Save returns the exact reviewed candidate and rename");
         }
         finally { shell.Children.Remove(dialog); }
+
+        var prompt = new LibraryOption("local", LibrarySource.Local, new Dictionary<LibraryField, string>
+        {
+            [LibraryField.Name] = "aa", [LibraryField.System] = "AAaaajj",
+            [LibraryField.User] = "{{prompt}}", [LibraryField.Assistant] = "{{prompt}}"
+        });
+        var one = new LibraryReviewDialog(new LibraryReview("item", "token", 0, 1, [prompt, remove]),
+            1, UiText.Get("System Prompts"), "Android · AB12", true, false) { ZIndex = 200 };
+        shell.Children.Add(one);
+        try
+        {
+            await UntilAsync(() => Lookup<Border>("LibraryCard0") is { Bounds.Width: > 200 }, "Prompt rendered");
+            Check(one.Heading.Text == "aa" && Lookup<RadioButton>("LibraryVersion0") == null &&
+                !Find<TextBox>("LibraryRename").IsVisible, "Single prompt needs no radio or input");
+            await Snapshot("library-single");
+            Click("ApplyLibrary");
+            Check(await one.Completion.WaitAsync(Limit) == "save" && one.Choice == prompt, "Keep the one version");
+        }
+        finally { shell.Children.Remove(one); }
     }
 }
