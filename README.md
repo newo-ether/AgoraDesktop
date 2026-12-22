@@ -9,6 +9,8 @@
 
 </div>
 
+![Agora Desktop in dark mode showing an example conversation about comparing models](docs/images/chat.png)
+
 Agora Desktop is an open-source AI client for Windows. Your conversations live on your PC. Use your own provider or model server, with or without a phone.
 
 | What you want to do | Where to start |
@@ -19,8 +21,6 @@ Agora Desktop is an open-source AI client for Windows. Your conversations live o
 | Follow a native Codex or Claude Code session from your phone and send a follow-up where the session permits it. | [Remote sessions on Android](https://github.com/newo-ether/Agora#remote-codex-and-claude-code-sessions) |
 
 **Pairing does not grant shell access.** Phone Use and Remote are features of the Android app. For native coding sessions, install [Filo](https://github.com/newo-ether/filo) on the computer running Codex or Claude. Agora Desktop is not required for that connection.
-
-![Agora Desktop in dark mode showing an example conversation about comparing models](docs/images/chat.png)
 
 [Conversations](#conversations-and-context) · [Agent tools](#agent-tools) · [Voice and media](#voice-and-media) · [Browser access](#browser-access) · [Data and privacy](#data-and-privacy)
 
