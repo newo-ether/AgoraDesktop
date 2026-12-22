@@ -26,7 +26,11 @@ public sealed class WebTouchFeedback : Control
     public double WaveProgress => _waves.Count > 0 ? _waves[^1].Progress : 0;
     private readonly FrameTimer _clock;
     private readonly SplineEasing _ease = MotionClock.Standard;
-    private ToggleButton? _owner;
+    // Avalonia 12 has no common ButtonBase, so host lookup accepts either
+    // concrete type. Binding to one alone drops the other family: ordinary
+    // buttons lost their ripple and hover state layer, and toggles lost
+    // theirs before this was widened.
+    private Control? _owner;
     private bool _focusVisible;
     private double _state, _from, _target;
     private long _stateStart;
@@ -54,7 +58,7 @@ public sealed class WebTouchFeedback : Control
 
     private void Attach()
     {
-        _owner = this.GetVisualAncestors().OfType<ToggleButton>().FirstOrDefault();
+        _owner = this.GetVisualAncestors().OfType<Control>().FirstOrDefault(IsHost);
         if (_owner is null) return;
         _focusVisible = _focusVisible && _owner.IsFocused;
         _owner.PointerEntered += PointerChanged;
@@ -119,8 +123,11 @@ public sealed class WebTouchFeedback : Control
     }
     private void KeyReleased(object? sender, KeyEventArgs e) { if (e.Key is Key.Space or Key.Enter) Release(); }
 
-    private bool Owns(object? source) => source is Visual visual && ReferenceEquals(visual is ToggleButton toggle ? toggle :
-        visual.GetVisualAncestors().OfType<ToggleButton>().FirstOrDefault(), _owner);
+    private static bool IsHost(Control? control) => control is Button or ToggleButton;
+
+    private bool Owns(object? source) => source is Visual visual && ReferenceEquals(
+        IsHost(visual as Control) ? visual as Control :
+        visual.GetVisualAncestors().OfType<Control>().FirstOrDefault(IsHost), _owner);
 
     private void UpdateState()
     {

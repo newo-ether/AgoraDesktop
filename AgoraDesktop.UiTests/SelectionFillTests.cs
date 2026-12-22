@@ -41,6 +41,12 @@ internal sealed partial class WindowTests
             }
             dialog.Section.Children.Add(askOptions);
 
+            // A plain Button shares the feedback template with toggles. Binding
+            // WebTouchFeedback to only one family drops the other's ripple.
+            var plainButton = new Button { Content = "Plain action", HorizontalAlignment = HorizontalAlignment.Stretch,
+                MinHeight = 48, Foreground = new SolidColorBrush(Color.FromRgb(140, 220, 150)) };
+            dialog.Section.Children.Add(plainButton);
+
             var cancel = MaterialControls.DialogAction("Cancel", "SelectionFillCancel");
             var ok = MaterialControls.DialogAction("OK", "SelectionFillOk");
             dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(ok);
@@ -94,6 +100,28 @@ internal sealed partial class WindowTests
             pressedSnapshot.Save(pressedPath, PngBitmapEncoderOptions.Default);
             Console.WriteLine($"Selection fill pressed screenshot: {pressedPath}");
             firstOption.RaiseEvent(new PointerReleasedEventArgs(firstOption, pointer, host, pressPoint, 2,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased),
+                KeyModifiers.None, MouseButton.Left));
+
+            // The same press on a plain Button must also start a wave.
+            var buttonPointer = new Pointer(79, PointerType.Mouse, true);
+            var buttonPoint = plainButton.TranslatePoint(
+                new Point(80, plainButton.Bounds.Height / 2), host)!.Value;
+            plainButton.RaiseEvent(new PointerPressedEventArgs(plainButton, buttonPointer, host, buttonPoint, 1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+                KeyModifiers.None));
+            var buttonFeedback = plainButton.GetVisualDescendants().OfType<WebTouchFeedback>().Single();
+            for (int i = 0; i < 30 && !(buttonFeedback.WaveProgress > 0.05 && buttonFeedback.WaveProgress < 0.35); i++)
+                await Task.Delay(20);
+            host.UpdateLayout();
+            Check(buttonFeedback.WaveProgress > 0.05,
+                $"pressed plain button shows a ripple wave (progress {buttonFeedback.WaveProgress})");
+            using var buttonSnapshot = new RenderTargetBitmap(PixelSize.FromSize(host.Bounds.Size, 1));
+            buttonSnapshot.Render(host);
+            string buttonPath = Path.Combine(directory, "selection-fill-button-pressed.png");
+            buttonSnapshot.Save(buttonPath, PngBitmapEncoderOptions.Default);
+            Console.WriteLine($"Selection fill plain button pressed screenshot: {buttonPath}");
+            plainButton.RaiseEvent(new PointerReleasedEventArgs(plainButton, buttonPointer, host, buttonPoint, 2,
                 new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased),
                 KeyModifiers.None, MouseButton.Left));
         }
