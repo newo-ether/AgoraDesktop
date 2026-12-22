@@ -49,26 +49,31 @@ public partial class MainWindow
         }
         if (policy.Pair == null || _peer is not { } peer || SqliteConversationStore.AgentParent(chat) != null || _runtime.TaskSource(chat) != null) yield break;
         bool shared = peer.ChatStatus(chat.Id).Length > 0;
-        // The top-right More menu keeps this toggle open after a click so the
-        // switch visibly flips; the drawer variant still closes, as its label
-        // itself changes between "Sync Chat" and "Stop Sync".
-        yield return new("ConversationSync", Get(drawer && shared ? "Stop Sync" : "Sync Chat"),
-            drawer && shared ? "M2.8 1.4 1.4 2.8 5 6.4A8 8 0 0 0 4 12H1l4 4 4-4H6q0-2 .5-4L16 17.5Q14 19 12 18v2q3 0 5.5-1.1l3.7 3.7 1.4-1.4zM12 4v2a6 6 0 0 1 6 6h-3l4 4 4-4h-3a8 8 0 0 0-8-8Z" : SettingsSymbols.SyncDesktop,
-            () => { },
-            enabled, ReadChecked: drawer ? null : () => peer.ChatStatus(chat.Id).Length > 0, SupportingText: drawer ? null : _ => policy.Device!,
-            KeepOpen: !drawer,
-            ExecuteAsync: async () =>
+        bool Checked() => peer.Details(chat.Id)?.ChatEnabled == true;
+        bool busy = false;
+        async Task ChangeAsync()
+        {
+            if (busy || _peer != peer || _runtime.Store.NewChatSync.Pair != policy.Pair) return;
+            busy = true;
+            try
             {
-                if (_peer != peer || _runtime.Store.NewChatSync.Pair != policy.Pair ||
-                    (peer.ChatStatus(chat.Id).Length > 0) != shared) return;
-                try
+                if (drawer)
                 {
+                    if ((peer.Details(chat.Id) != null) != shared) return;
                     if (shared) await peer.UnshareAsync(chat.Id);
                     else await peer.ShareAsync(chat.Id);
-                    UpdateDrawerSyncLabels();
                 }
-                catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
-            });
+                else await peer.SetChatSyncAsync(policy.Pair, chat.Id, !Checked());
+                UpdateDrawerSyncLabels();
+            }
+            catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
+            finally { busy = false; }
+        }
+        yield return new("ConversationSync", Get(drawer && shared ? "Stop Sync" : "Sync Chat"),
+            drawer && shared ? "M2.8 1.4 1.4 2.8 5 6.4A8 8 0 0 0 4 12H1l4 4 4-4H6q0-2 .5-4L16 17.5Q14 19 12 18v2q3 0 5.5-1.1l3.7 3.7 1.4-1.4zM12 4v2a6 6 0 0 1 6 6h-3l4 4 4-4h-3a8 8 0 0 0-8-8Z" : SettingsSymbols.SyncDesktop,
+            () => _ = ChangeAsync(), enabled, ReadChecked: drawer ? null : Checked,
+            SupportingText: drawer ? null : _ => policy.Device!,
+            KeepOpen: !drawer, ExecuteAsync: drawer ? null : ChangeAsync);
         if (drawer && shared)
             yield return new("ConversationSyncDetails", Get("Sync Details"), RoundedIcons.Info,
                 async () => await ShowPeerDetailsAsync(peer, chat.Id));

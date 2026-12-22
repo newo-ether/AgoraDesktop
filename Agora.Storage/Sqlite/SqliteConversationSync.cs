@@ -83,7 +83,7 @@ public sealed partial class SqliteConversationStore
             if (!ReadGrants(tx, pair).TryGetValue(conversationId, out string? root))
             {
                 var prior = full ? Detached(tx, conversationId).SingleOrDefault() : default;
-                root = prior.Root == null ? FreshSyncId() : RelinkRoot(pair, prior.Root);
+                root = prior.Root == null ? FreshSyncId() : NextGrant(tx, pair, prior.Root);
                 GrantSync(tx, pair, root, conversationId);
                 if (prior.Root != null) MoveBindings(tx, prior.Root, root);
             }
@@ -182,11 +182,6 @@ public sealed partial class SqliteConversationStore
                     AND NOT EXISTS(SELECT 1 FROM runs WHERE conversation_id=conversations.id)
                     """, ("$p", pair));
                 Execute(tx, """
-                    INSERT OR IGNORE INTO sync_members(root,member,conversation_id,plan)
-                    SELECT root,root,conversation_id,$empty FROM sync_roots JOIN sync_full USING(root)
-                    WHERE pair=$p AND conversation_id IS NOT NULL AND conversation_id NOT IN sync_hidden
-                    """, ("$empty", SyncPlan.Empty.Encode()), ("$p", pair));
-                Execute(tx, """
                     DELETE FROM sync_states WHERE root IN (SELECT root FROM sync_roots WHERE pair=$p)
                     """, ("$p", pair));
             }
@@ -198,7 +193,13 @@ public sealed partial class SqliteConversationStore
                     ("$p", pair), ("$id", conversationId));
             }
             Execute(tx, """
-                DELETE FROM sync_nodes WHERE ($id IS NOT NULL OR root NOT IN (SELECT root FROM sync_members WHERE root=member)) AND root IN (
+                INSERT OR IGNORE INTO sync_members(root,member,conversation_id,plan)
+                SELECT root,root,conversation_id,$empty FROM sync_roots JOIN sync_full USING(root)
+                WHERE pair=$p AND conversation_id IS NOT NULL AND conversation_id NOT IN sync_hidden
+                    AND ($id IS NULL OR conversation_id=$id)
+                """, ("$empty", SyncPlan.Empty.Encode()), ("$p", pair), ("$id", conversationId));
+            Execute(tx, """
+                DELETE FROM sync_nodes WHERE root NOT IN (SELECT root FROM sync_members WHERE root=member) AND root IN (
                     SELECT root FROM sync_roots WHERE pair=$pair AND conversation_id IS NOT NULL
                     AND conversation_id NOT IN sync_hidden
                     AND ($id IS NULL OR conversation_id=$id))
@@ -210,9 +211,8 @@ public sealed partial class SqliteConversationStore
                 """, ("$pair", pair), ("$id", conversationId));
             Execute(tx, """
                 DELETE FROM sync_members WHERE root IN (SELECT root FROM sync_roots WHERE conversation_id IS NULL)
-                AND (root NOT IN (SELECT root FROM sync_members WHERE root=member)
-                     OR root IN (SELECT root FROM sync_members WHERE conversation_id=$id AND member=root))
-                """, ("$id", conversationId));
+                AND root NOT IN (SELECT root FROM sync_members WHERE root=member)
+                """);
             tx.Commit();
             foreach (var finish in cleanup) finish();
         }

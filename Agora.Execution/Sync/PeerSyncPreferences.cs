@@ -8,6 +8,7 @@ public sealed record PeerChatDetails(string Status, string? Failure, DateTimeOff
 {
     public bool CanRetry => Status == "Sync blocked" && Failure != "busy";
     public bool DevicePaused { get; init; }
+    public bool ChatEnabled => Status != "Paused" || DevicePaused;
 }
 
 public sealed partial class PeerSyncService

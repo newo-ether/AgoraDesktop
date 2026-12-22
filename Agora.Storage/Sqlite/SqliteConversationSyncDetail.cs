@@ -20,7 +20,14 @@ public sealed partial class SqliteConversationStore
                 FROM sync_roots WHERE root=$r
                 """, ("$r", root));
             using var reader = cmd.ExecuteReader();
-            return !reader.Read() || (reader.GetString(0) == pair && !reader.IsDBNull(1) && reader.GetBoolean(2));
+            if (reader.Read()) return reader.GetString(0) == pair && !reader.IsDBNull(1) && reader.GetBoolean(2);
+            reader.Close();
+            if (root.StartsWith(Renewal, StringComparison.Ordinal))
+            {
+                try { RelinkTarget(tx, pair, root); }
+                catch (InvalidDataException) { return false; }
+            }
+            return true;
         }
     }
 

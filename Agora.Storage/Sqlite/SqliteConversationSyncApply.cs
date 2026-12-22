@@ -20,10 +20,10 @@ public sealed partial class SqliteConversationStore
         chat = chat with { Runs = chat.Runs.ToArray(), Messages = chat.Messages.ToArray(), Blobs = chat.Blobs?.ToArray() };
         ValidateSyncChat(chat);
         if (!CanSyncRoot(pair, chat.Root)) throw new InvalidDataException("Sync relationship is not active.");
+        var target = chat.Full ? RelinkTarget(pair, chat.Root) : null;
         if (chat.Full && !CanReceiveFull(pair, chat.Root))
             throw new InvalidOperationException("Enable full history on this device first.");
-        var target = chat.Full ? RelinkTarget(pair, chat.Root) : null;
-        var media = PrepareSyncMedia(pair, chat.Root, target, target != null, allowPendingMedia);
+        var media = PrepareSyncMedia(pair, chat.Root, target?.Id, target != null, allowPendingMedia);
         using var files = new IncomingFiles(media, chat);
         files.Prepare();
 
@@ -44,19 +44,18 @@ public sealed partial class SqliteConversationStore
                 }
             }
 
+            if (id == null && chat.Full && RelinkTarget(tx, pair, chat.Root) != target)
+                throw new InvalidDataException("Sync relationship changed during transfer.");
             if (id == null && target != null)
             {
-                var prior = Detached(tx, target).Single(p => RelinkRoot(pair, p.Root) == chat.Root);
-                id = target;
-                GrantSync(tx, pair, chat.Root, id, publisher: false);
-                Execute(tx, "INSERT INTO sync_full(root) VALUES($r)", ("$r", chat.Root));
-                MoveBindings(tx, prior.Root, chat.Root);
+                id = target.Id;
+                AdoptGrant(tx, pair, chat.Root, target);
             }
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var entry = id == null ? null : LookupSync(tx, pair, chat.Root);
             var existing = id is null || entry is { Empty: true } or { Eviction: 2 }
                 ? null : CaptureSync(tx, chat.Root, id, media);
-            if (existing != null && target != null)
+            if (existing != null && target is { Active: false })
             {
                 var present = chat.Runs.Select(r => r.Id).ToHashSet();
                 if (existing.Runs.Any(r => !present.Contains(r.Id)) ||

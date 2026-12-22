@@ -188,6 +188,18 @@ public sealed class PeerInteropTests
         await resumed.ManageAsync(pair, trashed, PeerAction.Purge);
         Send("purge", "ok");
         await Await("purge-ok");
+        int count = resumed.Shared().Count;
+        var priorRoot = resumed.Shared()[restored];
+        await resumed.SetChatSyncAsync(pair, restored, false);
+        Assert.Null(f.Store.ExportSyncRoot(pair, priorRoot));
+        await resumed.SetChatSyncAsync(pair, restored, true);
+        Assert.Equal(priorRoot, resumed.Shared()[restored]);
+        await resumed.UnshareAsync(restored);
+        await resumed.SetChatSyncAsync(pair, restored, true);
+        Send("desktop-renewal", resumed.Shared()[restored]);
+        await Await("phone-renewal");
+        Assert.Equal(Read("phone-renewal"), resumed.Shared()[restored]);
+        Assert.Equal(count, resumed.Shared().Count);
         // A real SQLite -> TLS -> Room backfill, followed by a one-Run reply in reverse.
         var large = LargeFixture();
         Assert.True(f.Store.ApplySync(pair, large, allowPendingMedia: true));

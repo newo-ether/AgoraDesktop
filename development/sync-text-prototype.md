@@ -73,7 +73,23 @@ Update both installations together. Existing pairings stay valid. A peer using
 the older session format cannot exchange chats with the updated application.
 
 - **Pause Sync** keeps local history and edits. Resume to reconcile them.
-  **Stop Syncing** retires this local grant and leaves both copies in place.
+  The existing **Sync Chat** switches in the chat menu and Settings share
+  once, then pause or resume locally. A device pause leaves these switches
+  unchanged. Paused chats retain their details and shared deletion prompts.
+- The separate drawer **Stop Sync** action retires the grant, preserves both
+  copies and keeps the full-history identity mapping while the local chat
+  survives. Only explicit local sharing can reconnect a stopped chat on the
+  same pair. Never match by title, content or an archive's local ID.
+  For a same-pair renewal the 64 lowercase hex digits are `a607a001`, then
+  the first 48 digits of SHA-256 over UTF-8 `agora/1/relink/{pair}/{oldRoot}`,
+  then an eight-digit hex counter starting at 1. Later renewals keep the
+  first 56 digits and increment the counter. Both endpoints can re-share
+  independently or skip offline renewals. Only an active full grant can
+  adopt a matching later renewal in its graph transaction. A paused or
+  stopped peer rejects it until locally enabled. Earlier grants stay closed.
+  Re-pairing under a different pair keeps the original full digest rule.
+  Update both endpoints together. Previously discarded associations and
+  already duplicated conversations are not reconstructed.
 - **Save a Local Copy** creates an independent local conversation with fresh
   IDs. Its managed attachment references survive deletion of the original.
 - **Remove from This Device** is local and works offline. Unsent changes can be lost.

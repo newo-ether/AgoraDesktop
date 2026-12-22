@@ -5,6 +5,52 @@ namespace Agora.Runtime.Tests;
 
 public sealed class SqliteRelinkTests
 {
+    [Fact]
+    public void RepeatedStopAndShareRetainsOneTreeAndRequiresLocalConsent()
+    {
+        string pair = new('a', 64);
+        var path = SqliteConversationTreeTests.PrivatePath();
+        using var a = new SqliteConversationStore(SqliteConversationTreeTests.PrivatePath());
+        var tree = SqliteConversationTreeTests.Tree();
+        a.ApplySync(pair, tree);
+        var id = a.SharedSync(pair).Single().Key;
+        string target;
+        using (var b = new SqliteConversationStore(path))
+        {
+            b.ApplySync(pair, tree);
+            target = b.SharedSync(pair).Single().Key;
+            b.UnshareSync(pair, target);
+        }
+        using var peer = new SqliteConversationStore(path);
+        a.UnshareSync(pair, id);
+        string next = a.ShareSync(pair, id);
+        var once = a.ExportSync(pair).Single();
+        Assert.False(peer.CanReceiveFull(pair, next));
+        Assert.Throws<InvalidDataException>(() => peer.ApplySync(pair, once));
+        Assert.Empty(peer.SharedSync(pair));
+        Assert.Equal(next, peer.ShareSync(pair, target));
+        peer.ApplySync(pair, once);
+        Assert.Throws<InvalidDataException>(() => peer.ApplySync(pair, tree));
+        a.UnshareSync(pair, id);
+        a.ShareSync(pair, id);
+        var skipped = a.ExportSync(pair).Single();
+        a.UnshareSync(pair, id);
+        var latest = a.ShareSync(pair, id);
+        var incoming = a.ExportSync(pair).Single();
+        peer.SetSyncPaused(pair, target, true);
+        Assert.False(peer.CanReceiveFull(pair, latest));
+        Assert.Throws<InvalidDataException>(() => peer.ApplySync(pair, incoming));
+        peer.SetSyncPaused(pair, target, false);
+        peer.ApplySync(pair, incoming);
+        peer.ApplySync(pair, incoming);
+        Assert.Throws<InvalidDataException>(() => peer.ApplySync(pair, skipped));
+        Assert.Equal(target, peer.SyncConversationId(pair, latest));
+        Assert.Equal(target, Assert.Single(peer.ReadConversations()).Id);
+        var merged = peer.ExportSync(pair).Single();
+        Assert.Equal(tree.Messages.Select(m => m.Id).Order(), merged.Messages.Select(m => m.Id).Order());
+        Assert.Single(merged.Blobs!);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

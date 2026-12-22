@@ -16,6 +16,14 @@ internal sealed partial class WindowTests
 {
     public static async Task RunPeerListAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
+        if (width == 1280)
+            await RunPeerWindowAsync(desktop, width, (test, runtime) => test.ToggleExistingChatAsync(runtime));
+        await RunPeerWindowAsync(desktop, width, (test, _) => test.VerifyPeerListAsync(width == 480));
+    }
+
+    private static async Task RunPeerWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, int width,
+        Func<WindowTests, DesktopRuntime, Task> verify)
+    {
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-PeerUiTest-");
         try
         {
@@ -34,10 +42,36 @@ internal sealed partial class WindowTests
             var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
             desktop.MainWindow = window;
             window.Show();
-            try { await new WindowTests(window, provider).VerifyPeerListAsync(narrow); }
+            try { await verify(new WindowTests(window, provider), runtime); }
             finally { window.Close(); }
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    private async Task ToggleExistingChatAsync(DesktopRuntime runtime)
+    {
+        const string id = "test-0";
+        Button? Row() => window.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(b => b.Name == "ConversationRow" && b.Tag is id);
+        await UntilAsync(() => Row() is { IsEffectivelyVisible: true } && runtime.BrowserSync != null,
+            "Paired conversation available");
+        Row()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(() => Lookup<Border>("UserBubble")?.Tag is "question" &&
+            !Find<WebConversationCover>("ConversationCover").Active, "Existing conversation ready for menu actions");
+        Click("MoreButton");
+        var menu = await MenuAsync("Existing chat menu opened");
+        var toggle = (ToggleButton)menu.Items.Single(button => button.Name == "ConversationSync");
+        var peer = runtime.BrowserSync!;
+        ClickMenuItem(menu, "ConversationSync");
+        await UntilAsync(() => toggle.IsChecked == true && peer.Shared().ContainsKey(id), "Share on first click");
+        string root = peer.Shared()[id];
+        foreach (bool enabled in new[] { false, true, false, true })
+        {
+            ClickMenuItem(menu, "ConversationSync");
+            await UntilAsync(() => toggle.IsChecked == enabled && peer.Details(id)?.ChatEnabled == enabled,
+                "Same open menu changes Sync Chat to " + enabled);
+            Check(toggle.IsAttachedToVisualTree() && peer.Shared()[id] == root, "Switch retains the original grant");
+        }
     }
 
     // No listener, model requests or real key material. Seed this test's new, private database only.
@@ -180,9 +214,12 @@ internal sealed partial class WindowTests
         await ReachEnd(120);
         var before = viewport.Offset;
         Click("PeerShare120");
-        Check(Lookup<Button>("StopPeerShare") == null, "Stop sharing directly");
-        await UntilAsync(() => Lookup<TextBlock>("PeerShare120Description")?.Text ==
-            (narrow ? "仅在本机" : "On this device"), "Live share status changed");
+        await UntilAsync(() => Lookup<ToggleButton>("PeerShare120")?.IsChecked == false &&
+            Lookup<Button>("PeerShare120Details") != null, "Switch pauses and keeps details");
+        Click("PeerShare120");
+        await UntilAsync(() => Lookup<ToggleButton>("PeerShare120")?.IsChecked == true &&
+            Lookup<TextBlock>("PeerShare120Description")?.Text == (narrow ? "设备同步已暂停" : "Device sync paused"),
+            "Switch resumes while the device stays paused");
         Check(before == viewport.Offset && filter.Text == "result", "Status change preserves scroll and query");
         viewport.ScrollToHome();
         await UntilAsync(() => Lookup<Button>("PeerShare0Details") is { IsLoaded: true }, "Return to shared chat");

@@ -502,6 +502,7 @@ public partial class MainWindow
         DockPanel.SetDock(filter, Dock.Right);
         group.Children.Insert(0, new DockPanel { Children = { filter, heading } });
         bool atEnd = false;
+        bool Checked(string id) => service.Details(id)?.ChatEnabled == true;
         PeerScope Scope(string id) => shared.Contains(id) ? PeerScope.Full : PeerScope.Local;
         string Status(string id) => shared.Contains(id) ? PeerStateLabel(service.Details(id)) : "On this device";
         async Task Refresh()
@@ -536,21 +537,21 @@ public partial class MainWindow
             {
                 string title = string.IsNullOrWhiteSpace(chat.Title) ? Get("New Chat") : chat.Title;
                 var scope = Scope(chat.Id);
+                bool enabled = Checked(chat.Id);
                 async Task ToggleShare()
                 {
                     if (version != _peerPageVersion || pair != _runtime.Store.NewChatSync.Pair ||
-                        scope != Scope(chat.Id) || !busy.Add(chat.Id)) return;
+                        pair == null || scope != Scope(chat.Id) || enabled != Checked(chat.Id) || !busy.Add(chat.Id)) return;
                     try
                     {
-                        if (scope == PeerScope.Local) await service.ShareAsync(chat.Id);
-                        else await service.UnshareAsync(chat.Id);
+                        await service.SetChatSyncAsync(pair, chat.Id, !enabled);
                         await Refresh();
                     }
                     catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
                     finally { busy.Remove(chat.Id); }
                 }
                 var corners = Page.GroupCorners(index + 1, items.Length + 1);
-                return new WebDrawerEntry($"{chat.Id}:{scope}:{index}:{corners}:{title}", 74, () =>
+                return new WebDrawerEntry($"{chat.Id}:{scope}:{enabled}:{index}:{corners}:{title}", 74, () =>
                 {
                     string name = "PeerShare" + index;
                     string status = Status(chat.Id);
@@ -567,7 +568,7 @@ public partial class MainWindow
                         };
                     }
                     var action = Page.SwitchAsync(name, title, PeerSubtitle(status), SettingsSymbols.ChatBubbleOutline,
-                            () => shared.Contains(chat.Id), ToggleShare, translate: false, action: details, iconColor: "Muted");
+                            () => Checked(chat.Id), ToggleShare, translate: false, action: details, iconColor: "Muted");
                     action.Tag = chat.Id;
                     UpdatePeerSubtitle(action, status);
                     action.CornerRadius = corners;

@@ -106,7 +106,10 @@ public sealed partial class PeerSyncService : IDisposable
     public Task ShareAsync(string conversationId) => UpdateShare(conversationId, true);
     public Task UnshareAsync(string conversationId) => UpdateShare(conversationId, false);
 
-    private Task UpdateShare(string id, bool share)
+    public Task SetChatSyncAsync(string pair, string id, bool enabled) =>
+        UpdateShare(id, enabled, pair);
+
+    private Task UpdateShare(string id, bool share, string? switchPair = null)
     {
         var requested = profile?.Roster ?? throw new InvalidOperationException();
         return Task.Run(() =>
@@ -115,7 +118,15 @@ public sealed partial class PeerSyncService : IDisposable
             {
                 Check(!disposed && profile?.Roster == requested);
                 string pair = Hex(Hash(requested));
-                if (share) store.ShareSync(pair, id, full: true);
+                Check(switchPair == null || switchPair == pair);
+                if (switchPair != null && store.ActiveSyncRoot(pair, id) is { } root)
+                {
+                    store.SetSyncPaused(pair, id, !share);
+                    delivery.Invalidate(root);
+                    lifePending.Add(root);
+                }
+                else if (share) store.ShareSync(pair, id, full: true);
+                else if (switchPair != null) return;
                 else store.UnshareSync(pair, id);
                 RefreshGrants(pair);
                 if (share) MarkDirty(id);
