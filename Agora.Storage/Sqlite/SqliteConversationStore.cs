@@ -271,9 +271,14 @@ public sealed partial class SqliteConversationStore : IDisposable
         (RunStatus)reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(5), reader.GetInt64(6),
         Number(reader, 7), Number(reader, 8), reader.IsDBNull(9) ? null : (RunEndReason)reader.GetInt32(9), new JsonObjectPayload(reader.GetString(10)));
 
-    private List<StoredMessage> ReadMessages(SqliteTransaction transaction, string conversationId)
+    private List<StoredMessage> ReadMessages(SqliteTransaction transaction, string conversationId,
+        string? runIds = null)
     {
-        using var command = Command(transaction, "SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload FROM messages WHERE conversation_id=$c ORDER BY run_id,run_sequence", ("$c", conversationId));
+        const string select = "SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload FROM messages WHERE conversation_id=$c";
+        const string order = " ORDER BY run_id,run_sequence";
+        using var command = runIds == null ? Command(transaction, select + order, ("$c", conversationId)) :
+            Command(transaction, select + " AND run_id IN (SELECT value FROM json_each($runs))" + order,
+                ("$c", conversationId), ("$runs", runIds));
         using var reader = command.ExecuteReader();
         var result = new List<StoredMessage>();
         while (reader.Read()) result.Add(ReadMessageRow(reader));

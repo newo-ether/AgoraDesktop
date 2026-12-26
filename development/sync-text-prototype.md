@@ -317,6 +317,15 @@ checkpoints cause recomputation. They never suppress a fresh request or
 replace local facts, removal barriers or authorization. No wall-clock
 cutoff or cached conversation body is needed.
 
+The desktop store may reuse immutable per-Run projections in a bounded
+process-local cache. Connection-private SQLite tickets are invalidated by
+native and mapping writes in the same transaction. Another connection's
+commit invalidates the cache. Recheck ownership, graph shape, file bytes,
+current plans and grants before offering a manifest. External tool links
+require ordinary projection. Eviction and restart rebuild from native rows.
+Reusing a projection never supplies a receipt, changes permission or prevents
+the peer from requesting a Run again.
+
 This two-party prototype uses direct requests on the authenticated session.
 A receiver can request each declared file once per offer. Each signed file
 index binds the edit, a random transfer ID, digest, size and ordered hashes

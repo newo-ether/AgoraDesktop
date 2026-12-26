@@ -85,8 +85,19 @@ public sealed partial class SqliteConversationStore
     {
         if (previous == null)
             return ExportDetail(row, messageId, files.Map, targets);
-        var raw = ExportDetail(row, messageId, path => path, targets);
+        bool hasPaths = false;
+        var raw = ExportDetail(row, messageId, path =>
+        {
+            hasPaths = true;
+            return path;
+        }, targets);
         if (raw == null) return null;
+        if (!hasPaths)
+        {
+            // Keep the stored-wire parse boundary, including duplicate-key checks.
+            _ = ReadDetail(previous);
+            return raw;
+        }
         var body = ReadDetail(raw);
         return MapMedia(body, ReadDetail(previous), files.Map) ? body.ToJsonString() : raw;
     }

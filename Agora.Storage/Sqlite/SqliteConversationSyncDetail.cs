@@ -31,14 +31,15 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private Dictionary<string, (string Wire, byte[] Seal)> ReadDetails(SqliteTransaction tx, string root, string member)
+    private Dictionary<string, (string Wire, byte[] Seal)> ReadDetails(SqliteTransaction tx, string root, string member, string runIds)
     {
         using var cmd = Command(tx, """
             SELECT d.portable,d.wire,d.commitment FROM sync_details d
             JOIN sync_nodes n ON n.portable=d.portable
             JOIN messages m ON m.id=n.local_id
             WHERE n.root=$r AND n.kind=1 AND m.conversation_id=$member
-            """, ("$r", root), ("$member", member));
+                AND m.run_id IN (SELECT value FROM json_each($runs))
+            """, ("$r", root), ("$member", member), ("$runs", runIds));
         using var reader = cmd.ExecuteReader();
         var details = new Dictionary<string, (string, byte[])>(StringComparer.Ordinal);
         while (reader.Read()) details.Add(reader.GetString(0), (reader.GetString(1), (byte[])reader[2]));

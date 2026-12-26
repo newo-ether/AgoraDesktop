@@ -9,6 +9,11 @@ namespace Agora.Storage;
 
 public sealed partial class SqliteConversationStore
 {
+    // Wire strings in cached local Runs are immutable. Reuse the validation of
+    // their exact bytes, but recheck every external link against this incoming graph.
+    private sealed record CheckedDetail(string? Kind, string[] Calls);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, CheckedDetail> CheckedDetails = new();
+
     // Only an authenticated, locally authorized peer can reach this entry point.
     // The transaction never enters a live run, restores a queue or invokes a tool.
     public bool ApplySync(string pair, SyncChat chat, bool allowPendingMedia = false)
@@ -79,10 +84,24 @@ public sealed partial class SqliteConversationStore
             var oldRuns = existing?.Runs.ToDictionary(r => r.Id) ?? [];
             var oldRows = existing?.Messages.ToDictionary(m => m.Id) ?? [];
             var upgrades = new Dictionary<string, SyncMessage>();
-            var details = chat.Messages.Where(row => row.Detail != null)
-                .ToDictionary(row => row.Id, row => ReadDetail(row.Detail!));
-            var calls = chat.Messages.Where(m => m.ParentId != null && details.TryGetValue(m.Id, out var detail) &&
-                detail["kind"] is JsonValue kind && kind.TryGetValue<string>(out var text) && text == "result")
+            var reused = new Dictionary<string, CheckedDetail>();
+            var details = new Dictionary<string, JsonObject>();
+            foreach (var row in chat.Messages)
+            {
+                if (row.Detail == null) continue;
+                if (allowPendingMedia && oldRows.GetValueOrDefault(row.Id) == row &&
+                    CheckedDetails.TryGetValue(row.Detail, out var validated))
+                    reused.Add(row.Id, validated);
+                else details.Add(row.Id, ReadDetail(row.Detail));
+            }
+            string? Kind(string key)
+            {
+                if (reused.TryGetValue(key, out var hit)) return hit.Kind;
+                if (details.GetValueOrDefault(key)?["kind"] is not { } node) return null;
+                return node is JsonValue value && value.TryGetValue<string>(out var kind)
+                    ? kind : throw new InvalidDataException("Invalid message kind.");
+            }
+            var calls = chat.Messages.Where(m => m.ParentId != null && Kind(m.Id) == "result")
                 .Select(m => (m.ParentId, m.RunId)).ToHashSet();
             foreach (var run in chat.Runs)
                 if (oldRuns.TryGetValue(run.Id, out var previous) && run != previous)
@@ -131,6 +150,11 @@ public sealed partial class SqliteConversationStore
                 if (details.TryGetValue(row.Id, out var detail))
                     local[row.Id] = SyncRowPrefix(row, detail) + local[row.Id];
             var messages = chat.Messages.ToDictionary(row => row.Id);
+            foreach (var (key, validated) in reused)
+                foreach (var call in validated.Calls)
+                    if (!messages.TryGetValue(call, out var targetRow) || targetRow.RunId != messages[key].RunId ||
+                        !hidden.Contains(key) && hidden.Contains(call))
+                        throw new InvalidDataException("Invalid message detail.");
             var mapped = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var (key, detail) in details)
             {
@@ -143,8 +167,19 @@ public sealed partial class SqliteConversationStore
                     if (enriched.ContainsKey(key) && !local[key].StartsWith(SyncRowPrefix(row, detail), StringComparison.Ordinal))
                         throw new InvalidDataException("Shared message kind changed.");
                     bool importing = !ignored && (!oldRows.ContainsKey(key) || enriched.ContainsKey(key));
-                    var body = new DetailMapper(true, Round, path => files.Resolve(path, importing), allowPendingMedia)
-                        .Project(detail);
+                    var links = new List<string>();
+                    bool hasFiles = false;
+                    var body = new DetailMapper(true, remote =>
+                    {
+                        links.Add(remote);
+                        return Round(remote);
+                    }, path =>
+                    {
+                        hasFiles = true;
+                        return files.Resolve(path, importing);
+                    }, allowPendingMedia).Project(detail);
+                    if (allowPendingMedia && !hasFiles)
+                        CheckedDetails.AddOrUpdate(row.Detail!, new(Kind(key), links.ToArray()));
                     if (!ignored) mapped.Add(key, body);
                 }
                 catch (Exception error) when (error is InvalidOperationException or JsonException or FormatException)
@@ -154,7 +189,7 @@ public sealed partial class SqliteConversationStore
             }
             files.Validate();
             bool repaired = false;
-            if (allowPendingMedia && chat.Blobs is { Count: > 0 })
+            if (allowPendingMedia && files.CanRepair)
                 foreach (var (key, body) in mapped)
                     if (oldRows.ContainsKey(key) && !enriched.ContainsKey(key) &&
                         MediaReferences(messages[key].Detail).Count > 0)
@@ -283,7 +318,7 @@ public sealed partial class SqliteConversationStore
             // the branch that continues to a visible descendant.
             var allRows = oldRows.Values.Concat(newRows).ToDictionary(row => row.Id, StringComparer.Ordinal);
             bool IsSyncProtocol(SyncMessage row) =>
-                details.GetValueOrDefault(row.Id)?["kind"]?.GetValue<string>() is "tool" or "result" ||
+                Kind(row.Id) is "tool" or "result" ||
                 local[row.Id].StartsWith("tool_", StringComparison.Ordinal) ||
                 local[row.Id].StartsWith("result_", StringComparison.Ordinal);
             var branchBearing = new HashSet<string>(StringComparer.Ordinal);
@@ -300,7 +335,7 @@ public sealed partial class SqliteConversationStore
                     .OrderBy(m => m.Timestamp).ThenBy(m => local[m.Id], StringComparer.Ordinal)
                     .Select(m => new BranchSelection(Parent(m.ParentId), local[m.Id])),
                 newRows.Where(m => branchBearing.Contains(m.Id))
-                    .OrderBy(m => !continued.Contains(m.Id) && details.GetValueOrDefault(m.Id)?["kind"]?.GetValue<string>() == "result")
+                    .OrderBy(m => !continued.Contains(m.Id) && Kind(m.Id) == "result")
                     .ThenBy(m => m.Id, StringComparer.Ordinal)
                     .Select(m => new BranchSelection(Parent(m.ParentId), local[m.Id])));
 
@@ -320,6 +355,9 @@ public sealed partial class SqliteConversationStore
         if (id is not { Length: 64 } || !id.All(char.IsAsciiHexDigitLower))
             throw new InvalidDataException("Expected a canonical 32-byte sync identity.");
     }
+
+    private sealed record BodySize(int Bytes);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SyncMessage, BodySize> BodySizes = new();
 
     private static void ValidateSyncChat(SyncChat chat)
     {
@@ -388,6 +426,13 @@ public sealed partial class SqliteConversationStore
                 !messages.Add((row.RunId, row.Sequence)) || row.Timestamp is < 0 or > lastTimestamp ||
                 row.Role is < 0 or > 2 || row.Status is < 4 or > 6)
                 throw new InvalidDataException("Invalid sync message.");
+            if (chat.Full && BodySizes.TryGetValue(row, out var knownSize))
+            {
+                if ((remaining -= knownSize.Bytes) < 0)
+                    throw new InvalidDataException("History exceeds the sync profile limit.");
+                continue;
+            }
+            int before = remaining;
             Count(row.Text, remaining);
             if (row.Detail is not null)
             {
@@ -395,19 +440,35 @@ public sealed partial class SqliteConversationStore
                 Count(row.Detail, remaining);
             }
             if (row.Model is not null) Count(row.Model, 4096);
+            if (chat.Full) BodySizes.AddOrUpdate(row, new(before - remaining));
         }
         if (!runs.SetEquals(messages.Select(entry => entry.Item1)))
             throw new InvalidDataException("Each shared generation must include its messages.");
 
         // Full snapshots must be self-contained. Never load pending, conflicting
         // or cyclic facts into the local graph or guess a missing parent.
-        void CheckTree(IEnumerable<HistoryNode> nodes)
+        // IDs are already unique. Reachability needs only edges, not another
+        // serialization and digest of every payload. Seals are checked at binding.
+        static void CheckTree(Dictionary<string, string?> parents)
         {
-            var projection = new HistoryReplica(chat.Root, nodes).Project();
-            if (projection.Pending.Count > 0 || projection.Quarantined.Count > 0)
-                throw new InvalidDataException("Incomplete or cyclic shared history.");
+            var depth = new Dictionary<string, int>(parents.Count, StringComparer.Ordinal);
+            int walk = 0;
+            foreach (var start in parents.Keys)
+            {
+                walk++;
+                string? key = start;
+                while (key != null)
+                {
+                    if (!depth.TryAdd(key, walk))
+                    {
+                        if (depth[key] == walk) throw new InvalidDataException("Cyclic shared history.");
+                        break;
+                    }
+                    if (!parents.TryGetValue(key, out key)) throw new InvalidDataException("Incomplete shared history.");
+                }
+            }
         }
-        CheckTree(chat.Runs.Select(r => new HistoryNode(r.Id, r.ParentId, Convert.ToHexStringLower(Commitment(r)))));
-        CheckTree(chat.Messages.Select(m => new HistoryNode(m.Id, m.ParentId, Convert.ToHexStringLower(Commitment(m)))));
+        CheckTree(chat.Runs.ToDictionary(r => r.Id, r => r.ParentId));
+        CheckTree(chat.Messages.ToDictionary(m => m.Id, m => m.ParentId));
     }
 }

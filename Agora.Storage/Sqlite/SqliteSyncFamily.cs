@@ -73,7 +73,9 @@ public sealed partial class SqliteConversationStore
                 members.OrderBy(m => m.Id, StringComparer.Ordinal).ToArray(),
             Snapshots = snapshots.Count == 0 ? null : snapshots
         };
-        ValidateSyncChat(result);
+        // CaptureMember already checked the entire graph for a single owner.
+        // Only new membership metadata or merged subtrees need another pass.
+        if (parts.Count != 1 || result.Members != null) ValidateSyncChat(result);
         FamilyOwners(result);
         return result;
     }

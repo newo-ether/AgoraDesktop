@@ -308,7 +308,12 @@ public sealed partial class SqliteConversationStore
     // The seal covers the whole detail, but only the attachment references are
     // immutable between two projections of one message. A real text-only
     // edit can be reissued as a new generation without reauthorizing files.
-    private static HashSet<string> MediaReferences(string? wire)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, HashSet<string>> MediaByDetail = new();
+
+    private static HashSet<string> MediaReferences(string? wire) =>
+        wire == null ? [] : MediaByDetail.GetValue(wire, ParseMediaReferences);
+
+    private static HashSet<string> ParseMediaReferences(string wire)
     {
         var references = new HashSet<string>(StringComparer.Ordinal);
         if (wire is null) return references;
@@ -357,11 +362,14 @@ public sealed partial class SqliteConversationStore
             """, ("$root", root), ("$conversation", conversationId), ("$kind", kind),
             ("$id", local), ("$portable", portable), ("$commitment", commitment));
 
-    private Dictionary<(int Kind, string Local), SyncBinding> ReadBindings(SqliteTransaction tx, string root)
+    private Dictionary<(int Kind, string Local), SyncBinding> ReadBindings(SqliteTransaction tx, string root,
+        List<StoredMessage>? changed = null)
     {
-        using var cmd = Command(tx, """
-            SELECT kind,local_id,portable,commitment FROM sync_nodes WHERE root=$root
-            """, ("$root", root));
+        const string select = "SELECT kind,local_id,portable,commitment FROM sync_nodes WHERE root=$root";
+        using var cmd = changed == null ? Command(tx, select, ("$root", root)) :
+            Command(tx, select + " AND kind=0 UNION ALL " + select +
+                " AND kind=1 AND local_id IN (SELECT value FROM json_each($ids))",
+                ("$root", root), ("$ids", JsonSerializer.Serialize(changed.Select(m => m.Id))));
         using var reader = cmd.ExecuteReader();
         var map = new Dictionary<(int, string), SyncBinding>();
         while (reader.Read()) map.Add((reader.GetInt32(0), reader.GetString(1)),
@@ -393,12 +401,17 @@ public sealed partial class SqliteConversationStore
         if (runs.Any(run => run.Payload.Element.TryGetProperty("legacyAmbiguous", out var marker) &&
                 marker.ValueKind != JsonValueKind.False))
             throw new SyncUnavailableException("Cannot share imported history with ambiguous generations.");
-        var rows = ReadMessages(tx, id);
-        if (rows.Count == 0 && child) return new(root, chat.Title, [], [], full);
-        if (rows.Count == 0) throw new SyncUnavailableException("Send a text message before sharing.");
-        var map = ReadBindings(tx, root);
+        bool reuse = full && media.AllowPending && priorMedia == null;
+        var cached = reuse ? Reuse(tx, root, id) : new ReusableRows();
+        var missing = cached.Missing(runs);
+        List<StoredMessage> rows = missing == "[]" ? [] : ReadMessages(tx, id, missing);
+        var total = rows.Count + cached.Rows.Count;
+        if (total == 0 && child) return new(root, chat.Title, [], [], full);
+        if (total == 0) throw new SyncUnavailableException("Send a text message before sharing.");
+        var map = ReadBindings(tx, root, cached.Rows.Count == 0 ? null : rows);
         var portable = new Dictionary<(int Kind, string Local), string>();
-        var owners = rows.Select(row => row.RunId).ToHashSet();
+        var owners = rows.Select(row => row.RunId).Concat(cached.Runs).ToHashSet();
+        foreach (var row in cached.Rows) portable.Add((1, row.Local), row.Row.Id);
         var parents = runs.ToDictionary(r => r.Id, r => r.ParentRunId);
         string? RunParent(string? key)
         {
@@ -446,14 +459,25 @@ public sealed partial class SqliteConversationStore
         }).OrderBy(run => run.Id, StringComparer.Ordinal).ToArray();
         if (media.AllowPending) sizes ??= ReadSizes(tx, root);
         var files = new OutgoingFiles(media, sizes);
-        var details = ReadDetails(tx, root, id);
+        foreach (var saved in cached.Rows)
+            foreach (var slot in saved.Files) files.Map(slot.Path, slot.Reference);
+        Dictionary<string, (string Wire, byte[] Seal)> details = rows.Count == 0 ? [] : ReadDetails(tx, root, id, missing);
+        var external = new HashSet<string>();
+        var runByMessage = rows.ToDictionary(r => r.Id, r => r.RunId);
+        var additionsToCache = new List<ProjectedRow>();
         var callParents = rows.Where(ProtocolResult).Select(row => (row.ParentId, row.RunId)).ToHashSet();
         var outgoingMessages = rows.Select(row =>
         {
+            if (reuse) files.Recording = [];
             var entry = MessageFact(row, portable[(1, row.Id)],
                 row.ParentId is null ? null : portable[(1, row.ParentId)], portable[(0, row.RunId)], full);
             bool hasStored = details.TryGetValue(entry.Id, out var stored);
-            var detail = full ? ProjectBoundDetail(row, key => portable.GetValueOrDefault((1, key)), files,
+            string? Reference(string key)
+            {
+                if (runByMessage.GetValueOrDefault(key) != row.RunId) external.Add(row.RunId);
+                return portable.GetValueOrDefault((1, key));
+            }
+            var detail = full ? ProjectBoundDetail(row, Reference, files,
                 media.AllowPending ? stored.Wire ?? priorMedia?.GetValueOrDefault(row.Id) : null,
                 media.AllowPending || PriorDetail(stored.Wire) != stored.Wire) : null;
             if (hasStored)
@@ -472,14 +496,19 @@ public sealed partial class SqliteConversationStore
                 if (detail is not null) newDetails.Add((entry.Id, detail, entry.Text));
                 Bind(1, row.Id, entry, row.RunId);
             }
-            return entry with { Detail = detail };
-        }).OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
+            var projected = entry with { Detail = detail };
+            if (reuse) additionsToCache.Add(new(row.Id, projected, PlanField(row.Payload.Element, "planSnapshotJson"),
+                files.Recording!.ToArray()));
+            return projected;
+        }).Concat(cached.Rows.Select(p => p.Row)).OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
         if (edited.Count != 0)
         {
             if (!full || priorMedia != null) throw new SyncUnavailableException("Shared history changed during capture.");
             // A revision allocates new node IDs, not new file permissions. Keep
             // binding the old slots to their original hashes on the second pass.
             var inherited = new Dictionary<string, string>();
+            foreach (var saved in cached.Rows)
+                if (saved.Row.Detail != null) inherited.Add(saved.Local, saved.Row.Detail);
             if (media.AllowPending)
                 foreach (var row in rows)
                     if (details.TryGetValue(portable[(1, row.Id)], out var bound))
@@ -491,9 +520,20 @@ public sealed partial class SqliteConversationStore
             AddBinding(tx, root, id, kind, local, portable[(kind, local)], seal);
         foreach (var (key, detail, text) in newDetails) RememberDetail(tx, key, detail, detail, text);
         var result = new SyncChat(root, chat.Title, outgoingRuns, outgoingMessages, full, files.Manifest);
-        if (full) result = result with { Snapshots = rows.Where(r => PlanField(r.Payload.Element, "planSnapshotJson") != null)
-            .ToDictionary(r => portable[(1, r.Id)], r => PlanField(r.Payload.Element, "planSnapshotJson")!) };
-        try { ValidateSyncChat(result); SaveSizes(tx, result); }
+        if (full)
+        {
+            var snapshots = rows.Where(r => PlanField(r.Payload.Element, "planSnapshotJson") != null)
+                .ToDictionary(r => portable[(1, r.Id)], r => PlanField(r.Payload.Element, "planSnapshotJson")!);
+            foreach (var saved in cached.Rows)
+                if (saved.Plan != null) snapshots.Add(saved.Row.Id, saved.Plan);
+            result = result with { Snapshots = snapshots };
+        }
+        try
+        {
+            ValidateSyncChat(result);
+            SaveSizes(tx, result);
+            if (reuse) RememberProjections(tx, root, id, additionsToCache, portable, external);
+        }
         catch (InvalidDataException e) { throw new SyncUnavailableException(e.Message); }
         return result;
     }

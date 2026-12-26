@@ -11,6 +11,25 @@ internal sealed class RunJournal
 {
     internal readonly record struct Need(string Hash, long Length);
     internal const long JournalLimit = 164L * 1024 * 1024;
+    // A retained revision is valid only for the exact immutable row instances
+    // and an equal Run header. The key is weak so eviction releases the journal too.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SyncMessage, Revision> Revisions = new();
+
+    private static Revision GetRevision(SyncRun run, SyncMessage[] rows)
+    {
+        Check(rows.Length > 0);
+        if (Revisions.TryGetValue(rows[0], out var previous) && previous.Run == run &&
+            previous.Rows.Length == rows.Length)
+        {
+            int i = 0;
+            while (i < rows.Length && ReferenceEquals(rows[i], previous.Rows[i])) i++;
+            if (i == rows.Length) return previous;
+        }
+        var revision = new Revision(run, rows);
+        Revisions.AddOrUpdate(rows[0], revision);
+        return revision;
+    }
+
     private sealed class Revision(SyncRun run, SyncMessage[] rows)
     {
         public SyncRun Run => run;
@@ -82,7 +101,7 @@ internal sealed class RunJournal
         {
             if (!messages.Remove(run.Id, out var rows)) throw Bad();
             Check(rows.Sum(m => (long)m.Text.Length + (m.Detail?.Length ?? 0) + (m.Model?.Length ?? 0)) <= TreeLimit);
-            var revision = new Revision(run, rows);
+            var revision = GetRevision(run, rows);
             if (!known.TryGetValue(revision.Stamp, out var need))
             {
                 var payload = revision.Data();

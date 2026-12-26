@@ -50,6 +50,7 @@ public sealed partial class SqliteConversationStore
     {
         IReadOnlyList<StoredMessage> rows;
         SyncMediaIndex media;
+        var paths = new HashSet<string>(StringComparer.Ordinal);
         lock (gate)
         {
             media = new SyncMediaIndex(MediaDirectory, allowPendingMedia);
@@ -66,7 +67,8 @@ public sealed partial class SqliteConversationStore
             }
             if (ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", id)) > 8192)
                 throw new SyncUnavailableException("This conversation exceeds the sync profile limits.", "limit");
-            if (ReadRuns(tx, id!).Any(run => run.IsLive))
+            var runs = ReadRuns(tx, id!);
+            if (runs.Any(run => run.IsLive))
                 throw new SyncUnavailableException("Wait for generation to finish before sharing.", "busy");
             var family = SyncFamilyIds(tx, id!);
             var all = new List<StoredMessage>();
@@ -76,23 +78,37 @@ public sealed partial class SqliteConversationStore
                 total += ScalarLong(tx, "SELECT count(*) FROM messages WHERE conversation_id=$id", ("$id", member));
                 if (total > 8192)
                     throw new SyncUnavailableException("This family exceeds the history limit.", "limit");
+                var cached = allowPendingMedia && !upgrading && root != null
+                    ? Reuse(tx, root, member) : new ReusableRows();
+                foreach (var row in cached.Rows)
+                    foreach (var file in row.Files) paths.Add(file.Path);
+                var missing = cached.Missing(member == id ? runs : ReadRuns(tx, member));
+                if (missing == "[]") continue;
                 // Only these top-level fields can reference files (including tool images).
                 // Keep the full validation in CaptureMember, inside the write transaction.
                 using var candidates = Command(tx, """
                     SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,
                            model_name,consumed_at_pass,json_remove(payload,'$.text','$.thoughts','$.thoughtTitle')
-                    FROM messages AS m WHERE conversation_id=$id AND EXISTS (
+                    FROM messages AS m WHERE conversation_id=$id
+                        AND run_id IN (SELECT value FROM json_each($missing)) AND EXISTS (
                         SELECT 1 FROM json_each(m.payload) AS j
                         WHERE j.key IN ('images','attachmentMeta','segments','toolCallJson')
                         AND j.type != 'null' AND (j.type != 'array' OR j.value != '[]')
+                        AND CASE WHEN j.key='segments' AND j.type='array' THEN EXISTS (
+                            SELECT 1 FROM json_each(j.value) segment WHERE segment.type='object'
+                            AND CASE WHEN segment.type='object'
+                                THEN json_array_length(segment.value,'$.toolImages')>0 ELSE 0 END)
+                            ELSE 1 END
                         AND NOT (j.key='attachmentMeta' AND j.value='{"items":[]}'))
                     ORDER BY run_id,run_sequence
-                    """, ("$id", member));
+                    """, ("$id", member), ("$missing", missing));
                 using var reader = candidates.ExecuteReader();
                 while (reader.Read()) all.Add(ReadMessageRow(reader));
             }
             rows = all;
+            tx.Commit();
         }
+        foreach (var path in paths) media.Index(path);
         foreach (var row in rows) ExportDetail(row, key => key, media.Index);
         return media;
     }
@@ -102,6 +118,7 @@ public sealed partial class SqliteConversationStore
         private readonly Dictionary<string, (SyncBlob File, DateTime Modified)> entries = new(MediaComparer);
         private readonly Dictionary<string, SyncBlob> digests = new(StringComparer.Ordinal);
         private long bytes;
+        private readonly HashSet<string> checkedPaths = new(MediaComparer);
         public string Directory { get; } = directory;
         public bool AllowPending { get; } = allowPending;
 
@@ -146,9 +163,11 @@ public sealed partial class SqliteConversationStore
         {
             CheckMedia(entries.TryGetValue(path, out var entry));
             if (AllowPending && entry.File.Path == "") return entry.File;
+            if (checkedPaths.Contains(path)) return entry.File;
             CheckMediaPath(path, Directory);
             var file = new FileInfo(path);
             CheckMedia(file.Length == entry.File.Size && file.LastWriteTimeUtc == entry.Modified);
+            checkedPaths.Add(path);
             return entry.File;
         }
     }
@@ -159,6 +178,8 @@ public sealed partial class SqliteConversationStore
         private long total;
         public IReadOnlyList<SyncBlob>? Manifest => files.Count == 0 ? null :
             files.Values.OrderBy(file => file.Hash, StringComparer.Ordinal).ToArray();
+
+        public List<FileSlot>? Recording { get; set; }
 
         public string Map(string path) => Map(path, null);
 
@@ -178,7 +199,9 @@ public sealed partial class SqliteConversationStore
                 total += Math.Max(0, file.Size) - Math.Max(0, previous?.Size ?? 0);
                 CheckMedia(files.Count <= 1024 && total <= SyncTotalLimit);
             }
-            return MediaPrefix + file.Hash;
+            var reference = MediaPrefix + file.Hash;
+            Recording?.Add(new(path, reference));
+            return reference;
         }
     }
 
@@ -222,6 +245,8 @@ public sealed partial class SqliteConversationStore
             }
         }
 
+        public bool CanRepair { get; private set; }
+
         internal void Prepare()
         {
             foreach (var blob in offered.Values)
@@ -234,6 +259,7 @@ public sealed partial class SqliteConversationStore
                     path = Path.Combine(media.Directory, "sync", Guid.NewGuid().ToString("N") + ".pending");
                     media.Pending(path, blob);
                 }
+                else CanRepair = true;
                 local.Add(blob.Hash, path ?? Copy(blob));
             }
         }
