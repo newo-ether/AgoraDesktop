@@ -22,6 +22,22 @@ CRDT state, persistence, projection and [logical join cases](sync-library-cases.
 Existing pairs start with all categories off. See the [implementation and
 qualification record](sync-library-implementation.md).
 
+## Filo Remote session acceptance (2026-12-26)
+
+Make Agora Desktop the most complete native Remote integration. Users select it
+in the Filo installer and confirm once. The installed integration attaches to
+the already running desktop and its existing conversations. Preserve normal
+launch, local controls, execution ownership, settings and session data through
+install, update, reconnect and removal. Desktop remains usable without Filo.
+
+Reuse the desktop runtime, its native state and action guards. Expose operations
+through the common Filo capabilities and session protocol so Android can use
+the normal Remote UI, including supported buttons below each model response.
+Keep this separate from Sync Chat consent and ownership. Validate both directions
+in a real current desktop session. Include streaming, tool use, interactions,
+message actions, model controls, cancellation and reconnection. Distinguish
+native tests from fixture coverage and document gaps before claiming parity.
+
 ## Source size
 
 Keep each handwritten C# and AXAML file, including tests, at or below 800 physical
