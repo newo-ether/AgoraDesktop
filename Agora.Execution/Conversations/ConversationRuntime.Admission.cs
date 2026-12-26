@@ -82,10 +82,10 @@ public sealed partial class ConversationRuntime
                     : [new StoredMessage(modelId, ConversationId, request.ParentMessageId, runId, 0, StoredMessageRole.Model,
                         StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}"))]
             };
-            if (batch != null && batch.Any(g => g.HasSource))
+            if (batch != null && batch.Any(g => g.HasSource || g.RemoteClientId != null))
             {
                 // Android QueuedGuidanceDrainExecutor: every queued send keeps its own bubble, so a
-                // message with a source keeps its origin instead of being merged into another.
+                // message keeps its origin and its remote acknowledgement across a merged batch.
                 var parent = request.ParentMessageId;
                 var rows = new List<StoredMessage>();
                 foreach (var item in batch)

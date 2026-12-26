@@ -76,18 +76,7 @@ public sealed partial class DesktopRuntime
         string staged = Path.Combine(directory, "source" + Path.GetExtension(fileName));
         try
         {
-            using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
-            {
-                if (input.CanSeek && input.Length - input.Position > 20 * 1024 * 1024) throw new InvalidDataException("Attachment exceeds20MiB.");
-                var buffer = new byte[65536]; int count; long total = 0;
-                while ((count = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
-                {
-                    total += count; if (total > 20 * 1024 * 1024) throw new InvalidDataException("Attachment exceeds20MiB.");
-                    await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-                }
-                output.Flush(flushToDisk: true);
-            }
-            token.ThrowIfCancellationRequested();
+            await CopyDraftSourceAsync(input, staged, token).ConfigureAwait(false);
             var item = new DraftAttachment(id, fileName, staged, asFile ? staged : null,
                 asFile ? "ready" : "processing", Type: type, AsFile: asFile);
             if (Store.TryUpdateComposerDraft(owner, epoch.Value,
@@ -113,30 +102,11 @@ public sealed partial class DesktopRuntime
             {
                 try
                 {
-                    if (item.Type is "pdf" or "video")
+                    var prepared = await PrepareDraftSourceAsync(item, draftImportsStop.Token).ConfigureAwait(false);
+                    Publish(current => current with
                     {
-                        var prepared = await NativeDraftMediaProcessor.PrepareAsync(item, draftImportsStop.Token, ModelImagePolicy.From(Settings.Read().Element)).ConfigureAwait(false);
-                        Publish(current => current with { Attachments = current.Attachments.Select(value => value.Id == item.Id ? prepared : value).ToArray() });
-                    }
-                    else if (item.Type == "file")
-                    {
-                        using var reader = new StreamReader(item.StagedPath, Encoding.UTF8, detectEncodingFromByteOrderMarks:true);
-                        var text = new StringBuilder(); var buffer = new char[8192];
-                        while (text.Length < 500_000)
-                        {
-                            int count = await reader.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, 500_000 - text.Length)), draftImportsStop.Token).ConfigureAwait(false);
-                            if (count == 0) break;
-                            text.Append(buffer, 0, count);
-                        }
-                        Publish(current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
-                            ? value with { Path=item.StagedPath,Text=text.ToString(),State="ready",Error=null } : value).ToArray() });
-                    }
-                    else
-                    {
-                        var prepared = await imagePreparer!(item.StagedPath,Path.GetDirectoryName(item.StagedPath)!,draftImportsStop.Token).ConfigureAwait(false);
-                        Publish(current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
-                            ? value with { Path=prepared.Path,State="ready",Error=null } : value).ToArray() });
-                    }
+                        Attachments = current.Attachments.Select(value => value.Id == item.Id ? prepared : value).ToArray()
+                    });
                 }
                 catch (OperationCanceledException) when (draftImportsStop.IsCancellationRequested)
                 {
@@ -217,35 +187,7 @@ public sealed partial class DesktopRuntime
                 throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
             return prepared;
         }).ToArray();
-        var images = new JsonArray(); var metadata = new JsonArray();
-        foreach (var item in ready)
-        {
-            var meta = new JsonObject { ["type"] = item.Type, ["file_name"] = item.FileName, ["storage"] = "app_private" };
-            if (item.AsFile)
-            {
-                if (configuration.ToolsDisabled || !CanLinkAttachments(conversationId) ||
-                    !SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(Paths.Root, "media")))
-                    throw new InvalidOperationException("Attachment file unavailable.");
-                meta["originalUri"] = item.StagedPath;
-                meta["file_size"] = new FileInfo(item.StagedPath).Length;
-            }
-            else if (item.Type == "file") meta["text_content"] = item.Text;
-            else
-            {
-                meta["image_index"] = images.Count;
-                if (item.Type is "pdf" or "video")
-                {
-                    var artifacts = item.Artifacts ?? throw new InvalidDataException("Prepared media artifacts are missing.");
-                    if (artifacts.Count == 0) throw new InvalidDataException("Prepared media artifacts are empty.");
-                    foreach (string path in artifacts) images.Add(path);
-                    meta["page_count"] = artifacts.Count; meta["originalUri"] = item.StagedPath;
-                    if (item.Type == "pdf") meta["page_indices"] = JsonSerializer.SerializeToNode(item.SelectedPages);
-                    else { meta["video_duration_ms"] = item.DurationMs; meta["frame_count"] = artifacts.Count; meta["interval_ms"] = item.IntervalMs; }
-                }
-                else images.Add(item.Path);
-            }
-            metadata.Add(meta);
-        }
+        var (images, metadata) = ComposerAttachmentPayload(conversationId, configuration, ready);
         if (voice is not null)
         {
             if (string.IsNullOrWhiteSpace(voice.Transcript) || !string.IsNullOrWhiteSpace(frozen.Text))

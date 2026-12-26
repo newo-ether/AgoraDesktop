@@ -54,6 +54,24 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    // A remote send has no desktop draft. Recheck the entire import against
+    // the admitted graph and mailbox once, including partial failures.
+    public void EndRemotePreparation(IReadOnlyList<string> sources)
+    {
+        if (sources.Count == 0) return;
+        lock (gate)
+        {
+            var unused = new HashSet<string>(MediaComparer);
+            foreach (var source in sources)
+            {
+                if (!activeImports.Remove(source)) continue;
+                deferredImports.Remove(source);
+                unused.Add(source);
+            }
+            ReclaimMedia(unused);
+        }
+    }
+
     private static void AddPath(HashSet<string> paths, string? path)
     {
         if (path is not null && Path.IsPathFullyQualified(path))

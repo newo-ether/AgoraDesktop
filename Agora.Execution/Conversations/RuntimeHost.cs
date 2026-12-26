@@ -35,6 +35,12 @@ public sealed partial class RuntimeHost : IAsyncDisposable
         }
     }
 
+    internal Task<QueuedMessage[]> ReadManualQueueAsync(string id)
+    {
+        lock (gate)
+            return sessions.TryGetValue(id, out var session) ? session.ReadManualQueueAsync() : Task.FromResult<QueuedMessage[]>([]);
+    }
+
     public ConversationRuntime OpenConversation(string conversationId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);

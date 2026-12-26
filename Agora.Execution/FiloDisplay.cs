@@ -7,13 +7,35 @@ internal sealed partial class FiloSession
 {
     private sealed record Part(int Slot, string Text, object? Activity = null, bool Error = false);
 
+    internal static object ToolActivity(JsonElement segment, long durationMs, StoredMessageStatus status)
+    {
+        var tool = ToolLabels.Resolve(segment);
+        var state = tool.State switch
+        {
+            "FAILED" or "TIMED_OUT" => "failed",
+            "STOPPED" => "stopped",
+            "COMPLETED" or "EMPTY" => "succeeded",
+            _ when status == StoredMessageStatus.Stopped => "stopped",
+            _ when status == StoredMessageStatus.Error => "failed",
+            _ when status == StoredMessageStatus.Success => "succeeded",
+            _ => "running"
+        };
+        var detail = tool.RawResult ?? tool.RawStructuredResult ?? tool.RawTextResult;
+        return new
+        {
+            type = "tool", toolName = tool.Name, state, durationMs, arguments = tool.RawArguments ?? "",
+            result = state == "running" ? tool.LiveOutput ?? detail ?? "" : detail ?? tool.ErrorMessage ?? ""
+        };
+    }
+
     // Preserve interleaved answer and tool segments in native order. A visible
     // tool reference is expanded by ResolveDisplayMessage, never by exposing
     // the hidden provider request or its side-chain messages.
-    private static IEnumerable<object> Project(StoredMessage row, JsonObjectPayload? patch,
+    private IEnumerable<object> Project(StoredMessage row, JsonObjectPayload? patch,
         Actions? actions, string? modelName)
     {
         var user = row.Role == StoredMessageRole.User;
+        var files = user ? HistoryFiles(row) : null;
         var payload = (patch ?? row.Payload).Element;
         string? compact = row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row.Status switch
         {
@@ -37,10 +59,7 @@ internal sealed partial class FiloSession
                 switch (Text(segment, "type"))
                 {
                     case "tool" or "hosted_tool":
-                        string result = Text(segment, "toolResult") ?? "";
-                        parts.Add(new(slot, "", new { type = "tool", toolName = Text(segment, "toolName") ?? "Tool",
-                            arguments = Text(segment, "toolArgs") ?? "", result, durationMs,
-                            state = Text(segment, "toolState") ?? (patch == null || result.Length > 0 ? "succeeded" : "running") }));
+                        parts.Add(new(slot, "", ToolActivity(segment, durationMs, row.Status)));
                         break;
                     case "thought" when content.Length > 0:
                         parts.Add(new(slot, content, new { type = "thought", durationMs }));
@@ -67,6 +86,8 @@ internal sealed partial class FiloSession
                 role = user ? "user" : "assistant", error = part.Error || row.Role == StoredMessageRole.Error,
                 clientId = user ? Text(payload, "filoClientId") : null,
                 part.Text, part.Activity, compaction = compact,
+                attachmentNames = files?.Names, imageLinks = files?.Images.Select(f => f.Reference),
+                artifacts = files?.Downloads.Select(f => new { f.Name, f.Mime, f.Reference }),
                 actions = i == parts.Count - 1 ? actions : null
             };
         }

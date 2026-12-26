@@ -122,6 +122,22 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                 ct.ThrowIfCancellationRequested();
                 if (!StillEnabled()) continue;
                 using var json = JsonDocument.Parse(bytes);
+                if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                    json.RootElement.TryGetProperty("op", out var operation) &&
+                    operation.ValueKind == JsonValueKind.String && operation.GetString() == "attachment")
+                {
+                    Stream content;
+                    try { content = session.OpenAttachment(json.RootElement); }
+                    catch (Exception) { continue; }
+                    await using (content)
+                    {
+                        if (!StillEnabled()) continue;
+                        timeout.CancelAfter(TimeSpan.FromSeconds(90));
+                        await WriteReplyAsync(stream, JsonSerializer.SerializeToUtf8Bytes(new { size = content.Length }), ct);
+                        await content.CopyToAsync(stream, ct);
+                    }
+                    continue;
+                }
                 byte[] data;
                 try
                 {
@@ -131,15 +147,21 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                 catch (Exception) { data = "{\"refused\":true}"u8.ToArray(); }
                 if (data.Length > 8 * 1024 * 1024 || !StillEnabled()) continue;
                 timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                BinaryPrimitives.WriteInt32LittleEndian(size, data.Length);
-                await stream.WriteAsync(size, ct);
-                await stream.WriteAsync(data, ct);
+                await WriteReplyAsync(stream, data, ct);
             }
             catch (OperationCanceledException) { }
             catch (IOException) { if (!token.IsCancellationRequested) await Task.Delay(250); }
             catch (UnauthorizedAccessException) { if (!token.IsCancellationRequested) await Task.Delay(250); }
             catch (JsonException) { }
         }
+    }
+
+    private static async Task WriteReplyAsync(Stream stream, byte[] data, CancellationToken token)
+    {
+        byte[] size = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(size, data.Length);
+        await stream.WriteAsync(size, token);
+        await stream.WriteAsync(data, token);
     }
 
     public async ValueTask DisposeAsync()

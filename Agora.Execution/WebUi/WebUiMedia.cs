@@ -158,7 +158,7 @@ internal sealed partial class WebBrowserSession
         return null;
     }
 
-    private static List<JsonElement> AttachmentMetadata(StoredMessage row)
+    internal static List<JsonElement> AttachmentMetadata(StoredMessage row)
     {
         var metadata = new List<JsonElement>();
         if (Text(row.Payload.Element, "attachmentMeta") is { Length: > 0 } json)

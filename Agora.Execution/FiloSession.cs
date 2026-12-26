@@ -10,9 +10,11 @@ internal sealed partial class FiloSession : IDisposable
     private readonly DesktopRuntime runtime;
     private readonly SemaphoreSlim mutations = new(1, 1);
     private readonly ConcurrentDictionary<string, StreamingCheckpointUpdate> streaming = new();
-    internal FiloSession(DesktopRuntime runtime)
+    private readonly string? uploadDirectory;
+    internal FiloSession(DesktopRuntime runtime, string? uploadDirectory = null)
     {
         this.runtime = runtime;
+        this.uploadDirectory = uploadDirectory;
         runtime.StreamingCheckpoint += Update;
     }
 
@@ -55,6 +57,8 @@ internal sealed partial class FiloSession : IDisposable
         return new
         {
             agents = string.IsNullOrEmpty(cursor) ? Agents(id) : null,
+            queued = string.IsNullOrEmpty(cursor) ? (await runtime.Host.ReadManualQueueAsync(id))
+                .Select(item => new { item.Id, clientId = item.ClientId ?? "", item.Text, item.AttachmentCount }).ToArray() : null,
             nextCursor = start > 0 ? rows[start].Id : null,
             messages = rows.Skip(start).Take(end - start).SelectMany(row =>
             {
@@ -105,6 +109,10 @@ internal sealed partial class FiloSession : IDisposable
         await mutations.WaitAsync(token);
         try
         {
+            using var files = op is "create-files" or "send-files"
+                ? await FiloUploads.OpenAsync(command, uploadDirectory, token) : null;
+            if (files != null) op = op == "create-files" ? "create" : "send";
+            else if (command.TryGetProperty("uploadIds", out _)) throw new InvalidDataException();
             var graph = op == "create" ? null : Existing();
             if (op == "answer") return await AnswerAsync(graph!, command);
             if (op == "message-action") return await MessageActionAsync(graph!, command, token);
@@ -136,8 +144,9 @@ internal sealed partial class FiloSession : IDisposable
             {
                 var options = runtime.ReadContextOptions();
                 var compact = runtime.CompactConfiguration(config, options.Model, options.PreserveSystemPrompt);
-                if (await runtime.CompactAsync(id, compact, options.RetainCount, options.Prompt, options.PreserveSystemPrompt, token) == null)
-                    throw new InvalidOperationException();
+                token.ThrowIfCancellationRequested();
+                var run = await runtime.CompactAsync(id, compact, options.RetainCount, options.Prompt, options.PreserveSystemPrompt);
+                if (run == null || !await run.Acceptance) throw new InvalidOperationException();
                 return new { accepted = true };
             }
             if (op is not ("send" or "create")) throw new InvalidOperationException();
@@ -155,8 +164,10 @@ internal sealed partial class FiloSession : IDisposable
             if (graph?.Messages.Any(m => m.Role == StoredMessageRole.User &&
                 Text(m.Payload.Element, "filoClientId") == client) == true) throw new InvalidOperationException();
             var patchForDraft = graph == null ? FiloModelOptions.Read(config, runtime.ReadThinkingOptions()).Patch(command) : null;
-            var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft);
-            return new { clientId = client, turnId = receipt, session = Row(Existing().Conversation) };
+            var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft, files);
+            if (receipt.Queued) return new { clientId = client, kind = "submitted_observed", state = "submitted",
+                messageId = receipt.QueueId, turnId = "" };
+            return new { clientId = client, turnId = receipt.Run!.Identity.RunId, session = Row(Existing().Conversation) };
         }
         finally { mutations.Release(); }
     }
@@ -164,22 +175,30 @@ internal sealed partial class FiloSession : IDisposable
 
 public sealed partial class DesktopRuntime
 {
-    internal async Task<string> SendRemoteAsync(string id, string text, string client,
-        OpenAiChatConfiguration config, bool existing, CancellationToken token, JsonObject? initial = null)
+    internal async Task<SendReceipt> SendRemoteAsync(string id, string text, string client,
+        OpenAiChatConfiguration config, bool existing, CancellationToken token, JsonObject? initial = null, FiloUploads? files = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var input = new JsonObjectPayload(JsonSerializer.Serialize(new { text, filoClientId = client }));
+        if (files == null) ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var staged = new List<string>();
         bool draft = !existing && initial is { Count: > 0 };
         if (draft && !draftControls.TryAdd(id, initial!)) throw new InvalidOperationException();
         try
         {
-            var request = BuildRequest(id, input, config, null);
-            if (existing != (request.NewConversation == null)) throw new InvalidOperationException();
-            var run = await generation.SendAsync(Host.OpenConversation(id), request, ResolveInstructions(config, id),
-                token, Tools(id, config)) ?? throw new InvalidOperationException();
-            if (!await run.Acceptance) throw new InvalidOperationException();
-            return run.Identity.RunId!;
+            var input = await RemoteInputAsync(id, config, files, text, staged, token);
+            token.ThrowIfCancellationRequested();
+            // Once admitted the desktop owns this run, even across a remote disconnect.
+            var receipt = await SendChatInputAsync(id, input, config, null, CancellationToken.None, remote: new(client, existing));
+            if (receipt.Queued)
+            {
+                if (!existing || string.IsNullOrEmpty(receipt.QueueId)) throw new InvalidOperationException();
+            }
+            else if (receipt.Run == null || !await receipt.Run.Acceptance) throw new InvalidOperationException();
+            return receipt;
         }
-        finally { if (draft) draftControls.TryRemove(new(id, initial!)); }
+        finally
+        {
+            if (draft) draftControls.TryRemove(new(id, initial!));
+            Store.EndRemotePreparation(staged);
+        }
     }
 }

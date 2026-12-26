@@ -32,6 +32,61 @@ public sealed class FiloSessionTests
     }
 
     [Fact]
+    public async Task QueuedInputsKeepDistinctClientReceiptsAcrossReconnectAndBatchedAdmission()
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        var token = limit.Token;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new LoopbackProviderServer(async (stream, cancellation) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, cancellation);
+            await release.Task.WaitAsync(cancellation);
+            await LoopbackProviderServer.WriteAsync(stream, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", cancellation);
+        });
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, server.Endpoint.GetLeftPart(UriPartial.Authority), false, ["a"]));
+        runtime.SetEnabledModels([new("Relay", "a")]);
+        JsonElement Send(string id, string client) => JsonSerializer.SerializeToElement(new { op = "send", id, clientId = client, text = "same content" });
+        string id;
+        using (var initial = new FiloSession(runtime))
+        using (var connection = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            await initial.DispatchAsync(JsonSerializer.SerializeToElement(new { op = "create", clientId = "first", text = "hello", model = "Relay:a" }), connection.Token);
+            await server.NextRequestAsync(token);
+            id = Assert.Single(runtime.ReadChatCatalog()).Id;
+            runtime.WriteComposerText(id, "ongoing draft");
+            foreach (var client in new[] { "second", "third" })
+            {
+                var receipt = JsonSerializer.SerializeToElement(await initial.DispatchAsync(Send(id, client), connection.Token), JsonSerializerOptions.Web);
+                Assert.Equal("submitted", receipt.GetProperty("state").GetString());
+                Assert.Equal("", receipt.GetProperty("turnId").GetString());
+                Assert.False(string.IsNullOrEmpty(receipt.GetProperty("messageId").GetString()));
+            }
+            await connection.CancelAsync();
+        }
+        using var next = new FiloSession(runtime);
+        async Task<JsonElement> Page() => JsonSerializer.SerializeToElement(await next.DispatchAsync(
+            JsonSerializer.SerializeToElement(new { op = "page", id }), token), JsonSerializerOptions.Web);
+        try
+        {
+            var pending = (await Page()).GetProperty("queued");
+            Assert.Equal(new[] { "second", "third" }, pending.EnumerateArray().Select(q => q.GetProperty("clientId").GetString()));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => next.DispatchAsync(Send(id, "second"), token));
+            Assert.Single(runtime.ReadGeneratingConversations());
+        }
+        finally { release.TrySetResult(); }
+        var request = await server.NextRequestAsync(token);
+        Assert.Contains("same content", request.Body);
+        var page = await Page();
+        Assert.Empty(page.GetProperty("queued").EnumerateArray());
+        Assert.Equal(new[] { "first", "second", "third" }, page.GetProperty("messages").EnumerateArray()
+            .Where(m => m.GetProperty("role").GetString() == "user").Select(m => m.GetProperty("clientId").GetString()));
+        Assert.Equal("ongoing draft", runtime.ReadComposerDraft(id).Text);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => next.DispatchAsync(Send(id, "third"), token));
+    }
+
+    [Fact]
     public async Task RemoteReadsTheOriginalChatAndCannotStopAReplacementRun()
     {
         var token = TestContext.Current.CancellationToken;
@@ -46,7 +101,7 @@ public sealed class FiloSessionTests
         Assert.Null(FiloRemoteServer.TryStart(runtime));
         using var session = new FiloSession(runtime);
         var model = new OpenAiChatConfiguration(server.Endpoint, "qwen3.8-max");
-        var turn = await runtime.SendRemoteAsync("c", "hello", "client", model, false, token);
+        var turn = (await runtime.SendRemoteAsync("c", "hello", "client", model, false, token)).Run!.Identity.RunId;
         try
         {
             await server.NextRequestAsync(token);

@@ -1,12 +1,31 @@
 using System.Text.Json;
 using Agora.Execution;
 using Agora.Providers;
+using Agora.Storage;
 using Xunit;
 
 namespace Agora.Runtime.Tests;
 
 public sealed class FiloInteractionTests
 {
+    [Theory]
+    [InlineData("calling", "running")]
+    [InlineData("searching", "running")]
+    [InlineData("in_progress", "running")]
+    [InlineData("completed", "succeeded")]
+    [InlineData("empty", "succeeded")]
+    [InlineData("timed_out", "failed")]
+    [InlineData("cancelled", "stopped")]
+    public void HostedToolStatesUseTheRemoteVocabulary(string wire, string expected)
+    {
+        var tool = JsonSerializer.SerializeToElement(new { type = "hosted_tool", toolName = "web_search",
+            toolState = wire, toolArgs = new { query = "facts" }, toolProgress = "fetching" });
+        var value = JsonSerializer.SerializeToElement(FiloSession.ToolActivity(tool, 33, StoredMessageStatus.Sending));
+        Assert.Equal(expected, value.GetProperty("state").GetString());
+        Assert.Contains("facts", value.GetProperty("arguments").GetString());
+        if (expected == "running") Assert.Equal("fetching", value.GetProperty("result").GetString());
+    }
+
     [Fact]
     public async Task GrantsNameOneLiveShellAndACompleteQuestionSet()
     {

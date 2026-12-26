@@ -45,9 +45,10 @@ internal sealed partial class FiloSession
                 return new { accepted = true, sessionId = fork.Id };
             case "edit" when grant.Edit:
             case "regenerate" when grant.Regenerate:
+                token.ThrowIfCancellationRequested();
                 var run = action == "edit"
-                    ? await runtime.EditMessageAsync(id, target, Text(command, "text")!, config!, token, version)
-                    : await runtime.RegenerateAsync(id, target, config!, token, version);
+                    ? await runtime.EditMessageAsync(id, target, Text(command, "text")!, config!, CancellationToken.None, version)
+                    : await runtime.RegenerateAsync(id, target, config!, CancellationToken.None, version);
                 if (run == null || !await run.Acceptance) throw new InvalidOperationException();
                 return new { accepted = true, turnId = run.Identity.RunId };
             case "delete" when grant.Delete:

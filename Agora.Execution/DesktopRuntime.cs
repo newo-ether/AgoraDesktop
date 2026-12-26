@@ -127,7 +127,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     }
 
     private async Task<SendReceipt> SendChatInputAsync(string id, JsonObjectPayload input, OpenAiChatConfiguration selected,
-        DraftConsumption? consumption, CancellationToken token, VoiceAdmission? voice = null)
+        DraftConsumption? consumption, CancellationToken token, VoiceAdmission? voice = null,
+        RemoteInputIdentity? remote = null)
     {
         // Queue items carry input. Resolve the request and its worker together at mailbox claim,
         // so changing model or tools never redirects an in-flight Run or reuses an old key.
@@ -142,13 +143,14 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         PreparedGuidance Build(JsonObjectPayload batch)
         {
             var config = Current();
-            return generation.Prepare(BuildRequest(id, batch, config, null, consumption),
-                ResolveInstructions(config, id), Tools(id, config));
+            var request = BuildRequest(id, batch, config, null, consumption);
+            if (remote != null && remote.Existing != (request.NewConversation == null)) throw new InvalidOperationException();
+            return generation.Prepare(request, ResolveInstructions(config, id), Tools(id, config));
         }
 
         var receipt = await Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
-            requiresExistingHistory: true, voice: voice).ConfigureAwait(false);
+            requiresExistingHistory: true, voice: voice, remote: remote).ConfigureAwait(false);
         // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
         // user input increments the sent-message counter that gates the rating prompt.
         if (receipt.Run is not null || receipt.Queued) IncrementMessagesSent();

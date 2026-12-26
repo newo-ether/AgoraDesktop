@@ -4,7 +4,12 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed record QueuedMessage(string Id, string Text, int AttachmentCount);
+internal sealed record RemoteInputIdentity(string ClientId, bool Existing);
+
+public sealed record QueuedMessage(string Id, string Text, int AttachmentCount)
+{
+    internal string? ClientId { get; init; }
+}
 
 public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
 {
@@ -25,6 +30,7 @@ public sealed partial class ConversationRuntime
         public VoiceAdmission? Voice { get; init; }
         public string? SourceKind => Input.Element.TryGetProperty("source", out var source) &&
             source.ValueKind == JsonValueKind.String ? MessageSource.Decode(source.GetString())?.Kind : null;
+        public string? RemoteClientId => ClientOf(Input);
         public bool HasSource => SourceKind is not null;
         public bool IsAgentInput => SourceKind == MessageSource.SubagentKind;
         public string? ChildId { get; init; }
@@ -39,7 +45,7 @@ public sealed partial class ConversationRuntime
                 int items = document.RootElement.GetProperty("items").GetArrayLength();
                 if (items > 0) count = items;
             }
-            return new(Id, input.GetProperty("text").GetString() ?? "", count);
+            return new(Id, input.GetProperty("text").GetString() ?? "", count) { ClientId = RemoteClientId };
         }
     }
 
@@ -56,6 +62,14 @@ public sealed partial class ConversationRuntime
 
     public Task<QueuedMessage[]> ReadQueueAsync() => InvokeAsync(() =>
         guidance.Where(item => !item.SkipPreparation && !item.Preparing).Select(item => item.Preview()).ToArray());
+
+    internal Task<QueuedMessage[]> ReadManualQueueAsync() => InvokeAsync(() =>
+        guidance.Where(item => !item.SkipPreparation && !item.Preparing && !item.HasSource)
+            .Select(item => item.Preview()).ToArray());
+
+    private static string? ClientOf(JsonObjectPayload payload) =>
+        payload.Element.TryGetProperty("filoClientId", out var client) && client.ValueKind == JsonValueKind.String
+            ? client.GetString() : null;
 
     public Task<bool> RemoveQueuedAsync(string id) => InvokeAsync(() =>
     {
@@ -95,13 +109,30 @@ public sealed partial class ConversationRuntime
 
     internal Task<SendReceipt> SendOrQueueBatchAsync(JsonObjectPayload input,
         Func<JsonObjectPayload, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare, CancellationToken token,
-        bool requiresExistingHistory = false, VoiceAdmission? voice = null)
+        bool requiresExistingHistory = false, VoiceAdmission? voice = null, RemoteInputIdentity? remote = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(build);
         UserInputPayload.Validate(input);
+        if (remote != null)
+        {
+            // The receipt is trusted transport metadata, never an input field supplied by the composer.
+            ArgumentException.ThrowIfNullOrWhiteSpace(remote.ClientId);
+            var value = System.Text.Json.Nodes.JsonNode.Parse(input.Json)!.AsObject();
+            value["filoClientId"] = remote.ClientId;
+            input = new JsonObjectPayload(value.ToJsonString());
+        }
         return InvokeAsync(() =>
         {
+            if (remote != null)
+            {
+                var graph = store.ReadSnapshot(ConversationId);
+                bool Duplicate(StoredMessage m) => m.Role == StoredMessageRole.User && ClientOf(m.Payload) == remote.ClientId;
+                if (remote.Existing != (graph != null) || graph?.Messages.Any(Duplicate) == true ||
+                    guidance.Any(g => g.RemoteClientId == remote.ClientId) || ownedRun?.Messages.Any(Duplicate) == true ||
+                    !remote.Existing && (state is not RunState.Idle || guidance.Count != 0))
+                    throw new InvalidOperationException();
+            }
             blockAutomaticGuidance = false;
             // A fresh chat has no context to compact. Admit its first turn directly
             // so the caller can await durable acceptance before switching owners.
