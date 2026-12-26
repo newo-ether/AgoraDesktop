@@ -11,6 +11,14 @@ namespace AgoraDesktop;
 // Decode off the UI thread; detached/replaced occurrences never publish stale bitmaps.
 internal sealed class WebAttachmentImage : Grid
 {
+    // Image normally arranges to zero without a source. The parent already
+    // reserved the viewport, so keep it through loading, failure and retry.
+    private sealed class PreviewImage : Image
+    {
+        protected override Size ArrangeOverride(Size finalSize) =>
+            Source is null ? finalSize : base.ArrangeOverride(finalSize);
+    }
+
     private readonly string _path, _root;
     private readonly Func<Task<string?>>? _snapshot;
     public string? LoadedPath => IsImageLoaded ? _loadedPath : null;
@@ -32,7 +40,10 @@ internal sealed class WebAttachmentImage : Grid
         _path = path; _root = root; _full = full; _managed = managedPresentation; _toolPreview = toolPreview;
         _snapshot = snapshot;
         ClipToBounds = true;
-        _image = new Image { Name = full ? "AttachmentFullImage" : "AttachmentThumbnailImage", Stretch = full || (toolPreview && !squareCrop) ? Stretch.Uniform : Stretch.UniformToFill, Opacity = 0 };
+        _image = toolPreview ? new PreviewImage() : new Image();
+        _image.Name = full ? "AttachmentFullImage" : "AttachmentThumbnailImage";
+        _image.Stretch = full || (toolPreview && !squareCrop) ? Stretch.Uniform : Stretch.UniformToFill;
+        _image.Opacity = 0;
         if (!reduced && !_managed) _image.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }];
         Children.Add(_image);
         _status = full ? new WebCircularProgress(18, 3, reduced) { Foreground = Brushes.White } :
@@ -94,7 +105,7 @@ internal sealed class WebAttachmentImage : Grid
                 Width = _full || _toolPreview ? 32 : 24, Height = _full || _toolPreview ? 32 : 24,
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
             if (_full) icon.Foreground = Brushes.White;
-            if (_toolPreview) icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Error"));
+            if (_toolPreview) icon.Foreground = Brushes.Gray;
             Children.Add(icon); Completed?.Invoke(false);
         }
     }

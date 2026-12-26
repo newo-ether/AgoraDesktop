@@ -78,7 +78,9 @@ internal sealed partial class WindowTests
             if (width < 300)
                 foreach (var text in Texts()) { text.FontSize = 23; text.LineHeight = 32; }
             var initial = Layout();
+            WebAttachmentImage Preview() => Slots()[0].GetVisualDescendants().OfType<WebAttachmentImage>().Single();
             Check(requests.SequenceEqual([0, 1]) && initial.Length == 3 &&
+                Preview().Bounds.Size == initial[1].Size &&
                 initial.Skip(1).All(rect => rect.Width == rect.Height && rect.Width == Math.Min(300, view.Bounds.Width)),
                 $"{width}px duplicate Markdown pictures reserve square slots before loading");
             async Task Wait(Func<bool> condition)
@@ -107,10 +109,19 @@ internal sealed partial class WindowTests
             await Wait(() => Slots()[0].Failed);
             var broken = Layout();
             Check(Slots()[0].Failed, "An unavailable source shows a retryable failure");
+            var preview = Preview();
+            var icon = preview.Children.OfType<WebIcon>().Single(x => x.Name == "AttachmentFailedIcon");
+            var image = preview.Children.OfType<Image>().Single();
+            Check(preview.Bounds.Size == broken[1].Size && preview.Bounds.Height == Math.Min(300, view.Bounds.Width) &&
+                image.Bounds.Height == preview.Bounds.Height && icon.Bounds.Height == 32,
+                $"{width}px missing picture keeps the entire viewport (slot {broken[1].Size}, preview {preview.Bounds.Size}, image {image.Bounds.Size}, icon {icon.Bounds.Size})");
+            Check(icon.Foreground is Avalonia.Media.ISolidColorBrush ink && ink.Color == Avalonia.Media.Colors.Gray,
+                $"{width}px missing picture has a neutral gray icon");
             Slots()[0].GetVisualDescendants().OfType<Button>().Single()
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Wait(() => Slots()[0].LoadedPath != null);
-            Check(attempts == 2 && Slots()[0].LoadedPath == file && broken.SequenceEqual(Layout()),
+            Check(attempts == 2 && Slots()[0].LoadedPath == file && broken.SequenceEqual(Layout()) &&
+                Preview().Bounds.Size == broken[1].Size && !Preview().Children.OfType<WebIcon>().Any(),
                 "Retry loads a real image without changing the reserved rectangle");
 
             void Tap(WebSearchText text, bool drag = false, int index = 0)

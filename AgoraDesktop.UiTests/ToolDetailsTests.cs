@@ -72,6 +72,8 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Lookup<Button>("ToolImage") is { IsHitTestVisible: true }, "loaded in-sheet tool image");
         var buttons = Find<StackPanel>("ToolDetailImages").GetVisualDescendants().OfType<Button>().Where(b => b.Name == "ToolImage").ToArray();
         Check(buttons.Length == 2 && !buttons[1].IsHitTestVisible, "missing artifact disabled without losing image indices");
+        Check(buttons[1].Bounds.Height > 0 && buttons[1].Bounds.Size == buttons[0].Bounds.Size,
+            "missing generated image preserves the same square as the loaded preview");
         Check(buttons[0].Bounds.Width > 150 && Math.Abs(buttons[0].Bounds.Width - buttons[0].Bounds.Height) < 1,
             "generated image uses a full-width square");
         Check(Lookup<Control>("UserAttachments") == null, "sheet uses tool media instead of user attachment strip");

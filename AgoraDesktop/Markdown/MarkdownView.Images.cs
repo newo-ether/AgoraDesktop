@@ -97,6 +97,7 @@ internal sealed class MarkdownImageSlot : Decorator
         {
             Name = "MarkdownImage", Padding = default, MinWidth = 0, MinHeight = 0,
             CornerRadius = new CornerRadius(16), HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
             ClipToBounds = true, Content = _frame
         };

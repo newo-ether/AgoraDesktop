@@ -36,7 +36,8 @@ public partial class MainWindow
                 var button = new MaterialButton
                 {
                     Name = "ToolImage", Padding = default, MinHeight = 0, MinWidth = 0, CornerRadius = new CornerRadius(12),
-                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     VerticalContentAlignment = VerticalAlignment.Stretch, ClipToBounds = true, IsHitTestVisible = false, Focusable = false
                 };
                 AutomationProperties.SetName(button, label);

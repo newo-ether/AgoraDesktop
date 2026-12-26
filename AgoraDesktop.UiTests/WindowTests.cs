@@ -63,6 +63,12 @@ public sealed class TestApplication : Application
         {
             try
             {
+                if (Environment.GetCommandLineArgs().Contains("--markdown-media"))
+                {
+                    await WindowTests.CheckMarkdownMediaAsync();
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--chat-history"))
                 {
                     await WindowTests.CheckMessageVirtualizationAsync(desktop);
