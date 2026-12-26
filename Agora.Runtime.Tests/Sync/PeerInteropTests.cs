@@ -52,7 +52,13 @@ public sealed class PeerInteropTests
             pair = Read("pair");
             Assert.True(sync.Paired);
             Assert.Empty(sync.Shared());
-            string root = f.Seed(pair);
+            string root = f.Seed(pair, reply: "First answer ![pixel](shell://Local%20Windows/D:/pixel.png)");
+            string pixel = Path.Combine(Directory.CreateDirectory(Path.Combine(runtime.Paths.Root, "markdown-media")).FullName, "pixel.png");
+            const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+bWQAAAABJRU5ErkJggg==";
+            File.WriteAllBytes(pixel, Convert.FromBase64String(png));
+            sync.Answers!.Publish(f.Local(pair).Messages.Single(m => m.Role == Agora.Storage.StoredMessageRole.Model).Id,
+                "shell://Local%20Windows/D:/pixel.png", 1, 0, pixel);
+            Send("pixel", png);
             foreach (int category in Enumerable.Range(1, 4)) sync.Libraries!.Set(pair, category, true);
             Send("root", root);
             string chatId = f.Store.SyncConversationId(pair, root)!;
@@ -133,7 +139,15 @@ public sealed class PeerInteropTests
         Assert.Contains(reverse.Messages, m => m.Text == "手机发起的会话");
         var history = RichFixture(lab);
         Assert.True(f.Store.ApplySync(pair, history, allowPendingMedia: true));
+        var owner = f.Store.ReadSnapshot(f.Store.SyncConversationId(pair, reverse.Root)!)!.Messages
+            .Single(row => row.Payload.Element.GetProperty("text").GetString()!.StartsWith("second answer"));
+        var video = resumed.Answers!.Pull(owner.Id, "/home/agora/clip.mp4", 3, 0, CancellationToken.None);
+        Assert.Single(resumed.Answers.Page());
         Send("tree", history.Root);
+        var videoPath = Assert.IsType<string>(await video.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.Equal(Enumerable.Range(0, 833311).Select(i => (byte)(i % 239)).ToArray(), File.ReadAllBytes(videoPath));
+        Assert.Equal(videoPath, await resumed.Answers.Pull(owner.Id, "/home/agora/clip.mp4", 3, 0, CancellationToken.None));
+        Assert.Empty(resumed.Answers.Page());
         await Await("pending-file");
         string pending = Read("pending-file");
         var partial = f.Store.ExportSyncRoot(pair, pending, null, allowPendingMedia: true)!;

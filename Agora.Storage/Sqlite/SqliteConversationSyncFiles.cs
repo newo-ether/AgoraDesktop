@@ -221,6 +221,13 @@ public sealed partial class SqliteConversationStore
     }
 
     // The transport owns staged files. Only private, locally named copies enter a graph.
+    // A bounded hint for response display. Verify containment and hash again before reuse.
+    private readonly Dictionary<(string, string), string> recentMedia = [];
+    public string? RecentMedia(string root, string digest)
+    {
+        lock (gate) return recentMedia.GetValueOrDefault((root, digest));
+    }
+
     private sealed class IncomingFiles : IDisposable
     {
         private readonly SyncMediaIndex media;
@@ -305,7 +312,16 @@ public sealed partial class SqliteConversationStore
         }
 
         internal void Validate() => CheckMedia(used.Count == offered.Count);
-        internal void Published() => created.RemoveAll(retained.Contains);
+        internal void Published(SqliteConversationStore store, string root)
+        {
+            created.RemoveAll(retained.Contains);
+            foreach (var (hash, path) in local)
+            {
+                if (!retained.Contains(path)) continue;
+                if (store.recentMedia.Count >= 256) store.recentMedia.Remove(store.recentMedia.Keys.First());
+                store.recentMedia[(root, hash)] = path;
+            }
+        }
         public void Dispose()
         {
             foreach (var path in created)

@@ -38,8 +38,9 @@ public sealed partial class MarkdownMedia : IAsyncDisposable
     private readonly Dictionary<string, Task<string?>> pending = new(StringComparer.Ordinal);
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .UsePreciseSourceLocation().UsePipeTables().UseEmphasisExtras().UseAutoLinks().UseTaskLists().Build();
+    internal Sync.AnswerTransfers? Transfers { get; set; }
     private readonly ConditionalWeakTable<string, Lazy<Occurrence[]>> normal = new(), dollar = new();
-    private sealed record Occurrence(int Start, Target Image);
+    private sealed record Occurrence(int Start, Target Image, string Link);
 
     internal MarkdownMedia(DesktopRuntime runtime, HttpMessageHandler? handler = null)
     {
@@ -93,7 +94,18 @@ public sealed partial class MarkdownMedia : IAsyncDisposable
                     else
                     {
                         // No file or device I/O while holding the registry lock.
-                        current = Task.Run(() => ResolveAsync(key, conversationId, messageId, image, branch, lifetime.Token));
+                        current = Task.Run(async () =>
+                        {
+                            var files = document == "answer" ? Transfers : null;
+                            if (files != null && !File.Exists(Path.Combine(runtime.Paths.Root, "markdown-media", key + ".json")) &&
+                                await files.Pull(messageId, destination, 1, index, lifetime.Token) is { } received)
+                                return received;
+                            var path = await ResolveAsync(key, conversationId, messageId, image, branch, lifetime.Token);
+                            if (path != null) files?.Publish(messageId, destination, 1, index, path);
+                            if (path == null && files != null)
+                                return await files.Pull(messageId, destination, 1, index, lifetime.Token, fallback: true);
+                            return path;
+                        });
                         pending.Add(key, current);
                         _ = current.ContinueWith(_ => { lock (pending) pending.Remove(key); },
                             CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -133,15 +145,47 @@ public sealed partial class MarkdownMedia : IAsyncDisposable
         int cursor = 0, delta = 0;
         foreach (var image in Markdig.Markdown.Parse(mapped.Markdown, Pipeline).Descendants<LinkInline>())
         {
-            if (!image.IsImage || Parse(image.GetDynamicUrl?.Invoke() ?? image.Url) is not { } destination) continue;
+            string? link = image.GetDynamicUrl?.Invoke() ?? image.Url;
+            if (!image.IsImage || Parse(link) is not { } destination) continue;
             while (cursor < mapped.SourceMap.Length && mapped.SourceMap[cursor][0] <= image.Span.Start)
             {
                 var point = mapped.SourceMap[cursor++];
                 delta = point[1] - point[0];
             }
-            result.Add(new Occurrence(image.Span.Start + delta, destination));
+            result.Add(new Occurrence(image.Span.Start + delta, destination, link!));
         }
         return result.ToArray();
+    }
+
+    // Historical display receipts are local. Look up the requested message only,
+    // and never initiate a network or filesystem read from a peer-supplied URL.
+    internal static bool OfferedOccurrence(StoredMessage owner, string home, string slot, int kind, out string? existing)
+    {
+        existing = null;
+        var source = Document(owner, "answer");
+        if (string.IsNullOrEmpty(source)) return false;
+        if (kind != Sync.AnswerTransfers.Picture)
+        {
+            var parsed = Markdown.Parse(source, Pipeline);
+            bool Match(string? link) => IsVideo(link) && Sync.AnswerTransfers.Slot(kind, 0, link!) == slot;
+            return parsed.Descendants<LinkInline>().Any(i => Match(i.Url)) ||
+                parsed.Descendants<LeafBlock>().Any(b => b is ParagraphBlock or HtmlBlock &&
+                    Match(VideoBlock(source[b.Span.Start..(b.Span.End + 1)])));
+        }
+        var images = ParseImages(source, false);
+        for (int index = 0; index < images.Length; index++)
+        {
+            if (Sync.AnswerTransfers.Slot(kind, index, images[index].Link) != slot) continue;
+            var conversationId = owner.ConversationId;
+            var messageId = owner.Id;
+            var image = images[index].Image;
+            var key = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                new { conversationId, messageId, document = "answer", index, image })));
+            string root = Path.Combine(home, "markdown-media");
+            existing = Reopen(root, key, Path.Combine(root, key + ".json"));
+            return true;
+        }
+        return false;
     }
 
     public async ValueTask DisposeAsync()

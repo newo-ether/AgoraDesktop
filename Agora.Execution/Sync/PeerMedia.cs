@@ -63,35 +63,41 @@ internal sealed partial class PeerProtocol
             Check(allowed());
             if (!files.Remove(Hex(digest), out var blob)) throw Bad();
             progress?.Invoke(chat.Root, "Transferring attachments");
-            using var file = new FileStream(blob.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            Check(file.Length == blob.Size);
-            var hashes = new List<byte[]>();
-            var buffer = new byte[Chunk];
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            while (file.Position < blob.Size)
-            {
-                int count = Size(blob.Size, file.Position);
-                await file.ReadExactlyAsync(buffer.AsMemory(0, count), token);
-                hash.AppendData(buffer, 0, count);
-                hashes.Add(SHA256.HashData(buffer.AsSpan(0, count)));
-            }
-            Expect(hash.GetHashAndReset(), digest);
-            var manifest = identity.Record(4, edit, PeerIdentity.Random(), digest, blob.Size, hashes.ToArray());
-            var manifestId = Hash(Pack(manifest));
-            await Send(7, manifest);
-            var resume = ArrayOf(await Next(), 3);
-            var start = Number(resume[2]);
-            Expect(resume, new object[] { 12, manifestId, start });
-            Check(start <= hashes.Count);
-            file.Position = Math.Min(start * Chunk, blob.Size);
-            for (int i = (int)start; i < hashes.Count; i++)
-            {
-                Check(allowed());
-                var bytes = new byte[Size(blob.Size, file.Position)];
-                await file.ReadExactlyAsync(bytes, token);
-                Expect(Hash(bytes), hashes[i]);
-                await Send(13, manifestId, i, bytes);
-            }
+            await ServeFile(blob, edit, allowed);
+        }
+    }
+
+    private async Task ServeFile(SyncBlob blob, byte[] edit, Func<bool> allowed)
+    {
+        var digest = Convert.FromHexString(blob.Hash);
+        using var file = new FileStream(blob.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Check(file.Length == blob.Size);
+        var hashes = new List<byte[]>();
+        var buffer = new byte[Chunk];
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        while (file.Position < blob.Size)
+        {
+            int count = Size(blob.Size, file.Position);
+            await file.ReadExactlyAsync(buffer.AsMemory(0, count), token);
+            hash.AppendData(buffer, 0, count);
+            hashes.Add(SHA256.HashData(buffer.AsSpan(0, count)));
+        }
+        Expect(hash.GetHashAndReset(), digest);
+        var manifest = identity.Record(4, edit, PeerIdentity.Random(), digest, blob.Size, hashes.ToArray());
+        var manifestId = Hash(Pack(manifest));
+        await Send(7, manifest);
+        var resume = ArrayOf(await Next(), 3);
+        var start = Number(resume[2]);
+        Expect(resume, new object[] { 12, manifestId, start });
+        Check(start <= hashes.Count);
+        file.Position = Math.Min(start * Chunk, blob.Size);
+        for (int i = (int)start; i < hashes.Count; i++)
+        {
+            Check(allowed());
+            var bytes = new byte[Size(blob.Size, file.Position)];
+            await file.ReadExactlyAsync(bytes, token);
+            Expect(Hash(bytes), hashes[i]);
+            await Send(13, manifestId, i, bytes);
         }
     }
 
@@ -184,11 +190,12 @@ internal sealed partial class PeerProtocol
         return true;
     }
 
-    private async Task<SyncChat> FetchFiles(SyncChat chat, byte[] edit)
+    private async Task<SyncChat> FetchFiles(SyncChat chat, byte[] edit, bool answers = false)
     {
         if (chat.Blobs is not { Count: > 0 }) return chat;
-        progress?.Invoke(chat.Root, "Transferring attachments");
+        if (!answers) progress?.Invoke(chat.Root, "Transferring attachments");
         var directory = staging ?? throw Bad();
+        if (answers) directory = Path.Combine(directory, "answers");
         Directory.CreateDirectory(directory);
         Check(!File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint));
         PruneIncoming(directory, chat.Blobs.Select(b => b.Hash + ".part").ToHashSet());

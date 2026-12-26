@@ -124,6 +124,15 @@ internal sealed partial class WindowTests
                 Preview().Bounds.Size == broken[1].Size && !Preview().Children.OfType<WebIcon>().Any(),
                 "Retry loads a real image without changing the reserved rectangle");
 
+            await Render("![clip](/home/agora/demo.mp4)\n\n" + picture +
+                "\n\n/home/agora/two.mp4\n\n[three](C:/media/clip.webm)\n\n`/home/agora/code.mp4`");
+            var videos = view.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "MarkdownVideo").ToArray();
+            Check(videos.Length == 3 && videos.All(b => b.Bounds.Width > 0 &&
+                Math.Abs(b.Bounds.Width * 9 / 16 - b.Bounds.Height) < 2) && requests.Last() == 0 && Slots().Length == 1,
+                $"{width}px video cards preserve 16:9 and picture ordinal [{string.Join(", ", videos.Select(v => v.Bounds))}]");
+            videos[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Check(opened.SequenceEqual(["/home/agora/demo.mp4"]), "Only playback requests the original video");
+            opened.Clear();
             void Tap(WebSearchText text, bool drag = false, int index = 0)
             {
                 host.UpdateLayout();

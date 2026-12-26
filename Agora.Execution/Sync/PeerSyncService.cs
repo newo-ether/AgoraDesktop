@@ -33,11 +33,15 @@ public sealed partial class PeerSyncService : IDisposable
     internal event Action<Exception>? ExchangeFailed;
     public event Action? HistoryChanged;
 
+    internal AnswerTransfers? Answers { get; }
     public LibraryGrants? Libraries { get; internal set; }
     public PeerSyncService(SqliteConversationStore store, string directory, DesktopRuntime? runtime = null)
     {
         this.store = store;
         path = Path.Combine(directory, "device.v1");
+        if (runtime != null)
+            Answers = runtime.MarkdownMedia.Transfers = new(store, runtime.Paths.Root, () =>
+                !disposed && Enabled && profile?.Roster is { } roster ? Hex(Hash(roster)) : null);
         string libraryPath = Path.Combine(directory, "libraries");
         if (runtime != null) Libraries = runtime.InstructionGrants = new(libraryPath, new LibraryNative(runtime, libraryPath));
         if (!File.Exists(path))
@@ -304,7 +308,7 @@ public sealed partial class PeerSyncService : IDisposable
         CancellationToken token)
     {
         client.NoDelay = true;
-        using var tls = await PeerProtocol.Authenticate(client.GetStream(), identity, false, token);
+        using var tls = await PeerProtocol.Authenticate(client.GetStream(), identity, false, token, Answers != null);
         string pair = identity.Pair;
         var staging = Path.Combine(Path.GetDirectoryName(path)!, "incoming", pair);
         var exchange = new ExchangeState(this, token);
@@ -358,6 +362,10 @@ public sealed partial class PeerSyncService : IDisposable
                 return "Sync blocked";
             });
         if (transcript != null) await new LibraryExchange(identity, tls, Libraries!, transcript, token).Exchange();
+        if (Answers != null && tls.NegotiatedApplicationProtocol == new System.Net.Security.SslApplicationProtocol("agora-peer/1+media"))
+            await protocol.ExchangeAnswers(Answers);
+        else if (Answers != null)
+            foreach (var item in Answers.Page()) item.Done.TrySetResult(null);
         exchange.Finish(metadata && received && sent);
         NotifyChanged();
     }

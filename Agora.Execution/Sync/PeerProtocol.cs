@@ -20,9 +20,10 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
     private readonly byte[] owner = identity.Profile.Owner;
 
     internal static async Task<SslStream> Authenticate(Stream connection, PeerIdentity identity, bool pairing,
-        CancellationToken ct)
+        CancellationToken ct, bool answers = false)
     {
         var alpn = new SslApplicationProtocol(pairing ? "agora-pair/1" : "agora-peer/1");
+        List<SslApplicationProtocol> protocols = !pairing && answers ? [new("agora-peer/1+media"), alpn] : [alpn];
         var tls = new SslStream(connection, false, (_, cert, _, _) => pairing
             ? cert is null
             : cert is X509Certificate2 leaf && ValidPeer(leaf, Bytes(identity.Remote![2])));
@@ -33,7 +34,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                 ServerCertificate = identity.Certificate,
                 ClientCertificateRequired = !pairing,
                 EnabledSslProtocols = SslProtocols.Tls13,
-                ApplicationProtocols = [alpn],
+                ApplicationProtocols = protocols,
                 AllowRenegotiation = false,
                 AllowTlsResume = false,
                 CertificateChainPolicy = new X509ChainPolicy
@@ -42,7 +43,7 @@ internal sealed partial class PeerProtocol(PeerIdentity identity, Stream stream,
                     DisableCertificateDownloads = true
                 }
             }, ct);
-            Check(tls.SslProtocol == SslProtocols.Tls13 && tls.NegotiatedApplicationProtocol == alpn &&
+            Check(tls.SslProtocol == SslProtocols.Tls13 && protocols.Contains(tls.NegotiatedApplicationProtocol) &&
                 (pairing || tls.IsMutuallyAuthenticated));
             return tls;
         }

@@ -50,6 +50,16 @@ public partial class MainWindow
         {
             var path = Branch();
             if (path.Length == 0) return false;
+            if (document == "answer" && MarkdownMedia.IsVideo(link))
+            {
+                var video = await _runtime.MarkdownMedia.LoadVideoAsync(messageId, link, false, path);
+                if (_conversationId != conversation || !view.IsAttachedToVisualTree()) return false;
+                if (video == null) { Notice(UiText.Get("Attachment unavailable")); return false; }
+                var folder = video.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                    ? root : Path.Combine(_runtime.Paths.Root, "media");
+                await OpenAttachmentViewerAsync([new(video, Path.GetFileName(video), "video", false, VideoPath: video)], 0, folder, _pageDialog);
+                return true;
+            }
             var item = await Task.Run(() => FindMarkdownAttachment(_runtime.Paths.Root, link, path));
             if (_conversationId != conversation || !view.IsAttachedToVisualTree()) return false;
             if (item == null) { Notice(UiText.Get("Attachment unavailable")); return false; }
@@ -58,7 +68,8 @@ public partial class MainWindow
         }
 
         view.SetMedia(new MarkdownMediaBinding(root, conversation, messageId, document, start, ReducedMotion, Load,
-            (items, index) => OpenAttachmentViewerAsync(items, index, root, _pageDialog, pictureGallery: true), OpenLocal));
+            (items, index) => OpenAttachmentViewerAsync(items, index, root, _pageDialog, pictureGallery: true), OpenLocal,
+            document == "answer" ? (link, poster) => _runtime.MarkdownMedia.LoadVideoAsync(messageId, link, poster, Branch()) : null));
     }
 
     // Resolve only copies already attached on this branch. Generated paths must never

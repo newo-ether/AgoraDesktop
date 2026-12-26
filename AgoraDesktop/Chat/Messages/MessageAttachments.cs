@@ -64,7 +64,7 @@ internal static class MessageAttachments
     internal static MessageAttachment ForViewer(MessageAttachment item) => item.Type == "video" && item.VideoPath is { Length: > 0 } source
         ? item with { Path = source } : item.Type == "video" ? item with { Type = "image" } : item;
 
-    internal static Stream OpenOwned(string path, string root)
+    internal static Stream OpenOwned(string path, string root, bool video = false)
     {
         if (!System.IO.Path.IsPathFullyQualified(path)) throw new IOException(UiText.Get("Attachment is unavailable."));
         string full = System.IO.Path.GetFullPath(path);
@@ -73,7 +73,7 @@ internal static class MessageAttachments
         for (FileSystemInfo? item = new FileInfo(full); item is not null; item = item is FileInfo file ? file.Directory : ((DirectoryInfo)item).Parent)
             if ((item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException(UiText.Get("Attachment is unavailable."));
         var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > 20 * 1024 * 1024) { stream.Dispose(); throw new IOException(UiText.Get("Attachment is too large.")); }
+        if (stream.Length > (video ? 128 : 20) * 1024 * 1024) { stream.Dispose(); throw new IOException(UiText.Get("Attachment is too large.")); }
         return stream;
     }
 

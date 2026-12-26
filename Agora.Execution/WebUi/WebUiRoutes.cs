@@ -180,6 +180,9 @@ public sealed partial class WebUiService
                     try { await client.ServeAsync(linked.Token).ConfigureAwait(false); }
                     finally { clients.TryRemove(client.Id, out _); }
                 }
+                else if (request.Method == "GET" && (path.StartsWith("/api/markdown-files/", StringComparison.Ordinal) ||
+                    path.StartsWith("/api/markdown-videos/", StringComparison.Ordinal)))
+                    await MarkdownFileAsync(context, path, linked.Token).ConfigureAwait(false);
                 else if (request.Method == "GET" && path.StartsWith("/api/markdown-images/", StringComparison.Ordinal))
                     await MarkdownImageAsync(context, path, linked.Token).ConfigureAwait(false);
                 else if (request.Method == "GET" && (path.StartsWith("/api/message-attachments/", StringComparison.Ordinal) ||

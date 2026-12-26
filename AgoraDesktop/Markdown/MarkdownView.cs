@@ -314,6 +314,13 @@ public sealed partial class MarkdownView : StackPanel
                 title.LineHeight = (_thought ? new double[] { 25.3, 23.1, 22, 20.9, 20.9, 20.9 } : new double[] { 30.8, 27.5, 25.3, 24.2, 24.2, 24.2 })[level];
                 title.FontWeight = level < 4 ? FontWeight.Bold : FontWeight.Medium;
                 return title;
+            case ParagraphBlock { Inline.FirstChild: Markdig.Syntax.Inlines.LinkInline { IsImage: false, NextSibling: null } link }
+                when Media != null && Agora.Execution.MarkdownMedia.IsVideo(link.Url):
+                return VideoCard(link.Url!);
+            case ParagraphBlock or HtmlBlock when Media != null && block.Span.Start >= 0 &&
+                block.Span.End < source.Length && Agora.Execution.MarkdownMedia.VideoBlock(
+                    source[block.Span.Start..(block.Span.End + 1)]) is { } video:
+                return VideoCard(video);
             case ParagraphBlock paragraph: return MathParagraph(paragraph.Inline, source);
             case CodeBlock code: return CodeControl(code);
             case ListBlock list: return ListControl(list, source);

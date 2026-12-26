@@ -15,7 +15,8 @@ namespace AgoraDesktop;
 
 internal sealed record MarkdownMediaBinding(string Root, string Conversation, string Message,
     string Document, int Start, bool ReducedMotion, Func<int, string, Task<string?>> Load,
-    Func<MessageAttachment[], int, Task> Open, Func<string, Task<bool>> OpenLocal);
+    Func<MessageAttachment[], int, Task> Open, Func<string, Task<bool>> OpenLocal,
+    Func<string, bool, Task<string?>>? Video = null);
 
 public sealed partial class MarkdownView
 {
@@ -40,7 +41,13 @@ public sealed partial class MarkdownView
             if (leaf.Inline == null) continue;
             foreach (var item in leaf.Inline.Descendants<LinkInline>())
             {
-                if (!item.IsImage || !MarkdownMedia.IsImage(item.GetDynamicUrl?.Invoke() ?? item.Url)) continue;
+                var link = item.GetDynamicUrl?.Invoke() ?? item.Url;
+                if (item.IsImage && MarkdownMedia.IsVideo(link))
+                {
+                    _imageOrdinals[item] = -1;
+                    continue;
+                }
+                if (!item.IsImage || !MarkdownMedia.IsImage(link)) continue;
                 _imageOrdinals[item] = ordinal++;
             }
         }
@@ -67,6 +74,7 @@ public sealed partial class MarkdownView
         var media = Media!;
         var destination = (item.GetDynamicUrl?.Invoke() ?? item.Url)!;
         int ordinal = _imageOrdinals[item];
+        if (ordinal < 0) return VideoCard(destination);
         var name = string.Concat(item.Descendants<LiteralInline>().Select(alt => alt.Content.ToString()));
         return new MarkdownImageSlot(media, destination, ordinal, name.Length > 0 ? name : UiText.Get("Attachments"));
     }

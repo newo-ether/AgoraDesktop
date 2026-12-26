@@ -30,7 +30,11 @@ New text fades in over 500 ms.
 ### Images, links and attachments
 
 Chat and thought panels reserve a square up to 300 logical pixels wide for a
-Markdown image. An image keeps its place during loading and retry. The viewer
+Markdown image. Missing images keep that height and show a neutral gray icon.
+Video cards use a 16:9 frame up to 300 logical pixels wide. A preview can
+request a poster. Playback requests the original. Shared model answers can use
+a paired display copy without rewriting the Markdown or resolving an arbitrary
+drive path. Videos do not consume picture ordinals. The viewer
 can page between loaded images in the same answer. Native chat and authenticated
 WebUI use the same stored snapshots. Restrict sources to public HTTP(S), authorized
 Conch resources and managed media in scope. Only activate links on a click.

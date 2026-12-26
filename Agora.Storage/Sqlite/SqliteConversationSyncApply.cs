@@ -146,6 +146,7 @@ public sealed partial class SqliteConversationStore
                     throw new InvalidDataException("A shared identity belongs to a different graph.");
                 local.Add(portable, Guid.NewGuid().ToString("N"));
             }
+            foreach (var run in newRuns) local[run.Id] = "peer_" + local[run.Id];
             foreach (var row in newRows)
                 if (details.TryGetValue(row.Id, out var detail))
                     local[row.Id] = SyncRowPrefix(row, detail) + local[row.Id];
@@ -345,7 +346,7 @@ public sealed partial class SqliteConversationStore
                     data_changed_at=max(data_changed_at,$now) WHERE id=$c
                 """, ("$append", newRows.Length > 0), ("$now", now), ("$c", id));
             CommitChange(tx, id);
-            files.Published();
+            files.Published(this, chat.Root);
             return true;
         }
     }

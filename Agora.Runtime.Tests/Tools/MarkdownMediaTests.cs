@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
 using Agora.Execution;
+using Agora.Execution.Sync;
+using Agora.Runtime.Sync;
 using Agora.Storage;
 using SkiaSharp;
 using Xunit;
@@ -14,6 +16,19 @@ public sealed class MarkdownMediaTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private const string Url = "https://images.example.test/pixel?a=1&b=2";
     private const string Image = "![alt](" + Url + ")";
+
+    [Fact]
+    public void AnswerMediaRecognizesDrivePathsButGrantsNoFileAccess()
+    {
+        Assert.True(MarkdownMedia.IsImage("C:/media/example.png"));
+        Assert.Null(MarkdownMedia.ManagedCopy("C:/media", "C:/media/example.png", []));
+        Assert.False(MarkdownMedia.IsImage("C:/../outside.png"));
+        Assert.False(MarkdownMedia.IsImage("file:///C:/private.png"));
+        Assert.False(MarkdownMedia.IsImage("/home/agora/clip.mp4"));
+        Assert.Equal("/home/agora/clip.mp4", MarkdownMedia.VideoBlock("<video src=\"/home/agora/clip.mp4\"></video>"));
+        Assert.Null(MarkdownMedia.VideoBlock("example /home/agora/clip.mp4"));
+        Assert.Null(MarkdownMedia.VideoBlock("file:///C:/private.mp4"));
+    }
 
     private static byte[] Pixels(SKColor color)
     {
@@ -157,7 +172,8 @@ public sealed class MarkdownMediaTests
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         const string url = "shell://Local%20Windows/D:/fixture.png";
-        const string body = "text\n\n![](" + url + ")";
+        const string clip = "/home/agora/clip.mp4";
+        const string body = "text\n\n![](" + url + ")\n\n![clip](" + clip + ")";
         var history = Path.Combine(runtime.Paths.Root, "history.json");
         await File.WriteAllTextAsync(history, JsonSerializer.Serialize(new[]
         {
@@ -185,6 +201,19 @@ public sealed class MarkdownMediaTests
             }})));
         Assert.NotNull(await runtime.MarkdownMedia.LoadAsync(chat, model.Id, "answer", 0, 0, url, Token, body, [view]));
         File.Delete(copy);
+        var transfers = runtime.MarkdownMedia.Transfers = new AnswerTransfers(runtime.Store, runtime.Paths.Root, () => null);
+        void Seed(int kind, byte[] content)
+        {
+            var source = Path.Combine(runtime.Paths.Root, $"media-{kind}.part");
+            File.WriteAllBytes(source, content);
+            var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content));
+            var work = new AnswerTransfers.Pending(new("root", "wire", model.Id, chat, true), kind,
+                AnswerTransfers.Slot(kind, 0, clip), new());
+            Assert.NotNull(transfers.Accept(work, new SyncBlob(digest, content.Length, source)));
+        }
+        Seed(AnswerTransfers.Poster, bytes);
+        byte[] original = [1, 2, 3, 4, 5, 6, 7, 8];
+        Seed(AnswerTransfers.Video, original);
         var service = runtime.WebUi;
         const string password = "test-media-5500";
         await service.SetPasswordAsync(password);
@@ -200,6 +229,16 @@ public sealed class MarkdownMediaTests
         string route = $"api/markdown-images/{chat}/{model.Id}?link={Uri.EscapeDataString(url)}";
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(route, Token)).StatusCode);
         (await client.PostAsJsonAsync("api/login", new { password }, Token)).EnsureSuccessStatusCode();
+        string videoRoute = $"api/markdown-videos/{chat}/{model.Id}?link={Uri.EscapeDataString(clip)}";
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(videoRoute + "&preview=local", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(videoRoute + "&preview=other", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(videoRoute.Replace(model.Id, user.Id), Token)).StatusCode);
+        Assert.Equal(bytes, await client.GetByteArrayAsync(videoRoute + "&preview=poster", Token));
+        using var range = new HttpRequestMessage(HttpMethod.Get, videoRoute);
+        range.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(2, 5);
+        using var response = await client.SendAsync(range, Token);
+        Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
+        Assert.Equal(original[2..6], await response.Content.ReadAsByteArrayAsync(Token));
         var picture = await client.GetAsync(route + "&ordinal=0&start=6&document=answer", Token);
         Assert.Equal(HttpStatusCode.OK, picture.StatusCode);
         Assert.Equal("image/png", picture.Content.Headers.ContentType?.MediaType);

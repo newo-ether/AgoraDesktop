@@ -50,6 +50,9 @@ public sealed partial class MarkdownMedia
                 // ordinal but can only resolve to a previously attached display copy.
                 var path = Decode(raw.StartsWith("file:", StringComparison.OrdinalIgnoreCase) &&
                     Uri.TryCreate(raw, UriKind.Absolute, out var uri) && uri.IsFile ? uri.AbsolutePath : raw);
+                if (raw.Length > 3 && char.IsAsciiLetter(raw[0]) && raw[1] == ':' && raw[2] is '/' or '\\' &&
+                    !path.Any(char.IsControl) && !path.Replace('\\','/').Split('/').Contains(".."))
+                    return new(LocalShellTools.ServerName.ToUpperInvariant(), path);
                 string[] roots = ["/home/agora/", "/mnt/shared/", "/storage/emulated/0/", "/storage/self/primary/", "/sdcard/"];
                 if (path.Contains('\0') || path.Split('/').Contains("..") ||
                     !roots.Any(root => path.Length > root.Length && path.StartsWith(root, StringComparison.Ordinal))) return null;

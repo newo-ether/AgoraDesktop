@@ -6,6 +6,43 @@ namespace Agora.Execution;
 
 public sealed partial class WebUiService
 {
+    private async Task MarkdownFileAsync(HttpContext context, string path, CancellationToken token)
+    {
+        context.Response.StatusCode = 404;
+        var query = context.Request.Query;
+        if (path.Split('/') is not [_, _, var route, var chat, var id] || query["link"].Count != 1 ||
+            chat.Length is 0 or > 256 || id.Length is 0 or > 256 || query["document"].Count > 1 ||
+            (query["document"].FirstOrDefault() ?? "answer") != "answer") return;
+        int start = 0;
+        if (query.ContainsKey("start") && !int.TryParse(query["start"], out start)) return;
+        string link = query["link"].ToString();
+        if (query["preview"].Count > 1 || link.Length is 0 or > 8192) return;
+        var preview = query["preview"].FirstOrDefault();
+        var file = await runtime.MarkdownMedia.WebFileAsync(chat, id, link, start, route == "markdown-videos", token, preview);
+        if (file == null) return;
+        string? type;
+        if (preview == "poster")
+        {
+            type = Path.GetExtension(file).ToLowerInvariant() switch
+            {
+                ".jpeg" or ".jpg" => "image/jpeg", ".png" => "image/png", ".webp" => "image/webp", _ => null
+            };
+            if (type == null) return;
+        }
+        else if (MarkdownMedia.IsVideo(link))
+            type = Path.GetExtension(link.Split('?', '#')[0]).ToLowerInvariant() switch
+            {
+                ".webm" => "video/webm", ".mov" => "video/quicktime", ".mkv" => "video/x-matroska",
+                ".avi" => "video/x-msvideo", ".3gp" => "video/3gpp", ".ogv" => "video/ogg", _ => "video/mp4"
+            };
+        else if (!ValidMediaPath(runtime.Paths.Root, file, out type)) return;
+        token.ThrowIfCancellationRequested();
+        context.Response.StatusCode = 200;
+        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        context.Response.Headers.CacheControl = "no-store";
+        await Results.File(file, type, enableRangeProcessing: true).ExecuteAsync(context);
+    }
+
     private async Task MarkdownImageAsync(HttpContext context, string path, CancellationToken token)
     {
         context.Response.StatusCode = 404;

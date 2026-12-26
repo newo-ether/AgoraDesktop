@@ -336,8 +336,25 @@ SHA-256 before the store can adopt the bytes. A partial file belongs to the
 pair's private staging area. A different incoming tree can evict unrelated
 partial files. The store copies into locally chosen managed paths and reuses
 verified duplicates. An applied receipt covers the whole committed tree.
-The prototype does not implement a relay, separate media receipts, deferred
-downloads or the general multi-device attachment index.
+The prototype does not implement a relay or a general multi-device attachment index.
+
+For display media referenced by Markdown in shared model answers, negotiate
+`agora-peer/1+media` on an existing pair, with legacy `agora-peer/1` fallback.
+After the ordinary exchanges Android asks first, then Windows. Each direction
+allows up to eight requests and ends with `[32]`. A request is
+`[30, root, message, kind, slot]`. The slot hashes UTF-8 kind, ordinal and
+link separated by LF. Normalize angle brackets, spaces encoded as %20 and
+backslashes. Pictures use the zero-based picture ordinal. Posters and videos
+use zero. Kinds 1, 2 and 3 have limits of 20, 2 and 128 MiB respectively.
+Respond with `[31]` for unavailable content or `[31, signed]` with a signed
+record of 31, request hash, content hash and length. The signed record hash
+binds the ordinary chunk protocol to this request. Finish with `[32, hash]`
+after transfer or a verified local hit.
+
+Check the current full grant and exact model message before serving. Validate
+the slot against that answer. Only locally admitted display copies are eligible.
+No paths travel in requests. No tool or network fetch occurs on behalf of a
+request. Received display receipts stay local and do not dirty history.
 
 A local change invalidates the affected delivery watermark. Android watches
 the Room change counter and the grant, coalesces writes and wakes its

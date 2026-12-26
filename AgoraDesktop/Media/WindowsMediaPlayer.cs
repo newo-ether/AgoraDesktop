@@ -34,7 +34,7 @@ internal sealed class WindowsMediaPlayer : IAsyncDisposable
 
     public WindowsMediaPlayer(string path, string root, Func<byte[], long, Task> frame)
     {
-        _source = MessageAttachments.OpenOwned(path, root);
+        _source = MessageAttachments.OpenOwned(path, root, video: true);
         _path = path; _frame = frame;
     }
     public Task OpenAsync()
