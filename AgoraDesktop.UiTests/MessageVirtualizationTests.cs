@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 
@@ -107,7 +108,8 @@ internal sealed partial class WindowTests
         cmd.ExecuteNonQuery();
         cmd.CommandText = """
             INSERT INTO runs VALUES('turn'||$n,'pages',CASE WHEN $n>1 THEN 'turn'||($n-1) END,2,0,1,2,NULL,2,0,NULL,'{}');
-            INSERT INTO messages VALUES('u'||$n,'pages',CASE WHEN $n>1 THEN 'a'||($n-1) END,'turn'||$n,0,NULL,0,4,$n,NULL,'{"text":"Question"}');
+            INSERT INTO messages VALUES('u'||$n,'pages',CASE WHEN $n>1 THEN 'a'||($n-1) END,'turn'||$n,0,NULL,0,4,$n,NULL,
+                CASE WHEN $n=1 THEN '{"text":"Desktop update\nVerify the installed version and preserve settings."}' ELSE '{"text":"Question"}' END);
             INSERT INTO messages VALUES('a'||$n,'pages','u'||$n,'turn'||$n,1,NULL,1,4,$n,$model,$payload);
             """;
         for (int n = 1; n <= 40; n++)
@@ -174,17 +176,30 @@ internal sealed partial class WindowTests
             }
         }
 
+        void Snapshot(string name)
+        {
+            if (Environment.GetEnvironmentVariable("AGORA_UI_SCREENSHOTS") is not { Length: > 0 } directory) return;
+            Directory.CreateDirectory(directory);
+            window.UpdateLayout();
+            using var snapshot = new RenderTargetBitmap(PixelSize.FromSize(window.Bounds.Size, 1));
+            snapshot.Render(window);
+            snapshot.Save(Path.Combine(directory, $"{name}-{window.Width}.png"), PngBitmapEncoderOptions.Default);
+        }
+
         var rail = Find<MessageRail>("UserMessageRail");
         Check(rail.Count == 40, "Rail covers the complete selected branch beyond loaded pages");
         Check(column.TranslatePoint(new Point(column.Bounds.Width, 0), window)!.Value.X <=
             rail.TranslatePoint(default, window)!.Value.X + 1, "Navigation lane clears message content");
         var pointer = new Pointer(424, PointerType.Mouse, true);
-        var marker = rail.TranslatePoint(new Point(16, 8), window)!.Value;
+        var marker = rail.TranslatePoint(new Point(16, MessageRail.Pitch / 2), window)!.Value;
         var prior = scroll.Offset.Y;
         rail.RaiseEvent(new PointerWheelEventArgs(rail, pointer, window, marker, 1,
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
             KeyModifiers.None, new Vector(0, 30)));
-        Check(rail.Offset == 0 && scroll.Offset.Y == prior, "Rail wheel stays inside the rail");
+        Check(rail.Offset > 0, "Rail wheel starts without jumping");
+        await UntilAsync(() => rail.Offset == 0, "Rail wheel decays to its target");
+        Check(scroll.Offset.Y == prior && rail.Preview.IsVisible, "Rail wheel stays inside the rail and shows the preview");
+        Snapshot("rail");
         rail.RaiseEvent(new PointerPressedEventArgs(rail, pointer, window, marker, 2,
             new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
             KeyModifiers.None));
@@ -195,7 +210,9 @@ internal sealed partial class WindowTests
         scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 3,
             new PointerPointProperties(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed),
             KeyModifiers.None));
-        Check(Find<Border>("AutoScrollOrigin").IsVisible, "Middle press anchors the scroll indicator");
+        var center = Find<Border>("AutoScrollOrigin");
+        Check(center.IsEffectivelyVisible && center.Child is WebIcon, "Middle press anchors the vector scroll indicator");
+        Check(!rail.Preview.IsVisible, "Middle mode dismisses the hover card");
         prior = scroll.Offset.Y;
         scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
             origin + new Vector(0, 120), 4, new PointerPointProperties(RawInputModifiers.MiddleMouseButton,
@@ -204,7 +221,34 @@ internal sealed partial class WindowTests
         scroll.RaiseEvent(new PointerReleasedEventArgs(scroll, pointer, window, origin, 5,
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.MiddleButtonReleased),
             KeyModifiers.None, MouseButton.Middle));
-        Check(!Find<Border>("AutoScrollOrigin").IsVisible, "Release ends a middle drag");
+        Check(center.IsEffectivelyVisible, "Release keeps middle scrolling active");
+        var direction = Find<WebIcon>("AutoScrollDirection");
+        Check(direction.IsEffectivelyVisible && direction.RenderTransform is Avalonia.Media.RotateTransform { Angle: 180 },
+            "Pointer below the origin shows the down arrow");
+        Snapshot("middle");
+        void Move(int y) => scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
+            origin + new Vector(0, y), 6, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None));
+        Move(0);
+        double atRest = scroll.Offset.Y;
+        await UntilAsync(() => scroll.Offset.Y > atRest && !direction.IsVisible, "Neutral zone slows to rest with exponential decay");
+        Move(-90);
+        await UntilAsync(() => scroll.Offset.Y < atRest && direction.IsVisible &&
+            direction.RenderTransform is Avalonia.Media.RotateTransform { Angle: 0 }, "Unheld pointer scrolls upward");
+        void Press(RawInputModifiers button, PointerUpdateKind kind) =>
+            scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 7,
+                new PointerPointProperties(button, kind), KeyModifiers.None));
+        foreach (var (button, kind) in new[]
+        {
+            (RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed),
+            (RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+            (RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed)
+        })
+        {
+            if (!center.IsEffectivelyVisible) Press(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed);
+            Check(center.IsEffectivelyVisible, "Middle mode armed");
+            Press(button, kind);
+            Check(!center.IsEffectivelyVisible, $"{button} exits without rearming");
+        }
     }
 
     private async Task CheckLivePlanAsync()

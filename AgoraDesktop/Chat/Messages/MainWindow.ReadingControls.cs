@@ -20,17 +20,26 @@ public partial class MainWindow
     private string? _railDestination;
     private IPointer? _middlePointer;
     private Point _middleOrigin;
-    private double _middleDistance;
-    private bool _middleDragged, _middleHeld;
+    private double _middleDistance, _middleVelocity;
     private long _middleTime;
     private FrameTimer _middleClock = null!;
     private readonly Border _middleMarker = new()
     {
-        Name = "AutoScrollOrigin", Width = 30, Height = 30, CornerRadius = new CornerRadius(15),
-        IsHitTestVisible = false, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left,
+        Name = "AutoScrollOrigin", IsVisible = false, Width = 28, Height = 28, CornerRadius = new CornerRadius(14),
+        IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left,
         VerticalAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(1),
-        Child = new TextBlock { Text = "↕", FontSize = 19, TextAlignment = TextAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center }
+        Child = new WebIcon { Data = StreamGeometry.Parse(
+            "M12 2L17 7H7Z M12 22L7 17H17Z M14 12A2 2 0 1 1 10 12A2 2 0 1 1 14 12Z") }
+    };
+    private readonly Grid _middleLayer = new()
+    {
+        Background = Brushes.Transparent, IsVisible = false, ZIndex = 8, Cursor = new Cursor(StandardCursorType.None)
+    };
+    private readonly WebIcon _middleArrow = new()
+    {
+        Name = "AutoScrollDirection", Width = 20, Height = 20, IsVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+        Data = StreamGeometry.Parse("M12 2L21 12H15V21H9V12H3Z")
     };
 
     private void InitializeReadingControls()
@@ -39,38 +48,44 @@ public partial class MainWindow
         {
             if (!_railRows.TryGetValue(id, out var row)) return "";
             string text = StringValue(row.Payload.Element, "text");
-            return text.Length == 0 ? UiText.Get("Attach File") :
-                (text.Length <= 90 ? text : text[..89] + "…").ReplaceLineEndings(" ");
-        });
+            return string.IsNullOrWhiteSpace(text) ? UiText.Get("Attach File") : text;
+        }, () => ReducedMotion);
         ChatBody.Children.Add(_rail);
         _middleMarker.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
         _middleMarker.Bind(Border.BorderBrushProperty, this.GetResourceObservable("Muted"));
-        ChatBody.Children.Add(_middleMarker);
+        ChatBody.Children.Add(_rail.Preview);
+        _middleMarker.Child!.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+        _middleArrow.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+        _middleLayer.Children.Add(_middleMarker);
+        _middleLayer.Children.Add(_middleArrow);
+        ChatBody.Children.Add(_middleLayer);
         _middleClock = new FrameTimer(MessageScroll, MiddleTick);
         MessageScroll.ScrollChanged += (_, _) => MarkReadingPosition();
         MessageColumn.LayoutUpdated += (_, _) => MarkReadingPosition();
-        MessageScroll.AddHandler(PointerPressedEvent, StartMiddle, RoutingStrategies.Tunnel);
-        MessageScroll.PointerMoved += (_, e) =>
-        {
-            if (_middlePointer != e.Pointer) return;
-            _middleDistance = e.GetPosition(MessageScroll).Y - _middleOrigin.Y;
-            _middleDragged |= _middleHeld && Math.Abs(_middleDistance) > 8;
-        };
-        MessageScroll.AddHandler(PointerReleasedEvent, (_, e) =>
-        {
-            if (_middlePointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Middle) return;
-            _middleHeld = false;
-            if (_middleDragged) StopMiddle();
-            e.Handled = true;
-        }, RoutingStrategies.Tunnel, true);
-        MessageScroll.PointerCaptureLost += (_, e) => { if (_middlePointer == e.Pointer) StopMiddle(); };
-        AddHandler(KeyDownEvent, (_, e) =>
+        // Mouse capture is released by the platform on button-up. The mode
+        // belongs to the window until the next press, including outside the chat.
+        AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (_middlePointer == null) return;
             StopMiddle();
-            if (e.Key == Key.Escape) e.Handled = true;
+            e.Handled = true;
         }, RoutingStrategies.Tunnel, true);
-        AddHandler(PointerWheelChangedEvent, (_, _) => StopMiddle(), RoutingStrategies.Tunnel, true);
+        ChatBody.AddHandler(PointerPressedEvent, StartMiddle, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            if (_middlePointer != e.Pointer) return;
+            Point p = e.GetPosition(ChatBody);
+            _middleDistance = p.Y - _middleOrigin.Y;
+            _middleArrow.IsVisible = Math.Abs(_middleDistance) > 8;
+            _middleArrow.RenderTransform = new RotateTransform(_middleDistance > 0 ? 180 : 0);
+            _middleArrow.Margin = new Thickness(p.X - 10, p.Y - 10, 0, 0);
+        }, RoutingStrategies.Tunnel, true);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (_middlePointer == null || e.Key != Key.Escape) return;
+            StopMiddle();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel, true);
         Deactivated += (_, _) => StopMiddle();
         Closed += (_, _) => StopMiddle();
     }
@@ -89,7 +104,8 @@ public partial class MainWindow
         foreach (var row in path)
         {
             if (row.Role != StoredMessageRole.User) continue;
-            if (!_rail.IsAt(count, row.Id)) rebuild = true;
+            if (!_rail.IsAt(count, row.Id) || !_railRows.TryGetValue(row.Id, out var prior) ||
+                prior.Payload != row.Payload) rebuild = true;
             count++;
         }
         if (!rebuild && count == _rail.Count) return;
@@ -144,22 +160,23 @@ public partial class MainWindow
 
     private void StartMiddle(object? sender, PointerPressedEventArgs e)
     {
-        if (_middlePointer != null) { StopMiddle(); e.Handled = true; return; }
+        if (e.Handled || _middlePointer != null || e.Source is not Visual source ||
+            !(source == MessageScroll || MessageScroll.IsVisualAncestorOf(source) || source == _rail)) return;
         if (e.Pointer.Type != PointerType.Mouse ||
             e.GetCurrentPoint(MessageScroll).Properties.PointerUpdateKind != PointerUpdateKind.MiddleButtonPressed ||
             (MessageScroll.Extent.Height <= MessageScroll.Viewport.Height && !_messagePages.HasNewer && !_messagePages.HasOlder))
             return;
         SmoothScroll.Stop(MessageScroll);
         _messageScrollMotion?.ScrollbarHeld(true);
+        _rail.DismissPreview();
         _middlePointer = e.Pointer;
-        _middleOrigin = e.GetPosition(MessageScroll);
-        _middleDragged = false;
-        _middleHeld = true;
-        _middleDistance = 0;
+        _middleOrigin = e.GetPosition(ChatBody);
+        _middleArrow.IsVisible = false;
+        _middleDistance = _middleVelocity = 0;
         _middleTime = Stopwatch.GetTimestamp();
-        _middleMarker.Margin = new Thickness(_middleOrigin.X - 15, _middleOrigin.Y - 15, 0, 0);
+        _middleMarker.Margin = new Thickness(_middleOrigin.X - 14, _middleOrigin.Y - 14, 0, 0);
+        _middleLayer.IsVisible = true;
         _middleMarker.IsVisible = true;
-        e.Pointer.Capture(MessageScroll);
         _middleClock.Start();
         e.Handled = true;
     }
@@ -176,23 +193,25 @@ public partial class MainWindow
         long now = Stopwatch.GetTimestamp();
         double dt = Math.Min(.05, Stopwatch.GetElapsedTime(_middleTime, now).TotalSeconds);
         _middleTime = now;
-        double speed = AutoScrollSpeed(_middleDistance);
-        _pageDirection = Math.Sign(speed);
-        if (speed == 0) return;
+        double target = AutoScrollSpeed(_middleDistance);
+        _middleVelocity += (target - _middleVelocity) * (ReducedMotion ? 1 : 1 - Math.Exp(-dt / .075));
+        if (Math.Abs(_middleVelocity) < .5 && target == 0) _middleVelocity = 0;
+        _pageDirection = Math.Sign(_middleVelocity);
+        if (_middleVelocity == 0) return;
         var before = MessageScroll.Offset;
         double limit = Math.Max(0, MessageScroll.Extent.Height - MessageScroll.Viewport.Height);
-        MessageScroll.Offset = new Vector(before.X, Math.Clamp(before.Y + speed * dt, 0, limit));
+        MessageScroll.Offset = new Vector(before.X, Math.Clamp(before.Y + _middleVelocity * dt, 0, limit));
         if (MessageScroll.Offset == before) TryPageAtEdge();
     }
 
     private void StopMiddle()
     {
-        if (_middlePointer is not { } pointer) return;
+        if (_middlePointer == null) return;
         _middlePointer = null;
         _middleClock.Stop();
         _pageDirection = 0;
+        _middleLayer.IsVisible = false;
         _middleMarker.IsVisible = false;
-        if (pointer.Captured == MessageScroll) pointer.Capture(null);
         _messageScrollMotion?.ScrollbarHeld(false);
     }
 }
