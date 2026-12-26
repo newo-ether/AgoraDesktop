@@ -35,7 +35,7 @@ internal sealed partial class FiloSession : IDisposable
         row.Id, row.Title, parentId = SqliteConversationStore.AgentParent(row), cwd = "", updatedAt = row.LastUpdated / 1000
     };
 
-    private object Page(DurableGraphSnapshot graph, string? cursor)
+    private async Task<object> PageAsync(DurableGraphSnapshot graph, string? cursor, CancellationToken token)
     {
         var rows = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
         int end = string.IsNullOrEmpty(cursor) ? rows.Length : rows.ToList().FindIndex(m => m.Id == cursor);
@@ -49,9 +49,12 @@ internal sealed partial class FiloSession : IDisposable
         var version = run == null && SqliteConversationStore.AgentParent(graph.Conversation) == null
             ? DesktopRuntime.GraphRevision(graph) : null;
         var names = runtime.ReadModelNames();
+        var plan = DesktopRuntime.ReadPlan(graph.Conversation);
+        var tokens = string.IsNullOrEmpty(cursor) ? await EstimateAsync(graph, model.Configuration, run != null, token) : null;
         var options = FiloModelOptions.Read(model.Configuration, runtime.ReadChatThinking(id));
         return new
         {
+            agents = string.IsNullOrEmpty(cursor) ? Agents(id) : null,
             nextCursor = start > 0 ? rows[start].Id : null,
             messages = rows.Skip(start).Take(end - start).SelectMany(row =>
             {
@@ -63,6 +66,11 @@ internal sealed partial class FiloSession : IDisposable
             runtime = new
             {
                 status = run == null ? "idle" : "active", activeTurnId = run?.Id,
+                title = graph.Conversation.Title, plan = plan.Todos, plan.Goal,
+                contextTokens = tokens, contextWindow = runtime.EffectiveContextWindow(id),
+                activeTurnHasUserMessage = run != null && rows.Any(m => m.RunId == run.Id && m.Role == StoredMessageRole.User),
+                compacting = run != null && rows.Any(m => m.RunId == run.Id && m.Id.StartsWith("compact_", StringComparison.Ordinal)
+                    && m.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped)),
                 question = PendingPrompt(id, run?.Id)?.Describe(),
                 completedTurnId = graph.Runs.LastOrDefault(r => !r.IsLive)?.Id,
                 model = model.Selected?.Reference.Prefixed, effort = options.Effort,
@@ -77,12 +85,14 @@ internal sealed partial class FiloSession : IDisposable
         var cursor = Text(command, "cursor");
         if (op == "info") return new { version = 1 };
         if (op == "models") return runtime.FiloModels();
+        if (op == "statuses") return QueryStatuses(command);
         if (op == "list")
         {
             var rows = runtime.ReadChatCatalog();
             var from = string.IsNullOrEmpty(cursor) ? 0 : rows.ToList().FindIndex(row => row.Id == cursor);
             if (from < 0) throw new InvalidOperationException();
-            return new { sessions = rows.Skip(from).Take(50).Select(Row),
+            var batch = rows.Skip(from).Take(50).ToArray();
+            return new { sessions = batch.Select(Row), statuses = Statuses(batch),
                 nextCursor = from + 50 < rows.Count ? rows[from + 50].Id : null };
         }
         string id = Text(command, "id") ?? "";
@@ -91,7 +101,7 @@ internal sealed partial class FiloSession : IDisposable
             if (!runtime.ReadChatCatalog().Any(c => c.Id == id)) throw new InvalidOperationException();
             return runtime.Store.ReadSnapshot(id) ?? throw new InvalidOperationException();
         }
-        if (op == "page") return Page(Existing(), cursor);
+        if (op == "page") return await PageAsync(Existing(), cursor, token);
         await mutations.WaitAsync(token);
         try
         {

@@ -39,6 +39,8 @@ public sealed class FiloModelTests
         Assert.True(runtime.ReadChatThinking(id).Enabled);
         var state = (await Dispatch(new { op = "page", id })).GetProperty("runtime");
         Assert.Equal("high", state.GetProperty("effort").GetString());
+        Assert.True(state.GetProperty("contextTokens").GetInt64() > 0);
+        Assert.Equal(runtime.EffectiveContextWindow(id), state.GetProperty("contextWindow").GetInt32());
         Assert.Equal("fast", state.GetProperty("serviceTier").GetString());
         await Dispatch(new { op = "settings", id, serviceTier = (string?)null });
         Assert.False(runtime.ReadChatThinking(id).ServiceTierEnabled);

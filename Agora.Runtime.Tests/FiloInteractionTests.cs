@@ -41,6 +41,11 @@ public sealed class FiloInteractionTests
             }), _ => Task.CompletedTask, token);
             var first = runtime.ShellConfirmation.ConfirmAsync("c", "office", "inspect", token);
             var challenge = await Prompt();
+            var status = (await Dispatch(new { op = "statuses", ids = new[] { "c", "hidden" } })).GetProperty("statuses");
+            var observed = Assert.Single(status.EnumerateArray());
+            Assert.True(observed.GetProperty("approval").GetBoolean());
+            Assert.Equal("active", observed.GetProperty("status").GetString());
+            Assert.Equal(challenge.GetProperty("id").GetString(), observed.GetProperty("requestId").GetString());
             Assert.Equal("commandExecution", challenge.GetProperty("approval").GetString());
             Assert.Equal(challenge.GetProperty("id").GetString(), (await Prompt()).GetProperty("id").GetString());
             var once = new { decision = new[] { "allow-once" } };
@@ -61,6 +66,9 @@ public sealed class FiloInteractionTests
         }
         finally { release.TrySetResult(); }
         await run.Completion.WaitAsync(token);
+        var idle = (await Dispatch(new { op = "list" })).GetProperty("statuses")[0];
+        Assert.Equal("idle", idle.GetProperty("status").GetString());
+        Assert.Equal(run.Identity.RunId, idle.GetProperty("completedTurnId").GetString());
         var delivered = false;
         await runtime.Questions.AskAsync("c", JsonSerializer.SerializeToElement(new { question = "Later", blocking = false }),
             _ => { delivered = true; return Task.CompletedTask; }, token);
