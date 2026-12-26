@@ -66,6 +66,17 @@ public sealed partial class MarkdownMedia
         return null;
     }
 
+    // Old peer messages keep a placeholder for sandbox originals. Display receipts
+    // are local and never change the conversation or its provider input.
+    public async Task<string?> UserVideoAsync(string message, int index, bool cachedOnly, CancellationToken token)
+    {
+        if (Transfers == null || index < 0) return null;
+        try { return await Task.Run(() => Transfers.UserVideo(message, index, token, cachedOnly), token); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or OperationCanceledException
+            or InvalidDataException or ArgumentException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        { return null; }
+    }
+
     // A poster request must never cause the original video to be transferred.
     public async Task<string?> LoadVideoAsync(string message, string link, bool poster, StoredMessage[] branch,
         CancellationToken token = default)

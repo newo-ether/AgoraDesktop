@@ -18,17 +18,31 @@ public partial class MainWindow
     private WebAttachmentViewer? _attachmentViewer;
 
     private Control? UserAttachments(StoredMessage row, bool hasText)
-        => AttachmentStrip(MessageAttachments.Read(row), hasText);
+        => AttachmentStrip(MessageAttachments.Read(row), hasText, row.Id);
 
-    private Control? AttachmentStrip(IReadOnlyList<MessageAttachment> attachments, bool hasText, WebPageDialog? parent = null)
+    private Control? AttachmentStrip(IReadOnlyList<MessageAttachment> attachments, bool hasText, string message, WebPageDialog? parent = null)
     {
         if (attachments.Count == 0) return null;
         string root = System.IO.Path.Combine(_runtime.Paths.Root, "media");
-        var media = attachments.Where(item => !item.Unavailable && item.Type != "file").ToArray();
+        static bool StandaloneVideo(MessageAttachment item) => item.Type == "video" && item.Path.Length == 0 &&
+            (item.VideoSlot >= 0 || item.VideoPath is { Length: > 0 });
+        var media = attachments.Where(item => !item.Unavailable && item.Type != "file" && !StandaloneVideo(item)).ToArray();
         var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         int mediaIndex = 0;
         foreach (var item in attachments)
         {
+            if (StandaloneVideo(item))
+            {
+                var folder = item.VideoSlot >= 0 ? System.IO.Path.Combine(_runtime.Paths.Root, "markdown-media") : root;
+                var tile = new UserVideoTile(item.Name, folder, ReducedMotion,
+                    (cachedOnly, token) => item.VideoSlot >= 0
+                        ? _runtime.MarkdownMedia.UserVideoAsync(message, item.VideoSlot, cachedOnly, token)
+                        : Task.FromResult(item.VideoPath),
+                    path => OpenAttachmentViewerAsync([item with { VideoPath = path, Unavailable = false }], 0, folder, parent));
+                tile.Failed += () => Notice(UiText.Get("Attachment unavailable"));
+                strip.Children.Add(tile);
+                continue;
+            }
             int index = !item.Unavailable && item.Type != "file" ? mediaIndex++ : -1;
             bool captioned = item.Type is "file" or "pdf" || item.Unavailable;
             double width = captioned ? 64 : 120, height = captioned ? 64 : 90;
@@ -49,8 +63,13 @@ public partial class MainWindow
             else if (thumbnail.IsEnabled)
             {
                 var image = new WebAttachmentImage(item.Path, root, false, ReducedMotion);
-                image.Completed += success => thumbnail.IsEnabled = success;
-                frame.Child = image;
+                if (item.Type == "video" && item.VideoPath is { Length: > 0 })
+                    frame.Child = new Grid { Children = { image, UserVideoTile.Badge(false) } };
+                else
+                {
+                    image.Completed += success => thumbnail.IsEnabled = success;
+                    frame.Child = image;
+                }
             }
             else frame.Child = new Grid { Children = { new WebIcon { Data = StreamGeometry.Parse(WebAttachmentImage.ImageGeometry),
                 Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } } };

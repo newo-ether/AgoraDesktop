@@ -11,6 +11,48 @@ namespace AgoraDesktop.UiTests;
 
 internal sealed partial class WindowTests
 {
+    private static async Task CheckUserVideoTileAsync(string root)
+    {
+        string clip = Path.Combine(root, "poster.mp4");
+        using var generate = WindowsMediaPlayer.Start("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi",
+            "-i", "color=c=blue:s=96x96:d=1", "-codec:v", "mpeg4", clip]);
+        await generate.WaitForExitAsync();
+        Check(generate.ExitCode == 0, "Generated a local video fixture");
+        MessageAttachment Parse(bool missing)
+        {
+            var attachmentMeta = JsonSerializer.Serialize(new
+            {
+                items = new[] { new { type = "video", storage = "app_private", file_name = "clip.mp4",
+                    originalUri = missing ? null : clip, unavailable = missing } }
+            });
+            var payload = JsonSerializer.Serialize(new { syncHistory = true, attachmentMeta });
+            return MessageAttachments.Read(new StoredMessage("video", "chat", null, "legacy", 0,
+                StoredMessageRole.User, StoredMessageStatus.Success, 1, payload: new JsonObjectPayload(payload))).Single();
+        }
+        Check(Parse(false) is { VideoPath: not null, Type: "video", Unavailable: false } &&
+            Parse(true) is { VideoSlot: 0, Unavailable: true }, "No-frame and historical sandbox attachments retain their video identity");
+        int pulls = 0, opens = 0;
+        var tile = new UserVideoTile("clip.mp4", root, true,
+            (cached, _) => Task.FromResult<string?>(cached || ++pulls == 1 ? null : clip),
+            path => { if (path == clip) opens++; return Task.CompletedTask; });
+        var host = new Window { Content = tile, Width = 240, Height = 160, ShowInTaskbar = false };
+        host.Show();
+        try
+        {
+            Check(pulls == 0, "Mount never requests a video");
+            void ClickTile() => tile.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ClickTile();
+            Check(pulls == 1 && tile.IsEnabled && opens == 0, "Missing original remains retryable");
+            ClickTile();
+            var image = tile.GetVisualDescendants().OfType<Image>().Single();
+            for (int i = 0; i < 200 && image.Source == null; i++) await Task.Delay(25);
+            Check(image.Source != null && opens == 1 && pulls == 2, "Fetched video decodes a poster and opens the original");
+            ClickTile();
+            Check(pulls == 2 && opens == 2, "Replay uses the cached video");
+        }
+        finally { host.Close(); }
+    }
+
     public static async Task CheckMarkdownMediaAsync()
     {
         var temp = Directory.CreateTempSubdirectory("Agora-Markdown-");
@@ -28,6 +70,7 @@ internal sealed partial class WindowTests
                 MainWindow.FindMarkdownAttachment(temp.FullName, file, []) == null &&
                 MainWindow.FindMarkdownAttachment(temp.FullName, Path.Combine(root, "unrelated.png"), branch) == null,
                 "Only a managed picture already on the branch opens from a bare path");
+            await CheckUserVideoTileAsync(root);
             await CheckMarkdownDocumentAsync(root, file, 420);
             await CheckMarkdownDocumentAsync(root, file, 219);
         }

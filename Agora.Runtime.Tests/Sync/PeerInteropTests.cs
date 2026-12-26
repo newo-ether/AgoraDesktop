@@ -1,4 +1,5 @@
 using Agora.Execution.Sync;
+using Agora.Storage;
 using Agora.Runtime.Sync;
 using Xunit;
 
@@ -142,8 +143,14 @@ public sealed class PeerInteropTests
         var owner = f.Store.ReadSnapshot(f.Store.SyncConversationId(pair, reverse.Root)!)!.Messages
             .Single(row => row.Payload.Element.GetProperty("text").GetString()!.StartsWith("second answer"));
         var video = resumed.Answers!.Pull(owner.Id, "/home/agora/clip.mp4", 3, 0, CancellationToken.None);
-        Assert.Single(resumed.Answers.Page());
+        var user = f.Store.ReadSnapshot(owner.ConversationId)!.Messages.Single(row => row.Role == StoredMessageRole.User);
+        Assert.Null(f.Store.AnswerMediaBinding(pair, user.Id));
+        var attachment = resumed.Answers.UserVideo(user.Id, 0, CancellationToken.None, cachedOnly: false);
+        Assert.Equal(2, resumed.Answers.Page().Length);
         Send("tree", history.Root);
+        var received = Assert.IsType<string>(await attachment.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.Equal(Enumerable.Range(0, 310001).Select(i => (byte)(i % 197)).ToArray(), File.ReadAllBytes(received));
+        Assert.Equal(received, await resumed.Answers.UserVideo(user.Id, 0, CancellationToken.None, cachedOnly: true));
         var videoPath = Assert.IsType<string>(await video.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
         Assert.Equal(Enumerable.Range(0, 833311).Select(i => (byte)(i % 239)).ToArray(), File.ReadAllBytes(videoPath));
         Assert.Equal(videoPath, await resumed.Answers.Pull(owner.Id, "/home/agora/clip.mp4", 3, 0, CancellationToken.None));

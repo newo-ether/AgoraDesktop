@@ -8,7 +8,7 @@ using Agora.Storage;
 
 namespace AgoraDesktop;
 
-internal sealed record MessageAttachment(string Path, string Name, string Type, bool Unavailable, string? Text = null, string? VideoPath = null);
+internal sealed record MessageAttachment(string Path, string Name, string Type, bool Unavailable, string? Text = null, string? VideoPath = null, int VideoSlot = -1);
 
 internal static class MessageAttachments
 {
@@ -31,9 +31,20 @@ internal static class MessageAttachments
         }
         var result = new List<MessageAttachment>();
         var claimed = new HashSet<int>();
-        foreach (var item in metadata)
+        for (int slot = 0; slot < metadata.Count; slot++)
         {
+            var item = metadata[slot];
             string type = Text(item, "type", "image"), name = Text(item, "file_name");
+            if (type == "video" && Number(item, "image_index", -1) < 0)
+            {
+                if (OpenAiChatContext.IsFileReference(item))
+                    result.Add(new("", name, type, false, VideoPath: Text(item, "originalUri")));
+                else if (row.Role == StoredMessageRole.User && (row.RunId.StartsWith("peer_", StringComparison.Ordinal) ||
+                    payload.TryGetProperty("syncHistory", out var synced) && synced.ValueKind == JsonValueKind.True))
+                    result.Add(new("", name, type, true, VideoSlot: slot));
+                else result.Add(new("", name, type, true));
+                continue;
+            }
             if (OpenAiChatContext.IsFileReference(item))
             {
                 result.Add(type == "image" ? new(Text(item, "originalUri"), name, "image", false) : new("", name, "file", false));

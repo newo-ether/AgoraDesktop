@@ -63,12 +63,16 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    internal async Task<string?> Pull(string message, string link, int kind, int index, CancellationToken token, bool fallback = false)
+    internal Task<string?> UserVideo(string message, int index, CancellationToken token, bool cachedOnly) =>
+        Pull(message, "user-video", Video, index, token, userVideo: true, cachedOnly: cachedOnly);
+
+    internal async Task<string?> Pull(string message, string link, int kind, int index, CancellationToken token,
+        bool fallback = false, bool userVideo = false, bool cachedOnly = false)
     {
         var slot = Slot(kind, index, link);
         string? prior = Read(message, slot, kind, true);
-        if (prior != null) return prior;
-        if (active() is not { } pair || store.AnswerMediaBinding(pair, message) is not { } binding ||
+        if (prior != null || cachedOnly) return prior;
+        if (active() is not { } pair || store.AnswerMediaBinding(pair, message, userVideo: userVideo) is not { } binding ||
             (!binding.Imported && !fallback) || (fallback && kind == Picture && binding.Imported) || requests.Count >= 64) return null;
         string key = message + ":" + slot;
         var work = requests.GetOrAdd(key, _ => new(binding, kind, slot, new(TaskCreationOptions.RunContinuationsAsynchronously)));
@@ -78,7 +82,7 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
     }
 
     internal bool Allowed(string pair, Binding owner) => active() == pair &&
-        store.AnswerMediaBinding(pair, owner.Wire, owner.Root) == owner;
+        store.AnswerMediaBinding(pair, owner.Wire, owner.Root, owner.UserVideo) == owner;
 
     internal (Binding, SyncBlob)? Offer(string pair, string grant, string wire, string slot, int kind)
     {

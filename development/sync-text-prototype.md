@@ -351,7 +351,13 @@ record of 31, request hash, content hash and length. The signed record hash
 binds the ordinary chunk protocol to this request. Finish with `[32, hash]`
 after transfer or a verified local hit.
 
-Check the current full grant and exact model message before serving. Validate
+For a user video missing from a shared Android message, Windows requests
+kind 3 with the attachment metadata index and literal link `user-video`.
+Only the original Android sender can serve a matching sandbox video from
+that user message. Use the same grant, file transfer and local receipt
+checks. Never pass a device path or change the message for playback.
+
+For answer media, check the current full grant and exact model message before serving. Validate
 the slot against that answer. Only locally admitted display copies are eligible.
 No paths travel in requests. No tool or network fetch occurs on behalf of a
 request. Received display receipts stay local and do not dirty history.
