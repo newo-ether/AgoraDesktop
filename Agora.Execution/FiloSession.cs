@@ -61,6 +61,7 @@ internal sealed partial class FiloSession : IDisposable
             runtime = new
             {
                 status = run == null ? "idle" : "active", activeTurnId = run?.Id,
+                question = PendingPrompt(id, run?.Id)?.Describe(),
                 completedTurnId = graph.Runs.LastOrDefault(r => !r.IsLive)?.Id,
                 model = model.Selected?.Reference.Prefixed
             }
@@ -97,6 +98,7 @@ internal sealed partial class FiloSession : IDisposable
         try
         {
             var graph = op == "create" ? null : Existing();
+            if (op == "answer") return await AnswerAsync(graph!, command);
             if (op == "message-action") return await MessageActionAsync(graph!, command, token);
             if (op == "stop")
             {
