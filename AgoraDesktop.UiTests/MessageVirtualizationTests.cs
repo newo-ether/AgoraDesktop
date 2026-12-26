@@ -206,12 +206,13 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Row("u1")?.TranslatePoint(default, scroll) is { Y: >= 88 and < 108 },
             "Rail restores an evicted page and lands on its first user");
         await Task.Delay(220);
-        var origin = scroll.TranslatePoint(new Point(120, 220), window)!.Value;
+        var origin = scroll.TranslatePoint(new Point(232, 260), window)!.Value;
         scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 3,
             new PointerPointProperties(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed),
             KeyModifiers.None));
         var center = Find<Border>("AutoScrollOrigin");
-        Check(center.IsEffectivelyVisible && center.Child is WebIcon, "Middle press anchors the vector scroll indicator");
+        Check(center.IsEffectivelyVisible && center.Child is Grid { Children: [WebIcon, Border, WebIcon] },
+            "Middle press anchors two chevrons around a center dot");
         Check(!rail.Preview.IsVisible, "Middle mode dismisses the hover card");
         prior = scroll.Offset.Y;
         scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
@@ -225,6 +226,9 @@ internal sealed partial class WindowTests
         var direction = Find<WebIcon>("AutoScrollDirection");
         Check(direction.IsEffectivelyVisible && direction.RenderTransform is Avalonia.Media.RotateTransform { Angle: 180 },
             "Pointer below the origin shows the down arrow");
+        var markerCenter = center.TranslatePoint(new Point(center.Bounds.Width / 2, center.Bounds.Height / 2), window)!.Value;
+        Check(Math.Abs(markerCenter.X - origin.X) <= 1 && Math.Abs(markerCenter.Y - origin.Y) <= 1,
+            "Scroll origin stays centered at the click");
         Snapshot("middle");
         void Move(int y) => scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
             origin + new Vector(0, y), 6, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None));
@@ -234,6 +238,7 @@ internal sealed partial class WindowTests
         Move(-90);
         await UntilAsync(() => scroll.Offset.Y < atRest && direction.IsVisible &&
             direction.RenderTransform is Avalonia.Media.RotateTransform { Angle: 0 }, "Unheld pointer scrolls upward");
+        Snapshot("middle-up");
         void Press(RawInputModifiers button, PointerUpdateKind kind) =>
             scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 7,
                 new PointerPointProperties(button, kind), KeyModifiers.None));

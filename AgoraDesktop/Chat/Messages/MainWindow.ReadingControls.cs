@@ -25,21 +25,32 @@ public partial class MainWindow
     private FrameTimer _middleClock = null!;
     private readonly Border _middleMarker = new()
     {
-        Name = "AutoScrollOrigin", IsVisible = false, Width = 28, Height = 28, CornerRadius = new CornerRadius(14),
+        Name = "AutoScrollOrigin", IsVisible = false, Width = 34, Height = 34, CornerRadius = new CornerRadius(17),
         IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left,
         VerticalAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(1),
-        Child = new WebIcon { Data = StreamGeometry.Parse(
-            "M12 2L17 7H7Z M12 22L7 17H17Z M14 12A2 2 0 1 1 10 12A2 2 0 1 1 14 12Z") }
+        BoxShadow = BoxShadows.Parse("0 2 8 0 #30000000")
     };
+
+    private WebIcon ScrollChevron(string path, double y)
+    {
+        var icon = new WebIcon
+        {
+            Width = 22, Height = 22, Data = StreamGeometry.Parse(path),
+            RenderTransform = new TranslateTransform(0, y)
+        };
+        icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+        return icon;
+    }
+
     private readonly Grid _middleLayer = new()
     {
         Background = Brushes.Transparent, IsVisible = false, ZIndex = 8, Cursor = new Cursor(StandardCursorType.None)
     };
     private readonly WebIcon _middleArrow = new()
     {
-        Name = "AutoScrollDirection", Width = 20, Height = 20, IsVisible = false,
+        Name = "AutoScrollDirection", Width = 32, Height = 32, IsVisible = false,
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-        Data = StreamGeometry.Parse("M12 2L21 12H15V21H9V12H3Z")
+        Data = StreamGeometry.Parse(RoundedIcons.KeyboardArrowUp)
     };
 
     private void InitializeReadingControls()
@@ -51,10 +62,16 @@ public partial class MainWindow
             return string.IsNullOrWhiteSpace(text) ? UiText.Get("Attach File") : text;
         }, () => ReducedMotion);
         ChatBody.Children.Add(_rail);
-        _middleMarker.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceContainer"));
-        _middleMarker.Bind(Border.BorderBrushProperty, this.GetResourceObservable("Muted"));
         ChatBody.Children.Add(_rail.Preview);
-        _middleMarker.Child!.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+
+        var dot = new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2) };
+        dot.Bind(Border.BackgroundProperty, this.GetResourceObservable("Primary"));
+        _middleMarker.Child = new Grid
+        {
+            Children = { ScrollChevron(RoundedIcons.KeyboardArrowUp, -7), dot, ScrollChevron(RoundedIcons.KeyboardArrowDown, 7) }
+        };
+        _middleMarker.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceHigh"));
+        _middleMarker.Bind(Border.BorderBrushProperty, this.GetResourceObservable("OutlineVariant"));
         _middleArrow.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSurface"));
         _middleLayer.Children.Add(_middleMarker);
         _middleLayer.Children.Add(_middleArrow);
@@ -78,7 +95,7 @@ public partial class MainWindow
             _middleDistance = p.Y - _middleOrigin.Y;
             _middleArrow.IsVisible = Math.Abs(_middleDistance) > 8;
             _middleArrow.RenderTransform = new RotateTransform(_middleDistance > 0 ? 180 : 0);
-            _middleArrow.Margin = new Thickness(p.X - 10, p.Y - 10, 0, 0);
+            _middleArrow.Margin = new Thickness(p.X - _middleArrow.Width / 2, p.Y - _middleArrow.Height / 2, 0, 0);
         }, RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -174,7 +191,8 @@ public partial class MainWindow
         _middleArrow.IsVisible = false;
         _middleDistance = _middleVelocity = 0;
         _middleTime = Stopwatch.GetTimestamp();
-        _middleMarker.Margin = new Thickness(_middleOrigin.X - 14, _middleOrigin.Y - 14, 0, 0);
+        _middleMarker.Margin = new Thickness(_middleOrigin.X - _middleMarker.Width / 2,
+            _middleOrigin.Y - _middleMarker.Height / 2, 0, 0);
         _middleLayer.IsVisible = true;
         _middleMarker.IsVisible = true;
         _middleClock.Start();
