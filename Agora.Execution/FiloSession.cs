@@ -4,7 +4,7 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class FiloSession : IDisposable
+internal sealed partial class FiloSession : IDisposable
 {
     private readonly DesktopRuntime runtime;
     private readonly SemaphoreSlim mutations = new(1, 1);
@@ -36,8 +36,8 @@ internal sealed class FiloSession : IDisposable
 
     private object Page(DurableGraphSnapshot graph, string? cursor)
     {
-        var rows = DesktopRuntime.SelectedMessages(graph);
-        int end = string.IsNullOrEmpty(cursor) ? rows.Count : rows.ToList().FindIndex(m => m.Id == cursor);
+        var rows = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
+        int end = string.IsNullOrEmpty(cursor) ? rows.Length : rows.ToList().FindIndex(m => m.Id == cursor);
         if (end < 0) throw new InvalidOperationException();
         var start = Math.Max(0, end - 48);
         var run = graph.Runs.LastOrDefault(r => r.IsLive);
@@ -45,21 +45,18 @@ internal sealed class FiloSession : IDisposable
         streaming.TryGetValue(id, out var update);
         if (run == null && update != null) streaming.TryRemove(new(id, update));
         var model = runtime.ReadChatModels(graph.Conversation.ModelId, true);
+        var version = run == null && SqliteConversationStore.AgentParent(graph.Conversation) == null
+            ? DesktopRuntime.GraphRevision(graph) : null;
+        var names = runtime.ReadModelNames();
         return new
         {
             nextCursor = start > 0 ? rows[start].Id : null,
-            messages = rows.Skip(start).Take(end - start).Select(row =>
+            messages = rows.Skip(start).Take(end - start).SelectMany(row =>
             {
-                var user = row.Role == StoredMessageRole.User;
-                var payload = row.Payload.Element;
                 var patch = run?.Id == row.RunId && update?.MessageId == row.Id ? update.Patch : null;
-                return new
-                {
-                    row.Id, turnId = row.RunId, nativeId = row.Id, row.Timestamp,
-                    role = user ? "user" : "assistant", error = row.Role == StoredMessageRole.Error,
-                    clientId = user ? Text(payload, "filoClientId") : null,
-                    text = (patch == null ? null : Text(patch.Element, "text")) ?? Text(payload, "text") ?? ""
-                };
+                return Project(DesktopRuntime.ResolveDisplayMessage(graph, row), patch,
+                    Describe(graph, rows, row, version, model.Configuration != null),
+                    row.ModelName == null ? null : names.Label(row.ModelName));
             }).ToArray(),
             runtime = new
             {
@@ -100,6 +97,7 @@ internal sealed class FiloSession : IDisposable
         try
         {
             var graph = op == "create" ? null : Existing();
+            if (op == "message-action") return await MessageActionAsync(graph!, command, token);
             if (op == "stop")
             {
                 var turn = Text(command, "turnId") ?? throw new InvalidOperationException();

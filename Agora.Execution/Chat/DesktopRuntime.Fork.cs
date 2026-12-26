@@ -6,9 +6,10 @@ namespace Agora.Execution;
 public sealed partial class DesktopRuntime
 {
     public Task<StoredConversation> ForkConversationAsync(string conversationId, string? throughMessageId = null,
-        CancellationToken token = default) => Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
+        CancellationToken token = default, string? expectedRevision = null) => Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
         {
             var source = Store.ReadSnapshot(conversationId) ?? throw new InvalidOperationException("Conversation is missing.");
+            CheckRevision(source, expectedRevision);
             var path = SelectedMessages(source).ToArray();
             if (throughMessageId is not null)
             {

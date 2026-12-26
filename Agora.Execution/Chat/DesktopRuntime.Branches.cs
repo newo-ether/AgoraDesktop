@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Agora.Runtime;
 using Agora.Storage;
@@ -6,32 +7,54 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
+    // Version the selected graph, not the page a particular reader has loaded.
+    // A branch command must not affect descendants added after its confirmation.
+    internal static string GraphRevision(DurableGraphSnapshot graph) =>
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            graph.Conversation.Id, graph.Conversation.DataChangedAt, graph.Conversation.ModelId,
+            messages = graph.Messages.Select(m => new { m.Id, m.ParentId, m.Status, m.Timestamp }),
+            graph.MessageSelections, graph.RunSelections
+        })));
+
+    private static void CheckRevision(DurableGraphSnapshot? graph, string? revision)
+    {
+        if (revision != null && (graph == null || graph.Runs.Any(run => run.IsLive) || GraphRevision(graph) != revision))
+            throw new InvalidOperationException("The conversation changed.");
+    }
+
     public static IReadOnlyList<StoredMessage> MessageBranches(DurableGraphSnapshot graph, StoredMessage target) =>
         graph.Messages.Where(row => row.ParentId == target.ParentId && row.Role == target.Role &&
             IsVisibleMessage(row) && (row.Role == StoredMessageRole.Model || IsNormalMessage(row)) &&
             !row.Id.StartsWith("compact_", StringComparison.Ordinal))
             .OrderBy(row => row.Timestamp).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
 
-    public static StoredMessage? MessageActionAnchor(DurableGraphSnapshot graph, StoredMessage target)
+    public static StoredMessage? MessageActionAnchor(DurableGraphSnapshot graph, StoredMessage target) =>
+        MessageActionAnchor(SelectedMessages(graph).Where(IsVisibleMessage).ToArray(), target);
+
+    internal static StoredMessage? MessageActionAnchor(IReadOnlyList<StoredMessage> selected, StoredMessage target)
     {
         if (target.Id.StartsWith("compact_", StringComparison.Ordinal) || !IsVisibleMessage(target) ||
             (!IsNormalMessage(target) && !HasRoundReferences(target))) return null;
         if (target.Role == StoredMessageRole.User) return target;
-        var selected = SelectedMessages(graph).Where(IsVisibleMessage).ToArray();
-        int index = selected.ToList().FindIndex(row => row.Id == target.Id);
-        if (index < 0 || selected.Skip(index + 1).TakeWhile(row => row.RunId == target.RunId)
+        int index = 0;
+        while (index < selected.Count && selected[index].Id != target.Id) index++;
+        if (index >= selected.Count || selected.Skip(index + 1).TakeWhile(row => row.RunId == target.RunId)
             .Any(row => row.Role == StoredMessageRole.Model && (IsNormalMessage(row) || HasRoundReferences(row)))) return null;
         return selected.Take(index + 1).Reverse().TakeWhile(row => row.RunId == target.RunId)
             .Where(row => row.Role == StoredMessageRole.Model).LastOrDefault();
     }
 
     public Task<bool> SelectBranchAsync(string conversationId, StoredMessage expected, string siblingId,
-        IReadOnlyList<BranchSelection> selections, CancellationToken token = default) =>
+        IReadOnlyList<BranchSelection> selections, CancellationToken token = default, string? expectedRevision = null) =>
         Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
-            Store.SelectMessageBranch(conversationId, expected, siblingId, selections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), token);
+        {
+            if (expectedRevision != null) CheckRevision(Store.ReadSnapshot(conversationId), expectedRevision);
+            return Store.SelectMessageBranch(conversationId, expected, siblingId, selections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }, token);
 
     public async Task<bool> DeleteBranchAsync(string conversationId, StoredMessage expected,
-        IReadOnlyList<BranchSelection> selections, CancellationToken token = default)
+        IReadOnlyList<BranchSelection> selections, CancellationToken token = default, string? expectedRevision = null)
     {
         var session = Host.OpenConversation(conversationId);
         StoredConversation? root = null;
@@ -39,7 +62,9 @@ public sealed partial class DesktopRuntime
         bool removed = await session.MutateIdleGraphAsync(() =>
         {
             var graph = Store.ReadSnapshot(conversationId);
+            CheckRevision(graph, expectedRevision);
             if (graph is null || !BranchDeletesConversation(graph, expected.Id)) return Commit();
+            if (expectedRevision != null) throw new InvalidOperationException("A message action cannot delete a conversation.");
             if (Automation.Loops.Any(loop => loop.ConversationId == conversationId && loop.Active))
                 throw new InvalidOperationException("Stop the conversation Loop before deleting this chat.");
             if (!graph.Messages.Contains(expected) || !graph.MessageSelections.ToHashSet().SetEquals(selections))
@@ -65,13 +90,14 @@ public sealed partial class DesktopRuntime
     }
 
     public Task<ExecutionRun?> EditMessageAsync(string conversationId, StoredMessage expected, string text,
-        OpenAiChatConfiguration configuration, CancellationToken token = default)
+        OpenAiChatConfiguration configuration, CancellationToken token = default, string? expectedRevision = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var session = Host.OpenConversation(conversationId);
         return session.MutateIdleGraphAsync(() =>
         {
             var graph = RequireActionTarget(conversationId, expected);
+            CheckRevision(graph, expectedRevision);
             if (expected.Role != StoredMessageRole.User || !IsNormalMessage(expected) || expected.Id.StartsWith("compact_", StringComparison.Ordinal))
                 throw new ArgumentException("Only an ordinary user message can be edited.");
             var parent = expected.ParentId is null ? null : graph.Messages.Single(row => row.Id == expected.ParentId);
@@ -83,12 +109,13 @@ public sealed partial class DesktopRuntime
     }
 
     public Task<ExecutionRun?> RegenerateAsync(string conversationId, StoredMessage expected,
-        OpenAiChatConfiguration configuration, CancellationToken token = default)
+        OpenAiChatConfiguration configuration, CancellationToken token = default, string? expectedRevision = null)
     {
         var session = Host.OpenConversation(conversationId);
         return session.MutateIdleGraphAsync(() =>
         {
             var graph = RequireActionTarget(conversationId, expected);
+            CheckRevision(graph, expectedRevision);
             var selected = SelectedMessages(graph).Where(IsVisibleMessage).ToArray();
             int index = selected.ToList().FindIndex(row => row.Id == expected.Id);
             if (expected.Role != StoredMessageRole.Model || (!IsNormalMessage(expected) && !HasRoundReferences(expected)) || expected.Id.StartsWith("compact_", StringComparison.Ordinal) ||
