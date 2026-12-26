@@ -105,12 +105,11 @@ public partial class MainWindow
         history.Bind(ComposerLevelHistory.ForegroundProperty, this.GetResourceObservable("Primary"));
         _voiceHistory = history;
 
-        var close = ChatIcon(RoundedIcons.Clear, 18);
         _voiceCancelRotation = new RotateTransform();
-        close.RenderTransformOrigin = RelativePoint.Center;
-        close.RenderTransform = _voiceCancelRotation;
+        VoiceAttachGlyph.RenderTransformOrigin = RelativePoint.Center;
+        VoiceAttachGlyph.RenderTransform = _voiceCancelRotation;
 
-        var cancel = MaterialControls.IconButton("VoiceCancel", Get("Cancel recording"), close, 32);
+        var cancel = MaterialControls.IconButton("VoiceCancel", Get("Cancel recording"), new Border(), 32);
         cancel.Classes.Add("voiceInk");
         cancel.Bind(Button.ForegroundProperty, this.GetResourceObservable("Muted"));
         cancel.Click += (_, _) => { if (_capsuleProgress > 0.5) _voiceCapture?.Cancel(); };
@@ -331,7 +330,8 @@ public partial class MainWindow
         ControlCapsule.IsHitTestVisible = progress <= 0.001;
         VoiceOverlayCapsule.IsVisible = progress > 0.001;
         if (_voiceOverlayCancel is not null) _voiceOverlayCancel.Opacity = progress;
-        if (_voiceCancelRotation is not null) _voiceCancelRotation.Angle = 45 * idle;
+        if (_voiceCancelRotation is not null) _voiceCancelRotation.Angle = -45 * progress;
+        VoiceAttachGlyph.Opacity = progress > 0 || AttachButton.IsEnabled ? 1 : .38;
         if (_voiceHistory is not null) _voiceHistory.Alpha = progress;
         if (_voiceTimer is not null) _voiceTimer.Opacity = progress;
         _voiceMicrophone.Opacity = _micAlpha;

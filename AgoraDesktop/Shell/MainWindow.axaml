@@ -131,7 +131,7 @@
                 <Border x:Name="ControlCapsule" Padding="8,0">
                   <Grid ColumnDefinitions="32,*,32,32" VerticalAlignment="Center">
                     <local:MaterialButton x:Name="AttachButton" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center" Click="ShowAttachmentMenu">
-                      <local:WebIcon Data="{StaticResource AddIcon}" Width="18" Height="18" />
+                      <Border />
                     </local:MaterialButton>
                     <local:MaterialButton x:Name="ModelButton" Grid.Column="1" Height="38" MinHeight="0" MinWidth="64"
                             CornerRadius="19" Padding="8,0" HorizontalContentAlignment="Left"
@@ -150,6 +150,8 @@
                   </Grid>
                 </Border>
                 <Grid x:Name="VoiceOverlayCapsule" IsVisible="False" />
+                <local:WebIcon x:Name="VoiceAttachGlyph" Width="18" Height="18" IsHitTestVisible="False"
+                               Data="{StaticResource AddIcon}" Foreground="{DynamicResource Muted}" />
               </local:ComposerCapsuleHost>
               <local:MaterialButton x:Name="VoiceMic" Grid.Column="0" Classes="voiceInk" Width="48" Height="48" MinWidth="0" MinHeight="0"
                       CornerRadius="24" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ZIndex="1">

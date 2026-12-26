@@ -9,7 +9,7 @@ namespace AgoraDesktop;
 /// The composer controls capsule, ported from Compose's ComposerControlGroup layout: the idle
 /// capsule hugs its controls but stops short of the microphone reserve; a live capture stretches
 /// the capsule to its full width while a moving rounded clip reveals the recording overlay.
-/// Children order: [0] pill surface, [1] idle controls, [2] recording overlay.
+/// Children order: [0] pill surface, [1] idle controls, [2] recording overlay, [3] shared attach/cancel ink.
 /// </summary>
 public sealed class ComposerCapsuleHost : Panel
 {
@@ -45,6 +45,7 @@ public sealed class ComposerCapsuleHost : Panel
         if (Children.Count > 0) Children[0].Measure(new Size(full, height));
         if (Children.Count > 1) Children[1].Measure(new Size(idleMax, height));
         if (Children.Count > 2) Children[2].Measure(new Size(full, height));
+        if (Children.Count > 3) Children[3].Measure(new Size(18, 18));
         return new Size(width, height);
     }
 
@@ -60,6 +61,8 @@ public sealed class ComposerCapsuleHost : Panel
         if (Children.Count > 0) Children[0].Arrange(new Rect(0, 0, capsule, height));
         if (Children.Count > 1) Children[1].Arrange(new Rect(0, 0, idle, height));
         if (Children.Count > 2) Children[2].Arrange(new Rect(0, 0, full, height));
+        // Both 32px hit regions start at x=8. Paint the glyph once above their fades.
+        if (Children.Count > 3) Children[3].Arrange(new Rect(15, (height - 18) / 2, 18, 18));
         var bounds = new Rect(0, 0, capsule, height);
         if (clip.Rect != bounds) clip.Rect = bounds;
         Clip = clip;

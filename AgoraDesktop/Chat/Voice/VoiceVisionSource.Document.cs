@@ -49,35 +49,58 @@ internal sealed partial class VoiceVisionSource
             <script>{{ThemeScript(owner)}}</script>
             <style>
               * { box-sizing:border-box }
-              body { margin:0; height:100dvh; padding:14px; background:var(--surface); color:var(--ink);
-                     display:flex; flex-direction:column; gap:12px; font:500 14px/1.25 "Segoe UI Variable",sans-serif }
-              main { display:grid; place-items:center; background:var(--card); border-radius:22px;
-                     overflow:hidden; position:relative; flex:1; min-height:0 }
-              video { width:100%; height:100%; object-fit:contain; position:absolute; inset:0 }
-              p { color:var(--muted); margin:0; font-size:13px; text-align:center }
-              footer { display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap }
-              button { border:0; border-radius:40px; font:inherit; min-height:40px; padding:9px 16px;
-                       cursor:pointer; background:var(--accent); color:var(--onAccent) }
-              button:hover { filter:brightness(.91) }
-              button:active { transform:scale(.97) }
-              button:disabled { opacity:.45; cursor:wait }
-              #stop { background:var(--card); color:var(--error) }
-              #error { color:var(--error); background:var(--card); border-radius:16px;
-                       padding:8px 12px; text-align:center; margin:0 20px; position:relative }
-              svg { width:48px; height:48px; color:var(--ink); opacity:.35 }
+              [hidden] { display:none!important }
+              body { margin:0; height:100dvh; padding:16px; background:var(--surface); color:var(--ink);
+                     display:flex; flex-direction:column; gap:14px; font:500 14px/1.4 "Segoe UI Variable",sans-serif }
+              main { display:grid; place-items:center; background:var(--card); border-radius:24px;
+                     overflow:hidden; position:relative; flex:1; min-height:80px; isolation:isolate }
+              main::before { content:""; position:absolute; inset:0; z-index:-1;
+                  background:radial-gradient(ellipse at 50% 30%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 80%) }
+              video { background:#101114; width:100%; height:100%; object-fit:contain; position:absolute; inset:0 }
+              #idle { display:grid; justify-items:center; gap:14px; text-align:center }
+              #idle span { display:grid; place-items:center; width:72px; height:72px; border-radius:26px;
+                  color:var(--accent); background:color-mix(in srgb,var(--accent) 13%,var(--card)) }
+              #idle svg { width:34px; height:34px }
+              strong { font-size:20px; font-weight:650 }
+              #status { position:absolute; inset-block-start:12px; inset-inline-start:12px; max-width:calc(100% - 24px);
+                  border-radius:32px; background:#111a; color:white; font-size:12px; font-weight:600;
+                  display:flex; align-items:center; gap:8px; padding:6px 12px; backdrop-filter:blur(12px) }
+              #status::before { content:""; display:block; flex:none; width:8px; height:8px; background:#77e6b8; border-radius:50% }
+              p { display:flex; align-items:center; gap:10px; color:var(--muted); margin:0 6px; font-size:13px }
+              p svg,button svg { width:18px; height:18px; flex:none }
+              footer { display:flex; justify-content:flex-end; align-items:center; gap:8px }
+              button { border:0; border-radius:40px; font:inherit; font-weight:600; min-height:42px; padding:10px 18px;
+                       cursor:pointer; background:var(--accent); color:var(--onAccent);
+                       display:flex; align-items:center; justify-content:center; gap:8px }
+              button:hover { filter:brightness(.93) }
+              button:active { transform:scale(.98) }
+              button:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+              button:disabled { opacity:.5; cursor:wait }
+              #stop { background:var(--card); color:var(--ink) }
+              body.live #stop { background:color-mix(in srgb,var(--error) 12%,var(--surface)); color:var(--error); order:2 }
+              #next { background:var(--card); color:var(--ink); margin-inline-end:auto }
+              #error { color:var(--error); background:var(--surface); border-radius:16px;
+                       padding:10px 14px; text-align:center; margin:0 16px; position:relative }
+              @media (max-height:300px) { body { gap:9px; padding:12px } #idle { gap:6px }
+                  #idle span { width:48px; height:48px; border-radius:18px } #idle svg { width:24px; height:24px } }
+              @media (max-width:440px) { button { padding:9px 13px; font-size:13px } }
             </style>
             <main>
-              <svg id="idle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <div id="idle"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="{{(screen ? ShareScreenIcon : WebChatIcons.Video)}}"/>
-              </svg>
+              </svg></span><strong>{{Label(screen ? "Share screen" : "Live camera")}}</strong></div>
               <video autoplay muted playsinline hidden></video>
+              <div id="status" role="status" hidden>{{Label(screen ? "Sharing screen" : "Live camera")}}</div>
               <div role="alert" id="error" hidden>{{Label("Unable to start video. Please try again.")}}</div>
             </main>
-            <p>{{Label("A snapshot is attached when you finish speaking.")}}</p>
+            <p><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v2"/></svg>
+              {{Label("A snapshot is attached when you finish speaking.")}}</p>
             <footer>
-              <button id="start">{{Label(screen ? "Choose screen" : "Start camera")}}</button>
+              <button id="stop">{{Label("Cancel")}}</button>
+              <button id="start"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="{{(screen ? ShareScreenIcon : WebChatIcons.Video)}}"/></svg>{{Label(screen ? "Choose screen" : "Start camera")}}</button>
               <button id="next" hidden>{{Label("Switch camera")}}</button>
-              <button id="stop">{{Label("Stop sharing")}}</button>
             </footer>
             <script>
               'use strict';
@@ -85,6 +108,14 @@ internal sealed partial class VoiceVisionSource
               const video = document.querySelector('video'), start = document.querySelector('#start');
               const next = document.querySelector('#next'), stop = document.querySelector('#stop');
               const idle = document.querySelector('#idle'), error = document.querySelector('#error');
+              const statusBadge = document.querySelector('#status');
+              const cancelLabel = stop.textContent;
+              const stopLabel = {{System.Text.Json.JsonSerializer.Serialize(UiText.Get("Stop sharing"))}};
+              function setLive(live) {
+                document.body.classList.toggle("live", live);
+                statusBadge.hidden = !live;
+                stop.textContent = live ? stopLabel : cancelLabel;
+              }
               let stream = null, ended = false, cameras = [], switching = false;
               function release() {
                 if (stream) for (const track of stream.getTracks()) track.stop();
@@ -120,6 +151,7 @@ internal sealed partial class VoiceVisionSource
                   idle.style.display = 'none';
                   await video.play();
                   if (ended) return;
+                  setLive(true);
                   start.hidden = true;
                   window.chrome.webview.postMessage('ready');
                   if (!screenMode) {
@@ -132,6 +164,7 @@ internal sealed partial class VoiceVisionSource
                   if (stream === candidate) release();
                   error.hidden = false;
                   if (!stream) {
+                    setLive(false);
                     start.hidden = false;
                     next.hidden = true;
                     idle.style.display = 'none';

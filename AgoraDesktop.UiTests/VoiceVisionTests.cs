@@ -36,6 +36,11 @@ internal sealed partial class WindowTests
                     document.featurePolicy.allowsFeature('display-capture') === screenMode &&
                     document.featurePolicy.allowsFeature('camera') === !screenMode
                     """) == "true", "The preview only permits the selected video source");
+                Check(await Evaluate("""
+                    !start.hidden && stop.textContent === cancelLabel && statusBadge.hidden &&
+                    document.documentElement.scrollWidth <= innerWidth &&
+                    document.documentElement.scrollHeight <= innerHeight
+                    """) == "true", "Capture waits for a source and offers cancel without clipping");
                 // Provide a local synthetic track without requesting camera, microphone or desktop access.
                 await Evaluate("""
                     (() => {
@@ -44,10 +49,13 @@ internal sealed partial class WindowTests
                         canvas.getContext('2d').fillRect(0, 0, 1920, 1080);
                         stream = canvas.captureStream(5);
                         video.srcObject = stream; video.hidden = false;
+                        idle.hidden = start.hidden = true; setLive(true);
                         video.play().then(() => window.chrome.webview.postMessage('ready'));
                     })()
                     """);
                 await start.WaitAsync(token);
+                Check(await Evaluate("!statusBadge.hidden && stop.textContent === stopLabel") == "true",
+                    "Sharing status and stop action appear after the source is ready");
                 var jpeg = await Task.Run(() => source.SnapshotAsync(token), token);
                 using var bitmap = new Bitmap(new MemoryStream(jpeg!));
                 Check(jpeg is [255, 216, ..] && bitmap.PixelSize == new PixelSize(1280, 720),

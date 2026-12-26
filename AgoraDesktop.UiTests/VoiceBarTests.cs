@@ -62,11 +62,17 @@ internal sealed partial class WindowTests
         var capsule = Find<ComposerCapsuleHost>("VoiceCapsule");
         var history = capsule.GetVisualDescendants().OfType<ComposerLevelHistory>().Single();
         var recorder = history.Recorder!;
+        var glyph = Find<WebIcon>("VoiceAttachGlyph");
+        var position = glyph.TranslatePoint(default, capsule);
         window.SetCapsuleTarget(1);
         try
         {
             await UntilAsync(() => capsule.Progress == 1 && history.IsEffectivelyVisible &&
                 history.Bounds.Width > 40, "recording controls settle before device startup");
+            Check(glyph.Opacity == 1 && glyph.TranslatePoint(default, capsule) != null &&
+                glyph.Bounds.Center.X == 24 && position != null &&
+                glyph.RenderTransform is Avalonia.Media.RotateTransform { Angle: -45 },
+                "The same attachment glyph rotates into cancel at the fixed control center");
             recorder.Start();
             for (int i = 0; i < 12; i++)
             {

@@ -59,7 +59,7 @@ internal sealed partial class VoiceVisionSource : IDisposable
         {
             var preview = _preview = new Window
             {
-                Width = 456, Height = 340, MinWidth = 340, MinHeight = 250,
+                Width = 552, Height = 424, MinWidth = 372, MinHeight = 322,
                 Title = UiText.Get(screen ? "Share screen" : "Camera"),
                 Background = new SolidColorBrush(Role(owner, "Surface")),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
