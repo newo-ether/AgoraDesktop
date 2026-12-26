@@ -70,18 +70,27 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public void PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false)
+    public void PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false,
+        StoredConversation? expected = null, string? model = null)
     {
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
             var current = ReadConversation(transaction, conversationId) ?? throw new InvalidOperationException("Conversation no longer exists.");
+            if (expected != null && (expected.Id != conversationId || current.ModelId != expected.ModelId))
+                throw new InvalidOperationException("Conversation model changed.");
+            if (model != null)
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(model);
+                ArgumentNullException.ThrowIfNull(expected);
+                Execute(transaction, "UPDATE conversations SET model_id=$model WHERE id=$id", ("$model", model), ("$id", conversationId));
+            }
             if (requireIdle && ReadRuns(transaction, conversationId).Any(run => run.IsLive)) throw new InvalidOperationException("Wait for generation to finish before changing parameters.");
             var payload = JsonNode.Parse(current.Payload.Json)!.AsObject();
             var settings = payload["conversationSettings"] as JsonObject ?? new JsonObject();
             foreach (var entry in patch) settings[entry.Key] = entry.Value?.DeepClone();
             payload["conversationSettings"] = settings;
-            Execute(transaction, "UPDATE conversations SET payload=$payload,data_changed_at=$at WHERE id=$id",
+            Execute(transaction, "UPDATE conversations SET payload=$payload,data_changed_at=max(data_changed_at,$at) WHERE id=$id",
                 ("$payload", payload.ToJsonString()), ("$at", at), ("$id", conversationId));
             CommitChange(transaction, conversationId);
         }

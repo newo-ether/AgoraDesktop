@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agora.Storage;
 
 namespace Agora.Execution;
@@ -48,6 +49,7 @@ internal sealed partial class FiloSession : IDisposable
         var version = run == null && SqliteConversationStore.AgentParent(graph.Conversation) == null
             ? DesktopRuntime.GraphRevision(graph) : null;
         var names = runtime.ReadModelNames();
+        var options = FiloModelOptions.Read(model.Configuration, runtime.ReadChatThinking(id));
         return new
         {
             nextCursor = start > 0 ? rows[start].Id : null,
@@ -63,7 +65,8 @@ internal sealed partial class FiloSession : IDisposable
                 status = run == null ? "idle" : "active", activeTurnId = run?.Id,
                 question = PendingPrompt(id, run?.Id)?.Describe(),
                 completedTurnId = graph.Runs.LastOrDefault(r => !r.IsLive)?.Id,
-                model = model.Selected?.Reference.Prefixed
+                model = model.Selected?.Reference.Prefixed, effort = options.Effort,
+                serviceTier = options.Tier, serviceTierKnown = true
             }
         };
     }
@@ -73,12 +76,7 @@ internal sealed partial class FiloSession : IDisposable
         var op = Text(command, "op");
         var cursor = Text(command, "cursor");
         if (op == "info") return new { version = 1 };
-        if (op == "models")
-        {
-            var models = runtime.ReadChatModels(null, true);
-            return new { models = models.Choices.Select(m => new { id = m.Reference.Prefixed,
-                name = m.Label, isDefault = models.Selected?.Reference == m.Reference }) };
-        }
+        if (op == "models") return runtime.FiloModels();
         if (op == "list")
         {
             var rows = runtime.ReadChatCatalog();
@@ -116,10 +114,12 @@ internal sealed partial class FiloSession : IDisposable
             var selected = Text(command, "model");
             var models = runtime.ReadChatModels(selected ?? graph?.Conversation.ModelId, true);
             var config = models.Configuration ?? throw new InvalidOperationException();
+            if (selected != null && models.Selected?.Reference.Prefixed != selected) throw new InvalidOperationException();
             if (op == "settings")
             {
-                if (selected == null || models.Selected?.Reference.Prefixed != selected) throw new InvalidOperationException();
-                await runtime.SelectConversationModelAsync(graph!.Conversation, models.Selected.Reference);
+                var patch = FiloModelOptions.Read(config, runtime.ReadChatThinking(id)).Patch(command);
+                if (selected == null && patch.Count == 0) throw new InvalidOperationException();
+                await runtime.PatchFiloControlsAsync(graph!.Conversation, models.Selected!.Reference, patch);
                 return new { accepted = true };
             }
             if (op == "compact")
@@ -144,7 +144,8 @@ internal sealed partial class FiloSession : IDisposable
             }
             if (graph?.Messages.Any(m => m.Role == StoredMessageRole.User &&
                 Text(m.Payload.Element, "filoClientId") == client) == true) throw new InvalidOperationException();
-            var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token);
+            var patchForDraft = graph == null ? FiloModelOptions.Read(config, runtime.ReadThinkingOptions()).Patch(command) : null;
+            var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft);
             return new { clientId = client, turnId = receipt, session = Row(Existing().Conversation) };
         }
         finally { mutations.Release(); }
@@ -154,15 +155,21 @@ internal sealed partial class FiloSession : IDisposable
 public sealed partial class DesktopRuntime
 {
     internal async Task<string> SendRemoteAsync(string id, string text, string client,
-        OpenAiChatConfiguration config, bool existing, CancellationToken token)
+        OpenAiChatConfiguration config, bool existing, CancellationToken token, JsonObject? initial = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var input = new JsonObjectPayload(JsonSerializer.Serialize(new { text, filoClientId = client }));
-        var request = BuildRequest(id, input, config, null);
-        if (existing != (request.NewConversation == null)) throw new InvalidOperationException();
-        var run = await generation.SendAsync(Host.OpenConversation(id), request, ResolveInstructions(config, id),
-            token, Tools(id, config)) ?? throw new InvalidOperationException();
-        if (!await run.Acceptance) throw new InvalidOperationException();
-        return run.Identity.RunId!;
+        bool draft = !existing && initial is { Count: > 0 };
+        if (draft && !draftControls.TryAdd(id, initial!)) throw new InvalidOperationException();
+        try
+        {
+            var request = BuildRequest(id, input, config, null);
+            if (existing != (request.NewConversation == null)) throw new InvalidOperationException();
+            var run = await generation.SendAsync(Host.OpenConversation(id), request, ResolveInstructions(config, id),
+                token, Tools(id, config)) ?? throw new InvalidOperationException();
+            if (!await run.Acceptance) throw new InvalidOperationException();
+            return run.Identity.RunId!;
+        }
+        finally { if (draft) draftControls.TryRemove(new(id, initial!)); }
     }
 }
