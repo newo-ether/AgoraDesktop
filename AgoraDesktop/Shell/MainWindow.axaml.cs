@@ -27,11 +27,11 @@ public partial class MainWindow : Window
     private bool _windowClosed;
     private readonly MaterialTextFieldMenu _textFieldMenu;
 
-    private readonly FiloRemoteServer? _remoteServer;
+    private readonly IAsyncDisposable? _remoteServer;
 
     public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) {
         _windowsNotifications = new WindowsNotifications(_runtime.IsVoiceCall);
-        _remoteServer = FiloRemoteServer.TryStart(_runtime);
+        _remoteServer = FiloRemoteServer.Watch(_runtime);
     }
 
     public MainWindow(DesktopRuntime runtime)

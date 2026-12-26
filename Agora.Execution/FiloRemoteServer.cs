@@ -16,6 +16,58 @@ public sealed class FiloRemoteServer : IAsyncDisposable
     private readonly string path;
     private readonly string pipe;
 
+    // Only the interactive shell opts in to following installer changes.
+    // This also picks up atomic replacements, missed watcher events and repair.
+    public static IAsyncDisposable? Watch(DesktopRuntime runtime) =>
+        OperatingSystem.IsWindows() ? new Installation(runtime) : null;
+
+    private sealed class Installation : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource stop = new();
+        private readonly Task monitor;
+        internal Installation(DesktopRuntime runtime) => monitor = Task.Run(() => MonitorAsync(runtime, stop.Token));
+
+        private static async Task MonitorAsync(DesktopRuntime runtime, CancellationToken stop)
+        {
+            FiloRemoteServer? active = null;
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            try
+            {
+                do
+                {
+                    if (active != null && !active.StillEnabled())
+                    {
+                        await active.DisposeAsync();
+                        active = null;
+                    }
+                    active ??= TryStart(runtime);
+                } while (await timer.WaitForNextTickAsync(stop));
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            finally { if (active != null) await active.DisposeAsync(); }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await stop.CancelAsync();
+            await monitor;
+            stop.Dispose();
+        }
+    }
+
+    private bool StillEnabled()
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            if (file.Length != key.Length) return false;
+            Span<byte> actual = stackalloc byte[32];
+            file.ReadExactly(actual);
+            return CryptographicOperations.FixedTimeEquals(key, actual);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public static FiloRemoteServer? TryStart(DesktopRuntime runtime)
     {
         if (!OperatingSystem.IsWindows()) return null;
@@ -55,10 +107,8 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                 await stream.WriteAsync(nonce, ct);
                 var response = new byte[32];
                 await stream.ReadExactlyAsync(response, ct);
-                if (new FileInfo(path).Length != key.Length) continue;
-                var actual = await File.ReadAllBytesAsync(path, ct);
                 if (!CryptographicOperations.FixedTimeEquals(response, HMACSHA256.HashData(key, (byte[])[1, .. nonce])) ||
-                    !CryptographicOperations.FixedTimeEquals(key, actual)) continue;
+                    !StillEnabled()) continue;
                 await stream.WriteAsync(HMACSHA256.HashData(key, (byte[])[2, .. nonce]), ct);
                 var size = new byte[4];
                 await stream.ReadExactlyAsync(size, ct);
@@ -70,6 +120,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                 // runtime accepts a turn or performs context compaction.
                 timeout.CancelAfter(Timeout.InfiniteTimeSpan);
                 ct.ThrowIfCancellationRequested();
+                if (!StillEnabled()) continue;
                 using var json = JsonDocument.Parse(bytes);
                 byte[] data;
                 try
@@ -78,7 +129,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                     data = JsonSerializer.SerializeToUtf8Bytes(result, JsonSerializerOptions.Web);
                 }
                 catch (Exception) { data = "{\"refused\":true}"u8.ToArray(); }
-                if (data.Length > 8 * 1024 * 1024) continue;
+                if (data.Length > 8 * 1024 * 1024 || !StillEnabled()) continue;
                 timeout.CancelAfter(TimeSpan.FromSeconds(5));
                 BinaryPrimitives.WriteInt32LittleEndian(size, data.Length);
                 await stream.WriteAsync(size, ct);
