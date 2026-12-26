@@ -24,13 +24,13 @@ internal sealed class HtmlCanvas : Grid
     private Window? _window;
     private HtmlBrowser? _browser;
     private (Rect View, Rect Clip, double Scale)? _placed;
-    private bool _failed;
+    private bool _failed, _retried;
     private bool _menuVisible;
     private readonly Image _still = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
     private readonly DispatcherTimer _resume = new() { Interval = TimeSpan.FromMilliseconds(90) };
     private readonly Pointer _wheelPointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
     private ScrollViewer? _parent;
-    private bool _capturing;
+    private HtmlBrowser? _capturing;
     private bool _updateQueued;
     private (Color Background, Color Foreground, bool Dark) _palette;
 
@@ -81,7 +81,7 @@ internal sealed class HtmlCanvas : Grid
             EffectiveViewportChanged -= ViewportChanged;
             _window = null;
             _parent = null;
-            Stop();
+            Retire();
         };
     }
 
@@ -104,7 +104,13 @@ internal sealed class HtmlCanvas : Grid
         }, DispatcherPriority.Loaded);
     }
 
-    private void Suspend(object? sender, EventArgs e) => Stop();
+    private void Suspend(object? sender, EventArgs e) => Retire();
+
+    private void Retire()
+    {
+        Stop();
+        _failed = _retried = false;
+    }
     private void ViewportChanged(object? sender, EffectiveViewportChangedEventArgs e) => Update(sender, e);
     internal bool Ready { get; private set; }
     internal bool Hosting => _browser != null;
@@ -129,8 +135,7 @@ internal sealed class HtmlCanvas : Grid
     internal bool HasStill => _still.Source != null;
     public void Reload()
     {
-        Stop();
-        _failed = false;
+        Retire();
         Failure = null;
         Update(null, EventArgs.Empty);
     }
@@ -157,15 +162,15 @@ internal sealed class HtmlCanvas : Grid
     // document stays mounted and resumes at the final position without reloading.
     private async Task RefreshStillAsync(HtmlBrowser browser)
     {
-        if (_capturing) return;
-        _capturing = true;
+        if (_capturing == browser) return;
+        _capturing = browser;
         try
         {
             using var data = await browser.CaptureAsync();
             if (_browser == browser) SetStill(new Bitmap(data));
         }
         catch (Exception) { /* Keep the last painted frame while the browser is busy. */ }
-        finally { _capturing = false; }
+        finally { if (_capturing == browser) _capturing = null; }
     }
 
     private void OuterWheel(double ticks)
@@ -175,6 +180,18 @@ internal sealed class HtmlCanvas : Grid
         RaiseEvent(new PointerWheelEventArgs(this, _wheelPointer, root, position, (ulong)Environment.TickCount64,
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None,
             new Vector(0, ticks)));
+    }
+
+    internal void BrowserFailed()
+    {
+        if (_browser != null && !_retried)
+        {
+            _retried = true;
+            Stop();
+            ScheduleUpdate(this, EventArgs.Empty);
+            return;
+        }
+        Fail();
     }
 
     private void Fail()
@@ -193,13 +210,12 @@ internal sealed class HtmlCanvas : Grid
 
     private void Update(object? sender, EventArgs args)
     {
-        if (_failed) return;
         if (_window is not { IsActive: true } window || window.WindowState == WindowState.Minimized ||
             !IsEffectivelyVisible || Bounds.Width < 1 || Bounds.Height < 1 ||
             window is MainWindow { HtmlOccluded: true } ||
             this.TranslatePoint(default, window) is not { } origin)
         {
-            Stop();
+            Retire();
             return;
         }
         var view = new Rect(origin, Bounds.Size);
@@ -210,7 +226,8 @@ internal sealed class HtmlCanvas : Grid
                 clip = clip.Intersect(new Rect(point, scroll.Viewport));
         }
         if (window is MainWindow main) clip = clip.Intersect(main.HtmlChatBounds());
-        if (clip.Width < 1 || clip.Height < 1) { Stop(); return; }
+        if (clip.Width < 1 || clip.Height < 1) { Retire(); return; }
+        if (_failed) return;
         double scale = window.RenderScaling;
         bool menu = window is MainWindow { HtmlMenuVisible: true };
         var palette = (BrushColor("Surface", Colors.White), BrushColor("OnSurface", Color.FromRgb(22, 22, 22)),
@@ -231,7 +248,7 @@ internal sealed class HtmlCanvas : Grid
                 if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { } handle)
                 { Fail(); return; }
                 _browser = new HtmlBrowser(handle.Handle, _value, _palette.Background,
-                    _palette.Foreground, _palette.Dark, Fail, OpenExternal, _images);
+                    _palette.Foreground, _palette.Dark, BrowserFailed, OpenExternal, _images);
                 _browser.Position(view, clip, scale);
                 _ = StartAsync(_browser);
             }
@@ -265,8 +282,10 @@ internal sealed class HtmlCanvas : Grid
             _spinner.IsVisible = _loader.IsVisible = true;
             _loader.Opacity = 1;
             _label.Text = UiText.Get("Loading preview");
-            using var frame = await browser.StartAsync(_parent == null ? null : OuterWheel).WaitAsync(TimeSpan.FromSeconds(20));
+            Failure = null;
+            await browser.StartAsync(_parent == null ? null : OuterWheel).WaitAsync(TimeSpan.FromSeconds(20));
             if (_browser != browser) return;
+            _ = RefreshStillAsync(browser);
             for (int i = 1; i <= 12; i++)
             {
                 await Task.Delay(15);
@@ -274,11 +293,10 @@ internal sealed class HtmlCanvas : Grid
                 _loader.Opacity = 1 - i / 12d;
             }
             _loader.IsVisible = false;
-            SetStill(new Bitmap(frame));
             browser.Show(!_transitioning && !_menuVisible);
             Ready = true;
         }
-        catch (Exception e) { if (_browser == browser) { Failure = browser.Stage + ": " + e.GetType().Name; Fail(); } }
+        catch (Exception e) { if (_browser == browser) { Failure = browser.Stage + ": " + e.GetType().Name; BrowserFailed(); } }
     }
 }
 

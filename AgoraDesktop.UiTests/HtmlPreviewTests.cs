@@ -183,6 +183,12 @@ internal sealed partial class WindowTests
             Check(!fullscreen.Hosting, "Closing fullscreen returns to inline preview");
             Check(manual.Live && await manual.EvaluateFixtureAsync("document.querySelector('#label').textContent") == "\"after\"",
                 "Closing fullscreen restores the inline document without forced activation");
+            // Exercise the same callback as a transient WebView2 process failure.
+            manual.BrowserFailed();
+            await Loaded();
+            Check(manual.Live, "Inline browser retries a transient failure");
+            manual.BrowserFailed();
+            Check(!manual.Hosting, "Repeated failure is bounded during one visible lifetime");
             Action("FullScreen")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var second = window.OwnedWindows.Single();
             var next = second.GetVisualDescendants().OfType<HtmlCanvas>().Single();

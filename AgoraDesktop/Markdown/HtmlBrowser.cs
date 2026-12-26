@@ -67,7 +67,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         return _environment;
     }
 
-    public async Task<MemoryStream> StartAsync(Action<double>? wheel)
+    public async Task StartAsync(Action<double>? wheel)
     {
         var token = _lifetime.Token;
         var env = await EnvironmentAsync();
@@ -147,11 +147,12 @@ internal sealed partial class HtmlBrowser : IDisposable
         Stage = "navigation";
         web.Navigate(_resources.Root);
         await _loaded.Task.WaitAsync(token);
-        // Wait for the compositor without showing or activating the parent HWND. Chromium can
+        // Enable compositing without showing or activating the parent HWND. Chromium can
         // suspend compositing indefinitely when a controller is itself marked invisible.
         Stage = "paint";
         controller.IsVisible = true;
-        return await CaptureAsync();
+        // A preview bitmap is only needed while the parent moves. It is not
+        // a prerequisite for presenting an already navigated interactive page.
     }
 
     public async Task<MemoryStream> CaptureAsync()

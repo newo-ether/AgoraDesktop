@@ -233,7 +233,7 @@ internal sealed class HtmlCodeCard : Border
 public partial class MainWindow
 {
     internal bool HtmlOccluded => (ActiveOverlay != null && ActiveOverlay != _moreMenu) || ConversationSwitching;
-    internal bool HtmlMenuVisible => _moreMenu != null;
+    internal bool HtmlMenuVisible => _moreMenu != null || _middlePointer != null || _rail?.Preview.IsVisible == true;
     internal void HtmlExportFailed() => Notice(UiText.Get("Could not export HTML"));
 
     internal void OpenHtmlMenu(Control anchor, Action? reload, string value)

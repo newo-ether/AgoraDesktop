@@ -64,6 +64,12 @@ public sealed class TestApplication : Application
             try
             {
                 await WindowTests.CheckReadingControlsAsync();
+                if (Environment.GetCommandLineArgs().Contains("--inline-preview"))
+                {
+                    await WindowTests.CheckHtmlPreviewAsync();
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--reading-controls"))
                 {
                     await WindowTests.CheckVisionAsync();
