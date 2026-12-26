@@ -173,7 +173,9 @@ public partial class MainWindow
                 return (Graph: graph, Costs: costs);
             });
             if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return true;
+            var previousPayload = _graph?.Conversation.Payload;
             _graph = state.Graph;
+            if (previousPayload != _graph?.Conversation.Payload) RefreshToolsRow();
             _graphCosts = state.Costs;
             if (_graph is { } loaded && loaded.Conversation.ModelId != _presentedModel)
                 RefreshChatModel(loaded.Conversation.ModelId);

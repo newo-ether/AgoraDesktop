@@ -42,9 +42,10 @@ public partial class MainWindow
         string family = _agentParent ?? owner;
         var items = new List<WebToolsRow.Capsule>();
         var plan = DesktopRuntime.ReadPlan(header);
+        RefreshPlanDetails(plan);
         if (plan.Todos.Length > 0)
         {
-            var progress = $"{plan.Todos.Count(t => t.Status == "completed")} / {plan.Todos.Length}";
+            var progress = TodoProgress(plan);
             items.Add(new("todo:" + owner, progress, () => MakePlanButton(false, progress)));
         }
         if (plan.Goal != null)
@@ -126,25 +127,46 @@ public partial class MainWindow
         parts.Children.Add(meta);
         return new WebToolCapsule(goal ? "GoalCapsule" : "TodoCapsule", title + ", " + progress, false, glyph, parts, () =>
         {
-            var current = DesktopRuntime.ReadPlan(_graph?.Conversation);
             BeginDetails(title);
-            DetailStats.Text = progress;
-            DetailStats.IsVisible = true;
-            if (goal && current.Goal is { } objective) Add(objective.Objective, objective.Status);
-            if (!goal) foreach (var item in current.Todos) Add(item.Content, item.Status);
-            void Add(string text, string state)
-            {
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("20,12,*"), Margin = new Thickness(0, 12) };
-                var icon = ChatIcon(state switch { "active" or "in_progress" => ProgressPath, "completed" or "complete" => CompletedPath, _ => PendingPath }, 20);
-                icon.VerticalAlignment = VerticalAlignment.Top;
-                icon.Bind(ForegroundProperty, this.GetResourceObservable(state is "active" or "in_progress" ? "Primary" : "Muted"));
-                Avalonia.Automation.AutomationProperties.SetName(icon, StatusText(state));
-                row.Children.Add(icon);
-                var label = new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20 };
-                Grid.SetColumn(label, 2); row.Children.Add(label);
-                DetailContent.Children.Add(row);
-            }
+            _planSheet = (_conversationId, goal, null);
+            RefreshPlanDetails(DesktopRuntime.ReadPlan(_graph?.Conversation));
         });
+    }
+
+    private (string Owner, bool Goal, ConversationPlan? Displayed)? _planSheet;
+
+    private static string TodoProgress(ConversationPlan plan) =>
+        $"{plan.Todos.Count(t => t.Status == "completed")} / {plan.Todos.Length}";
+
+    private void RefreshPlanDetails(ConversationPlan plan)
+    {
+        if (_planSheet is not { } sheet || !DetailLayer.IsVisible || _detailClosing) return;
+        if (sheet.Owner != _conversationId || (sheet.Goal ? plan.Goal == null : plan.Todos.Length == 0))
+        {
+            HideDetails();
+            return;
+        }
+        // A plan can change content or active step without changing its count.
+        if (sheet.Displayed is { } old && (sheet.Goal ? old.Goal == plan.Goal : old.Todos.SequenceEqual(plan.Todos))) return;
+        _planSheet = (sheet.Owner, sheet.Goal, plan);
+        DetailStats.Text = sheet.Goal ? StatusText(plan.Goal!.Status) : TodoProgress(plan);
+        DetailStats.IsVisible = true;
+        DetailContent.Children.Clear();
+        if (sheet.Goal && plan.Goal is { } objective) Add(objective.Objective, objective.Status);
+        else foreach (var item in plan.Todos) Add(item.Content, item.Status);
+
+        void Add(string text, string state)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("20,12,*"), Margin = new Thickness(0, 12) };
+            var icon = ChatIcon(state switch { "active" or "in_progress" => ProgressPath, "completed" or "complete" => CompletedPath, _ => PendingPath }, 20);
+            icon.VerticalAlignment = VerticalAlignment.Top;
+            icon.Bind(ForegroundProperty, this.GetResourceObservable(state is "active" or "in_progress" ? "Primary" : "Muted"));
+            Avalonia.Automation.AutomationProperties.SetName(icon, StatusText(state));
+            row.Children.Add(icon);
+            var label = new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20 };
+            Grid.SetColumn(label, 2); row.Children.Add(label);
+            DetailContent.Children.Add(row);
+        }
     }
 }
 

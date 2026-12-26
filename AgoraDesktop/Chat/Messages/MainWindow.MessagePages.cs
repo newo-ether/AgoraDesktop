@@ -134,26 +134,30 @@ public partial class MainWindow
         return anchor is not null && anchor.TranslatePoint(default,MessageScroll) is { } offset ? (anchor.Tag as string ?? "",offset.Y) : null;
     }
 
-    private async void RestorePageAnchor((string Id,double Offset)? anchor)
+    private void RestorePageAnchor((string Id, double Offset)? anchor)
     {
-        if (anchor is not { } kept || _messageScrollMotion?.Pinned==true) return;
-        long revision=_pageRevision;
-        _changingMessagePage=true;
+        if (anchor is not { } kept || _messageScrollMotion?.Pinned == true ||
+            !_messageRows.TryGetValue(kept.Id, out var row)) return;
+
+        // Lay out the new spacers and restore the retained row in the same frame.
+        // Markdown can finish later. Track its height deltas without rewinding input.
+        _changingMessagePage = true;
         try
         {
-            await System.Threading.Tasks.Task.WhenAll(_markdownBodies.Values.Select(view=>view.RenderCompletion));
-            await NextBranchLayoutAsync();
-            if (revision!=_pageRevision || !_messageRows.TryGetValue(kept.Id,out var row) || row.Control.TranslatePoint(default,MessageScroll) is not { } point) return;
-            double target=Math.Max(0,MessageScroll.Offset.Y+point.Y-kept.Offset);
-            double missing=target-Math.Max(0,MessageScroll.Extent.Height-MessageScroll.Viewport.Height);
+            MessageScroll.UpdateLayout();
+            if (row.Control.TranslatePoint(default, MessageScroll) is not { } point) return;
+            double target = Math.Max(0, MessageScroll.Offset.Y + point.Y - kept.Offset);
+            double missing = target - Math.Max(0, MessageScroll.Extent.Height - MessageScroll.Viewport.Height);
             if (missing > 0)
             {
                 _pageAnchorRoom.Height = missing + Math.Max(0, MessageColumn.Bounds.Height - _pageAnchorRoom.Bounds.Top);
-                await NextBranchLayoutAsync();
+                MessageScroll.UpdateLayout();
             }
-            if (revision==_pageRevision) MessageScroll.Offset=new Vector(MessageScroll.Offset.X,target);
+            SmoothScroll.Rebase(MessageScroll, target);
+            MessageScroll.UpdateLayout();
+            _readingAnchor = (row.Control, row.Control.Bounds.Top);
         }
-        finally { if (revision==_pageRevision) { _changingMessagePage=false; QueueMessageWindow(); } }
+        finally { _changingMessagePage = false; }
     }
 
     private async void TryPageAtEdge()

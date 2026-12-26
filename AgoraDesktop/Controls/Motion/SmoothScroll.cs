@@ -96,6 +96,14 @@ public static class SmoothScroll
         if (States.TryGetValue(viewer, out var state)) state.Stop();
     }
 
+    // A change to the measured content above the reader moves both ends of
+    // a wheel animation. Ordinary external offset writes still cancel motion.
+    internal static void Rebase(ScrollViewer viewer, double y)
+    {
+        if (States.TryGetValue(viewer, out var state)) state.Rebase(y);
+        else viewer.Offset = new Vector(viewer.Offset.X, y);
+    }
+
     public static void ScrollTo(ScrollViewer viewer, double y) =>
         States.GetValue(viewer, static v => new State(v)).Chase(y, SectionTau);
 
@@ -146,6 +154,15 @@ public static class SmoothScroll
         }
 
         public void Stop() => clock.Stop();
+
+        public void Rebase(double y)
+        {
+            double before = viewer.Offset.Y;
+            Write(y);
+            if (!clock.IsEnabled) return;
+            position = viewer.Offset.Y;
+            target = Math.Clamp(target + (position - before), 0, Maximum(viewer));
+        }
 
         public void Wheel(double delta)
         {

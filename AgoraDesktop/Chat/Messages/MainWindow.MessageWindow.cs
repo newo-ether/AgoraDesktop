@@ -64,7 +64,7 @@ public partial class MainWindow
             _readingAnchor = (anchor.Row, anchor.Row.Bounds.Top);
             // Reflow and delayed Markdown measurement above the viewport change row
             // origins. Shift by the difference, preserving simultaneous wheel deltas.
-            MessageScroll.Offset = new Vector(MessageScroll.Offset.X, MessageScroll.Offset.Y + delta);
+            SmoothScroll.Rebase(MessageScroll, MessageScroll.Offset.Y + delta);
             QueueMessageWindow();
         };
     }
@@ -196,11 +196,11 @@ public partial class MainWindow
 
         // Keep a visible row near the middle of the readable area still on reflow.
         // The tail, cover and branch actors already own their own offsets.
-        if (viewportOnly) RememberReadingAnchor();
+        if (pageAnchor == null) RememberReadingAnchor(preserveEnd: viewportOnly);
         return chosen.ToArray();
     }
 
-    private void RememberReadingAnchor()
+    private void RememberReadingAnchor(bool preserveEnd = true)
     {
         _readingAnchor = null;
         _readingEnd = null;
@@ -208,7 +208,8 @@ public partial class MainWindow
         {
             if (MessageScroll.Extent.Height - MessageScroll.Viewport.Height - MessageScroll.Offset.Y <= .5)
             {
-                _readingEnd = MessageScroll.Offset.Y;
+                // Only viewport recycling can retain the end. Live updates defer to tail-follow.
+                if (preserveEnd) _readingEnd = MessageScroll.Offset.Y;
                 return;
             }
             double center = MessageScroll.Offset.Y - MessageColumn.Margin.Top + MessageScroll.Viewport.Height * .4;

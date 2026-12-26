@@ -4,6 +4,7 @@ using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
@@ -14,6 +15,12 @@ internal sealed partial class WindowTests
 {
     // A pagination window containing one user turn still needs bounded visuals.
     public static async Task CheckMessageVirtualizationAsync(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        await CheckHistoryWindowAsync(desktop, 1280);
+        await CheckHistoryWindowAsync(desktop, 480);
+    }
+
+    private static async Task CheckHistoryWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-WindowTest-");
         try
@@ -28,18 +35,32 @@ internal sealed partial class WindowTests
             runtime.Settings.Update(root =>
             {
                 root["appLanguage"] = "en";
+                root["themeMode"] = width == 480 ? "DARK" : "LIGHT";
                 root["titleGenerationEnabled"] = false;
                 root["activeProvider"] = "OpenAI";
                 root["activeModel"] = Model;
                 root["desktopAutoUpdateCheck"] = false;
             });
             SeedLongTurn(paths);
-            var window = new MainWindow(runtime) { Width = 1280, Height = 800 };
+            var window = new MainWindow(runtime) { Width = width, MinWidth = 480, Height = 800 };
             desktop.MainWindow = window;
             window.Show();
-            try { await new WindowTests(window, provider).CheckLongTurnAsync(); }
+            try
+            {
+                var tests = new WindowTests(window, provider);
+                if (width == 480) tests.Click("DrawerToggle");
+                await tests.CheckHistoryPagesAsync();
+                Check(provider.Requests == 0, "paging never starts requests");
+                if (width == 1280)
+                {
+                    await tests.CheckLongTurnAsync();
+                    Check(provider.Requests == 1, "Only explicit regeneration started a request");
+                    window.Width = width;
+                }
+                await tests.NewChatAsync();
+                await tests.CheckLivePlanAsync();
+            }
             finally { window.Close(); }
-            Check(provider.Requests == 1, "Only explicit regeneration started a request");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -79,7 +100,109 @@ internal sealed partial class WindowTests
                 : JsonSerializer.Serialize(new { text, segments = new[] { new { type = "text", content = text } } });
             cmd.ExecuteNonQuery();
         }
+        cmd.CommandText = """
+            INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
+            VALUES('pages','History pages',1,1,0,'{}');
+            """;
+        cmd.ExecuteNonQuery();
+        cmd.CommandText = """
+            INSERT INTO runs VALUES('turn'||$n,'pages',CASE WHEN $n>1 THEN 'turn'||($n-1) END,2,0,1,2,NULL,2,0,NULL,'{}');
+            INSERT INTO messages VALUES('u'||$n,'pages',CASE WHEN $n>1 THEN 'a'||($n-1) END,'turn'||$n,0,NULL,0,4,$n,NULL,'{"text":"Question"}');
+            INSERT INTO messages VALUES('a'||$n,'pages','u'||$n,'turn'||$n,1,NULL,1,4,$n,$model,$payload);
+            """;
+        for (int n = 1; n <= 40; n++)
+        {
+            number.Value = n;
+            string text = string.Join("\n\n", Enumerable.Repeat($"**Answer {n}** variable height", n % 8 + 1));
+            payload.Value = JsonSerializer.Serialize(new { text, segments = new[] { new { type = "text", content = text } } });
+            cmd.ExecuteNonQuery();
+        }
         transaction.Commit();
+    }
+
+    private async Task CheckHistoryPagesAsync()
+    {
+        Button? Entry() => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b =>
+            b.Name == "ConversationRow" && b.Tag is "pages");
+        await UntilAsync(() => Entry() is { IsEffectivelyVisible: true }, "paged conversation listed");
+        Entry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var scroll = Find<ScrollViewer>("MessageScroll");
+        var column = (StackPanel)scroll.Content!;
+        WebMessageEntrance? Row(string id) => column.Children.OfType<WebMessageEntrance>().FirstOrDefault(r => (string?)r.Tag == id);
+        await UntilAsync(() => scroll.IsEffectivelyEnabled && scroll.Offset.Y > 500 && Row("a40")?.Bounds.Height > 0,
+            "paged history opens");
+        await Task.Delay(350);
+        // Crossing the three-page limit evicts the opposite end in both directions.
+        foreach (var (id, older) in new[] { ("u31", true), ("u21", true), ("u11", true), ("a30", false) })
+        {
+            if (older) scroll.Offset = default;
+            else scroll.ScrollToEnd();
+            await UntilAsync(() => Row(id)?.Bounds.Height > 0 && (older ? scroll.Offset.Y == 0 :
+                scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y < 1), "page edge realized");
+            await Task.Delay(200);
+            var anchor = Row(id)!;
+            double before = scroll.Offset.Y;
+            double Y() => anchor.TranslatePoint(default, scroll)?.Y ?? double.PositiveInfinity;
+            double start = Y(), worst = 0;
+            bool done = false;
+            int samples = 0;
+            void Observe(TimeSpan time)
+            {
+                if (done) return;
+                samples++;
+                worst = Math.Max(worst, Math.Abs(Y() - start));
+                window.RequestAnimationFrame(Observe);
+            }
+            window.RequestAnimationFrame(Observe);
+            scroll.RaiseEvent(new PointerWheelEventArgs(scroll, new Pointer(122, PointerType.Mouse, true), window,
+                default, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+                KeyModifiers.None, new Vector(0, older ? 1 : -1)));
+            await UntilAsync(() => Math.Abs(scroll.Offset.Y - before) > 800, "history page inserted");
+            await Task.Delay(350);
+            done = true;
+            Console.WriteLine($"Page {id} samples={samples}, worst drift={worst}");
+            Check(samples > 0 && worst <= 1 && Math.Abs(Y() - start) <= 1, "no jump during history paging");
+            if (id == "u11")
+            {
+                // Simulate delayed measurement above the viewport during smooth scrolling.
+                var previous = Row("a10")!;
+                SmoothScroll.ScrollTo(scroll, scroll.Offset.Y - 160);
+                previous.Height = previous.Bounds.Height + 120;
+                await Task.Delay(850);
+                Console.WriteLine($"Smooth travel={Y() - start}");
+                Check(Math.Abs(Y() - start - 160) <= 1, "remeasurement keeps the full scroll distance");
+            }
+        }
+    }
+
+    private async Task CheckLivePlanAsync()
+    {
+        async Task<FakeProvider.Response> Update(FakeProvider.Response response, string id, params PlanTodo[] todos)
+        {
+            var arguments = JsonSerializer.Serialize(new { todos }, JsonSerializerOptions.Web);
+            await response.PushAsync(new { tool_calls = new[] { new { index = 0, id, type = "function",
+                function = new { name = "todo_update", arguments } } } });
+            await response.EndToolsAsync();
+            return await provider.NextAsync().WaitAsync(Limit);
+        }
+
+        await using var first = await SendAsync();
+        await using var second = await Update(first, "one", new PlanTodo("Draft"));
+        await UntilAsync(() => Lookup<Button>("TodoCapsule") is { IsEffectivelyVisible: true }, "todo appears during generation");
+        Click("TodoCapsule");
+        bool Shows(string value) => Lookup<StackPanel>("DetailContent")?.GetVisualDescendants()
+            .OfType<SelectableTextBlock>().Any(t => t.Text == value) == true;
+        await UntilAsync(() => Shows("Draft"), "initial plan shown");
+        await using var third = await Update(second, "two", new PlanTodo("Review", "in_progress"));
+        await UntilAsync(() => Shows("Review") && !Shows("Draft"), "same-count todo updates inside open sheet");
+        await using var fourth = await Update(third, "three", new PlanTodo("Review", "completed"));
+        await UntilAsync(() => Find<TextBlock>("DetailStats").Text == "1 / 1" &&
+            Find<Button>("TodoCapsule").GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "1 / 1"),
+            "progress updates on sheet and capsule before generation ends");
+        await using var last = await Update(fourth, "four");
+        await UntilAsync(() => !Find<Control>("DetailLayer").IsVisible && Lookup<Button>("TodoCapsule") == null,
+            "clearing todos dismisses stale plan");
+        await last.FinishAsync("Done.");
     }
 
     private async Task CheckLongTurnAsync()

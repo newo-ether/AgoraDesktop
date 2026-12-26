@@ -63,6 +63,12 @@ public sealed class TestApplication : Application
         {
             try
             {
+                if (Environment.GetCommandLineArgs().Contains("--chat-history"))
+                {
+                    await WindowTests.CheckMessageVirtualizationAsync(desktop);
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--peer-list"))
                 {
                     await WindowTests.RunPeerListAsync(desktop, 1280);

@@ -118,9 +118,10 @@ public partial class MainWindow
 
     private void FinishDetailsClose()
     {
-        if (_segmentSheet != null)
+        if (_segmentSheet != null || _planSheet != null)
         {
             _segmentSheet = null;
+            _planSheet = null;
             DetailContent.Children.Clear();
         }
         _detailTimer!.Stop(); DetailLayer.IsVisible = false; _detailClosing = false;

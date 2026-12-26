@@ -56,6 +56,7 @@ public partial class MainWindow
         DetailContent.Margin = default;
         _detailFocusReturn = FocusManager?.GetFocusedElement();
         _segmentSheet = null;
+        _planSheet = null;
         DetailBack.IsVisible = false;
         _detailPageFade?.Finish();
         DetailContent.Opacity = 1; DetailContent.RenderTransform = null;
