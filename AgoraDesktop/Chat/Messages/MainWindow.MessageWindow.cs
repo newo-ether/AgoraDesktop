@@ -171,6 +171,7 @@ public partial class MainWindow
         Include(pageAnchor?.Id);
         Include(_branchVisual?.TargetUser);
         Include(_switchDestination);
+        Include(_railDestination);
         if (_switchDestination is { } destination) Include(CoverScrollTargetId(destination));
         if (_threadMatch >= 0 && _threadMatch < _threadMatches.Count)
             Include(_threadMatches[_threadMatch].MessageId);

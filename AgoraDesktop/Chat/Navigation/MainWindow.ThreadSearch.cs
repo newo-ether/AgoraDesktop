@@ -140,7 +140,8 @@ public partial class MainWindow
         if (!_messageRows.TryGetValue(rowId, out var cached) || cached.Row.Id.StartsWith("compact_", StringComparison.Ordinal)) yield break;
         if (cached.Row.Role == StoredMessageRole.User)
         {
-            foreach (var text in cached.Control.GetVisualDescendants().OfType<WebSearchText>().Where(text => text.Name == "SearchableUserBody")) yield return (text, 0);
+            foreach (var text in cached.Control.GetVisualDescendants().OfType<WebSearchText>().Where(text => text.Name == "SearchableUserBody"))
+                yield return (text, text.FindAncestorOfType<UserDisclosure>()?.SourceOffset ?? 0);
             yield break;
         }
         int offset = 0;
@@ -176,7 +177,12 @@ public partial class MainWindow
         foreach (var row in _messageRows.Keys)
         {
             var matches = _threadMatches.Where(match => match.MessageId == row).ToArray();
-            foreach (var (text, offset) in SearchTextParts(row)) text.PaintSearch(matches, active, offset);
+            foreach (var (text, offset) in SearchTextParts(row))
+            {
+                if (text.FindAncestorOfType<UserDisclosure>() is { } body)
+                    body.Search(!string.IsNullOrWhiteSpace(_threadSearch?.Field.Text), matches, active);
+                else text.PaintSearch(matches, active, offset);
+            }
         }
     }
 }

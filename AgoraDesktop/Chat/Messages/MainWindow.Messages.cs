@@ -15,6 +15,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private readonly HashSet<string> _expandedUserMessages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _expandedGroups = new();
     private readonly Dictionary<(string Row, int Group), WebInfoGroup> _infoGroups = new();
     private readonly Dictionary<(string Row, int Segment), (WebInfoItem Item, WebSegmentAppearance Appearance)> _infoItems = new();
@@ -58,14 +59,23 @@ public partial class MainWindow
     {
         var textBody = new WebSearchText
         {
-            Name = "SearchableUserBody", Text = text, Classes = { "body" }, UseMaxContentWidth = true
+            Name = "SearchableUserBody", Text = text.Length > 8192 ? "" : text, Classes = { "body" }, UseMaxContentWidth = true
         };
         textBody.HorizontalAlignment = HorizontalAlignment.Left;
         var body = new StackPanel();
         var attachments = UserAttachments(row, text.Length != 0);
         if (attachments is not null) body.Children.Add(attachments);
         else textBody.HorizontalAlignment = HorizontalAlignment.Center;
-        if (text.Length != 0) body.Children.Add(textBody);
+        if (text.Length != 0)
+        {
+            if (text.Length < 24 && !text.Contains('\n')) body.Children.Add(textBody);
+            else body.Children.Add(new UserDisclosure(textBody, text, _expandedUserMessages.Contains(row.Id),
+                () => ReducedMotion, () => ShowSelectableText(text), expanded =>
+                {
+                    if (expanded) _expandedUserMessages.Add(row.Id);
+                    else _expandedUserMessages.Remove(row.Id);
+                }));
+        }
         var bubble = new Border { Name = "UserBubble", Tag = row.Id, MaxWidth = 300, MinWidth = 54,
             CornerRadius = new CornerRadius(27, 27, 6, 27), Padding = new Thickness(15), Child = body };
         bubble.Bind(BackgroundProperty, this.GetResourceObservable("PrimaryContainer"));

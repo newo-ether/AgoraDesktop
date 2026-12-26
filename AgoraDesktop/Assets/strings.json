@@ -5576,6 +5576,19 @@
     "ar": "مسار الملف التنفيذي",
     "vi": "Đường dẫn tệp thực thi"
   },
+  "Read Full Message": {
+    "zh": "阅读全文",
+    "zh-Hant": "閱讀全文",
+    "es": "Leer mensaje completo",
+    "fr": "Lire le message entier",
+    "de": "Ganze Nachricht lesen",
+    "ru": "Прочитать целиком",
+    "pt-BR": "Ler mensagem completa",
+    "ja": "全文を読む",
+    "ko": "전체 메시지 읽기",
+    "ar": "قراءة الرسالة كاملة",
+    "vi": "Đọc toàn bộ tin nhắn"
+  },
   "Expand": {
     "zh": "展开",
     "zh-Hant": "展開",

@@ -25,6 +25,7 @@ public partial class MainWindow
 
     private void InitializeMessagePages()
     {
+        InitializeReadingControls();
         InitializeMessageWindow();
         // Include the gutters outside the centered message column. Mouse movement
         // and scrolling under a stationary pointer use the same vertical range.
@@ -100,6 +101,7 @@ public partial class MainWindow
             ++_edgeRequest; _loadingMessageEdge = false;
             _olderPageProgress?.SetActive(false); _newerPageProgress?.SetActive(false);
         }
+        UpdateReadingControls(rows);
         string? newest=rows.LastOrDefault(row=>row.Role==StoredMessageRole.User)?.Id;
         bool newTurn=_pageNewestUser is not null && _pageNewestUser!=newest;
         _pageNewestUser=newest;

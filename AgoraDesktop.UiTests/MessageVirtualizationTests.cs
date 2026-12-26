@@ -173,6 +173,38 @@ internal sealed partial class WindowTests
                 Check(Math.Abs(Y() - start - 160) <= 1, "remeasurement keeps the full scroll distance");
             }
         }
+
+        var rail = Find<MessageRail>("UserMessageRail");
+        Check(rail.Count == 40, "Rail covers the complete selected branch beyond loaded pages");
+        Check(column.TranslatePoint(new Point(column.Bounds.Width, 0), window)!.Value.X <=
+            rail.TranslatePoint(default, window)!.Value.X + 1, "Navigation lane clears message content");
+        var pointer = new Pointer(424, PointerType.Mouse, true);
+        var marker = rail.TranslatePoint(new Point(16, 8), window)!.Value;
+        var prior = scroll.Offset.Y;
+        rail.RaiseEvent(new PointerWheelEventArgs(rail, pointer, window, marker, 1,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+            KeyModifiers.None, new Vector(0, 30)));
+        Check(rail.Offset == 0 && scroll.Offset.Y == prior, "Rail wheel stays inside the rail");
+        rail.RaiseEvent(new PointerPressedEventArgs(rail, pointer, window, marker, 2,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+            KeyModifiers.None));
+        await UntilAsync(() => Row("u1")?.TranslatePoint(default, scroll) is { Y: >= 88 and < 108 },
+            "Rail restores an evicted page and lands on its first user");
+        await Task.Delay(220);
+        var origin = scroll.TranslatePoint(new Point(120, 220), window)!.Value;
+        scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 3,
+            new PointerPointProperties(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed),
+            KeyModifiers.None));
+        Check(Find<Border>("AutoScrollOrigin").IsVisible, "Middle press anchors the scroll indicator");
+        prior = scroll.Offset.Y;
+        scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
+            origin + new Vector(0, 120), 4, new PointerPointProperties(RawInputModifiers.MiddleMouseButton,
+                PointerUpdateKind.Other), KeyModifiers.None));
+        await UntilAsync(() => scroll.Offset.Y > prior + 24, "Middle drag scrolls down while held");
+        scroll.RaiseEvent(new PointerReleasedEventArgs(scroll, pointer, window, origin, 5,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.MiddleButtonReleased),
+            KeyModifiers.None, MouseButton.Middle));
+        Check(!Find<Border>("AutoScrollOrigin").IsVisible, "Release ends a middle drag");
     }
 
     private async Task CheckLivePlanAsync()

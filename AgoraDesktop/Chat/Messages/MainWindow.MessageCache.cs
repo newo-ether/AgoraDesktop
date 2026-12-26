@@ -216,6 +216,7 @@ public partial class MainWindow
         {
             _messageEntranceConversation = _conversationId;
             _knownMessageRows.Clear();
+            _expandedUserMessages.Clear();
         }
         var pathRows = _graph is null ? [] : DesktopRuntime.SelectedMessages(_graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
         RefreshCompactDetails(pathRows);

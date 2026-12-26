@@ -63,6 +63,13 @@ public sealed class TestApplication : Application
         {
             try
             {
+                await WindowTests.CheckReadingControlsAsync();
+                if (Environment.GetCommandLineArgs().Contains("--reading-controls"))
+                {
+                    await WindowTests.CheckVisionAsync();
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--markdown-media"))
                 {
                     await WindowTests.CheckMarkdownMediaAsync();

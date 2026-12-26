@@ -161,7 +161,10 @@ public partial class MainWindow
         ScrollBottomSlot.ZIndex = covering ? 0 : 2;
         ComposerBackdrop.Margin = new Thickness(0, top, 0, 0);
         double bottom = _collapsedHeight + 8;
-        MessageColumn.Margin = new Thickness(8, 140, 8, bottom + InteractionHost.Inset);
+        // Keep wide layouts centered and carve out a separate hit lane in narrow windows.
+        double railInset = MessageRail.Inset;
+        double left = Math.Clamp(Chat.Bounds.Width - MessageColumn.MaxWidth - railInset, 8, railInset);
+        MessageColumn.Margin = new Thickness(left, 140, railInset, bottom + InteractionHost.Inset);
         Snackbar.Margin = new Thickness(0, 0, 0, bottom - 8 + 2);
         InteractionHost.Margin = new Thickness(4, 0, 4, Math.Max(0, _collapsedHeight - 12));
         // ChatWelcomeContent positions the top of the headline using half the 64dp app bar.
