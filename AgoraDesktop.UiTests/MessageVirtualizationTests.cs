@@ -210,9 +210,10 @@ internal sealed partial class WindowTests
         scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 3,
             new PointerPointProperties(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed),
             KeyModifiers.None));
-        var center = Find<Border>("AutoScrollOrigin");
-        Check(center.IsEffectivelyVisible && center.Child is Grid { Children: [WebIcon, Border, WebIcon] },
-            "Middle press anchors two chevrons around a center dot");
+        var pointerLayer = Find<AutoScrollCursor>("AutoScrollCursor");
+        var neutral = pointerLayer.Cursor;
+        Check(pointerLayer.IsEffectivelyVisible && neutral != null && pointerLayer.Direction == 0 &&
+            pointerLayer.Child == null && pointer.Captured == pointerLayer, "Middle press uses a circular cursor without a fixed marker");
         Check(!rail.Preview.IsVisible, "Middle mode dismisses the hover card");
         prior = scroll.Offset.Y;
         scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
@@ -222,22 +223,37 @@ internal sealed partial class WindowTests
         scroll.RaiseEvent(new PointerReleasedEventArgs(scroll, pointer, window, origin, 5,
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.MiddleButtonReleased),
             KeyModifiers.None, MouseButton.Middle));
-        Check(center.IsEffectivelyVisible, "Release keeps middle scrolling active");
-        var direction = Find<WebIcon>("AutoScrollDirection");
-        Check(direction.IsEffectivelyVisible && direction.RenderTransform is Avalonia.Media.RotateTransform { Angle: 180 },
-            "Pointer below the origin shows the down arrow");
-        var markerCenter = center.TranslatePoint(new Point(center.Bounds.Width / 2, center.Bounds.Height / 2), window)!.Value;
-        Check(Math.Abs(markerCenter.X - origin.X) <= 1 && Math.Abs(markerCenter.Y - origin.Y) <= 1,
-            "Scroll origin stays centered at the click");
+        Check(pointerLayer.IsEffectivelyVisible && pointer.Captured == null &&
+            window.InputHitTest(origin + new Vector(0, 120)) == pointerLayer,
+            "Release keeps the cursor active over chat content without capture");
+        var down = pointerLayer.Cursor;
+        Check(down != null && down != neutral && pointerLayer.Direction == 1, "Down chevron replaces the circle");
         Snapshot("middle");
+        if (Environment.GetEnvironmentVariable("AGORA_UI_SCREENSHOTS") is { Length: > 0 } directory)
+        {
+            using var strip = new RenderTargetBitmap(new PixelSize(432, 144));
+            using (var dc = strip.CreateDrawingContext())
+            {
+                dc.FillRectangle((Avalonia.Media.IBrush)window.FindResource("Surface")!, new Rect(0, 0, 432, 144));
+                int[] directions = [0, -1, 1];
+                for (int i = 0; i < directions.Length; i++)
+                {
+                    using var image = pointerLayer.RenderCursor(directions[i], 3);
+                    dc.DrawImage(image, new Rect(18 + i * 144, 18, 108, 108));
+                }
+            }
+            strip.Save(Path.Combine(directory, $"cursors-{window.Width}.png"), PngBitmapEncoderOptions.Default);
+        }
         void Move(int y) => scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
             origin + new Vector(0, y), 6, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None));
+        Move(8);
+        Check(pointerLayer.Cursor == neutral && pointerLayer.Direction == 0, "The circle returns inside the neutral zone");
         Move(0);
         double atRest = scroll.Offset.Y;
-        await UntilAsync(() => scroll.Offset.Y > atRest && !direction.IsVisible, "Neutral zone slows to rest with exponential decay");
+        await UntilAsync(() => scroll.Offset.Y > atRest && pointerLayer.Cursor == neutral, "Neutral zone slows to rest with exponential decay");
         Move(-90);
-        await UntilAsync(() => scroll.Offset.Y < atRest && direction.IsVisible &&
-            direction.RenderTransform is Avalonia.Media.RotateTransform { Angle: 0 }, "Unheld pointer scrolls upward");
+        await UntilAsync(() => scroll.Offset.Y < atRest && pointerLayer.Direction == -1 &&
+            pointerLayer.Cursor != null && pointerLayer.Cursor != neutral && pointerLayer.Cursor != down, "Unheld pointer scrolls upward");
         Snapshot("middle-up");
         void Press(RawInputModifiers button, PointerUpdateKind kind) =>
             scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 7,
@@ -249,10 +265,11 @@ internal sealed partial class WindowTests
             (RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed)
         })
         {
-            if (!center.IsEffectivelyVisible) Press(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed);
-            Check(center.IsEffectivelyVisible, "Middle mode armed");
+            if (!pointerLayer.IsEffectivelyVisible) Press(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed);
+            Check(pointerLayer.IsEffectivelyVisible, "Middle mode armed");
             Press(button, kind);
-            Check(!center.IsEffectivelyVisible, $"{button} exits without rearming");
+            Check(!pointerLayer.IsEffectivelyVisible && pointerLayer.Cursor == null && pointer.Captured == null,
+                $"{button} exits without rearming");
         }
     }
 

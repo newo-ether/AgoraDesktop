@@ -7,8 +7,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
@@ -23,35 +21,7 @@ public partial class MainWindow
     private double _middleDistance, _middleVelocity;
     private long _middleTime;
     private FrameTimer _middleClock = null!;
-    private readonly Border _middleMarker = new()
-    {
-        Name = "AutoScrollOrigin", IsVisible = false, Width = 34, Height = 34, CornerRadius = new CornerRadius(17),
-        IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left,
-        VerticalAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(1),
-        BoxShadow = BoxShadows.Parse("0 2 8 0 #30000000")
-    };
-
-    private WebIcon ScrollChevron(string path, double y)
-    {
-        var icon = new WebIcon
-        {
-            Width = 22, Height = 22, Data = StreamGeometry.Parse(path),
-            RenderTransform = new TranslateTransform(0, y)
-        };
-        icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSurface"));
-        return icon;
-    }
-
-    private readonly Grid _middleLayer = new()
-    {
-        Background = Brushes.Transparent, IsVisible = false, ZIndex = 8, Cursor = new Cursor(StandardCursorType.None)
-    };
-    private readonly WebIcon _middleArrow = new()
-    {
-        Name = "AutoScrollDirection", Width = 32, Height = 32, IsVisible = false,
-        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-        Data = StreamGeometry.Parse(RoundedIcons.KeyboardArrowUp)
-    };
+    private readonly AutoScrollCursor _middleCursor = new();
 
     private void InitializeReadingControls()
     {
@@ -64,18 +34,7 @@ public partial class MainWindow
         ChatBody.Children.Add(_rail);
         ChatBody.Children.Add(_rail.Preview);
 
-        var dot = new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2) };
-        dot.Bind(Border.BackgroundProperty, this.GetResourceObservable("Primary"));
-        _middleMarker.Child = new Grid
-        {
-            Children = { ScrollChevron(RoundedIcons.KeyboardArrowUp, -7), dot, ScrollChevron(RoundedIcons.KeyboardArrowDown, 7) }
-        };
-        _middleMarker.Bind(Border.BackgroundProperty, this.GetResourceObservable("SurfaceHigh"));
-        _middleMarker.Bind(Border.BorderBrushProperty, this.GetResourceObservable("OutlineVariant"));
-        _middleArrow.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSurface"));
-        _middleLayer.Children.Add(_middleMarker);
-        _middleLayer.Children.Add(_middleArrow);
-        ChatBody.Children.Add(_middleLayer);
+        Shell.Children.Add(_middleCursor);
         _middleClock = new FrameTimer(MessageScroll, MiddleTick);
         MessageScroll.ScrollChanged += (_, _) => MarkReadingPosition();
         MessageColumn.LayoutUpdated += (_, _) => MarkReadingPosition();
@@ -93,9 +52,12 @@ public partial class MainWindow
             if (_middlePointer != e.Pointer) return;
             Point p = e.GetPosition(ChatBody);
             _middleDistance = p.Y - _middleOrigin.Y;
-            _middleArrow.IsVisible = Math.Abs(_middleDistance) > 8;
-            _middleArrow.RenderTransform = new RotateTransform(_middleDistance > 0 ? 180 : 0);
-            _middleArrow.Margin = new Thickness(p.X - _middleArrow.Width / 2, p.Y - _middleArrow.Height / 2, 0, 0);
+            _middleCursor.ShowDirection(Math.Sign(AutoScrollSpeed(_middleDistance)));
+        }, RoutingStrategies.Tunnel, true);
+        AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (_middlePointer == e.Pointer && e.Pointer.Captured == _middleCursor)
+                e.Pointer.Capture(null);
         }, RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -188,13 +150,11 @@ public partial class MainWindow
         _rail.DismissPreview();
         _middlePointer = e.Pointer;
         _middleOrigin = e.GetPosition(ChatBody);
-        _middleArrow.IsVisible = false;
         _middleDistance = _middleVelocity = 0;
         _middleTime = Stopwatch.GetTimestamp();
-        _middleMarker.Margin = new Thickness(_middleOrigin.X - _middleMarker.Width / 2,
-            _middleOrigin.Y - _middleMarker.Height / 2, 0, 0);
-        _middleLayer.IsVisible = true;
-        _middleMarker.IsVisible = true;
+        _middleCursor.ShowDirection(0);
+        // Replace implicit capture on the pressed link or selectable text while held.
+        e.Pointer.Capture(_middleCursor);
         _middleClock.Start();
         e.Handled = true;
     }
@@ -225,11 +185,11 @@ public partial class MainWindow
     private void StopMiddle()
     {
         if (_middlePointer == null) return;
+        if (_middlePointer.Captured == _middleCursor) _middlePointer.Capture(null);
         _middlePointer = null;
         _middleClock.Stop();
         _pageDirection = 0;
-        _middleLayer.IsVisible = false;
-        _middleMarker.IsVisible = false;
+        _middleCursor.Reset();
         _messageScrollMotion?.ScrollbarHeld(false);
     }
 }
