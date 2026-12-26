@@ -27,7 +27,12 @@ public partial class MainWindow : Window
     private bool _windowClosed;
     private readonly MaterialTextFieldMenu _textFieldMenu;
 
-    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) { _windowsNotifications = new WindowsNotifications(_runtime.IsVoiceCall); }
+    private readonly FiloRemoteServer? _remoteServer;
+
+    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) {
+        _windowsNotifications = new WindowsNotifications(_runtime.IsVoiceCall);
+        _remoteServer = FiloRemoteServer.TryStart(_runtime);
+    }
 
     public MainWindow(DesktopRuntime runtime)
     {

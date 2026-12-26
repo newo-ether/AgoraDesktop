@@ -498,6 +498,7 @@ public partial class MainWindow
     {
         _closingRuntime = true;
         DisposePeerSync();
+        if (_remoteServer != null) await _remoteServer.DisposeAsync();
         try { await _runtime.DisposeAsync(); }
         catch (Exception error) { Notice(UiText.Detail(UiText.Get("Exit could not settle all writes"), error.GetType().Name)); }
         _runtime.Store.Changed -= OnStoreChanged;

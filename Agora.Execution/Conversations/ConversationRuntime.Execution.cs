@@ -5,10 +5,14 @@ namespace Agora.Execution;
 
 public sealed partial class ConversationRuntime
 {
-    public async Task<ExecutionResult?> StopAsync(CancellationToken cancellationToken = default)
+    public Task<ExecutionResult?> StopAsync(CancellationToken cancellationToken = default) =>
+        StopExpectedAsync(null, cancellationToken);
+
+    internal async Task<ExecutionResult?> StopExpectedAsync(string? expected, CancellationToken cancellationToken)
     {
         var pending = await InvokeAsync(() =>
         {
+            if (expected != null && ownedRun?.CurrentIdentity.RunId != expected) return null;
             afterRun = null;
             afterCompact = null;
             if (ownedRun?.AutomaticCompact == true) blockAutomaticGuidance = true;
