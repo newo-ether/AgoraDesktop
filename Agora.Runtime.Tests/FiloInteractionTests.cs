@@ -8,6 +8,57 @@ namespace Agora.Runtime.Tests;
 
 public sealed class FiloInteractionTests
 {
+    [Fact]
+    public async Task StoppedToolOnlyTurnsAndErrorsKeepTheirNativeDisplayParts()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var session = new FiloSession(runtime);
+        JsonElement[] Display(StoredMessageStatus status, object payload, string id = "answer")
+        {
+            var row = new StoredMessage(id, "c", "u", "run", 1, StoredMessageRole.Model, status, 1,
+                payload: new JsonObjectPayload(JsonSerializer.Serialize(payload)));
+            return JsonSerializer.SerializeToElement(session.Project(row, null, null, null),
+                JsonSerializerOptions.Web).EnumerateArray().ToArray();
+        }
+        var shell = new
+        {
+            type = "tool", toolName = "shell_exec", toolState = "succeeded", toolTarget = "lab",
+            toolArgs = "{\"command\":\"pwd\"}", toolResult = "model", toolResultText = "readable",
+            toolStructuredResult = "{\"exit_code\":0,\"output\":\"work\"}", responseOutputItems = "private"
+        };
+        var rows = Display(StoredMessageStatus.Stopped, new { segments = new[] { shell, shell } });
+        Assert.Equal(2, rows.Length);
+        Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("generationStatus").ValueKind);
+        Assert.Equal("stopped", rows[1].GetProperty("generationStatus").GetString());
+        Assert.All(rows, row =>
+        {
+            var activity = row.GetProperty("activity");
+            Assert.Equal("succeeded", activity.GetProperty("state").GetString());
+            Assert.Equal("lab", activity.GetProperty("target").GetString());
+            Assert.Equal("model", activity.GetProperty("result").GetString());
+            Assert.Equal("readable", activity.GetProperty("resultText").GetString());
+            Assert.Contains("exit_code", activity.GetProperty("structuredResult").GetString());
+            Assert.DoesNotContain("private", row.GetRawText());
+        });
+        var failed = Display(StoredMessageStatus.Error, new { segments = new object[] {
+            new { type = "answer", content = "partial" }, new { type = "error", content = "timeout", errorCode = "provider_timeout" }
+        }});
+        Assert.False(failed[0].GetProperty("error").GetBoolean());
+        Assert.True(failed[1].GetProperty("error").GetBoolean());
+        Assert.Equal("provider_timeout", failed[1].GetProperty("errorCode").GetString());
+        Assert.Equal("failed", failed[1].GetProperty("generationStatus").GetString());
+        var retry = new { retryAttempt = 2, retryMaximum = 7 };
+        var active = Assert.Single(Display(StoredMessageStatus.Sending, retry)).GetProperty("retry");
+        Assert.Equal(2, active.GetProperty("attempt").GetInt32());
+        Assert.Equal(7, active.GetProperty("maximum").GetInt32());
+        var stopped = Assert.Single(Display(StoredMessageStatus.Stopped, retry));
+        Assert.Equal("stopped", stopped.GetProperty("generationStatus").GetString());
+        Assert.Equal(JsonValueKind.Null, stopped.GetProperty("retry").ValueKind);
+        var compact = Assert.Single(Display(StoredMessageStatus.Stopped, retry, "compact_c"));
+        Assert.Equal(JsonValueKind.Null, compact.GetProperty("generationStatus").ValueKind);
+        Assert.Equal("stopped", compact.GetProperty("compaction").GetString());
+    }
+
     [Theory]
     [InlineData("calling", "running")]
     [InlineData("searching", "running")]

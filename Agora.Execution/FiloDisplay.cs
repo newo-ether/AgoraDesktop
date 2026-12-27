@@ -5,7 +5,7 @@ namespace Agora.Execution;
 
 internal sealed partial class FiloSession
 {
-    private sealed record Part(int Slot, string Text, object? Activity = null, bool Error = false);
+    private sealed record Part(int Slot, string Text, object? Activity = null, bool Error = false, string? ErrorCode = null);
 
     internal static object ToolActivity(JsonElement segment, long durationMs, StoredMessageStatus status)
     {
@@ -14,16 +14,30 @@ internal sealed partial class FiloSession
         {
             "FAILED" or "TIMED_OUT" => "failed",
             "STOPPED" => "stopped",
-            "COMPLETED" or "EMPTY" => "succeeded",
+            "COMPLETED" or "EMPTY" or "BACKGROUND_RUNNING" => "succeeded",
             _ when status == StoredMessageStatus.Stopped => "stopped",
             _ when status == StoredMessageStatus.Error => "failed",
             _ when status == StoredMessageStatus.Success => "succeeded",
             _ => "running"
         };
         var detail = tool.RawResult ?? tool.RawStructuredResult ?? tool.RawTextResult;
+        var progress = state == "running" && segment.TryGetProperty("toolProgressPercent", out var percent) &&
+            percent.ValueKind == JsonValueKind.Number && percent.TryGetDouble(out double n) && double.IsFinite(n)
+            ? Math.Clamp(n, 0, 100) / 100 : (double?)null;
         return new
         {
             type = "tool", toolName = tool.Name, state, durationMs, arguments = tool.RawArguments ?? "",
+            // Keep display fields distinct from the model-facing text. Do not pass a provider trace,
+            // native image path, or a complete persisted tool segment through the remote channel.
+            displayName = Text(segment, "toolDisplayName"), target = Text(segment, "toolTarget"),
+            displayState = tool.State switch
+            {
+                "CALLING" when state == "running" => "calling",
+                "EMPTY" => "empty", "BACKGROUND_RUNNING" => "background_running",
+                "TIMED_OUT" => "timed_out", _ => (string?)null
+            },
+            progressFraction = progress,
+            resultText = tool.RawTextResult, structuredResult = tool.RawStructuredResult,
             result = state == "running" ? tool.LiveOutput ?? detail ?? "" : detail ?? tool.ErrorMessage ?? ""
         };
     }
@@ -31,7 +45,7 @@ internal sealed partial class FiloSession
     // Preserve interleaved answer and tool segments in native order. A visible
     // tool reference is expanded by ResolveDisplayMessage, never by exposing
     // the hidden provider request or its side-chain messages.
-    private IEnumerable<object> Project(StoredMessage row, JsonObjectPayload? patch,
+    internal IEnumerable<object> Project(StoredMessage row, JsonObjectPayload? patch,
         Actions? actions, string? modelName)
     {
         var user = row.Role == StoredMessageRole.User;
@@ -68,14 +82,21 @@ internal sealed partial class FiloSession
                         parts.Add(new(slot, content));
                         break;
                     case "error" when content.Length > 0:
-                        parts.Add(new(slot, content, Error: true));
+                        parts.Add(new(slot, content, Error: true, ErrorCode: Text(segment, "errorCode")));
                         break;
                 }
             }
         }
         var text = compact == null ? Text(payload, "text") ?? "" : "";
+        // A successful tool or a partial answer says nothing about how the reply ended.
+        // The terminal marker belongs to the final display part, even if it has no text.
+        var terminal = user || compact != null ? null :
+            row.Status == StoredMessageStatus.Stopped ? "stopped" :
+            row.Status == StoredMessageStatus.Error || row.Role == StoredMessageRole.Error ? "failed" : null;
+        var retry = user || compact != null || row.Status is StoredMessageStatus.Stopped or
+            StoredMessageStatus.Success or StoredMessageStatus.Error ? null : MessagePresentation.Retry(payload);
         if (parts.Count == 0 || text.Length > 0 && parts.All(part => part.Activity != null))
-            parts.Add(new(0, text));
+            parts.Add(new(0, text, Error: terminal == "failed" && !string.IsNullOrWhiteSpace(text)));
         // Like branch actions, statistics belong to one native message even when the
         // presentation contains several thought, tool and answer parts.
         var usage = row.Role == StoredMessageRole.Model && compact == null
@@ -89,7 +110,9 @@ internal sealed partial class FiloSession
                 turnId = row.RunId, nativeId = row.Id, row.Timestamp, modelName,
                 role = user ? "user" : "assistant", error = part.Error || row.Role == StoredMessageRole.Error,
                 clientId = user ? Text(payload, "filoClientId") : null,
-                part.Text, part.Activity, compaction = compact,
+                part.Text, part.Activity, part.ErrorCode, compaction = compact,
+                generationStatus = i == parts.Count - 1 ? terminal : null,
+                retry = i == parts.Count - 1 ? retry : null,
                 attachmentNames = files?.Names, imageLinks = files?.Images.Select(f => f.Reference),
                 artifacts = files?.Downloads.Select(f => new { f.Name, f.Mime, f.Reference }),
                 tokenUsage = i == parts.Count - 1 ? usage : null,

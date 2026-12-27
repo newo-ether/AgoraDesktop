@@ -428,14 +428,19 @@ public static class MessagePresentation
         };
     }
 
-    public static string? RetryText(StoredMessage row, string language)
+    internal sealed record RetryProgress(int Attempt, int Maximum);
+
+    internal static RetryProgress? Retry(JsonElement payload)
     {
-        int attempt = IntField(row.Payload.Element, "retryAttempt");
+        int attempt = IntField(payload, "retryAttempt");
         if (attempt <= 0) return null;
-        int maximum = IntField(row.Payload.Element, "retryMaximum");
-        if (maximum <= 0) maximum = ProviderRetryPolicy.MaximumRetries;
-        return ToolStrings.Get(language, "generation_retry_attempt", attempt, maximum);
+        int maximum = IntField(payload, "retryMaximum");
+        return new(attempt, maximum > 0 ? maximum : ProviderRetryPolicy.MaximumRetries);
     }
+
+    public static string? RetryText(StoredMessage row, string language) =>
+        Retry(row.Payload.Element) is { } retry
+            ? ToolStrings.Get(language, "generation_retry_attempt", retry.Attempt, retry.Maximum) : null;
 
     public static AssistantInlineActivityMode InlineActivityMode(bool generationActive, bool hasAnswer,
         bool hasVisibleInfoSegment, string? retryText)

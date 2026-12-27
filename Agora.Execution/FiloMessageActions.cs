@@ -7,7 +7,7 @@ namespace Agora.Execution;
 
 internal sealed partial class FiloSession
 {
-    private sealed record Actions(string MessageId, string Revision, bool Regenerate, bool Fork, bool Edit,
+    internal sealed record Actions(string MessageId, string Revision, bool Regenerate, bool Fork, bool Edit,
         bool Delete, int BranchIndex, int BranchCount);
 
     // Agent chats have their own graph and mailbox, just like the selected parent chat.
