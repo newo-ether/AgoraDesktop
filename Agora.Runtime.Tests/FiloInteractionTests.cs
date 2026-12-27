@@ -94,6 +94,9 @@ public sealed class FiloInteractionTests
         await server.NextRequestAsync(token);
         async Task<JsonElement> Dispatch(object input) => JsonSerializer.SerializeToElement(
             await session.DispatchAsync(JsonSerializer.SerializeToElement(input), token), JsonSerializerOptions.Web);
+        async Task<JsonElement> Interactions() =>
+            (await Dispatch(new { op = "info", includeInteractions = true })).GetProperty("statuses");
+        Assert.False((await Dispatch(new { op = "info" })).TryGetProperty("statuses", out _));
         async Task<JsonElement> Prompt() =>
             (await Dispatch(new { op = "page", id = "c" })).GetProperty("runtime").GetProperty("question");
         Task<JsonElement> Answer(JsonElement question, object answers, string? turn = null) => Dispatch(new { op = "answer", id = "c",
@@ -102,6 +105,7 @@ public sealed class FiloInteractionTests
         {
             var hidden = runtime.ShellConfirmation.ConfirmAsync("other", "office", "wrong conversation", token);
             Assert.Equal(JsonValueKind.Null, (await Prompt()).ValueKind);
+            Assert.Empty((await Interactions()).EnumerateArray());
             Assert.True(runtime.ShellConfirmation.Resolve(runtime.ShellConfirmation.Pending!.Id, false));
             Assert.False(await hidden);
             var ask = runtime.Questions.AskAsync("c", JsonSerializer.SerializeToElement(new
@@ -111,6 +115,10 @@ public sealed class FiloInteractionTests
             }), _ => Task.CompletedTask, token);
             var first = runtime.ShellConfirmation.ConfirmAsync("c", "office", "inspect", token);
             var challenge = await Prompt();
+            var notice = Assert.Single((await Interactions()).EnumerateArray());
+            Assert.True(notice.GetProperty("approval").GetBoolean());
+            Assert.Equal(challenge.GetProperty("id").GetString(), notice.GetProperty("requestId").GetString());
+            Assert.DoesNotContain("inspect", notice.GetRawText());
             var status = (await Dispatch(new { op = "statuses", ids = new[] { "c", "hidden" } })).GetProperty("statuses");
             var observed = Assert.Single(status.EnumerateArray());
             Assert.True(observed.GetProperty("approval").GetBoolean());
@@ -144,8 +152,13 @@ public sealed class FiloInteractionTests
             _ => { delivered = true; return Task.CompletedTask; }, token);
         var later = await Prompt();
         Assert.True(later.GetProperty("async").GetBoolean());
+        var deferred = Assert.Single((await Interactions()).EnumerateArray());
+        Assert.False(deferred.GetProperty("approval").GetBoolean());
+        Assert.Equal(later.GetProperty("id").GetString(), deferred.GetProperty("requestId").GetString());
+        Assert.DoesNotContain("Later", deferred.GetRawText());
         await Answer(later, new { q0 = new[] { "delayed" } });
         Assert.True(delivered);
+        Assert.Empty((await Interactions()).EnumerateArray());
         await Assert.ThrowsAsync<InvalidOperationException>(() => Answer(later, new { q0 = new[] { "duplicate" } }));
     }
 }

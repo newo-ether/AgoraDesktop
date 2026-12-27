@@ -50,6 +50,24 @@ internal sealed partial class FiloSession
         }).ToArray();
     }
 
+    // Deferred requests may belong to older conversations or an agent outside the first
+    // catalog page. Enumerate in-memory owners first. Idle monitoring does no database work.
+    private object[] PendingInteractions()
+    {
+        var owners = runtime.Questions.Requests.Where(r => !r.Delivering)
+            .Select(r => r.ConversationId).ToHashSet(StringComparer.Ordinal);
+        if (runtime.ShellConfirmation.Pending is { } shell) owners.Add(shell.ConversationId);
+        if (owners.Count == 0) return [];
+        var result = new List<object>();
+        foreach (var chat in runtime.ReadChatCatalog().Where(row => owners.Contains(row.Id)))
+        {
+            var (active, _) = runtime.Store.ReadRunHeads(chat.Id);
+            if (PendingPrompt(chat.Id, active) is { } prompt)
+                result.Add(new { chat.Id, requestId = prompt.Id, approval = prompt.Shell != null });
+        }
+        return result.ToArray();
+    }
+
     private object QueryStatuses(JsonElement command)
     {
         var ids = command.GetProperty("ids").EnumerateArray().Select(i => i.GetString()).ToArray();

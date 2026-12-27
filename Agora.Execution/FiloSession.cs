@@ -93,7 +93,12 @@ internal sealed partial class FiloSession : IDisposable
     {
         var op = Text(command, "op");
         var cursor = Text(command, "cursor");
-        if (op == "info") return new { version = 1 };
+        if (op == "info")
+        {
+            if (command.TryGetProperty("includeInteractions", out var include) && include.ValueKind == JsonValueKind.True)
+                return new { version = 1, statuses = PendingInteractions() };
+            return new { version = 1 };
+        }
         if (op == "models") return runtime.FiloModels();
         if (op == "statuses") return QueryStatuses(command);
         if (op == "list")
