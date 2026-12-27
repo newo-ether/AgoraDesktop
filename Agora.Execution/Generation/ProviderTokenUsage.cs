@@ -5,7 +5,7 @@ namespace Agora.Execution;
 
 // Mirrors Android TokenUsage: optional categories stay null when the provider did not report
 // enough information, so an unknown cache split never reads as a real zero.
-internal sealed record ProviderTokenUsage(
+public sealed record ProviderTokenUsage(
     long TotalTokenCount,
     long? InputTokenCount = null,
     long? CachedInputTokenCount = null,
@@ -15,6 +15,20 @@ internal sealed record ProviderTokenUsage(
     long? ReasoningTokenCount = null,
     long? GenerationDurationMs = null)
 {
+    /// <summary>Only provider-reported per-message counters, never the raw provider payload.</summary>
+    public static ProviderTokenUsage? FromPersisted(JsonElement payload)
+    {
+        long? Count(string key) => payload.ValueKind == JsonValueKind.Object &&
+            payload.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
+            value.TryGetInt64(out long count) && count >= 0 ? count : null;
+        var usage = new ProviderTokenUsage(Count("tokenCount") ?? 0, Count("inputTokenCount"),
+            Count("cachedInputTokenCount"), Count("cacheWriteInputTokenCount"), Count("uncachedInputTokenCount"),
+            Count("outputTokenCount"), Count("reasoningTokenCount"), Count("generationDurationMs"));
+        return usage.TotalTokenCount > 0 || usage.InputTokenCount.HasValue || usage.CachedInputTokenCount.HasValue ||
+            usage.CacheWriteInputTokenCount.HasValue || usage.UncachedInputTokenCount.HasValue ||
+            usage.OutputTokenCount.HasValue || usage.ReasoningTokenCount.HasValue ? usage : null;
+    }
+
     public ProviderTokenUsage PlusRequest(ProviderTokenUsage other) => new(
         AddCounts(TotalTokenCount, other.TotalTokenCount),
         AddReported(InputTokenCount, other.InputTokenCount),

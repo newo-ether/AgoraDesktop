@@ -76,6 +76,10 @@ internal sealed partial class FiloSession
         var text = compact == null ? Text(payload, "text") ?? "" : "";
         if (parts.Count == 0 || text.Length > 0 && parts.All(part => part.Activity != null))
             parts.Add(new(0, text));
+        // Like branch actions, statistics belong to one native message even when the
+        // presentation contains several thought, tool and answer parts.
+        var usage = row.Role == StoredMessageRole.Model && compact == null
+            ? ProviderTokenUsage.FromPersisted(payload) : null;
         for (int i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
@@ -88,6 +92,7 @@ internal sealed partial class FiloSession
                 part.Text, part.Activity, compaction = compact,
                 attachmentNames = files?.Names, imageLinks = files?.Images.Select(f => f.Reference),
                 artifacts = files?.Downloads.Select(f => new { f.Name, f.Mime, f.Reference }),
+                tokenUsage = i == parts.Count - 1 ? usage : null,
                 actions = i == parts.Count - 1 ? actions : null
             };
         }

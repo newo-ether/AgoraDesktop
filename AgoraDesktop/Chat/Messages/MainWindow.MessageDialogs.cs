@@ -1,8 +1,8 @@
 using System;
 using System.Globalization;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Agora.Storage;
+using Agora.Execution;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -30,28 +30,18 @@ public partial class MainWindow
         Line(UiText.Format("Time: %1$s", DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
         if (row.Role == StoredMessageRole.Model)
         {
-            var payload = row.Payload.Element;
-            long? Count(string key) => payload.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
-                value.TryGetInt64(out long count) && count >= 0 ? count : null;
+            var usage = ProviderTokenUsage.FromPersisted(row.Payload.Element);
             static long? NonNegative(long value) => value >= 0 ? value : null;
-            static long AddCounts(long first, long second) => first >= long.MaxValue - second ? long.MaxValue : first + second;
-            long? reportedInput = Count("inputTokenCount"), cached = Count("cachedInputTokenCount"),
-                cacheWrite = Count("cacheWriteInputTokenCount"), uncached = Count("uncachedInputTokenCount"),
-                reportedOutput = Count("outputTokenCount"), reasoning = Count("reasoningTokenCount"), total = Count("tokenCount");
-            // Same presence rule as TokenUsage.fromPersisted: an all-zero or empty usage is absent.
-            bool hasUsage = (total ?? 0) > 0 || reportedInput.HasValue || cached.HasValue || cacheWrite.HasValue ||
-                uncached.HasValue || reportedOutput.HasValue || reasoning.HasValue;
-            long? input = null, output = null;
+            long? input = null, output = null, cached = usage?.CachedInputTokenCount;
             double? speed = null;
-            if (hasUsage)
+            if (usage != null)
             {
-                long totalTokens = total ?? 0;
-                long? derivedInput = cached.HasValue && uncached.HasValue
-                    ? AddCounts(cached.Value, uncached.Value)
-                    : reportedOutput is { } outputReport ? NonNegative(totalTokens - outputReport) : null;
-                input = reportedInput ?? derivedInput;
-                output = reportedOutput ?? (input is { } inputCount ? NonNegative(totalTokens - inputCount) : null);
-                if (Count("generationDurationMs") is { } duration && duration > 0 && output is { } tokens && tokens > 0)
+                long? derivedInput = cached.HasValue && usage.UncachedInputTokenCount is { } uncached
+                    ? ProviderTokenUsage.AddCounts(cached.Value, uncached)
+                    : usage.OutputTokenCount is { } reported ? NonNegative(usage.TotalTokenCount - reported) : null;
+                input = usage.InputTokenCount ?? derivedInput;
+                output = usage.OutputTokenCount ?? (input is { } count ? NonNegative(usage.TotalTokenCount - count) : null);
+                if (usage.GenerationDurationMs is { } duration && duration > 0 && output is { } tokens && tokens > 0)
                     speed = tokens * 1000.0 / duration;
             }
             string inputText = input is not { } inputValue ? "\u2014"

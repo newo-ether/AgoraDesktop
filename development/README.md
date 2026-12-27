@@ -38,6 +38,12 @@ in a real current desktop session. Include streaming, tool use, interactions,
 message actions, model controls, cancellation and reconnection. Distinguish
 native tests from fixture coverage and document gaps before claiming parity.
 
+Remote Message Info uses the native model display label and the same stored
+per-message counts and generation duration as the local dialog. Send the
+allowlisted counters once on the last part of the visible model message. Keep
+missing cache and timing information absent. Never export provider responses,
+configuration or a conversation-level estimate as message usage.
+
 The Remote composer reads the same per-model controls, per-conversation switches,
 generation overrides and defaults as the native composer. Read tool names,
 descriptions, availability and token costs only on demand. Never project endpoint

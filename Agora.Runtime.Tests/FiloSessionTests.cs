@@ -8,6 +8,52 @@ namespace Agora.Runtime.Tests;
 public sealed class FiloSessionTests
 {
     [Fact]
+    public async Task MessageInfoRoundTripsTheOriginalDisplayLabelAndReportedUsageOnlyOnce()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var provider = new LoopbackProviderServer(async (stream, cancellation) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, cancellation);
+            await LoopbackProviderServer.WriteAsync(stream,
+                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":200,\"prompt_cache_hit_tokens\":50,\"completion_tokens\":100,\"total_tokens\":300,\"extra\":\"must-not-export\"}}\n\ndata: [DONE]\n\n", cancellation);
+        });
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, provider.Endpoint.GetLeftPart(UriPartial.Authority), false, ["a"]));
+        runtime.SetEnabledModels([new("Relay", "a")]);
+        var model = runtime.ReadChatModels("Relay:a");
+        await (await runtime.SendAsync("c", "question", model.Configuration!, token: token))!.Completion.WaitAsync(token);
+        using var session = new FiloSession(runtime);
+        var page = JsonSerializer.SerializeToElement(await session.DispatchAsync(
+            JsonSerializer.SerializeToElement(new { op = "page", id = "c" }), token), JsonSerializerOptions.Web);
+        var rows = page.GetProperty("messages").EnumerateArray().ToArray();
+        Assert.True(rows.Length >= 3);
+        Assert.All(rows[..^1], row => Assert.Equal(JsonValueKind.Null, row.GetProperty("tokenUsage").ValueKind));
+        var last = rows[^1];
+        Assert.Equal(model.Selected!.Label, last.GetProperty("modelName").GetString());
+        var usage = last.GetProperty("tokenUsage");
+        Assert.Equal(300, usage.GetProperty("totalTokenCount").GetInt32());
+        Assert.Equal(200, usage.GetProperty("inputTokenCount").GetInt32());
+        Assert.Equal(50, usage.GetProperty("cachedInputTokenCount").GetInt32());
+        Assert.Equal(100, usage.GetProperty("outputTokenCount").GetInt32());
+        Assert.DoesNotContain("must-not-export", page.GetRawText());
+        Assert.DoesNotContain(provider.Endpoint.Host, page.GetRawText());
+    }
+
+    [Fact]
+    public void MessageInfoPreservesUnknownValuesAndObservedTiming()
+    {
+        Assert.Null(ProviderTokenUsage.FromPersisted(JsonSerializer.SerializeToElement(new { tokenCount = 0, generationDurationMs = 800 })));
+        var usage = ProviderTokenUsage.FromPersisted(JsonSerializer.SerializeToElement(new
+            { tokenCount = 300, cachedInputTokenCount = 0, outputTokenCount = 100, generationDurationMs = 2000, reasoningTokenCount = -3 }));
+        Assert.NotNull(usage);
+        Assert.Null(usage.InputTokenCount);
+        Assert.Null(usage.ReasoningTokenCount);
+        Assert.Equal(0, usage.CachedInputTokenCount);
+        Assert.Equal(2000, usage.GenerationDurationMs);
+    }
+
+    [Fact]
     public async Task CreationCannotBeReplayedByAReconnectedWorker()
     {
         var token = TestContext.Current.CancellationToken;
