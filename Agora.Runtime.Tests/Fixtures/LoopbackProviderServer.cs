@@ -100,10 +100,12 @@ internal sealed class LoopbackProviderServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await shutdown.CancelAsync();
-        listener.Stop();
         try
         {
-            await acceptLoop;
+            // A just-accepted connection can still schedule the next accept. Let the
+            // cancellable loop exit before stopping the listener it is about to use.
+            try { await acceptLoop; }
+            finally { listener.Stop(); }
             await Task.WhenAll(connections);
         }
         finally { shutdown.Dispose(); }
