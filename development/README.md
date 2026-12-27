@@ -38,6 +38,16 @@ in a real current desktop session. Include streaming, tool use, interactions,
 message actions, model controls, cancellation and reconnection. Distinguish
 native tests from fixture coverage and document gaps before claiming parity.
 
+The Remote composer reads the same per-model controls, per-conversation switches,
+generation overrides and defaults as the native composer. Read tool names,
+descriptions, availability and token costs only on demand. Never project endpoint
+options, credentials, system prompt text or tool schemas. Validate control changes
+against the still-selected model and feature availability inside the conversation
+mailbox. Keep disabled groups unknown to the phone. Save the six advanced fields
+together only while idle. Draft choices take effect on the first request and are
+stored only with the admitted conversation. Publish context parts and the Compact
+reserve policy from one native estimate, including while reusing a running sample.
+
 ## Source size
 
 Keep each handwritten C# and AXAML file, including tests, at or below 800 physical

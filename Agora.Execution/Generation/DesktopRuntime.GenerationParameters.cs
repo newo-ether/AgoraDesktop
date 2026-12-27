@@ -13,7 +13,13 @@ public sealed partial class DesktopRuntime
     public GenerationParameters ReadGenerationParameters(string conversationId)
     {
         var conversation = Store.ReadSnapshot(conversationId)?.Conversation;
-        if (conversation is null) return draftGenerationParameters.GetValueOrDefault(conversationId) ?? new();
+        if (conversation is null)
+        {
+            if (draftGenerationParameters.TryGetValue(conversationId, out var draft)) return draft;
+            // Remote draft admission stages one atomic chat patch, including first-turn sampling options.
+            return draftControls.TryGetValue(conversationId, out var controls) && controls.ContainsKey("contextWindow")
+                ? GenerationParameters.Read(JsonSerializer.SerializeToElement(controls)) : new();
+        }
         return conversation.Payload.Element.TryGetProperty("conversationSettings", out var settings) ? GenerationParameters.Read(settings) : new();
     }
 

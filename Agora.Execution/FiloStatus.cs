@@ -6,10 +6,10 @@ namespace Agora.Execution;
 
 internal sealed partial class FiloSession
 {
-    private sealed record Reading(string Revision, long Captured, long? Tokens);
+    private sealed record Reading(string Revision, long Captured, ContextUsage? Usage);
     private readonly ConcurrentDictionary<string, Reading> usage = new();
 
-    private async Task<long?> EstimateAsync(DurableGraphSnapshot graph, OpenAiChatConfiguration? config,
+    private async Task<ContextUsage?> EstimateAsync(DurableGraphSnapshot graph, OpenAiChatConfiguration? config,
         bool generating, CancellationToken token)
     {
         if (config == null) return null;
@@ -17,22 +17,21 @@ internal sealed partial class FiloSession
         var cached = usage.GetValueOrDefault(chat.Id);
         // Follow the native conversation UI. During a turn keep the last
         // estimate, and re-price the committed selection once the turn settles.
-        if (generating && cached != null) return cached.Tokens;
+        if (generating && cached != null) return cached.Usage;
         var revision = $"{chat.DataChangedAt}/{config.Model}/{graph.Messages.Count}/{graph.Runs.LastOrDefault()?.Id}";
-        if (cached?.Revision == revision && Environment.TickCount64 - cached.Captured < 30000) return cached.Tokens;
-        long? tokens = null;
+        if (cached?.Revision == revision && Environment.TickCount64 - cached.Captured < 30000) return cached.Usage;
+        ContextUsage? sample = null;
         try
         {
-            var result = await runtime.EstimateContextAsync(chat.Id, config, token, graph);
-            tokens = Math.Min(int.MaxValue, result.EstimatedTokens);
+            sample = await runtime.EstimateContextAsync(chat.Id, config, token, graph);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // A missing historical media file can fail estimation independently of chat access.
         }
         if (usage.Count >= 32 && cached == null) usage.Clear();
-        usage[chat.Id] = new(revision, Environment.TickCount64, tokens);
-        return tokens;
+        usage[chat.Id] = new(revision, Environment.TickCount64, sample);
+        return sample;
     }
 
     private object[] Statuses(IEnumerable<StoredConversation> chats)

@@ -63,9 +63,11 @@ public sealed partial class DesktopRuntime
     }
 
     public DesktopThinkingOptions ReadChatThinking(string id) => ChatThinking(ChatSettings(id));
-    public bool ChatSwitch(string id, string key) => key == "webSearchEnabled"
-        ? WebSearchEnabled && (ChatSettings(id)[key]?.GetValue<bool>() ?? true)
-        : ChatSettings(id)[key]?.GetValue<bool>() ?? ReadSwitch(key, key == "shellEnabled");
+    public bool ChatSwitch(string id, string key) => ChatSwitch(ChatSettings(id), key);
+
+    private bool ChatSwitch(JsonObject settings, string key) => key == "webSearchEnabled"
+        ? WebSearchEnabled && (settings[key]?.GetValue<bool>() ?? true)
+        : settings[key]?.GetValue<bool>() ?? ReadSwitch(key, key == "shellEnabled");
 
     public Task SetChatSwitchAsync(string id, string key, bool enabled)
     {
@@ -100,21 +102,26 @@ public sealed partial class DesktopRuntime
             .Select(entry => entry.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
 
     public Task SetChatToolGroupAsync(string id, string group, bool enabled) => ChangeControlAsync(id, settings =>
+        ChatGroupPatch(settings, new Dictionary<string, bool> { [group] = enabled }));
+
+    private static JsonObject ChatGroupPatch(JsonObject settings, IReadOnlyDictionary<string, bool> changes)
     {
+        var patch = new JsonObject();
         var disabled = DisabledGroups(settings);
         // Linked groups follow their own feature switch; ids older builds stored for them are dropped.
-        if (group is "web" or "terminal")
+        foreach (var (group, enabled) in changes)
         {
-            disabled.Remove("web"); disabled.Remove("terminal");
-            return new JsonObject
+            if (group is "web" or "terminal")
             {
-                [group == "web" ? "webSearchEnabled" : "shellEnabled"] = enabled,
-                ["disabledToolGroups"] = new JsonArray(disabled.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray())
-            };
+                disabled.Remove("web"); disabled.Remove("terminal");
+                patch[group == "web" ? "webSearchEnabled" : "shellEnabled"] = enabled;
+            }
+            else if (enabled) disabled.Remove(group);
+            else disabled.Add(group);
         }
-        if (enabled) disabled.Remove(group); else disabled.Add(group);
-        return new JsonObject { ["disabledToolGroups"] = new JsonArray(disabled.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()) };
-    });
+        patch["disabledToolGroups"] = new JsonArray(disabled.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
+        return patch;
+    }
 
     private sealed record Group(string Id, string Label, bool Enabled, AgentTool[] Entries);
 

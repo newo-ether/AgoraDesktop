@@ -58,28 +58,39 @@ public sealed partial class DesktopRuntime
             var root = ProviderRoot();
             var catalog = ReadChatModels(null, true);
             var defaults = ReadThinkingOptions();
+            var composerDefaults = ComposerDefaults();
             return new { models = catalog.Choices.Select(m =>
             {
-                var controls = FiloModelOptions.Read(Resolve(root, m.Reference, qualified: true), defaults);
+                var config = Resolve(root, m.Reference, qualified: true);
+                var controls = FiloModelOptions.Read(config, defaults);
                 return new
                 {
                     id = m.Reference.Prefixed, name = m.Label, isDefault = catalog.Selected == m,
                     reasoningEfforts = controls.Efforts, defaultReasoningEffort = controls.Effort,
-                    serviceTiers = controls.Tiers.Select(t => new { id = t, name = t, description = "" }),
-                    defaultServiceTier = controls.Tier
+                    serviceTiers = controls.Tiers.Select(t => new
+                    {
+                        id = t, name = t == "ultrafast" ? "Ultra Fast" : char.ToUpperInvariant(t[0]) + t[1..], description = ""
+                    }),
+                    defaultServiceTier = controls.Tier,
+                    composer = config == null ? null : FiloComposer(config, defaults, null, composerDefaults)
                 };
             }).ToArray() };
         }
     }
 
-    internal Task PatchFiloControlsAsync(StoredConversation chat, DesktopModelReference model, JsonObject patch) =>
+    internal Task PatchFiloControlsAsync(StoredConversation chat, DesktopModelReference model, JsonElement command) =>
         Host.OpenConversation(chat.Id).InvokeAsync(() =>
         {
             lock (automationGate)
             {
-                if (Resolve(ProviderRoot(), model, qualified: true) == null) throw new InvalidOperationException();
+                var config = Resolve(ProviderRoot(), model, qualified: true) ?? throw new InvalidOperationException();
+                bool selecting = command.TryGetProperty("model", out _);
+                if (command.TryGetProperty("composer", out _) && selecting)
+                    throw new InvalidOperationException("Select the model before changing conversation controls.");
+                var patch = FiloControlPatch(chat.Id, config, command, draft: false);
+                if (!selecting && patch.Count == 0) throw new InvalidOperationException();
                 Store.PatchConversationSettings(chat.Id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    expected: chat, model: model.Prefixed);
+                    requireIdle: patch.ContainsKey("contextWindow"), expected: chat, model: selecting ? model.Prefixed : null);
             }
             return true;
         });

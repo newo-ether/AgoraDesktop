@@ -52,8 +52,8 @@ internal sealed partial class FiloSession : IDisposable
             ? DesktopRuntime.GraphRevision(graph) : null;
         var names = runtime.ReadModelNames();
         var plan = DesktopRuntime.ReadPlan(graph.Conversation);
-        var tokens = string.IsNullOrEmpty(cursor) ? await EstimateAsync(graph, model.Configuration, run != null, token) : null;
-        var options = FiloModelOptions.Read(model.Configuration, runtime.ReadChatThinking(id));
+        var sample = string.IsNullOrEmpty(cursor) ? await EstimateAsync(graph, model.Configuration, run != null, token) : null;
+        var (options, composer) = runtime.FiloControls(model.Configuration, graph.Conversation, string.IsNullOrEmpty(cursor));
         return new
         {
             agents = string.IsNullOrEmpty(cursor) ? Agents(id) : null,
@@ -71,7 +71,14 @@ internal sealed partial class FiloSession : IDisposable
             {
                 status = run == null ? "idle" : "active", activeTurnId = run?.Id,
                 title = graph.Conversation.Title, plan = plan.Todos, plan.Goal,
-                contextTokens = tokens, contextWindow = runtime.EffectiveContextWindow(id),
+                contextTokens = sample == null ? (long?)null : Math.Min(int.MaxValue, sample.EstimatedTokens),
+                contextWindow = sample?.TokenBudget ?? runtime.EffectiveContextWindow(id),
+                contextBreakdown = sample == null ? null : new
+                {
+                    sample.SystemTokens, sample.ToolTokens, sample.MessageTokens,
+                    sample.CompactEnabled, sample.CompactThresholdPercent
+                },
+                composer,
                 activeTurnHasUserMessage = run != null && rows.Any(m => m.RunId == run.Id && m.Role == StoredMessageRole.User),
                 compacting = run != null && rows.Any(m => m.RunId == run.Id && m.Id.StartsWith("compact_", StringComparison.Ordinal)
                     && m.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped)),
@@ -106,6 +113,15 @@ internal sealed partial class FiloSession : IDisposable
             return runtime.Store.ReadSnapshot(id) ?? throw new InvalidOperationException();
         }
         if (op == "page") return await PageAsync(Existing(), cursor, token);
+        if (op == "composer-tools")
+        {
+            var current = id.Length == 0 ? null : Existing().Conversation;
+            var expected = Text(command, "model") ?? throw new InvalidOperationException();
+            var resolved = runtime.ReadChatModels(current == null ? expected : current.ModelId, true);
+            if (resolved.Selected?.Reference.Prefixed != expected || resolved.Configuration == null)
+                throw new InvalidOperationException();
+            return runtime.FiloTools(current?.Id, resolved.Configuration);
+        }
         await mutations.WaitAsync(token);
         try
         {
@@ -135,9 +151,8 @@ internal sealed partial class FiloSession : IDisposable
             if (selected != null && models.Selected?.Reference.Prefixed != selected) throw new InvalidOperationException();
             if (op == "settings")
             {
-                var patch = FiloModelOptions.Read(config, runtime.ReadChatThinking(id)).Patch(command);
-                if (selected == null && patch.Count == 0) throw new InvalidOperationException();
-                await runtime.PatchFiloControlsAsync(graph!.Conversation, models.Selected!.Reference, patch);
+                await runtime.PatchFiloControlsAsync(graph!.Conversation, models.Selected!.Reference, command);
+                usage.TryRemove(id, out _);
                 return new { accepted = true };
             }
             if (op == "compact")
@@ -163,7 +178,7 @@ internal sealed partial class FiloSession : IDisposable
             }
             if (graph?.Messages.Any(m => m.Role == StoredMessageRole.User &&
                 Text(m.Payload.Element, "filoClientId") == client) == true) throw new InvalidOperationException();
-            var patchForDraft = graph == null ? FiloModelOptions.Read(config, runtime.ReadThinkingOptions()).Patch(command) : null;
+            var patchForDraft = graph == null ? runtime.FiloControlPatch(id, config, command, draft: true) : null;
             var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft, files);
             if (receipt.Queued) return new { clientId = client, kind = "submitted_observed", state = "submitted",
                 messageId = receipt.QueueId, turnId = "" };
