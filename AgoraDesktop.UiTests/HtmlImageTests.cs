@@ -27,7 +27,7 @@ internal sealed partial class WindowTests
             File.WriteAllText(invalid, "<svg/>");
             static StoredMessage Row(object value) => new("u", "c", null, "r", 0, StoredMessageRole.User,
                 StoredMessageStatus.Success, 1, payload: new JsonObjectPayload(JsonSerializer.Serialize(value)));
-            static string Url(string path) => "shell://Local%20Windows/" + path.Replace('\\', '/').Replace(" ", "%20");
+            static string Url(string path) => "shell://" + Uri.EscapeDataString(Agora.Execution.LocalShellTools.ServerName) + "/" + path.TrimStart('/').Replace('\\', '/').Replace(" ", "%20");
             string src = Url(pixel);
             var user = Row(new { images = new[] { pixel, outside, invalid }, attachmentMeta = "[]" });
             var images = new HtmlImageSet(root, () => [user]);

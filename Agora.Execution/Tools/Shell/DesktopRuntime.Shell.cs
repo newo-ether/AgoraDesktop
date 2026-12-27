@@ -21,7 +21,7 @@ public sealed partial class DesktopRuntime
     private Target[] Targets()
     {
         var devices = new List<Target>();
-        if (LocalShellEnabled) devices.Add(new(LocalShellTools.ServerName, "Windows PowerShell as the current user"));
+        if (LocalShellEnabled) devices.Add(new(LocalShellTools.ServerName, $"{ExecutionPlatform.Current.ShellName} as the current user"));
         lock (conchGate)
         {
             foreach (var (server, client) in conchServers.Values)
@@ -82,6 +82,7 @@ public sealed partial class DesktopRuntime
         // Report the resolved device the same way Compose's TargetResolved event does,
         // even when the model omitted the optional server argument.
         if (progress is not null) await progress(null, null, target.Name).ConfigureAwait(false);
+        if (progress is not null) CheckShellTarget(id, target, token);
         data.Remove("server");
         if (name == "file_view_image")
         {

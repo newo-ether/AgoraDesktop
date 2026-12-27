@@ -8,10 +8,8 @@ using Avalonia.Styling;
 
 namespace AgoraDesktop;
 
-internal sealed partial class VoiceVisionSource
+internal sealed partial class WindowsVoiceVision
 {
-    internal const string ShareScreenIcon = "M20 18c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.89 2 2 2H1c-.55 0-1 .45-1 1s.45 1 1 1h22c.55 0 1-.45 1-1s-.45-1-1-1h-3zm-7-3.53v-2.19c-2.78 0-4.61.85-6 2.72.56-2.67 2.11-5.33 6-5.87V7l3.61 3.36c.21.2.21.53 0 .73L13 14.47z";
-
     private static string Headers(bool screen) =>
         "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
         "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
@@ -87,7 +85,7 @@ internal sealed partial class VoiceVisionSource
             </style>
             <main>
               <div id="idle"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="{{(screen ? ShareScreenIcon : WebChatIcons.Video)}}"/>
+                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video)}}"/>
               </svg></span><strong>{{Label(screen ? "Share screen" : "Live camera")}}</strong></div>
               <video autoplay muted playsinline hidden></video>
               <div id="status" role="status" hidden>{{Label(screen ? "Sharing screen" : "Live camera")}}</div>
@@ -99,7 +97,7 @@ internal sealed partial class VoiceVisionSource
             <footer>
               <button id="stop">{{Label("Cancel")}}</button>
               <button id="start"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="{{(screen ? ShareScreenIcon : WebChatIcons.Video)}}"/></svg>{{Label(screen ? "Choose screen" : "Start camera")}}</button>
+                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video)}}"/></svg>{{Label(screen ? "Choose screen" : "Start camera")}}</button>
               <button id="next" hidden>{{Label("Switch camera")}}</button>
             </footer>
             <script>

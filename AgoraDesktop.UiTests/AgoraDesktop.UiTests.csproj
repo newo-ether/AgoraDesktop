@@ -9,4 +9,9 @@
   <ItemGroup>
     <ProjectReference Include="../AgoraDesktop/AgoraDesktop.csproj" />
   </ItemGroup>
+  <Target Name="BuildWebKitFixture" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+          Inputs="Linux/fixture.c" Outputs="$(TargetDir)fixture-extension/test.so">
+    <MakeDir Directories="$(TargetDir)fixture-extension" />
+    <Exec Command="cc -fPIC -shared -O2 -Wall -Werror -o &quot;$(TargetDir)fixture-extension/test.so&quot; Linux/fixture.c &#96;pkg-config --cflags --libs webkit2gtk-web-extension-4.1&#96;" />
+  </Target>
 </Project>

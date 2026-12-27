@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -15,14 +14,6 @@ public static class SmoothScroll
 {
     // Rendrop's QScrollArea uses a 20-unit singleStep and the user's wheel line count.
     private const double SingleStep = 20, WheelTau = .045, SectionTau = .090, Land = .5;
-    private const uint GetWheelScrollLines = 0x0068;
-    [DllImport("user32.dll")]
-    private static extern bool SystemParametersInfoW(uint action, uint param, out uint lines, uint flags);
-    [StructLayout(LayoutKind.Sequential)]
-    private struct InputSource { public uint DeviceType, Origin; }
-    [DllImport("user32.dll")]
-    private static extern bool GetCurrentInputMessageSource(out InputSource source);
-
     private static readonly ConditionalWeakTable<ScrollViewer, State> States = new();
 
     public static void Attach(ScrollViewer viewer, Func<bool>? reduced = null)
@@ -86,7 +77,7 @@ public static class SmoothScroll
         // Avalonia's routed event has no pixelDelta/phase. Prefer the Windows device
         // tag and treat fractional deltas as precise when a driver omits that tag.
         return Math.Abs(e.Delta.Y - Math.Round(e.Delta.Y)) > .0001 ||
-            OperatingSystem.IsWindowsVersionAtLeast(6, 2) && GetCurrentInputMessageSource(out var source) && source.DeviceType == 8;
+            DesktopPlatform.Current.PrecisionPointer;
     }
 
     private static double Maximum(ScrollViewer viewer) => Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height);
@@ -167,8 +158,7 @@ public static class SmoothScroll
         public void Wheel(double delta)
         {
             if (delta == 0 || Maximum(viewer) <= 0) { Stop(); return; }
-            uint lines = OperatingSystem.IsWindows() && SystemParametersInfoW(GetWheelScrollLines, 0, out uint count, 0)
-                ? count : 3u;
+            uint lines = DesktopPlatform.Current.WheelLines;
             double step = lines == uint.MaxValue ? viewer.Viewport.Height : lines * SingleStep;
             Chase((clock.IsEnabled ? target : viewer.Offset.Y) - delta * step, WheelTau);
         }

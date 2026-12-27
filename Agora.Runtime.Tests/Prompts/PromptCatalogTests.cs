@@ -85,7 +85,7 @@ public sealed class PromptCatalogTests
         Assert.Throws<InvalidDataException>(() => runtime.SetDefaultSystemPrompt("broken"));
         Assert.Equal(before, runtime.Settings.Read());
         runtime.Settings.Update(settings => settings["systemPrompts"] = new JsonArray()); before = runtime.Settings.Read();
-        using (var held = new FileStream(runtime.Paths.Settings, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var held = new BlockSettingsWrite(runtime.Paths.Settings))
         {
             var failure = Record.Exception(() => runtime.SaveSystemPromptDefinition(draft));
             Assert.True(failure is IOException or UnauthorizedAccessException);

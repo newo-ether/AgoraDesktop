@@ -86,7 +86,7 @@ public partial class MainWindow
         new("titlegen", "Title Generation", "Responses", RoundedIcons.Edit, () => NavigateSettings("titlegen"),
             "Auto-generate conversation titles"),
         new("notifications", "Notifications", "Responses", NotificationIcon, () => NavigateSettings("notifications"),
-            "Windows notifications"),
+            DesktopPlatform.Current.NotificationsHeading),
         new("transcription", "Image Transcription", "Multimodal", ImageSearchPath, () => NavigateSettings("transcription"),
             "Use a vision model to describe images for non-vision models"),
         new("imagegen", "Image Generation", "Multimodal", AddPhotoAlternateIcon, () => NavigateSettings("imagegen"),
@@ -113,6 +113,8 @@ public partial class MainWindow
             "Route network traffic through an HTTP or SOCKS proxy"),
         new("webui", "WebUI", "Network", SettingsSymbols.Web, () => NavigateSettings("webui"),
             "Control Agora from a browser"),
+        new("remote", "Remote", "Devices", RoundedIcons.Link, () => NavigateSettings("remote"),
+            "Manage Filo and connect to desktop sessions"),
         new("sync", "Device Sync", "Devices", SettingsSymbols.SyncDesktop, () => NavigateSettings("sync"),
             "Share selected chats between your devices"),
         new("memory", "Memory", "Memory & Data", DocumentIcon, () => NavigateSettings("memory"),
@@ -135,6 +137,7 @@ public partial class MainWindow
     {
         if (_settingsShell is null || _backupPicking || _instructionOperation) return;
         if (_settingsDestination == "sync") ClearPeerSettings();
+        CloseRemoteSettings();
         _settingsDestination = "overview";
         _settingsPage = _settingsShell.Overview;
         _settingsShell.Navigation.Navigate(_settingsPage);
@@ -177,6 +180,7 @@ public partial class MainWindow
         if (GuardVoiceNavigation(() => NavigateSettings(destination)) || GuardMcpNavigation(() => NavigateSettings(destination)) || GuardShellNavigation(() => NavigateSettings(destination))) return;
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
         if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
+        CloseRemoteSettings();
         _providerEditor?.Detach();
         _providerEditor = null;
         _settingsDestination = destination;
@@ -208,6 +212,7 @@ public partial class MainWindow
         else if (destination == "proxy") RenderProxySettings(_settingsPage);
         else if (destination == "webui") RenderWebUiSettings(_settingsPage);
         else if (destination == "sync") RenderPeerSync(_settingsPage);
+        else if (destination == "remote") OpenRemoteSettings(_settingsPage);
         else if (destination == "usage") RenderUsageSettings(_settingsPage);
         else RenderDataSettings();
         AddDocumentation(_settingsPage, destination switch
@@ -226,6 +231,7 @@ public partial class MainWindow
         if (navigation is null || shell is null || _backupPicking || _instructionOperation) return;
         if (GuardVoiceNavigation(CloseSettings) || GuardMcpNavigation(CloseSettings) || GuardShellNavigation(CloseSettings)) return;
         if (_settingsDestination == "sync") ClearPeerSettings();
+        CloseRemoteSettings();
         navigation.Cancel();
         _providerEditor?.Detach();
         _providerEditor = null;

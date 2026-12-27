@@ -100,18 +100,18 @@ public partial class MainWindow
     {
         _voiceCall = call;
         call.Turns = new VoiceTurnCollector(
-            (wave, token) => WindowsVoiceAudio.RecognizeAsync(_runtime, call.Input, wave, token),
+            (wave, token) => CallAudio.RecognizeAsync(_runtime, call.Input, wave, token),
             (text, interrupted, token) =>
             {
                 if (call.Draft is { } draft) _ = VoiceTurnAsync(call, draft, text, interrupted, token);
             },
             () => Notice(Get("Unable to record audio")), call.Stop.Token);
         _runtime.SetVoiceCall(_conversationId);
-        _windowsNotifications?.Clear(_conversationId);
+        _notifications?.Clear(_conversationId);
         UpdateCommands();
         try
         {
-            await WindowsVoiceAudio.CaptureAsync(device, (frame, epoch) =>
+            await CallAudio.CaptureAsync(device, (frame, epoch) =>
             {
                 lock (call.Detector)
                 {
@@ -245,11 +245,11 @@ public partial class MainWindow
                 var path = VoiceFillerPath(call.Output, line);
                 if (File.Exists(path)) audio = await File.ReadAllBytesAsync(path, token);
                 else if (!call.Output.Cloud)
-                    audio = await WindowsVoiceAudio.SynthesizeAsync(_runtime, call.Output, line, token);
+                    audio = await CallAudio.SynthesizeAsync(_runtime, call.Output, line, token);
             }
             token.ThrowIfCancellationRequested();
             call.Playing = true;
-            await WindowsVoiceAudio.PlayAsync(audio, token, () => call.Hold, UpdateVoiceSpectrum);
+            await CallAudio.PlayAsync(audio, token, () => call.Hold, UpdateVoiceSpectrum);
         }
         catch (Exception) { /* Optional filler must never interrupt the actual reply. */ }
         finally { call.Playing = false; }
@@ -290,7 +290,7 @@ public partial class MainWindow
             // Permit exactly one sentence of lookahead. Playback always remains serial.
             await previousStarted.WaitAsync(token);
             token.ThrowIfCancellationRequested();
-            await WindowsVoiceAudio.SpeakAsync(_runtime, call.Output, plain, previous, () =>
+            await CallAudio.SpeakAsync(_runtime, call.Output, plain, previous, () =>
             {
                 playing = call.Playing = true;
                 started.TrySetResult();

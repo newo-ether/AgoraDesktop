@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 namespace AgoraDesktop;
 
 // FFmpeg owns demuxing/decoding; this owner bounds buffering and coordinates playback lifetime.
-internal sealed class WindowsMediaPlayer : IAsyncDisposable
+internal sealed class DesktopMediaPlayer : IAsyncDisposable
 {
     private readonly string _path;
     private readonly Stream _source;
@@ -32,14 +32,14 @@ internal sealed class WindowsMediaPlayer : IAsyncDisposable
     public long Duration { get; private set; }
     public bool IsPlaying { get { lock (_gate) return _playing; } }
 
-    public WindowsMediaPlayer(string path, string root, Func<byte[], long, Task> frame)
+    public DesktopMediaPlayer(string path, string root, Func<byte[], long, Task> frame)
     {
         _source = MessageAttachments.OpenOwned(path, root, video: true);
         _path = path; _frame = frame;
     }
     public Task OpenAsync()
     {
-        lock (_gate) { if (_disposed) throw new ObjectDisposedException(nameof(WindowsMediaPlayer)); return _opening = OpenCoreAsync(); }
+        lock (_gate) { if (_disposed) throw new ObjectDisposedException(nameof(DesktopMediaPlayer)); return _opening = OpenCoreAsync(); }
     }
     public bool IsCurrentFrame(long version) { lock (_gate) return !_disposed && _version == version; }
     private async Task OpenCoreAsync()
@@ -164,8 +164,8 @@ internal sealed class WindowsMediaPlayer : IAsyncDisposable
     private async Task DecodeAudioAsync(long offset, CancellationToken token)
     {
         while (!IsPlaying) await Task.Delay(10, token).ConfigureAwait(false);
-        WindowsPcmOutput output;
-        try { output = new WindowsPcmOutput(); }
+        IPcmOutput output;
+        try { output = DesktopPlatform.Current.CreatePcmOutput(); }
         catch (IOException unavailable) { AudioOutputUnavailable = true; Changed?.Invoke(12, unavailable.HResult); return; }
         using var audioOutput = output;
         using var process = Start("ffmpeg", ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm,avi",
@@ -191,6 +191,7 @@ internal sealed class WindowsMediaPlayer : IAsyncDisposable
             }
             await process.WaitForExitAsync(token).ConfigureAwait(false); await error.ConfigureAwait(false);
             if (process.ExitCode != 0) throw new InvalidDataException("Audio decoder failed.");
+            await output.DrainAsync(token).ConfigureAwait(false);
         }
         finally
         {
@@ -200,11 +201,7 @@ internal sealed class WindowsMediaPlayer : IAsyncDisposable
     }
     internal static Process Start(string tool, string[] arguments)
     {
-        string executable = tool + ".exe";
-        string? path = null;
-        foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-            if (File.Exists(Path.Combine(folder.Trim('"'), executable))) { path = Path.Combine(folder.Trim('"'), executable); break; }
-        if (path is null) throw new FileNotFoundException($"Install {executable} and add it to PATH.", executable);
+        var path = DesktopPlatform.Current.ResolveMediaTool(tool);
         var start = new ProcessStartInfo(path) { WorkingDirectory = Path.GetDirectoryName(path)!, UseShellExecute = false,
             CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string argument in arguments) start.ArgumentList.Add(argument);

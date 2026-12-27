@@ -14,7 +14,7 @@ using Microsoft.Web.WebView2.Core;
 namespace AgoraDesktop;
 
 // Trusted capture runs in a private environment separate from all generated HTML previews.
-internal sealed partial class VoiceVisionSource : IDisposable
+internal sealed partial class WindowsVoiceVision : IVoiceVision
 {
     private const string Root = "https://voice.agora.invalid/";
     private static Task<CoreWebView2Environment>? _environment;
@@ -27,7 +27,7 @@ internal sealed partial class VoiceVisionSource : IDisposable
     private bool _closed;
     private nint _hwnd;
 
-    internal event Action? Ended;
+    public event Action? Ended;
 
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(nint hwnd, out System.Drawing.Rectangle rect);
@@ -46,7 +46,7 @@ internal sealed partial class VoiceVisionSource : IDisposable
         return _environment;
     }
 
-    internal async Task StartAsync(Window owner, bool screen, CancellationToken token)
+    public async Task StartAsync(Window owner, bool screen, CancellationToken token)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
@@ -165,7 +165,7 @@ internal sealed partial class VoiceVisionSource : IDisposable
             _controller.Bounds = bounds;
     }
 
-    internal async Task<byte[]?> SnapshotAsync(CancellationToken token)
+    public async Task<byte[]?> SnapshotAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!Dispatcher.UIThread.CheckAccess())

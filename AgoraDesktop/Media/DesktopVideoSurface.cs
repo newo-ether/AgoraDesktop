@@ -10,13 +10,13 @@ using Avalonia.Threading;
 
 namespace AgoraDesktop;
 
-internal sealed class WindowsVideoSurface(string path, string root, bool muted) : Image
+internal sealed class DesktopVideoSurface(string path, string root, bool muted) : Image
 {
-    private WindowsMediaPlayer? _player;
+    private DesktopMediaPlayer? _player;
     private WriteableBitmap? _bitmap;
     private long _attachment;
     public event Action<int, int>? Changed;
-    public WindowsMediaPlayer? Player => _player;
+    public DesktopMediaPlayer? Player => _player;
     public long FrameCount { get; private set; }
     public Task Release { get; private set; } = Task.CompletedTask;
 
@@ -25,22 +25,22 @@ internal sealed class WindowsVideoSurface(string path, string root, bool muted) 
         base.OnAttachedToVisualTree(args);
         long attachment = ++_attachment;
         Stretch = Stretch.Uniform;
-        WindowsMediaPlayer? player = null;
+        DesktopMediaPlayer? player = null;
         try
         {
             await Release;
             if (VisualRoot is null || attachment != _attachment) return;
-            player = new WindowsMediaPlayer(path, root, async (bytes, version) =>
+            player = new DesktopMediaPlayer(path, root, async (bytes, version) =>
             {
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!ReferenceEquals(_player, player) || player?.IsCurrentFrame(version) != true) return;
-                    _bitmap ??= new WriteableBitmap(new PixelSize(WindowsMediaPlayer.Width, WindowsMediaPlayer.Height),
+                    _bitmap ??= new WriteableBitmap(new PixelSize(DesktopMediaPlayer.Width, DesktopMediaPlayer.Height),
                         new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
                     using (var pixels = _bitmap.Lock())
-                        for (int row = 0; row < WindowsMediaPlayer.Height; row++)
-                            Marshal.Copy(bytes, row * WindowsMediaPlayer.Width * 4,
-                                pixels.Address + row * pixels.RowBytes, WindowsMediaPlayer.Width * 4);
+                        for (int row = 0; row < DesktopMediaPlayer.Height; row++)
+                            Marshal.Copy(bytes, row * DesktopMediaPlayer.Width * 4,
+                                pixels.Address + row * pixels.RowBytes, DesktopMediaPlayer.Width * 4);
                     Source = _bitmap; FrameCount++; InvalidateVisual();
                 });
             });

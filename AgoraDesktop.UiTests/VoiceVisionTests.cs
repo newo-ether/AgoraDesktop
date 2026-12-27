@@ -1,6 +1,9 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Avalonia.Interactivity;
+using Agora.Execution;
 using Avalonia.Media.Imaging;
 
 namespace AgoraDesktop.UiTests;
@@ -17,13 +20,18 @@ internal sealed partial class WindowTests
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 var token = timeout.Token;
-                using var source = new VoiceVisionSource();
+                if (OperatingSystem.IsLinux())
+                {
+                    await CheckLinuxVisionAsync(owner, screen, token);
+                    continue;
+                }
+                using var source = new WindowsVoiceVision();
                 int ended = 0;
                 source.Ended += () => ended++;
                 var start = source.StartAsync(owner, screen, token);
                 // Reach the private controller only in this test. The application exposes no
                 // arbitrary script entry point into the privileged capture document.
-                var field = typeof(VoiceVisionSource).GetField("_controller", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var field = typeof(WindowsVoiceVision).GetField("_controller", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 while (!start.IsCompleted && field.GetValue(source) == null) await Task.Delay(40, token);
                 if (start.IsCompleted) await start;
                 dynamic browser = ((dynamic)field.GetValue(source)!).CoreWebView2;
@@ -68,5 +76,48 @@ internal sealed partial class WindowTests
             }
         }
         finally { owner.Close(); }
+    }
+
+    private static async Task CheckLinuxVisionAsync(Window owner, bool screen, CancellationToken token)
+    {
+        // The callback substitutes only the input device. No desktop or camera permission is requested.
+        int opened = 0, ended = 0;
+        using var source = new LinuxVoiceVision(() =>
+        {
+            opened++;
+            return DesktopMediaPlayer.Start("ffmpeg", ["-nostdin", "-loglevel", "error", "-re", "-f", "lavfi",
+                "-i", "testsrc2=size=1280x720:rate=5", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"]);
+        });
+        source.Ended += () => ended++;
+        var task = source.StartAsync(owner, screen, token);
+        var dialog = owner.OwnedWindows.Single();
+        Button ButtonNamed(string name) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+        void Click(string name) => ButtonNamed(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(150, token);
+        Check(opened == 0 && !task.IsCompleted && await source.SnapshotAsync(token) == null,
+            "No device or video before explicit Linux capture consent");
+        Click("StartCapture");
+        await task.WaitAsync(token);
+        var jpeg = await Task.Run(() => source.SnapshotAsync(token), token);
+        using var bitmap = new Bitmap(new MemoryStream(jpeg!));
+        Check(opened == 1 && jpeg is [255, 216, ..] && bitmap.PixelSize == new PixelSize(1280, 720) &&
+            ButtonNamed("StopCapture").IsVisible, "Linux vision has a live preview, JPEG and a stop action");
+        if (screen) Click("StopCapture");
+        else dialog.Close();
+        await Task.Delay(100, token);
+        Check(ended == 1 && await source.SnapshotAsync(token) == null && !owner.OwnedWindows.Any(),
+            "Linux camera and display capture reject stale frames after stop");
+        if (!screen || Environment.GetEnvironmentVariable("AGORA_TEST_AUDIO") != "fixture") return;
+        var audio = DesktopPlatform.Current.Audio;
+        Check(audio.InstalledVoices().Length > 0, "Local speech synthesis voices are available");
+        var wave = await audio.SynthesizeAsync(new VoiceProfile("test", "test", "SYSTEM", Language: "en"),
+            "test", token);
+        int starts = 0;
+        await CallAudio.PlayAsync(wave, token, playing: () => starts++);
+        Check(starts == 1, "Local synthesized WAV plays through the test device");
+        int frames = 0;
+        await audio.CaptureAsync("auto", (bytes, epoch) => { frames++; return frames < 4; },
+            token, () => 1, () => starts++);
+        Check(starts == 2 && frames == 4, "Local input starts once and releases the test device");
     }
 }

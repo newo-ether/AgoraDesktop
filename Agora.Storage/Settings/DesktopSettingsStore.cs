@@ -14,8 +14,21 @@ public sealed class DesktopDataPaths
         if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Data root must be absolute.", nameof(root));
         Root = Path.GetFullPath(root);
     }
-    public static DesktopDataPaths ForCurrentUser() => new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgoraDesktop"));
+    // GetFolderPath normally returns an empty string until the directory
+    // exists. A clean login still needs an absolute path to create it safely.
+    public static string UserDataDirectory
+    {
+        get
+        {
+            var path = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+                Environment.SpecialFolderOption.DoNotVerify);
+            if (!Path.IsPathFullyQualified(path))
+                throw new InvalidOperationException("No absolute local application data directory is available.");
+            return Path.GetFullPath(path);
+        }
+    }
+
+    public static DesktopDataPaths ForCurrentUser() => new(Path.Combine(UserDataDirectory, "AgoraDesktop"));
 }
 
 // Settings preserve unknown fields; credentials are deliberately absent from this document.
@@ -50,6 +63,10 @@ public sealed class DesktopSettingsStore
             if (root["version"]?.GetValue<int>() != 1) throw new InvalidDataException("Unsupported settings version.");
             var result = new JsonObjectPayload(root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             Directory.CreateDirectory(paths.Root);
+            // POSIX rename can overwrite a read-only target. Respect the same
+            // user intent on every platform before publishing a replacement.
+            if (File.Exists(paths.Settings) && (File.GetAttributes(paths.Settings) & FileAttributes.ReadOnly) != 0)
+                throw new UnauthorizedAccessException("Settings file is read-only.");
             var temporary = paths.Settings + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -59,6 +76,9 @@ public sealed class DesktopSettingsStore
                     file.Flush(flushToDisk: true);
                 }
                 File.Move(temporary, paths.Settings, overwrite: true);
+                // An atomic replacement may have the same length and filesystem
+                // tick as the old file. Never return a pre-publication snapshot.
+                cached = null;
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
             return result;

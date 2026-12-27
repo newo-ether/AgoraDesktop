@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AgoraDesktop.ClientWindowFrame">
+  <UserControl.Styles>
+    <Style Selector="Button.caption">
+      <Setter Property="Width" Value="46"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="CornerRadius" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource OnSurface}"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.caption:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Hover}"/>
+    </Style>
+    <Style Selector="Button.caption:pressed">
+      <Setter Property="Background" Value="{DynamicResource Tonal8}"/>
+    </Style>
+    <Style Selector="Button.caption.close:pointerover">
+      <Setter Property="Background" Value="#C42B1C"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="Button.caption.close:pressed">
+      <Setter Property="Background" Value="#A62718"/>
+    </Style>
+    <Style Selector="Button.caption > Path">
+      <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}"/>
+      <Setter Property="StrokeThickness" Value="1"/>
+      <Setter Property="Width" Value="12"/>
+      <Setter Property="Height" Value="12"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+    </Style>
+  </UserControl.Styles>
+  <Grid>
+    <Border x:Name="Surface" Background="{DynamicResource Surface}" ClipToBounds="True">
+      <Grid RowDefinitions="Auto,*">
+        <Grid x:Name="Caption" ColumnDefinitions="*,Auto,Auto,Auto" Height="32"
+              FlowDirection="LeftToRight">
+          <Border x:Name="DragRegion" Background="Transparent" />
+          <Button x:Name="Minimize" Grid.Column="1" Classes="caption" Focusable="False">
+            <Path Data="M1,6.5 H11" />
+          </Button>
+          <Button x:Name="Maximize" Grid.Column="2" Classes="caption" Focusable="False">
+            <Path x:Name="SizeGlyph" Data="M1.5,1.5 H10.5 V10.5 H1.5 Z" />
+          </Button>
+          <Button x:Name="Close" Grid.Column="3" Classes="caption close" Focusable="False">
+            <Path Data="M1,1 L11,11 M1,11 L11,1" />
+          </Button>
+          <Panel x:Name="SystemControls" Grid.Column="1" Grid.ColumnSpan="3" />
+        </Grid>
+        <ContentPresenter x:Name="Client" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+      </Grid>
+    </Border>
+    <Grid x:Name="Handles" FlowDirection="LeftToRight" />
+  </Grid>
+</UserControl>

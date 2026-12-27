@@ -1,37 +1,52 @@
 using System;
 using System.Globalization;
-using System.Text.Json;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Threading;
-using Microsoft.Web.WebView2.Core;
+using Avalonia;
 
 namespace AgoraDesktop;
 
-internal sealed partial class HtmlBrowser
+internal abstract class HtmlBrowser : IDisposable
 {
+    internal abstract nint Host { get; }
+    internal string Stage { get; set; } = "environment";
+    internal bool Visible { get; set; }
+    public abstract Task StartAsync(Action<double>? wheel);
+    public abstract Task<MemoryStream> CaptureAsync();
+    public abstract void Show(bool visible);
+    public abstract void Position(Rect viewport, Rect clipped, double scale);
+    public abstract void Dispose();
+    internal abstract Task<string> EvaluateFixtureAsync(string script);
+    internal abstract Task WheelFixtureAsync(double delta, int y);
+
+    internal static Uri? ExternalLink(string url, bool userInitiated, bool redirected) =>
+        userInitiated && !redirected && Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && uri.Host.Length > 0 &&
+        !uri.IdnHost.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase) ? uri : null;
+
+    private readonly string token = Guid.NewGuid().ToString("N");
+
     // The trusted wrapper only accepts a single bounded wheel delta from its child.
     // Install before page scripts, with a fresh token in the closure per browser.
     // There is no WebView messaging, host object or general script callback.
-    private async Task InstallWheelAsync(CoreWebView2 web, Action<double> wheel)
+    protected void OnTitle(string title, Action<double> wheel)
     {
-        var token = Guid.NewGuid().ToString("N");
-        web.DocumentTitleChanged += (_, _) =>
+        if (!title.StartsWith(token, StringComparison.Ordinal) || title.Length > 92) return;
+        int end = title.IndexOf(':', token.Length);
+        if (end < 0 || !double.TryParse(title.AsSpan(token.Length, end - token.Length), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out double total) || !double.IsFinite(total)) return;
+        var delta = total - _wheelTotal;
+        _wheelTotal = total;
+        if (delta == 0 || !Visible) return;
+        Dispatcher.UIThread.Post(() =>
         {
-            if (_disposed) return;
-            var title = web.DocumentTitle;
-            if (!title.StartsWith(token, StringComparison.Ordinal) || title.Length > 92) return;
-            int end = title.IndexOf(':', token.Length);
-            if (end < 0 || !double.TryParse(title.AsSpan(token.Length, end - token.Length), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out double total) || !double.IsFinite(total)) return;
-            var delta = total - _wheelTotal;
-            _wheelTotal = total;
-            if (delta == 0 || !Visible) return;
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!_disposed) wheel(Math.Clamp(delta, -12, 12));
-            }, DispatcherPriority.Input);
-        };
-        string source = $$"""
+            if (Visible) wheel(Math.Clamp(delta, -12, 12));
+        }, DispatcherPriority.Input);
+    }
+
+    protected string WheelScript(string targetOrigin) =>
+        $$"""
             (() => {
               const token = '{{token}}';
               if (window === top) {
@@ -63,17 +78,12 @@ internal sealed partial class HtmlBrowser
                     e.stopImmediatePropagation();
                     const ticks = e.wheelDeltaY ? e.wheelDeltaY / 120 :
                         -e.deltaY / (e.deltaMode === 1 ? 3 : e.deltaMode === 2 ? 1 : 100);
-                    send({token, ticks}, "{{_resources.Root}}");
+                    send({token, ticks}, "{{targetOrigin}}");
                 }, {capture:true, passive:false});
               }
             })();
             """;
-        await web.AddScriptToExecuteOnDocumentCreatedAsync(source);
-    }
 
     private double _wheelTotal;
 
-    internal Task<string> WheelFixtureAsync(double delta, int y) =>
-        _controller!.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
-            JsonSerializer.Serialize(new { type = "mouseWheel", x = 35, y, deltaX = 0, deltaY = delta }));
 }

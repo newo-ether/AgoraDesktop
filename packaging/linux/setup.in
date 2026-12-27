@@ -1,0 +1,29 @@
+#!/bin/sh
+# Binary payload follows this header. Extract as the desktop account only.
+set -eu
+umask 077
+case "${1:-}" in
+    --help|-h) printf '%s\n' 'Agora Desktop setup. Options: [--prefix /absolute/folder] [--yes] or --uninstall [--yes]'; exit 0 ;;
+    --install|--uninstall) mode=$1; shift ;;
+    *) mode=--install ;;
+esac
+[ "$(id -u)" != 0 ] || { echo "Run setup as your desktop user." >&2; exit 1; }
+case "$(uname -s):$(uname -m)" in
+    Linux:@MACHINE@) ;;
+    *) echo "This installer requires Linux @MACHINE@." >&2; exit 1 ;;
+esac
+cache=${XDG_CACHE_HOME:-"$HOME/.cache"}
+case "$cache" in /*) ;; *) cache="$HOME/.cache" ;; esac
+mkdir -p -- "$cache"
+work=$(mktemp -d "$cache/agora-setup.XXXXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+tail -c @SIZE@ -- "$0" > "$work/archive"
+(
+    cd "$work"
+    printf '%s  archive\n' '@SHA@' | sha256sum -c - >/dev/null
+    tar -xzf archive --no-same-owner
+    rm -f archive
+    ./agora-desktop/AgoraDesktop "$mode" "$@"
+)
+exit $?

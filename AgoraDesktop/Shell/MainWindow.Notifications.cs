@@ -11,14 +11,14 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private readonly WindowsNotifications? _windowsNotifications;
+    private readonly IDesktopNotifications? _notifications;
 
     private bool ReadingChat(string id) => IsActive && WindowState != WindowState.Minimized &&
         _conversationId == id && _settingsNavigation == null;
 
     private void ClearVisibleNotification()
     {
-        if (!_windowClosed && ReadingChat(_conversationId)) _windowsNotifications?.Clear(_conversationId);
+        if (!_windowClosed && ReadingChat(_conversationId)) _notifications?.Clear(_conversationId);
     }
 
     private void OnReplyFinished(string id, bool first, RunStatus status)
@@ -37,7 +37,7 @@ public partial class MainWindow
                     _ = GenerateDrawerTitleAsync(id, automatic: true);
                 if (ReadingChat(id)) ClearVisibleNotification();
                 else if (_runtime.ShouldNotifyCompletion(id, task, completed, inCallAtCompletion))
-                    _windowsNotifications?.Show(id, Get(task ? completed ? "Task completed" : "Task failed" : "Response ready"));
+                    _notifications?.Show(id, Get(task ? completed ? "Task completed" : "Task failed" : "Response ready"));
             }
             catch (Exception) when (_windowClosed || _closingRuntime) { }
             catch (Exception) { Notice(Get("Storage unavailable")); }
@@ -59,7 +59,7 @@ public partial class MainWindow
                 }
                 catch (Exception error) { Notice(error.Message); }
             }, independentSwitch: true);
-        page.Body.Children.Add(Page.Group("Windows notifications",
+        page.Body.Children.Add(Page.Group(DesktopPlatform.Current.NotificationsHeading,
             Toggle("notifyReplies", "Replies", "Notify when a response is ready", NotificationIcon, () => _runtime.NotifyReplies),
             Toggle("notifyTasks", "Tasks", "Notify when a task finishes or fails", RoundedIcons.History, () => _runtime.NotifyTasks)));
     }

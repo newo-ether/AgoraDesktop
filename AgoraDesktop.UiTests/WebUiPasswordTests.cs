@@ -11,6 +11,15 @@ internal sealed partial class WindowTests
     [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     private static extern bool PostMessage(nint hwnd, uint message, nuint key, nint data);
 
+    private static async Task LinuxInputAsync(params string[] args)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("/usr/bin/xdotool") { UseShellExecute = false };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        using var process = System.Diagnostics.Process.Start(start) ?? throw new IOException();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0) throw new InvalidOperationException("Could not send X11 input.");
+    }
+
     private async Task Snapshot(string label)
     {
         if (Environment.GetEnvironmentVariable("AGORA_UI_SCREENSHOTS") is not { Length: > 0 } directory) return;
@@ -43,13 +52,19 @@ internal sealed partial class WindowTests
         var second = Find<TextBox>("WebUiPasswordRepeat");
         var save = Find<Button>("SaveWebUiPassword");
         Check(first.PasswordChar != '\0' && second.PasswordChar != '\0' && !save.IsEnabled, "Password fields start masked");
-        // Exercise the Win32 message pump, scoped to this test window, without injecting global keys.
+        // Exercise each native backend. Keep input scoped to the fixture window.
         var hwnd = window.TryGetPlatformHandle()!.Handle;
         async Task TypeDigits(TextBox input)
         {
             Check(input.IsFocused, "Password input owns keyboard focus");
             foreach (char digit in "12034567")
             {
+                if (OperatingSystem.IsLinux())
+                {
+                    await LinuxInputAsync("key", "--window", hwnd.ToString(), input == first ? digit.ToString() : "KP_" + digit);
+                    await Task.Delay(25);
+                    continue;
+                }
                 int scan = digit == '0' ? 11 : digit - '0' + 1;
                 int key = digit;
                 if (input == second)
@@ -69,7 +84,16 @@ internal sealed partial class WindowTests
         {
             var pos = input.TranslatePoint(new Point(40, input.Bounds.Height / 2), window)!.Value;
             int point = (int)(pos.X * window.RenderScaling) | ((int)(pos.Y * window.RenderScaling) << 16);
-            if (!PostMessage(hwnd, 0x200, 0, point) || !PostMessage(hwnd, 0x201, 1, point) ||
+            if (OperatingSystem.IsLinux())
+            {
+                // XI2 discards synthetic core clicks. XTest is only allowed
+                // on the explicitly isolated virtual display used by this suite.
+                if (Environment.GetEnvironmentVariable("AGORA_XVFB_FIXTURE") != "1" || !window.IsActive)
+                    throw new InvalidOperationException("Use the dedicated Xvfb test session.");
+                await LinuxInputAsync("mousemove", "--window", hwnd.ToString(), (point & 65535).ToString(),
+                    (point >> 16).ToString(), "click", "1");
+            }
+            else if (!PostMessage(hwnd, 0x200, 0, point) || !PostMessage(hwnd, 0x201, 1, point) ||
                 !PostMessage(hwnd, 0x202, 0, point)) throw new InvalidOperationException("Could not click field");
             await Task.Delay(75);
             Check(input.IsFocused, "Click focuses the password field");

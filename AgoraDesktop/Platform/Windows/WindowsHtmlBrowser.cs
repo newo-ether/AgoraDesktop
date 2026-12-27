@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,7 +12,7 @@ namespace AgoraDesktop;
 
 // A browser per visible card, isolated from the user's normal Edge profile. Chromium's
 // own network is disabled. Only synthetic responses and the bounded asset loader are used.
-internal sealed partial class HtmlBrowser : IDisposable
+internal sealed class WindowsHtmlBrowser : HtmlBrowser
 {
     private static Task<CoreWebView2Environment>? _environment;
     private readonly CancellationTokenSource _lifetime = new();
@@ -25,7 +26,6 @@ internal sealed partial class HtmlBrowser : IDisposable
     private CoreWebView2Frame? _frame;
     private nint _host;
     private bool _navigated, _frameNavigated, _disposed;
-    internal string Stage { get; private set; } = "environment";
     private System.Drawing.Rectangle _bounds;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -38,9 +38,9 @@ internal sealed partial class HtmlBrowser : IDisposable
     [DllImport("gdi32.dll")] private static extern nint CreateRoundRectRgn(int l, int t, int r, int b, int width, int height);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     private (System.Drawing.Rectangle Bounds, int Radius)? _shape;
-    internal nint Host => _host;
+    internal override nint Host => _host;
 
-    internal HtmlBrowser(nint parent, string html, Avalonia.Media.Color background, Avalonia.Media.Color foreground, bool dark, Action failure,
+    internal WindowsHtmlBrowser(nint parent, string html, Avalonia.Media.Color background, Avalonia.Media.Color foreground, bool dark, Action failure,
         Action<Uri> external, HtmlImageSet? images = null)
     {
         _dark = dark;
@@ -67,7 +67,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         return _environment;
     }
 
-    public async Task StartAsync(Action<double>? wheel)
+    public override async Task StartAsync(Action<double>? wheel)
     {
         var token = _lifetime.Token;
         var env = await EnvironmentAsync();
@@ -155,7 +155,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         // a prerequisite for presenting an already navigated interactive page.
     }
 
-    public async Task<MemoryStream> CaptureAsync()
+    public override async Task<MemoryStream> CaptureAsync()
     {
         var image = new MemoryStream();
         try
@@ -169,12 +169,17 @@ internal sealed partial class HtmlBrowser : IDisposable
         catch { image.Dispose(); throw; }
     }
 
-    internal static Uri? ExternalLink(string url, bool userInitiated, bool redirected) =>
-        userInitiated && !redirected && Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-        uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && uri.Host.Length > 0 &&
-        !uri.IdnHost.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase) ? uri : null;
+    private async Task InstallWheelAsync(CoreWebView2 web, Action<double> wheel)
+    {
+        web.DocumentTitleChanged += (_, _) => { if (!_disposed) OnTitle(web.DocumentTitle, wheel); };
+        await web.AddScriptToExecuteOnDocumentCreatedAsync(WheelScript(_resources.Root));
+    }
 
-    public void Show(bool visible)
+    internal override Task WheelFixtureAsync(double delta, int y) =>
+        _controller!.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+            JsonSerializer.Serialize(new { type = "mouseWheel", x = 35, y, deltaX = 0, deltaY = delta }));
+
+    public override void Show(bool visible)
     {
         if (_controller == null || _disposed) return;
         if (Visible == visible) return;
@@ -182,9 +187,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         ShowWindow(_host, visible ? 4 : 0);
     }
 
-    internal bool Visible { get; private set; }
-
-    public void Position(Rect viewport, Rect clipped, double scale)
+    public override void Position(Rect viewport, Rect clipped, double scale)
     {
         if (_disposed) return;
         int Pixel(double n) => (int)Math.Round(n * scale);
@@ -209,7 +212,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         _bounds = bounds;
     }
 
-    internal Task<string> EvaluateFixtureAsync(string script) =>
+    internal override Task<string> EvaluateFixtureAsync(string script) =>
         _frame?.ExecuteScriptAsync(script) ?? throw new InvalidOperationException();
 
     private async void Respond(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs args, CancellationToken token)
@@ -244,7 +247,7 @@ internal sealed partial class HtmlBrowser : IDisposable
         finally { try { defer?.Complete(); } catch (Exception) when (_disposed) { } }
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         if (_disposed) return;
         _disposed = true;

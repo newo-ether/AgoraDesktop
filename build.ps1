@@ -11,6 +11,8 @@ powershell.exe -File ./build.ps1
 param(
     [string]$MakeNsis,
     [string]$SevenZip,
+    [string]$FiloBundle,
+    [string]$FiloBundleSha256,
     [switch]$SkipTests,
     [switch]$PauseOnSuccess
 )
@@ -148,7 +150,10 @@ $zip = Find-BuildTool $SevenZip '7z.exe' '7-Zip\7z.exe'
 if (!$zip) { throw '7-Zip is required. Supply -SevenZip with the path to 7z.exe.' }
 $nsis = Find-BuildTool $MakeNsis 'makensis.exe' 'NSIS\makensis.exe'
 $project = 'AgoraDesktop/AgoraDesktop.csproj'
-$version = ([xml](Get-Content -Raw -Encoding UTF8 -LiteralPath "$PSScriptRoot/$project")).Project.PropertyGroup.Version
+$projectXml = [xml](Get-Content -Raw -Encoding UTF8 -LiteralPath "$PSScriptRoot/$project")
+$versions = $projectXml.SelectNodes('/Project/PropertyGroup[not(@Condition)]/Version[not(@Condition)]')
+if ($versions.Count -ne 1) { throw 'Expected one unconditional desktop version.' }
+$version = $versions[0].InnerText.Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeric Major.Minor.Patch project version.' }
 $base = "AgoraDesktop-v$version-win-x64"
 $artifacts = Join-Path $PSScriptRoot 'artifacts'
@@ -176,11 +181,23 @@ try {
         Invoke-BuildTool $dotnet @('test','Agora.Runtime.Tests/Agora.Runtime.Tests.csproj','-c','Release','--no-build')
     }
 
+    $filoArgs = @()
+    if ($FiloBundle -or $FiloBundleSha256) {
+        if (!$FiloBundle -or $FiloBundleSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+            throw 'Supply both -FiloBundle and -FiloBundleSha256.'
+        }
+        $verified = Join-Path $work 'FiloWindows.zip'
+        Copy-Item -LiteralPath $FiloBundle -Destination $verified
+        if ((Get-FileHash -LiteralPath $verified -Algorithm SHA256).Hash -ne $FiloBundleSha256) {
+            throw 'Filo bundle checksum mismatch.'
+        }
+        $filoArgs += "-p:FiloBundle=$verified"
+    }
     $app = "$work\ship\AgoraDesktop"
     $published = "$work\published"
     Write-BuildStage 'Publishing the self-contained application...'
-    Invoke-BuildTool $dotnet @('publish',$project,'-c','Release','-r','win-x64','--self-contained','true',
-        '--artifacts-path',"$work\build",'-o',$published,'-p:DebugType=None','-p:DebugSymbols=false')
+    Invoke-BuildTool $dotnet (@('publish',$project,'-c','Release','-r','win-x64','--self-contained','true',
+        '--artifacts-path',"$work\build",'-o',$published,'-p:AgoraPackagePlatform=Windows','-p:DebugType=None','-p:DebugSymbols=false') + $filoArgs)
     Write-BuildStage 'Staging files, licenses and SHA-256 checksums...'
     # Native packages can ship their own .pdb files even with DebugType=None.
     foreach ($file in Get-ChildItem -LiteralPath $published -Recurse -File -Force) {

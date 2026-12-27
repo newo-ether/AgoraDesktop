@@ -33,18 +33,13 @@ public sealed class LocalShellJobs : IAsyncDisposable
             throw new ArgumentException("Shell working directory must be an existing absolute directory.");
         ValidateWait(timeoutMilliseconds);
         runToken.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Local Shell requires Windows.");
-        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
-            "WindowsPowerShell", "v1.0", "powershell.exe"))
+        var start = new ProcessStartInfo
         {
             WorkingDirectory = workdir, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
-            Convert.ToBase64String(Encoding.Unicode.GetBytes("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $ProgressPreference='SilentlyContinue'; " +
-                "& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::ReadLine()))))")) })
-            start.ArgumentList.Add(arg);
+        ExecutionPlatform.Current.ConfigureShell(start);
         Job job;
         lock (gate)
         {
@@ -57,7 +52,7 @@ public sealed class LocalShellJobs : IAsyncDisposable
             {
                 job.Process.Start();
                 job.ProcessTree.Attach(job.Process);
-                job.Process.StandardInput.WriteLine(Convert.ToBase64String(Encoding.Unicode.GetBytes(command)));
+                ExecutionPlatform.Current.WriteScript(job.Process.StandardInput, command);
                 job.Process.StandardInput.Close();
             }
             catch
@@ -263,7 +258,7 @@ public sealed class LocalShellJobs : IAsyncDisposable
         public object Gate { get; } = new();
         public string Id { get; } = id;
         public Process Process { get; } = new();
-        public WindowsProcessJob ProcessTree { get; } = new();
+        public IProcessGroup ProcessTree { get; } = ExecutionPlatform.Current.ProcessGroup();
         public StringBuilder Output { get; } = new();
         public int OutputBytes;
         public bool Truncated;

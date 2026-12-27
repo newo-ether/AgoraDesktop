@@ -121,7 +121,7 @@ public sealed class IncrementalArchiveTests
         Assert.Throws<OperationCanceledException>(() => NativeConversationArchive.Export(store, output, work, cancel.Token, baselinePath: baseline));
         Assert.Equal("existing", File.ReadAllText(output));
         string directory = path + ".directory"; Directory.CreateDirectory(directory);
-        Assert.Throws<UnauthorizedAccessException>(() => NativeConversationArchive.Export(store, directory, work, Token, baselinePath: baseline));
+        Assert.Throws(OperatingSystem.IsWindows() ? typeof(UnauthorizedAccessException) : typeof(IOException), () => NativeConversationArchive.Export(store, directory, work, Token, baselinePath: baseline));
         Assert.Equal(original, File.ReadAllBytes(baseline)); Assert.Equal("existing", File.ReadAllText(output));
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(directory) + ".*.tmp*"));
         Assert.Empty(Directory.EnumerateFiles(work)); Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(output) + ".*.tmp*"));

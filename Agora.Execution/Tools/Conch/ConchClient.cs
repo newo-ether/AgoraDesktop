@@ -52,7 +52,7 @@ public sealed partial class ConchClient
 
     private async Task<JsonObjectPayload> PostOnceAsync(string path, JsonObjectPayload payload, byte[] peer, CancellationToken token)
     {
-        using var pair = new WindowsX25519();
+        using var pair = ExecutionPlatform.Current.NewKeyPair();
         var key = ConchCrypto.SessionKey(pair.Derive(peer));
         try
         {

@@ -93,7 +93,7 @@ public sealed class ConchSseTests
     private sealed class Fixture(string scenario) : HttpMessageHandler
     {
         internal const string Credential = "synthetic-sse-session";
-        private readonly WindowsX25519 key = new();
+        private readonly IConchKeyPair key = ExecutionPlatform.Current.NewKeyPair();
         internal int Posts, Handshakes;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {

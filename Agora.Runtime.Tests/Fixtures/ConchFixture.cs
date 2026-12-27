@@ -10,7 +10,7 @@ internal sealed class ConchFixture : HttpMessageHandler
 {
     public const string Credential = "synthetic-conch-session";
     private readonly HttpMessageInvoker provider = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
-    private readonly WindowsX25519 key = new();
+    private readonly IConchKeyPair key = ExecutionPlatform.Current.NewKeyPair();
     public Func<string, JsonElement, object>? Respond { get; init; }
     public List<string> Paths { get; } = [];
     public string State { get; set; } = "succeeded";

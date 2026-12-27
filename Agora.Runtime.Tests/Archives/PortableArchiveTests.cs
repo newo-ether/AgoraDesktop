@@ -148,7 +148,7 @@ public sealed class PortableArchiveTests
         string root = DesktopRuntimeTests.Paths().Root; Directory.CreateDirectory(root);
         var store = new InstructionFileStore(root, "meta.json"); store.Create("original", "body", "description");
         Directory.CreateDirectory(Path.Combine(root, "blocked.md"));
-        Assert.Throws<UnauthorizedAccessException>(() => store.Import([new("added.md", "new"), new("blocked.md", "fail")], true));
+        Assert.Throws(OperatingSystem.IsWindows() ? typeof(UnauthorizedAccessException) : typeof(IOException), () => store.Import([new("added.md", "new"), new("blocked.md", "fail")], true));
         Assert.Equal(new StoredInstructionFile("original.md", "body", "description"), Assert.Single(store.Capture()));
         Assert.Throws<InvalidDataException>(() => store.Import([new("A.md", "a"), new("a.MD", "b")], true));
         Assert.Equal("body", store.Read("original"));

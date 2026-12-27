@@ -14,7 +14,7 @@ internal sealed partial class WindowTests
     private static async Task CheckUserVideoTileAsync(string root)
     {
         string clip = Path.Combine(root, "poster.mp4");
-        using var generate = WindowsMediaPlayer.Start("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi",
+        using var generate = DesktopMediaPlayer.Start("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi",
             "-i", "color=c=blue:s=96x96:d=1", "-codec:v", "mpeg4", clip]);
         await generate.WaitForExitAsync();
         Check(generate.ExitCode == 0, "Generated a local video fixture");

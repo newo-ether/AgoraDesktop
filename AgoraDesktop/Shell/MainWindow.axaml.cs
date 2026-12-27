@@ -29,8 +29,8 @@ public partial class MainWindow : Window
 
     private readonly IAsyncDisposable? _remoteServer;
 
-    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: new WindowsProviderKeyVault())) {
-        _windowsNotifications = new WindowsNotifications(_runtime.IsVoiceCall);
+    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: ExecutionPlatform.Current.CreateVault())) {
+        _notifications = DesktopPlatform.Current.Notifications(_runtime.IsVoiceCall);
         _remoteServer = FiloRemoteServer.Watch(_runtime);
     }
 
@@ -45,7 +45,7 @@ public partial class MainWindow : Window
         HorizontalEdgeFade.Attach(ComposerAttachmentScroll);
         ApplyLanguage();
         AddHandler(PointerPressedEvent, ClearTextFocusOutside, RoutingStrategies.Tunnel, handledEventsToo: true);
-        WindowsFrame.Attach(this);
+        DesktopPlatform.Current.AttachFrame(this);
         Closed += (_, _) =>
         {
             _windowClosed = true;

@@ -399,7 +399,7 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             if (input is not { Enabled: true, Active: { } profile }) return;
             using var pcm = new MemoryStream();
-            await WindowsVoiceAudio.CaptureAsync(input.InputDevice, frame =>
+            await CallAudio.CaptureAsync(input.InputDevice, frame =>
             {
                 _voiceRecorder.AddPeak(SpeechLevelRecorder.FrameLevel(frame));
                 pcm.Write(frame);
@@ -416,7 +416,7 @@ public partial class MainWindow
             _voiceTranscribing = true;
             _voiceRecorder.Stop();
             UpdateCommands();
-            var transcript = (await Task.Run(() => WindowsVoiceAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token), token)).Trim();
+            var transcript = (await Task.Run(() => CallAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token), token)).Trim();
             token.ThrowIfCancellationRequested();
             if (epoch != _selectionEpoch || _windowClosed) return;
             if (!VoiceTurnDetector.IsSpeech(transcript)) { Notice(Get("No speech recognized")); return; }
@@ -492,7 +492,7 @@ public partial class MainWindow
                     foreach (var sentence in VoiceSpeechText.Chunks(plain, ref cursor, true, false))
                     {
                         token.ThrowIfCancellationRequested();
-                        await WindowsVoiceAudio.SpeakAsync(_runtime, profile, sentence, Task.CompletedTask, () =>
+                        await CallAudio.SpeakAsync(_runtime, profile, sentence, Task.CompletedTask, () =>
                         {
                             if (!first) return;
                             first = false;

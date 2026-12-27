@@ -17,7 +17,7 @@ public partial class MainWindow
 {
     private readonly VoiceSpectrum _spectrum = new() { Name = "VoiceCallSpectrum" };
     private Button _callMute = null!, _callVision = null!, _callAdd = null!, _callEnd = null!;
-    private VoiceVisionSource? _vision;
+    private IVoiceVision? _vision;
     private bool _visionReady;
 
     private void BuildVoiceCallBar()
@@ -130,7 +130,7 @@ public partial class MainWindow
         var items = new List<WebMenuItem>
         {
             new("VoiceCamera", Get("Live camera"), WebChatIcons.Video, () => _ = StartVoiceVisionAsync(false)),
-            new("VoiceScreen", Get("Share screen"), VoiceVisionSource.ShareScreenIcon, () => _ = StartVoiceVisionAsync(true))
+            new("VoiceScreen", Get("Share screen"), IVoiceVision.ShareScreenIcon, () => _ = StartVoiceVisionAsync(true))
         };
         if (_vision != null)
             items.Add(new("VoiceVisionStop", Get("Stop live vision"), VoiceIcons.Stop, StopVoiceVision, Destructive: true));
@@ -141,7 +141,7 @@ public partial class MainWindow
     {
         if (_voiceCall is not { } call || call.Stop.IsCancellationRequested) return;
         StopVoiceVision();
-        var source = _vision = new VoiceVisionSource();
+        var source = _vision = DesktopPlatform.Current.CreateVision();
         source.Ended += () => Dispatcher.UIThread.Post(() =>
         {
             if (_vision == source) StopVoiceVision();
@@ -151,7 +151,7 @@ public partial class MainWindow
             await source.StartAsync(this, screen, call.Stop.Token);
             if (_vision != source || _voiceCall != call || call.Stop.IsCancellationRequested) return;
             _visionReady = true;
-            _callVision.Content = ChatIcon(screen ? VoiceVisionSource.ShareScreenIcon : WebChatIcons.Video, 21);
+            _callVision.Content = ChatIcon(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video, 21);
             AutomationProperties.SetName(_callVision, Get(screen ? "Sharing screen" : "Live camera"));
             PaintCallState(call);
         }

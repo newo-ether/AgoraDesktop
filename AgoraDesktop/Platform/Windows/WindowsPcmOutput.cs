@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace AgoraDesktop;
 
 // One 40ms PCM buffer bounds device latency and keeps Stop/seek cleanup synchronous.
-internal sealed class WindowsPcmOutput : IDisposable
+internal sealed class WindowsPcmOutput : IPcmOutput
 {
     private IntPtr _device, _header, _data;
     private bool _prepared;

@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -265,10 +264,7 @@ public partial class MainWindow
         else OpenMessageMenu(anchor, [new("HtmlReload", UiText.Get("Reload"), RoundedIcons.Refresh, reload), share]);
     }
 
-    [DllImport("user32.dll")]
-    private static extern uint GetClipboardSequenceNumber();
-
-    private async Task CopyHtmlFileAsync(string value)
+    internal async Task CopyHtmlFileAsync(string value)
     {
         if (Clipboard is not { } clipboard) throw new InvalidOperationException();
         var folder = Directory.CreateTempSubdirectory("Agora-HTML-");
@@ -277,20 +273,28 @@ public partial class MainWindow
         {
             await File.WriteAllTextAsync(path, value);
             var file = await StorageProvider.TryGetFileFromPathAsync(new Uri(path)) ?? throw new IOException();
-            await clipboard.SetFileAsync(file);
-            _ = ReleaseHtmlFileAsync(path, folder, GetClipboardSequenceNumber());
+            var transfer = new DataTransfer();
+            transfer.Add(DataTransferItem.CreateFile(file));
+            await clipboard.SetDataAsync(transfer);
+            _ = ReleaseHtmlFileAsync(path, folder, clipboard, transfer);
         }
         catch { RemoveHtmlFile(path, folder); throw; }
     }
 
-    private async Task ReleaseHtmlFileAsync(string path, DirectoryInfo folder, uint sequence)
+    private async Task ReleaseHtmlFileAsync(string path, DirectoryInfo folder, IClipboard clipboard, IAsyncDataTransfer transfer)
     {
         void Cleanup(object? sender, EventArgs e) => RemoveHtmlFile(path, folder);
         Closed += Cleanup;
         try
         {
-            while (IsVisible && GetClipboardSequenceNumber() == sequence) await Task.Delay(1000);
+            // Compare only the object we own. Never fetch another application's clipboard.
+            while (IsVisible)
+            {
+                await Task.Delay(1000);
+                if (!ReferenceEquals(transfer, await clipboard.TryGetInProcessDataAsync())) break;
+            }
         }
+        catch (Exception) { /* Clipboard may become unavailable at log-out. */ }
         finally
         {
             Closed -= Cleanup;

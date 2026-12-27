@@ -14,7 +14,7 @@ public sealed class StdioMcpFixture : IDisposable
 
     public McpServerConfiguration Configuration(string scenario = "normal", bool enabled = true, string marker = "synthetic-session-secret") =>
         new("stdio", "Synthetic stdio", null, McpTransport.Stdio, enabled,
-            command: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
+            command: OperatingSystem.IsLinux() ? "/usr/bin/pwsh" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
             arguments: ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Server))],
             workingDirectory: directory, environment: new Dictionary<string, string>
             {

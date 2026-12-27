@@ -209,7 +209,8 @@ public sealed partial class InstructionFileStore
     public static string NormalizeName(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (name != name.Trim() || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Contains('/') || name.Contains('\\'))
+        if (name != name.Trim() || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Any(char.IsControl) ||
+            name.AsSpan().IndexOfAny("<>:\"/\\|?*") >= 0)
             throw new ArgumentException("Instruction name must be a single file name.");
         var normalized = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? name[..^3] + ".md" : name + ".md";
         var stem = normalized[..^3];

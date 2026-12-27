@@ -184,7 +184,7 @@ public partial class MainWindow
                         value => draft = draft with { Voice = value }, presets: preset.Voices));
                 else
                 {
-                    var voices = WindowsVoiceAudio.InstalledVoices();
+                    var voices = CallAudio.InstalledVoices();
                     rows.Add(VoiceDropdown("SystemVoice", "Voice", "Speaker voice used for speech synthesis", VoiceIcons.RecordVoiceOver, draft.Voice,
                         [("", "System Default"), .. voices.Select(name => (name, name))],
                         value => { draft = draft with { Voice = value }; Render(); }));
@@ -205,7 +205,7 @@ public partial class MainWindow
                 rows.Add(Field("VoiceVocabulary", "Vocabulary", RoundedIcons.EditNote, draft.Vocabulary,
                     value => draft = draft with { Vocabulary = value },
                     support: "Names and terms to favor, separated by commas. Ignored by providers without hint support."));
-            if (!output && !draft.Cloud)
+            if (!output && !draft.Cloud && !DesktopPlatform.Current.AlwaysRecognizesOffline)
                 rows.Add(Page.Switch("VoiceOffline", "Prefer On-Device", "Use Windows speech recognition without uploading recordings",
                     VoiceIcons.WifiOff, () => draft.PreferOffline, () => draft = draft with { PreferOffline = !draft.PreferOffline }));
             rows.Add(Field("VoiceLabel", "Name", RoundedIcons.Label, draft.Name, value => draft = draft with { Name = value },

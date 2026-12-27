@@ -37,6 +37,12 @@ internal static class UiText
         var settings = runtime.Settings.Read().Element;
         string? code = settings.TryGetProperty("appLanguage", out var saved) && saved.ValueKind == JsonValueKind.String
             ? saved.GetString() : null;
+        InitializeLanguage(code);
+    }
+
+    // Setup uses the system language and never opens the chat database.
+    internal static void InitializeLanguage(string? code = null)
+    {
         Selection = Array.Exists(Languages, option => option.Code == code) ? code! : "system";
         var culture = CultureInfo.CurrentUICulture;
         language = Selection != "system" ? Selection : culture.TwoLetterISOLanguageName switch

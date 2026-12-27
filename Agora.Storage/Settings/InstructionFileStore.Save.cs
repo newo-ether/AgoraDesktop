@@ -24,7 +24,7 @@ public sealed partial class InstructionFileStore
             if (original != expected.Content || before.GetValueOrDefault(Path.GetFileName(source), "") != expected.Description)
                 throw new InvalidOperationException("Instruction file changed while this editor was open. Reopen it before saving.");
             bool rename = !source.Equals(target, StringComparison.Ordinal);
-            bool caseOnly = rename && OperatingSystem.IsWindows() && source.Equals(target, StringComparison.OrdinalIgnoreCase);
+            bool caseOnly = rename && HostFileSystem.Comparer.Equals(source, target);
             if (rename && !caseOnly && File.Exists(target)) throw new IOException("Rename target already exists.");
             var after = new Dictionary<string, string>(before, StringComparer.OrdinalIgnoreCase);
             after.Remove(Path.GetFileName(source));

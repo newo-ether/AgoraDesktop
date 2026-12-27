@@ -20,7 +20,7 @@ internal sealed class HtmlPreviewResources : IDisposable
     public const int MaxSource = 512 * 1024;
     private const int MaxAsset = 8 * 1024 * 1024;
     private const int MaxTotal = 32 * 1024 * 1024;
-    private static readonly string[] Libraries = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh"];
+    internal static readonly string[] Libraries = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh"];
     private static readonly string Origins = string.Join(' ', Libraries.Select(name => "https://" + name));
     private const string Headers = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n" +
         "Permissions-Policy: camera=(), microphone=(), display-capture=(), geolocation=(), payment=(), usb=(), clipboard-read=(), clipboard-write=()\r\n";

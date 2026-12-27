@@ -13,6 +13,7 @@ public sealed partial class PeerSyncService : IDisposable
     private readonly object gate = new();
     private readonly SqliteConversationStore store;
     private readonly string path;
+    private readonly IRecordProtection protection;
     private PeerProfile? profile;
     private CancellationTokenSource? worker;
     private TaskCompletionSource<bool>? decision;
@@ -38,6 +39,7 @@ public sealed partial class PeerSyncService : IDisposable
     public PeerSyncService(SqliteConversationStore store, string directory, DesktopRuntime? runtime = null)
     {
         this.store = store;
+        protection = runtime?.LocalProtection ?? ExecutionPlatform.Current.Protection(true);
         path = Path.Combine(directory, "device.v1");
         if (runtime != null)
             Answers = runtime.MarkdownMedia.Transfers = new(store, runtime.Paths.Root, () =>
@@ -49,11 +51,10 @@ public sealed partial class PeerSyncService : IDisposable
             store.Changed += OnHistoryWritten;
             return;
         }
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var encrypted = File.ReadAllBytes(path);
         try
         {
-            var data = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+            var data = protection.Unprotect("peer/device.v1", encrypted);
             try
             {
                 var restored = JsonSerializer.Deserialize<PeerProfile>(data);
@@ -83,12 +84,11 @@ public sealed partial class PeerSyncService : IDisposable
 
     private void Save(PeerProfile value)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var data = JsonSerializer.SerializeToUtf8Bytes(value);
         try
         {
-            byte[] encrypted = ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser);
+            byte[] encrypted = protection.Protect("peer/device.v1", data, !File.Exists(path));
             using (var file = new FileStream(path + ".new", FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 file.Write(encrypted);
@@ -148,7 +148,7 @@ public sealed partial class PeerSyncService : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             Check(!IdentityUnavailable);
-            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+            if (!ExecutionPlatform.Current.SupportsPeerTls)
             {
                 Status = "TLS 1.3 required";
                 NotifyChanged();

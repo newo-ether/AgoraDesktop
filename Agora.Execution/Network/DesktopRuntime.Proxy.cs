@@ -54,8 +54,7 @@ public sealed partial class DesktopRuntime
 {
     private readonly object proxyGate = new();
     private IProviderKeyVault? proxyVault;
-    private IProviderKeyVault ProxyVault => proxyVault ??= vault is WindowsProviderKeyVault
-        ? new WindowsProviderKeyVault("AgoraDesktop.NetworkProxy.") : new MemoryProviderKeyVault();
+    private IProviderKeyVault ProxyVault => proxyVault ??= ScopedVault("AgoraDesktop.NetworkProxy.");
 
     public DesktopProxySettings ReadProxySettings()
     {

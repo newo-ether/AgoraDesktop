@@ -20,12 +20,12 @@ public sealed class TestApplication : Application
     [STAThread]
     public static int Main()
     {
-        if (!OperatingSystem.IsWindows() || !Environment.UserInteractive)
+        if (!Environment.UserInteractive || (OperatingSystem.IsLinux() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))))
         {
-            Console.Error.WriteLine("This test requires an interactive Windows desktop.");
+            Console.Error.WriteLine("This test requires a desktop session.");
             return 2;
         }
-        return AppBuilder.Configure<TestApplication>().UsePlatformDetect().WithInterFont()
+        return DesktopPlatform.Current.Configure(AppBuilder.Configure<TestApplication>().UsePlatformDetect()).WithInterFont()
             .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
     }
 
@@ -58,6 +58,7 @@ public sealed class TestApplication : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        LinuxHtmlBrowser.EnableFixtures = true;
         var desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         desktop.Startup += (_, _) => Dispatcher.UIThread.Post(async () =>
         {
@@ -87,6 +88,18 @@ public sealed class TestApplication : Application
                     await WindowTests.CheckMessageVirtualizationAsync(desktop);
                     desktop.Shutdown(0);
                     return;
+                }
+                bool remoteOnly = Environment.GetCommandLineArgs().Contains("--remote-settings");
+                if (remoteOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    // Finish in English before the existing English catalog and geometry checks.
+                    await WindowTests.CheckRemoteSettingsAsync(desktop, 480);
+                    await WindowTests.CheckRemoteSettingsAsync(desktop, 1280);
+                    if (remoteOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
                 }
                 if (Environment.GetCommandLineArgs().Contains("--peer-list"))
                 {
@@ -195,6 +208,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                     await tests.AttachmentDefaultsAsync(runtime);
                     await tests.ModelInputStabilityAsync();
                     await tests.ImageSettingsAsync(runtime);
+                    await tests.ShellDevicesAsync(runtime);
                     await runtime.SetMcpToolsEnabledAsync(true);
                     await tests.McpTransportAsync();
                     await runtime.SetMcpToolsEnabledAsync(false);

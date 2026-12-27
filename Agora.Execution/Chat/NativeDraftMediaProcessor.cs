@@ -104,10 +104,12 @@ public static class NativeDraftMediaProcessor
     }
     private static string Resolve(string tool)
     {
-        string executable = tool + (OperatingSystem.IsWindows() ? ".exe" : "");
+        string executable = ExecutionPlatform.Current.Executable(tool);
         foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
-            string path = Path.Combine(folder.Trim('"'), executable);
+            string root = folder.Trim('"');
+            if (!Path.IsPathFullyQualified(root)) continue;
+            string path = Path.Combine(root, executable);
             if (File.Exists(path)) return path;
         }
         throw new NotSupportedException("Required installed media utility is unavailable: " + tool);

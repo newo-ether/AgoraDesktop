@@ -54,11 +54,13 @@ internal sealed partial class WindowTests
                 cover.PropertyChanged -= Record;
                 cover.Changed -= Edge;
             }
-            int peak = opacity.FindIndex(a => a >= .999);
+            // The last frame of the easing curve can be arbitrarily close to 1.
+            // Count it as part of the rise until the fully opaque barrier is reached.
+            int peak = opacity.IndexOf(1d);
             Check(edges.SequenceEqual([true, false]) && peak > 0 && peak < opacity.Count - 1 &&
                 opacity.Take(peak + 1).SequenceEqual(opacity.Take(peak + 1).Order()) &&
                 opacity.Skip(peak).SequenceEqual(opacity.Skip(peak).OrderDescending()) &&
-                removedAt >= .999 && !cover.IsVisible && cover.Opacity == 0 && spinner.IsPaused,
+                removedAt == 1d && !cover.IsVisible && cover.Opacity == 0 && spinner.IsPaused,
                 $"one cover cycle, replacement under opacity 1, spinner released for {destination}");
         }
     }

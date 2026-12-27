@@ -11,7 +11,6 @@ public sealed class SyncIdentityLossTests
     [Fact]
     public async Task UnreadableCredentialRequiresExplicitForgetAndReleasesLocalGraphsOnly()
     {
-        if (!OperatingSystem.IsWindows()) return;
         string pair = new('c', 64);
         using var local = new SqliteConversationStore(DatabasePath());
         using var peer = new SqliteConversationStore(DatabasePath());

@@ -75,7 +75,7 @@ public sealed partial class DesktopRuntime
             source_server = source.Name, source_path = from, destination_server = destination.Name, destination_path = to,
             bytes = size, source_sha256 = hash, destination_sha256 = hash }));
         if (source == destination && string.Equals(from, to,
-            source.Client is null && OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            source.Client is null ? ExecutionPlatform.Current.PathComparison : StringComparison.Ordinal))
             return Receipt("unchanged");
 
         if (size > 0 && source != destination && fromDirect && toDirect)

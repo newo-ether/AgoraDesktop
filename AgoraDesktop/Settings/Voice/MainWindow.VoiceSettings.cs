@@ -116,7 +116,7 @@ public partial class MainWindow
                 var voice = preset.Voices.FirstOrDefault(v => v.Id == profile.Voice).Label ?? profile.Voice;
                 var description = profile.Cloud
                     ? string.Join(" · ", new[] { Get(preset.Label), profile.Model, output ? voice : "" }.Where(x => x.Length > 0))
-                    : Get(output ? "System Synthesizer" : profile.PreferOffline ? "System Recognizer · On-Device" : "System Recognizer");
+                    : Get(output ? "System Synthesizer" : (profile.PreferOffline || DesktopPlatform.Current.AlwaysRecognizesOffline) ? "System Recognizer · On-Device" : "System Recognizer");
                 if (!profile.Cloud && output && !string.IsNullOrEmpty(profile.Language))
                     description += " · " + (VoiceLanguages().FirstOrDefault(l => l.Id == profile.Language).Label ?? profile.Language);
                 var choice = new MaterialRadioButton { Name = "VoiceActive", IsChecked = settings.Active?.Id == profile.Id,

@@ -80,14 +80,14 @@ public partial class MainWindow
         {
             string raw = link.Replace('\\', '/');
             string local = Uri.UnescapeDataString(raw);
-            const string prefix = "shell://Local Windows/";
-            if (local.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) local = local[prefix.Length..];
+            string prefix = $"shell://{LocalShellTools.ServerName}/";
+            if (local.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) local = LocalShellTools.FromLink(local[prefix.Length..]);
             if (local.Length > 2 && local[1] == ':' && local[2] == '/')
                 raw = prefix + Uri.EscapeDataString(local);
             if (MarkdownMedia.ManagedCopy(root, raw, branch) is { } image)
                 return new MessageAttachment(image, Path.GetFileName(image), "image", false);
 
-            if (!Path.IsPathFullyQualified(local) || local.StartsWith('/')) return null;
+            if (!Path.IsPathFullyQualified(local) || local.StartsWith("//")) return null;
             foreach (var row in branch.Where(x => x.Role == StoredMessageRole.User))
             {
                 var payload = row.Payload.Element;
@@ -100,7 +100,7 @@ public partial class MainWindow
                 {
                     if (!OpenAiChatContext.IsFileReference(item)) continue;
                     string file = StringValue(item, "originalUri");
-                    if (!file.Replace('\\', '/').Equals(local, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!file.Replace('\\', '/').Equals(local, ExecutionPlatform.Current.PathComparison)) continue;
                     using var stream = MessageAttachments.OpenOwned(file, Path.Combine(root, "media"));
                     string name = Path.GetFileName(file);
                     if (StringValue(item, "type") == "video") return new(file, name, "video", false, VideoPath: file);

@@ -5,7 +5,7 @@ using System.Text;
 namespace Agora.Execution;
 
 // Windows CNG owns X25519 arithmetic and private key lifetime.
-public sealed class WindowsX25519 : IDisposable
+public sealed class WindowsX25519 : IConchKeyPair
 {
     private IntPtr algorithm;
     private IntPtr key;

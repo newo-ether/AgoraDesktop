@@ -22,7 +22,7 @@ public sealed partial class ConchClient
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var peer = await HandshakeAsync(timeout.Token).ConfigureAwait(false);
-        using var pair = new WindowsX25519();
+        using var pair = ExecutionPlatform.Current.NewKeyPair();
         byte[] key = ConchCrypto.SessionKey(pair.Derive(peer));
         try
         {

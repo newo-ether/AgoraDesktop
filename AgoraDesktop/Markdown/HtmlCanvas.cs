@@ -245,9 +245,9 @@ internal sealed class HtmlCanvas : Grid
         {
             if (_browser == null)
             {
-                if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { } handle)
+                if (window.TryGetPlatformHandle() is not { } handle)
                 { Fail(); return; }
-                _browser = new HtmlBrowser(handle.Handle, _value, _palette.Background,
+                _browser = DesktopPlatform.Current.CreatePreview(handle.Handle, _value, _palette.Background,
                     _palette.Foreground, _palette.Dark, BrowserFailed, OpenExternal, _images);
                 _browser.Position(view, clip, scale);
                 _ = StartAsync(_browser);

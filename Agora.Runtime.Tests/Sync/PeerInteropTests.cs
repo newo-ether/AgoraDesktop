@@ -8,7 +8,8 @@ namespace Agora.Runtime.Tests.Sync;
 public sealed class PeerInteropTests
 {
     private static string? DirectoryName => Environment.GetEnvironmentVariable("AGORA_SYNC_LAB_DIR");
-    public static bool Enabled => OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(DirectoryName);
+    public static bool Enabled => !string.IsNullOrWhiteSpace(DirectoryName) &&
+        (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() && LinuxKeyringTests.Enabled);
 
     [Fact(SkipUnless = nameof(Enabled), Skip = "Requires paired Android JVM test")]
     public async Task PairForkRestartAndReplay()

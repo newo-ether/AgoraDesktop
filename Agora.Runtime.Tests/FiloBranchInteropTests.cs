@@ -12,7 +12,7 @@ namespace Agora.Runtime.Tests;
 public sealed class FiloBranchInteropTests
 {
     private static string? KeyFile => Environment.GetEnvironmentVariable("FILO_TEST_AGORA_KEY_PATH");
-    public static bool Enabled => OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(KeyFile) &&
+    public static bool Enabled => !string.IsNullOrWhiteSpace(KeyFile) &&
         Environment.GetEnvironmentVariable("FILO_TEST_NATIVE_SOURCE") == "agora-desktop" &&
         Environment.GetEnvironmentVariable("FILO_TEST_NATIVE_DISPOSABLE") == "1" &&
         Environment.GetEnvironmentVariable("FILO_TEST_NATIVE_BRANCHES") == "1";
@@ -64,6 +64,7 @@ public sealed class FiloBranchInteropTests
         var key = RandomNumberGenerator.GetBytes(32);
         await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
             await file.WriteAsync(key, token);
+        if (OperatingSystem.IsLinux()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         try
         {
             await using var host = new FiloRemoteServer(new FiloSession(runtime, Marker("uploads")), key, path);

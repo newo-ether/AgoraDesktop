@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 
 internal sealed class WebVideoPlayer : Grid
 {
-    private readonly WindowsVideoSurface _surface;
+    private readonly DesktopVideoSurface _surface;
     private readonly Button _play, _mute;
     private readonly Slider _seek;
     private readonly TextBlock _time;
@@ -38,7 +38,7 @@ internal sealed class WebVideoPlayer : Grid
     {
         Name = "VideoPlayer"; Background = Brushes.Black;
         RowDefinitions = new RowDefinitions(preview ? "*" : "*,48");
-        _surface = new WindowsVideoSurface(path, root, preview) { Name = "VideoFrameSurface" };
+        _surface = new DesktopVideoSurface(path, root, preview) { Name = "VideoFrameSurface" };
         Children.Add(_surface); _muted = preview;
         _loading = new WebCircularProgress(18, 3, reduced) { Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         Children.Add(_loading);

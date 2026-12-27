@@ -15,9 +15,9 @@ public sealed partial class DesktopRuntime
     private void InitializeAccounts(TimeProvider? clock)
     {
         string appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "1.0.0";
-        chatGptAccount = new ChatGptAccount(new DpapiOAuthCredentialStore(Paths.Root, "chatgpt"), http, clock);
-        deepSeekAccount = new DeepSeekAccount(new DpapiOAuthCredentialStore(Paths.Root, "deepseek"), http, appVersion);
-        openCodeAccount = new OpenCodeAccount(new DpapiOAuthCredentialStore(Paths.Root, "opencode"), http, clock);
+        chatGptAccount = new ChatGptAccount(new ProtectedOAuthCredentialStore(Paths.Root, "chatgpt", LocalProtection), http, clock);
+        deepSeekAccount = new DeepSeekAccount(new ProtectedOAuthCredentialStore(Paths.Root, "deepseek", LocalProtection), http, appVersion);
+        openCodeAccount = new OpenCodeAccount(new ProtectedOAuthCredentialStore(Paths.Root, "opencode", LocalProtection), http, clock);
         AttachAccountEvents(chatGptAccount);
         AttachAccountEvents(deepSeekAccount);
         AttachAccountEvents(openCodeAccount);

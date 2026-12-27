@@ -53,6 +53,9 @@ public sealed partial class MarkdownMedia
                 if (raw.Length > 3 && char.IsAsciiLetter(raw[0]) && raw[1] == ':' && raw[2] is '/' or '\\' &&
                     !path.Any(char.IsControl) && !path.Replace('\\','/').Split('/').Contains(".."))
                     return new(LocalShellTools.ServerName.ToUpperInvariant(), path);
+                if (Path.IsPathFullyQualified(path) && path.StartsWith('/') && !path.StartsWith("//") &&
+                    !path.Any(char.IsControl) && !path.Split('/').Contains(".."))
+                    return new(LocalShellTools.ServerName.ToUpperInvariant(), path);
                 string[] roots = ["/home/agora/", "/mnt/shared/", "/storage/emulated/0/", "/storage/self/primary/", "/sdcard/"];
                 if (path.Contains('\0') || path.Split('/').Contains("..") ||
                     !roots.Any(root => path.Length > root.Length && path.StartsWith(root, StringComparison.Ordinal))) return null;
@@ -63,7 +66,7 @@ public sealed partial class MarkdownMedia
             var server = Decode(raw[8..slash]).Trim();
             var file = Decode(raw[(slash + 1)..]);
             if (server.Length == 0 || string.IsNullOrWhiteSpace(file) || file.Contains('\0') || server.Contains('\0')) return null;
-            if (file.Length < 2 || file[1] != ':') file = "/" + file;
+            if (!file.StartsWith('/') && (file.Length < 2 || file[1] != ':')) file = "/" + file;
             return new(server.ToUpperInvariant(), file);
         }
         catch (Exception e) when (e is FormatException or ArgumentException) { return null; }
@@ -82,11 +85,12 @@ public sealed partial class MarkdownMedia
         static bool Available(JsonElement item) => item.ValueKind == JsonValueKind.Object &&
             (!item.TryGetProperty("unavailable", out var missing) || missing.ValueKind != JsonValueKind.True);
 
-        void Candidate(string file, string server = LocalShellTools.ServerName, string? original = null)
+        void Candidate(string file, string? server = null, string? original = null)
         {
+            server ??= LocalShellTools.ServerName;
             if (file.Length == 0 || !server.Equals(image.Server, StringComparison.OrdinalIgnoreCase)) return;
             var comparison = server.Equals(LocalShellTools.ServerName, StringComparison.OrdinalIgnoreCase)
-                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                ? ExecutionPlatform.Current.PathComparison : StringComparison.Ordinal;
             if ((original ?? file).Replace('\\', '/').Equals(image.Path.Replace('\\', '/'), comparison) &&
                 WebUiService.ValidMediaPath(root, file, out _)) result = file;
         }

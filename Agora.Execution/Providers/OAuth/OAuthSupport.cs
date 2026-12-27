@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -69,10 +68,9 @@ internal sealed class MemoryOAuthCredentialStore : IOAuthCredentialStore
 
 /// <summary>
 /// One encrypted credential record in local no-backup storage (<c>oauth/&lt;name&gt;.dat</c>).
-/// Uses Windows DPAPI (CurrentUser) so tokens can exceed Credential Manager's 2560-byte limit
-/// and never travel in settings backups.
+/// Platform-protected for the local user, outside settings and backup archives.
 /// </summary>
-internal sealed class DpapiOAuthCredentialStore(string rootDirectory, string name) : IOAuthCredentialStore
+internal sealed class ProtectedOAuthCredentialStore(string rootDirectory, string name, IRecordProtection protection) : IOAuthCredentialStore
 {
     private readonly string path = Path.Combine(rootDirectory, "oauth", name + ".dat");
     private readonly object gate = new();
@@ -86,9 +84,13 @@ internal sealed class DpapiOAuthCredentialStore(string rootDirectory, string nam
                 if (!File.Exists(path)) return null;
                 byte[] stored = File.ReadAllBytes(path);
                 if (stored.Length == 0) return null;
-                byte[] plain = OperatingSystem.IsWindows() ? UnprotectWindows(stored) : stored;
-                string text = Encoding.UTF8.GetString(plain);
-                return string.IsNullOrWhiteSpace(text) ? null : text;
+                byte[] plain = protection.Unprotect("oauth/" + name, stored);
+                try
+                {
+                    string text = Encoding.UTF8.GetString(plain);
+                    return string.IsNullOrWhiteSpace(text) ? null : text;
+                }
+                finally { CryptographicOperations.ZeroMemory(plain); }
             }
             catch (Exception) { return null; }
         }
@@ -101,10 +103,18 @@ internal sealed class DpapiOAuthCredentialStore(string rootDirectory, string nam
             string? directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             byte[] plain = Encoding.UTF8.GetBytes(plaintext);
-            byte[] stored = OperatingSystem.IsWindows() ? ProtectWindows(plain) : plain;
-            string temp = path + ".tmp";
-            File.WriteAllBytes(temp, stored);
-            File.Move(temp, path, overwrite: true);
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                byte[] stored = protection.Protect("oauth/" + name, plain, !File.Exists(path));
+                File.WriteAllBytes(temp, stored);
+                File.Move(temp, path, overwrite: true);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+                File.Delete(temp);
+            }
         }
     }
 
@@ -116,12 +126,6 @@ internal sealed class DpapiOAuthCredentialStore(string rootDirectory, string nam
             catch (Exception) { }
         }
     }
-
-    [SupportedOSPlatform("windows")]
-    private static byte[] ProtectWindows(byte[] plain) => ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
-
-    [SupportedOSPlatform("windows")]
-    private static byte[] UnprotectWindows(byte[] stored) => ProtectedData.Unprotect(stored, null, DataProtectionScope.CurrentUser);
 }
 
 internal static class Pkce

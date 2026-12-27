@@ -30,8 +30,7 @@ internal sealed class WebUiIdentity
         this.vault = vault;
         this.clock = clock;
         string directory = Path.Combine(root, "webui");
-        Directory.CreateDirectory(directory);
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        ExecutionPlatform.Current.EnsurePrivateDirectory(directory);
         file = Path.Combine(directory, "local.json");
         certificatePath = Path.Combine(directory, "identity.pfx");
         vaultKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(directory))));
@@ -146,7 +145,7 @@ internal sealed class WebUiIdentity
     }
 
     // Desktop installations keep the PKCS#12 wrapping secret in a dedicated OS credential namespace.
-    private static X509KeyStorageFlags KeyFlags => OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet;
+    private static X509KeyStorageFlags KeyFlags => ExecutionPlatform.Current.CertificateKeyFlags;
 
     internal X509Certificate2 Certificate(IReadOnlyList<IPAddress> addresses, bool regenerate)
     {

@@ -461,20 +461,19 @@ public sealed class AccountProviderTests
         Assert.True(logoutCalled);
     }
 
-    // ---------------------------------------------------------------- DPAPI credential store
+    // ---------------------------------------------------------------- Protected credential store
 
     [Fact]
-    public void DpapiOAuthCredentialStoreRoundTripsLargePayloadAndDeletes()
+    public void ProtectedOAuthCredentialStoreRoundTripsLargePayloadAndDeletes()
     {
         var paths = DesktopRuntimeTests.Paths();
-        var store = new DpapiOAuthCredentialStore(paths.Root, "test-account");
+        var store = new ProtectedOAuthCredentialStore(paths.Root, "test-account", ExecutionPlatform.Current.Protection(false));
         string payload = "{\"token\":\"" + new string('A', 4096) + "\"}";
 
         store.Write(payload);
         string filePath = Path.Combine(paths.Root, "oauth", "test-account.dat");
         Assert.True(File.Exists(filePath));
-        if (OperatingSystem.IsWindows())
-            Assert.NotEqual(payload, Encoding.UTF8.GetString(File.ReadAllBytes(filePath)));
+        Assert.NotEqual(payload, Encoding.UTF8.GetString(File.ReadAllBytes(filePath)));
         Assert.Equal(payload, store.Read());
 
         store.Delete();

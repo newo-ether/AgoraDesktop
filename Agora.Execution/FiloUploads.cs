@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,19 +13,11 @@ internal sealed class FiloUploads : IDisposable
     private readonly List<(string Name, FileStream Content)> files = [];
     internal IReadOnlyList<(string Name, FileStream Content)> Files => files;
 
-    private static string WorkerUploads()
-    {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        using var identity = WindowsIdentity.GetCurrent();
-        var sid = identity.User?.Value ?? throw new InvalidDataException();
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Filo", "agents", sid, "uploads");
-    }
-
     internal static async Task<FiloUploads> OpenAsync(JsonElement command, string? directory, CancellationToken token)
     {
         if (!command.TryGetProperty("uploadIds", out var ids) || ids.ValueKind != JsonValueKind.Array ||
             ids.GetArrayLength() is < 1 or > 16) throw new InvalidDataException();
-        var root = directory ?? WorkerUploads();
+        var root = directory ?? ExecutionPlatform.Current.FiloUploadsPath;
         var result = new FiloUploads();
         try
         {

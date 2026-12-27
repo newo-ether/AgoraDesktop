@@ -54,7 +54,7 @@ public sealed class BuiltInPromptMigrationTests
             system.Split('\n').Where(line => line.StartsWith("## ")).Select(line => line[3..]));
         Assert.Contains("conversation_search first", system);
         Assert.Contains("html-preview", system);
-        Assert.Contains("shell://Local Windows/", system);
+        Assert.Contains($"shell://{LocalShellTools.ServerName}/", system);
         Assert.Contains("managed copies", system);
         Assert.DoesNotContain("Local Sandbox", system);
         Assert.DoesNotContain("/storage/emulated/", system);

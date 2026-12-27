@@ -18,8 +18,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
 
     // Only the interactive shell opts in to following installer changes.
     // This also picks up atomic replacements, missed watcher events and repair.
-    public static IAsyncDisposable? Watch(DesktopRuntime runtime) =>
-        OperatingSystem.IsWindows() ? new Installation(runtime) : null;
+    public static IAsyncDisposable Watch(DesktopRuntime runtime) => new Installation(runtime);
 
     private sealed class Installation : IAsyncDisposable
     {
@@ -59,7 +58,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
     {
         try
         {
-            using var file = File.OpenRead(path);
+            using var file = ExecutionPlatform.Current.OpenFiloKey(path);
             if (file.Length != key.Length) return false;
             Span<byte> actual = stackalloc byte[32];
             file.ReadExactly(actual);
@@ -70,13 +69,17 @@ public sealed class FiloRemoteServer : IAsyncDisposable
 
     public static FiloRemoteServer? TryStart(DesktopRuntime runtime)
     {
-        if (!OperatingSystem.IsWindows()) return null;
         var path = Path.Combine(runtime.Paths.Root, "filo-remote.key");
         try
         {
-            if (new FileInfo(path).Length != 32) return null;
-            var key = File.ReadAllBytes(path);
-            return key.Length == 32 ? new(new FiloSession(runtime), key, path) : null;
+            if (!File.Exists(path)) return null;
+            using var file = ExecutionPlatform.Current.OpenFiloKey(path);
+            if (file.Length != 32) return null;
+            var key = new byte[32];
+            file.ReadExactly(key);
+            var session = new FiloSession(runtime);
+            try { return new FiloRemoteServer(session, key, path); }
+            catch { session.Dispose(); CryptographicOperations.ZeroMemory(key); throw; }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -86,7 +89,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
         this.path = path;
         this.key = key;
         this.session = session;
-        pipe = "agora-filo-" + Convert.ToHexStringLower(SHA256.HashData(key));
+        pipe = ExecutionPlatform.Current.FiloEndpoint("agora-filo-" + Convert.ToHexStringLower(SHA256.HashData(key)));
         listeners = Enumerable.Range(0, 4).Select(_ => Task.Run(ListenAsync)).ToArray();
     }
 
@@ -150,6 +153,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                 await WriteReplyAsync(stream, data, ct);
             }
             catch (OperationCanceledException) { }
+            catch (System.Net.Sockets.SocketException) { if (!token.IsCancellationRequested) await Task.Delay(250); }
             catch (IOException) { if (!token.IsCancellationRequested) await Task.Delay(250); }
             catch (UnauthorizedAccessException) { if (!token.IsCancellationRequested) await Task.Delay(250); }
             catch (JsonException) { }

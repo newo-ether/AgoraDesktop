@@ -153,7 +153,7 @@ public sealed class MarkdownMediaTests
         string copy = Path.Combine(root, "test space.png"), outside = Path.Combine(runtime.Paths.Root, "other.png");
         File.WriteAllBytes(copy, Pixels(SKColors.Blue));
         File.WriteAllBytes(outside, Pixels(SKColors.Red));
-        static string Local(string file) => "shell://Local%20Windows/" + file.Replace('\\', '/').Replace(" ", "%20");
+        static string Local(string file) => "shell://" + Uri.EscapeDataString(LocalShellTools.ServerName) + "/" + file.TrimStart('/').Replace('\\', '/').Replace(" ", "%20");
         var user = new StoredMessage("u", "c", null, "r", 0, StoredMessageRole.User, StoredMessageStatus.Success, 1,
             payload: new JsonObjectPayload(JsonSerializer.Serialize(new { images = new[] { copy, outside } })));
         var row = new StoredMessage("m", "c", "u", "r", 1, StoredMessageRole.Model, StoredMessageStatus.Success, 2);

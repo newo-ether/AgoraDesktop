@@ -43,7 +43,7 @@ public sealed class InstructionEditorSaveTests
         var expected = new StoredInstructionFile("one.md", "keep");
         string metadata = Path.Combine(root, "meta.json");
         File.Delete(metadata); Directory.CreateDirectory(metadata);
-        Assert.Throws<UnauthorizedAccessException>(() => store.Save(expected, new("renamed", "must roll back", "changed")));
+        Assert.Throws(OperatingSystem.IsWindows() ? typeof(UnauthorizedAccessException) : typeof(IOException), () => store.Save(expected, new("renamed", "must roll back", "changed")));
         Assert.Equal("keep", store.Read("one"));
         Assert.False(File.Exists(Path.Combine(root, "renamed.md")));
         Assert.Empty(Directory.EnumerateFiles(root, "*.tmp"));

@@ -19,6 +19,7 @@ internal sealed partial class WindowTests
 
     private static void CheckPreviewClip(HtmlCanvas canvas, Window window)
     {
+        if (OperatingSystem.IsLinux()) { CheckPreviewShape(canvas, window); return; }
         var region = CreateRectRgn(0, 0, 1, 1);
         try
         {
@@ -100,7 +101,8 @@ internal sealed partial class WindowTests
                 "Generated inline JavaScript executes");
             Check(await loaded.EvaluateFixtureAsync("self.origin") == "\"null\"", "Frame has an opaque origin");
             Check(await loaded.EvaluateFixtureAsync(
-                "['camera','microphone','display-capture'].every(k=>!document.featurePolicy.allowsFeature(k))") == "true",
+                "document.featurePolicy ? ['camera','microphone','display-capture'].every(k=>!document.featurePolicy.allowsFeature(k)) : " +
+                "typeof navigator.mediaDevices?.getUserMedia !== 'function' && typeof navigator.mediaDevices?.getDisplayMedia !== 'function'") == "true",
                 "Generated previews never inherit voice chat capture permissions");
             Check(await loaded.EvaluateFixtureAsync("(()=>{try{void parent.document;return false}catch{return true}})()") == "true",
                 "Frame has no access to the parent document");

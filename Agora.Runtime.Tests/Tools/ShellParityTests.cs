@@ -64,6 +64,47 @@ public sealed class ShellParityTests
     }
 
     [Fact]
+    public async Task ListSwitchRevokesBothProtocolsEvenInExistingToolsAndPendingConfirmations()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        using var fixture = new ConchFixture();
+        using var http = new HttpClient(fixture);
+        await using (var runtime = new DesktopRuntime(paths, http))
+        {
+            var conch = new ConchServerConfiguration("a", "Lab", new("http://127.0.0.1:1"), true);
+            var ssh = new SshServerConfiguration("b", "SSH", "example.invalid", 22, "tester", "SHA256:example", true);
+            runtime.SaveConch(conch, ConchFixture.Credential);
+            runtime.SaveSsh(ssh, "example-password");
+            var prior = Tools(runtime, true);
+            Assert.Equal(3, (await Success(prior, "shell_list", new { }))["devices"]!.AsArray().Count);
+            var pending = Run(prior, "shell_exec", new { server = "Lab", command = "echo probe", timeout_ms = 1000 });
+            var prompt = Assert.IsType<ShellConfirmation>(runtime.ShellConfirmation.Pending);
+            runtime.SaveConch(conch with { Enabled = false });
+            runtime.SaveSsh(ssh with { Enabled = false });
+            Assert.True(runtime.ShellConfirmation.Resolve(prompt.Id, true));
+            Assert.True((await pending).IsError);
+            foreach (var tools in new[] { prior, Tools(runtime) })
+            {
+                Assert.Single((await Success(tools, "shell_list", new { }))["devices"]!.AsArray());
+                foreach (var name in new[] { "lab", "ssh" })
+                    Assert.True((await Run(tools, "file_read", new { server = name, path = "/sample" })).IsError);
+                Assert.True((await Run(tools, "file_transfer", new {
+                    source_server = "Lab", source_path = "/sample", destination_server = "Lab", destination_path = "/copy"
+                })).IsError);
+            }
+            runtime.SaveConch(conch);
+            runtime.SaveSsh(ssh);
+            Assert.Equal(3, (await Success(Tools(runtime), "shell_list", new { }))["devices"]!.AsArray().Count);
+            runtime.SaveConch(conch with { Enabled = false });
+            runtime.SaveSsh(ssh with { Enabled = false });
+            Assert.Empty(fixture.Paths);
+        }
+        await using var reopened = new DesktopRuntime(paths);
+        Assert.False(Assert.Single(reopened.ConchConfigurations).Enabled);
+        Assert.False(Assert.Single(reopened.SshConfigurations).Enabled);
+    }
+
+    [Fact]
     public async Task StaleRegistryCannotUseLocalFilesAfterRevocation()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
@@ -79,6 +120,44 @@ public sealed class ShellParityTests
         await runtime.SetChatToolGroupAsync("c", "terminal", false);
         Assert.True((await Run(enabled, "file_write", new { path, content = "text" })).IsError);
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task LinuxShellPreservesExecuteBitsAndNeverStagesWorldReadableData()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var tools = Tools(runtime);
+        string path = Path.Combine(runtime.Paths.Root, "sample:script");
+        await Success(tools, "file_write", new { path, content = "#!/bin/sh\nexit 1" });
+        var privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.Equal(privateMode, File.GetUnixFileMode(path));
+        var executable = privateMode | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        File.SetUnixFileMode(path, executable | UnixFileMode.SetUser);
+        await Success(tools, "file_write", new { path, content = "#!/bin/sh\nexit 0" });
+        Assert.Equal(executable, File.GetUnixFileMode(path));
+        Assert.Equal("#!/bin/sh\nexit 0", File.ReadAllText(path));
+        var stage = path + ".staging";
+        using var output = ExecutionPlatform.Current.CreateStage(stage);
+        Assert.Equal(privateMode, File.GetUnixFileMode(stage));
+    }
+
+    [Fact]
+    public void LinuxCrashMetadataOnlyReadsCpuNameCountAndRam()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cpu = Path.Combine(folder.FullName, "cpu");
+            var ram = Path.Combine(folder.FullName, "mem");
+            File.WriteAllText(cpu, "processor : 0\nmodel name : Sample CPU\nSerial : private\nprocessor : 1\n");
+            File.WriteAllText(ram, "MemTotal:  4096 kB\n");
+            Assert.Equal(new DesktopCrashHardware("Sample CPU", 2, 4194304), LinuxExecutionPlatform.ReadHardware(cpu, ram));
+            File.Delete(cpu);
+            File.WriteAllText(ram, "MemTotal: 9223372036854775807 kB\n");
+            Assert.Equal(default, LinuxExecutionPlatform.ReadHardware(cpu, ram));
+        }
+        finally { folder.Delete(recursive: true); }
     }
 
     [Fact]
@@ -263,7 +342,7 @@ public sealed class ShellParityTests
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var tools = Tools(runtime);
-        var started = await Success(tools, "shell_exec", new { command = "Start-Sleep -Seconds 30", timeout_ms = 1000,
+        var started = await Success(tools, "shell_exec", new { command = OperatingSystem.IsLinux() ? "sleep 30" : "Start-Sleep -Seconds 30", timeout_ms = 1000,
             workdir = runtime.Paths.Root, background = true, description = "Synthetic timeout" });
         string id = started["job_id"]!.GetValue<string>();
         var waited = await Success(tools, "shell_job_wait", new { job_id = id, timeout_ms = 20000 });
@@ -318,7 +397,7 @@ public sealed class ShellParityTests
         var tools = Tools(runtime);
         var command = new ProviderToolCall("c1", "c1", "shell_exec", JsonSerializer.Serialize(new
         {
-            command = "Write-Output 'one'; Start-Sleep -Milliseconds 1100; Write-Output 'two'",
+            command = OperatingSystem.IsLinux() ? "echo one; sleep 1.1; echo two" : "Write-Output 'one'; Start-Sleep -Milliseconds 1100; Write-Output 'two'",
             workdir = runtime.Paths.Root, timeout_ms = 15000
         }), JsonSerializer.SerializeToElement(new { }));
         var previews = new List<string>();

@@ -121,7 +121,7 @@ public partial class MainWindow
                 {
                     var line = lines[_nextFiller++ % lines.Length];
                     var wave = await File.ReadAllBytesAsync(VoiceFillerPath(profile, line), source.Token);
-                    await WindowsVoiceAudio.PlayAsync(wave, source.Token);
+                    await CallAudio.PlayAsync(wave, source.Token);
                     return;
                 }
                 var description = (TextBlock)((StackPanel)((Grid)item.Content!).Children[1]).Children[1];
@@ -130,7 +130,7 @@ public partial class MainWindow
                     string path = VoiceFillerPath(profile, lines[i]);
                     if (!regenerate && File.Exists(path)) continue;
                     description.Text = Get("Generating %1$d/%2$d").Replace("%1$d", (i + 1).ToString()).Replace("%2$d", lines.Length.ToString());
-                    var audio = await WindowsVoiceAudio.SynthesizeAsync(_runtime, profile, lines[i], source.Token);
+                    var audio = await CallAudio.SynthesizeAsync(_runtime, profile, lines[i], source.Token);
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                     try

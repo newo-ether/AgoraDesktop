@@ -19,13 +19,13 @@ public partial class MainWindow
     private Func<Action, bool>? _shellEditorGuard;
     private bool GuardShellNavigation(Action leave) => _shellEditorGuard?.Invoke(leave) == true;
 
-    private void EditDevice(ConchServerConfiguration? original, SshServerConfiguration? ssh = null)
+    private void EditDevice(ConchServerConfiguration? original, SshServerConfiguration? ssh = null, bool enableOnSave = false)
     {
         if (_settingsDestination != "shell" || _settingsNavigation is null) return;
         bool adding = original is null && ssh is null;
         string id = original?.Id ?? ssh?.Id ?? Guid.NewGuid().ToString("N");
         bool useSsh = ssh is not null;
-        bool enabled = original?.Enabled == true || ssh?.Enabled == true;
+        bool enabled = enableOnSave || original?.Enabled == true || ssh?.Enabled == true;
         bool privateMode = useSsh && _runtime.UsesSshPrivateKey(id);
         bool originalMode = privateMode;
         bool saving = false, importing = false, verifying = false, asking = false;
@@ -53,7 +53,7 @@ public partial class MainWindow
         var fields = new[] { name, description, url, key, host, port, user, password, passphrase };
         var opening = fields.Select(input => input.Text).ToArray();
         bool Dirty() => importing || imported is not null || useSsh != (ssh is not null) ||
-            privateMode != originalMode || enabled != (original?.Enabled == true || ssh?.Enabled == true) ||
+            privateMode != originalMode ||
             pin != (ssh?.HostKey ?? "") || !fields.Select(input => input.Text).SequenceEqual(opening);
 
         void Release()
@@ -146,9 +146,6 @@ public partial class MainWindow
         keyCard.Bind(Border.BackgroundProperty, keyCard.GetResourceObservable("Tonal1"));
         var pinGroup = Page.Group("Host Key", keyCard);
         editor.Body.Children.Add(pinGroup);
-        var access = Page.Switch("DeviceEnabled", "Enabled", "Allow Shell to use this device", RoundedIcons.Terminal,
-            () => enabled, () => { if (Owns() && !saving) { enabled = !enabled; Changed(); } });
-        editor.Body.Children.Add(Page.Group(null, access));
 
         void DrawPin()
         {

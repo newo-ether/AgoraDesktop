@@ -6,7 +6,10 @@ namespace Agora.Execution;
 
 public static class LocalShellTools
 {
-    public const string ServerName = "Local Windows";
+    public static string ServerName => ExecutionPlatform.Current.LocalDevice;
+
+    public static string FromLink(string relative) =>
+        Path.DirectorySeparatorChar == '/' ? "/" + relative.TrimStart('/') : relative;
 
     internal static AgentToolRegistry Definitions(string[] names, string[] durable,
         Func<string, JsonElement, CancellationToken, ToolProgress?, Task<AgentToolResult>> run)
@@ -35,8 +38,8 @@ public static class LocalShellTools
             tools.Add(new(name, description, new JsonObjectPayload(json.ToJsonString()), (a, _, token, progress) => run(name, a, token, progress)));
         }
         Tool("shell_list", "List available Shell devices: " + string.Join(", ", names), "description", "description");
-        Tool("shell_exec", "Run a command with up to 1 MiB output. Local Windows uses PowerShell as the current user. " +
-            "On Local Windows and Conch an expired foreground wait retains the job; use shell_job_wait. SSH has no background jobs.",
+        Tool("shell_exec", $"Run a command with up to 1 MiB output. {ServerName} uses {ExecutionPlatform.Current.ShellName} as the current user. " +
+            $"On {ServerName} and Conch an expired foreground wait retains the job; use shell_job_wait. SSH has no background jobs.",
             "description command server timeout_ms workdir background head_lines tail_lines", "description command timeout_ms");
         Tool("shell_job_list", "List retained jobs, newest first. Default 10 per page, maximum 100.",
             "description server offset limit", "description", true);
@@ -56,8 +59,8 @@ public static class LocalShellTools
             "pattern server path depth", "pattern");
         Tool("file_grep", "Search a file or directory for up to 500 regex matches. Skip files over 500 KiB. Context 0 to 10 lines.",
             "pattern server path glob case_insensitive context", "pattern");
-        Tool("file_view_image", "Load an image from Local Windows or Conch as visual context.", "server path", "path", true);
-        Tool("file_transfer", "Copy one file up to 1 GiB between or within Local Windows and Conch. Verify SHA-256. Parent must exist. SSH unsupported.",
+        Tool("file_view_image", $"Load an image from {ServerName} or Conch as visual context.", "server path", "path", true);
+        Tool("file_transfer", $"Copy one file up to 1 GiB between or within {ServerName} and Conch. Verify SHA-256. Parent must exist. SSH unsupported.",
             "source_server source_path destination_server destination_path overwrite",
             "source_server source_path destination_server destination_path", true);
         return new(tools);

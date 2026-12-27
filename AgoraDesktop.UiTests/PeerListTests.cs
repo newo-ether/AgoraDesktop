@@ -77,12 +77,11 @@ internal sealed partial class WindowTests
     // No listener, model requests or real key material. Seed this test's new, private database only.
     private static void SeedPausedPeer(DesktopDataPaths paths)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         byte[] roster = [1, 2, 3];
         // CBOR array of three synthetic public key descriptors.
         byte[] phoneKeys = [0x83, 0x58, 32, .. new byte[32], 0x58, 32, .. new byte[32], 0x58, 32, .. new byte[32]];
         var profile = new { Address = "127.0.0.1", Roster = roster, PhoneKeys = phoneKeys, Enabled = false };
-        var data = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(profile), null, DataProtectionScope.CurrentUser);
+        var data = ExecutionPlatform.Current.Protection(false).Protect("peer/device.v1", JsonSerializer.SerializeToUtf8Bytes(profile), true);
         var folder = Directory.CreateDirectory(Path.Combine(paths.Root, "peer-sync"));
         File.WriteAllBytes(Path.Combine(folder.FullName, "device.v1"), data);
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = paths.Database, Pooling = false }.ToString());

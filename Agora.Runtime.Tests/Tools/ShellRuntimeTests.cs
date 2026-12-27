@@ -51,7 +51,7 @@ public sealed class ShellRuntimeTests
     public async Task ExpiredForegroundWaitKeepsOneJobAndLaterWaitReturnsTheSameOutput()
     {
         await using var jobs = new LocalShellJobs(Root());
-        var first = await jobs.ExecuteAsync("Start-Sleep -Milliseconds 800; Write-Output 'synthetic complete'", Root(),
+        var first = await jobs.ExecuteAsync(OperatingSystem.IsLinux() ? "sleep .8; echo 'synthetic complete'" : "Start-Sleep -Milliseconds 800; Write-Output 'synthetic complete'", Root(),
             1, false, TestContext.Current.CancellationToken);
         Assert.Equal("running", first.State);
         var final = await jobs.WaitAsync(first.JobId, 20000, TestContext.Current.CancellationToken);
@@ -68,8 +68,8 @@ public sealed class ShellRuntimeTests
         var root = Root();
         var jobs = new LocalShellJobs(root);
         using var run = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var foreground = await jobs.ExecuteAsync("Start-Sleep -Seconds 60", root, 1, false, run.Token);
-        var background = await jobs.ExecuteAsync("Start-Sleep -Seconds 60", root, 1, true, run.Token);
+        var foreground = await jobs.ExecuteAsync(OperatingSystem.IsLinux() ? "sleep 60" : "Start-Sleep -Seconds 60", root, 1, false, run.Token);
+        var background = await jobs.ExecuteAsync(OperatingSystem.IsLinux() ? "sleep 60" : "Start-Sleep -Seconds 60", root, 1, true, run.Token);
         run.Cancel();
         var stopped = await jobs.WaitAsync(foreground.JobId, 20000, TestContext.Current.CancellationToken);
         Assert.Equal("stopped", stopped.State);
@@ -85,7 +85,7 @@ public sealed class ShellRuntimeTests
     public async Task OutputIsBoundedWhilePipesKeepDrainingAndNonzeroExitRemainsAResult()
     {
         await using var jobs = new LocalShellJobs(Root());
-        var result = await jobs.ExecuteAsync("[Console]::Write(('x' * 1100000)); [Console]::Error.Write('stderr'); exit 7", Root(),
+        var result = await jobs.ExecuteAsync(OperatingSystem.IsLinux() ? "head -c 1100000 /dev/zero | tr '\\\\0' x; echo stderr >&2; exit 7" : "[Console]::Write(('x' * 1100000)); [Console]::Error.Write('stderr'); exit 7", Root(),
             20000, false, TestContext.Current.CancellationToken);
         Assert.Equal("failed", result.State);
         Assert.Equal(7, result.ExitCode);
@@ -100,7 +100,7 @@ public sealed class ShellRuntimeTests
         await using var jobs = new LocalShellJobs(root);
         // Don't allocate a console for the grandchild. Windows Terminal can still
         // be attaching to a new console when StopAsync kills the process tree.
-        const string command = """
+        string command = OperatingSystem.IsLinux() ? "sleep 60 & echo $!; wait" : """
             $start = New-Object System.Diagnostics.ProcessStartInfo
             $start.FileName = Join-Path $PSHOME 'powershell.exe'
             $start.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60'
@@ -127,7 +127,7 @@ public sealed class ShellRuntimeTests
     {
         var root = Root();
         await using var jobs = new LocalShellJobs(root);
-        var command = "#" + new string('x', 50000) + "\nWrite-Output 'large command accepted'";
+        var command = "#" + new string('x', 50000) + (OperatingSystem.IsLinux() ? "\necho 'large command accepted'" : "\nWrite-Output 'large command accepted'");
         var result = await jobs.ExecuteAsync(command, root, 20000, false, TestContext.Current.CancellationToken);
         Assert.Equal("succeeded", result.State);
         Assert.Contains("large command accepted", result.Output);

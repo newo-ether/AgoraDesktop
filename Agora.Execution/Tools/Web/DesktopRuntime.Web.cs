@@ -28,8 +28,7 @@ public sealed partial class DesktopRuntime
     // Keep a separate credential namespace even if a user-defined model provider happens to be called "exa".
     private readonly object webVaultGate = new();
     private IProviderKeyVault? webVault;
-    private IProviderKeyVault WebVault => webVault ??= vault is WindowsProviderKeyVault
-        ? new WindowsProviderKeyVault("AgoraDesktop.WebSearch.") : new MemoryProviderKeyVault();
+    private IProviderKeyVault WebVault => webVault ??= ScopedVault("AgoraDesktop.WebSearch.");
 
     public string ReadWebKey(string provider)
     {

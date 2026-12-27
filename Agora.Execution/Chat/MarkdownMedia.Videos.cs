@@ -19,6 +19,7 @@ public sealed partial class MarkdownMedia
         if (Uri.TryCreate(link, UriKind.Absolute, out var url) && url.Scheme is "http" or "https")
             return url.Host.Length > 0 && url.UserInfo.Length == 0;
         return link.StartsWith("shell://", StringComparison.OrdinalIgnoreCase) ||
+            (link.StartsWith('/') && !link.StartsWith("//") && Path.IsPathFullyQualified(link)) ||
             link.StartsWith("/home/agora/") || link.StartsWith("/mnt/shared/") ||
             link.StartsWith("/storage/") || link.StartsWith("/sdcard/") ||
             link.Length > 3 && char.IsAsciiLetter(link[0]) && link[1] == ':' && link[2] is '/' or '\\';
@@ -39,9 +40,9 @@ public sealed partial class MarkdownMedia
     private static (string Video, string? Poster)? AttachedVideo(string home, string link, IEnumerable<StoredMessage> branch)
     {
         var name = Uri.UnescapeDataString(link).Replace('\\','/');
-        const string prefix = "shell://Local Windows/";
-        if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) name = name[prefix.Length..];
-        if (name.Length < 3 || name[1] != ':' || name[2] != '/') return null;
+        string prefix = $"shell://{LocalShellTools.ServerName}/";
+        if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) name = LocalShellTools.FromLink(name[prefix.Length..]);
+        if (!Path.IsPathFullyQualified(name) || name.StartsWith("//")) return null;
         var media = Path.Combine(home, "media");
         foreach (var row in branch.Where(x => x.Role == StoredMessageRole.User))
         {
@@ -53,7 +54,7 @@ public sealed partial class MarkdownMedia
             {
                 if (!item.TryGetProperty("type", out var type) || type.GetString() != "video" ||
                     !item.TryGetProperty("originalUri", out var uri) || uri.GetString() is not { } file ||
-                    !file.Replace('\\','/').Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                    !file.Replace('\\','/').Equals(name, ExecutionPlatform.Current.PathComparison) ||
                     !SqliteConversationStore.IsManagedAttachment(file, media)) continue;
                 string? poster = null;
                 if (item.TryGetProperty("image_index", out var i) && i.TryGetInt32(out int index) &&

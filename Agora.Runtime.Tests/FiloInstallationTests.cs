@@ -12,7 +12,6 @@ public sealed class FiloInstallationTests
     [Fact]
     public async Task ARunningDesktopPicksUpInstallationAndInvalidatesEstablishedConnectionsOnRemoval()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(14));
         var token = timeout.Token;
@@ -21,24 +20,49 @@ public sealed class FiloInstallationTests
         await using var watch = FiloRemoteServer.Watch(runtime);
         Assert.NotNull(watch);
         var key = RandomNumberGenerator.GetBytes(32);
-        await File.WriteAllBytesAsync(path, key, token);
+        await SaveKeyAsync(path, key, token);
         await using var stale = await ConnectAsync(key, token);
         File.Delete(path);
         await Assert.ThrowsAnyAsync<IOException>(() => PingAsync(stale, token));
         var replacement = RandomNumberGenerator.GetBytes(32);
-        await File.WriteAllBytesAsync(path, replacement, token);
+        await SaveKeyAsync(path, replacement, token);
         await using var active = await ConnectAsync(replacement, token);
         await PingAsync(active, token);
         await using var rotated = await ConnectAsync(replacement, token);
-        await File.WriteAllBytesAsync(path, key, token);
+        await SaveKeyAsync(path, key, token);
         await Assert.ThrowsAnyAsync<IOException>(() => PingAsync(rotated, token));
         await using var restored = await ConnectAsync(key, token);
         await PingAsync(restored, token);
     }
 
+    private static async Task SaveKeyAsync(string path, byte[] key, CancellationToken token)
+    {
+        await File.WriteAllBytesAsync(path + ".new", key, token);
+        if (OperatingSystem.IsLinux()) File.SetUnixFileMode(path + ".new", UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.Move(path + ".new", path, true);
+    }
+
+    [Fact]
+    public async Task LinuxBridgeRefusesPublicLinkedOrMalformedCredentials()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var path = Path.Combine(runtime.Paths.Root, "filo-remote.key");
+        await SaveKeyAsync(path, RandomNumberGenerator.GetBytes(32), TestContext.Current.CancellationToken);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.GroupRead);
+        Assert.Null(FiloRemoteServer.TryStart(runtime));
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.Move(path, path + ".second");
+        File.CreateSymbolicLink(path, path + ".second");
+        Assert.Null(FiloRemoteServer.TryStart(runtime));
+        File.Delete(path);
+        await SaveKeyAsync(path, new byte[33], TestContext.Current.CancellationToken);
+        Assert.Null(FiloRemoteServer.TryStart(runtime));
+    }
+
     private static async Task<NamedPipeClientStream> ConnectAsync(byte[] key, CancellationToken token)
     {
-        var pipe = "agora-filo-" + Convert.ToHexStringLower(SHA256.HashData(key));
+        var pipe = ExecutionPlatform.Current.FiloEndpoint("agora-filo-" + Convert.ToHexStringLower(SHA256.HashData(key)));
         var stream = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
         try
         {

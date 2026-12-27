@@ -132,21 +132,19 @@ public sealed class WebUiSearchTests
         finally { socket.End(); await run; }
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static PeerSyncService PairedDevice(DesktopRuntime runtime)
     {
         var folder = Directory.CreateDirectory(Path.Combine(runtime.Paths.Root, "test-sync"));
         var profile = new PeerProfile("127.0.0.1", [], [], [], [], [], [1, 2, 3],
             Wire.Pack(new object[] { new byte[32], new byte[32], new byte[32] }), Enabled: false);
-        File.WriteAllBytes(Path.Combine(folder.FullName, "device.v1"), ProtectedData.Protect(
-            JsonSerializer.SerializeToUtf8Bytes(profile), null, DataProtectionScope.CurrentUser));
-        return new PeerSyncService(runtime.Store, folder.FullName);
+        File.WriteAllBytes(Path.Combine(folder.FullName, "device.v1"), runtime.LocalProtection.Protect(
+            "peer/device.v1", JsonSerializer.SerializeToUtf8Bytes(profile), true));
+        return new PeerSyncService(runtime.Store, folder.FullName, runtime);
     }
 
     [Fact]
     public async Task BrowserDrawerFollowsPairRestorationAndSharingWithoutOpeningChat()
     {
-        if (!OperatingSystem.IsWindows()) return;
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         string id = await Import(runtime);
         using var service = PairedDevice(runtime);
@@ -175,7 +173,6 @@ public sealed class WebUiSearchTests
     [Fact]
     public async Task BrowserDeleteMovesSharedConversationToTrashAndRejectsStoppedSharing()
     {
-        if (!OperatingSystem.IsWindows()) return;
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         string id = await Import(runtime);
         using var service = PairedDevice(runtime);

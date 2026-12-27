@@ -20,6 +20,13 @@ internal sealed partial class WindowTests
             return formula.DesiredSize.Width;
         }
 
+        if (OperatingSystem.IsLinux() && DesktopPlatform.Current.ChineseFormulaFonts.Any(File.Exists))
+        {
+            var sample = new CSharpMath.Avalonia.MathPainter();
+            FormulaFonts.Apply(sample, @"\text{体积}");
+            Check(sample.LocalTypefaces.Any(face => face.GetGlyphIndex('体') != 0 && face.GetGlyphIndex('积') != 0),
+                "CJK formula uses real glyphs from the installed font collection");
+        }
         const string prefix = @"\frac{1}{1-x}=\frac{1+x}{1-x^2}=";
         const string left = @"\frac{1}{1-x^2}", right = @"\frac{x}{1-x^2}";
         const string first = @"\underbrace{" + left + @"}_{\text{偶}}";

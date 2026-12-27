@@ -62,7 +62,7 @@ public partial class MainWindow
         confirm.CornerRadius = new CornerRadius(5, 5, 24, 24);
         approval = new DesktopSettingsReveal(confirm, _runtime.ShellEnabled, ReducedMotion);
         page.Body.Children.Add(DesktopSettingsPage.Group("Shell", main, approval));
-        var local = Row("localShellEnabled", "Enable Local Shell", "Run PowerShell and access local files as the current Windows user",
+        var local = Row("localShellEnabled", "Enable Local Shell", ExecutionPlatform.Current.LocalShellHint,
             () => _runtime.LocalShellEnabled, RoundedIcons.Terminal);
         var section = new StackPanel { Spacing = page.Body.Spacing };
         section.Children.Add(DesktopSettingsPage.Group("Local Shell", local));

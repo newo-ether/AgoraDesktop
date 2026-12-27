@@ -17,11 +17,35 @@ public partial class MainWindow
         var rows = new List<Control>();
         var page = _settingsPage;
         foreach (var device in _runtime.ConchConfigurations)
-            rows.Add(DeviceRow("Conch", device.Name, device.Description, () => EditDevice(device),
-                () => _runtime.ConchConfigurations.Contains(device), () => _runtime.RemoveConch(device.Id)));
+        {
+            var current = device;
+            rows.Add(DeviceRow("Conch", device.Name, device.Description, device.Enabled,
+                activate => EditDevice(current, enableOnSave: activate),
+                () => _runtime.ConchConfigurations.Contains(current), () => _runtime.RemoveConch(current.Id),
+                on =>
+                {
+                    if (on && !_runtime.HasConchSession(current.Id)) return false;
+                    var next = current with { Enabled = on };
+                    _runtime.SaveConch(next);
+                    current = next;
+                    return true;
+                }));
+        }
         foreach (var device in _runtime.SshConfigurations)
-            rows.Add(DeviceRow("SSH", device.Name, device.Description, () => EditDevice(null, device),
-                () => _runtime.SshConfigurations.Contains(device), () => _runtime.RemoveSsh(device.Id)));
+        {
+            var current = device;
+            rows.Add(DeviceRow("SSH", device.Name, device.Description, device.Enabled,
+                activate => EditDevice(null, current, activate),
+                () => _runtime.SshConfigurations.Contains(current), () => _runtime.RemoveSsh(current.Id),
+                on =>
+                {
+                    if (on && (!_runtime.HasSshSession(current.Id) || string.IsNullOrEmpty(current.HostKey))) return false;
+                    var next = current with { Enabled = on };
+                    _runtime.SaveSsh(next);
+                    current = next;
+                    return true;
+                }));
+        }
         if (rows.Count == 0)
         {
             var empty = Page.Empty("SettingsNoDevices", UiText.Get("No devices configured"), "", ShellDeviceIcons.Devices, compactLabels: false);
@@ -34,7 +58,8 @@ public partial class MainWindow
 
         bool Current() => _settingsPage == page && _settingsDestination == "shell" && _runtime.ShellEnabled;
 
-        Control DeviceRow(string protocol, string name, string description, Action edit, Func<bool> exists, Action remove)
+        Control DeviceRow(string protocol, string name, string description, bool enabled,
+            Action<bool> edit, Func<bool> exists, Action remove, Func<bool, bool> save)
         {
             var more = MaterialControls.IconButton("ShellDeviceOptions", UiText.Get("Options"),
                 SettingsControls.Glyph(RoundedIcons.MoreVert), 48);
@@ -42,7 +67,7 @@ public partial class MainWindow
             {
                 if (!Current() || !exists()) return;
                 OpenMessageMenu(more, [
-                    new("EditShellDevice", UiText.Get("Edit"), RoundedIcons.Edit, () => { if (Current() && exists()) edit(); }),
+                    new("EditShellDevice", UiText.Get("Edit"), RoundedIcons.Edit, () => { if (Current() && exists()) edit(false); }),
                     new("DeleteShellDevice", UiText.Get("Delete"), RoundedIcons.Delete, async () =>
                     {
                         if (!Current() || !exists()) return;
@@ -61,8 +86,25 @@ public partial class MainWindow
                 ]);
             }
             more.Click += (_, _) => Menu();
+            var toggle = MaterialControls.Switch("DeviceEnabled", name, enabled, on =>
+            {
+                if (!Current() || !exists()) return Task.FromResult(false);
+                try
+                {
+                    if (!save(on))
+                    {
+                        // Session credentials are deliberately memory-only. Verify in the editor before enabling.
+                        edit(true);
+                        return Task.FromResult(false);
+                    }
+                    RefreshContextUsage();
+                    return Task.FromResult(true);
+                }
+                catch (Exception error) { Notice(UiText.Get(error.Message)); return Task.FromResult(false); }
+            }, fullSize: true);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { toggle, more } };
             var row = Page.Row(protocol == "SSH" ? "SettingsSshDevice" : "SettingsDevice", name,
-                description, ShellDeviceIcons.Devices, Menu, more);
+                description, ShellDeviceIcons.Devices, () => { if (Current() && exists()) edit(false); }, actions);
             row.Padding = new Thickness(16, row.Padding.Top, 6, row.Padding.Bottom);
             var labels = (StackPanel)((Grid)row.Content!).Children[1];
             var title = (TextBlock)labels.Children[0];

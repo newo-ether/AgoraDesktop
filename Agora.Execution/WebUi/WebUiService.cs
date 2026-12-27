@@ -26,7 +26,7 @@ public sealed partial class DesktopRuntime
             {
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref exiting) != 0, this);
                 // Only the real desktop composition root allows LAN binding and OS credentials.
-                return webUi ??= new WebUiService(this, vault is WindowsProviderKeyVault);
+                return webUi ??= new WebUiService(this, vault is ISystemProviderKeyVault);
             }
         }
     }
@@ -70,7 +70,7 @@ public sealed partial class WebUiService
     {
         this.runtime = runtime;
         this.lan = lan;
-        identity = new WebUiIdentity(runtime.Paths.Root, lan ? new WindowsProviderKeyVault("AgoraDesktop.WebUI.") : null, TimeProvider.System);
+        identity = new WebUiIdentity(runtime.Paths.Root, lan ? ExecutionPlatform.Current.CreateVault("AgoraDesktop.WebUI.") : null, TimeProvider.System);
     }
 
     // WebUiController.ANY_HOST: the listener takes every interface, LAN and tailnet alike.

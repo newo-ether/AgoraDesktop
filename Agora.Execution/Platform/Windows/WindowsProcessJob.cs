@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Agora.Execution;
 
 // Kill-on-close owns descendants even after the PowerShell parent has exited.
-internal sealed class WindowsProcessJob : IDisposable
+internal sealed class WindowsProcessJob : IProcessGroup
 {
     private readonly SafeFileHandle handle;
     public WindowsProcessJob()

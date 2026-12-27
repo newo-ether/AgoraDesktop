@@ -93,7 +93,7 @@ internal sealed class HtmlImageSet(string root, Func<StoredMessage[]> visibleRow
         string server = Uri.UnescapeDataString(raw[8..separator]);
         string path = Uri.UnescapeDataString(raw[(separator + 1)..]);
         if (server.Contains('\0') || path.Contains('\0')) return null;
-        if (path.Length < 2 || path[1] != ':') path = "/" + path;
+        if (!path.StartsWith('/') && (path.Length < 2 || path[1] != ':')) path = "/" + path;
         return Key(server, path);
     }
 

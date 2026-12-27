@@ -100,7 +100,7 @@ internal sealed class UserVideoTile : MaterialButton
             using var owned = MessageAttachments.OpenOwned(path, root, video: true);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(12));
-            using var process = WindowsMediaPlayer.Start("ffmpeg", ["-nostdin", "-v", "error",
+            using var process = DesktopMediaPlayer.Start("ffmpeg", ["-nostdin", "-v", "error",
                 "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm,avi",
                 "-i", path, "-frames:v", "1", "-an", "-vf", "scale=320:180:force_original_aspect_ratio=increase,crop=320:180",
                 "-f", "image2pipe", "-vcodec", "png", "pipe:1"]);

@@ -20,7 +20,7 @@ public sealed class ConchTransportTests
     public async Task EncryptedExchangeAuthenticatesBothDirectionsAndNeverReplays(string scenario)
     {
         const string credential = "synthetic-conch-key";
-        using var serverKey = new WindowsX25519();
+        using var serverKey = ExecutionPlatform.Current.NewKeyPair();
         int posts = 0, handshakes = 0;
         using var http = new HttpClient(new Handler(async (request, token) =>
         {

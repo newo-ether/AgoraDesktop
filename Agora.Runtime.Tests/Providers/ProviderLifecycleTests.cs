@@ -160,7 +160,7 @@ public sealed class ProviderLifecycleTests
         var edited = runtime.GetProvider("OpenAI")! with { Name = "Renamed" };
         void Save()
         {
-            using var file = failure == "settings" ? File.Open(paths.Settings, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+            using var file = failure == "settings" ? new BlockSettingsWrite(paths.Settings) : null;
             vault.FailOn = failure switch { "write" => "Renamed", "delete" => "OpenAI", _ => null };
             runtime.SaveProviderDraft("OpenAI", edited, [new("b", "New", "replacement")], "b");
         }

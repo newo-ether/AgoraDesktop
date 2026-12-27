@@ -6,7 +6,7 @@ namespace Agora.Storage;
 public sealed partial class SqliteConversationStore
 {
     private static readonly StringComparer MediaComparer =
-        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        HostFileSystem.Comparer;
     private string MediaDirectory => Path.Combine(Path.GetDirectoryName(connection.DataSource)!, "media");
     private readonly Dictionary<string, HashSet<string>> queuedMedia = new(StringComparer.Ordinal);
     private readonly HashSet<string> activeImports = new(MediaComparer);

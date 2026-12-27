@@ -1,4 +1,18 @@
 <Project>
+  <!-- A development build exercises both implementations. Only the release
+       packagers select one, including in RID-independent project references. -->
+  <PropertyGroup Condition="'$(AgoraPackagePlatform)' == 'Linux'">
+    <DefineConstants>$(DefineConstants);AGORA_LINUX_PACKAGE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AgoraPackagePlatform)' == 'Windows'">
+    <DefineConstants>$(DefineConstants);AGORA_WINDOWS_PACKAGE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AgoraPackagePlatform)' == 'Linux'">
+    <Compile Remove="Platform/Windows/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AgoraPackagePlatform)' == 'Windows'">
+    <Compile Remove="Platform/Linux/**/*.cs" />
+  </ItemGroup>
   <UsingTask TaskName="CheckAgoraSourceSize" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>

@@ -10,7 +10,7 @@ internal sealed class DesktopLifetime : IDisposable
 {
     private readonly MainWindow window;
     private readonly IClassicDesktopStyleApplicationLifetime application;
-    private readonly TrayIconHost tray;
+    private readonly IDisposable tray;
     private TrayMenuWindow? menu;
     private bool exiting;
     private Task? exit;
@@ -20,9 +20,8 @@ internal sealed class DesktopLifetime : IDisposable
         this.window = window;
         this.application = application;
         application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        tray = new TrayIconHost();
-        tray.LeftButton += Restore;
-        tray.RightButton += ShowMenu;
+        tray = DesktopPlatform.Current.CreateTray(new TrayActions(
+            Restore, NewChat, OpenSettings, () => _ = ExitAsync(), ShowMenu));
         window.Closing += (_, e) =>
         {
             if (exiting) return;

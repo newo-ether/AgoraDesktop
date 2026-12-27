@@ -59,10 +59,10 @@ public partial class MainWindow
                         "en" => "Hello from Agora. Your text-to-speech voice is ready to read replies aloud.",
                         _ => Get("Hello from Agora. Your text-to-speech voice is ready to read replies aloud.")
                     };
-                    var audio = await WindowsVoiceAudio.SynthesizeAsync(_runtime, profile, sample, token, previewKey);
+                    var audio = await CallAudio.SynthesizeAsync(_runtime, profile, sample, token, previewKey);
                     token.ThrowIfCancellationRequested();
                     heading.Text = Get("Playing sample");
-                    await WindowsVoiceAudio.PlayAsync(audio, token);
+                    await CallAudio.PlayAsync(audio, token);
                     summary.Text = subtitle;
                 }
                 else
@@ -72,7 +72,7 @@ public partial class MainWindow
                     summary.Text = Get("Tap to stop and transcribe");
                     clock.Restart(); timer.Start();
                     using var pcm = new MemoryStream();
-                    await WindowsVoiceAudio.CaptureAsync(_runtime.ReadVoice(false).InputDevice, frame =>
+                    await CallAudio.CaptureAsync(_runtime.ReadVoice(false).InputDevice, frame =>
                     {
                         pcm.Write(frame);
                         return !stopped.Task.IsCompleted && pcm.Length < VoiceAudio.Rate * 2 * profile.MaxSeconds;
@@ -81,7 +81,7 @@ public partial class MainWindow
                     timer.Stop(); finish = null;
                     heading.Text = Get("Transcribing…");
                     summary.Text = Get("Processing captured audio");
-                    var result = await WindowsVoiceAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token, previewKey);
+                    var result = await CallAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token, previewKey);
                     summary.Text = result.Length == 0 ? Get("No speech recognized") : Get("Result: %1$s").Replace("%1$s", result);
                 }
             }

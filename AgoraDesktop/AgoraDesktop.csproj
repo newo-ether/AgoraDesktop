@@ -17,24 +17,41 @@
     <None Update="Assets/Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets/Apache-2.0.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Agora.Execution/Agora.Execution.csproj" />
-    <PackageReference Include="System.Speech" Version="10.0.0" />
-    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+    <PackageReference Condition="'$(AgoraPackagePlatform)' == 'Linux'" Include="NAudio.Core" Version="2.2.1" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="Markdig" Version="1.4.0" />
+    <InternalsVisibleTo Include="AgoraDesktop.UiTests" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AgoraPackagePlatform)' != 'Linux'">
+    <PackageReference Include="System.Speech" Version="10.0.0" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <!-- Use only the native controller. The SDK's default targets also pull in WPF and WinForms. -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" GeneratePathProperty="true"
                       ExcludeAssets="all" PrivateAssets="all" />
     <Reference Include="Microsoft.Web.WebView2.Core" HintPath="$(PkgMicrosoft_Web_WebView2)/lib_manual/netcoreapp3.0/Microsoft.Web.WebView2.Core.dll" />
-    <InternalsVisibleTo Include="AgoraDesktop.UiTests" />
     <None Condition="'$(RuntimeIdentifier)' == ''" Include="$(PkgMicrosoft_Web_WebView2)/runtimes/**/WebView2Loader.dll"
           Link="runtimes/%(RecursiveDir)WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Condition="$(RuntimeIdentifier.StartsWith('win-'))"
           Include="$(PkgMicrosoft_Web_WebView2)/runtimes/$(RuntimeIdentifier)/native/WebView2Loader.dll"
           Link="runtimes/$(RuntimeIdentifier)/native/WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="CSharpMath.Avalonia" Version="1.0.0-pre.2" />
     <PackageReference Include="Avalonia" Version="12.1.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.2" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.2" />
   </ItemGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <LinuxNativeDir Condition="'$(LinuxNativeDir)' == ''">$(MSBuildProjectDirectory)/obj/native/$(Configuration)/$(RuntimeIdentifier)</LinuxNativeDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LinuxNativeDir)' != ''">
+    <None Include="$(LinuxNativeDir)/agora-controls" Link="agora-controls" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(LinuxNativeDir)/agora-preview" Link="agora-preview" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(LinuxNativeDir)/agora-screencast" Link="agora-screencast" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildLinuxNative" BeforeTargets="PrepareForBuild" Condition="'$(LinuxNativeDir)' != '' and '$(PrebuiltLinuxNative)' != 'true'"
+          Inputs="Platform/Linux/Native/controls.c;Platform/Linux/Native/preview-policy.h;Platform/Linux/Native/preview.c;Platform/Linux/Native/screencast.c;Platform/Linux/Native/build.sh" Outputs="$(LinuxNativeDir)/agora-preview;$(LinuxNativeDir)/agora-screencast;$(LinuxNativeDir)/agora-controls">
+    <Exec Command="sh Platform/Linux/Native/build.sh &quot;$(LinuxNativeDir)&quot;" />
+  </Target>
 </Project>

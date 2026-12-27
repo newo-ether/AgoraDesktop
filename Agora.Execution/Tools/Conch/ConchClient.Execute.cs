@@ -21,7 +21,7 @@ public sealed partial class ConchClient
         cancellation.CancelAfter(TimeSpan.FromMilliseconds(timeout + 30000));
         token = cancellation.Token;
         var peer = await HandshakeAsync(token).ConfigureAwait(false);
-        using var pair = new WindowsX25519();
+        using var pair = ExecutionPlatform.Current.NewKeyPair();
         var key = ConchCrypto.SessionKey(pair.Derive(peer));
         try
         {

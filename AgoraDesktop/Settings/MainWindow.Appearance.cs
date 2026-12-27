@@ -49,7 +49,7 @@ public partial class MainWindow
         Color Alpha(Color color, double opacity) => Color.FromArgb((byte)Math.Round(255 * opacity), color.R, color.G, color.B);
         Color Mix(Color color, Color background, double ratio) => Color.FromRgb((byte)Math.Round(color.R * ratio + background.R * (1 - ratio)),
             (byte)Math.Round(color.G * ratio + background.G * (1 - ratio)), (byte)Math.Round(color.B * ratio + background.B * (1 - ratio)));
-        WindowsFrame.ApplyCaption(this, surface);
+        DesktopPlatform.Current.SetCaption(this, surface);
         Brush("Surface", surface); Resources["SurfaceColor"] = surface;
         Brush("OnError", dark ? Color.Parse("#690005") : Colors.White);
         Brush("ErrorContainer", Color.Parse(dark ? "#93000A" : "#FFDAD6"));

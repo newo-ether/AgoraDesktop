@@ -7,7 +7,7 @@ using Renci.SshNet;
 
 namespace Agora.Execution;
 
-// The same bounded text operations serve Windows and SFTP. Conch owns remote edits and searches.
+// The same bounded text operations serve local disks and SFTP. Conch owns remote edits and searches.
 internal sealed partial class ShellFiles(SftpClient? sftp = null)
 {
     internal const int MiB = 1048576;
@@ -67,8 +67,7 @@ internal sealed partial class ShellFiles(SftpClient? sftp = null)
 
     internal static string LocalPath(string path)
     {
-        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.StartsWith("//") ||
-            (OperatingSystem.IsWindows() && path.AsSpan(2).Contains(':')))
+        if (!ExecutionPlatform.Current.IsLocalDiskPath(path))
             throw new ArgumentException("Choose an absolute local disk path.");
         return Path.GetFullPath(path);
     }
@@ -139,7 +138,7 @@ internal sealed partial class ShellFiles(SftpClient? sftp = null)
         bool staged = false;
         try
         {
-            using (Stream output = sftp is null ? File.Open(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None) :
+            using (Stream output = sftp is null ? ExecutionPlatform.Current.CreateStage(stage) :
                 sftp.Open(stage, FileMode.CreateNew, FileAccess.Write))
             {
                 staged = true;
@@ -155,8 +154,7 @@ internal sealed partial class ShellFiles(SftpClient? sftp = null)
             token.ThrowIfCancellationRequested();
             if (sftp is null)
             {
-                if (present && OperatingSystem.IsWindows()) File.Replace(stage, path, null);
-                else File.Move(stage, path, present);
+                ExecutionPlatform.Current.CommitFile(stage, path, present);
             }
             else
             {
