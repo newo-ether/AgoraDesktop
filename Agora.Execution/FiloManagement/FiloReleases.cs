@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -5,6 +6,33 @@ using System.Text.RegularExpressions;
 namespace Agora.Execution.FiloManagement;
 
 internal sealed record FiloRelease(string Version, string Revision);
+
+/// <summary>The public release endpoint declined a request until the indicated time.</summary>
+public sealed class FiloRateLimitException : HttpRequestException
+{
+    public DateTimeOffset RetryAt { get; }
+
+    internal FiloRateLimitException(HttpStatusCode status, DateTimeOffset retryAt)
+        : base("GitHub is temporarily limiting requests.", null, status) => RetryAt = retryAt;
+
+    internal static void Check(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)) return;
+        var headers = response.Headers;
+        var retry = headers.RetryAfter;
+        bool exhausted = headers.TryGetValues("X-RateLimit-Remaining", out var values) && values.Contains("0");
+        if (!exhausted && retry == null && response.StatusCode != HttpStatusCode.TooManyRequests) return;
+
+        // A secondary limit can have a Retry-After even with plenty of primary quota left.
+        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset? after = retry?.Date;
+        if (retry?.Delta is { } delay) after = now + delay;
+        if (after == null && exhausted && headers.TryGetValues("X-RateLimit-Reset", out var resets) &&
+            long.TryParse(resets.FirstOrDefault(), out var seconds) && seconds is > 0 and <= 253402300799)
+            after = DateTimeOffset.FromUnixTimeSeconds(seconds);
+        throw new FiloRateLimitException(response.StatusCode, after > now ? after.Value : now.AddMinutes(1));
+    }
+}
 
 // Use the application's normal proxy-aware transport. Never upload an installed
 // revision, client list, pairing information or native user identity to check a release.
@@ -72,6 +100,7 @@ internal sealed class FiloReleases(HttpClient http)
                 uri = new Uri(uri, next);
                 continue;
             }
+            FiloRateLimitException.Check(response);
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException();
             using var result = new MemoryStream();

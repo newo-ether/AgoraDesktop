@@ -15,6 +15,7 @@ internal sealed partial class WindowTests
         private static readonly string Second = new('b', 40);
         public TaskCompletionSource Initial { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Commands;
+        public DateTimeOffset? RetryAt;
         public FiloStatus Status = new(FiloState.NotInstalled, "", []);
         public async Task<FiloStatus> StatusAsync(CancellationToken token)
         {
@@ -23,6 +24,8 @@ internal sealed partial class WindowTests
         }
         public Task<FiloPlan?> PrepareAsync(FiloStatus expected, FiloAction action, CancellationToken token)
         {
+            if (action == FiloAction.Upgrade && RetryAt is { } retry)
+                throw new FiloRateLimitException(System.Net.HttpStatusCode.TooManyRequests, retry);
             string revision = action switch
             {
                 FiloAction.Install => First, FiloAction.Upgrade => Second, _ => expected.Revision
@@ -92,6 +95,9 @@ internal sealed partial class WindowTests
         service.Initial.SetResult();
         await Next("FiloInstall");
         await ButtonAsync("ApplyFilo");
+        Check(Lookup<Border>("FiloStatus") != null && Lookup<Button>("FiloInstall") != null
+            && Lookup<WebCircularProgress>("FiloActionProgress")?.IsEffectivelyVisible != true,
+            "installation dialog keeps the status page behind it without a spinner");
         var boxes = Find<WebPageDialog>("PageDialogLayer").GetVisualDescendants().OfType<MaterialCheckBox>().ToArray();
         var administrator = boxes.Single(x => (string?)x.Tag == "opencode-admin");
         Check(administrator.IsChecked == false && administrator.Content?.ToString()?.Contains("Admin", StringComparison.Ordinal) == true,
@@ -121,6 +127,16 @@ internal sealed partial class WindowTests
         Check(key.Text?.Length == 64 && key.Bounds.Width < window.Bounds.Width, "pairing value fits the protected dialog");
         Click("CloseFiloPairing");
         await UntilAsync(() => key.Text == "" && Lookup<Control>("FiloToken") == null, "pairing cleared on dismissal");
+        var retry = DateTimeOffset.Now.AddMinutes(3);
+        service.RetryAt = retry;
+        await Next("FiloUpgrade");
+        await UntilAsync(() => Lookup<Border>("FiloNotice") is { IsLoaded: true }, "quota notice");
+        var text = Find<Border>("FiloNotice").GetVisualDescendants().OfType<TextBlock>()
+            .Select(x => x.Text).First(s => s?.Contains("GitHub", StringComparison.Ordinal) == true);
+        Check(text!.Contains(retry.ToString("G", System.Globalization.CultureInfo.CurrentCulture), StringComparison.Ordinal)
+            && service.Status.State == FiloState.Running && Lookup<Button>("FiloRestart") != null,
+            "rate limit shows local retry time and keeps service controls");
+        service.RetryAt = null;
         await Next("FiloUpgrade");
         await Next("ApplyFilo");
         await Next("FiloRestart");

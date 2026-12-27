@@ -100,6 +100,79 @@ public sealed class FiloManagerTests
     }
 
     [Fact]
+    public async Task ExhaustedGithubQuotaPausesOnlyNetworkChecks()
+    {
+        var retry = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300);
+        var driver = new FakeDriver { Live = new(FiloState.Running, Current, Apps) };
+        int requests = 0;
+        var manager = new FiloManager(driver, () => new HttpClient(new Client(_ =>
+        {
+            requests++;
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden);
+            response.Headers.Add("X-RateLimit-Remaining", "0");
+            response.Headers.Add("X-RateLimit-Reset", retry.ToUnixTimeSeconds().ToString());
+            return response;
+        })));
+
+        for (int i = 0; i < 2; i++)
+        {
+            var error = await Assert.ThrowsAsync<FiloRateLimitException>(() =>
+                manager.PrepareAsync(driver.Live, FiloAction.Upgrade, Token));
+            Assert.Equal(retry, error.RetryAt);
+        }
+        Assert.Equal(1, requests);
+        Assert.Equal(0, driver.Writes);
+        Assert.NotNull(await manager.PrepareAsync(driver.Live, FiloAction.Restart, Token));
+        driver.Live = driver.Live with { Revision = Previous };
+        var local = await manager.PrepareAsync(driver.Live, FiloAction.Upgrade, Token);
+        Assert.Equal(Current, local?.Target);
+        Assert.Equal(1, requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task ExplicitRetryTimeWinsOverPrimaryReset(HttpStatusCode status)
+    {
+        var retry = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 90);
+        using var client = new HttpClient(new Client(_ =>
+        {
+            var response = new HttpResponseMessage(status);
+            response.Headers.RetryAfter = new(retry);
+            response.Headers.Add("X-RateLimit-Remaining", "0");
+            response.Headers.Add("X-RateLimit-Reset", retry.AddHours(1).ToUnixTimeSeconds().ToString());
+            return response;
+        }));
+        var error = await Assert.ThrowsAsync<FiloRateLimitException>(() => new FiloReleases(client).LatestAsync(Token));
+        Assert.Equal(retry, error.RetryAt);
+    }
+
+    [Theory]
+    [InlineData(45, 45)]
+    [InlineData(null, 60)]
+    public async Task SecondaryLimitUsesRequestedDelayOrOneMinute(int? seconds, int expectedWait)
+    {
+        using var client = new HttpClient(new Client(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            if (seconds.HasValue) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds.Value));
+            response.Headers.Add("X-RateLimit-Remaining", "10");
+            return response;
+        }));
+        var start = DateTimeOffset.UtcNow;
+        var error = await Assert.ThrowsAsync<FiloRateLimitException>(() => new FiloReleases(client).LatestAsync(Token));
+        Assert.InRange(error.RetryAt, start.AddSeconds(expectedWait), DateTimeOffset.UtcNow.AddSeconds(expectedWait));
+    }
+
+    [Fact]
+    public async Task PlainForbiddenIsNotQuotaExhaustion()
+    {
+        using var client = new HttpClient(new Client(_ => new(HttpStatusCode.Forbidden)));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => new FiloReleases(client).LatestAsync(Token));
+        Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
+    }
+
+    [Fact]
     public async Task GithubRedirectsAndChecksumsAreVerifiedBeforeExecution()
     {
         int calls = 0;

@@ -18368,6 +18368,19 @@
     "ar": "أُلغيت العملية.",
     "vi": "Đã hủy thao tác."
   },
+  "GitHub is limiting requests. Try again after %1$s.": {
+    "zh": "GitHub 请求次数已达上限。请在 %1$s 后重试。",
+    "zh-Hant": "GitHub 請求次數已達上限。請在 %1$s 後再試。",
+    "es": "GitHub está limitando las solicitudes. Vuelve a intentarlo después de las %1$s.",
+    "fr": "GitHub limite les requêtes. Réessayez après %1$s.",
+    "de": "GitHub begrenzt die Anfragen. Versuche es nach %1$s erneut.",
+    "ru": "GitHub ограничил число запросов. Повторите попытку после %1$s.",
+    "pt-BR": "O GitHub está limitando as solicitações. Tente novamente após %1$s.",
+    "ja": "GitHub のリクエスト制限に達しました。%1$s 以降にもう一度お試しください。",
+    "ko": "GitHub 요청 한도에 도달했습니다. %1$s 이후에 다시 시도하세요.",
+    "ar": "وصلت إلى الحد الأقصى لطلبات GitHub. حاول مرة أخرى بعد %1$s.",
+    "vi": "GitHub đang giới hạn số yêu cầu. Hãy thử lại sau %1$s."
+  },
   "Could not complete the Filo operation. Refresh and try again.": {
     "zh": "Filo 操作未完成，请刷新后重试。",
     "zh-Hant": "Filo 操作未完成，請重新整理後再試。",

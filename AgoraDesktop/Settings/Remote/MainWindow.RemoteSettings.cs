@@ -35,9 +35,14 @@ public partial class MainWindow
         var cancel = _remoteLifetime.Token;
         var manager = RemoteServiceManager ??= new FiloManager(_runtime);
         var body = page.Body;
-        bool busy = false;
         FiloStatus? status = null;
         bool Current() => !cancel.IsCancellationRequested && ReferenceEquals(page, _settingsPage);
+
+        Button CommandRow(string name, string title, string summary, string icon, FiloAction? action = null, bool pair = false)
+        {
+            var activity = new Border { IsVisible = false };
+            return Page.Row(name, title, summary, icon, () => _ = RunAsync(activity, action, pair), activity);
+        }
 
         void Show(string? notice = null)
         {
@@ -62,13 +67,13 @@ public partial class MainWindow
                     detail += " · " + status.ShortRevision + (status.Modified ? " · " + Get("Local build") : "");
                 rows.Add(Page.Information("FiloStatus", "Filo", detail, RoundedIcons.Cloud));
             }
-            rows.Add(Page.Row("FiloRefresh", Get("Refresh"), "", RoundedIcons.Refresh, () => _ = RunAsync()));
+            rows.Add(CommandRow("FiloRefresh", Get("Refresh"), "", RoundedIcons.Refresh));
             body.Children.Add(Page.Group(null, rows.ToArray()));
             if (notice != null) body.Children.Add(Page.Group(null,
-                Page.Information("FiloNotice", Get(notice), "", RoundedIcons.Info)));
+                Page.Information("FiloNotice", notice, "", RoundedIcons.Info)));
 
             Control Action(FiloAction action, string icon, string summary = "") =>
-                Page.Row("Filo" + action, Get(FiloTitle(action)), summary, icon, () => _ = RunAsync(action));
+                CommandRow("Filo" + action, Get(FiloTitle(action)), summary, icon, action);
             if (status?.State == FiloState.NotInstalled)
             {
                 body.Children.Add(Page.Group("Installation",
@@ -82,8 +87,8 @@ public partial class MainWindow
                     string.Join(" · ", status.Clients.Select(ClientLabel))));
             if (status.State == FiloState.Running)
             {
-                operations.Add(Page.Row("FiloPair", Get("Pair a device"), Get("Show the address and access token."),
-                    RoundedIcons.Link, () => _ = RunAsync(pair: true)));
+                operations.Add(CommandRow("FiloPair", Get("Pair a device"), Get("Show the address and access token."),
+                    RoundedIcons.Link, pair: true));
                 operations.Add(Action(FiloAction.Restart, RoundedIcons.Refresh));
                 operations.Add(Action(FiloAction.Stop, RoundedIcons.StopCircle));
             }
@@ -97,16 +102,22 @@ public partial class MainWindow
             if (install.Count != 0) body.Children.Add(Page.Group("Installation", install.ToArray()));
         }
 
-        async Task RunAsync(FiloAction? action = null, bool pair = false)
+        async Task RunAsync(Border? activity = null, FiloAction? action = null, bool pair = false)
         {
-            if (!Current() || busy || _pageDialog != null) return;
-            busy = true;
+            if (!Current() || !body.IsEnabled || _pageDialog != null) return;
+            body.IsEnabled = false;
             string? notice = null;
-            body.Children.Clear();
-            body.Children.Add(new WebCircularProgress(32, 3, ReducedMotion)
+            // Only initial discovery has no rows. Keep the page behind a confirmation stable.
+            if (activity == null)
+                body.Children.Add(new WebCircularProgress(32, 3, ReducedMotion)
+                {
+                    Name = "FiloProgress", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 32)
+                });
+            else
             {
-                Name = "FiloProgress", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 32)
-            });
+                activity.Child = new WebCircularProgress(20, 2, ReducedMotion) { Name = "FiloActionProgress" };
+                activity.IsVisible = true;
+            }
             try
             {
                 if (_remoteChange is { IsCompleted: false } change)
@@ -115,18 +126,25 @@ public partial class MainWindow
                 if (status != null && pair)
                 {
                     var pairing = await manager.PairAsync(status, cancel);
-                    if (Current()) await ShowFiloPairingAsync(pairing, cancel);
+                    if (!Current()) return;
+                    activity!.IsVisible = false;
+                    await ShowFiloPairingAsync(pairing, cancel);
                 }
                 else if (status != null && action.HasValue)
                 {
                     var plan = await manager.PrepareAsync(status, action.Value, cancel);
                     if (!Current()) return;
-                    if (plan == null) notice = "No newer compatible Filo version is available.";
-                    else if (await ConfirmFiloAsync(plan) is { } selected && Current())
+                    if (plan == null) notice = Get("No newer compatible Filo version is available.");
+                    else
                     {
-                        var pending = _remoteChange = manager.ApplyAsync(plan, selected);
-                        status = await pending;
-                        return;
+                        activity!.IsVisible = false;
+                        if (await ConfirmFiloAsync(plan) is { } selected && Current())
+                        {
+                            activity.IsVisible = true;
+                            var pending = _remoteChange = manager.ApplyAsync(plan, selected);
+                            status = await pending;
+                            return;
+                        }
                     }
                 }
                 status = await manager.StatusAsync(cancel);
@@ -134,8 +152,13 @@ public partial class MainWindow
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             catch (Exception error)
             {
-                notice = error is OperationCanceledException ? "Operation cancelled." :
-                    "Could not complete the Filo operation. Refresh and try again.";
+                notice = error switch
+                {
+                    FiloRateLimitException limit => UiText.Format("GitHub is limiting requests. Try again after %1$s.",
+                        limit.RetryAt.ToLocalTime().ToString("G", System.Globalization.CultureInfo.CurrentCulture)),
+                    OperationCanceledException => Get("Operation cancelled."),
+                    _ => Get("Could not complete the Filo operation. Refresh and try again.")
+                };
                 status = null;
                 if (Current())
                 {
@@ -145,8 +168,11 @@ public partial class MainWindow
             }
             finally
             {
-                busy = false;
-                if (Current()) Show(notice);
+                if (Current())
+                {
+                    body.IsEnabled = true;
+                    Show(notice);
+                }
             }
         }
         _ = RunAsync();

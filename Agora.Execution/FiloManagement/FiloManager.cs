@@ -95,6 +95,8 @@ public sealed class FiloManager : IFiloManager
     private readonly FiloDriver driver;
     private readonly Func<HttpClient> transport;
     private readonly SemaphoreSlim mutation = new(1, 1);
+    private sealed record ReleaseLimit(HttpStatusCode Status, DateTimeOffset RetryAt);
+    private volatile ReleaseLimit? releaseLimit;
 
     public FiloManager(DesktopRuntime runtime)
         : this(ExecutionPlatform.Current.FiloDriver, () => runtime.CreateNetworkClient(publicOnly: true)) { }
@@ -127,6 +129,21 @@ public sealed class FiloManager : IFiloManager
     {
         var bundled = await driver.BundledAsync(cancel).ConfigureAwait(false);
         if (bundled != null && (!current.Installed || bundled.Ancestors.Contains(current.Revision))) return bundled;
+        if (releaseLimit is { } limit && limit.RetryAt > DateTimeOffset.UtcNow)
+            throw new FiloRateLimitException(limit.Status, limit.RetryAt);
+        try
+        {
+            return await PublishedAsync(current, bundled, cancel).ConfigureAwait(false);
+        }
+        catch (FiloRateLimitException error)
+        {
+            releaseLimit = new(error.StatusCode!.Value, error.RetryAt);
+            throw;
+        }
+    }
+
+    private async Task<FiloPayload?> PublishedAsync(FiloStatus current, FiloPayload? bundled, CancellationToken cancel)
+    {
         using var client = transport();
         var releases = new FiloReleases(client);
         var release = await releases.LatestAsync(cancel).ConfigureAwait(false);
