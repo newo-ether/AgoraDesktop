@@ -60,6 +60,8 @@ internal sealed partial class WindowTests
                     window.Width = width;
                 }
                 await tests.NewChatAsync();
+                await tests.CheckQueueMotionAsync();
+                await tests.NewChatAsync();
                 await tests.CheckLivePlanAsync();
             }
             finally { window.Close(); }
@@ -83,6 +85,7 @@ internal sealed partial class WindowTests
             INSERT INTO runs VALUES('c','child',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
             INSERT INTO messages VALUES('parent-user','parent',NULL,'p',0,NULL,0,4,1,NULL,'{"text":"Parent question"}');
             INSERT INTO messages VALUES('child-user','child',NULL,'c',0,NULL,0,4,1,NULL,'{"text":"Child task"}');
+            INSERT INTO messages VALUES('child-answer','child','child-user','c',1,NULL,1,4,2,NULL,'{"text":"Child reply"}');
             INSERT INTO runs VALUES('turn','long',NULL,2,0,1,2,NULL,2,0,NULL,'{}');
             INSERT INTO messages VALUES('r0','long',NULL,'turn',0,NULL,0,4,1,NULL,'{"text":"Beginning"}');
             """;
@@ -348,9 +351,18 @@ internal sealed partial class WindowTests
         Check(selection.IsAttachedToVisualTree() && selection.SelectedText.Contains("Message 3:"),
             "selected text stays attached outside the viewport");
         selection.SelectionEnd = selection.SelectionStart;
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
+        // The compositor can retain an entire outgoing batch through its pending frame.
+        // Allow those callbacks to drain without relaxing the collection threshold.
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            if (observed.Count(r => r.IsAlive) < observed.Length / 2) break;
+            Console.WriteLine($"Tail after GC {attempt + 1}: {observed.Count(r => r.IsAlive)} alive, " +
+                $"{observed.Count(r => r.Target is WebMessageEntrance { Parent: not null })} still parented");
+            await Task.Delay(100);
+        }
         Console.WriteLine($"Long turn released {observed.Count(r => !r.IsAlive)}/{observed.Length} sampled visual trees");
         Check(observed.Length > 2 && observed.Count(r => r.IsAlive) < observed.Length / 2,
             "detached tail visual trees are collectible");
@@ -387,8 +399,28 @@ internal sealed partial class WindowTests
         await UntilAsync(() => scroll.Extent.Height > 1500 && Bottom(), "regeneration follows new content");
         await response.FinishAsync("Settled.");
         await UntilAsync(() => Lookup<Button>("PreviousBranch") is { IsEffectivelyEnabled: true }, "previous branch enabled");
-        Click("PreviousBranch");
-        await UntilAsync(() => scroll.IsEffectivelyEnabled && Visible("r0") && Visible("r1") &&
-            Row("r300") != null && Row("r120") == null, "return to the long branch positions its user anchor");
+        var cover = Find<WebConversationCover>("ConversationCover");
+        var edges = new List<bool>();
+        void Edge() => edges.Add(cover.Active);
+        double peak = 0;
+        void Observe(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == Visual.OpacityProperty) peak = Math.Max(peak, cover.Opacity);
+        }
+        cover.Changed += Edge;
+        cover.PropertyChanged += Observe;
+        try
+        {
+            Click("PreviousBranch");
+            await UntilAsync(() => !cover.Active && scroll.IsEffectivelyEnabled && Visible("r0") && Visible("r1") &&
+                Row("r300") != null && Row("r120") == null, "return to the long branch positions its user anchor");
+            Check(edges.SequenceEqual([true, false]) && peak >= .999 && !cover.IsVisible,
+                "sibling switch has one fully opaque cover through the long branch layout");
+        }
+        finally
+        {
+            cover.Changed -= Edge;
+            cover.PropertyChanged -= Observe;
+        }
     }
 }

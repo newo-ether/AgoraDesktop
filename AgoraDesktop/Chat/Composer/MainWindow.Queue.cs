@@ -2,8 +2,6 @@ using System;
 using System.Linq;
 using Agora.Execution;
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -15,7 +13,6 @@ public partial class MainWindow
 {
     private ConversationRuntime? _queueOwner;
     private QueuedMessage[] _queued = [];
-    private StackPanel? _currentQueue;
     private long _queueRevision;
     private Exception? _lastQueueError;
 
@@ -26,10 +23,7 @@ public partial class MainWindow
         _queueRevision++;
         _lastQueueError = null;
         _queued = [];
-        _currentQueue = null;
-        QueueHost.Children.Clear();
-        QueueHost.Transitions = null;
-        QueueHost.Height = 0;
+        QueueHost.Reset();
     }
 
     private void ObserveQueue()
@@ -68,75 +62,68 @@ public partial class MainWindow
 
     private void ShowQueue(ConversationRuntime owner)
     {
-        if (_currentQueue is { } old)
+        var stack = QueueHost.Present(_queued.Select(item => item.Id).ToArray());
+        if (stack == null) return;
+        for (int i = 0; i < _queued.Length; i++)
         {
-            old.IsHitTestVisible = old.IsEnabled = false;
-            AutomationProperties.SetAccessibilityView(old, AccessibilityView.Raw);
-            FadeQueue(old, false);
-        }
-        _currentQueue = null;
-        QueueHost.Transitions = ReducedMotion ? null : new Transitions
-        {
-            new DoubleTransition { Property = HeightProperty, Duration = TimeSpan.FromMilliseconds(220),
-                Easing = MotionClock.Standard }
-        };
-        QueueHost.Height = _queued.Length * 44;
-        if (_queued.Length == 0) return;
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0 };
-        _currentQueue = stack;
-        foreach (var item in _queued)
-        {
-            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,36") };
-            var label = new TextBlock { Text = item.Text.ReplaceLineEndings(" "), FontSize = 13, LineHeight = 18, LetterSpacing = 0.1,
-                VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis };
-            label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSelection"));
-            grid.Children.Add(label);
-            if (item.AttachmentCount > 0)
+            var item = _queued[i];
+            if (i == stack.Children.Count)
             {
-                var attachments = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(0,0,4,0),
-                    VerticalAlignment = VerticalAlignment.Center };
-                var clip = new WebIcon { Width = 14, Height = 14, Data = StreamGeometry.Parse(AttachGeometry) };
-                var count = new TextBlock { Text = item.AttachmentCount.ToString(), FontSize = 11, LineHeight = 15,
-                    LetterSpacing = 0.5, FontWeight = FontWeight.Medium };
-                clip.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("OnSelection"));
-                count.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSelection"));
-                attachments.Children.Add(clip); attachments.Children.Add(count);
-                Grid.SetColumn(attachments, 1); grid.Children.Add(attachments);
+                var row = new QueueRow(this);
+                row.Remove.Click += async (_, _) =>
+                {
+                    if (owner != _queueOwner || stack != QueueHost.Current) return;
+                    try { await owner.RemoveQueuedAsync(item.Id); }
+                    catch (ObjectDisposedException) { }
+                };
+                stack.Children.Add(row);
             }
-            var remove = SettingsControls.Action(WebChatIcons.Close, "Remove");
-            remove.Name = "RemoveQueued"; remove.Width = remove.Height = 36;
-            remove.Content = ChatIcon(WebChatIcons.Close, 18);
-            remove.Bind(ForegroundProperty, this.GetResourceObservable("OnSelection"));
-            remove.Click += async (_, _) =>
-            {
-                if (owner != _queueOwner || stack != _currentQueue) return;
-                try { await owner.RemoveQueuedAsync(item.Id); }
-                catch (ObjectDisposedException) { }
-            };
-            Grid.SetColumn(remove, 2); grid.Children.Add(remove);
-            var row = new Border { Name = "QueuedMessage", Height = 40, CornerRadius = new CornerRadius(20),
-                Margin = new Thickness(0,0,0,4), Padding = new Thickness(16,0,4,0), Child = grid };
-            row.Bind(BackgroundProperty, this.GetResourceObservable("Selection"));
-            stack.Children.Add(row);
+            ((QueueRow)stack.Children[i]).Update(item);
         }
-        QueueHost.Children.Add(stack);
-        FadeQueue(stack, true);
     }
 
-    private void FadeQueue(StackPanel panel, bool enter)
+    private sealed class QueueRow : Border
     {
-        double from = panel.Opacity;
-        var started = System.Diagnostics.Stopwatch.StartNew();
-        FrameTimer? fade = null;
-        fade = new FrameTimer(this, () =>
+        private readonly TextBlock _label = new() { FontSize = 13, LineHeight = 18, LetterSpacing = 0.1,
+            VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly StackPanel _attachments = new() { Orientation = Orientation.Horizontal, Spacing = 2,
+            Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _count = new() { FontSize = 11, LineHeight = 15, LetterSpacing = 0.5, FontWeight = FontWeight.Medium };
+        internal readonly Button Remove = SettingsControls.Action(WebChatIcons.Close, "Remove");
+
+        public QueueRow(MainWindow window)
         {
-            if (panel.Parent != QueueHost || (enter && panel != _currentQueue)) { fade!.Stop(); return; }
-            double progress = Math.Min(1, started.Elapsed.TotalMilliseconds / (enter ? 180 : 140));
-            panel.Opacity = from + ((enter ? 1 : 0) - from) * progress;
-            if (progress < 1) return;
-            fade!.Stop();
-            if (!enter) QueueHost.Children.Remove(panel);
-        });
-        fade.Start();
+            Name = "QueuedMessage";
+            Height = 40;
+            CornerRadius = new CornerRadius(20);
+            Margin = new Thickness(0, 0, 0, 4);
+            Padding = new Thickness(16, 0, 4, 0);
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,36") };
+            var clip = new WebIcon { Width = 14, Height = 14, Data = StreamGeometry.Parse(AttachGeometry) };
+            _attachments.Children.Add(clip);
+            _attachments.Children.Add(_count);
+            Remove.Name = "RemoveQueued";
+            Remove.Width = Remove.Height = 36;
+            Remove.Content = ChatIcon(WebChatIcons.Close, 18);
+            Grid.SetColumn(_attachments, 1);
+            Grid.SetColumn(Remove, 2);
+            grid.Children.Add(_label);
+            grid.Children.Add(_attachments);
+            grid.Children.Add(Remove);
+            Child = grid;
+            var foreground = window.GetResourceObservable("OnSelection");
+            _label.Bind(TextBlock.ForegroundProperty, foreground);
+            clip.Bind(WebIcon.ForegroundProperty, foreground);
+            _count.Bind(TextBlock.ForegroundProperty, foreground);
+            Remove.Bind(ForegroundProperty, foreground);
+            this.Bind(BackgroundProperty, window.GetResourceObservable("Selection"));
+        }
+
+        public void Update(QueuedMessage item)
+        {
+            _label.Text = item.Text.ReplaceLineEndings(" ");
+            _attachments.IsVisible = item.AttachmentCount > 0;
+            _count.Text = item.AttachmentCount.ToString();
+        }
     }
 }

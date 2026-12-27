@@ -48,6 +48,17 @@ together only while idle. Draft choices take effect on the first request and are
 stored only with the admitted conversation. Publish context parts and the Compact
 reserve policy from one native estimate, including while reusing a running sample.
 
+Idle subagent message actions use the selected child graph and mailbox. A parent's
+automatic delivery acknowledgement must preserve issued action revisions. Changes to
+the selected path, content or settings invalidate them. Return the selected native
+anchor for sibling switches, including branches with later tool or reply rows.
+
+The queue follows Compose ComposerStatusColumn. Key the stack by ordered message
+IDs, keep the rows at full height against the composer and cross-fade old and new
+stacks in 140 ms out and 180 ms in. Resize over 220 ms with FastOutSlowIn, retarget
+from the current height on interruption and snap size only under reduced motion.
+Expose attachment counts, never paths, in queued summaries.
+
 ## Source size
 
 Keep each handwritten C# and AXAML file, including tests, at or below 800 physical
