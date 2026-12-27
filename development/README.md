@@ -2,6 +2,14 @@
 
 Status: initial scope approved on 2026-10-15; active delivery goal amended at 23:38.
 
+## Windows and Linux
+
+[Desktop platforms and Linux packaging](linux-desktop.md) defines the current
+host boundary, setup targets and acceptance checks. This scope supersedes the
+Windows-only assumptions in earlier milestones below. Keep platform services in
+their owning project's platform directory. Resolve behavior at construction,
+including UI controls, instead of scattering operating system checks in features.
+
 ## Cross-device product design
 
 [CRDT conversation sync and Dispatch](crdt-sync.md) defines the first-edition

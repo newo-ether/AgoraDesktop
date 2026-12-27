@@ -3,32 +3,40 @@
 
 # Agora Desktop
 
-**Continue a chat between Windows and Android. Give one AI agent shell access to multiple machines.**
+**Continue a chat between your desktop and Android. Give one AI agent shell access to multiple machines.**
 
-[**Download for Windows x64**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Getting started](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora)
+[**Download for Windows x64**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Linux packages](#package-linux-x64-or-arm64) · [Getting started](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora)
 
 </div>
 
 ![Agora Desktop in dark mode showing an example conversation about comparing models](docs/images/chat.png)
 
-Agora Desktop is an open-source AI client for Windows. Your conversations live on your PC. Use your own provider or model server, with or without a phone.
+Agora Desktop is an open-source AI client for Windows and Linux. Your conversations live on your PC. Use your own provider or model server, with or without a phone.
 
 | What you want to do | Where to start |
 | --- | --- |
-| Pick up a chat from your phone on Windows, including its branches, files and tool history. Switch models and keep going. | [Cross-device sync](#cross-device-sync) |
+| Pick up a chat from your phone on your PC, including its branches, files and tool history. Switch models and keep going. | [Cross-device sync](#cross-device-sync) |
 | Ask one agent to run tests on your PC, compare the output with a Linux build host and copy a report to your file server. | [Multi-device shell access](#multi-device-shell-access) |
 | Let an agent operate Android apps on a separate screen with Shizuku. Requires the F-Droid or GitHub build. | [Phone Use on Android](https://github.com/newo-ether/Agora#phone-use) |
-| Follow a native Codex or Claude Code session from your phone and send a follow-up where the session permits it. | [Remote sessions on Android](https://github.com/newo-ether/Agora#remote-codex-and-claude-code-sessions) |
-
-**Pairing does not grant shell access.** Phone Use and Remote are features of the Android app. For native coding sessions, install [Filo](https://github.com/newo-ether/filo) on the computer running Codex or Claude. Agora Desktop is not required for that connection.
+| Continue a native Agora Desktop or coding agent session from Android. | [Remote](#remote) |
 
 [Conversations](#conversations-and-context) · [Agent tools](#agent-tools) · [Voice and media](#voice-and-media) · [Browser access](#browser-access) · [Data and privacy](#data-and-privacy)
 
+**Device Sync keeps a copy on each device.** To control a conversation running on this computer instead, use **Remote**.
+
+## Remote
+
+1. Open **Settings → Remote** on the computer. Install [Filo](https://github.com/newo-ether/filo), select **Agora Desktop** and any other clients you use, then confirm. You can change the selection, check for updates or stop the service here.
+2. Pair the phone in **Remote** on Android. Keep the pairing code private. A paired phone can send messages and approve tools with the permissions of the original session.
+3. Start your client as usual. Open the computer in Remote and select the client and session. Keep a CLI session open to control it.
+
+For Agora Desktop, you can choose a model and a saved system prompt before the first message, see the estimated context, switch branches and regenerate replies. For other clients, available controls depend on the native session. You can also [install Filo directly](https://github.com/newo-ether/filo#readme) on a computer without Agora Desktop.
+
 ## Cross-device sync
 
-Pair **one Windows 11 PC and one [Android phone](https://github.com/newo-ether/Agora/releases/latest)** over a private network. The devices exchange selected data directly with end-to-end encryption. If you continue a chat offline on both devices, you can switch between the replies as branches after reconnecting.
+Pair **one Windows or Linux PC and one [Android phone](https://github.com/newo-ether/Agora/releases/latest)** over a private network. The devices exchange selected data directly with end-to-end encryption. If you continue a chat offline on both devices, you can switch between the replies as branches after reconnecting.
 
-1. Open **Settings → Device Sync** on each device. Choose **Pair Device** on Windows. Scan the QR code on Android or paste the invitation.
+1. Open **Settings → Device Sync** on each device. Choose **Pair Device** on your PC. Scan the QR code on Android or paste the invitation.
 2. Compare the verification codes. Approve only if every group matches.
 3. Choose **Sync Chat** on a conversation. **Sync New Chats** starts off on each device. Enabling it includes future ordinary chats created there and leaves existing chats alone.
 
@@ -55,16 +63,19 @@ For this example, enable Local Shell and add both remote machines as Conch hosts
 | Target | What it can do |
 | --- | --- |
 | **Local Windows** | Turn on **Enable Local Shell** to run PowerShell and access files as the current Windows user. This is off by default. Commands run on your PC with your account's permissions. |
-| **[Conch](https://github.com/newo-ether/conch)** | Run commands and manage jobs on other computers. Search and edit remote files, inspect images and transfer results back to Windows or another Conch host. |
+| **Local Linux** | Turn on **Enable Local Shell** to run Bash and access files with your desktop account. This is off by default. |
+| **[Conch](https://github.com/newo-ether/conch)** | Run commands and manage jobs on other computers. Search and edit remote files, inspect images and transfer results back to this PC or another Conch host. |
 | **SSH** | Connect with a password or private key. Run commands and use SFTP for file operations. Verify the server's host key. Durable jobs and `file_transfer` are unavailable over SSH. |
 
-**Long jobs.** On Local Windows and Conch, a foreground wait can expire while the command keeps running. Ask for the existing job's output, wait longer or stop it by ID. Keep Desktop running for local jobs.
+**Long jobs.** On the local shell and Conch, a foreground wait can expire while the command keeps running. Ask for the existing job's output, wait longer or stop it by ID. Keep Desktop running for local jobs.
 
-**File tools.** Search by filename or content, read sections of a file, apply exact replacements or inspect an image. The `file_transfer` tool copies one file up to **1 GiB** between or within Local Windows and Conch targets. It retains the source and verifies SHA-256. The model receives a transfer receipt without the file bytes.
+**File tools.** Search by filename or content, read sections of a file, apply exact replacements or inspect an image. The `file_transfer` tool copies one file up to **1 GiB** between or within local and Conch targets. It retains the source and verifies SHA-256. The model receives a transfer receipt without the file bytes.
 
 ## Getting started
 
-Download a [Windows x64 release](https://github.com/newo-ether/AgoraDesktop/releases/latest). Choose the **Setup.exe** installer, or extract the entire **ZIP** or **7z** archive and run `AgoraDesktop.exe`. All three packages include the .NET runtime. The packages are unsigned. Compare your download's SHA-256 with `SHA256SUMS.txt` on the release page before opening it.
+**Windows.** Download a [Windows x64 release](https://github.com/newo-ether/AgoraDesktop/releases/latest). Choose an installation folder in **Setup.exe**, or extract the entire **ZIP** or **7z** archive and run `AgoraDesktop.exe`. All three packages include the .NET runtime. The packages are unsigned. Compare your download's SHA-256 with `SHA256SUMS.txt` on the release page before opening it.
+
+**Linux.** [Build a package](#package-linux-x64-or-arm64) for your CPU. Use **Setup.run** to choose a folder for your account, or install the package for your distribution. Sign in to a graphical session with an unlocked Secret Service keyring.
 
 1. Open **Settings → Providers**. Enter an API key, sign in to an account or configure a compatible server.
 2. Open **Settings → Models**. Sync the model list or add a custom model, then enable the ones you want to use.
@@ -105,11 +116,11 @@ A tool-capable model can work through several steps in one conversation. Inspect
 
 ## Voice and media
 
-**Voice Chat** uses separate speech recognition and read-aloud settings. Choose Windows speech services or a remote provider, then enable both directions for a call. You can interrupt a spoken reply or share a camera or screen frame with a voice turn. Use dictation or playback independently if you prefer.
+**Voice Chat** uses separate speech recognition and read-aloud settings. Choose the platform voice tools or a remote provider, then enable both directions for a call. You can interrupt a spoken reply or share a camera or screen frame with a voice turn. Use dictation or playback independently if you prefer.
 
-**Files and images.** Drop files into the chat or paste an image from the clipboard. Render selected PDF pages or sample video frames. Configure image transcription for text-only chat models. Generate and edit images with compatible OpenAI or Gemini endpoints, including reference images from Local Windows or Conch.
+**Files and images.** Drop files into the chat or paste an image from the clipboard. Render selected PDF pages or sample video frames. Configure image transcription for text-only chat models. Generate and edit images with compatible OpenAI or Gemini endpoints, including reference images from the local computer or Conch.
 
-**Rich replies.** Read Markdown, code, LaTeX and citations alongside inline media. Open interactive HTML previews in chat. HTML previews and voice vision use Microsoft Edge WebView2. Video frame extraction needs `ffmpeg` and `ffprobe` on `PATH`. PDF rendering needs Poppler's `pdfinfo` and `pdftoppm`.
+**Rich replies.** Read Markdown, code, LaTeX and citations alongside inline media. Open interactive HTML previews in chat. Windows uses Microsoft Edge WebView2. On Linux, HTML previews use WebKitGTK and screen sharing uses the desktop portal on Wayland. Video frame extraction needs `ffmpeg` and `ffprobe`. PDF rendering needs Poppler's `pdfinfo` and `pdftoppm`.
 
 ## Browser access
 
@@ -119,14 +130,14 @@ The [bundled WebUI](Agora.Execution/WebUi/README.md) uses the desktop runtime. I
 
 ## Data and privacy
 
-- **Local storage.** Conversations, attachments and settings live under `%LOCALAPPDATA%\AgoraDesktop`, including when you launch from an extracted archive. Provider API keys use Windows Credential Manager. **Usage** keeps local request and token totals in 15-minute intervals, even after a chat is deleted.
+- **Local storage.** On Windows, conversations, attachments and settings live under `%LOCALAPPDATA%\AgoraDesktop` and provider keys use Credential Manager. Linux uses `$XDG_DATA_HOME/AgoraDesktop` (normally `~/.local/share/AgoraDesktop`) and Secret Service. This applies to portable builds too. **Usage** keeps local request and token totals in 15-minute intervals, even after a chat is deleted.
 - **Network access.** The selected provider receives the request context, which can include attachments, memories and tool results. Remote tools and speech services receive the inputs they process. Review HTTP or SOCKS proxy bypass rules for local services. Configure an API key for Conch application-layer encryption. Without a key, use HTTPS to protect plain JSON in transit.
 - **Portability.** In **Settings → Data Control**, export selected categories to a `.agora` archive or schedule backups. Preview ChatGPT and Claude exports before merging them. Keep the originals for unsupported attachments and treat backups as private.
 - **Diagnostics.** You can check for updates from About. After a crash, Agora keeps a pending report locally for you to review before deciding whether to submit it. Use sample data in public bug reports.
 
 ## Build from source
 
-Use Windows with the .NET 10 SDK. Framework-dependent builds also require the ASP.NET Core 10 runtime for the WebUI server. The SDK includes this runtime.
+Install the .NET 10 SDK on Windows or Linux. On Linux, install the [native build dependencies](development/linux-desktop.md#build) first. Framework-dependent builds also require the ASP.NET Core 10 runtime for the WebUI server. The SDK includes this runtime.
 
 ```powershell
 git clone https://github.com/newo-ether/AgoraDesktop.git
@@ -150,6 +161,28 @@ Each run builds in Release mode, runs the runtime tests and publishes a self-con
 
 The final `Packages:` line points to a fresh directory under `artifacts/` containing the installer, ZIP, 7z and `SHA256SUMS.txt`. Launching from Explorer keeps the result open until you press Enter. From a terminal, use `.\build.ps1 -PauseOnSuccess` for the same behavior. CI and redirected runs finish without prompting.
 
+### Package Linux x64 or ARM64
+
+Run this on a Linux x64 build host with the [packaging tools](development/linux-desktop.md#build) installed. Choose a fresh output directory for each build.
+
+```sh
+sh build-linux.sh "$PWD/artifacts/my-linux-x64" --rid linux-x64
+cd artifacts/my-linux-x64
+sha256sum -c SHA256SUMS-linux-x64.txt
+```
+
+For ARM64 use `linux-arm64` and matching native helpers. Limit the output with `--targets`, for example `--targets setup deb`.
+
+| Choose | When to use it |
+| --- | --- |
+| `-Setup.run` | Install for your user, choose a directory and register the launcher. Run `sh ./AgoraDesktop-*-Setup.run` as your desktop user. |
+| `.deb` | Debian or Ubuntu, managed by APT |
+| `.rpm` | Fedora, managed by DNF |
+| `.pkg.tar.zst` | Arch Linux, managed by pacman |
+| `.tar.gz` | Extract the whole directory and start `AgoraDesktop` without registering a launcher. |
+
+See [Linux setup, native features and verification](development/linux-desktop.md) for runtime dependencies, tested systems, updates and removal.
+
 ## Development
 
 | Project | Responsibility |
@@ -164,7 +197,7 @@ The final `Packages:` line points to a fresh directory under `artifacts/` contai
 
 Start with [the development guide](development/README.md) for ownership and [the library sync implementation notes](development/sync-library-implementation.md) for cross-device behavior. The desktop project groups `MainWindow` partials by feature under `Shell/`, `Chat/`, `Settings/` and `Tasks/`. Shared controls live in `Controls/`.
 
-Run the tests after building the solution. The UI suite requires an interactive Windows desktop.
+Run the tests after building the solution. The UI suite requires an interactive desktop. On Linux, use a graphical session with X11 or XWayland and the [media dependencies](development/linux-desktop.md#runtime).
 
 ```powershell
 dotnet test Agora.Runtime.Tests/Agora.Runtime.Tests.csproj -c Release --no-build
