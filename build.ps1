@@ -202,7 +202,10 @@ try {
     }
     [IO.File]::WriteAllLines("$work\remove-files.nsh", [string[]]$remove, [Text.Encoding]::UTF8)
     Write-BuildStage 'Compressing Setup.exe with NSIS (LZMA). This can take a minute or more...'
-    Invoke-BuildTool $nsis @('/V3',"/DVERSION=$version","$work\setup.nsi")
+    # NSIS still needs room for the separator and the longest embedded member.
+    $maxDestination = 258 - (($manifest.Keys | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum)
+    if ($maxDestination -lt 1) { throw 'Payload paths exceed the NSIS path limit.' }
+    Invoke-BuildTool $nsis @('/V3',"/DVERSION=$version","/DMAX_DESTINATION=$maxDestination","$work\setup.nsi")
     Push-Location -LiteralPath "$work\ship"
     try {
         foreach ($type in 'zip','7z') {
