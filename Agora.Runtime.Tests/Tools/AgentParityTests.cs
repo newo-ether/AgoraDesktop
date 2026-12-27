@@ -45,6 +45,78 @@ public sealed class AgentParityTests
         new("test", "id", name, JsonSerializer.Serialize(args), JsonSerializer.SerializeToElement(new { }));
 
     [Fact]
+    public async Task RemoteChildUsesItsOwnIdleGraphForMessageActions()
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        var token = limit.Token;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int pass = 0;
+        using var client = new HttpClient(new Provider(_ => Interlocked.Increment(ref pass) == 1
+            ? Calls(("agent_spawn", new { name = "child", task = "work", model_id = "Relay:worker" }))
+            : Reply("done"), entered, release.Task));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client);
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, "https://example.invalid", false, ["root", "worker"]));
+        runtime.SetEnabledModels([new("Relay", "root"), new("Relay", "worker")]);
+        runtime.Settings.Update(s =>
+        {
+            s["subagentToolsEnabled"] = true;
+            s["subagentEnabledModels"] = new JsonArray("Relay:worker");
+        });
+        using var session = new FiloSession(runtime);
+        var parent = await runtime.SendAsync("parent", "delegate", runtime.ReadChatModels("Relay:root").Configuration!, token: token);
+        await entered.Task.WaitAsync(token);
+        await parent!.Completion.WaitAsync(token);
+        var id = Assert.Single(runtime.Store.ReadAgents("parent")).Id;
+        async Task<JsonElement> Dispatch(object command) => JsonSerializer.SerializeToElement(
+            await session.DispatchAsync(JsonSerializer.SerializeToElement(command), token), JsonSerializerOptions.Web);
+        async Task<JsonElement[]> Rows(bool idle = true)
+        {
+            while (idle && runtime.ReadGeneratingConversations().Contains(id)) await Task.Delay(15, token);
+            return (await Dispatch(new { op = "page", id })).GetProperty("messages").EnumerateArray().ToArray();
+        }
+        static JsonElement Grant(JsonElement row) => row.GetProperty("actions");
+        Task<JsonElement> Act(JsonElement row, string action, string? owner = null) =>
+            Dispatch(new { op = "message-action", id = owner ?? id, action, text = "changed",
+                messageId = Grant(row).GetProperty("messageId").GetString(),
+                revision = Grant(row).GetProperty("revision").GetString() });
+        var running = await Rows(false);
+        Assert.NotEmpty(running);
+        Assert.All(running, row => Assert.Equal(JsonValueKind.Null, Grant(row).ValueKind));
+        runtime.Settings.Update(s => s["subagentToolsEnabled"] = false);
+        release.SetResult();
+        var before = await Rows();
+        Assert.True(Grant(before[^1]).GetProperty("regenerate").GetBoolean());
+        Assert.True(Grant(before[^1]).GetProperty("fork").GetBoolean());
+        Assert.False(Grant(before[0]).GetProperty("delete").GetBoolean());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(before[^1], "regenerate", "parent"));
+        var fork = await Act(before[^1], "fork");
+        Assert.Null(SqliteConversationStore.AgentParent(runtime.Store.ReadChatHeader(fork.GetProperty("sessionId").GetString()!)));
+        var receipt = await Act(before[^1], "regenerate");
+        var after = await Rows();
+        Assert.Equal(receipt.GetProperty("turnId").GetString(), after[^1].GetProperty("turnId").GetString());
+        Assert.Equal(2, Grant(after[^1]).GetProperty("branchCount").GetInt32());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(before[^1], "regenerate"));
+        // The parent can acknowledge the new result just after the child published its idle page.
+        var pending = runtime.Store.ReadChatHeader(id)!;
+        runtime.Store.DismissAgentResult("parent", id, pending.Payload.Element.GetProperty("subagentResultId").GetString()!);
+        var delivered = runtime.Store.ReadChatHeader(id)!;
+        Assert.NotEqual(pending.DataChangedAt, delivered.DataChangedAt);
+        Assert.Equal(Grant(after[^1]).GetProperty("revision").GetString(),
+            Grant((await Rows())[^1]).GetProperty("revision").GetString());
+        var previous = await Act(after[^1], "previous");
+        Assert.Equal(before[^1].GetProperty("nativeId").GetString(), previous.GetProperty("targetMessageId").GetString());
+        await Act((await Rows())[^1], "next");
+        await Act((await Rows())[^1], "delete");
+        Assert.Equal(1, Grant((await Rows())[^1]).GetProperty("branchCount").GetInt32());
+        await Act((await Rows())[0], "edit");
+        Assert.Equal("changed", (await Rows())[0].GetProperty("text").GetString());
+        Assert.Equal(id, Assert.Single(runtime.Store.ReadAgents("parent")).Id);
+        Assert.Single(runtime.Store.ReadSnapshot("parent")!.Runs);
+    }
+
+    [Fact]
     public async Task PlanPersistsAtToolBoundaryAndRejectsStaleWrites()
     {
         var paths = DesktopRuntimeTests.Paths();

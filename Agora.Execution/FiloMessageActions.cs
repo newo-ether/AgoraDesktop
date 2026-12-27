@@ -10,6 +10,10 @@ internal sealed partial class FiloSession
     private sealed record Actions(string MessageId, string Revision, bool Regenerate, bool Fork, bool Edit,
         bool Delete, int BranchIndex, int BranchCount);
 
+    // Agent chats have their own graph and mailbox, just like the selected parent chat.
+    private static string? ActionVersion(DurableGraphSnapshot graph) =>
+        graph.Runs.Any(run => run.IsLive) ? null : DesktopRuntime.GraphRevision(graph);
+
     private static Actions? Describe(DurableGraphSnapshot graph, IReadOnlyList<StoredMessage> selected,
         StoredMessage row, string? version, bool configured)
     {
@@ -28,11 +32,9 @@ internal sealed partial class FiloSession
     private async Task<object> MessageActionAsync(DurableGraphSnapshot graph, JsonElement command, CancellationToken token)
     {
         var id = graph.Conversation.Id;
-        if (graph.Runs.Any(run => run.IsLive) || SqliteConversationStore.AgentParent(graph.Conversation) != null)
-            throw new InvalidOperationException();
+        var version = ActionVersion(graph) ?? throw new InvalidOperationException();
         var selected = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
         var target = selected.Single(row => row.Id == Text(command, "messageId"));
-        var version = DesktopRuntime.GraphRevision(graph);
         var config = runtime.ReadChatModels(graph.Conversation.ModelId, true).Configuration;
         var grant = Describe(graph, selected, target, version, config != null);
         if (grant == null || grant.Revision != Text(command, "revision")) throw new InvalidOperationException();
@@ -61,7 +63,7 @@ internal sealed partial class FiloSession
                 if (index < 0 || index >= grant.BranchCount) break;
                 var sibling = DesktopRuntime.MessageBranches(graph, anchor)[index];
                 if (await runtime.SelectBranchAsync(id, anchor, sibling.Id, graph.MessageSelections, token, version))
-                    return new { accepted = true };
+                    return new { accepted = true, targetMessageId = sibling.Id };
                 break;
         }
         throw new InvalidOperationException();

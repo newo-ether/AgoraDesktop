@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agora.Runtime;
 using Agora.Storage;
 
@@ -9,13 +11,29 @@ public sealed partial class DesktopRuntime
 {
     // Version the selected graph, not the page a particular reader has loaded.
     // A branch command must not affect descendants added after its confirmation.
-    internal static string GraphRevision(DurableGraphSnapshot graph) =>
-        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    internal static string GraphRevision(DurableGraphSnapshot graph)
+    {
+        var chat = graph.Conversation;
+        // A parent's automatic acknowledgement advances the child storage clock even
+        // after an idle page was published. Version the child's actual content instead.
+        JsonObject? agent = null;
+        if (SqliteConversationStore.AgentParent(chat) != null)
         {
-            graph.Conversation.Id, graph.Conversation.DataChangedAt, graph.Conversation.ModelId,
-            messages = graph.Messages.Select(m => new { m.Id, m.ParentId, m.Status, m.Timestamp }),
+            agent = JsonNode.Parse(chat.Payload.Json)!.AsObject();
+            agent.Remove("subagentDeliveredResultId");
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            chat.Id, chat.ModelId, chat.Title, chat.LastUpdated, agent,
+            changed = agent == null ? chat.DataChangedAt : (long?)null,
+            messages = graph.Messages.Select(m => new
+            {
+                m.Id, m.ParentId, m.RunId, m.RunSequence, m.Role, m.Status, m.Timestamp, m.ModelName,
+                body = agent == null ? null : SHA256.HashData(Encoding.UTF8.GetBytes(m.Payload.Json))
+            }),
             graph.MessageSelections, graph.RunSelections
         })));
+    }
 
     private static void CheckRevision(DurableGraphSnapshot? graph, string? revision)
     {

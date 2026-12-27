@@ -57,10 +57,12 @@ public sealed class FiloBranchTests
         var next = await Rows();
         Assert.Equal(2, Grant(next[^1]).GetProperty("branchCount").GetInt32());
         await Assert.ThrowsAsync<InvalidOperationException>(() => Act(first[^1], "delete"));
-        await Act(next[^1], "previous");
+        var selected = await Act(next[^1], "previous");
+        Assert.Equal(first[1].GetProperty("nativeId").GetString(), selected.GetProperty("targetMessageId").GetString());
         var previous = await Rows();
         Assert.Equal(first[^1].GetProperty("id").GetString(), previous[^1].GetProperty("id").GetString());
-        await Act(previous[^1], "next");
+        selected = await Act(previous[^1], "next");
+        Assert.Equal(next[^1].GetProperty("nativeId").GetString(), selected.GetProperty("targetMessageId").GetString());
         await Act((await Rows())[^1], "delete");
         Assert.Equal(1, Grant((await Rows())[^1]).GetProperty("branchCount").GetInt32());
         await Act((await Rows())[0], "edit");

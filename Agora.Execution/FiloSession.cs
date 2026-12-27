@@ -48,8 +48,7 @@ internal sealed partial class FiloSession : IDisposable
         streaming.TryGetValue(id, out var update);
         if (run == null && update != null) streaming.TryRemove(new(id, update));
         var model = runtime.ReadChatModels(graph.Conversation.ModelId, true);
-        var version = run == null && SqliteConversationStore.AgentParent(graph.Conversation) == null
-            ? DesktopRuntime.GraphRevision(graph) : null;
+        var version = ActionVersion(graph);
         var names = runtime.ReadModelNames();
         var plan = DesktopRuntime.ReadPlan(graph.Conversation);
         var sample = string.IsNullOrEmpty(cursor) ? await EstimateAsync(graph, model.Configuration, run != null, token) : null;

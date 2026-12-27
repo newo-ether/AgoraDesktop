@@ -22,6 +22,9 @@ internal sealed partial class WindowTests
         var detachments = 0;
         capsule.DetachedFromVisualTree += (_, _) => detachments++;
         await ObserveAsync("SubagentCapsule", "child-user");
+        await UntilAsync(() => Lookup<Button>("RegenerateMessage") is
+            { Tag: "child-answer", IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
+            "idle agent reply shows the native regenerate action");
         await ObserveAsync("DrawerToggle", "parent-user");
         Check(detachments == 0 && capsule == Find<Button>("SubagentCapsule"),
             "the family capsule stays mounted while switching both ways");

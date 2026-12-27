@@ -76,16 +76,16 @@ public sealed class FiloRemoteServer : IAsyncDisposable
         {
             if (new FileInfo(path).Length != 32) return null;
             var key = File.ReadAllBytes(path);
-            return key.Length == 32 ? new(runtime, key, path) : null;
+            return key.Length == 32 ? new(new FiloSession(runtime), key, path) : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private FiloRemoteServer(DesktopRuntime runtime, byte[] key, string path)
+    internal FiloRemoteServer(FiloSession session, byte[] key, string path)
     {
         this.path = path;
         this.key = key;
-        session = new(runtime);
+        this.session = session;
         pipe = "agora-filo-" + Convert.ToHexStringLower(SHA256.HashData(key));
         listeners = Enumerable.Range(0, 4).Select(_ => Task.Run(ListenAsync)).ToArray();
     }
