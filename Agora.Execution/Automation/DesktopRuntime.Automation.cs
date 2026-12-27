@@ -20,9 +20,9 @@ public sealed partial class DesktopRuntime
         return Automation.History.FirstOrDefault(h => h.Kind == "task" && h.ConversationId == chat.Id)?.SourceId ?? "";
     }
 
-    public IReadOnlyList<StoredConversation> ReadChatCatalog(bool creationOrder = false)
+    public IReadOnlyList<StoredConversation> ReadChatCatalog(bool creationOrder = false, bool requireContent = false)
     {
-        var chats = Store.ReadConversations(creationOrder);
+        var chats = Store.ReadConversations(creationOrder, requireContent);
         var tasks = Automation.History.Where(h => h.Kind == "task").Select(h => h.ConversationId).ToHashSet();
         return chats.Where(chat => StoredTask(chat) == null && !tasks.Contains(chat.Id) && !legacyTasks.Value.Contains(chat.Id)).ToArray();
     }

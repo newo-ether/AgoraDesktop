@@ -8,7 +8,7 @@ namespace Agora.Execution;
 internal sealed partial class FiloSession
 {
     internal sealed record Actions(string MessageId, string Revision, bool Regenerate, bool Fork, bool Edit,
-        bool Delete, int BranchIndex, int BranchCount);
+        bool Delete, int BranchIndex, int BranchCount, bool ForkConversation);
 
     // Agent chats have their own graph and mailbox, just like the selected parent chat.
     private static string? ActionVersion(DurableGraphSnapshot graph) =>
@@ -26,7 +26,7 @@ internal sealed partial class FiloSession
         var user = row.Role == StoredMessageRole.User;
         var revision = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(version + "/" + row.Id + "/" + row.Payload.Json)));
         bool canDelete = anchor.ParentId != null || !DesktopRuntime.BranchDeletesConversation(graph, anchor.Id);
-        return new(row.Id, revision, !user && configured, !user, user && configured, canDelete, index, branches.Count);
+        return new(row.Id, revision, !user && configured, !user, user && configured, canDelete, index, branches.Count, selected[^1].Id == row.Id);
     }
 
     private async Task<object> MessageActionAsync(DurableGraphSnapshot graph, JsonElement command, CancellationToken token)
@@ -43,7 +43,9 @@ internal sealed partial class FiloSession
         switch (action)
         {
             case "fork" when grant.Fork:
-                var fork = await runtime.ForkConversationAsync(id, target.Id, token, version);
+            case "forkConversation" when grant.ForkConversation:
+                // The top menu clones the entire selected path, including final protocol rows.
+                var fork = await runtime.ForkConversationAsync(id, action == "fork" ? target.Id : null, token, version);
                 return new { accepted = true, sessionId = fork.Id };
             case "edit" when grant.Edit:
             case "regenerate" when grant.Regenerate:

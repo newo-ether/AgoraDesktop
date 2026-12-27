@@ -9,12 +9,13 @@ public sealed partial class DesktopRuntime
 {
     // Parse and validate the entire change before storing anything. The only model
     // selection path is the ordinary model field, never a stale sheet's expectedModel.
-    internal JsonObject FiloControlPatch(string id, OpenAiChatConfiguration config, JsonElement command, bool draft)
+    internal FiloControlChanges FiloControlPatch(string id, OpenAiChatConfiguration config, JsonElement command, bool draft)
     {
         var current = draft ? new JsonObject() : Store.ReadConversationSettings(id) ?? throw new InvalidOperationException();
         var thinking = ChatThinking(current);
         var patch = FiloModelOptions.Read(config, thinking).Patch(command);
-        if (!command.TryGetProperty("composer", out var change)) return patch;
+        if (!command.TryGetProperty("composer", out var change)) return new(patch);
+        string? prompt = null;
         if (change.ValueKind != JsonValueKind.Object || !change.TryGetProperty("expectedModel", out var expected) ||
             expected.GetString() != config.Model) throw new InvalidOperationException("Selected model changed.");
 
@@ -28,6 +29,11 @@ public sealed partial class DesktopRuntime
             switch (field.Name)
             {
                 case "expectedModel": break;
+                case "systemPromptId":
+                    prompt = value.GetString() ?? throw new InvalidDataException();
+                    if (prompt.Length != 0 && (BlockedPrompts.Contains(prompt) || !ReadSystemPrompts().Any(p => p.Id == prompt)))
+                        throw new InvalidOperationException("System prompt is no longer available.");
+                    break;
                 case "budgetEnabled" when controls.Budget && !controls.RequiredBudget:
                     patch["thinkingBudgetEnabled"] = value.GetBoolean();
                     break;
@@ -75,7 +81,7 @@ public sealed partial class DesktopRuntime
         }
         if (groups.Count > 0)
             foreach (var pair in ChatGroupPatch(current, groups)) patch[pair.Key] = pair.Value?.DeepClone();
-        if (patch.Count == 0) throw new InvalidDataException();
+        if (patch.Count == 0 && prompt == null) throw new InvalidDataException();
         if (config.SupportsDeepSeekSearch && patch["openAiWebSearchEnabled"]?.GetValue<bool>() == true)
         {
             var updated = current.DeepClone().AsObject();
@@ -83,6 +89,6 @@ public sealed partial class DesktopRuntime
             if (ChatThinking(updated) is not { Enabled: true, Effort: not "none" })
                 throw new InvalidOperationException("DeepSeek search requires thinking.");
         }
-        return patch;
+        return new(patch, prompt);
     }
 }

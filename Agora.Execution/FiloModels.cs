@@ -87,10 +87,11 @@ public sealed partial class DesktopRuntime
                 bool selecting = command.TryGetProperty("model", out _);
                 if (command.TryGetProperty("composer", out _) && selecting)
                     throw new InvalidOperationException("Select the model before changing conversation controls.");
-                var patch = FiloControlPatch(chat.Id, config, command, draft: false);
-                if (!selecting && patch.Count == 0) throw new InvalidOperationException();
+                var (patch, prompt) = FiloControlPatch(chat.Id, config, command, draft: false);
+                if (!selecting && patch.Count == 0 && prompt == null) throw new InvalidOperationException();
                 Store.PatchConversationSettings(chat.Id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    requireIdle: patch.ContainsKey("contextWindow"), expected: chat, model: selecting ? model.Prefixed : null);
+                    requireIdle: patch.ContainsKey("contextWindow"), expected: chat, model: selecting ? model.Prefixed : null,
+                    systemPromptId: prompt);
             }
             return true;
         });

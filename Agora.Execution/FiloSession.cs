@@ -103,7 +103,8 @@ internal sealed partial class FiloSession : IDisposable
         if (op == "statuses") return QueryStatuses(command);
         if (op == "list")
         {
-            var rows = runtime.ReadChatCatalog();
+            // Only Remote browsing hides drafts. Direct lookups, creation and the local catalog retain them.
+            var rows = runtime.ReadChatCatalog(requireContent: true);
             var from = string.IsNullOrEmpty(cursor) ? 0 : rows.ToList().FindIndex(row => row.Id == cursor);
             if (from < 0) throw new InvalidOperationException();
             var batch = rows.Skip(from).Take(50).ToArray();
@@ -117,13 +118,15 @@ internal sealed partial class FiloSession : IDisposable
             return runtime.Store.ReadSnapshot(id) ?? throw new InvalidOperationException();
         }
         if (op == "page") return await PageAsync(Existing(), cursor, token);
-        if (op == "composer-tools")
+        if (op is "composer-tools" or "composer-preview")
         {
             var current = id.Length == 0 ? null : Existing().Conversation;
             var expected = Text(command, "model") ?? throw new InvalidOperationException();
             var resolved = runtime.ReadChatModels(current == null ? expected : current.ModelId, true);
             if (resolved.Selected?.Reference.Prefixed != expected || resolved.Configuration == null)
                 throw new InvalidOperationException();
+            if (op == "composer-preview")
+                return await runtime.FiloComposerPreviewAsync(resolved.Configuration, current == null, command, token);
             return runtime.FiloTools(current?.Id, resolved.Configuration);
         }
         await mutations.WaitAsync(token);
@@ -195,29 +198,28 @@ internal sealed partial class FiloSession : IDisposable
 public sealed partial class DesktopRuntime
 {
     internal async Task<SendReceipt> SendRemoteAsync(string id, string text, string client,
-        OpenAiChatConfiguration config, bool existing, CancellationToken token, JsonObject? initial = null, FiloUploads? files = null)
+        OpenAiChatConfiguration config, bool existing, CancellationToken token, FiloControlChanges? initial = null, FiloUploads? files = null)
     {
         if (files == null) ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var staged = new List<string>();
-        bool draft = !existing && initial is { Count: > 0 };
-        if (draft && !draftControls.TryAdd(id, initial!)) throw new InvalidOperationException();
-        try
+        if (existing && initial != null) throw new InvalidOperationException();
+        return await WithFiloDraftAsync(id, initial, SendAsync);
+        async Task<SendReceipt> SendAsync()
         {
-            var input = await RemoteInputAsync(id, config, files, text, staged, token);
-            token.ThrowIfCancellationRequested();
-            // Once admitted the desktop owns this run, even across a remote disconnect.
-            var receipt = await SendChatInputAsync(id, input, config, null, CancellationToken.None, remote: new(client, existing));
-            if (receipt.Queued)
+            try
             {
-                if (!existing || string.IsNullOrEmpty(receipt.QueueId)) throw new InvalidOperationException();
+                var input = await RemoteInputAsync(id, config, files, text, staged, token);
+                token.ThrowIfCancellationRequested();
+                // Once admitted the desktop owns this run, even across a remote disconnect.
+                var receipt = await SendChatInputAsync(id, input, config, null, CancellationToken.None, remote: new(client, existing));
+                if (receipt.Queued)
+                {
+                    if (!existing || string.IsNullOrEmpty(receipt.QueueId)) throw new InvalidOperationException();
+                }
+                else if (receipt.Run == null || !await receipt.Run.Acceptance) throw new InvalidOperationException();
+                return receipt;
             }
-            else if (receipt.Run == null || !await receipt.Run.Acceptance) throw new InvalidOperationException();
-            return receipt;
-        }
-        finally
-        {
-            if (draft) draftControls.TryRemove(new(id, initial!));
-            Store.EndRemotePreparation(staged);
+            finally { Store.EndRemotePreparation(staged); }
         }
     }
 }

@@ -4,13 +4,17 @@ public sealed partial class SqliteConversationStore
 {
     public IReadOnlyList<StoredConversation> ReadConversations() => ReadConversations(false);
 
-    public IReadOnlyList<StoredConversation> ReadConversations(bool creationOrder)
+    public IReadOnlyList<StoredConversation> ReadConversations(bool creationOrder, bool requireContent = false)
     {
         lock (gate)
         {
             using var transaction = connection.BeginTransaction(deferred: true);
             using var command = Command(transaction,
-                "SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations WHERE id NOT IN sync_hidden ORDER BY " +
+                "SELECT id,title,model_id,last_updated,data_changed_at,unread,payload FROM conversations c WHERE id NOT IN sync_hidden " +
+                (requireContent ?
+                    "AND (EXISTS (SELECT 1 FROM messages WHERE conversation_id=c.id) " +
+                    "OR EXISTS (SELECT 1 FROM runs WHERE conversation_id=c.id AND active_slot=1)) " : "") +
+                "ORDER BY " +
                 (creationOrder ? "rowid" : "last_updated DESC,id"));
             using var reader = command.ExecuteReader();
             var result = new List<StoredConversation>();

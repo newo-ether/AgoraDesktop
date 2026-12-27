@@ -50,6 +50,12 @@ public sealed class FiloBranchTests
         Assert.Equal("answer", first[2].GetProperty("text").GetString());
         Assert.False(Grant(first[0]).GetProperty("delete").GetBoolean());
         await Assert.ThrowsAsync<InvalidOperationException>(() => Act(first[0], "delete"));
+        Assert.False(Grant(first[0]).GetProperty("forkConversation").GetBoolean());
+        Assert.True(Grant(first[^1]).GetProperty("forkConversation").GetBoolean());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(first[0], "forkConversation"));
+        var all = await Act(first[^1], "forkConversation");
+        var cloned = await Dispatch(new { op = "page", id = all.GetProperty("sessionId").GetString()! });
+        Assert.Equal(first.Length, cloned.GetProperty("messages").GetArrayLength());
         var fork = await Act(first[^1], "fork");
         Assert.NotNull(runtime.Store.ReadSnapshot(fork.GetProperty("sessionId").GetString()!));
         var regenerated = await Act(first[^1], "regenerate");
@@ -57,6 +63,7 @@ public sealed class FiloBranchTests
         var next = await Rows();
         Assert.Equal(2, Grant(next[^1]).GetProperty("branchCount").GetInt32());
         await Assert.ThrowsAsync<InvalidOperationException>(() => Act(first[^1], "delete"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(first[^1], "forkConversation"));
         var selected = await Act(next[^1], "previous");
         Assert.Equal(first[1].GetProperty("nativeId").GetString(), selected.GetProperty("targetMessageId").GetString());
         var previous = await Rows();
@@ -69,6 +76,6 @@ public sealed class FiloBranchTests
         var edited = await Rows();
         Assert.Equal("edited", edited[0].GetProperty("text").GetString());
         Assert.Equal(2, Grant(edited[0]).GetProperty("branchCount").GetInt32());
-        Assert.Equal(2, runtime.ReadChatCatalog().Count);
+        Assert.Equal(3, runtime.ReadChatCatalog().Count);
     }
 }

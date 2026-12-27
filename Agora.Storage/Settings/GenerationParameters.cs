@@ -71,7 +71,7 @@ public sealed partial class SqliteConversationStore
     }
 
     public void PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false,
-        StoredConversation? expected = null, string? model = null)
+        StoredConversation? expected = null, string? model = null, string? systemPromptId = null)
     {
         lock (gate)
         {
@@ -85,8 +85,12 @@ public sealed partial class SqliteConversationStore
                 ArgumentNullException.ThrowIfNull(expected);
                 Execute(transaction, "UPDATE conversations SET model_id=$model WHERE id=$id", ("$model", model), ("$id", conversationId));
             }
-            if (requireIdle && ReadRuns(transaction, conversationId).Any(run => run.IsLive)) throw new InvalidOperationException("Wait for generation to finish before changing parameters.");
+            if (systemPromptId != null && current != expected) throw new InvalidOperationException("Conversation changed.");
+            if ((requireIdle || systemPromptId != null) && ReadRuns(transaction, conversationId).Any(run => run.IsLive)) throw new InvalidOperationException("Wait for generation to finish before changing parameters.");
             var payload = JsonNode.Parse(current.Payload.Json)!.AsObject();
+            // A prompt selection and its companion generation settings commit together.
+            // No field means unchanged. The empty ID restores the global default.
+            if (systemPromptId != null) payload["systemPromptId"] = systemPromptId.Length == 0 ? null : systemPromptId;
             var settings = payload["conversationSettings"] as JsonObject ?? new JsonObject();
             foreach (var entry in patch) settings[entry.Key] = entry.Value?.DeepClone();
             payload["conversationSettings"] = settings;

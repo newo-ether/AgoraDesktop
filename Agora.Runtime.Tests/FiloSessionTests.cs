@@ -8,6 +8,45 @@ namespace Agora.Runtime.Tests;
 public sealed class FiloSessionTests
 {
     [Fact]
+    public async Task RemoteCatalogHidesOnlyEmptyRowsBeforePaging()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using (var raw = SqliteStorageSchemaTests.Open(runtime.Paths.Database))
+            SqliteStorageSchemaTests.Sql(raw, """
+                WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<51)
+                INSERT INTO conversations (id,title,last_updated,data_changed_at,unread,payload)
+                SELECT 'draft-'||n, 'Draft', n,n,0,'{}' FROM ids
+                """);
+        using var session = new FiloSession(runtime);
+        async Task<JsonElement> Catalog() => JsonSerializer.SerializeToElement(await session.DispatchAsync(
+            JsonSerializer.SerializeToElement(new { op = "list" }), token), JsonSerializerOptions.Web);
+
+        Assert.Equal(51, runtime.ReadChatCatalog().Count);
+        var list = await Catalog();
+        Assert.Empty(list.GetProperty("sessions").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, list.GetProperty("nextCursor").ValueKind);
+        Assert.NotNull(runtime.Store.ReadSnapshot("draft-1"));
+        await using var provider = new LoopbackProviderServer(async (stream, cancellation) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, cancellation);
+            await LoopbackProviderServer.WriteAsync(stream, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", cancellation);
+        });
+        runtime.SaveProvider(new("Test", ProviderProtocol.OpenAiChat, provider.Endpoint.GetLeftPart(UriPartial.Authority), false, ["a"]));
+        runtime.SetEnabledModels([new("Test", "a")]);
+        var model = runtime.ReadChatModels("Test:a");
+        await (await runtime.SendAsync("draft-1", "hello", model.Configuration!, token: token))!.Completion.WaitAsync(token);
+        var saved = runtime.Store.ReadSnapshot("draft-1")!.Conversation;
+        runtime.Store.RenameConversation(saved, "New Chat", saved.LastUpdated + 1);
+        list = await Catalog();
+        var item = Assert.Single(list.GetProperty("sessions").EnumerateArray());
+        Assert.Equal("New Chat", item.GetProperty("title").GetString());
+        Assert.Equal("draft-1", item.GetProperty("id").GetString());
+        Assert.Single(list.GetProperty("statuses").EnumerateArray());
+        Assert.Equal(51, runtime.ReadChatCatalog().Count);
+    }
+
+    [Fact]
     public async Task MessageInfoRoundTripsTheOriginalDisplayLabelAndReportedUsageOnlyOnce()
     {
         var token = TestContext.Current.CancellationToken;

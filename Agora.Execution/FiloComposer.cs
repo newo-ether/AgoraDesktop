@@ -28,12 +28,13 @@ public sealed partial class DesktopRuntime
             raw.ValueKind == JsonValueKind.Object ? JsonNode.Parse(raw.GetRawText())!.AsObject() : new JsonObject();
         var thinking = ChatThinking(settings);
         var composer = includeComposer && config != null
-            ? FiloComposer(config, thinking, settings, ComposerValuesFor(settings)) : null;
+            ? FiloComposer(config, thinking, settings, ComposerValuesFor(settings),
+                chat.Payload.Element.TryGetProperty("systemPromptId", out var prompt) ? prompt.GetString() : null) : null;
         return (FiloModelOptions.Read(config, thinking), composer);
     }
 
     private static object FiloComposer(OpenAiChatConfiguration config, DesktopThinkingOptions thinking,
-        JsonObject? settings, ComposerValues values)
+        JsonObject? settings, ComposerValues values, string? systemPromptId = null)
     {
         var controls = config.ControlsFor(thinking);
         var shown = config.DisplayThinking(thinking);
@@ -45,6 +46,7 @@ public sealed partial class DesktopRuntime
             parameters = parameters with { ContextWindow = GenerationParameters.NormalizeContext(context) };
         return new
         {
+            systemPromptId = systemPromptId ?? string.Empty,
             thinkingEnabled = controls.Thinking ? shown.Enabled : (bool?)null,
             controls.CanDisable, controls.Efforts, level = shown.Effort,
             budgetEnabled = controls.Budget ? shown.BudgetEnabled : (bool?)null,
