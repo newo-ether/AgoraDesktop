@@ -49,6 +49,7 @@ internal sealed partial class WindowTests
             try
             {
                 var tests = new WindowTests(window, provider);
+                await tests.CheckAgentSwitchesAsync(width == 480);
                 if (width == 480) tests.Click("DrawerToggle");
                 await tests.CheckHistoryPagesAsync();
                 Check(provider.Requests == 0, "paging never starts requests");
@@ -75,7 +76,13 @@ internal sealed partial class WindowTests
         cmd.Transaction = transaction;
         cmd.CommandText = """
             INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
-            VALUES('long','Long turn',2,2,0,'{}');
+            VALUES('long','Long turn',2,2,0,'{}'),
+                ('parent','Agent family',3,3,0,'{}'),
+                ('child','Review',4,4,0,'{"origin":"subagent","parentConversationId":"parent"}');
+            INSERT INTO runs VALUES('p','parent',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
+            INSERT INTO runs VALUES('c','child',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
+            INSERT INTO messages VALUES('parent-user','parent',NULL,'p',0,NULL,0,4,1,NULL,'{"text":"Parent question"}');
+            INSERT INTO messages VALUES('child-user','child',NULL,'c',0,NULL,0,4,1,NULL,'{"text":"Child task"}');
             INSERT INTO runs VALUES('turn','long',NULL,2,0,1,2,NULL,2,0,NULL,'{}');
             INSERT INTO messages VALUES('r0','long',NULL,'turn',0,NULL,0,4,1,NULL,'{"text":"Beginning"}');
             """;
@@ -215,6 +222,10 @@ internal sealed partial class WindowTests
         Check(pointerLayer.IsEffectivelyVisible && neutral != null && pointerLayer.Direction == 0 &&
             pointerLayer.Child == null && pointer.Captured == pointerLayer, "Middle press uses a circular cursor without a fixed marker");
         Check(!rail.Preview.IsVisible, "Middle mode dismisses the hover card");
+        // The hit-test tree is published by the compositor. Pointer capture can scroll
+        // the viewport before the first frame containing the cursor layer is visible.
+        await UntilAsync(() => window.InputHitTest(origin + new Vector(0, 120)) == pointerLayer,
+            "the middle cursor hit surface is presented before release");
         prior = scroll.Offset.Y;
         scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
             origin + new Vector(0, 120), 4, new PointerPointProperties(RawInputModifiers.MiddleMouseButton,
