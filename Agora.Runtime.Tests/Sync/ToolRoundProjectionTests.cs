@@ -48,6 +48,27 @@ public sealed class ToolRoundProjectionTests
     }
 
     [Fact]
+    public async Task PendingApprovalDoesNotClearPreviousToolDetailsOrOverrideAStoppedReply()
+    {
+        var previous = Row("answer", null, [], status: StoredMessageStatus.Sending);
+        var graph = Graph(previous, Row("tool_a", "answer", [Call("a")]));
+        var patch = new StreamingCheckpointUpdate("chat", "answer", StoredMessageStatus.ToolCalling,
+            new JsonObjectPayload(JsonSerializer.Serialize(new { segments = new[] { Reference("a"),
+                new { type = "tool", toolName = "shell_exec", toolState = "running" } } })));
+        var merged = patch.ApplyTo(previous)!;
+        var current = DesktopRuntime.ResolveDisplayMessage(graph, merged);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var session = new FiloSession(runtime);
+        var parts = JsonSerializer.SerializeToElement(session.Project(current, null, null), JsonSerializerOptions.Web);
+        Assert.Equal(2, parts.GetArrayLength());
+        Assert.Equal("result a", parts[0].GetProperty("activity").GetProperty("result").GetString());
+        Assert.Equal("running", parts[1].GetProperty("activity").GetProperty("state").GetString());
+        Assert.DoesNotContain("private", parts.GetRawText());
+        Assert.Null(patch.ApplyTo(Row("answer", null, [], status: StoredMessageStatus.Stopped)));
+        Assert.Null(patch.ApplyTo(Row("answer", null, [], chat: "other", status: StoredMessageStatus.Sending)));
+    }
+
+    [Fact]
     public void InvalidOrAmbiguousReferencesNeverSubstituteToolData()
     {
         var answer = Row("answer", null, [Reference("a")]);

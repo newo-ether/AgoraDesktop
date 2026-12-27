@@ -17,7 +17,7 @@ public sealed class FiloInteractionTests
         {
             var row = new StoredMessage(id, "c", "u", "run", 1, StoredMessageRole.Model, status, 1,
                 payload: new JsonObjectPayload(JsonSerializer.Serialize(payload)));
-            return JsonSerializer.SerializeToElement(session.Project(row, null, null, null),
+            return JsonSerializer.SerializeToElement(session.Project(row, null, null),
                 JsonSerializerOptions.Web).EnumerateArray().ToArray();
         }
         var shell = new

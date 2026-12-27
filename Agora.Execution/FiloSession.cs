@@ -61,8 +61,8 @@ internal sealed partial class FiloSession : IDisposable
             nextCursor = start > 0 ? rows[start].Id : null,
             messages = rows.Skip(start).Take(end - start).SelectMany(row =>
             {
-                var patch = run?.Id == row.RunId && update?.MessageId == row.Id ? update.Patch : null;
-                return Project(DesktopRuntime.ResolveDisplayMessage(graph, row), patch,
+                var current = run?.Id == row.RunId ? update?.ApplyTo(row) ?? row : row;
+                return Project(DesktopRuntime.ResolveDisplayMessage(graph, current),
                     Describe(graph, rows, row, version, model.Configuration != null),
                     row.ModelName == null ? null : names.Label(row.ModelName));
             }).ToArray(),

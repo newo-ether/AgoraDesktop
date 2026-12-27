@@ -133,17 +133,9 @@ public partial class MainWindow
         for (int i = 0; i < graph.Messages.Count; i++)
             if (string.Equals(graph.Messages[i].Id, update.MessageId, StringComparison.Ordinal)) { index = i; break; }
         if (index < 0) return;
-        var previous = graph.Messages[index];
-        if (previous.Status is not (StoredMessageStatus.Transcribing or StoredMessageStatus.Sending
-            or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling)) return;
-        string payload;
-        try { payload = CheckpointPayloadMerge.Merge(previous.Payload.Json, update.Patch); }
-        catch (System.Text.Json.JsonException) { return; }
-        var messages = new StoredMessage[graph.Messages.Count];
-        for (int i = 0; i < messages.Length; i++) messages[i] = graph.Messages[i];
-        messages[index] = new StoredMessage(previous.Id, previous.ConversationId, previous.ParentId, previous.RunId,
-            previous.RunSequence, previous.Role, update.Status, previous.Timestamp, previous.ModelName,
-            previous.ConsumedAtPass, new JsonObjectPayload(payload));
+        if (update.ApplyTo(graph.Messages[index]) is not { } merged) return;
+        var messages = graph.Messages.ToArray();
+        messages[index] = merged;
         _graph = new DurableGraphSnapshot(graph.Conversation, graph.Runs, messages,
             graph.MessageSelections, graph.RunSelections);
         _graphCosts = WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(_graph)

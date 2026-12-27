@@ -45,12 +45,11 @@ internal sealed partial class FiloSession
     // Preserve interleaved answer and tool segments in native order. A visible
     // tool reference is expanded by ResolveDisplayMessage, never by exposing
     // the hidden provider request or its side-chain messages.
-    internal IEnumerable<object> Project(StoredMessage row, JsonObjectPayload? patch,
-        Actions? actions, string? modelName)
+    internal IEnumerable<object> Project(StoredMessage row, Actions? actions, string? modelName)
     {
         var user = row.Role == StoredMessageRole.User;
         var files = user ? HistoryFiles(row) : null;
-        var payload = (patch ?? row.Payload).Element;
+        var payload = row.Payload.Element;
         string? compact = row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row.Status switch
         {
             StoredMessageStatus.Success => "completed",
