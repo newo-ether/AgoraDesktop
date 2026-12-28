@@ -1,6 +1,9 @@
 namespace Agora.Execution;
 
-public sealed record ShellConfirmation(long Id, string ConversationId, string Server, string Summary);
+public sealed record ShellConfirmation(long Id, string ConversationId, string Server, string Summary)
+{
+    internal ShellApprovalTool? ApprovalTool { get; init; }
+}
 
 // One process-scoped confirmation owner; no UI callback can answer a newer request.
 public sealed class ShellConfirmationController
@@ -23,7 +26,11 @@ public sealed class ShellConfirmationController
         if (this.timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
     }
 
-    public async Task<bool> ConfirmAsync(string conversationId, string server, string summary, CancellationToken token, string? trustKey = null)
+    public Task<bool> ConfirmAsync(string conversationId, string server, string summary, CancellationToken token, string? trustKey = null) =>
+        ConfirmAsync(conversationId, server, summary, token, trustKey, null);
+
+    internal async Task<bool> ConfirmAsync(string conversationId, string server, string summary, CancellationToken token,
+        string? trustKey, ShellApprovalTool? preview)
     {
         token.ThrowIfCancellationRequested();
         lock (gate) if (!enabled() || trusted.Contains(trustKey ?? server)) return true;
@@ -35,7 +42,7 @@ public sealed class ShellConfirmationController
             {
                 token.ThrowIfCancellationRequested();
                 if (!enabled() || trusted.Contains(trustKey ?? server)) return true;
-                pending = new ShellConfirmation(checked(++sequence), conversationId, server, summary);
+                pending = new ShellConfirmation(checked(++sequence), conversationId, server, summary) { ApprovalTool = preview };
                 answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 response = answer.Task;
             }

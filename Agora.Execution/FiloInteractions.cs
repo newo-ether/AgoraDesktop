@@ -15,7 +15,9 @@ internal sealed partial class FiloSession
         public object Describe()
         {
             if (Shell is { } command)
-                return new { Id, TurnId, approval = "commandExecution",
+                return new { Id, TurnId, command.ApprovalTool,
+                    approval = command.ApprovalTool?.Name is "file_write" or "file_edit" or "file_multi_edit"
+                        ? "fileChange" : "commandExecution",
                     questions = new[] { new { id = "decision", header = command.Server, question = command.Summary } } };
             return new { Id, TurnId, async = !Set!.Blocking, questions = Set.Questions.Select((item, i) => new
             {

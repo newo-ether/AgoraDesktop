@@ -9,6 +9,33 @@ namespace Agora.Runtime.Tests;
 public sealed class FiloInteractionTests
 {
     [Fact]
+    public void ApprovalPreviewKeepsWriteBodyCommandOptionsAndSingleEditDeletions()
+    {
+        static System.Text.Json.Nodes.JsonObject Args(string input) =>
+            System.Text.Json.Nodes.JsonNode.Parse(input)!.AsObject();
+        var write = ShellApprovalTool.Capture("file_write",
+            Args("""{"path":"a","content":"  \n","description":"Write a","expected_sha256":"sha","secret":"ignored"}"""))!;
+        Assert.Equal("  \n", write.Arguments.GetProperty("content").GetString());
+        Assert.Equal("sha", write.Arguments.GetProperty("expected_sha256").GetString());
+        Assert.False(write.Arguments.TryGetProperty("secret", out _));
+        var edit = ShellApprovalTool.Capture("file_edit",
+            Args("""{"path":"a","old_string":"line","new_string":"","replace_all":true}"""))!;
+        Assert.Equal("", edit.Arguments.GetProperty("new_string").GetString());
+        Assert.True(edit.Arguments.GetProperty("replace_all").GetBoolean());
+        var shell = ShellApprovalTool.Capture("shell_exec",
+            Args("""{"command":"echo ok","workdir":"work","background":true,"timeout_ms":124,"server":"local"}"""))!;
+        Assert.Equal("work", shell.Arguments.GetProperty("workdir").GetString());
+        Assert.True(shell.Arguments.GetProperty("background").GetBoolean());
+        Assert.Equal(124, shell.Arguments.GetProperty("timeout_ms").GetInt32());
+        Assert.False(shell.Arguments.TryGetProperty("server", out _));
+        var large = Args("""{"path":"a"}""");
+        large["content"] = new string('x', 24_001);
+        Assert.Null(ShellApprovalTool.Capture("file_write", large));
+        Assert.Null(ShellApprovalTool.Capture("file_multi_edit", Args("""{"edits":[{},null]}""")));
+        Assert.Null(ShellApprovalTool.Capture("unsupported", new()));
+    }
+
+    [Fact]
     public async Task StoppedToolOnlyTurnsAndErrorsKeepTheirNativeDisplayParts()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
@@ -131,6 +158,22 @@ public sealed class FiloInteractionTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => Answer(challenge, new { decision = new[] { "allow-always" } }));
             await Answer(challenge, once);
             Assert.True(await first);
+            var body = System.Text.Json.Nodes.JsonNode.Parse("""
+                {"path":"a.txt","edits":[{"old_string":"before","new_string":"after","replace_all":true,"junk":"hidden"}],"ignored":"hidden"}
+                """)!.AsObject();
+            var preview = ShellApprovalTool.Capture("file_multi_edit", body);
+            var edit = runtime.ShellConfirmation.ConfirmAsync("c", "office", "Edit a.txt", token, null, preview);
+            body["path"] = "changed.txt";
+            var patch = await Prompt();
+            Assert.Equal("fileChange", patch.GetProperty("approval").GetString());
+            var tool = patch.GetProperty("approvalTool");
+            Assert.Equal("file_multi_edit", tool.GetProperty("name").GetString());
+            Assert.Equal("a.txt", tool.GetProperty("arguments").GetProperty("path").GetString());
+            Assert.True(tool.GetProperty("arguments").GetProperty("edits")[0].GetProperty("replace_all").GetBoolean());
+            Assert.DoesNotContain("hidden", tool.GetRawText());
+            Assert.DoesNotContain("after", (await Interactions()).GetRawText());
+            await Answer(patch, new { decision = new[] { "deny" } });
+            Assert.False(await edit);
             var second = runtime.ShellConfirmation.ConfirmAsync("c", "office", "next", token);
             await Assert.ThrowsAsync<InvalidOperationException>(() => Answer(challenge, once));
             await Answer(await Prompt(), new { decision = new[] { "deny" } });

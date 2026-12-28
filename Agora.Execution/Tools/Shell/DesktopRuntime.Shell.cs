@@ -121,7 +121,8 @@ public sealed partial class DesktopRuntime
         if (summary is not null)
         {
             if (intent.Length > 0) summary = intent + "\n\n" + summary;
-            if (!await ShellConfirmation.ConfirmAsync(id, target.Name, summary, token, target.TrustKey).ConfigureAwait(false))
+            if (!await ShellConfirmation.ConfirmAsync(id, target.Name, summary, token, target.TrustKey,
+                    ShellApprovalTool.Capture(name, data)).ConfigureAwait(false))
                 return new("Shell operation was refused.", true);
             CheckShellTarget(id, target, token);
         }

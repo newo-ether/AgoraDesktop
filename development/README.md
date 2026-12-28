@@ -38,6 +38,19 @@ the already running desktop and its existing conversations. Preserve normal
 launch, local controls, execution ownership, settings and session data through
 install, update, reconnect and removal. Desktop remains usable without Filo.
 
+Select each CLI harness once. Desktop, SSH, RDP and elevated logins under the
+selected OS account share the same choice and preserve native approvals.
+Collapse legacy Windows transport aliases in discovery, status and upgrades.
+Keep the separate DeepSeek service choice because that service runs as a
+different principal.
+
+Snapshot the exact pending shell invocation before waiting for a decision.
+Remote Write, Edit, multiple replacements and command cards carry the same path,
+content, ordered edits, working directory and permission flags used locally.
+Only send display fields in the session page. Notification summaries omit the
+arguments. An unsupported or large payload keeps the native prompt. Never
+accept a decision for a different turn or a later prompt on the same server.
+
 Reuse the desktop runtime, its native state and action guards. Expose operations
 through the common Filo capabilities and session protocol so Android can use
 the normal Remote UI, including supported buttons below each model response.
