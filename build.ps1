@@ -123,7 +123,13 @@ function Get-PackageManifest($Root, [switch]$Installer) {
     $files = @{}
     foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse -Force) {
         $relative = Get-PayloadPath $Root $file.FullName
-        if ($Installer -and $relative.StartsWith('$PLUGINSDIR\')) { continue }
+        # 7-Zip 26.03 exposes WriteUninstaller output. NanaZip also creates a
+        # script listing. Reserve only these root entries and NSIS plugin files.
+        if ($relative.StartsWith('$PLUGINSDIR\', [StringComparison]::OrdinalIgnoreCase) -or
+            $relative -in 'Uninstall.exe', '[NSIS].nsi') {
+            if ($Installer) { continue }
+            throw "Payload conflicts with an NSIS entry ($relative)"
+        }
         $files.Add($relative, (Get-FileHash -LiteralPath $file.FullName).Hash)
     }
     return $files
@@ -242,7 +248,11 @@ try {
             $check = "$check\AgoraDesktop"
         }
         $actual = Get-PackageManifest $check -Installer:$isSetup
-        if ($actual.Count -ne $manifest.Count) { throw "File count mismatch in $name" }
+        if ($actual.Count -ne $manifest.Count) {
+            $missing = @($manifest.Keys | Where-Object { !$actual.ContainsKey($_) } | Sort-Object)
+            $extra = @($actual.Keys | Where-Object { !$manifest.ContainsKey($_) } | Sort-Object)
+            throw "File count mismatch in $name (expected $($manifest.Count), got $($actual.Count)). Missing [$($missing -join ', ')]. Unexpected [$($extra -join ', ')]."
+        }
         foreach ($path in $manifest.Keys) {
             if ($actual[$path] -ne $manifest[$path]) { throw "File mismatch in $name ($path)" }
         }
