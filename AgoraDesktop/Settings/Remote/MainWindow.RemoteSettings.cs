@@ -69,9 +69,19 @@ public partial class MainWindow
             return row;
         }
 
-        void Show(string? notice = null)
+        // Keep the Services group and Refresh attached for the lifetime of this page.
+        // Detaching a button even briefly loses pointer feedback and keyboard focus.
+        var info = new Border();
+        var message = new Border { IsVisible = false };
+        var installation = new Border { IsVisible = false };
+        var services = Page.Group("Services");
+        var operations = new List<Button>();
+
+        Button Action(FiloAction action, string icon, string summary = "") =>
+            CommandRow("Filo" + action, Get(FiloTitle(action)), summary, icon, action);
+
+        StackPanel StatusGroup()
         {
-            body.Children.Clear();
             var caption = status?.State switch
             {
                 null => "Could not read the Filo service.",
@@ -96,13 +106,17 @@ public partial class MainWindow
                 string title = UiText.Format(count == 1 ? "%1$d Connected Agent" : "%1$d Connected Agents", count);
                 rows.Add(CommandRow("FiloConfigure", title, "", ShellDeviceIcons.Apps, FiloAction.Configure));
             }
-            body.Children.Add(Page.Group(null, rows.ToArray()));
-            if (notice != null) body.Children.Add(Page.Group(null,
-                Page.Information("FiloNotice", notice, "", RoundedIcons.Info)));
+            return Page.Group(null, rows.ToArray());
+        }
 
-            Control Action(FiloAction action, string icon, string summary = "") =>
-                CommandRow("Filo" + action, Get(FiloTitle(action)), summary, icon, action);
-            var operations = new List<Control> { CommandRow("FiloRefresh", Get("Refresh"), "", RoundedIcons.Refresh) };
+        void UpdateServices()
+        {
+            // Refresh is the only command available in every state, including a failed read.
+            while (operations.Count > 1)
+            {
+                services.Children.Remove(operations[^1]);
+                operations.RemoveAt(operations.Count - 1);
+            }
             if (status?.State == FiloState.Running)
             {
                 operations.Add(Action(FiloAction.Restart, RestartFiloIcon));
@@ -110,21 +124,58 @@ public partial class MainWindow
             }
             else if (status?.State == FiloState.Stopped)
                 operations.Add(Action(FiloAction.Start, RoundedIcons.PlayArrow));
-            body.Children.Add(Page.Group("Services", operations.ToArray()));
-
-            if (status?.State == FiloState.NotInstalled)
+            operations[0].CornerRadius = Page.GroupCorners(0, operations.Count);
+            for (int i = 1; i < operations.Count; i++)
             {
-                body.Children.Add(Page.Group("Installation",
-                    Action(FiloAction.Install, RoundedIcons.Download, Get("Choose which apps to connect to Remote."))));
-                return;
+                operations[i].CornerRadius = Page.GroupCorners(i, operations.Count);
+                operations[i].Margin = new Thickness(0, 2, 0, 0);
+                services.Children.Add(operations[i]);
             }
-            if (status?.State is not (FiloState.Running or FiloState.Stopped)) return;
+        }
+
+        StackPanel? InstallationGroup()
+        {
+            if (status?.State == FiloState.NotInstalled)
+                return Page.Group("Installation",
+                    Action(FiloAction.Install, RoundedIcons.Download, Get("Choose which apps to connect to Remote.")));
+            if (status?.State is not (FiloState.Running or FiloState.Stopped)) return null;
 
             var install = new List<Control>();
             if (!status.Modified) install.Add(Action(FiloAction.Upgrade, RoundedIcons.Download));
             if (status.Managed)
                 install.Add(Action(FiloAction.Uninstall, RoundedIcons.Delete, Get("Keep settings and paired devices.")));
-            if (install.Count != 0) body.Children.Add(Page.Group("Installation", install.ToArray()));
+            return install.Count == 0 ? null : Page.Group("Installation", install.ToArray());
+        }
+
+        operations.Add(CommandRow("FiloRefresh", Get("Refresh"), "", RoundedIcons.Refresh));
+        services.Children.Add(operations[0]);
+        info.Child = new WebCircularProgress(32, 3, ReducedMotion)
+        {
+            Name = "FiloProgress", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 32)
+        };
+        body.Children.Add(info);
+
+        void Show(FiloStatus? before, string? notice, bool initial)
+        {
+            bool stateChanged = initial || before?.State != status?.State;
+            bool optionsChanged = stateChanged || before?.Managed != status?.Managed || before?.Modified != status?.Modified;
+            if (optionsChanged || before?.ShortRevision != status?.ShortRevision || before?.Clients.Count != status?.Clients.Count)
+                info.Child = StatusGroup();
+            if (stateChanged) UpdateServices();
+            if (optionsChanged)
+            {
+                installation.Child = InstallationGroup();
+                installation.IsVisible = installation.Child != null;
+            }
+            message.Child = notice == null ? null : Page.Group(null,
+                Page.Information("FiloNotice", notice, "", RoundedIcons.Info));
+            message.IsVisible = message.Child != null;
+            if (initial)
+            {
+                body.Children.Add(message);
+                body.Children.Add(services);
+                body.Children.Add(installation);
+            }
         }
 
         async Task RunAsync(Border? activity = null, FiloAction? action = null, bool pair = false)
@@ -133,13 +184,8 @@ public partial class MainWindow
             busy = true;
             bool refreshPage = true;
             string? notice = null;
-            // Only initial discovery has no rows. Keep the page behind a confirmation stable.
-            if (activity == null)
-                body.Children.Add(new WebCircularProgress(32, 3, ReducedMotion)
-                {
-                    Name = "FiloProgress", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 32)
-                });
-            else
+            var before = status;
+            if (activity != null)
             {
                 activity.Child = new WebCircularProgress(20, 2, ReducedMotion) { Name = "FiloActionProgress" };
                 activity.IsVisible = true;
@@ -206,7 +252,7 @@ public partial class MainWindow
                         activity.IsVisible = false;
                         activity.Child = null;
                     }
-                    if (refreshPage) Show(notice);
+                    if (refreshPage) Show(before, notice, initial: activity == null);
                 }
             }
         }

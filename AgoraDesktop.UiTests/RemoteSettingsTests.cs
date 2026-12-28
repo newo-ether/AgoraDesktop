@@ -16,13 +16,19 @@ internal sealed partial class WindowTests
         private static readonly string First = new('a', 40);
         private static readonly string Second = new('b', 40);
         public TaskCompletionSource Initial { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? Refresh;
+        public int Reads;
+        public bool FailReads;
         public int Commands;
         public string BindAddress = "192.168.1.42";
         public DateTimeOffset? RetryAt;
         public FiloStatus Status = new(FiloState.NotInstalled, "", []);
         public async Task<FiloStatus> StatusAsync(CancellationToken token)
         {
+            Reads++;
             await Initial.Task.WaitAsync(token);
+            if (Refresh != null) await Refresh.Task.WaitAsync(token);
+            if (FailReads) throw new IOException();
             return Status;
         }
         public Task<FiloPlan?> PrepareAsync(FiloStatus expected, FiloAction action, CancellationToken token)
@@ -92,10 +98,12 @@ internal sealed partial class WindowTests
         async Task Next(string id)
         {
             await ButtonAsync(id);
-            var previous = id == "ApplyFilo" ? Find<Border>("FiloStatus") : null;
+            var previous = service.Commands;
             Click(id);
-            if (previous != null)
-                await UntilAsync(() => !previous.IsLoaded, "confirmed operation refreshed service status");
+            if (id == "ApplyFilo")
+                await UntilAsync(() => service.Commands == previous + 1 &&
+                    Lookup<WebCircularProgress>("FiloActionProgress") == null && Lookup<WebPageDialog>("PageDialogLayer") == null,
+                    "confirmed operation completed once");
             if (id == "CancelFilo")
                 await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "cancelled dialog is closed");
         }
@@ -140,7 +148,7 @@ internal sealed partial class WindowTests
         }
         CheckAgentCount(1);
         CheckFiloRows("FiloPair", "FiloConfigure", "FiloRefresh", "FiloRestart", "FiloStop", "FiloUpgrade", "FiloUninstall");
-        await Next("FiloRefresh");
+        await CheckRemoteRefreshAsync(service);
         await Next("FiloConfigure");
         await UntilAsync(() => Lookup<MaterialCheckBox>("FiloClient2") is { IsLoaded: true }, "client settings are editable");
         await Snapshot("remote-agents");
