@@ -3,6 +3,7 @@ namespace Agora.Execution;
 public sealed record ShellConfirmation(long Id, string ConversationId, string Server, string Summary)
 {
     internal ShellApprovalTool? ApprovalTool { get; init; }
+    public bool FromAutomation { get; init; }
 }
 
 // One process-scoped confirmation owner; no UI callback can answer a newer request.
@@ -30,7 +31,7 @@ public sealed class ShellConfirmationController
         ConfirmAsync(conversationId, server, summary, token, trustKey, null);
 
     internal async Task<bool> ConfirmAsync(string conversationId, string server, string summary, CancellationToken token,
-        string? trustKey, ShellApprovalTool? preview)
+        string? trustKey, ShellApprovalTool? preview, bool automation = false)
     {
         token.ThrowIfCancellationRequested();
         lock (gate) if (!enabled() || trusted.Contains(trustKey ?? server)) return true;
@@ -42,7 +43,8 @@ public sealed class ShellConfirmationController
             {
                 token.ThrowIfCancellationRequested();
                 if (!enabled() || trusted.Contains(trustKey ?? server)) return true;
-                pending = new ShellConfirmation(checked(++sequence), conversationId, server, summary) { ApprovalTool = preview };
+                pending = new ShellConfirmation(checked(++sequence), conversationId, server, summary)
+                    { ApprovalTool = preview, FromAutomation = automation };
                 answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 response = answer.Task;
             }

@@ -23,7 +23,6 @@ internal sealed partial class LinuxDesktopPlatform : DesktopPlatform
         "/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf"
     ];
-    internal override string NotificationsHeading => "Desktop notifications";
     internal override ICallAudio Audio { get; } = new LinuxCallAudio();
     internal override HtmlBrowser CreatePreview(nint parent, string html, Avalonia.Media.Color background,
         Avalonia.Media.Color foreground, bool dark, Action failure, Action<Uri> external, HtmlImageSet? images) =>

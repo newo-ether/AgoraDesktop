@@ -30,6 +30,21 @@ CRDT state, persistence, projection and [logical join cases](sync-library-cases.
 Existing pairs start with all categories off. See the [implementation and
 qualification record](sync-library-implementation.md).
 
+## Notifications and Remote settings
+
+Place Notifications under Responses. Use the Android Local chats and Tasks rows
+and the existing independent, default-on preferences. Notify for local approvals,
+questions and completed responses, plus task and loop activity. Retain the origin
+of each prompt at admission, including nonblocking questions. Opening that chat,
+resolving its prompt or disabling its category clears the corresponding alert.
+Keep voice calls and visible chats quiet. Native alerts contain generic labels only.
+There is no Desktop Remote notification category.
+
+Remote uses the device icon and the regular full-width settings groups. The Filo
+pairing dialog shares Device Sync's QR presentation but carries the existing Filo
+access token. Only show it on demand, clear on exit or after one minute and
+explain that hiding the code does not revoke access. Keep manual entry available.
+
 ## Filo Remote session acceptance (2026-12-26)
 
 Make Agora Desktop the most complete native Remote integration. Users select it

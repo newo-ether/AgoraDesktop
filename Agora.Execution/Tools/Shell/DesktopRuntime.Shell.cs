@@ -48,14 +48,14 @@ public sealed partial class DesktopRuntime
         return matches.Length == 1 ? matches[0] : throw new ArgumentException("Unknown, unavailable or ambiguous server. Use shell_list.");
     }
 
-    private AgentToolRegistry ShellTools(string conversationId)
+    private AgentToolRegistry ShellTools(string conversationId, bool automation)
     {
         var targets = Targets();
         return LocalShellTools.Definitions(targets.Select(t => t.Name).ToArray(),
             targets.Where(t => t.Ssh is null).Select(t => t.Name).ToArray(),
             async (name, args, token, progress) =>
             {
-                try { return await RunShellAsync(conversationId, targets, name, args, token, progress).ConfigureAwait(false); }
+                try { return await RunShellAsync(conversationId, targets, name, args, token, progress, automation).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception e) when (e is ArgumentException or IOException or InvalidDataException or TimeoutException)
                 {
@@ -64,7 +64,8 @@ public sealed partial class DesktopRuntime
             });
     }
 
-    private async Task<AgentToolResult> RunShellAsync(string id, Target[] devices, string name, JsonElement args, CancellationToken token, ToolProgress? progress)
+    private async Task<AgentToolResult> RunShellAsync(string id, Target[] devices, string name, JsonElement args,
+        CancellationToken token, ToolProgress? progress, bool automation)
     {
         if (!ShellEnabled || !ChatSwitch(id, "shellEnabled")) return new("Shell access is disabled.", true);
         var data = JsonNode.Parse(args.GetRawText())!.AsObject();
@@ -76,7 +77,7 @@ public sealed partial class DesktopRuntime
             var current = Targets();
             return new(JsonSerializer.Serialize(new { type = name, devices = devices.Where(current.Contains).Select(t => t.Describe()) }));
         }
-        if (name == "file_transfer") return await TransferAsync(id, devices, data, token, progress).ConfigureAwait(false);
+        if (name == "file_transfer") return await TransferAsync(id, devices, data, token, progress, automation).ConfigureAwait(false);
         var target = SelectTarget(devices, Field("server"), name.StartsWith("shell_job_") || name == "file_view_image");
         CheckShellTarget(id, target, token);
         // Report the resolved device the same way Compose's TargetResolved event does,
@@ -122,7 +123,7 @@ public sealed partial class DesktopRuntime
         {
             if (intent.Length > 0) summary = intent + "\n\n" + summary;
             if (!await ShellConfirmation.ConfirmAsync(id, target.Name, summary, token, target.TrustKey,
-                    ShellApprovalTool.Capture(name, data)).ConfigureAwait(false))
+                    ShellApprovalTool.Capture(name, data), automation).ConfigureAwait(false))
                 return new("Shell operation was refused.", true);
             CheckShellTarget(id, target, token);
         }

@@ -18,7 +18,6 @@ internal sealed partial class WindowsDesktopPlatform : DesktopPlatform
                 yield return System.IO.Path.Combine(folder, name);
         }
     }
-    internal override string NotificationsHeading => "Windows notifications";
     internal override ICallAudio Audio { get; } = new WindowsCallAudio();
     internal override HtmlBrowser CreatePreview(nint parent, string html, Avalonia.Media.Color background,
         Avalonia.Media.Color foreground, bool dark, Action failure, Action<Uri> external, HtmlImageSet? images) =>

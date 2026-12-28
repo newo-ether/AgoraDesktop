@@ -5,7 +5,7 @@ namespace Agora.Execution;
 
 public sealed partial class ConversationRuntime
 {
-    internal event Action<string, bool, RunStatus>? ReplyFinished;
+    internal event Action<string, bool, RunStatus, bool>? ReplyFinished;
 
     private sealed class AcceptedRun
     {
@@ -182,7 +182,8 @@ public sealed partial class ConversationRuntime
                 work.Completion.TrySetResult(result);
                 if (result.Persisted && !work.Handoff && !work.AutomaticCompact &&
                     result.Status is RunStatus.Completed or RunStatus.Failed)
-                    ReplyFinished?.Invoke(ConversationId, work.Request.NewConversation != null, result.Status);
+                    ReplyFinished?.Invoke(ConversationId, work.Request.NewConversation != null, result.Status,
+                        InputSourceKind(work.Request.Input) is MessageSource.TaskKind or MessageSource.LoopKind);
                 if (result.Persisted && CanAdmitAutomation && !work.Handoff && !work.AutomaticCompact) OnSettled?.Invoke(ConversationId);
                 return true;
             }).ConfigureAwait(false);

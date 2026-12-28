@@ -11,9 +11,9 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private readonly IDesktopNotifications? _notifications;
+    private readonly DesktopChatAlerts? _notifications;
 
-    private bool ReadingChat(string id) => IsActive && WindowState != WindowState.Minimized &&
+    private bool ReadingChat(string id) => IsVisible && IsActive && WindowState != WindowState.Minimized &&
         _conversationId == id && _settingsNavigation == null;
 
     private void ClearVisibleNotification()
@@ -21,23 +21,21 @@ public partial class MainWindow
         if (!_windowClosed && ReadingChat(_conversationId)) _notifications?.Clear(_conversationId);
     }
 
-    private void OnReplyFinished(string id, bool first, RunStatus status)
+    private void OnReplyFinished(string id, bool first, RunStatus status, bool automation)
     {
         bool inCallAtCompletion = _runtime.IsVoiceCall(id);
         Dispatcher.UIThread.Post(async () =>
         {
-            if (_windowClosed) return;
+            if (_windowClosed || _closingRuntime) return;
             try
             {
                 var chat = await Task.Run(() => _runtime.Store.ReadChatHeader(id));
-                if (_windowClosed || chat == null || SqliteConversationStore.AgentParent(chat) != null) return;
-                bool task = _runtime.TaskSource(chat) != null;
+                if (_windowClosed || _closingRuntime || chat == null || SqliteConversationStore.AgentParent(chat) != null) return;
+                bool task = automation || _runtime.TaskSource(chat) != null;
                 bool completed = status == RunStatus.Completed;
                 if (first && completed && _runtime.AutoGenerateTitle)
                     _ = GenerateDrawerTitleAsync(id, automatic: true);
-                if (ReadingChat(id)) ClearVisibleNotification();
-                else if (_runtime.ShouldNotifyCompletion(id, task, completed, inCallAtCompletion))
-                    _notifications?.Show(id, Get(task ? completed ? "Task completed" : "Task failed" : "Response ready"));
+                _notifications?.Completed(id, task, completed, inCallAtCompletion);
             }
             catch (Exception) when (_windowClosed || _closingRuntime) { }
             catch (Exception) { Notice(Get("Storage unavailable")); }
@@ -55,12 +53,13 @@ public partial class MainWindow
                 {
                     bool next = !read();
                     _runtime.Settings.Update(settings => settings[key] = next);
-                    RenderNotifications();
+                    if (!next) _notifications?.Mute(task: key == "notifyTasks");
                 }
                 catch (Exception error) { Notice(error.Message); }
             }, independentSwitch: true);
-        page.Body.Children.Add(Page.Group(DesktopPlatform.Current.NotificationsHeading,
-            Toggle("notifyReplies", "Replies", "Notify when a response is ready", NotificationIcon, () => _runtime.NotifyReplies),
-            Toggle("notifyTasks", "Tasks", "Notify when a task finishes or fails", RoundedIcons.History, () => _runtime.NotifyTasks)));
+        page.Body.Children.Add(Page.Group("Notify me about",
+            Toggle("notifyReplies", "Local chats", "Approvals, questions and responses in chats on this device",
+                SettingsSymbols.ChatBubbleOutline, () => _runtime.NotifyReplies),
+            Toggle("notifyTasks", "Tasks", "Alerts from scheduled tasks and loops", RoundedIcons.Repeat, () => _runtime.NotifyTasks)));
     }
 }

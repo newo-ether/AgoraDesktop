@@ -86,7 +86,7 @@ public partial class MainWindow
         new("titlegen", "Title Generation", "Responses", RoundedIcons.Edit, () => NavigateSettings("titlegen"),
             "Auto-generate conversation titles"),
         new("notifications", "Notifications", "Responses", NotificationIcon, () => NavigateSettings("notifications"),
-            DesktopPlatform.Current.NotificationsHeading),
+            "Local chats and tasks"),
         new("transcription", "Image Transcription", "Multimodal", ImageSearchPath, () => NavigateSettings("transcription"),
             "Use a vision model to describe images for non-vision models"),
         new("imagegen", "Image Generation", "Multimodal", AddPhotoAlternateIcon, () => NavigateSettings("imagegen"),

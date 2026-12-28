@@ -90,6 +90,17 @@ public sealed class TestApplication : Application
                     return;
                 }
                 bool remoteOnly = Environment.GetCommandLineArgs().Contains("--remote-settings");
+                bool alertsOnly = Environment.GetCommandLineArgs().Contains("--notifications");
+                if (alertsOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await WindowTests.CheckNotificationsAsync(desktop, 480);
+                    await WindowTests.CheckNotificationsAsync(desktop, 1280);
+                    if (alertsOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 if (remoteOnly || Environment.GetCommandLineArgs().Length == 1)
                 {
                     // Finish in English before the existing English catalog and geometry checks.

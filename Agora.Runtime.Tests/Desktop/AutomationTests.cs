@@ -122,6 +122,8 @@ public sealed class AutomationTests
         var clock = new Clock(Epoch);
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), clock: clock);
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
+        var origins = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        runtime.Host.ReplyFinished += (_, _, _, automated) => origins.Enqueue(automated);
         runtime.RegisterAutomationProvider(config);
         await (await runtime.SendAsync("c", "seed", config, token: Token))!.Completion.WaitAsync(Token);
         await server.NextRequestAsync(Token);
@@ -151,6 +153,8 @@ public sealed class AutomationTests
         clock.Now = Epoch.AddDays(1);
         await runtime.TickAutomationAsync();
         Assert.Equal(4, server.RequestCount);
+        await UntilAsync(() => origins.Count == 4);
+        Assert.Equal(new[] { false, true, false, true }, origins.ToArray());
     }
 
     [Fact]

@@ -140,7 +140,7 @@ public sealed partial class DesktopRuntime
         yield return new("web", "Web Search", WebSearchEnabled && (settings["webSearchEnabled"]?.GetValue<bool>() ?? true),
             WebSearchEnabled ? [.. WebTools(id)] : []);
         yield return new("terminal", "Shell", settings["shellEnabled"]?.GetValue<bool>() ?? true,
-            ShellEnabled ? [.. ShellTools(id).Entries] : []);
+            ShellEnabled ? [.. ShellTools(id, automation).Entries] : []);
         yield return new("image", "Image Generation", !disabled.Contains("image"), [.. ImageGenerationTools(id)]);
         yield return new("todo", "Plan", !disabled.Contains("todo"), [.. PlanTools(id)]);
         if (!automation && !Store.IsAgent(id))
@@ -156,7 +156,7 @@ public sealed partial class DesktopRuntime
                     ["source"] = MessageSource.Encode(source) }.ToJsonString());
                 var receipt = await SendInputOrQueueAsync(id, payload, config).ConfigureAwait(false);
                 if (receipt.Run is null && !receipt.Queued) throw new InvalidOperationException("Question answer was not accepted.");
-            }, () => ReadSwitch("askUserEnabled", true), () => TimeSpan.FromMinutes(QuestionTimeoutMinutes))] : []);
+            }, () => ReadSwitch("askUserEnabled", true), () => TimeSpan.FromMinutes(QuestionTimeoutMinutes), automation)] : []);
         yield return new("mcp", "MCP", !disabled.Contains("mcp"), [.. McpDirectoryTools(id)]);
     }
 

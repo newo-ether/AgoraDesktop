@@ -23,7 +23,8 @@ public partial class MainWindow
 
     private void ShellInteractionChanged() => Dispatcher.UIThread.Post(() =>
     {
-        if (_windowClosed) return;
+        if (_windowClosed || _closingRuntime) return;
+        _notifications?.RefreshPrompts();
         UpdateDrawerViewport();
         RenderShellInteraction();
     });

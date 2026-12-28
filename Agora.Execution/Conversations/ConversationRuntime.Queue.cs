@@ -20,6 +20,10 @@ public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
 
 public sealed partial class ConversationRuntime
 {
+    private static string? InputSourceKind(JsonObjectPayload input) =>
+        input.Element.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String
+            ? MessageSource.Decode(source.GetString())?.Kind : null;
+
     private sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload, PreparedGuidance> Build,
         Func<Task<PreparedGuidance?>>? Prepare = null, bool SkipPreparation = false)
     {
@@ -28,8 +32,7 @@ public sealed partial class ConversationRuntime
         // idle send never flashes through the queue UI before the run starts.
         public bool Preparing { get; set; }
         public VoiceAdmission? Voice { get; init; }
-        public string? SourceKind => Input.Element.TryGetProperty("source", out var source) &&
-            source.ValueKind == JsonValueKind.String ? MessageSource.Decode(source.GetString())?.Kind : null;
+        public string? SourceKind => InputSourceKind(Input);
         public string? RemoteClientId => ClientOf(Input);
         public bool HasSource => SourceKind is not null;
         public bool IsAgentInput => SourceKind == MessageSource.SubagentKind;

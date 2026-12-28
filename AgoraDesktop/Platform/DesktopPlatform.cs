@@ -51,7 +51,6 @@ internal abstract partial class DesktopPlatform
     internal virtual int? RunSetup(string[] args, System.Threading.Mutex instance) => null;
     internal virtual bool AlwaysRecognizesOffline => false;
     internal abstract System.Collections.Generic.IEnumerable<string> ChineseFormulaFonts { get; }
-    internal abstract string NotificationsHeading { get; }
     internal abstract ICallAudio Audio { get; }
     internal abstract HtmlBrowser CreatePreview(nint parent, string html, Avalonia.Media.Color background,
         Avalonia.Media.Color foreground, bool dark, Action failure, Action<Uri> external, HtmlImageSet? images);

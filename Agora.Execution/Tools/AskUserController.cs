@@ -5,7 +5,10 @@ namespace Agora.Execution;
 
 public sealed record UserQuestion(string Question, IReadOnlyList<string> Options, bool AllowMultiple);
 public sealed record UserAnswer(IReadOnlyList<string> Choices, string? Text, bool Answered);
-public sealed record UserQuestionSet(string Id, string ConversationId, IReadOnlyList<UserQuestion> Questions, bool Blocking, bool Delivering);
+public sealed record UserQuestionSet(string Id, string ConversationId, IReadOnlyList<UserQuestion> Questions, bool Blocking, bool Delivering)
+{
+    public bool FromAutomation { get; init; }
+}
 
 // Exact set identities own both blocking results and nonblocking FIFO delivery.
 public sealed class AskUserController
@@ -21,12 +24,14 @@ public sealed class AskUserController
     public event Action? Changed;
     public IReadOnlyList<UserQuestionSet> Requests { get { lock (gate) return pending.Select(p => p.Request).ToArray(); } }
 
-    public async Task<AgentToolResult> AskAsync(string conversationId, JsonElement arguments, Func<MessageSource, Task> deliver, CancellationToken token, TimeSpan? timeout = null)
+    public async Task<AgentToolResult> AskAsync(string conversationId, JsonElement arguments, Func<MessageSource, Task> deliver,
+        CancellationToken token, TimeSpan? timeout = null, bool automation = false)
     {
         token.ThrowIfCancellationRequested();
         bool blocking = !arguments.TryGetProperty("blocking", out var value) || value.GetBoolean();
         var questions = Parse(arguments);
-        var request = new Pending(new UserQuestionSet(Guid.NewGuid().ToString("N"), conversationId, questions, blocking, false), deliver);
+        var request = new Pending(new UserQuestionSet(Guid.NewGuid().ToString("N"), conversationId, questions, blocking, false)
+            { FromAutomation = automation }, deliver);
         lock (gate) pending.Add(request);
         Notify();
         if (!blocking) return new(JsonSerializer.Serialize(new { delivery = "queued", questions = questions.Count,
@@ -147,9 +152,11 @@ public sealed class AskUserController
             try { ((Action)handler)(); } catch { /* Presentation cannot change answer ownership. */ }
     }
 
-    public AgentTool Tool(string conversationId, Func<MessageSource, Task> deliver, Func<bool> enabled, Func<TimeSpan>? timeout = null) => new("ask_user",
+    public AgentTool Tool(string conversationId, Func<MessageSource, Task> deliver, Func<bool> enabled,
+        Func<TimeSpan>? timeout = null, bool automation = false) => new("ask_user",
         "Ask one question or up to five related questions. Blocking waits for explicit answers or Skip; nonblocking returns now and answers arrive through the ordinary user queue.",
         new JsonObjectPayload("""
         {"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}},"allow_multiple":{"type":"boolean"},"blocking":{"type":"boolean"},"questions":{"type":"array","maxItems":5,"items":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}},"allow_multiple":{"type":"boolean"}},"required":["question"]}}}}
-        """), (args, token) => enabled() ? AskAsync(conversationId, args, deliver, token, timeout?.Invoke()) : Task.FromResult(new AgentToolResult("Ask User access is disabled.", true)));
+        """), (args, token) => enabled() ? AskAsync(conversationId, args, deliver, token, timeout?.Invoke(), automation)
+            : Task.FromResult(new AgentToolResult("Ask User access is disabled.", true)));
 }

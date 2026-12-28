@@ -9,7 +9,8 @@ public sealed partial class DesktopRuntime
     private const int TransferChunk = 256 * 1024;
     private const long TransferMax = 1024L * 1024 * 1024;
 
-    private async Task<AgentToolResult> TransferAsync(string conversation, Target[] devices, JsonObject args, CancellationToken token, ToolProgress? progress)
+    private async Task<AgentToolResult> TransferAsync(string conversation, Target[] devices, JsonObject args,
+        CancellationToken token, ToolProgress? progress, bool automation)
     {
         string Required(string key) => args[key]?.GetValue<string>() is { } value && !string.IsNullOrWhiteSpace(value)
             ? value : throw new ArgumentException(key + " is required.");
@@ -37,7 +38,8 @@ public sealed partial class DesktopRuntime
         }
         Check();
         string summary = $"Copy {source.Name}:{from}\nto {destination.Name}:{to}" + (overwrite ? "\nOverwrite existing file" : "");
-        if (!await ShellConfirmation.ConfirmAsync(conversation, destination.Name, summary, token, destination.TrustKey).ConfigureAwait(false))
+        if (!await ShellConfirmation.ConfirmAsync(conversation, destination.Name, summary, token, destination.TrustKey,
+                preview: null, automation: automation).ConfigureAwait(false))
             return new("File transfer was refused.", true);
         int last = -1;
         async Task ReportAsync(int percent)

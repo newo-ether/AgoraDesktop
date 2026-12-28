@@ -30,8 +30,13 @@ public partial class MainWindow : Window
     private readonly IAsyncDisposable? _remoteServer;
 
     public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: ExecutionPlatform.Current.CreateVault())) {
-        _notifications = DesktopPlatform.Current.Notifications(_runtime.IsVoiceCall);
+        _notifications = new(_runtime, DesktopPlatform.Current.Notifications(_runtime.IsVoiceCall), ReadingChat);
         _remoteServer = FiloRemoteServer.Watch(_runtime);
+    }
+
+    internal MainWindow(DesktopRuntime runtime, IDesktopNotifications native) : this(runtime)
+    {
+        _notifications = new(runtime, native, ReadingChat);
     }
 
     public MainWindow(DesktopRuntime runtime)
@@ -49,6 +54,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _windowClosed = true;
+            _notifications?.Close();
             DisposePeerSync();
             _runtime.DraftWriter.Failed -= DraftSaveFailed;
             StopVoiceSession();

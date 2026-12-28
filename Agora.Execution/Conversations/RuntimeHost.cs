@@ -12,7 +12,7 @@ public sealed partial class RuntimeHost : IAsyncDisposable
     internal AgentCapacity? AgentSlots { get; set; }
     // In-flight snapshots for display; each session publishes under its own id.
     public event Action<StreamingCheckpointUpdate>? StreamingCheckpoint;
-    public event Action<string, bool, Agora.Runtime.RunStatus>? ReplyFinished;
+    public event Action<string, bool, Agora.Runtime.RunStatus, bool>? ReplyFinished;
 
     private void OnSessionStreaming(StreamingCheckpointUpdate update) => StreamingCheckpoint?.Invoke(update);
 
@@ -52,7 +52,7 @@ public sealed partial class RuntimeHost : IAsyncDisposable
             {
                 sessions.Add(conversationId, session = new ConversationRuntime(conversationId, store) { AgentSlots = AgentSlots });
                 session.StreamingCheckpointPublished += OnSessionStreaming;
-                session.ReplyFinished += (id, first, status) => ReplyFinished?.Invoke(id, first, status);
+                session.ReplyFinished += (id, first, status, automation) => ReplyFinished?.Invoke(id, first, status, automation);
             }
             return session;
         }

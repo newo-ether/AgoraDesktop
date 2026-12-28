@@ -18822,5 +18822,83 @@
     "ko": "Agora Desktop 열기",
     "ar": "فتح Agora Desktop",
     "vi": "Mở Agora Desktop"
+  },
+  "Notify me about": {
+    "zh": "通知类型",
+    "zh-Hant": "通知類型",
+    "es": "Tipos de notificación",
+    "fr": "Types de notification",
+    "de": "Benachrichtigen bei",
+    "ru": "Типы уведомлений",
+    "pt-BR": "Tipos de notificação",
+    "ja": "通知の種類",
+    "ko": "알림 유형",
+    "ar": "أنواع الإشعارات",
+    "vi": "Loại thông báo"
+  },
+  "Local chats": {
+    "zh": "本地聊天",
+    "zh-Hant": "本機聊天",
+    "es": "Chats locales",
+    "fr": "Discussions locales",
+    "de": "Lokale Chats",
+    "ru": "Локальные чаты",
+    "pt-BR": "Conversas locais",
+    "ja": "ローカルチャット",
+    "ko": "로컬 채팅",
+    "ar": "المحادثات المحلية",
+    "vi": "Trò chuyện cục bộ"
+  },
+  "Approvals, questions and responses in chats on this device": {
+    "zh": "接收本机聊天的审批、提问和回复通知",
+    "zh-Hant": "接收本機聊天的核准請求、提問和回覆",
+    "es": "Aprobaciones, preguntas y respuestas de los chats en este dispositivo",
+    "fr": "Autorisations, questions et réponses des discussions sur cet appareil",
+    "de": "Freigaben, Fragen und Antworten in Chats auf diesem Gerät",
+    "ru": "Запросы, вопросы и ответы в чатах на этом устройстве",
+    "pt-BR": "Aprovações, perguntas e respostas de conversas neste dispositivo",
+    "ja": "この端末のチャットの承認依頼、質問、返信",
+    "ko": "이 기기에서 진행하는 채팅의 승인 요청, 질문 및 답변",
+    "ar": "طلبات الموافقة والأسئلة والردود في محادثات هذا الجهاز",
+    "vi": "Yêu cầu phê duyệt, câu hỏi và phản hồi trong các cuộc trò chuyện trên thiết bị này"
+  },
+  "Alerts from scheduled tasks and loops": {
+    "zh": "接收定时任务和循环执行的通知",
+    "zh-Hant": "接收排程工作和迴圈的通知",
+    "es": "Avisos de tareas programadas y bucles",
+    "fr": "Alertes des tâches planifiées et des boucles",
+    "de": "Hinweise zu geplanten Aufgaben und Schleifen",
+    "ru": "Оповещения о задачах по расписанию и циклах",
+    "pt-BR": "Alertas de tarefas agendadas e repetições",
+    "ja": "スケジュールされたタスクとループの通知",
+    "ko": "예약된 작업 및 반복 실행 알림",
+    "ar": "تنبيهات المهام المجدولة والحلقات",
+    "vi": "Thông báo về tác vụ theo lịch và vòng lặp"
+  },
+  "Waiting for approval": {
+    "zh": "等待你的审批",
+    "zh-Hant": "等待你的核准",
+    "es": "Esperando tu aprobación",
+    "fr": "En attente de votre autorisation",
+    "de": "Freigabe erforderlich",
+    "ru": "Требуется ваше одобрение",
+    "pt-BR": "Aguardando sua aprovação",
+    "ja": "承認待ち",
+    "ko": "승인 대기 중",
+    "ar": "بانتظار موافقتك",
+    "vi": "Chờ bạn phê duyệt"
+  },
+  "Local chats and tasks": {
+    "zh": "本地聊天和任务",
+    "zh-Hant": "本機聊天和任務",
+    "es": "Chats locales y tareas",
+    "fr": "Discussions locales et tâches",
+    "de": "Lokale Chats und Aufgaben",
+    "ru": "Локальные чаты и задачи",
+    "pt-BR": "Conversas locais e tarefas",
+    "ja": "ローカルチャットとタスク",
+    "ko": "로컬 채팅 및 작업",
+    "ar": "المحادثات المحلية والمهام",
+    "vi": "Trò chuyện cục bộ và tác vụ"
   }
 }
