@@ -60,11 +60,18 @@ public sealed class ForkShareTests
     [Fact]
     public async Task BusySourceRefusesForkAndShareWithoutCreatingConversation()
     {
-        await using var server = new LoopbackProviderServer(async (stream,token)=>
-        { await LoopbackProviderServer.HeadersAsync(stream,token); await LoopbackProviderServer.WriteAsync(stream,"data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",token); await LoopbackProviderServer.WaitForDisconnectAsync(stream,token); });
+        var streaming = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            await LoopbackProviderServer.WriteAsync(stream, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n", token);
+            streaming.SetResult();
+            await LoopbackProviderServer.WaitForDisconnectAsync(stream, token);
+        });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         var run=await runtime.SendAsync("c","busy",new OpenAiChatConfiguration(server.Endpoint,"model"),token:Token);
-        await server.NextRequestAsync(Token);
+        // Request receipt precedes the response writes. Stopping there races the fixture on Linux.
+        await streaming.Task.WaitAsync(Token);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>runtime.ForkConversationAsync("c",token:Token));
         Assert.Throws<InvalidOperationException>(()=>runtime.ShareConversation("c"));
         Assert.Single(runtime.Store.ReadConversations());
