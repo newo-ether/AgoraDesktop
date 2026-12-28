@@ -15,9 +15,9 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Entry() is { IsEffectivelyVisible: true }, "parent conversation listed");
         var cover = Find<WebConversationCover>("ConversationCover");
         var spinner = cover.GetVisualDescendants().OfType<WebCircularProgress>().Single();
-        Entry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await UntilAsync(() => !cover.Active && Lookup<Border>("UserBubble")?.Tag is "parent-user" &&
-            Lookup<Button>("SubagentCapsule") is { IsEffectivelyVisible: true }, "parent and agent capsule loaded");
+        await CheckDrawerClicksAsync(cover, Entry()!, narrow);
+        await UntilAsync(() => Lookup<Button>("SubagentCapsule") is { IsEffectivelyVisible: true },
+            "parent and agent capsule loaded");
         var capsule = Find<Button>("SubagentCapsule");
         var detachments = 0;
         capsule.DetachedFromVisualTree += (_, _) => detachments++;
@@ -63,5 +63,50 @@ internal sealed partial class WindowTests
                 removedAt == 1d && !cover.IsVisible && cover.Opacity == 0 && spinner.IsPaused,
                 $"one cover cycle, replacement under opacity 1, spinner released for {destination}");
         }
+    }
+
+    private async Task CheckDrawerClicksAsync(WebConversationCover cover, Button parent, bool narrow)
+    {
+        static void Select(Button row) => row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button Row(string id) => window.GetVisualDescendants().OfType<Button>()
+            .Single(b => b.Name == "ConversationRow" && b.Tag as string == id);
+        var edges = new List<bool>();
+        void Track() => edges.Add(cover.Active);
+        cover.Changed += Track;
+        try
+        {
+            Select(parent);
+            Select(parent);
+            Select(parent);
+            Check(edges.SequenceEqual([true]), "repeated drawer clicks start one transition before selection");
+            await UntilAsync(() => cover.Phase == "settling" && Lookup<Border>("UserBubble")?.Tag is "parent-user",
+                "drawer selection mounted under the cover");
+            var bubble = Find<Border>("UserBubble");
+            if (!narrow) Select(Row("parent"));
+            await UntilAsync(() => !cover.Active, "drawer selection settled");
+            Check(edges.SequenceEqual([true, false]) && ReferenceEquals(bubble, Find<Border>("UserBubble")),
+                "clicking the selected conversation during reveal keeps the mounted messages");
+            if (narrow) Click("DrawerToggle");
+            Select(Row("parent"));
+            Check(!cover.Active && edges.Count == 2, "selected drawer conversation stays idle");
+            Select(Row("pages"));
+            Select(Row("parent"));
+            Check(!cover.Active && ReferenceEquals(bubble, Find<Border>("UserBubble")),
+                "returning to the visible conversation cancels the pending switch without reloading");
+            if (narrow) Click("DrawerToggle");
+            else
+            {
+                edges.Clear();
+                Select(Row("pages"));
+                await UntilAsync(() => cover.Phase == "settling" && Lookup<Border>("UserBubble") != bubble,
+                    "a different conversation has replaced the parent under the cover");
+                Select(Row("parent"));
+                Select(Row("parent"));
+                await UntilAsync(() => !cover.Active && Lookup<Border>("UserBubble")?.Tag is "parent-user",
+                    "the last distinct drawer choice wins");
+                Check(edges.SequenceEqual([true, true, false]), "superseded transitions cannot reveal a stale chat");
+            }
+        }
+        finally { cover.Changed -= Track; }
     }
 }

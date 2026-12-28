@@ -16,6 +16,8 @@ public partial class MainWindow
 {
     private WebConversationCover? _conversationCover;
     private string? _switchDestination;
+    // The drawer can be clicked again during fade-in, before the selected ID changes.
+    private string? _pendingConversationId;
     private bool ConversationSwitching => _conversationCover?.Active == true;
 
     private void InitializeConversationCover()
@@ -30,7 +32,11 @@ public partial class MainWindow
             AutomationProperties.SetAccessibilityView(MessageScroll, active ? AccessibilityView.Raw : AccessibilityView.Default);
             // The overlay scrollbar owns paint and input; the native bar stays hidden.
             MessageScroll.VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden;
-            if (!active) ReconcileMessageRows();
+            if (!active)
+            {
+                _pendingConversationId = null;
+                ReconcileMessageRows();
+            }
             UpdateCommands(); UpdateScrollBottom();
         };
         ComposerHost.SizeChanged += (_, _) => UpdateCoverRange();
@@ -162,10 +168,12 @@ public partial class MainWindow
 
     private async Task OpenConversationAsync(StoredConversation conversation)
     {
+        _pendingConversationId = conversation.Id;
         try
         {
             await CoverConversationMutationAsync(async () =>
             {
+                _pendingConversationId = null;
                 ApplyConversationSelection(conversation);
                 await ReloadAsync(recover: true);
                 // Large settled messages publish their blocks across frames. Keep the

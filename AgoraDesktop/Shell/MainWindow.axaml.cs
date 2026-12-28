@@ -243,7 +243,14 @@ public partial class MainWindow : Window
     {
         if (conversation is not null)
         {
-            if (conversation.Id != _conversationId || ConversationSwitching) _ = OpenConversationAsync(conversation);
+            if (conversation.Id == _pendingConversationId) return;
+            if (conversation.Id == _conversationId && (_graph is not null || _loadingConversation || ConversationSwitching))
+            {
+                // Re-selecting the visible chat before another selection mounts keeps its draft and scroll.
+                if (_pendingConversationId is not null) _conversationCover?.Cancel();
+                return;
+            }
+            _ = OpenConversationAsync(conversation);
             return;
         }
         _conversationCover?.Cancel();
