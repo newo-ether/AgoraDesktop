@@ -15,6 +15,14 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private const string PairDeviceIcon =
+        "M4 3H9Q10 3 10 4V9Q10 10 9 10H4Q3 10 3 9V4Q3 3 4 3Z M5 5V8H8V5Z " +
+        "M15 3H20Q21 3 21 4V9Q21 10 20 10H15Q14 10 14 9V4Q14 3 15 3Z M16 5V8H19V5Z " +
+        "M4 14H9Q10 14 10 15V20Q10 21 9 21H4Q3 21 3 20V15Q3 14 4 14Z M5 16V19H8V16Z " +
+        "M14 14H17V17H14Z M19 14H21V18H19Z M14 19H16V21H14Z M17 18H19V19H21V21H17Z";
+    private const string RestartFiloIcon =
+        "M12 5V2L7.5 6.5 12 11V7a6 6 0 1 1-5.7 4.1l-1.9-.6A8 8 0 1 0 12 5Z";
+
     // An accepted transaction belongs to the service manager. The page only owns
     // discovery and presentation, so navigating back never kills the installer.
     internal IFiloManager? RemoteServiceManager { get; set; }
@@ -36,44 +44,74 @@ public partial class MainWindow
         var manager = RemoteServiceManager ??= new FiloManager(_runtime);
         var body = page.Body;
         FiloStatus? status = null;
+        bool busy = false;
         bool Current() => !cancel.IsCancellationRequested && ReferenceEquals(page, _settingsPage);
 
         Button CommandRow(string name, string title, string summary, string icon, FiloAction? action = null, bool pair = false)
         {
-            var activity = new Border { IsVisible = false };
-            return Page.Row(name, title, summary, icon, () => _ = RunAsync(activity, action, pair), activity);
+            var activity = new Border { IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+            var end = new Grid { Width = 24, VerticalAlignment = VerticalAlignment.Center };
+            if (pair || action is FiloAction.Install or FiloAction.Configure)
+            {
+                var arrow = ChatIcon(VoiceIcons.ChevronRight, 22);
+                arrow.Bind(WebIcon.ForegroundProperty, arrow.GetResourceObservable("Muted"));
+                end.Children.Add(arrow);
+                activity.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == IsVisibleProperty) arrow.IsVisible = !activity.IsVisible;
+                };
+            }
+            end.Children.Add(activity);
+            var row = Page.Row(name, title, summary, icon, () => _ = RunAsync(activity, action, pair), end,
+                iconColor: action == FiloAction.Uninstall ? "Error" : "Primary");
+            row.MinHeight = 72;
+            row.VerticalContentAlignment = VerticalAlignment.Center;
+            return row;
         }
 
         void Show(string? notice = null)
         {
             body.Children.Clear();
-            var rows = new List<Control>();
-            if (status == null)
+            var caption = status?.State switch
             {
-                rows.Add(Page.Information("FiloError", "Filo", Get("Could not read the Filo service."), RoundedIcons.Info));
-            }
-            else
+                null => "Could not read the Filo service.",
+                FiloState.NotInstalled => "Not installed",
+                FiloState.Running => "Running",
+                FiloState.Stopped => "Stopped",
+                FiloState.Busy => "Working…",
+                _ => "This Filo installation cannot be managed safely."
+            };
+            string detail = Get(caption);
+            if (status is { Installed: true, ShortRevision.Length: > 0 })
+                detail += " · " + status.ShortRevision + (status.Modified ? " · " + Get("Local build") : "");
+            var statusRow = Page.Information(status == null ? "FiloError" : "FiloStatus", "Filo", detail,
+                ShellDeviceIcons.Devices, iconColor: "Primary");
+            var rows = new List<Control> { statusRow };
+            if (status?.State == FiloState.Running)
+                rows.Add(CommandRow("FiloPair", Get("Pair Device"), Get("Scan a QR code or enter the access token manually"),
+                    PairDeviceIcon, pair: true));
+            if (status is { Managed: true, State: FiloState.Running or FiloState.Stopped })
             {
-                var caption = status.State switch
-                {
-                    FiloState.NotInstalled => "Not installed",
-                    FiloState.Running => "Running",
-                    FiloState.Stopped => "Stopped",
-                    FiloState.Busy => "Working…",
-                    _ => "This Filo installation cannot be managed safely."
-                };
-                string detail = Get(caption);
-                if (status.ShortRevision.Length > 0 && status.Installed)
-                    detail += " · " + status.ShortRevision + (status.Modified ? " · " + Get("Local build") : "");
-                rows.Add(Page.Information("FiloStatus", "Filo", detail, RoundedIcons.Cloud));
+                var count = status.Clients.Count;
+                string title = UiText.Format(count == 1 ? "%1$d Connected Agent" : "%1$d Connected Agents", count);
+                rows.Add(CommandRow("FiloConfigure", title, "", ShellDeviceIcons.Apps, FiloAction.Configure));
             }
-            rows.Add(CommandRow("FiloRefresh", Get("Refresh"), "", RoundedIcons.Refresh));
             body.Children.Add(Page.Group(null, rows.ToArray()));
             if (notice != null) body.Children.Add(Page.Group(null,
                 Page.Information("FiloNotice", notice, "", RoundedIcons.Info)));
 
             Control Action(FiloAction action, string icon, string summary = "") =>
                 CommandRow("Filo" + action, Get(FiloTitle(action)), summary, icon, action);
+            var operations = new List<Control> { CommandRow("FiloRefresh", Get("Refresh"), "", RoundedIcons.Refresh) };
+            if (status?.State == FiloState.Running)
+            {
+                operations.Add(Action(FiloAction.Restart, RestartFiloIcon));
+                operations.Add(Action(FiloAction.Stop, RoundedIcons.StopCircle));
+            }
+            else if (status?.State == FiloState.Stopped)
+                operations.Add(Action(FiloAction.Start, RoundedIcons.PlayArrow));
+            body.Children.Add(Page.Group("Services", operations.ToArray()));
+
             if (status?.State == FiloState.NotInstalled)
             {
                 body.Children.Add(Page.Group("Installation",
@@ -81,19 +119,6 @@ public partial class MainWindow
                 return;
             }
             if (status?.State is not (FiloState.Running or FiloState.Stopped)) return;
-            var operations = new List<Control>();
-            if (status.Managed)
-                operations.Add(Action(FiloAction.Configure, RoundedIcons.Extension,
-                    string.Join(" · ", status.Clients.Select(ClientLabel))));
-            if (status.State == FiloState.Running)
-            {
-                operations.Add(CommandRow("FiloPair", Get("Pair a device"), Get("Show the address and access token."),
-                    RoundedIcons.Link, pair: true));
-                operations.Add(Action(FiloAction.Restart, RoundedIcons.Refresh));
-                operations.Add(Action(FiloAction.Stop, RoundedIcons.StopCircle));
-            }
-            else operations.Add(Action(FiloAction.Start, RoundedIcons.PlayArrow));
-            body.Children.Add(Page.Group("Services", operations.ToArray()));
 
             var install = new List<Control>();
             if (!status.Modified) install.Add(Action(FiloAction.Upgrade, RoundedIcons.Download));
@@ -104,8 +129,9 @@ public partial class MainWindow
 
         async Task RunAsync(Border? activity = null, FiloAction? action = null, bool pair = false)
         {
-            if (!Current() || !body.IsEnabled || _pageDialog != null) return;
-            body.IsEnabled = false;
+            if (!Current() || busy || _pageDialog != null) return;
+            busy = true;
+            bool refreshPage = true;
             string? notice = null;
             // Only initial discovery has no rows. Keep the page behind a confirmation stable.
             if (activity == null)
@@ -129,6 +155,8 @@ public partial class MainWindow
                     if (!Current()) return;
                     activity!.IsVisible = false;
                     await ShowFiloPairingAsync(pairing, cancel);
+                    refreshPage = false;
+                    return;
                 }
                 else if (status != null && action.HasValue)
                 {
@@ -145,6 +173,8 @@ public partial class MainWindow
                             status = await pending;
                             return;
                         }
+                        refreshPage = false;
+                        return;
                     }
                 }
                 status = await manager.StatusAsync(cancel);
@@ -168,10 +198,15 @@ public partial class MainWindow
             }
             finally
             {
+                busy = false;
                 if (Current())
                 {
-                    body.IsEnabled = true;
-                    Show(notice);
+                    if (activity != null)
+                    {
+                        activity.IsVisible = false;
+                        activity.Child = null;
+                    }
+                    if (refreshPage) Show(notice);
                 }
             }
         }
@@ -181,7 +216,7 @@ public partial class MainWindow
     private static string FiloTitle(FiloAction action) => action switch
     {
         FiloAction.Install => "Install Filo",
-        FiloAction.Configure => "Connected apps",
+        FiloAction.Configure => "Connected Agents",
         FiloAction.Upgrade => "Check for Filo updates",
         FiloAction.Start => "Start Filo",
         FiloAction.Stop => "Stop Filo",
@@ -210,11 +245,11 @@ public partial class MainWindow
     {
         var action = plan.Action;
         var heading = action == FiloAction.Upgrade ? "Update Filo" : FiloTitle(action);
-        var dialog = new WebPageDialog(Get(heading), ReducedMotion);
+        bool selection = action is FiloAction.Install or FiloAction.Configure;
+        var dialog = new FiloSettingsDialog(Get(heading), ReducedMotion, selection ? 720 : 520);
         var accept = MaterialControls.DialogAction(action == FiloAction.Configure ? "Save" : heading, "ApplyFilo");
         var cancel = MaterialControls.DialogAction("Cancel", "CancelFilo");
         var choices = new List<MaterialCheckBox>();
-        bool selection = action is FiloAction.Install or FiloAction.Configure;
         string note = action switch
         {
             FiloAction.Install => "Only connect apps you want to use from paired devices.",
@@ -236,57 +271,70 @@ public partial class MainWindow
             {
                 var current = Selection();
                 accept.IsEnabled = current.Length != 0 && (action == FiloAction.Install ||
-                    !current.SequenceEqual(plan.Before.Clients));
+                    !current.ToHashSet(StringComparer.Ordinal).SetEquals(plan.Before.Clients));
             }
             foreach (var id in plan.Available)
             {
-                var check = new MaterialCheckBox
+                var check = new MaterialCheckBox(reduced: ReducedMotion)
                 {
                     Name = "FiloClient" + choices.Count, Tag = id, Content = ClientLabel(id),
                     IsChecked = plan.Before.Clients.Contains(id) || plan.Before.Clients.Count == 0 && id == "agora-desktop",
-                    HorizontalAlignment = HorizontalAlignment.Stretch
+                    HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 50,
+                    Padding = new Thickness(14, 10), FontSize = 15
                 };
                 choices.Add(check);
                 check.IsCheckedChanged += (_, _) => Validate();
-                dialog.Section.Children.Add(check);
             }
             if (choices.Count == 0) dialog.Section.Children.Add(FiloText(Get("No supported apps were found.")));
+            else dialog.Section.Children.Add(FiloClientChoices(choices));
             Validate();
         }
         cancel.Click += (_, _) => dialog.Dismiss();
         accept.Click += (_, _) => { if (accept.IsEnabled) dialog.Dismiss("apply"); };
         dialog.Footer.Children.Add(cancel);
         dialog.Footer.Children.Add(accept);
-        dialog.Section.Children.Add(dialog.Footer);
         return await OpenPageDialogAsync(dialog, cancel) == "apply" ? Selection() : null;
     }
 
-    private async Task ShowFiloPairingAsync(FiloPairing pairing, CancellationToken cancel)
+    private static Control FiloClientChoices(List<MaterialCheckBox> choices)
     {
-        var dialog = new WebPageDialog(Get("Pair a device"), ReducedMotion);
-        string address = pairing.Address switch
+        var desktop = new StackPanel();
+        var cli = new StackPanel();
+        var services = new StackPanel();
+        foreach (var choice in choices)
         {
-            "0.0.0.0" or "::" => FirstLanAddress() is { Length: > 0 } ip ? ip : Get("This computer’s IP address"),
-            _ => pairing.Address
-        };
-        dialog.Section.Children.Add(FiloText(address + " · " + UiText.Detail(Get("Port"), pairing.Port)));
-        dialog.Section.Children.Add(FiloText(Get("Enter this token only on your own device. It will hide in one minute.")));
-        var key = new SelectableTextBlock
+            (choice.Tag switch
+            {
+                "deepseek-service" => services,
+                "codex-cli" or "claude-code" or "opencode" or "antigravity-cli" => cli,
+                _ => desktop
+            }).Children.Add(choice);
+        }
+
+        var layout = new Grid { ColumnDefinitions = new("*,*"), RowDefinitions = new("Auto,Auto,Auto"), ColumnSpacing = 12 };
+        void Add(StackPanel group, string title, int row)
         {
-            Name = "FiloToken", Text = pairing.Token, TextWrapping = TextWrapping.Wrap,
-            FontFamily = FontFamily.Default, FontSize = 16, LineHeight = 24
+            if (group.Children.Count == 0) return;
+            var label = FiloText(Get(title));
+            label.FontWeight = FontWeight.Medium;
+            label.Margin = new Thickness(14, 12, 0, 4);
+            label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Primary"));
+            group.Children.Insert(0, label);
+            Grid.SetColumnSpan(group, 2);
+            Grid.SetRow(group, row);
+            layout.Children.Add(group);
+        }
+        Add(desktop, "Desktop Apps", 0);
+        Add(cli, "Command Line", 1);
+        Add(services, "Services", 2);
+        layout.SizeChanged += (_, e) =>
+        {
+            bool wide = e.NewSize.Width >= 592 && desktop.Children.Count > 0 && cli.Children.Count > 0;
+            Grid.SetColumnSpan(desktop, wide ? 1 : 2);
+            Grid.SetColumnSpan(cli, wide ? 1 : 2);
+            Grid.SetColumn(cli, wide ? 1 : 0);
+            Grid.SetRow(cli, wide ? 0 : 1);
         };
-        dialog.Section.Children.Add(key);
-        var close = MaterialControls.DialogAction("Close", "CloseFiloPairing");
-        close.Click += (_, _) => dialog.Dismiss();
-        dialog.Footer.Children.Add(close);
-        dialog.Section.Children.Add(dialog.Footer);
-        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        var modal = OpenPageDialogAsync(dialog, close);
-        if (await Task.WhenAny(modal, Task.Delay(TimeSpan.FromMinutes(1), timer.Token)) != modal)
-            dialog.Dismiss();
-        timer.Cancel();
-        key.Text = "";
-        await modal;
+        return layout;
     }
 }

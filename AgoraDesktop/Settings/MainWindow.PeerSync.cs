@@ -115,7 +115,9 @@ public partial class MainWindow
 
     private static string PeerStatusText(string status) => Get(status == "Verify code" ? "Verify Code" : status);
 
-    private static string FirstLanAddress()
+    private static string FirstLanAddress() => LocalAddresses().FirstOrDefault(ValidAddress) ?? "";
+
+    private static string[] LocalAddresses()
     {
         try
         {
@@ -124,9 +126,9 @@ public partial class MainWindow
                     adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
                 .OrderByDescending(adapter => adapter.GetIPProperties().GatewayAddresses.Count > 0)
                 .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses)
-                .FirstOrDefault(item => ValidAddress(item.Address.ToString()))?.Address.ToString() ?? "";
+                .Select(item => item.Address.ToString()).Distinct().ToArray();
         }
-        catch (NetworkInformationException) { return ""; }
+        catch (NetworkInformationException) { return []; }
     }
 
     private static bool ValidAddress(string address) =>
@@ -402,7 +404,7 @@ public partial class MainWindow
         }
     }
 
-    private static Control InvitationQr(string data)
+    private static Image InvitationQr(string data)
     {
         using var qr = QRCodeGenerator.GenerateQrCode(data, QRCodeGenerator.ECCLevel.M);
         using var png = new PngByteQRCode(qr);

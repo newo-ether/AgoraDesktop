@@ -25,24 +25,24 @@ public sealed class DesktopSettingsPage : Grid
     private bool _twoPane;
     internal string? ScrollKey { get; init; }
 
-    public DesktopSettingsPage(string title, Action back, Func<bool>? reduced = null)
+    public DesktopSettingsPage(string title, Action back, Func<bool>? reduced = null, double contentWidth = 840)
     {
         ClipToBounds = true;
         this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
-        Viewport = new ScrollViewer { Name = "SettingsViewport", Content = Body, MaxWidth = 840, AllowAutoHide = false,
+        Viewport = new ScrollViewer { Name = "SettingsViewport", Content = Body, MaxWidth = contentWidth, AllowAutoHide = false,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Children.Add(Viewport);
         var bar = new Border { Height = 64, VerticalAlignment = VerticalAlignment.Top };
         bar.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
         Children.Add(bar);
-        titleLayer = new Canvas { MaxWidth = 840, HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false };
+        titleLayer = new Canvas { MaxWidth = contentWidth, HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false };
         Heading = new TextBlock { Name = "SettingsHeading", Text = title, FontSize = 33, LineHeight = 40,
             FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis,
             RenderTransform = titleScale, RenderTransformOrigin = RelativePoint.TopLeft };
         Heading.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
         titleLayer.Children.Add(Heading);
         Children.Add(titleLayer);
-        var actions = new Grid { MaxWidth = 840, HorizontalAlignment = HorizontalAlignment.Stretch, Height = 64, VerticalAlignment = VerticalAlignment.Top };
+        var actions = new Grid { MaxWidth = contentWidth, HorizontalAlignment = HorizontalAlignment.Stretch, Height = 64, VerticalAlignment = VerticalAlignment.Top };
         Back = MaterialControls.BackButton("SettingsBack", back);
         Back.Margin = new Thickness(16, 12, 0, 12);
         Back.HorizontalAlignment = HorizontalAlignment.Left;
@@ -72,7 +72,7 @@ public sealed class DesktopSettingsPage : Grid
 
     private void PositionTitle()
     {
-        double width = Math.Max(0, Math.Min(840, Bounds.Width) - 40);
+        double width = Math.Max(0, Math.Min(Viewport.MaxWidth, Bounds.Width) - 40);
         double font = 33;
         Heading.MaxWidth = double.PositiveInfinity;
         Heading.FontSize = font;
@@ -243,12 +243,12 @@ public sealed class DesktopSettingsPage : Grid
         return row;
     }
 
-    public static Border Information(string name, string title, string summary, string path)
+    public static Border Information(string name, string title, string summary, string path, string iconColor = "Muted")
     {
         var row = new Border
         {
             Name = name, Padding = RowPadding(path, summary),
-            Child = RowContent(name, title, summary, path, null, null, false, "Muted", 0)
+            Child = RowContent(name, title, summary, path, null, null, false, iconColor, 0)
         };
         row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
         return row;

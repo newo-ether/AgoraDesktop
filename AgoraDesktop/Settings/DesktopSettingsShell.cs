@@ -22,6 +22,7 @@ public sealed class DesktopSettingsShell : Grid
     private readonly Dictionary<string, Button> items = new();
     private readonly Func<bool> reduced;
     private string selected = "";
+    internal double ContentWidth => selected == "remote" ? 1000 : 840;
 
     public DesktopSettingsShell(Func<bool> reduced, Action close, IReadOnlyList<DesktopSettingsCategory> categories,
         double width, Action<bool> layoutChanged)
@@ -74,8 +75,10 @@ public sealed class DesktopSettingsShell : Grid
         pane.IsVisible = wide;
         ColumnDefinitions[0].Width = new GridLength(wide ? 400 : 0);
         Navigation.Margin = new Thickness(wide ? 16 : 0, 0);
-        Navigation.MaxWidth = wide ? 840 : double.PositiveInfinity;
+        UpdateContentWidth();
     }
+
+    private void UpdateContentWidth() => Navigation.MaxWidth = IsWide ? ContentWidth : double.PositiveInfinity;
 
     private Control BuildNavigation(Action close, IReadOnlyList<DesktopSettingsCategory> categories)
     {
@@ -174,6 +177,7 @@ public sealed class DesktopSettingsShell : Grid
         if (selected == key) return;
         if (items.TryGetValue(selected, out var previous)) previous.Classes.Remove("selected");
         selected = key;
+        UpdateContentWidth();
         if (items.TryGetValue(key, out var current))
         {
             current.Classes.Add("selected");

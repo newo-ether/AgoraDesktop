@@ -55,6 +55,7 @@ public partial class MainWindow : Window
         {
             _windowClosed = true;
             _notifications?.Close();
+            CloseRemoteSettings();
             DisposePeerSync();
             _runtime.DraftWriter.Failed -= DraftSaveFailed;
             StopVoiceSession();

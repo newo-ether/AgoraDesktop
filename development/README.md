@@ -40,7 +40,9 @@ resolving its prompt or disabling its category clears the corresponding alert.
 Keep voice calls and visible chats quiet. Native alerts contain generic labels only.
 There is no Desktop Remote notification category.
 
-Remote uses the device icon and the regular full-width settings groups. The Filo
+Remote uses the device icon and the regular full-width settings groups. Show the
+connected agent count in the row title. List the individual agents in its dialog.
+Refresh, Restart, Stop and Start each use the full width of the status row. The Filo
 pairing dialog shares Device Sync's QR presentation but carries the existing Filo
 access token. Only show it on demand, clear on exit or after one minute and
 explain that hiding the code does not revoke access. Keep manual entry available.

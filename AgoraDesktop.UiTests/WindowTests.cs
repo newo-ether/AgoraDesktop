@@ -91,6 +91,16 @@ public sealed class TestApplication : Application
                 }
                 bool remoteOnly = Environment.GetCommandLineArgs().Contains("--remote-settings");
                 bool alertsOnly = Environment.GetCommandLineArgs().Contains("--notifications");
+                if (Environment.GetCommandLineArgs().Contains("--settings-sizes"))
+                {
+                    foreach (var width in new[] { 800, 839, 840, 960, 961, 1600 })
+                    {
+                        await WindowTests.CheckNotificationsAsync(desktop, width);
+                        await WindowTests.CheckRemoteSettingsAsync(desktop, width);
+                    }
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (alertsOnly || Environment.GetCommandLineArgs().Length == 1)
                 {
                     await WindowTests.CheckNotificationsAsync(desktop, 480);
@@ -103,6 +113,7 @@ public sealed class TestApplication : Application
                 }
                 if (remoteOnly || Environment.GetCommandLineArgs().Length == 1)
                 {
+                    WindowTests.CheckFiloCodes();
                     // Finish in English before the existing English catalog and geometry checks.
                     await WindowTests.CheckRemoteSettingsAsync(desktop, 480);
                     await WindowTests.CheckRemoteSettingsAsync(desktop, 1280);

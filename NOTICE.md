@@ -6,6 +6,8 @@ Agora Desktop adapts UI text, application artwork, provider icons and interactio
 
 The rounded Material icons include paths adapted from AndroidX Compose Material Icons Rounded 1.7.8. The original artwork is from the Android Open Source Project and Google. The desktop client converts the vector paths for Avalonia.
 
+The Connected Agents row uses Google's [Material Symbols Outlined apps icon](https://fonts.gstatic.com/render/v1/Material+Symbols+Outlined/24dp/apps.kt?var=opsz,wght,FILL,GRAD@24,400,0,0). Its 24 dp quadratic paths are converted to Avalonia geometry.
+
 [Apache License 2.0](AgoraDesktop/Assets/Apache-2.0.txt)
 
 ## Fonts

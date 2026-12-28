@@ -113,7 +113,7 @@ public partial class MainWindow
             "Route network traffic through an HTTP or SOCKS proxy"),
         new("webui", "WebUI", "Network", SettingsSymbols.Web, () => NavigateSettings("webui"),
             "Control Agora from a browser"),
-        new("remote", "Remote", "Devices", RoundedIcons.Link, () => NavigateSettings("remote"),
+        new("remote", "Remote", "Devices", ShellDeviceIcons.Devices, () => NavigateSettings("remote"),
             "Manage Filo and connect to desktop sessions"),
         new("sync", "Device Sync", "Devices", SettingsSymbols.SyncDesktop, () => NavigateSettings("sync"),
             "Share selected chats between your devices"),
@@ -186,7 +186,9 @@ public partial class MainWindow
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
         string heading = destination == "tasks" ? "Tasks" : SettingsCategories().First(item => item.Key == destination).Title;
-        _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion) { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
+        _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion,
+            contentWidth: _settingsShell?.ContentWidth ?? 840)
+            { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
         if (destination is "provider" or "models") RenderProviderSettings();
         else if (destination == "transcription") RenderTranscriptionSettings();
         else if (destination == "websearch") RenderWebSearch(_settingsPage);

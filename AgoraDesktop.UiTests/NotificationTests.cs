@@ -26,7 +26,7 @@ internal sealed partial class WindowTests
             using var provider = new FakeProvider();
             using var client = new HttpClient(provider);
             await using var runtime = new DesktopRuntime(new DesktopDataPaths(directory.FullName), client);
-            bool narrow = width == 480;
+            bool narrow = width < 840;
             runtime.Settings.Update(settings =>
             {
                 settings["appLanguage"] = narrow ? "zh" : "en";
@@ -34,7 +34,7 @@ internal sealed partial class WindowTests
                 settings["desktopAutoUpdateCheck"] = false;
             });
             var native = new RecordingAlerts();
-            var window = new MainWindow(runtime, native) { Width = width, MinWidth = width, Height = 720 };
+            var window = new MainWindow(runtime, native) { Width = width, MinWidth = width, Height = SettingsTestHeight(width) };
             desktop.MainWindow = window;
             window.Show();
             try { await new WindowTests(window, provider).NotificationPageAsync(runtime, native, narrow); }
