@@ -5,7 +5,7 @@
 
 **Continue a chat between your desktop and Android. Give one AI agent shell access to multiple machines.**
 
-[**Download for Windows x64**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Linux packages](#package-linux-x64-or-arm64) · [Getting started](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora)
+[**Download for Windows and Linux**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Choose a package](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora)
 
 </div>
 
@@ -75,7 +75,7 @@ For this example, enable Local Shell and add both remote machines as Conch hosts
 
 **Windows.** Download a [Windows x64 release](https://github.com/newo-ether/AgoraDesktop/releases/latest). Choose an installation folder in **Setup.exe**, or extract the entire **ZIP** or **7z** archive and run `AgoraDesktop.exe`. All three packages include the .NET runtime. The packages are unsigned. Compare your download's SHA-256 with `SHA256SUMS.txt` on the release page before opening it.
 
-**Linux.** [Build a package](#package-linux-x64-or-arm64) for your CPU. Use **Setup.run** to choose a folder for your account, or install the package for your distribution. Sign in to a graphical session with an unlocked Secret Service keyring.
+**Linux.** [Download a release](https://github.com/newo-ether/AgoraDesktop/releases/latest) for x64 (x86_64 or amd64) or ARM64 (aarch64). Check the matching `SHA256SUMS-linux-*.txt`. Run `sh ./AgoraDesktop-*-Setup.run` as your desktop user to choose an installation folder. You can also use a portable archive or [the package for your distribution](#package-linux-x64-or-arm64). Sign in to a graphical session with an unlocked Secret Service keyring.
 
 1. Open **Settings → Providers**. Enter an API key, sign in to an account or configure a compatible server.
 2. Open **Settings → Models**. Sync the model list or add a custom model, then enable the ones you want to use.
