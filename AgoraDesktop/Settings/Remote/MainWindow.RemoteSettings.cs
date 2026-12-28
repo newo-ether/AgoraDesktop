@@ -194,7 +194,6 @@ public partial class MainWindow
     {
         "agora-desktop" => "Agora Desktop", "codex-desktop" => "Codex Desktop", "codex-cli" => "Codex CLI",
         "claude-code" => "Claude Code", "claude-desktop" => "Claude Desktop", "opencode" => "OpenCode CLI",
-        "opencode-admin" => "OpenCode CLI (Admin)",
         "opencode-desktop" => "OpenCode Desktop", "deepseek-harness" => "DeepSeek Harness",
         "deepseek-service" => "DeepSeek Harness (dsh · LocalSystem)",
         "antigravity-cli" => "Antigravity CLI", "antigravity-desktop" => "Antigravity Desktop",

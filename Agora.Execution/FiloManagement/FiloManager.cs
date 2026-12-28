@@ -16,12 +16,17 @@ internal static class FiloClients
     internal static readonly string[] Order =
     [
         "agora-desktop", "codex-desktop", "codex-cli", "claude-code", "claude-desktop",
-        "opencode", "opencode-admin", "opencode-desktop", "deepseek-harness", "deepseek-service", "antigravity-cli", "antigravity-desktop"
+        "opencode", "opencode-desktop", "deepseek-harness", "deepseek-service", "antigravity-cli", "antigravity-desktop"
     ];
 
     internal static string[] Canonical(IEnumerable<string> input)
     {
-        var ids = input.Select(x => x == "deepseek-desktop" ? "deepseek-harness" : x).ToHashSet(StringComparer.Ordinal);
+        var ids = input.Select(x => x switch
+        {
+            "deepseek-desktop" => "deepseek-harness",
+            "opencode-admin" => "opencode",
+            _ => x
+        }).ToHashSet(StringComparer.Ordinal);
         if (ids.Except(Order).Any()) throw new InvalidDataException("Unrecognized Filo integration.");
         return Order.Where(ids.Contains).ToArray();
     }

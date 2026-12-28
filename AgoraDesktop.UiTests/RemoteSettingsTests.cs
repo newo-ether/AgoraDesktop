@@ -99,9 +99,11 @@ internal sealed partial class WindowTests
             && Lookup<WebCircularProgress>("FiloActionProgress")?.IsEffectivelyVisible != true,
             "installation dialog keeps the status page behind it without a spinner");
         var boxes = Find<WebPageDialog>("PageDialogLayer").GetVisualDescendants().OfType<MaterialCheckBox>().ToArray();
-        var administrator = boxes.Single(x => (string?)x.Tag == "opencode-admin");
-        Check(administrator.IsChecked == false && administrator.Content?.ToString()?.Contains("Admin", StringComparison.Ordinal) == true,
-            "elevated terminals are separate and require explicit selection");
+        var terminal = boxes.Single(x => (string?)x.Tag == "opencode");
+        Check(terminal.IsChecked == false && terminal.Content?.ToString() == "OpenCode CLI" &&
+            boxes.All(x => (string?)x.Tag != "opencode-admin") &&
+            FiloClients.Canonical(["opencode-admin", "opencode"]).SequenceEqual(["opencode"]),
+            "one native terminal choice covers regular, elevated and SSH logins");
         var systemService = boxes.Single(x => (string?)x.Tag == "deepseek-service");
         Check(systemService.IsChecked == false && systemService.Content?.ToString()?.Contains("LocalSystem", StringComparison.Ordinal) == true,
             "system identity is visible and only selected explicitly");

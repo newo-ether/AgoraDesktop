@@ -51,7 +51,11 @@ function Assert-CurrentInstallation {
         $record = Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($record.desktopSid -cne $sid -or $record.layoutVersion -ne 1) { exit 11 }
         $sources = @(if ($record.sources) { $record.sources } else { 'codex-desktop' })
-        $sources = @($sources | ForEach-Object { if ($_ -eq 'deepseek-desktop') { 'deepseek-harness' } else { $_ } } | Sort-Object -Unique)
+        $sources = @($sources | ForEach-Object {
+            if ($_ -eq 'deepseek-desktop') { 'deepseek-harness' }
+            elseif ($_ -eq 'opencode-admin') { 'opencode' }
+            else { $_ }
+        } | Sort-Object -Unique)
         if (($sources -join ',') -cne (($before | Sort-Object) -join ',')) { exit 12 }
         return $record
     }
@@ -137,6 +141,13 @@ function Invoke-FiloManager {
     } else {
         if (!$selected.Count) { exit 12 }
         $options.Clients = @($selected | ForEach-Object { $_ + ':' + $sid })
+        # Older bundles still present a second Windows transport. Keep it
+        # scoped to the selected account and the single OpenCode CLI choice.
+        if ($selected -contains 'opencode') {
+            $legacy = 'opencode-admin:' + $sid
+            $rows = @(& $entry -ListClients 3>$null 4>$null 6>$null)
+            if ($rows | Where-Object { $_.Supported -and $_.Id -ceq $legacy }) { $options.Clients += $legacy }
+        }
         if ($action -eq 'Validate') { $options.ValidateOnly = $true }
     }
     # Filo normally prints the token on success. It must never reach a log, exception or stdout.
