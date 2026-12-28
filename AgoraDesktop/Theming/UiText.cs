@@ -13,17 +13,15 @@ internal static class UiText
     [
         ("system", "System Default"), ("en", "English"), ("zh", "简体中文"), ("zh-Hant", "繁體中文"),
         ("es", "Español"), ("fr", "Français"), ("de", "Deutsch"), ("ru", "Русский"),
-        ("pt-BR", "Português (Brasil)"), ("ja", "日本語"), ("ko", "한국어"), ("ar", "العربية"), ("vi", "Tiếng Việt")
+        ("pt-BR", "Português (Brasil)"), ("ja", "日本語"), ("ko", "한국어"), ("ar", "العربية"), ("vi", "Tiếng Việt"),
+        ("pl", "Polski")
     ];
 
     private static readonly Dictionary<string, Dictionary<string, string>> Strings = Load();
     private static string language = "en";
     internal static string Language => language;
-    internal static string DocumentationPrefix => language switch
-    {
-        "zh-Hant" or "zh" or "es" or "fr" or "de" or "ru" or "ja" or "ko" or "ar" or "pt-BR" => language + "/",
-        _ => ""
-    };
+    // All resolved interface languages have a matching manual. English is served at the site root.
+    internal static string DocumentationPrefix => language == "en" ? "" : language + "/";
     internal static string Selection { get; private set; } = "system";
 
     private static Dictionary<string, Dictionary<string, string>> Load()
@@ -44,13 +42,7 @@ internal static class UiText
     internal static void InitializeLanguage(string? code = null)
     {
         Selection = Array.Exists(Languages, option => option.Code == code) ? code! : "system";
-        var culture = CultureInfo.CurrentUICulture;
-        language = Selection != "system" ? Selection : culture.TwoLetterISOLanguageName switch
-        {
-            "zh" when culture.Name is "zh-TW" or "zh-HK" or "zh-MO" or "zh-Hant" => "zh-Hant",
-            "pt" => "pt-BR",
-            var value => value
-        };
+        language = ToolStrings.Language(Selection);
     }
 
     internal static string ContextLabel(ContextUsage usage) =>

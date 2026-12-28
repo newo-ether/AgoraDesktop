@@ -139,11 +139,37 @@ public sealed class ToolCardsTests
         Assert.Equal("Created %2$s", ToolStrings.Get("en", "tool_created_skill", "%2$s"));
         Assert.Equal("Answered 1 question", ToolStrings.Get("en", "tool_questions_answered", 1));
         Assert.Equal("Answered 1 of 3 questions", ToolStrings.Get("en", "tool_questions_mixed", 1, 3));
-        foreach (var lang in new[] { "ar", "zh", "zh-Hant", "en", "ja", "de", "es", "fr", "ko", "pt-BR", "ru", "vi" })
+        foreach (var lang in new[] { "ar", "zh", "zh-Hant", "en", "ja", "de", "es", "fr", "ko", "pl", "pt-BR", "ru", "vi" })
         {
             Assert.NotEqual("tool_thinking", ToolStrings.Get(lang, "tool_thinking"));
             Assert.DoesNotContain("%", ToolCards.Duration(3712000, false, lang, 3));
         }
+    }
+
+    [Theory]
+    [InlineData(0, "plików")]
+    [InlineData(1, "plik")]
+    [InlineData(2, "pliki")]
+    [InlineData(4, "pliki")]
+    [InlineData(5, "plików")]
+    [InlineData(11, "plików")]
+    [InlineData(12, "plików")]
+    [InlineData(14, "plików")]
+    [InlineData(21, "plików")]
+    [InlineData(22, "pliki")]
+    [InlineData(112, "plików")]
+    [InlineData(124, "pliki")]
+    public void PolishToolCountsHandleTeensAndEndings(int count, string noun)
+    {
+        Assert.Equal("pl", ToolStrings.Language("pl-PL"));
+        Assert.Equal($"Odczytano {count} {noun}", ToolStrings.Get("pl-PL", "tool_read_files_count", count));
+    }
+
+    [Fact]
+    public void PolishToolSummariesKeepUserTextAndUseTheTotalQuestionCount()
+    {
+        Assert.Equal("Utworzono: %2$s", ToolStrings.Get("pl", "tool_created_skill", "%2$s"));
+        Assert.Equal("Odpowiedziano na 1 z 3 pytań", ToolStrings.Get("pl", "tool_questions_mixed", 1, 3));
     }
 
     [Fact]

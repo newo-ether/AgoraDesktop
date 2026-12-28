@@ -15,10 +15,10 @@ using Avalonia.Threading;
 
 namespace AgoraDesktop;
 
-// Wire labels for the ProviderProtocol enum, in enum order: OpenAiChat, OpenAiResponses, Anthropic, Gemini, Ollama.
+// Display labels in ProviderProtocol enum order. The protocol IDs are stored separately.
 internal static class ProviderProtocolNames
 {
-    public static readonly string[] Labels = ["OpenAI", "OpenAI Responses", "Anthropic Messages", "Gemini", "Ollama"];
+    public static readonly string[] Labels = ["OpenAI", "OpenAI Responses", "Anthropic", "Gemini", "Ollama"];
     public static string Label(ProviderProtocol protocol) =>
         (int)protocol >= 0 && (int)protocol < Labels.Length ? Labels[(int)protocol] : Labels[0];
 }

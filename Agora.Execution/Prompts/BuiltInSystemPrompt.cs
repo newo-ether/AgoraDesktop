@@ -16,6 +16,7 @@ internal static partial class BuiltInSystemPrompt
         "fr" => "Par défaut",
         "ja" => "デフォルト",
         "ko" => "기본",
+        "pl" => "Domyślny",
         "pt-BR" => "Padrão",
         "ru" => "По умолчанию",
         "zh" => "默认",

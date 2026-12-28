@@ -14,14 +14,15 @@ public static class ToolStrings
     public static string Language(string? language)
     {
         if (language is null or "system" or "") language = CultureInfo.CurrentUICulture.Name;
-        if (language is "en" or "zh" or "zh-Hant" or "es" or "fr" or "de" or "ru" or "pt-BR" or "ja" or "ko" or "ar" or "vi") return language;
+        if (language is "en" or "zh" or "zh-Hant" or "es" or "fr" or "de" or "ru" or "pt-BR" or "ja" or "ko" or "ar" or "vi" or "pl") return language;
         return language switch
         {
-            "zh-Hant" or "zh-TW" or "zh-HK" or "zh-MO" => "zh-Hant",
+            "zh-TW" or "zh-HK" or "zh-MO" => "zh-Hant",
+            _ when language.StartsWith("zh-Hant-", StringComparison.OrdinalIgnoreCase) => "zh-Hant",
             _ => language.Split('-')[0] switch
             {
                 "pt" => "pt-BR",
-                "zh" or "fr" or "de" or "es" or "ja" or "ko" or "ar" or "ru" or "vi" => language.Split('-')[0],
+                "zh" or "fr" or "de" or "es" or "ja" or "ko" or "ar" or "ru" or "vi" or "pl" => language.Split('-')[0],
                 _ => "en"
             }
         };
@@ -64,8 +65,9 @@ public static class ToolStrings
         "ar" when n % 100 is >= 3 and <= 10 => "few",
         "ar" when n % 100 is >= 11 and <= 99 => "many",
         "ru" when n % 10 == 1 && n % 100 != 11 => "one",
-        "ru" when n % 10 is >= 2 and <= 4 && n % 100 is not (>= 12 and <= 14) => "few",
-        "ru" => "many",
+        "pl" when n == 1 => "one",
+        "ru" or "pl" when n % 10 is >= 2 and <= 4 && n % 100 is not (>= 12 and <= 14) => "few",
+        "ru" or "pl" => "many",
         _ => n == 1 ? "one" : "other"
     };
 }

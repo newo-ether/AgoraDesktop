@@ -82,7 +82,7 @@ internal static partial class BuiltInSystemPrompt
     private static bool IsHistorical(JsonObject prompt)
     {
         if (Text(prompt["title"]) is not ("Default" or "default" or "默认" or "預設" or "デフォルト" or "기본"
-            or "Standard" or "Predeterminado" or "Par défaut" or "Padrão" or "По умолчанию" or "افتراضي") ||
+            or "Standard" or "Predeterminado" or "Par défaut" or "Domyślny" or "Padrão" or "По умолчанию" or "افتراضي") ||
             prompt.ContainsKey("content") && Text(prompt["content"]) != "") return false;
 
         var canonical = new StringBuilder();

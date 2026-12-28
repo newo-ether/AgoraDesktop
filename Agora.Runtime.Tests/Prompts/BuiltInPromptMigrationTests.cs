@@ -15,6 +15,8 @@ public sealed class BuiltInPromptMigrationTests
     [InlineData("fr", "Par défaut")]
     [InlineData("ja", "デフォルト")]
     [InlineData("ko", "기본")]
+    [InlineData("pl", "Domyślny")]
+    [InlineData("pl-PL", "Domyślny")]
     [InlineData("pt-BR", "Padrão")]
     [InlineData("ru", "По умолчанию")]
     [InlineData("vi", "Default")]
@@ -112,6 +114,27 @@ public sealed class BuiltInPromptMigrationTests
         await using var reopened = new DesktopRuntime(paths);
         reopened.InitializeDefaultSystemPrompt();
         Assert.Equal(saved.Json, reopened.Settings.Read().Json);
+    }
+
+    [Fact]
+    public async Task PolishDefaultUpgradesWithoutReplacingUserTitles()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var original = Legacy();
+        original["title"] = "Domyślny";
+        var renamed = Legacy();
+        renamed["title"] = "Mój prompt";
+        var before = renamed.DeepClone();
+        runtime.Settings.Update(settings =>
+        {
+            settings["appLanguage"] = "pl";
+            settings["systemPrompts"] = new JsonArray(original, renamed);
+        });
+        runtime.InitializeDefaultSystemPrompt();
+        var catalog = JsonNode.Parse(runtime.Settings.Read().Json)!["systemPrompts"]!.AsArray();
+        Assert.Equal("Domyślny", catalog[0]!["title"]!.GetValue<string>());
+        Assert.Equal(6, catalog[0]!["builtInMigrationVersion"]!.GetValue<int>());
+        Assert.True(JsonNode.DeepEquals(before, catalog[1]));
     }
 
     [Fact]

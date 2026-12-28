@@ -89,6 +89,16 @@ public sealed class TestApplication : Application
                     desktop.Shutdown(0);
                     return;
                 }
+                bool languagesOnly = Environment.GetCommandLineArgs().Contains("--languages");
+                if (languagesOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await WindowTests.CheckLanguagesAsync(desktop);
+                    if (languagesOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 bool remoteOnly = Environment.GetCommandLineArgs().Contains("--remote-settings");
                 bool alertsOnly = Environment.GetCommandLineArgs().Contains("--notifications");
                 if (Environment.GetCommandLineArgs().Contains("--settings-sizes"))
