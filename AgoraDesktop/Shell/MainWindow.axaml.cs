@@ -99,7 +99,7 @@ public partial class MainWindow : Window
         Activated += (_, _) => ClearVisibleNotification();
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
-        _providerSession = new(new ProviderModelSync(_runtime, _runtime), _runtime, _runtime, this, DeleteGeometry);
+        _providerSession = new(new ProviderModelSync(_runtime), _runtime, _runtime, this, DeleteGeometry);
         Opened += async (_, _) =>
         {
             await ReloadAsync();

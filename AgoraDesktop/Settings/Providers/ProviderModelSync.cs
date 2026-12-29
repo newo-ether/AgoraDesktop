@@ -9,7 +9,7 @@ namespace AgoraDesktop;
 
 // Account notifications can arrive off-thread. The subscription, sign-in edges,
 // manual fetches and shutdown barrier are all owned by the UI thread.
-internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderModelSync source) : IDisposable
+internal sealed class ProviderModelSync(IProviderAccounts accounts) : IDisposable
 {
     private readonly Dictionary<string, object> signedIn = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource stop = new();
@@ -42,17 +42,20 @@ internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderMod
             if (accounts.GetAccount(name) is not { } account || !ReferenceEquals(account.State, state)) return;
             object? login = null;
             if (state.SignedIn && !signedIn.ContainsKey(name)) signedIn[name] = login = new();
+            // Details may refresh synchronously inside AccountChanged. Capture
+            // the login first so a metadata update does not cancel the fetch.
+            var source = login != null ? accounts.CaptureAccountSync(name, state) : null;
             AccountChanged?.Invoke(name, state, login != null);
-            if (login != null && !Stopped && signedIn.GetValueOrDefault(name) == login &&
+            if (source != null && login != null && !Stopped && signedIn.GetValueOrDefault(name) == login &&
                 account.SignedIn && ReferenceEquals(accounts.GetAccount(name), account))
-                _ = SyncAccountAsync(name, login);
+                _ = SyncAccountAsync(name, source, login);
         });
 
-    private async Task SyncAccountAsync(string name, object login)
+    private async Task SyncAccountAsync(string name, IProviderModelSync source, object login)
     {
         try
         {
-            var result = await FetchAsync(name);
+            var result = await FetchAsync(name, source);
             if (Stopped || result.Models == null) return;
             Dispatcher.UIThread.Post(() =>
             {
@@ -67,10 +70,10 @@ internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderMod
         }
     }
 
-    public async Task<DesktopModelFetchResult> FetchAsync(string name)
+    public async Task<DesktopModelFetchResult> FetchAsync(string name, IProviderModelSync selection)
     {
         Begin();
-        try { return await source.SyncProviderModelsAsync(name, stop.Token); }
+        try { return await selection.SyncProviderModelsAsync(name, stop.Token); }
         finally { End(); }
     }
 

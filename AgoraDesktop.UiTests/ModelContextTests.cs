@@ -111,6 +111,7 @@ internal sealed partial class WindowTests
         const string fetchedEdit = "FetchedEditOpenAIgpt4o";
         await UntilAsync(() => Ready() && Lookup<Button>(fetchedGroup) is { IsEffectivelyVisible: true }, "model groups");
         Click(fetchedGroup);
+        await ModelSelectionConflictsAsync(runtime);
         var field = await OpenContextEditorAsync(fetchedEdit);
         Check(string.IsNullOrEmpty(field.Text) && Find<TextBlock>("ModelContextHint").Text ==
             UiText.Format("Matched model · %1$s tokens", 128000.ToString("N0")), "catalog hint without an override");
@@ -153,6 +154,48 @@ internal sealed partial class WindowTests
         }
         Click(narrow ? "SettingsBack" : "SettingsNavBack");
         await UntilAsync(() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") == null, "back to composer");
+    }
+
+    private async Task ModelSelectionConflictsAsync(DesktopRuntime runtime)
+    {
+        var label = UiText.Format("Disable %1$s", Fetched.Provider + " " + Fetched.Model);
+        MaterialCheckBox? EnabledBox() => window.GetVisualDescendants().OfType<MaterialCheckBox>()
+            .FirstOrDefault(box => box.IsLoaded && box.IsEffectivelyVisible && AutomationProperties.GetName(box) == label);
+        await UntilAsync(() => EnabledBox() != null, "enabled fixture checkbox loaded");
+        var check = EnabledBox()!;
+        var before = runtime.Settings.Read().Json;
+        var attributes = File.GetAttributes(runtime.Paths.Settings);
+        try
+        {
+            File.SetAttributes(runtime.Paths.Settings, attributes | FileAttributes.ReadOnly);
+            check.IsChecked = false;
+            Check(check.IsLoaded && check.IsChecked == true && runtime.Settings.Read().Json == before,
+                "Read-only settings restore the visible check and leave enabled and default models intact");
+        }
+        finally { File.SetAttributes(runtime.Paths.Settings, attributes); }
+
+        async Task ChooseAsync(string id, Action? whileOpen = null)
+        {
+            Click("SettingsModelDefault");
+            await UntilAsync(() => Lookup<RadioButton>(id) is { IsLoaded: true } &&
+                Find<Border>("PageDialogSurface").Opacity > .99, "default chooser mounted");
+            whileOpen?.Invoke();
+            Find<RadioButton>(id).IsChecked = true;
+            await UntilAsync(() => Lookup<Border>("PageDialogSurface") == null, "default chooser closed");
+        }
+        await ChooseAsync("DefaultModelChoiceOpenAIfixtureprivate", () => runtime.SelectProviderModel(Unknown));
+        Check(runtime.ActiveConfiguration?.ApiModel == Unknown.Model, "an open picker cannot replace a newer selection");
+        await ChooseAsync("DefaultModelChoiceOpenAIgpt4o");
+        Check(runtime.ActiveConfiguration?.ApiModel == Fetched.Model, "fresh picker selects the intended model");
+
+        var context = await OpenContextEditorAsync("FetchedEditOpenAIgpt4o");
+        context.Text = "42K";
+        runtime.SetModelAlias(Fetched, null, context: new(65536));
+        Click("ConfirmRenameModel");
+        Check(context.IsLoaded && context.Text == "42K" && Find<TextBlock>("ProviderDialogError").IsVisible &&
+            runtime.ModelContextOverride(Fetched) == 65536, "stale save retains draft and newer context");
+        runtime.SetModelAlias(Fetched, null, context: new(null));
+        await DismissModelDialogAsync("CancelRenameModel");
     }
 
     private async Task<TextBox> OpenContextEditorAsync(string name)

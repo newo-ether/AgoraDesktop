@@ -37,6 +37,12 @@ internal sealed partial class WindowTests
         public void CancelAccountAction(string providerName) => throw new NotSupportedException();
         public readonly List<(CancellationToken Token, TaskCompletionSource<DesktopModelFetchResult> Gate)> Requests = [];
 
+        public IProviderModelSync CaptureAccountSync(string name, OAuthAccountState expected)
+        {
+            Check(ReferenceEquals(account.State, expected), "Auto sync authorizes the current sign-in event");
+            return this;
+        }
+
         public Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, CancellationToken cancellationToken)
         {
             var gate = new TaskCompletionSource<DesktopModelFetchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -48,7 +54,7 @@ internal sealed partial class WindowTests
     private static async Task CheckProviderSyncAsync()
     {
         var fixture = new ModelSyncFixture();
-        using var owner = new ProviderModelSync(fixture, fixture);
+        using var owner = new ProviderModelSync(fixture);
         int events = 0, renders = 0;
         int signIns = 0;
         owner.AccountChanged += (_, _, entering) => { events++; if (entering) signIns++; };
@@ -68,7 +74,7 @@ internal sealed partial class WindowTests
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         Check(events == 3 && signIns == 2 && fixture.Requests.Count == 2,
             "A queued sign-out retires the previous login without rendering stale account details");
-        var manual = owner.FetchAsync("manual");
+        var manual = owner.FetchAsync("manual", fixture);
         var account = new AccountDetailsFixture();
         var details = owner.RefreshDetailsAsync(account);
         var pending = owner.Pending;
@@ -94,7 +100,7 @@ internal sealed partial class WindowTests
             "Queued account events and late successes cannot render after exit");
 
         var queued = new ModelSyncFixture();
-        using var next = new ProviderModelSync(queued, queued);
+        using var next = new ProviderModelSync(queued);
         var labels = new List<string?>();
         int completed = 0;
         next.AccountChanged += (_, state, _) => labels.Add(state.Account);

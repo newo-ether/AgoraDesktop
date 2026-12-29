@@ -26,13 +26,7 @@ public sealed partial class DesktopRuntime
                     && reference.Provider == provider.Name && !models.Contains(reference.Model))
                     enabled.RemoveAt(i);
         if (Text(root, "activeProvider") == provider.Name && !models.Contains(Text(root, "activeModel") ?? ""))
-            ClearSelection(root);
-    }
-
-    private static void ClearSelection(JsonObject root)
-    {
-        root.Remove("activeProvider");
-        root.Remove("activeModel");
+            ModelCatalogEdit.ClearSelection(root);
     }
 
     private static bool Enabled(JsonObject root, DesktopModelReference reference) =>
@@ -42,20 +36,8 @@ public sealed partial class DesktopRuntime
     private ProviderCatalogSnapshot Catalog(JsonObject root) =>
         new(root, Providers(root), name => ActiveKey(root, name), BindAccount);
 
-    public void SelectProviderModel(DesktopModelReference reference)
-    {
-        lock (automationGate)
-        {
-            var configuration = Catalog(ProviderRoot()).Resolve(reference)
-                ?? throw new InvalidOperationException("Configure the provider and enable this model first.");
-            Settings.Update(root =>
-            {
-                root["activeProvider"] = reference.Provider;
-                root["activeModel"] = reference.Model;
-            });
-            bindings.Activate(reference.Provider, configuration);
-        }
-    }
+    public void SelectProviderModel(DesktopModelReference reference) =>
+        ModelSelection.SelectDefault(this, reference, null);
 
     private void ProviderEdited(string? previous, string? name, bool connection = true)
     {
@@ -86,9 +68,22 @@ public sealed partial class DesktopRuntime
         }
     }
 
-    public async Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, HttpClient client,
-        CancellationToken cancellationToken = default)
+    public Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, HttpClient client,
+        CancellationToken cancellationToken = default) => FetchModelsAsync(name, client, null, cancellationToken);
+
+    public Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, CancellationToken cancellationToken = default) =>
+        FetchModelsAsync(name, null, null, cancellationToken);
+
+    private async Task<DesktopModelFetchResult> FetchModelsAsync(string name, HttpClient? client,
+        ModelSelection? origin, CancellationToken cancellationToken, AccountBinding? expected = null)
     {
+        using var timeout = client == null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        if (timeout != null)
+        {
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            cancellationToken = timeout.Token;
+        }
+        client ??= http;
         DesktopProviderInfo provider;
         string? key = null;
         ProviderRevision revision;
@@ -99,11 +94,14 @@ public sealed partial class DesktopRuntime
             var root = ProviderRoot();
             var current = Providers(root).FirstOrDefault(p => p.Name == name);
             if (current is null) return new(null, "Provider no longer exists.");
+            if ((expected != null && !current.IsAccountProvider) || (origin != null && !origin.Current(current)))
+                return new(null, "Provider changed during sync. Please sync again.");
             provider = current;
             if (provider.IsAccountProvider)
             {
-                binding = BindAccount(name);
-                if (binding is null) return new(null, "Provider is not configured.");
+                binding = expected ?? BindAccount(name);
+                if (binding is not { Current: true })
+                    return new(null, "Provider is not configured.");
             }
             else
             {

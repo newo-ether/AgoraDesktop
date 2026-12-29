@@ -99,10 +99,24 @@ public sealed partial class DesktopRuntime
         Volatile.Read(ref exiting) == 0 && GetAccount(name) is IAccountSession { Login: { } login } account
             ? new(this, account, login, providerRevisions.GetValueOrDefault(name).Connection) : null;
 
+    IProviderModelSync? IProviderAccounts.CaptureAccountSync(string name, OAuthAccountState expected)
+    {
+        lock (automationGate)
+        {
+            var binding = BindAccount(name);
+            return ReferenceEquals(GetAccount(name)?.State, expected) ? binding : null;
+        }
+    }
+
     // Capture one login for the entire request, including retries and model-list commit.
     // Account implementations check the same identity inside their token rotation gates.
     internal sealed class AccountBinding(DesktopRuntime runtime, IAccountSession account, AccountLogin login, long connection)
+        : IProviderModelSync
     {
+        Task<DesktopModelFetchResult> IProviderModelSync.SyncProviderModelsAsync(string name, CancellationToken token) =>
+            name == account.ProviderName ? runtime.FetchModelsAsync(name, null, null, token, this)
+                : throw new InvalidOperationException("Failed to submit. Please try again.");
+
         public bool Current
         {
             get

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Agora.Execution;
 
 public interface IProviderCatalogReader
@@ -24,6 +22,7 @@ public interface IProviderAccounts
     void StartAccountSignIn(string providerName);
     void StartAccountSignOut(string providerName);
     void CancelAccountAction(string providerName);
+    IProviderModelSync? CaptureAccountSync(string name, OAuthAccountState expected);
 }
 
 public interface IProviderModelSync
@@ -33,7 +32,6 @@ public interface IProviderModelSync
 
 public interface ICustomModelEditor
 {
-    DesktopModelNames ReadModelNames();
     bool? ModelProviderNameOverride(DesktopModelReference model);
     int? ModelContextOverride(DesktopModelReference model);
     int DefaultContextWindow { get; }
@@ -42,27 +40,31 @@ public interface ICustomModelEditor
         string? alias = null, bool? showProviderName = null, ModelContextEdit? context = null);
 }
 
-public interface IModelSettings : ICustomModelEditor, IProviderCatalogReader
+public interface IModelSettings
 {
-    IReadOnlyList<DesktopModelReference> ReadEnabledModels();
-    IReadOnlyDictionary<string, IReadOnlyList<string>> ReadFetchedModels();
-    (string Provider, string Model) ReadActiveSelection();
-    void SetEnabledModels(IReadOnlyList<DesktopModelReference> references);
-    void SelectProviderModel(DesktopModelReference reference);
+    IModelSelection ReadSelection();
 }
+
+public interface IModelSelection : IProviderModelSync, ICustomModelEditor
+{
+    IReadOnlyList<DesktopProviderInfo> Providers { get; }
+    IReadOnlyList<DesktopModelReference> Enabled { get; }
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Fetched { get; }
+    DesktopModelNames Names { get; }
+    DesktopModelReference? Active { get; }
+    IReadOnlyList<string> ConfiguredProviders();
+    ModelToggleResult SetEnabled(DesktopModelReference model, bool enabled);
+    void SelectDefault(DesktopModelReference model);
+}
+
+public sealed record ModelToggleResult(DesktopModelReference? Selected, bool Unavailable);
 
 public sealed partial class DesktopRuntime : IProviderCatalogEditor, IProviderAccounts, IProviderModelSync, IModelSettings
 {
     IProviderAccountStatus? IProviderAccounts.GetAccount(string providerName) => GetAccount(providerName);
 
-    int ICustomModelEditor.DefaultContextWindow => ReadGenerationDefaults().ContextWindow!.Value;
-
-    (string Provider, string Model) IModelSettings.ReadActiveSelection()
+    IModelSelection IModelSettings.ReadSelection()
     {
-        var root = Settings.Read().Element;
-        string Value(string name) =>
-            root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-                ? value.GetString() ?? "" : "";
-        return (Value("activeProvider"), Value("activeModel"));
+        lock (automationGate) return new ModelSelection(this, ProviderRoot());
     }
 }

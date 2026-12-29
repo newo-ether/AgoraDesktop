@@ -87,11 +87,4 @@ public sealed partial class DesktopRuntime
 
     internal HttpClient CreateNetworkClient(bool web = false, bool publicOnly = false) =>
         new(new ProxyHttpHandler(NetworkProxy.Route, web, publicOnly)) { Timeout = Timeout.InfiniteTimeSpan };
-
-    public async Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, CancellationToken cancellationToken = default)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        return await SyncProviderModelsAsync(name, http, timeout.Token).ConfigureAwait(false);
-    }
 }

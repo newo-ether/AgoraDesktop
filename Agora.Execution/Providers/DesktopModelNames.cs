@@ -16,10 +16,17 @@ public sealed class DesktopModelNames
     private static readonly Regex ProviderId = new(
         @"custom-provider-[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", Pattern);
 
-    internal DesktopModelNames(JsonObject root, IEnumerable<DesktopProviderInfo> providers)
+    internal DesktopModelNames(JsonObject root, IEnumerable<DesktopProviderInfo> providers, bool detach = false)
     {
         aliases = root["modelAliases"] as JsonObject;
         visibility = root["modelProviderNames"] as JsonObject;
+        // A retained settings page needs only these two leaf maps. Do not let
+        // a JsonNode.Parent link keep the entire settings document alive.
+        if (detach)
+        {
+            aliases = aliases?.DeepClone().AsObject();
+            visibility = visibility?.DeepClone().AsObject();
+        }
         foreach (var provider in providers)
             providersByName[provider.Name] = provider.BuiltIn;
         if (root["customProviders"] is not JsonArray customs) return;
@@ -50,9 +57,11 @@ public sealed class DesktopModelNames
         return string.IsNullOrWhiteSpace(alias) ? Infer(ApiName(model.Model)) : ReplaceIds(alias);
     }
 
+    internal bool? ProviderNameOverride(DesktopModelReference model) => visibility?[model.Prefixed]?.GetValue<bool>();
+
     public string Label(DesktopModelReference model)
     {
-        bool show = visibility?[model.Prefixed]?.GetValue<bool>() ?? !providersByName.GetValueOrDefault(model.Provider);
+        bool show = ProviderNameOverride(model) ?? !providersByName.GetValueOrDefault(model.Provider);
         var alias = Alias(model);
         return show ? $"{alias} ({ProviderName(model.Provider)})" : alias;
     }

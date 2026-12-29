@@ -180,19 +180,7 @@ public static class DesktopModelSync
 public sealed partial class DesktopRuntime
 {
     /// <summary>Models the user enabled, in provider order; drives the default-model picker.</summary>
-    public IReadOnlyList<DesktopModelReference> ReadEnabledModels()
-    {
-        var root = JsonNode.Parse(Settings.Read().Json)!.AsObject();
-        if (root["enabledModels"] is not JsonArray array) return [];
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var references = new List<DesktopModelReference>();
-        foreach (var item in array.OfType<JsonValue>())
-        {
-            var text = item.GetValue<string>();
-            if (DesktopModelReference.TryParse(text, out var reference) && seen.Add(reference.Prefixed)) references.Add(reference);
-        }
-        return references;
-    }
+    public IReadOnlyList<DesktopModelReference> ReadEnabledModels() => ModelCatalogView.ReadEnabled(ProviderRoot());
 
     public void SetEnabledModels(IReadOnlyList<DesktopModelReference> references)
     {
@@ -204,7 +192,7 @@ public sealed partial class DesktopRuntime
                 foreach (var text in references.Select(r => r.Prefixed).Distinct(StringComparer.Ordinal)) array.Add(text);
                 root["enabledModels"] = array;
                 if (Text(root, "activeProvider") is { } name && Text(root, "activeModel") is { } model
-                    && !Enabled(root, new(name, model))) ClearSelection(root);
+                    && !Enabled(root, new(name, model))) ModelCatalogEdit.ClearSelection(root);
             });
             RefreshProviderBindings();
         }
@@ -212,19 +200,7 @@ public sealed partial class DesktopRuntime
 
     /// <summary>Per-provider model lists captured by "Sync from All Providers". Desktop-only: the
     /// portable archive never carries fetchedModels, so it stays out of phone round trips.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> ReadFetchedModels()
-    {
-        var root = JsonNode.Parse(Settings.Read().Json)!.AsObject();
-        var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        if (root["fetchedModels"] is not JsonObject map) return result;
-        foreach (var item in map)
-        {
-            if (item.Value is not JsonArray array) continue;
-            var models = array.OfType<JsonValue>().Select(field => field.GetValue<string>()).Where(model => !string.IsNullOrWhiteSpace(model)).ToList();
-            if (models.Count > 0) result[item.Key] = models;
-        }
-        return result;
-    }
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> ReadFetchedModels() => ModelCatalogView.ReadFetched(ProviderRoot());
 
     public void SetFetchedModels(string provider, IReadOnlyList<string> models) =>
         SetFetchedModels(provider, models, null);

@@ -170,41 +170,7 @@ public sealed partial class DesktopRuntime
     private static void MoveReferences(JsonObject root, string oldName, string? name)
     {
         TaskProviderMap.Move(root, oldName, name);
-        if (Text(root, "activeProvider") == oldName)
-        {
-            if (name is null) ClearSelection(root);
-            else root["activeProvider"] = name;
-        }
-        foreach (var key in new[] { "enabledModels", "customModels", "imageTranscriptionEnabledModels", "subagentEnabledModels" })
-        {
-            if (root[key] is not JsonArray modelsList) continue;
-            for (int i = modelsList.Count - 1; i >= 0; i--)
-            {
-                var text = modelsList[i]?.GetValue<string>();
-                if (text is null || !text.StartsWith(oldName + ":", StringComparison.Ordinal)) continue;
-                if (name is null) modelsList.RemoveAt(i);
-                else modelsList[i] = name + text[oldName.Length..];
-            }
-        }
-        foreach (var key in ModelReferenceKeys)
-        {
-            var text = Text(root, key);
-            if (text is null || !text.StartsWith(oldName + ":", StringComparison.Ordinal)) continue;
-            if (name is null) root.Remove(key);
-            else root[key] = name + text[oldName.Length..];
-        }
-        foreach (var key in new[] { "fetchedModels", "fetchedModelLimits" })
-            if (root[key] is JsonObject fetched && fetched.Remove(oldName, out var models) && name is not null)
-                fetched[name] = models;
-        foreach (var key in new[] { "modelAliases", "modelProviderNames", "modelContextWindows" })
-        {
-            if (root[key] is not JsonObject map) continue;
-            foreach (var entry in map.Where(e => e.Key.StartsWith(oldName + ":", StringComparison.Ordinal)).ToArray())
-            {
-                map.Remove(entry.Key);
-                if (name is not null) map[name + entry.Key[oldName.Length..]] = entry.Value;
-            }
-        }
+        ModelCatalogEdit.MoveProvider(root, oldName, name);
     }
 
     /// <summary>Writes the catalog back in the given name order; any provider not mentioned keeps its

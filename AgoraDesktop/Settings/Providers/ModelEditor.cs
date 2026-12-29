@@ -13,19 +13,20 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed class ModelEditor(IModelSettings catalog, IProviderSettingsHost host, Action refresh)
+internal sealed class ModelEditor(IProviderSettingsHost host, Action refresh)
 {
     private string? _lastModelProvider;
 
-    public async Task OpenCustomModelDialogAsync(DesktopModelReference? original = null)
+    public async Task OpenCustomModelDialogAsync(DesktopSettingsPage page, IModelSelection catalog,
+        DesktopModelReference? original = null)
     {
-        if (host.DialogOpen) return;
-        var providers = catalog.ReadProviders();
+        if (host.DialogOpen || !host.IsCurrent(page)) return;
+        var providers = catalog.Providers;
         if (providers.Count == 0) { host.Notice(UiText.Get("Add a provider before adding a custom model.")); return; }
         bool creating = original is null;
         var chosen = providers.FirstOrDefault(p => p.Name == (original?.Provider ?? _lastModelProvider)) ?? providers[0];
         _lastModelProvider = chosen.Name;
-        var names = catalog.ReadModelNames();
+        var names = catalog.Names;
         string rawAlias = original is null ? "" : names.RawAlias(original);
         string initialAlias = original is null ? "" : names.Alias(original);
         bool? showName = original is null ? null : catalog.ModelProviderNameOverride(original);
@@ -89,6 +90,7 @@ internal sealed class ModelEditor(IModelSettings catalog, IProviderSettingsHost 
         context.Input.TextChanging += (_, _) => Validate();
         save.Click += (_, _) =>
         {
+            if (!save.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
             Validate();
             if (!save.IsEnabled) return;
             var target = new DesktopModelReference(chosen.Name, ModelId());
@@ -108,8 +110,9 @@ internal sealed class ModelEditor(IModelSettings catalog, IProviderSettingsHost 
         actions.Children.Add(dialog.Footer);
         dialog.Section.Children.Add(actions);
         var outcome = await host.ShowAsync(dialog, dialog);
-        if (outcome == "saved") refresh();
-        else if (outcome == "delete" && original is not null) await RemoveModelAsync(original, initialAlias);
+        if (!host.IsCurrent(page)) return;
+        if (outcome == "delete" && original is not null) await RemoveModelAsync(page, catalog, original, initialAlias);
+        else if (outcome == "saved" || error.IsVisible) refresh();
     }
 
     private WebOutlinedField ProviderPicker(WebPageDialog dialog, IReadOnlyList<DesktopProviderInfo> providers,
@@ -237,11 +240,12 @@ internal sealed class ModelEditor(IModelSettings catalog, IProviderSettingsHost 
         return row;
     }
 
-    public async Task OpenRenameModelDialogAsync(DesktopProviderInfo provider, string model)
+    public async Task OpenRenameModelDialogAsync(DesktopSettingsPage page, IModelSelection catalog,
+        DesktopProviderInfo provider, string model)
     {
-        if (host.DialogOpen) return;
+        if (host.DialogOpen || !host.IsCurrent(page)) return;
         var reference = new DesktopModelReference(provider.Name, model);
-        var names = catalog.ReadModelNames();
+        var names = catalog.Names;
         string raw = names.RawAlias(reference);
         string initial = names.Alias(reference);
         string apiName = names.ApiName(model);
@@ -276,6 +280,7 @@ internal sealed class ModelEditor(IModelSettings catalog, IProviderSettingsHost 
         };
         save.Click += (_, _) =>
         {
+            if (!save.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
             try
             {
                 catalog.SetModelAlias(reference, EditedAlias(alias, initial, raw), show, context.Edit);
@@ -287,12 +292,13 @@ internal sealed class ModelEditor(IModelSettings catalog, IProviderSettingsHost 
         dialog.Footer.Children.Add(cancel);
         dialog.Footer.Children.Add(save);
         dialog.Section.Children.Add(dialog.Footer);
-        if (await host.ShowAsync(dialog, dialog) == "saved") refresh();
+        var outcome = await host.ShowAsync(dialog, dialog);
+        if (host.IsCurrent(page) && (outcome == "saved" || error.IsVisible)) refresh();
     }
 
-    private async Task RemoveModelAsync(DesktopModelReference original, string label)
+    private async Task RemoveModelAsync(DesktopSettingsPage page, IModelSelection catalog, DesktopModelReference original, string label)
     {
-        if (host.DialogOpen) return;
+        if (host.DialogOpen || !host.IsCurrent(page)) return;
         var dialog = new WebPageDialog(UiText.Get("Delete Custom Model?"), host.ReducedMotion);
         var text = new TextBlock { Text = UiText.Get("Remove %1$s from custom models?").Replace("%1$s", label),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
@@ -303,17 +309,19 @@ internal sealed class ModelEditor(IModelSettings catalog, IProviderSettingsHost 
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>
         {
+            if (!confirm.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
             try
             {
                 catalog.SaveCustomModel(original, null);
                 host.ModelsChanged(original.Prefixed);
                 dialog.Dismiss("removed");
             }
-            catch (Exception failure) { text.Text = failure.Message; }
+            catch (Exception failure) { text.Text = UiText.Get(failure.Message); }
         };
         dialog.Section.Children.Add(text);
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
-        if (await host.ShowAsync(dialog, cancel) == "removed") refresh();
+        await host.ShowAsync(dialog, cancel);
+        if (host.IsCurrent(page)) refresh();
     }
 
     private TextBlock ProviderDialogError()
