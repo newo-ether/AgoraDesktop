@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Avalonia;
@@ -14,9 +15,16 @@ using Markdig.Syntax.Inlines;
 namespace AgoraDesktop;
 
 internal sealed record MarkdownMediaBinding(string Root, string Conversation, string Message,
-    string Document, int Start, bool ReducedMotion, Func<int, string, Task<string?>> Load,
-    Func<MessageAttachment[], int, Task> Open, Func<string, Task<bool>> OpenLocal,
-    Func<string, bool, Task<string?>>? Video = null);
+    string Document, int Start, bool ReducedMotion, Func<int, string, CancellationToken, Task<string?>> Load,
+    Func<MessageAttachment[], int, Task> Open, Func<string, CancellationToken, Task<bool>> OpenLocal,
+    Func<string, CancellationToken, Task<string?>>? Poster = null, long Epoch = 0, string? Run = null, string? Parent = null)
+{
+    // Timeline chunks can share a gallery, but a reopened page or a replaced
+    // run under the same message ID cannot inherit an old loader.
+    internal bool SameDocument(MarkdownMediaBinding other) =>
+        Root == other.Root && Conversation == other.Conversation && Message == other.Message &&
+        Document == other.Document && Epoch == other.Epoch && Run == other.Run && Parent == other.Parent;
+}
 
 public sealed partial class MarkdownView
 {
@@ -24,8 +32,8 @@ public sealed partial class MarkdownView
 
     internal void SetMedia(MarkdownMediaBinding binding)
     {
-        if (Media is { } current && current.Start == binding.Start && current.Document == binding.Document &&
-            current.Message == binding.Message && current.Conversation == binding.Conversation) return;
+        if (Media is { } current && current.Start == binding.Start && current.ReducedMotion == binding.ReducedMotion &&
+            current.SameDocument(binding)) return;
         Media = binding;
         _blocks.Clear();
         _citationsChanged = true;
@@ -113,6 +121,7 @@ internal sealed class MarkdownImageSlot : Decorator
         _button.Click += async (_, e) =>
         {
             e.Handled = true;
+            if (!this.IsAttachedToVisualTree() || !ReferenceEquals(this.FindAncestorOfType<MarkdownView>()?.Media, _media)) return;
             if (Failed) Start();
             else if (LoadedPath != null) await OpenAsync();
         };
@@ -124,7 +133,7 @@ internal sealed class MarkdownImageSlot : Decorator
         _button.Focusable = _button.IsHitTestVisible = false;
         AutomationProperties.SetName(_button, _label);
         var preview = _preview = new WebAttachmentImage("", _media.Root, false, _media.ReducedMotion, toolPreview: true,
-            squareCrop: true, snapshot: () => _media.Load(_ordinal, _destination));
+            squareCrop: true, snapshot: token => _media.Load(_ordinal, _destination, token));
         _preview.Completed += success =>
         {
             if (!ReferenceEquals(preview, _preview)) return;
@@ -137,12 +146,12 @@ internal sealed class MarkdownImageSlot : Decorator
     internal Task OpenAsync()
     {
         var view = this.FindAncestorOfType<MarkdownView>();
-        if (view == null) return Task.CompletedTask;
+        if (view == null || !ReferenceEquals(view.Media, _media) || !this.IsAttachedToVisualTree()) return Task.CompletedTask;
         // A timeline can place several Markdown views in the same answer.
         var scope = view.Parent as Control ?? view;
         var slots = scope.GetVisualDescendants().OfType<MarkdownImageSlot>().Where(slot =>
-            slot._media.Conversation == _media.Conversation && slot._media.Message == _media.Message &&
-            slot._media.Document == _media.Document && slot.LoadedPath != null).ToArray();
+            slot._media.SameDocument(_media) && slot.LoadedPath != null &&
+            ReferenceEquals(slot.FindAncestorOfType<MarkdownView>()?.Media, slot._media)).ToArray();
         int selected = Array.IndexOf(slots, this);
         if (selected < 0) return Task.CompletedTask;
         return _media.Open(slots.Select(slot => new MessageAttachment(slot.LoadedPath!, slot._label, "image", false)).ToArray(), selected);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -88,6 +89,7 @@ public sealed partial class MarkdownView
     private void BindLinks(WebSearchText text, List<MarkdownLink> links)
     {
         if (links.Count == 0) return;
+        var binding = Media;
         MarkdownLink? At(Point point, out int character)
         {
             var hit = text.TextLayout.HitTestPoint(point);
@@ -165,6 +167,7 @@ public sealed partial class MarkdownView
             if (((Vector)(point - start.Point)).Length > 4 ||
                 !start.Glyph.Contains(point) && At(point, out _) != start.Link) return;
             e.Handled = true;
+            if (!ReferenceEquals(binding, Media)) return;
             if (start.Link.External is { } uri)
             {
                 if (OpenExternal != null) await OpenExternal(uri);
@@ -174,7 +177,15 @@ public sealed partial class MarkdownView
                     catch (Exception) { /* Windows may have no registered URI handler. */ }
                 }
             }
-            else if (Media != null) await Media.OpenLocal(start.Link.Target);
+            else if (binding != null)
+            {
+                using var visit = new CancellationTokenSource();
+                void Detached(object? source, VisualTreeAttachmentEventArgs args) => visit.Cancel();
+                text.DetachedFromVisualTree += Detached;
+                try { await binding.OpenLocal(start.Link.Target, visit.Token); }
+                catch (OperationCanceledException) when (visit.IsCancellationRequested) { }
+                finally { text.DetachedFromVisualTree -= Detached; }
+            }
         }, RoutingStrategies.Bubble, true);
     }
 

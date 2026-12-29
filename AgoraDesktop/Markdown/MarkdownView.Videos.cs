@@ -1,19 +1,25 @@
 using System;
 using System.IO;
+using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
 public sealed partial class MarkdownView
 {
-    private Control VideoCard(string link)
+    private Control VideoCard(string link) => new MarkdownVideoCard(this, Media!, link);
+}
+
+internal sealed class MarkdownVideoCard : Decorator
+{
+    private CancellationTokenSource? mount;
+
+    internal MarkdownVideoCard(MarkdownView owner, MarkdownMediaBinding media, string link)
     {
-        var media = Media!;
         var name = Uri.UnescapeDataString(link.Split('?', '#')[0].Replace('\\', '/').Split('/')[^1]);
         var cover = new Grid { Background = Brushes.Black, ClipToBounds = true };
         var play = new WebIcon
@@ -47,47 +53,68 @@ public sealed partial class MarkdownView
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
         };
         AutomationProperties.SetName(button, name);
-        var web = SafeLink(link);
-        if (media.Video != null && web == null)
+        var web = MarkdownView.SafeLink(link);
+        bool Current(CancellationToken token) => !token.IsCancellationRequested && ReferenceEquals(owner.Media, media);
+
+        button.AttachedToVisualTree += async (_, _) =>
         {
-            string managed = Path.Combine(Path.GetDirectoryName(media.Root)!, "media");
-            button.AttachedToVisualTree += async (_, _) =>
+            mount = new CancellationTokenSource();
+            var token = mount.Token;
+            if (media.Poster == null || web != null || cover.Children[0] is WebAttachmentImage || !Current(token)) return;
+            try
             {
-                if (cover.Children[0] is WebAttachmentImage) return;
-                var path = await media.Video(link, true);
-                if (path == null || !button.IsAttachedToVisualTree() || cover.Children[0] is WebAttachmentImage) return;
+                var path = await media.Poster(link, token);
+                if (path == null || !Current(token) || cover.Children[0] is WebAttachmentImage) return;
                 string root = path.StartsWith(media.Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                    ? media.Root : managed;
+                    ? media.Root : Path.Combine(Path.GetDirectoryName(media.Root)!, "media");
                 cover.Children.Insert(0, new WebAttachmentImage(path, root, false, media.ReducedMotion, managedPresentation: true)
                     { Opacity = 1 });
-            };
-        }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        };
+        button.DetachedFromVisualTree += (_, _) =>
+        {
+            var previous = mount;
+            mount = null;
+            previous?.Cancel();
+            previous?.Dispose();
+            play.IsVisible = spinner.IsPaused = true;
+            spinner.IsVisible = false;
+        };
         button.Click += async (_, e) =>
         {
             e.Handled = true;
-            if (spinner.IsVisible) return;
+            if (spinner.IsVisible || mount == null) return;
+            var token = mount.Token;
+            if (!Current(token)) return;
             play.IsVisible = spinner.IsPaused = false;
             spinner.IsVisible = true;
             try
             {
-                if (web == null) await media.OpenLocal(link);
-                else if (OpenExternal != null) await OpenExternal(web);
+                if (web == null) await media.OpenLocal(link, token);
+                else if (owner.OpenExternal != null) await owner.OpenExternal(web);
                 else if (TopLevel.GetTopLevel(this) is { } top) await top.Launcher.LaunchUriAsync(web);
             }
-            catch (Exception) { AutomationProperties.SetName(button, UiText.Get("Retry")); }
-            finally { play.IsVisible = spinner.IsPaused = true; spinner.IsVisible = false; }
+            catch (Exception) { if (Current(token)) AutomationProperties.SetName(button, UiText.Get("Retry")); }
+            finally
+            {
+                if (Current(token))
+                {
+                    play.IsVisible = spinner.IsPaused = true;
+                    spinner.IsVisible = false;
+                }
+            }
         };
-        return new VideoViewport { HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 300, Child = button };
+        HorizontalAlignment = HorizontalAlignment.Left;
+        MaxWidth = 300;
+        Child = button;
     }
 
-    private sealed class VideoViewport : Decorator
+    protected override Size MeasureOverride(Size availableSize)
     {
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            double width = Math.Min(300, availableSize.Width);
-            var size = new Size(width, width * 9 / 16);
-            Child?.Measure(size);
-            return size;
-        }
+        double width = Math.Min(300, availableSize.Width);
+        var size = new Size(width, width * 9 / 16);
+        Child?.Measure(size);
+        return size;
     }
 }

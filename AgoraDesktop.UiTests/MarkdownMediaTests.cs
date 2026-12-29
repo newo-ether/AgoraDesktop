@@ -90,14 +90,14 @@ internal sealed partial class WindowTests
         int attempts = 0;
         var gallery = (-1, -1);
         view.SetMedia(new MarkdownMediaBinding(root, "c", "m", "answer", 0, true,
-            (i, url) =>
+            (i, url, token) =>
             {
                 requests.Add(i);
                 if (url.EndsWith("/retry.png") && attempts++ == 0) return Task.FromResult<string?>(null);
                 return i == 0 ? first.Task : second.Task;
             },
             (items, index) => { gallery = (items.Length, index); return Task.CompletedTask; },
-            link => { opened.Add(link); return Task.FromResult(true); }));
+            (link, token) => { opened.Add(link); return Task.FromResult(true); }));
         host.Show();
         host.Activate();
         try
@@ -220,6 +220,8 @@ internal sealed partial class WindowTests
                 "http://WWW.example.org", "http://localhost:8080"]),
                 $"Emphasis, explicit destinations, brackets and WWW preserve link ownership and exclusions [{string.Join(", ", opened)}]");
 
+            await CheckMediaRemountAsync(host, view, file, root, opened);
+
             var pictureItem = new MessageAttachment(file, "image", "image", false);
             var viewer = new WebAttachmentViewer([pictureItem, pictureItem, pictureItem], 1, root, width < 300, true);
             host.Content = viewer;
@@ -263,5 +265,75 @@ internal sealed partial class WindowTests
             await viewer.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         }
         finally { host.Close(); }
+    }
+
+    private static async Task CheckMediaRemountAsync(Window host, MarkdownView view, string file, string root, List<string> opened)
+    {
+        var images = new List<(CancellationToken Token, TaskCompletionSource<string?> Result)>();
+        var posters = new List<(CancellationToken Token, TaskCompletionSource<string?> Result)>();
+        var plays = new List<(CancellationToken Token, TaskCompletionSource<bool> Result)>();
+        Task<T> Begin<T>(List<(CancellationToken Token, TaskCompletionSource<T> Result)> list, CancellationToken token)
+        {
+            var request = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            list.Add((token, request));
+            return request.Task;
+        }
+        static void ClickButton(Button button) =>
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var binding = new MarkdownMediaBinding(root, "c", "m", "answer", 0, true,
+            (_, _, token) => Begin(images, token), (_, _) => Task.CompletedTask,
+            (_, token) => Begin(plays, token), (_, token) => Begin(posters, token), Epoch: 1, Run: "first");
+        const string input = "![local](/home/agora/fixture.mp4)\n\n![web](https://example.org/movie.mp4)\n\n![image](https://example.org/p.png)";
+        view.SetMedia(binding);
+        view.Update(input);
+        await view.RenderCompletion;
+        host.UpdateLayout();
+        var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "MarkdownVideo").ToArray();
+        Check(buttons.Length == 2 && images.Count == 1 && posters.Count == 1,
+            "Remote video never requests a local poster");
+        opened.Clear();
+        ClickButton(buttons[1]);
+        Check(opened.SequenceEqual(["https://example.org/movie.mp4"]) && plays.Count == 0,
+            "An HTTPS video stays on the external link path");
+        ClickButton(buttons[0]);
+        var body = host.Content;
+        host.Content = null;
+        host.UpdateLayout();
+        Check(images[0].Token.IsCancellationRequested && posters[0].Token.IsCancellationRequested &&
+            plays[0].Token.IsCancellationRequested, "Detaching cancels the three media consumers");
+        host.Content = body;
+        host.UpdateLayout();
+        ClickButton(buttons[0]);
+        Check(images.Count == 2 && posters.Count == 2 && plays.Count == 2,
+            "Remounting the same controls starts a fresh visit");
+        images[0].Result.SetResult(file);
+        posters[0].Result.SetResult(file);
+        plays[0].Result.SetResult(true);
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { }, Avalonia.Threading.DispatcherPriority.Background);
+        Check(!buttons[0].GetVisualDescendants().OfType<WebAttachmentImage>().Any() &&
+            buttons[0].GetVisualDescendants().OfType<WebCircularProgress>().Any(p => p.IsVisible),
+            "A late poster or play completion cannot change the current video");
+        view.SetMedia(binding with { Epoch = 2 });
+        view.Update(input);
+        await view.RenderCompletion;
+        host.UpdateLayout();
+        Check(images[1].Token.IsCancellationRequested && posters[1].Token.IsCancellationRequested &&
+            plays[1].Token.IsCancellationRequested && images.Count == 3 && posters.Count == 3,
+            "Reopening the same conversation and message replaces its media owner");
+        ClickButton(buttons[0]);
+        Check(plays.Count == 2, "Detached video cannot start playback");
+        images[1].Result.SetResult(file);
+        posters[1].Result.SetResult(file);
+        plays[1].Result.SetResult(true);
+        images[2].Result.SetResult(file);
+        posters[2].Result.SetResult(file);
+        for (int i = 0; i < 150 && view.GetVisualDescendants().OfType<WebAttachmentImage>()
+            .Count(image => image.IsImageLoaded) != 2; i++) await Task.Delay(20);
+        Check(view.GetVisualDescendants().OfType<WebAttachmentImage>().Count(image => image.IsImageLoaded) == 2,
+            "The active picture and poster decode normally after replacement");
+        view.SetMedia(binding with { Epoch = 2 });
+        view.Update(input + "\n\nAn appended paragraph", true);
+        await view.RenderCompletion;
+        Check(images.Count == 3 && posters.Count == 3, "A streaming suffix does not restart unchanged media");
     }
 }
