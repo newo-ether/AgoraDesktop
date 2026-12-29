@@ -221,7 +221,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         var account = (source?.IsAccountProvider == true || (source is null && DesktopProviderCatalog.IsAccountProvider(builtIn?.Name)))
             ? sync.Accounts.GetAccount(targetName) : null;
         var picker = _picker;
-        void Back() => _ = LeaveProviderEditorAsync(picker);
+        void Back() => LeaveProviderEditor(picker);
         IProviderEditor editor;
         if (account != null)
         {
@@ -246,27 +246,17 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
             }
             editor = new DesktopProviderEditor(source, builtIn, host, Back,
                 () => { host.ModelsChanged(); host.ReturnToProviders(); }, connection);
+            editor.Page.Draft = new(editor.Page, host, "Provider", () => editor.IsDirty);
         }
         _providerEditor = editor;
         _page = editor.Page;
         host.ShowProviderPage(editor.Page, true);
     }
 
-    private async Task LeaveProviderEditorAsync(DesktopSettingsPage? picker)
+    private void LeaveProviderEditor(DesktopSettingsPage? picker)
     {
         var editor = _providerEditor;
-        if (editor is null || host.DialogOpen || host.MenuOpen) return;
-        if (editor.IsDirty)
-        {
-            var dialog = new WebPageDialog(UiText.Get("Discard Changes?"), host.ReducedMotion);
-            dialog.Section.Children.Add(new TextBlock { Text = UiText.Get("Your changes have not been saved."), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-            var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDiscard"); var discard = MaterialControls.DialogAction("Discard", "ConfirmProviderDiscard");
-            discard.Bind(Button.ForegroundProperty, discard.GetResourceObservable("Error"));
-            cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");
-            dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(discard); dialog.Section.Children.Add(dialog.Footer);
-            if (await host.ShowAsync(dialog, cancel) != "discard") return;
-        }
-        if (_providerEditor != editor || !host.IsCurrent(editor.Page)) return;
+        if (editor is null || !host.IsCurrent(editor.Page) || host.DialogOpen || host.MenuOpen) return;
         editor.Detach();
         _providerEditor = null;
         if (picker is null || (editor.ProviderName.Length > 0 && catalog.GetProvider(editor.ProviderName) is not null))

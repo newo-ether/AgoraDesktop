@@ -214,7 +214,8 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         _settingsNavigation.Navigate(_settingsPage, RestoreSettingsFocus);
     }
 
-    private bool GuardSettingsNavigation(Action leave) => _voiceSettings?.GuardNavigation(leave) == true
+    private bool GuardSettingsNavigation(Action leave) => _settingsPage?.Draft?.GuardNavigation(leave) == true
+        || _voiceSettings?.GuardNavigation(leave) == true
         || _mcpSettings?.GuardNavigation(leave) == true || _shellSettings?.GuardNavigation(leave) == true;
 
     DesktopSettingsPage IVoiceSettingsHost.VoiceSection(string key, string title, Action back)

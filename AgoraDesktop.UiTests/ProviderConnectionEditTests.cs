@@ -42,6 +42,17 @@ internal sealed partial class WindowTests
             "A conflicting connection edit remains open with a visible error");
         Check(Find<TextBox>("ProviderEditorBaseUrl").Text == original.BaseUrl && runtime.GetProviderKey(name) == "replacement"
             && runtime.GetProvider(name)!.BaseUrl == replacement.BaseUrl, "The original draft cannot overwrite the replacement connection");
+        foreach (var destination in new[] { "SettingsNavsearch", "SettingsNavBack" })
+        {
+            Click(destination);
+            await UntilAsync(() => Lookup<Button>("CancelProviderDiscard") is { IsLoaded: true },
+                "Keep a conflicted provider draft when leaving from " + destination);
+            Click("CancelProviderDiscard");
+            await UntilAsync(() => Lookup<Button>("CancelProviderDiscard") == null, "Provider dismissal cancelled");
+            Check(save.IsLoaded && Find<Button>("ProviderEditorKey1").IsLoaded &&
+                Find<TextBox>("ProviderEditorBaseUrl").Text == original.BaseUrl && runtime.GetProviderKey(name) == "replacement",
+                "Cancelled navigation preserves the provider draft and leaves the replacement key untouched");
+        }
         Click("SettingsBack");
         await UntilAsync(() => Lookup<Button>("ConfirmProviderDiscard") is { IsLoaded: true }, "Discard only after confirmation");
         Click("ConfirmProviderDiscard");

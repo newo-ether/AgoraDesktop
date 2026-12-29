@@ -108,36 +108,18 @@ internal sealed class PromptSettings(ISystemPromptCatalog catalog, Func<string?>
         JsonObjectPayload? expected = duplicate ? null : source;
         DesktopPromptEditor? editor = null;
         editor = new DesktopPromptEditor(draft, source is not null && !duplicate, surface.ReducedMotion,
-            () => _ = LeavePromptEditorAsync(), desired =>
+            surface.ReturnToPrompts, desired =>
             {
                 try
                 {
-                    if (_promptEditor != editor || editor == null || !surface.IsCurrent(editor.Page)) return null;
+                    if (editor == null || !surface.IsCurrent(editor.Page) || surface.DialogOpen) return null;
                     catalog.SaveSystemPromptDefinition(desired, expected);
+                    editor.Page.Draft = null;
                     surface.ReturnToPrompts(); surface.InstructionsChanged(); return null;
                 }
                 catch (Exception error) { return error.Message; }
             }, (anchor, actions) => surface.ShowMenu(anchor, actions));
-        _promptEditor = editor;
+        editor.Page.Draft = new(editor.Page, surface, "Prompt", () => editor.IsDirty);
         surface.ShowPromptEditor(editor.Page);
-    }
-
-    private DesktopPromptEditor? _promptEditor;
-    private async Task LeavePromptEditorAsync()
-    {
-        var editor = _promptEditor;
-        if (editor is null || !surface.IsCurrent(editor.Page) || surface.DialogOpen || surface.MenuOpen) return;
-        if (editor.IsDirty)
-        {
-            var dialog = new WebPageDialog(UiText.Get("Discard Changes?"), surface.ReducedMotion);
-            dialog.Section.Children.Add(new TextBlock { Text = UiText.Get("Your changes have not been saved."), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-            var cancel = MaterialControls.DialogAction("Cancel", "CancelPromptDiscard"); var discard = MaterialControls.DialogAction("Discard", "ConfirmPromptDiscard");
-            discard.Bind(Button.ForegroundProperty, discard.GetResourceObservable("Error"));
-            cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");
-            dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(discard); dialog.Section.Children.Add(dialog.Footer);
-            if (await surface.ShowAsync(dialog, cancel) != "discard") return;
-        }
-        if (!ReferenceEquals(_promptEditor, editor) || !surface.IsCurrent(editor.Page)) return;
-        _promptEditor = null; surface.ReturnToPrompts();
     }
 }

@@ -7,6 +7,53 @@ namespace AgoraDesktop.UiTests;
 
 internal sealed partial class WindowTests
 {
+    private async Task PromptNavigationAsync(DesktopRuntime runtime)
+    {
+        bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
+        async Task<TextBox> NewDraft()
+        {
+            Click("SettingsNavprompts");
+            await UntilAsync(() => Ready() && Lookup<Button>("SettingsPromptAdd") is { IsLoaded: true }, "Prompt list ready");
+            Click("SettingsPromptAdd");
+            await UntilAsync(() => Lookup<Button>("PromptTemplateBlank") is { IsLoaded: true }, "Blank prompt available");
+            Click("PromptTemplateBlank");
+            await UntilAsync(() => Ready() && Lookup<TextBox>("PromptTitle") is { IsLoaded: true }, "Prompt draft ready");
+            return Find<TextBox>("PromptTitle");
+        }
+
+        var original = runtime.ReadSystemPrompts().Select(prompt => prompt.Id).ToArray();
+        var title = await NewDraft();
+        title.Text = "草稿 · Żółć";
+        foreach (var destination in new[] { "SettingsNavBack", "SettingsBack" })
+        {
+            Click(destination);
+            await UntilAsync(() => Lookup<Button>("CancelPromptDiscard") is { IsLoaded: true },
+                "Discard prompt draft asks for confirmation from " + destination);
+            Click("CancelPromptDiscard");
+            await UntilAsync(() => Lookup<Button>("CancelPromptDiscard") == null, "Cancelled discarding a prompt");
+            Check(title.IsLoaded && title.Text == "草稿 · Żółć", "Cancelled navigation preserves a multilingual prompt draft");
+        }
+        Click("SettingsNavsearch");
+        await UntilAsync(() => Lookup<Button>("ConfirmPromptDiscard") is { IsLoaded: true }, "Sidebar confirms discard");
+        var stale = Find<Button>("ConfirmPromptDiscard");
+        Find<Button>("SettingsNavBack").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Find<Button>("SavePromptEditor").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click("ConfirmPromptDiscard");
+        await UntilAsync(() => Ready() && !title.IsLoaded && Lookup<Button>("AccessPastConversations") is { IsLoaded: true },
+            "Only the confirmed destination opens");
+        Check(original.SequenceEqual(runtime.ReadSystemPrompts().Select(prompt => prompt.Id)),
+            "Discard and delayed Save under a confirmation leave the prompt list unchanged");
+        var second = await NewDraft();
+        second.Text = "保存 · Żółć";
+        stale.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click("SavePromptEditor");
+        await UntilAsync(() => Ready() && !second.IsLoaded && Lookup<Button>("SettingsPromptAdd") is { IsLoaded: true },
+            "Successful prompt save returns directly without asking to discard");
+        var saved = runtime.ReadSystemPrompts().Single(prompt => !original.Contains(prompt.Id));
+        Check(saved.Title == "保存 · Żółć", "Only the current prompt was saved");
+        runtime.DeleteSystemPrompt(saved.Id, runtime.ReadSystemPromptDefinition(saved.Id));
+    }
+
     private async Task VoiceSettingsAsync(DesktopRuntime runtime)
     {
         bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };

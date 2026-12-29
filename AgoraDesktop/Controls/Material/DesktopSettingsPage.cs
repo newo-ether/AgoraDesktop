@@ -24,6 +24,7 @@ public sealed class DesktopSettingsPage : Grid
     private readonly ScaleTransform titleScale = new(1, 1);
     private bool _twoPane;
     internal string? ScrollKey { get; init; }
+    internal SettingsDraft? Draft { get; set; }
 
     public DesktopSettingsPage(string title, Action back, Func<bool>? reduced = null, double contentWidth = 840)
     {
@@ -47,7 +48,8 @@ public sealed class DesktopSettingsPage : Grid
         {
             // Escape also uses this button in wide mode, where it is hidden.
             // An outgoing page stays mounted during the fade but no longer owns Back.
-            if (Parent is DesktopSettingsNavigation navigation && navigation.IsCurrent(this)) back();
+            if (Parent is DesktopSettingsNavigation navigation && navigation.IsCurrent(this) &&
+                Draft?.GuardNavigation(back) != true) back();
         });
         Back.Margin = new Thickness(16, 12, 0, 12);
         Back.HorizontalAlignment = HorizontalAlignment.Left;

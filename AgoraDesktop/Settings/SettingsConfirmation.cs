@@ -26,12 +26,13 @@ internal sealed record SettingsConfirmation(WebPageDialog Dialog, Control Focus,
         return new(dialog, cancel, "yes");
     }
 
-    public static SettingsConfirmation Destructive(bool reduced, string title, string message, string action, string cancelText = "Cancel")
+    public static SettingsConfirmation Destructive(bool reduced, string title, string message, string action,
+        string cancelText = "Cancel", string name = "ShellDialog")
     {
         var dialog = new WebPageDialog(UiText.Get(title), reduced);
         dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-        var cancel = MaterialControls.DialogAction(UiText.Get(cancelText), "CancelShellDialog");
-        var accept = MaterialControls.DialogAction(UiText.Get(action), "ConfirmShellDialog");
+        var cancel = MaterialControls.DialogAction(UiText.Get(cancelText), "Cancel" + name);
+        var accept = MaterialControls.DialogAction(UiText.Get(action), "Confirm" + name);
         accept.Bind(Button.ForegroundProperty, accept.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
         accept.Click += (_, _) => dialog.Dismiss("confirm");
@@ -39,5 +40,34 @@ internal sealed record SettingsConfirmation(WebPageDialog Dialog, Control Focus,
         dialog.Footer.Children.Add(accept);
         dialog.Section.Children.Add(dialog.Footer);
         return new(dialog, cancel, "confirm");
+    }
+}
+
+// Back, sidebar navigation and closing Settings must consult the same unsaved
+// editor. Successful Save releases the draft before returning to the list.
+internal sealed class SettingsDraft(DesktopSettingsPage page, ISettingsSurface surface, string name, Func<bool> dirty)
+{
+    private bool asking;
+
+    internal bool GuardNavigation(Action leave)
+    {
+        if (asking || !surface.IsCurrent(page) || surface.DialogOpen || surface.MenuOpen) return true;
+        if (!dirty()) return false;
+        _ = ConfirmAsync(leave);
+        return true;
+    }
+
+    private async Task ConfirmAsync(Action leave)
+    {
+        asking = true;
+        try
+        {
+            var dialog = SettingsConfirmation.Destructive(surface.ReducedMotion, "Discard Changes?",
+                UiText.Get("Your changes have not been saved."), "Discard", name: name + "Discard");
+            if (!await dialog.ShowAsync(surface.ShowAsync) || page.Draft != this || !surface.IsCurrent(page)) return;
+            page.Draft = null;
+            leave();
+        }
+        finally { asking = false; }
     }
 }

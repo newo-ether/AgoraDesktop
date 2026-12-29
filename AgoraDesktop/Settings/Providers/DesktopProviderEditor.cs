@@ -290,7 +290,7 @@ internal sealed class DesktopProviderEditor : IProviderEditor
 
     private void Commit()
     {
-        if (detached || !surface.IsCurrent(Page)) return;
+        if (detached || !surface.IsCurrent(Page) || surface.DialogOpen) return;
         string trimmed = name.Trim();
         if (trimmed.Length == 0) { ShowError(UiText.Get("Enter a provider name.")); return; }
         if (!builtIn && baseUrl.Trim().Length == 0) { ShowError(UiText.Get("Base URL is required.")); return; }
@@ -301,6 +301,7 @@ internal sealed class DesktopProviderEditor : IProviderEditor
                 ShowError(UiText.Get("Failed to submit. Please try again."));
                 return;
             }
+            Page.Draft = null;
             saved();
         }
         catch (Exception failure)
