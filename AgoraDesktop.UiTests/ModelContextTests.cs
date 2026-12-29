@@ -206,7 +206,9 @@ internal sealed partial class WindowTests
         current.Dismiss(() => calls++);
         current.Dismiss(() => calls++);
         await UntilAsync(() => !layer.IsVisible, "detail close completed");
-        Check(calls == 1 && !current.IsCurrent && layer.ActiveContent == null,
+        current.Expand();
+        current.Dismiss(() => calls++);
+        Check(calls == 1 && !layer.IsVisible && !current.IsCurrent && layer.ActiveContent == null,
             "repeated dismiss completes once and releases its content");
     }
 

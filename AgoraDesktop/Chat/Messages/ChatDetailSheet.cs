@@ -25,6 +25,7 @@ internal sealed class ChatDetailSheet : Grid
     private bool _suppressDetailClick;
     private bool _detailsExpanded, _composerSettingsSheet;
     private MaterialPageFade? _detailPageFade;
+    private IDisposable? handleInk;
     private Window window = null!;
     private Control focusFallback = null!;
     private Func<bool> reducedMotion = null!;
@@ -156,6 +157,8 @@ internal sealed class ChatDetailSheet : Grid
             CancelDrag();
             _detailTimer.Stop();
             _detailPageFade?.Finish();
+            handleInk?.Dispose();
+            handleInk = null;
         };
     }
 
@@ -170,6 +173,7 @@ internal sealed class ChatDetailSheet : Grid
 
     public Visit Open(string title, object? model = null, bool settings = false)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         _detailTimer!.Stop();
         CancelDrag();
         _detailPageFade?.Finish();
@@ -181,7 +185,8 @@ internal sealed class ChatDetailSheet : Grid
         DetailHeader.IsVisible = DetailRule.IsVisible = !settings;
         DetailHandleMark.Width = settings ? 32 : 36;
         DetailHandleMark.Height = settings ? 4 : 5;
-        DetailHandleMark.Bind(BackgroundProperty, this.GetResourceObservable(settings ? "Muted" : "HandleInk"));
+        handleInk?.Dispose();
+        handleInk = DetailHandleMark.Bind(Border.BackgroundProperty, this.GetResourceObservable(settings ? "Muted" : "HandleInk"));
         DetailContent.Margin = default;
         if (!IsVisible) _detailFocusReturn = window.FocusManager?.GetFocusedElement();
         DetailBack.IsVisible = false;
@@ -266,6 +271,8 @@ internal sealed class ChatDetailSheet : Grid
         onDismissed = null;
         current = null;
         _detailTimer!.Stop();
+        handleInk?.Dispose();
+        handleInk = null;
         IsVisible = false;
         _detailClosing = false;
         DetailSurface.IsHitTestVisible = true;
