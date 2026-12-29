@@ -49,6 +49,41 @@ public sealed class WebUiUploadTests
     }
 
     [Fact]
+    public async Task CancelledBodyReleasesStagingButCancellationAfterAppendKeepsTheSource()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paths = DesktopRuntimeTests.Paths();
+        await using var runtime = new DesktopRuntime(paths);
+        const string owner = "web-cancel-draft";
+        var target = new BrowserDraftTarget(1, owner, runtime.Store.CaptureDraftEpoch(owner), null);
+        using var slow = new SlowUpload();
+        using var before = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var pending = runtime.UploadWebUiAsync(target, "interrupted.txt", slow, true, before.Token);
+        await slow.Started.Task.WaitAsync(token);
+        before.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Empty(runtime.ReadComposerDraft(owner).Attachments);
+        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(paths.Root, "media", "drafts")));
+
+        using var after = CancellationTokenSource.CreateLinkedTokenSource(token);
+        void CancelAfterCommit(string id)
+        {
+            if (id != owner) return;
+            after.Cancel();
+            target.Retire();
+        }
+        runtime.ComposerDraftChanged += CancelAfterCommit;
+        string accepted;
+        using var valid = new MemoryStream("accepted"u8.ToArray());
+        try { accepted = await runtime.UploadWebUiAsync(target, "accepted.txt", valid, true, after.Token); }
+        finally { runtime.ComposerDraftChanged -= CancelAfterCommit; }
+        Assert.True(after.IsCancellationRequested);
+        var saved = Assert.Single(runtime.ReadComposerDraft(owner).Attachments);
+        Assert.Equal(accepted, saved.Id);
+        Assert.Equal("accepted", await File.ReadAllTextAsync(saved.StagedPath, token));
+    }
+
+    [Fact]
     public async Task TwoConnectionsSharingOneDraftCannotBothAppendTheLastAllowedAttachment()
     {
         using var store = new SqliteConversationStore(SqliteStorageSchemaTests.DatabasePath());

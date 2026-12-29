@@ -107,6 +107,12 @@ public partial class MainWindow
             if (budget.Elapsed.TotalMilliseconds >= FreshMountBudgetMs && state.Next < state.Rows.Length) break;
         }
         if (chunk.Count > 0) MessageColumn.Children.AddRange(chunk);
+        // Adding controls may synchronously navigate or begin shutdown.
+        if (state.Cancelled || _windowClosed || _closingRuntime)
+        {
+            state.Done.TrySetResult(false);
+            return;
+        }
         if (state.Next < state.Rows.Length)
         {
             Avalonia.Threading.Dispatcher.UIThread.Post(() => ContinueFreshMount(state), Avalonia.Threading.DispatcherPriority.Background);
@@ -212,6 +218,7 @@ public partial class MainWindow
     private void ReconcileMessageRows()
     {
         CancelFreshMount();
+        if (_windowClosed || _closingRuntime) return;
         if (_messageEntranceConversation != _conversationId)
         {
             _messageEntranceConversation = _conversationId;

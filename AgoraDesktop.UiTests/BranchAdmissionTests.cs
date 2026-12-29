@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Microsoft.Data.Sqlite;
 
 namespace AgoraDesktop.UiTests;
 
@@ -26,6 +27,7 @@ internal sealed partial class WindowTests
 
     public static async Task CheckBranchAdmissionAsync(IClassicDesktopStyleApplicationLifetime desktop)
     {
+        await CheckFreshMountExitAsync(desktop);
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-BranchTest-");
         try
         {
@@ -86,6 +88,61 @@ internal sealed partial class WindowTests
                 Check(closed && remote.Attempts == 1, "runtime drains after a single failed Remote shutdown");
             }
             finally { window.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task CheckFreshMountExitAsync(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var directory = Directory.CreateTempSubdirectory("AgoraDesktop-FreshMount-");
+        try
+        {
+            var paths = new DesktopDataPaths(directory.FullName);
+            using var provider = new FakeProvider();
+            using var client = new HttpClient(provider);
+            await using var runtime = new DesktopRuntime(paths, client);
+            runtime.Settings.Update(root => root["desktopAutoUpdateCheck"] = false);
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = paths.Database, Pooling = false }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
+                    VALUES('fresh','Fresh mount',1,1,1,'{}');
+                INSERT INTO runs VALUES('turn','fresh',NULL,2,0,1,2,NULL,2,0,NULL,'{}');
+                WITH RECURSIVE rows(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM rows WHERE n < 11)
+                INSERT INTO messages SELECT 'm'||n,'fresh',CASE WHEN n>0 THEN 'm'||(n-1) END,
+                    'turn',n,NULL,CASE WHEN n=0 THEN 0 ELSE 1 END,4,n+1,NULL,'{"text":"Mount test"}' FROM rows;
+                """;
+            command.ExecuteNonQuery();
+            var host = new MainWindow(runtime) { Width = 1280, Height = 800 };
+            desktop.MainWindow = host;
+            host.Show();
+            try
+            {
+                var test = new WindowTests(host, provider);
+                Button? Row() => host.GetVisualDescendants().OfType<Button>()
+                    .FirstOrDefault(b => b.Name == "ConversationRow" && b.Tag is "fresh");
+                await test.UntilAsync(() => Row() is { IsEffectivelyVisible: true }, "unread conversation ready");
+                var column = host.FindControl<StackPanel>("MessageColumn")!;
+                var closing = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+                int mounted = 0;
+                column.Children.CollectionChanged += (_, _) =>
+                {
+                    if (mounted != 0) return;
+                    mounted = column.Children.OfType<WebMessageEntrance>().Count();
+                    if (mounted > 0) closing.TrySetResult(host.CloseRuntimeAsync());
+                };
+                Row()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await (await closing.Task.WaitAsync(Limit)).WaitAsync(Limit);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+                command.CommandText = "SELECT unread FROM conversations WHERE id='fresh'";
+                Check(Convert.ToInt32(command.ExecuteScalar()) == 1 &&
+                    mounted == column.Children.OfType<WebMessageEntrance>().Count() &&
+                    test.Find<TextBox>("DraftInput").IsReadOnly && !test.Find<Button>("SendButton").IsEnabled,
+                    "exit during first mount leaves the conversation unread, stops further mounting and keeps input locked");
+            }
+            finally { host.Close(); }
         }
         finally { directory.Delete(recursive: true); }
     }

@@ -563,6 +563,7 @@ public partial class MainWindow
         {
             Release(DetachRuntimeObservers);
             Release(CancelFreshMount);
+            Release(() => _conversationCover?.Cancel());
             Release(CancelBranchDisplay);
             Release(DetachQueue);
             Release(CloseRemoteSettings);
