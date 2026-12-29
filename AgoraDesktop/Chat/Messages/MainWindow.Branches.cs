@@ -121,7 +121,7 @@ public partial class MainWindow
         }
         if (!Current() || _pageDialog != null) return;
         var scope = confirmation.Pair;
-        bool SameScope() => scope == (IsSharedChat(row.ConversationId) ? _composer.Policy.Pair : null);
+        bool SameScope() => scope == (IsSharedChat(row.ConversationId) ? ComposerHost.Session.Policy.Pair : null);
         var dialog = new WebPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
         var body = new TextBlock { Text = scope != null ? SharedBranchWarning() : warnsConversation
             ? UiText.Get("Deleting this message will remove the entire conversation. This action cannot be undone.")

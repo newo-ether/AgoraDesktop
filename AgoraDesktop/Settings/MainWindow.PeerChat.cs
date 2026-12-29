@@ -20,30 +20,31 @@ public partial class MainWindow
 
     private IEnumerable<WebMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled, bool drawer = false)
     {
-        var policy = _composer.Policy;
+        var editor = ComposerHost.Session;
+        var policy = editor.Policy;
         if (chat == null)
         {
-            if (_composer.Owner != "new-chat") yield break;
-            string choice = policy.Choice(_composer.Draft);
+            if (editor.Owner != "new-chat") yield break;
+            string choice = policy.Choice(editor.Draft);
             if (policy.Pair == null && choice.Length == 0) yield break;
             bool sharing = choice.Length != 0;
             yield return new("NewChatSync", Get(policy.Allows(choice) ? "Sync Chat" : "On this device"), SettingsSymbols.SyncDesktop,
                 () =>
                 {
-                    if (_composer.Owner != "new-chat" || ComposerLocked) return;
+                    if (!editor.Current || ComposerLocked) return;
                     try
                     {
                         // Read the draft live: a kept-open menu can be clicked
                         // again, and the snapshot above would replay the first choice.
-                        _composer.ChooseSync(policy.Choice(_composer.Draft).Length != 0 ? "" : policy.DraftKey!);
+                        editor.ChooseSync(policy.Choice(editor.Draft).Length != 0 ? "" : policy.DraftKey!);
                     }
                     catch (SyncScopeChangedException) { Notice(Get(ReviewNewChat)); }
                     catch (Exception) { Notice(Get("Storage unavailable")); }
                 }, enabled && (sharing || policy.Enabled),
-                ReadChecked: () => _composer.Owner == "new-chat" &&
-                    policy.Choice(_composer.Draft).Length != 0 && policy.Allows(policy.Choice(_composer.Draft)),
+                ReadChecked: () => editor.Current &&
+                    policy.Choice(editor.Draft).Length != 0 && policy.Allows(policy.Choice(editor.Draft)),
                 KeepOpen: true,
-                SupportingText: _ => !policy.Allows(policy.Choice(_composer.Draft)) ? Get("Sync blocked")
+                SupportingText: _ => !policy.Allows(policy.Choice(editor.Draft)) ? Get("Sync blocked")
                     : policy.Enabled ? policy.Device! : Get("Paused"));
             yield break;
         }
@@ -53,7 +54,7 @@ public partial class MainWindow
         bool busy = false;
         async Task ChangeAsync()
         {
-            if (busy || _peer != peer || _composer.Policy.Pair != policy.Pair) return;
+            if (busy || _peer != peer || ComposerHost.Session.Policy.Pair != policy.Pair) return;
             busy = true;
             try
             {
@@ -100,17 +101,17 @@ public partial class MainWindow
 
     private async Task ShowPeerDetailsAsync(PeerSyncService service, string id)
     {
-        if (_pageDialog != null || service != _peer || _composer.Policy.Pair is not { } pair) return;
+        if (_pageDialog != null || service != _peer || ComposerHost.Session.Policy.Pair is not { } pair) return;
         SyncItem item;
         try { item = (await service.ManagedChatsAsync(pair)).Single(x => x.Id == id); }
         catch (Exception) { Notice(Get("Storage unavailable")); return; }
         if (_pageDialog != null || service != _peer || item.Deleted > 0 || item.Evicted ||
-            _composer.Policy.Pair != pair || service.Details(id) == null) return;
+            ComposerHost.Session.Policy.Pair != pair || service.Details(id) == null) return;
         var dialog = PeerSheet(PeerTitle(item));
         var device = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
             Margin = new Thickness(0, 0, 16, 0) };
         device.Children.Add(SettingsControls.Glyph(VoiceIcons.PhoneAndroid, 18));
-        device.Children.Add(new TextBlock { Text = _composer.Policy.Device, FontSize = 14,
+        device.Children.Add(new TextBlock { Text = ComposerHost.Session.Policy.Device, FontSize = 14,
             FontWeight = FontWeight.Medium, LineHeight = 20 });
         var status = new TextBlock { Name = "PeerDelivery", FontSize = 14, LineHeight = 20,
             FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
@@ -135,7 +136,7 @@ public partial class MainWindow
         void Refresh()
         {
             var state = service.Details(id);
-            if (state == null || service != _peer || _composer.Policy.Pair != pair)
+            if (state == null || service != _peer || ComposerHost.Session.Policy.Pair != pair)
             {
                 dialog.Dismiss();
                 return;

@@ -16,6 +16,7 @@ namespace AgoraDesktop;
 public partial class MainWindow : Window
 {
     private readonly DesktopRuntime _runtime;
+    private readonly ProviderSettingsSession _providerSession;
     private readonly ChatPresentation _presentation;
     private DurableGraphSnapshot? _graph => _path?.Graph;
     private string _conversationId = Guid.NewGuid().ToString("N");
@@ -41,11 +42,9 @@ public partial class MainWindow : Window
     public MainWindow(DesktopRuntime runtime)
     {
         _runtime = runtime;
-        runtime.DraftWriter.Failed += DraftSaveFailed;
         runtime.InitializeDefaultSystemPrompt();
         UiText.Initialize(runtime);
         InitializeComponent();
-        HorizontalEdgeFade.Attach(ComposerAttachmentScroll);
         ApplyLanguage();
         AddHandler(PointerPressedEvent, ClearTextFocusOutside, RoutingStrategies.Tunnel, handledEventsToo: true);
         DesktopPlatform.Current.AttachFrame(this);
@@ -58,7 +57,6 @@ public partial class MainWindow : Window
             DisposePeerSync();
             DetachRuntimeObservers();
             StopVoiceSession();
-            DetachQueue();
             _titleStop.Cancel(); _titleStop.Dispose();
         };
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
@@ -73,7 +71,15 @@ public partial class MainWindow : Window
         InitializeShellPresentation();
         InitializeAppearance();
         InitializeComposer();
-        InitializeComposerAttachments();
+        ComposerHost.Initialize(this, runtime, () => ReducedMotion);
+        ComposerHost.Changed += UpdateCommands;
+        ComposerHost.Notice += Notice;
+        ComposerHost.SelectionRequested += TryOpenMediaEditor;
+        ComposerHost.PreviewRequested += PreviewComposerAttachment;
+        QueueHost.ItemsChanged += UpdateCommands;
+        QueueHost.Notice += Notice;
+        DraftInput.PastingFromClipboard += ComposerPasting;
+        InitializeAttachmentDrop();
         InitializeVoiceControls();
         InitializeContextPresentation();
         InitializeWelcome();
@@ -83,14 +89,6 @@ public partial class MainWindow : Window
         DetailLayer.Opening += UpdateOverlayInput;
         DetailLayer.Dismissed += UpdateDrawer;
         RestoreActiveProvider();
-        DraftInput.TextChanging += (_, _) =>
-        {
-            if (!_loadingDraft && !_windowClosed && !_closingRuntime)
-            {
-                _composer?.Edit(DraftInput.Text ?? "");
-            }
-            UpdateCommands();
-        };
         SizeChanged += (_, _) => UpdateDrawer();
         KeyDown += HandleKey;
         _presentation = new(runtime, () => Dispatcher.UIThread.Post(DrainStoreChanges),
@@ -98,7 +96,7 @@ public partial class MainWindow : Window
         Activated += (_, _) => ClearVisibleNotification();
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
-        InitializeAccountSubscription();
+        _providerSession = new(new ProviderModelSync(_runtime, _runtime), _runtime, _runtime, this, DeleteGeometry);
         Opened += async (_, _) =>
         {
             await ReloadAsync();
@@ -248,7 +246,7 @@ public partial class MainWindow : Window
         if (conversation is not null)
         {
             if (conversation.Id == _pendingConversationId) return;
-            if (conversation.Id == _conversationId && (_graph is not null && _composer.Current || _loadingConversation || ConversationSwitching))
+            if (conversation.Id == _conversationId && (_graph is not null && ComposerHost.Session.Current || _loadingConversation || ConversationSwitching))
             {
                 // Re-selecting the visible chat before another selection mounts keeps its draft and scroll.
                 if (_pendingConversationId is not null) _conversationCover?.Cancel();
@@ -279,9 +277,10 @@ public partial class MainWindow : Window
         _moreMenu?.Close();
         _newChatModel = null;
         RefreshChatModel(conversation?.ModelId);
-        ObserveQueue();
+        QueueHost.Disconnect();
+        if (conversation != null) QueueHost.Observe(_runtime, _conversationId);
         UpdateChatTitle();
-        RestoreComposerDraft(conversation?.Id ?? "new-chat");
+        ComposerHost.Mount(conversation?.Id ?? "new-chat");
         RenderGraph();
         RefreshToolsRow();
         RenderShellInteraction();

@@ -22,9 +22,9 @@ public partial class MainWindow
     private async void TryOpenMediaEditor()
     {
         if (_windowClosed || _mediaEditorActive || _pageDialog is not null || _attachmentViewer is not null || ComposerLocked) return;
-        var item = _composer.Draft.Attachments.FirstOrDefault(value => value.State == "selecting");
+        var item = ComposerHost.Session.Draft.Attachments.FirstOrDefault(value => value.State == "selecting");
         if (item is null) return;
-        var composer = _composer;
+        var composer = ComposerHost.Session;
         _mediaEditorActive = true;
         try { await EditComposerMediaAsync(composer, item); }
         catch (Exception error)
@@ -37,7 +37,7 @@ public partial class MainWindow
             _mediaEditorActive = false;
             // A queued refresh can still show the just-applied selection. Wait for
             // its owner notification instead of immediately reopening that dialog.
-            if (!_windowClosed && !_closingRuntime && (composer != _composer ||
+            if (!_windowClosed && !_closingRuntime && (composer != ComposerHost.Session ||
                 !composer.Draft.Attachments.Any(a => a.Id == item.Id && a.State == "selecting")))
                 Dispatcher.UIThread.Post(TryOpenMediaEditor, DispatcherPriority.Background);
         }

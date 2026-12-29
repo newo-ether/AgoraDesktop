@@ -15,7 +15,7 @@ using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
-internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, IProviderAccounts accounts,
+internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, ProviderModelSync sync,
     IProviderSettingsHost host, string deleteIcon)
 {
     private DesktopProviderEditor? _providerEditor;
@@ -168,7 +168,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, IP
                 bool added = existing.Contains(option.Name);
                 var summary = added
                     ? UiText.Get("Added")
-                    : accounts.GetAccount(option.Name) is { } account
+                    : sync.Accounts.GetAccount(option.Name) is { } account
                         ? account.State.SignedIn ? account.State.Account ?? UiText.Get("Signed in") : UiText.Get("Not signed in")
                         : catalog.GetProvider(option.Name) is { } listed
                             ? UiText.ProviderSummary(catalog.ProviderStatus(listed))
@@ -211,7 +211,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, IP
         if (from != origin || _providerEditor != null) return;
         string targetName = source?.Name ?? builtIn?.Name ?? "";
         var account = (source?.IsAccountProvider == true || (source is null && DesktopProviderCatalog.IsAccountProvider(builtIn?.Name)))
-            ? accounts.GetAccount(targetName) : null;
+            ? sync.Accounts.GetAccount(targetName) : null;
         IReadOnlyList<DesktopProviderKeyEntry> storedKeys = [];
         string? activeKeyId = null;
         if (source is not null && account is null)
@@ -222,7 +222,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, IP
         // Keep the picker and its search/scroll state only for the pending add route.
         var picker = _picker;
         _providerEditor?.Detach();
-        var editor = new DesktopProviderEditor(source, builtIn, host, accounts,
+        var editor = new DesktopProviderEditor(source, builtIn, host, sync,
             () => _ = LeaveProviderEditorAsync(picker),
             draft => SaveProviderDraft(source, draft), storedKeys, activeKeyId, account);
         _providerEditor = editor;

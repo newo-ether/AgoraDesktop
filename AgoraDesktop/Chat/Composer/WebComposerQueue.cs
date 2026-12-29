@@ -4,6 +4,10 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Agora.Execution;
 
 namespace AgoraDesktop;
 
@@ -154,5 +158,116 @@ public sealed class WebComposerQueue : Panel
             InvalidateMeasure();
         }
         if (!fading && _height == _target) _frames.Stop();
+    }
+
+    private ComposerQueueWatch? watch;
+    internal bool HasItems => watch?.HasItems == true;
+    internal event Action? ItemsChanged;
+    internal event Action<string>? Notice;
+
+    internal void Disconnect()
+    {
+        watch?.Dispose();
+        watch = null;
+        Reset();
+    }
+
+    // A selection starts a new subscription even for the same conversation.
+    // Admission of a first message starts observing a new chat lazily.
+    internal ComposerQueueWatch Observe(DesktopRuntime runtime, string conversationId)
+    {
+        if (watch?.ConversationId == conversationId) return watch;
+        Disconnect();
+        return watch = new ComposerQueueWatch(runtime, conversationId, OnInvalidated);
+    }
+
+    private void OnInvalidated(ComposerQueueWatch owner) => Dispatcher.UIThread.Post(async () =>
+    {
+        if (watch != owner) return;
+        try
+        {
+            var change = await owner.ReadAsync();
+            if (change == null || watch != owner) return;
+            if (change.Paused) Notice?.Invoke(UiText.Get("Queue paused. Press Send to retry."));
+            if (change.Items is { } items && watch == owner) ShowQueue(owner, items);
+        }
+        catch (Exception error)
+        {
+            if (watch == owner)
+                Notice?.Invoke(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
+        }
+    });
+
+    private void ShowQueue(ComposerQueueWatch owner, QueuedMessage[] items)
+    {
+        ItemsChanged?.Invoke();
+        if (watch != owner) return;
+        var stack = Present(items.Select(item => item.Id).ToArray());
+        if (stack == null) return;
+        for (int i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            if (i == stack.Children.Count)
+            {
+                var row = new QueueRow();
+                row.Remove.Click += async (_, _) =>
+                {
+                    if (owner != watch || stack != Current) return;
+                    try { await owner.RemoveAsync(item.Id); }
+                    catch (Exception error)
+                    {
+                        if (owner == watch)
+                            Notice?.Invoke(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
+                    }
+                };
+                stack.Children.Add(row);
+            }
+            ((QueueRow)stack.Children[i]).Update(item);
+        }
+    }
+
+    private sealed class QueueRow : Border
+    {
+        private readonly TextBlock _label = new() { FontSize = 13, LineHeight = 18, LetterSpacing = 0.1,
+            VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly StackPanel _attachments = new() { Orientation = Orientation.Horizontal, Spacing = 2,
+            Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _count = new() { FontSize = 11, LineHeight = 15, LetterSpacing = 0.5, FontWeight = FontWeight.Medium };
+        internal readonly Button Remove = SettingsControls.Action(WebChatIcons.Close, "Remove");
+
+        public QueueRow()
+        {
+            Name = "QueuedMessage";
+            Height = 40;
+            CornerRadius = new CornerRadius(20);
+            Margin = new Thickness(0, 0, 0, 4);
+            Padding = new Thickness(16, 0, 4, 0);
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,36") };
+            var clip = new WebIcon { Width = 14, Height = 14, Data = StreamGeometry.Parse(WebChatIcons.AttachFile) };
+            _attachments.Children.Add(clip);
+            _attachments.Children.Add(_count);
+            Remove.Name = "RemoveQueued";
+            Remove.Width = Remove.Height = 36;
+            Remove.Content = new WebIcon { Data = StreamGeometry.Parse(WebChatIcons.Close), Width = 18, Height = 18, Viewport = 24 };
+            Grid.SetColumn(_attachments, 1);
+            Grid.SetColumn(Remove, 2);
+            grid.Children.Add(_label);
+            grid.Children.Add(_attachments);
+            grid.Children.Add(Remove);
+            Child = grid;
+            var foreground = this.GetResourceObservable("OnSelection");
+            _label.Bind(TextBlock.ForegroundProperty, foreground);
+            clip.Bind(WebIcon.ForegroundProperty, foreground);
+            _count.Bind(TextBlock.ForegroundProperty, foreground);
+            Remove.Bind(Button.ForegroundProperty, foreground);
+            this.Bind(Border.BackgroundProperty, this.GetResourceObservable("Selection"));
+        }
+
+        public void Update(QueuedMessage item)
+        {
+            _label.Text = item.Text.ReplaceLineEndings(" ");
+            _attachments.IsVisible = item.AttachmentCount > 0;
+            _count.Text = item.AttachmentCount.ToString();
+        }
     }
 }

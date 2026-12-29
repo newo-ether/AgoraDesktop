@@ -50,7 +50,7 @@ internal sealed class DesktopProviderEditor
 
     private readonly Func<DesktopProviderDraft, string?> save;
     private readonly ISettingsSurface surface;
-    private readonly IProviderAccounts accounts;
+    private readonly ProviderModelSync sync;
     private readonly bool reduced;
     private readonly bool creating;
     private readonly bool builtIn;
@@ -66,7 +66,7 @@ internal sealed class DesktopProviderEditor
     private string? activeKeyId;
     private readonly ContentControl? keysHost;
     private readonly TextBlock? error;
-    private readonly IOAuthAccount? account;
+    private readonly IProviderAccountStatus? account;
     private readonly StackPanel? accountHost;
     private OAuthAccountState? accountState;
     private bool detailsRefreshing;
@@ -83,12 +83,12 @@ internal sealed class DesktopProviderEditor
         || !string.Equals(baseUrl, initialBaseUrl, StringComparison.Ordinal) || KeySnapshot() != initialKeys);
 
     public DesktopProviderEditor(DesktopProviderInfo? source, DesktopProviderOption? builtInOption,
-        ISettingsSurface surface, IProviderAccounts accounts, Action back, Func<DesktopProviderDraft, string?> save,
-        IReadOnlyList<DesktopProviderKeyEntry> storedKeys, string? storedActiveKeyId, IOAuthAccount? account)
+        ISettingsSurface surface, ProviderModelSync sync, Action back, Func<DesktopProviderDraft, string?> save,
+        IReadOnlyList<DesktopProviderKeyEntry> storedKeys, string? storedActiveKeyId, IProviderAccountStatus? account)
     {
         this.save = save;
         this.surface = surface;
-        this.accounts = accounts;
+        this.sync = sync;
         reduced = surface.ReducedMotion;
         this.account = account;
         builtIn = source?.BuiltIn ?? builtInOption is not null;
@@ -374,14 +374,18 @@ internal sealed class DesktopProviderEditor
     {
         try
         {
-            if (account is not null) await account.RefreshDetailsAsync().ConfigureAwait(false);
+            if (account is not null) await sync.RefreshDetailsAsync(account).ConfigureAwait(false);
         }
-        catch (Exception) { }
+        catch (OperationCanceledException) when (sync.Stopped) { }
+        catch (Exception failure)
+        {
+            System.Diagnostics.Trace.TraceWarning("Account details refresh failed ({0}).", failure.GetType().Name);
+        }
         finally
         {
             Dispatcher.UIThread.Post(() =>
             {
-                if (detached || account is null) return;
+                if (detached || sync.Stopped || account is null) return;
                 detailsRefreshing = false;
                 accountState = account.State;
                 RenderAccount();
@@ -406,7 +410,7 @@ internal sealed class DesktopProviderEditor
             { Error: { } errorText } => UiText.Get(errorText),
             { DeviceCode: { } code } => string.Format(CultureInfo.CurrentCulture, UiText.Get("Enter code {0}"), code),
             { SignedIn: true } => UiText.Get("Signed in"),
-            _ when account is OpenCodeAccount => UiText.Get("Sign in with an OpenCode Go subscription."),
+            _ when account.ProviderName == OpenCodeAccount.ProviderDisplayName => UiText.Get("Sign in with an OpenCode Go subscription."),
             _ => UiText.Get("Sign in with your account in the browser. No API key needed.")
         };
         bool error = state.Error is not null;
@@ -421,17 +425,17 @@ internal sealed class DesktopProviderEditor
         {
             var spinner = new WebCircularProgress(18, 2, reduced) { VerticalAlignment = VerticalAlignment.Center };
             spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
-            trailing = BuildAccountActionButton("ProviderAccountCancel", UiText.Get("Cancel"), spinner, () => { if (!detached && surface.IsCurrent(Page)) accounts.CancelAccountAction(providerName); });
+            trailing = BuildAccountActionButton("ProviderAccountCancel", UiText.Get("Cancel"), spinner, () => { if (!detached && surface.IsCurrent(Page)) sync.Accounts.CancelAccountAction(providerName); });
         }
         else if (state.SignedIn)
         {
             var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Logout), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign out"), icon, () => { if (!detached && surface.IsCurrent(Page)) accounts.StartAccountSignOut(providerName); });
+            trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign out"), icon, () => { if (!detached && surface.IsCurrent(Page)) sync.Accounts.StartAccountSignOut(providerName); });
         }
         else
         {
             var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Login), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => { if (!detached && surface.IsCurrent(Page)) accounts.StartAccountSignIn(providerName); });
+            trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => { if (!detached && surface.IsCurrent(Page)) sync.Accounts.StartAccountSignIn(providerName); });
         }
         accountTrailing!.Content = trailing;
 
@@ -580,7 +584,7 @@ internal sealed class DesktopProviderEditor
         accountHost.Children.Add(accountInfo);
     }
 
-    private static Button BuildAccountActionButton(string name, string label, Control leading, Action click)
+    private Button BuildAccountActionButton(string name, string label, Control leading, Action click)
     {
         var content = new StackPanel
         {
@@ -607,7 +611,12 @@ internal sealed class DesktopProviderEditor
             Content = content
         };
         AutomationProperties.SetName(button, label);
-        button.Click += (_, _) => click();
+        button.Click += (_, _) =>
+        {
+            if (!button.IsLoaded || accountTrailing?.Content != button || account == null ||
+                !ReferenceEquals(sync.Accounts.GetAccount(providerName), account) || !ReferenceEquals(accountState, account.State)) return;
+            click();
+        };
         return button;
     }
 }

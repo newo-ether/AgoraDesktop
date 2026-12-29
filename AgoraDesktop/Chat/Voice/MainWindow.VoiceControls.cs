@@ -204,8 +204,9 @@ public partial class MainWindow
 
     // Single send/voice action button, following ComposerSendButton: the icon is BUSY, STOP,
     // VOICE or SEND; while a capture owns the composer it carries the voice action instead.
-    private SendButtonState ResolveSendButton(bool busy, bool waiting, bool stop, bool enabled, bool ready)
+    private SendButtonState ResolveSendButton(ChatComposer.Actions actions)
     {
+        var (busy, waiting, stop, enabled, ready) = actions;
         if (_voiceConnecting != null)
         {
             _voiceChatEntry = false;
@@ -225,7 +226,7 @@ public partial class MainWindow
             return new(actionable, sendPending ? ComposerGlyph.Busy : ComposerGlyph.Send, "Send");
         }
         bool voiceChat = _voiceInputAvailable && _voiceOutputAvailable && ready && _configuration is not null &&
-            EmptyComposer && !ShouldStop && !HasQueuedMessages;
+            ComposerHost.Empty && !stop && !QueueHost.HasItems;
         _voiceChatEntry = voiceChat;
         if (voiceChat) return new(true, ComposerGlyph.Voice, "Start voice chat");
         return new(enabled, busy ? ComposerGlyph.Busy : stop ? ComposerGlyph.Stop : ComposerGlyph.Send,
@@ -352,7 +353,7 @@ public partial class MainWindow
             if (!_voiceTranscribing && !_voiceFinishRequested)
             {
                 // The click authorizes only the draft and ordered selection visible at that moment.
-                _voiceSendDraft = new(_composer.Owner, DraftInput.Text ?? "", _composer.Draft.Attachments.Select(item => item.Id).ToArray(), _presentedModel);
+                _voiceSendDraft = new(ComposerHost.Session.Owner, DraftInput.Text ?? "", ComposerHost.Session.Draft.Attachments.Select(item => item.Id).ToArray(), _presentedModel);
                 _voiceFinishRequested = _voiceSendPending = true;
             }
             return true;
@@ -427,7 +428,7 @@ public partial class MainWindow
             if (at > 0 && Latin(value[at - 1]) && Latin(transcript[0])) transcript = " " + transcript;
             string updated = value[..at] + transcript + value[end..];
             if (_voiceSendDraft is { } clicked && clicked.Model == _presentedModel &&
-                clicked.Matches(_composer.Owner, value, _composer.Draft.Attachments))
+                clicked.Matches(ComposerHost.Session.Owner, value, ComposerHost.Session.Draft.Attachments))
                 authorized = clicked with { Text = updated };
             DraftInput.Text = updated;
             DraftInput.CaretIndex = at + transcript.Length;

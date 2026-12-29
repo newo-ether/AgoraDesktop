@@ -80,7 +80,7 @@
           </LinearGradientBrush>
         </Border.Background>
       </Border>
-      <Border x:Name="ComposerHost" MaxWidth="840" Padding="8,12,8,8" ZIndex="1"
+      <local:ChatComposer x:Name="ComposerHost" MaxWidth="840" Padding="8,12,8,8" ZIndex="1"
               HorizontalAlignment="Stretch" VerticalAlignment="Bottom">
         <Grid RowDefinitions="Auto,Auto,*">
           <Border x:Name="ComposerOuterSpacer" Height="0" />
@@ -179,7 +179,7 @@
         </Border>
         </local:VoiceMorphHost>
         </Grid>
-      </Border>
+      </local:ChatComposer>
     </Grid>
     <Border x:Name="Scrim" Background="#52000000" IsVisible="False" PointerPressed="DismissDrawer" />
     <Border x:Name="Drawer" Width="360" HorizontalAlignment="Left" CornerRadius="0,24,24,0"

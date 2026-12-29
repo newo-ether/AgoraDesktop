@@ -26,6 +26,7 @@ public partial class MainWindow
 
     private async void ComposerFileDrag(object? sender, DragEventArgs e)
     {
+        var composer = ComposerHost.Session;
         bool dropping = e.RoutedEvent == DragDrop.DropEvent;
         try
         {
@@ -38,7 +39,7 @@ public partial class MainWindow
             if (e.DragEffects == DragDropEffects.None || !dropping) return;
 
             // Consume the platform transfer before the first await. A file may also advertise a bitmap.
-            string owner = _composer.Owner;
+            string owner = composer.Owner;
             if (files)
             {
                 var paths = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>()
@@ -57,7 +58,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            if (!_windowClosed && dropping)
+            if (!_windowClosed && !_closingRuntime && dropping && composer?.Current == true)
                 Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name));
         }
     }
@@ -65,7 +66,7 @@ public partial class MainWindow
     private void ComposerPasting(object? sender, RoutedEventArgs e)
     {
         if (_windowClosed || ComposerLocked || Clipboard is null) return;
-        _ = PasteComposerImagesAsync(_composer, Clipboard);
+        _ = PasteComposerImagesAsync(ComposerHost.Session, Clipboard);
     }
 
     private async Task PasteComposerImagesAsync(ComposerSession composer, IClipboard clipboard)

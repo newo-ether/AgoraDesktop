@@ -60,7 +60,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     private VoiceFillerAudio? _fillerAudio;
     private readonly SettingsWrites _settingsWrites = new();
     private VoiceFillerAudio FillerAudio => _fillerAudio ??= new(_runtime.Paths.Root, _settingsWrites);
-    private Task PendingSettingsWork => Task.WhenAll(_providerSync.Pending, _settingsWrites.CloseAsync());
+    private Task PendingSettingsWork => Task.WhenAll(_providerSession.Pending, _settingsWrites.CloseAsync());
     private void StopToolSettings() => _shellSettings?.Close();
     private string _settingsDestination = "";
     private IInputElement? _settingsFocusReturn;
@@ -85,11 +85,11 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         OpenSection(true);
     }
 
-    private void OpenSection(bool tasks, string? initial = null)
+    private void OpenSection(bool tasks, string? initial = null, bool preserveFocus = false)
     {
         if (_settingsNavigation is not null || _pageDialog is not null || _attachmentViewer is not null || _moreMenu is not null) return;
         StopVoiceSession();
-        _settingsFocusReturn = FocusManager?.GetFocusedElement();
+        if (!preserveFocus) _settingsFocusReturn = FocusManager?.GetFocusedElement();
         _settingsShell = new DesktopSettingsShell(() => ReducedMotion, CloseSettings, tasks ? [] : SettingsCategories(),
             ClientSize.Width, SettingsLayoutChanged) { ZIndex = 15 };
         _settingsNavigation = _settingsShell.Navigation;
@@ -176,7 +176,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         _settingsWrites.FlushEdits();
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
-        DetachProviderPages();
+        _providerSession.Detach();
         _instructions = null;
         _settingsDestination = "overview";
         _settingsPage = _settingsShell.Overview;
@@ -224,7 +224,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
         if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
         CloseRemoteSettings();
-        DetachProviderPages();
+        _providerSession.Detach();
         _instructions = null;
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
@@ -232,8 +232,8 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion,
             contentWidth: _settingsShell?.ContentWidth ?? 840)
             { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
-        if (destination == "provider") _providers.Open(_settingsPage);
-        else if (destination == "models") _models.Open(_settingsPage);
+        if (destination == "provider") _providerSession.Catalog.Open(_settingsPage);
+        else if (destination == "models") _providerSession.Models.Open(_settingsPage);
         else if (destination == "transcription") new ImageSettings(_runtime, _runtime.Settings, this, _settingsPage).RenderTranscription();
         else if (destination == "websearch") new WebSearchSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
         else if (destination == "imagegen") new ImageSettings(_runtime, _runtime.Settings, this, _settingsPage).RenderGeneration();
@@ -335,6 +335,15 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         if (!_windowClosed && !_closingRuntime) RefreshContextUsage();
     }
 
+    private void UnmountSettings(DesktopSettingsShell shell)
+    {
+        Shell.Children.Remove(shell);
+        _settingsNavigation = null;
+        _settingsShell = null;
+        _settingsPage = null;
+        _settingsDestination = "";
+    }
+
     private void CloseSettings()
     {
         var navigation = _settingsNavigation;
@@ -345,12 +354,12 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
         navigation.Cancel();
-        DetachProviderPages();
+        _providerSession.Detach();
         _instructions = null;
         FadeSettingsShell(shell, 1, 0, () =>
         {
             if (!ReferenceEquals(_settingsNavigation, navigation)) return;
-            Shell.Children.Remove(shell); _settingsNavigation = null; _settingsShell = null; _settingsPage = null; _settingsDestination = "";
+            UnmountSettings(shell);
             UpdateDrawer();
             _settingsFocusReturn?.Focus();
             ClearVisibleNotification();

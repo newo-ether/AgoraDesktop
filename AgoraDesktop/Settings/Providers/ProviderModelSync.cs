@@ -15,9 +15,11 @@ internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderMod
     private readonly CancellationTokenSource stop = new();
     private int active;
     private TaskCompletionSource? idle;
+    private TaskCompletionSource? closing;
     private bool subscribed;
-    public bool Stopped => stop.IsCancellationRequested;
-    public Task Pending => idle?.Task ?? Task.CompletedTask;
+    public IProviderAccounts Accounts => accounts;
+    public bool Stopped => closing != null;
+    public Task Pending => closing?.Task ?? idle?.Task ?? Task.CompletedTask;
     public event Action<string, OAuthAccountState>? AccountChanged;
     public event Action? ModelsSynced;
 
@@ -56,25 +58,51 @@ internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderMod
 
     public async Task<DesktopModelFetchResult> FetchAsync(string name)
     {
+        Begin();
+        try { return await source.SyncProviderModelsAsync(name, stop.Token); }
+        finally { End(); }
+    }
+
+    public async Task RefreshDetailsAsync(IProviderAccountStatus account)
+    {
+        Begin();
+        try { await account.RefreshDetailsAsync(stop.Token); }
+        finally { End(); }
+    }
+
+    private void Begin()
+    {
         if (Stopped) throw new OperationCanceledException();
         if (active++ == 0) idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        try { return await source.SyncProviderModelsAsync(name, stop.Token); }
-        finally
+    }
+
+    private void End()
+    {
+        if (--active == 0)
         {
-            if (--active == 0)
-            {
-                var pending = idle!;
-                idle = null;
-                pending.TrySetResult();
-            }
+            var pending = idle!;
+            idle = null;
+            pending.TrySetResult();
         }
     }
 
     public void Dispose()
     {
         if (Stopped) return;
+        var pending = Pending;
+        closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         if (subscribed) accounts.AccountStateChanged -= OnAccountStateChanged;
-        try { stop.Cancel(); }
+        _ = DrainAsync(pending, closing);
+    }
+
+    private async Task DrainAsync(Task pending, TaskCompletionSource completion)
+    {
+        try
+        {
+            await Task.WhenAll(pending, stop.CancelAsync());
+            completion.TrySetResult();
+        }
+        catch (Exception error) { completion.TrySetException(error); }
         finally { stop.Dispose(); }
     }
 }

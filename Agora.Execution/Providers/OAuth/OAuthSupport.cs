@@ -34,19 +34,23 @@ public sealed record OAuthAccountState(
     public IReadOnlyList<AccountDetail> Details { get; init; } = Details ?? [];
 }
 
-/// <summary>A browser sign-in account as the settings page and providers see it.</summary>
-public interface IOAuthAccount
+public interface IProviderAccountStatus
 {
     string ProviderName { get; }
     OAuthAccountState State { get; }
-    event Action<OAuthAccountState>? StateChanged;
     IReadOnlyList<AccountDetailKind> DetailKinds { get; }
     bool SignedIn { get; }
+    Task RefreshDetailsAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Transport credentials and sign-in operations stay with the execution layer.</summary>
+public interface IOAuthAccount : IProviderAccountStatus
+{
+    event Action<OAuthAccountState>? StateChanged;
     Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default);
     Task<bool> OnUnauthorizedAsync(CancellationToken cancellationToken = default);
     Task SignInAsync(CancellationToken cancellationToken = default);
     Task SignOutAsync(CancellationToken cancellationToken = default);
-    Task RefreshDetailsAsync(CancellationToken cancellationToken = default);
 }
 
 // Process-local identity. Keep this across token rotations and replace it on each sign-in,

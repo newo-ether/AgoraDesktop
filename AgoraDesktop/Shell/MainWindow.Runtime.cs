@@ -6,8 +6,6 @@ using Agora.Execution;
 using Agora.Runtime;
 using Agora.Storage;
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -166,94 +164,25 @@ public partial class MainWindow
         UpdateScrollBottom();
     }
 
-    private bool EmptyComposer => string.IsNullOrWhiteSpace(DraftInput.Text) && _composer.Draft.Attachments.Count == 0;
-    private bool ShouldStop => EmptyComposer && _graph?.Runs.Any(r => r.IsLive) == true;
+    // Pending admission and stop leases survive editor replacement.
+    private readonly ComposerSubmissions _composerSends = new();
+    private bool IsSubmitting(string id) => _branchVisual?.Conversation == id || _composerSends.IsSubmitting(id);
+    private bool ComposerBusy => _composerSends.Pending(ComposerHost.Session.Owner) != null || IsSubmitting(_conversationId);
+    private bool ComposerLocked => ComposerHost.Session == null || !ComposerHost.Session.Current || ComposerBusy;
+    private bool ShouldStop => ComposerHost.Empty && _graph?.Runs.Any(run => run.IsLive) == true;
 
     private void UpdateCommands()
     {
-        if (_windowClosed || SendButton is null || _composer == null) return;
-        bool stop = ShouldStop;
-        bool waiting = _composerSends.Pending(_composer.Owner)?.Waiting == true;
-        bool submitting = ComposerBusy || _composerSends.IsStopping(_conversationId) || _selectingModel;
-        bool ready = !_closingRuntime && !ConversationSwitching && _branchVisual is null && !_loadingConversation;
-        bool editable = ready && _composer.Current;
-        bool valid = editable && !_composer.Draft.Attachments.Any(item => item.State is not ("processing" or "ready"));
-        bool enabled = ready && (waiting || !submitting && (stop || valid && _configuration is not null &&
-            (!EmptyComposer || HasQueuedMessages)));
-        ModelButton.IsEnabled = editable && !submitting;
-        // Admission owns a frozen revision. Let the user prepare the next draft while it settles.
-        DraftInput.IsReadOnly = !editable;
-        AttachButton.IsEnabled = ready && !ComposerLocked;
-        var send = ResolveSendButton(submitting, waiting, stop, enabled, editable && !submitting && !waiting);
-        SendButton.IsEnabled = !_closingRuntime && send.Actionable;
-        UpdateComposerVisuals(submitting, waiting, stop, send);
-        UpdateVoiceActions(editable && !submitting && !waiting, send);
-    }
-
-    private (bool Busy, bool Waiting, bool Stop, bool ValidModel, SendButtonState Send)? _composerState;
-    private WebCircularProgress? _busyGlyph;
-    private long _busyRevision;
-    private IDisposable? _modelInk, _sendInk, _sendFill, _busyInk;
-    private void UpdateComposerVisuals(bool busy, bool waiting, bool stop, SendButtonState send)
-    {
-        var state = (busy, waiting, stop, _configuration is not null, send);
-        if (_composerState == state) return;
-        var previous = _composerState;
-        _composerState = state;
-        Avalonia.Automation.AutomationProperties.SetName(SendButton, UiText.Get(send.Action));
-        if (previous?.ValidModel != (_configuration is not null))
-        {
-            _modelInk?.Dispose();
-            _modelInk = ModelButton.Bind(ForegroundProperty, this.GetResourceObservable(_configuration is null ? "InvalidModelInk" : "Primary"));
-        }
-        if (previous?.Send != send)
-        {
-            _sendFill?.Dispose(); _sendInk?.Dispose();
-            _sendFill = SendButton.Bind(BackgroundProperty, this.GetResourceObservable(send.Actionable ? "Primary" : "SurfaceVariant"));
-            _sendInk = SendButton.Bind(ForegroundProperty, this.GetResourceObservable(send.Actionable ? "OnPrimary" : "Muted"));
-            FadeSendGlyph(SendGlyph, send.Glyph == ComposerGlyph.Send);
-            FadeSendGlyph(StopGlyph, send.Glyph == ComposerGlyph.Stop);
-            FadeSendGlyph(VoiceGlyph, send.Glyph == ComposerGlyph.Voice);
-            FadeSendGlyph(CallEndGlyph, send.Glyph == ComposerGlyph.CallEnd);
-        }
-        if (send.Glyph == ComposerGlyph.Busy)
-        {
-            _busyRevision++;
-            if (_busyGlyph is null)
-            {
-                _busyGlyph = new WebCircularProgress(24, 3, ReducedMotion) { Opacity = 0 };
-                SendSlot.Children.Add(_busyGlyph);
-            }
-            _busyInk?.Dispose();
-            _busyInk = _busyGlyph.Bind(WebCircularProgress.ForegroundProperty,
-                this.GetResourceObservable(send.Actionable ? "OnPrimary" : "Muted"));
-            FadeSendGlyph(_busyGlyph, true);
-        }
-        else if (_busyGlyph is { } outgoing && previous?.Send.Glyph == ComposerGlyph.Busy)
-        {
-            FadeSendGlyph(outgoing, false);
-            _ = RetireProgressAsync(outgoing, _busyRevision);
-        }
-    }
-
-    // Compose Crossfade: 200 ms linear between the send button's icons.
-    private static void FadeSendGlyph(Control glyph, bool visible)
-    {
-        glyph.Transitions ??= new Transitions
-        {
-            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200), Easing = new LinearEasing() }
-        };
-        glyph.Opacity = visible ? 1 : 0;
-    }
-
-    private async Task RetireProgressAsync(WebCircularProgress glyph, long revision)
-    {
-        await Task.Delay(220);
-        if (_busyGlyph != glyph || revision != _busyRevision || _composerState?.Send.Glyph == ComposerGlyph.Busy) return;
-        SendSlot.Children.Remove(glyph);
-        _busyGlyph = null;
-        _busyInk?.Dispose();
-        _busyInk = null;
+        if (_windowClosed || ComposerHost?.Session == null) return;
+        var actions = ComposerHost.UpdateAvailability(
+            ready: !_closingRuntime && !ConversationSwitching && _branchVisual is null && !_loadingConversation,
+            busy: ComposerBusy, transitioning: _composerSends.IsStopping(_conversationId) || _selectingModel,
+            waiting: _composerSends.Pending(ComposerHost.Session.Owner)?.Waiting == true,
+            live: _graph?.Runs.Any(run => run.IsLive) == true, queued: QueueHost.HasItems,
+            configured: _configuration is not null);
+        var send = ResolveSendButton(actions);
+        ComposerHost.PresentSend(send, _configuration is not null, _closingRuntime);
+        UpdateVoiceActions(actions.VoiceReady, send);
     }
 
     private async void SendOrStop(object? sender, RoutedEventArgs e)
@@ -265,7 +194,7 @@ public partial class MainWindow
     private async Task SubmitComposerAsync(SpokenSubmission? spoken = null, VoiceSendDraft? dictation = null)
     {
         if (_closingRuntime || _windowClosed || spoken?.Token.IsCancellationRequested == true) return;
-        if (_composerSends.Pending(_composer.Owner) is { } pending)
+        if (_composerSends.Pending(ComposerHost.Session.Owner) is { } pending)
         {
             if (spoken == null && dictation == null && pending.Waiting) pending.Cancel();
             return;
@@ -274,7 +203,7 @@ public partial class MainWindow
         var id = _conversationId;
         var epoch = _selectionEpoch;
         bool Current() => CurrentPage(id, epoch);
-        if (spoken == null && EmptyComposer)
+        if (spoken == null && ComposerHost.Empty)
         {
             if (dictation != null || !_composerSends.BeginStop(id)) return;
             var target = _graph?.Runs.FirstOrDefault(run => run.IsLive);
@@ -282,9 +211,9 @@ public partial class MainWindow
             UpdateCommands();
             try
             {
-                AttachQueue();
-                if (target != null) await _queue!.StopAsync(target.Id);
-                else await _queue!.RetryAsync();
+                var queue = QueueHost.Observe(_runtime, id);
+                if (target != null) await queue.StopAsync(target.Id);
+                else await queue.RetryAsync();
                 if (Current()) await ReloadAsync();
             }
             catch (Exception error)
@@ -294,9 +223,9 @@ public partial class MainWindow
             finally { _composerSends.EndStop(id); UpdateCommands(); }
             return;
         }
-        if (!_composer.Current || _configuration is not { } configuration) return;
-        AttachQueue();
-        var composer = _composer;
+        if (!ComposerHost.Session.Current || _configuration is not { } configuration) return;
+        QueueHost.Observe(_runtime, id);
+        var composer = ComposerHost.Session;
         string draftOwner = composer.Owner;
         var submission = _composerSends.Begin(draftOwner, id);
         var token = submission.Token;
@@ -313,13 +242,11 @@ public partial class MainWindow
                     !dictation.Matches(frozen.Owner, frozen.Text, frozen.Attachments))) return;
             submission.WaitForImports();
             UpdateCommands();
-            RenderComposerAttachments();
             var receipt = await composer.SubmitAsync(frozen, id, configuration, token, () =>
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!submission.Committing() || _windowClosed || _closingRuntime || _composer.Owner != draftOwner) return;
+                    if (!submission.Committing() || _windowClosed || _closingRuntime || ComposerHost.Session.Owner != draftOwner) return;
                     UpdateCommands();
-                    RenderComposerAttachments();
                 }), spoken?.Input, spoken?.Draft.Pair);
             if (receipt.Run is null && !receipt.Queued)
             {
@@ -329,11 +256,11 @@ public partial class MainWindow
             var completion = receipt.Run?.ObserveCompletionAsync();
             if (spoken != null) _ = FollowVoiceReplyAsync(spoken.Call, receipt);
             if (await composer.AfterAdmissionAsync(id) is { } destination && Current())
-                RestoreComposerDraft(destination);
-            else if (!_windowClosed && !_closingRuntime && _composer.Owner == draftOwner && _composer.Epoch == composer.Epoch)
+                ComposerHost.Mount(destination);
+            else if (!_windowClosed && !_closingRuntime && ComposerHost.Session.Owner == draftOwner && ComposerHost.Session.Epoch == composer.Epoch)
                 // A re-opened editor sees its own durable text plus pending edits.
                 // The old submission must never transfer that editor into its chat.
-                RestoreComposerDraft(draftOwner);
+                ComposerHost.Mount(draftOwner);
             submission.ReleaseDraft();
             if (Current()) await ReloadAsync();
             if (completion == null || receipt.Queued || !Current()) return;
@@ -353,7 +280,6 @@ public partial class MainWindow
             if (!_windowClosed && !_closingRuntime)
             {
                 UpdateCommands();
-                if (_composer.Owner == draftOwner || Current()) RenderComposerAttachments();
             }
         }
     }
@@ -394,14 +320,13 @@ public partial class MainWindow
 
     private void DetachRuntimeObservers()
     {
-        _composer?.Detach();
-        _runtime.DraftWriter.Failed -= DraftSaveFailed;
+        ComposerHost.Dispose();
+        QueueHost.Disconnect();
         _presentation.Dispose();
         _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
         _runtime.Questions.Changed -= ShellInteractionChanged;
-        StopProviderAccounts();
+        _providerSession.Dispose();
         StopToolSettings();
-        _runtime.ComposerDraftChanged -= OnComposerDraftChanged;
     }
 
     private async Task DrainRuntimeAsync(TaskCompletionSource completion)
@@ -424,7 +349,6 @@ public partial class MainWindow
             Release(_viewport.Dispose);
             Release(() => _conversationCover?.Cancel());
             Release(CancelBranchDisplay);
-            Release(DetachQueue);
             Release(CloseRemoteSettings);
             Release(StopVoiceSession);
             Release(UpdateCommands);

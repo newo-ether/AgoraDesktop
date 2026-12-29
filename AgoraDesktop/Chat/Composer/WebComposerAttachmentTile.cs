@@ -28,6 +28,7 @@ internal sealed class WebComposerAttachmentTile : Grid
     private readonly List<(Control Layer, double From, double Target)> _motion = new();
     private static readonly SplineEasing Ease = MotionClock.Standard;
     private DraftAttachment? _item;
+    internal DraftAttachment? Item => _item;
     private WebAttachmentImage? _decoder;
     private Control? _current;
     private string? _decodePath, _key;

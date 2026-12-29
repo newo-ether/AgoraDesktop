@@ -17,8 +17,8 @@ public partial class MainWindow
 
     private async Task RunVoiceCallAsync()
     {
-        if (_voiceConnecting != null || _voiceCall != null || _voiceCapture != null || !EmptyComposer ||
-            _graph?.Runs.Any(r => r.IsLive) == true || HasQueuedMessages || _configuration == null) return;
+        if (_voiceConnecting != null || _voiceCall != null || _voiceCapture != null || !ComposerHost.Empty ||
+            _graph?.Runs.Any(r => r.IsLive) == true || QueueHost.HasItems || _configuration == null) return;
         _voiceRead?.Cancel();
         using var connecting = _voiceConnecting = new CancellationTokenSource();
         UpdateCommands();
@@ -26,8 +26,8 @@ public partial class MainWindow
         {
             var (stt, tts, preferences) = await Task.Run(() =>
                 (_runtime.ReadVoice(false), _runtime.ReadVoice(true), _runtime.ReadVoiceCall()), connecting.Token);
-            if (connecting.IsCancellationRequested || _windowClosed || !EmptyComposer || _configuration == null ||
-                _graph?.Runs.Any(r => r.IsLive) == true || HasQueuedMessages ||
+            if (connecting.IsCancellationRequested || _windowClosed || !ComposerHost.Empty || _configuration == null ||
+                _graph?.Runs.Any(r => r.IsLive) == true || QueueHost.HasItems ||
                 stt is not { Enabled: true, Active: { } input } || tts is not { Enabled: true, Active: { } output }) return;
             await CaptureVoiceCallAsync(new VoiceCall(input, output, preferences), stt.InputDevice);
         }
@@ -101,18 +101,18 @@ public partial class MainWindow
     }
 
     private VoiceDraft? SnapshotVoiceDraft() =>
-        string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && !HasQueuedMessages
-            ? new(_composer.Owner, _composer.Epoch, _composer.Draft.Attachments.Select(a => a.Id).ToArray(),
-                _composer.Owner == "new-chat" ? _composer.Policy.Choice(_composer.Draft) : "", _presentedModel)
+        string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && !QueueHost.HasItems
+            ? new(ComposerHost.Session.Owner, ComposerHost.Session.Epoch, ComposerHost.Session.Draft.Attachments.Select(a => a.Id).ToArray(),
+                ComposerHost.Session.Owner == "new-chat" ? ComposerHost.Session.Policy.Choice(ComposerHost.Session.Draft) : "", _presentedModel)
             : null;
 
     private bool VoiceDraftMatches(VoiceCall call, VoiceDraft draft, CancellationToken token) =>
         !token.IsCancellationRequested && _voiceCall == call && !call.Muted && !_windowClosed && !_closingRuntime &&
-        _composer.Owner == draft.Owner && _composer.Epoch == draft.Epoch && _presentedModel == draft.Model &&
+        ComposerHost.Session.Owner == draft.Owner && ComposerHost.Session.Epoch == draft.Epoch && _presentedModel == draft.Model &&
         !ConversationSwitching && !_selectingModel && !_loadingConversation && _configuration != null &&
-        !HasQueuedMessages && string.IsNullOrWhiteSpace(DraftInput.Text) &&
-        (_composer.Owner != "new-chat" || _composer.Policy.Choice(_composer.Draft) == draft.Pair) &&
-        draft.Attachments.SequenceEqual(_composer.Draft.Attachments.Select(a => a.Id));
+        !QueueHost.HasItems && string.IsNullOrWhiteSpace(DraftInput.Text) &&
+        (ComposerHost.Session.Owner != "new-chat" || ComposerHost.Session.Policy.Choice(ComposerHost.Session.Draft) == draft.Pair) &&
+        draft.Attachments.SequenceEqual(ComposerHost.Session.Draft.Attachments.Select(a => a.Id));
 
     private bool VoiceDraftMatches(SpokenSubmission spoken, FrozenComposerInput frozen) =>
         VoiceDraftMatches(spoken.Call, spoken.Draft, spoken.Token) && string.IsNullOrWhiteSpace(frozen.Text) &&
@@ -130,8 +130,7 @@ public partial class MainWindow
             if (intent == VoiceInterruption.Stop) return;
             if (_graph?.Runs.FirstOrDefault(r => r.IsLive) is { } live)
             {
-                AttachQueue();
-                await _queue!.StopAsync(live.Id);
+                await QueueHost.Observe(_runtime, _conversationId).StopAsync(live.Id);
                 if (!VoiceDraftMatches(call, draft, token)) return;
                 await ReloadAsync();
             }

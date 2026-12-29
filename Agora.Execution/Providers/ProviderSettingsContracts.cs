@@ -23,7 +23,7 @@ public interface IProviderCatalogEditor : IProviderCatalogReader
 public interface IProviderAccounts
 {
     event Action<string, OAuthAccountState>? AccountStateChanged;
-    IOAuthAccount? GetAccount(string providerName);
+    IProviderAccountStatus? GetAccount(string providerName);
     void StartAccountSignIn(string providerName);
     void StartAccountSignOut(string providerName);
     void CancelAccountAction(string providerName);
@@ -56,6 +56,8 @@ public interface IModelSettings : ICustomModelEditor, IProviderCatalogReader
 
 public sealed partial class DesktopRuntime : IProviderCatalogEditor, IProviderAccounts, IProviderModelSync, IModelSettings
 {
+    IProviderAccountStatus? IProviderAccounts.GetAccount(string providerName) => GetAccount(providerName);
+
     int ICustomModelEditor.DefaultContextWindow => ReadGenerationDefaults().ContextWindow!.Value;
 
     (string Provider, string Model) IModelSettings.ReadActiveSelection()

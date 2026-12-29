@@ -32,7 +32,7 @@ public partial class MainWindow
         AutomationProperties.SetName(ModelButton, Get("Select Model"));
         AutomationProperties.SetName(ContextButton, _contextUsage == null
             ? Get("Context") : UiText.Detail(Get("Context"), UiText.ContextLabel(_contextUsage)));
-        AutomationProperties.SetName(SendButton, Get(_composerState?.Send.Action ?? "Send"));
+        AutomationProperties.SetName(SendButton, Get(ComposerHost.SendAction));
         AutomationProperties.SetName(ToolsButton, Get("Tools"));
         AutomationProperties.SetName(VoiceMic, Get("Voice input"));
         AutomationProperties.SetName(CollapseComposer, Get("Collapse composer"));
@@ -47,7 +47,6 @@ public partial class MainWindow
     private void RebuildLanguagePage(Vector offset)
     {
         if (_settingsShell == null || _closingRuntime || _windowClosed) return;
-        var previousFocus = _settingsFocusReturn;
         UiText.Initialize(_runtime);
         ApplyLanguage();
         RenderConversations();
@@ -55,10 +54,8 @@ public partial class MainWindow
         UpdateLoopCountdown();
         RefreshChatModel(_presentedModel);
         _settingsNavigation?.Cancel();
-        Shell.Children.Remove(_settingsShell);
-        _settingsNavigation = null; _settingsShell = null; _settingsPage = null; _settingsDestination = "";
-        OpenSection(false, "language");
-        _settingsFocusReturn = previousFocus;
+        UnmountSettings(_settingsShell);
+        OpenSection(false, "language", preserveFocus: true);
         var current = _settingsPage;
         Dispatcher.UIThread.Post(() =>
         {
