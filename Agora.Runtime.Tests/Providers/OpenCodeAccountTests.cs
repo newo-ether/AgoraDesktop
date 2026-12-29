@@ -62,7 +62,11 @@ public sealed class OpenCodeAccountTests
         Assert.Equal("private-code", poll["device_code"]!.GetValue<string>());
         Assert.DoesNotContain("private-code", store.Read());
         Assert.DoesNotContain("ABCD-1234", store.Read());
+        var session = (IAccountSession)account;
+        var login = session.Login!;
         Assert.True(await account.OnUnauthorizedAsync(Ct));
+        Assert.Same(login, session.Login);
+        Assert.Equal("Bearer rotated", (await session.HeadersAsync(login, Ct))["Authorization"]);
         var refresh = JsonNode.Parse(script.Requests[4].Body)!;
         Assert.Equal("test-refresh", refresh["refresh_token"]!.GetValue<string>());
         Assert.Equal("refresh_token", refresh["grant_type"]!.GetValue<string>());
@@ -127,6 +131,24 @@ public sealed class OpenCodeAccountTests
         Assert.False(account.SignedIn);
         Assert.Null(store.Read());
         Assert.NotNull(account.State.Error);
+    }
+
+    [Fact]
+    public async Task ReusedCredentialsAfterNewLoginRejectOldCatalogAndChatBindings()
+    {
+        using var script = new Script((200, Device), (200, Session), (200, ""), (200, Device), (200, Session));
+        using var http = new HttpClient(script);
+        var account = Setup(http, new MemoryOAuthCredentialStore());
+        var session = (IAccountSession)account;
+        await account.SignInAsync(Ct);
+        var original = session.Login!;
+        await account.SignOutAsync(Ct);
+        await account.SignInAsync(Ct);
+        Assert.NotSame(original, session.Login);
+        Assert.False(await session.ReauthorizeAsync(original, Ct));
+        await Assert.ThrowsAsync<OAuthException>(() => session.HeadersAsync(original, Ct));
+        Assert.Equal("Bearer test-access", (await session.HeadersAsync(session.Login!, Ct))["Authorization"]);
+        Assert.Equal(5, script.Requests.Count);
     }
 
     [Fact]

@@ -11,6 +11,9 @@ namespace Agora.Execution;
 /// </summary>
 internal sealed record ChatGptCredential
 {
+    [JsonIgnore]
+    internal AccountLogin Login { get; init; } = new();
+
     public string HostId { get; init; } = "urn:uuid:" + Guid.NewGuid().ToString("D");
     public string? ClientId { get; init; }
     public string? Subject { get; init; }
@@ -41,7 +44,7 @@ internal sealed record ChatGptCredential
 /// Public PKCE client with dynamic registration, loopback redirect, ID-token validation,
 /// and rotating refresh tokens serialized by one semaphore.
 /// </summary>
-public sealed class ChatGptAccount : IOAuthAccount
+public sealed class ChatGptAccount : IAccountSession
 {
     public const string ProviderDisplayName = "ChatGPT Account";
     private const string DynamicClient = "dynamic_agent_client";
@@ -88,6 +91,7 @@ public sealed class ChatGptAccount : IOAuthAccount
     public event Action<OAuthAccountState>? StateChanged;
     public IReadOnlyList<AccountDetailKind> DetailKinds { get; } = [AccountDetailKind.Plan];
     public bool SignedIn => record.SignedIn;
+    AccountLogin? IAccountSession.Login => record is { SignedIn: true } current ? current.Login : null;
 
     internal ChatGptAccount(
         IOAuthCredentialStore store,
@@ -109,13 +113,23 @@ public sealed class ChatGptAccount : IOAuthAccount
         state = StateOf(record);
     }
 
-    public async Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default)
+    public Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default) =>
+        AccessTokenAsync(record.Login, cancellationToken);
+
+    async Task<IReadOnlyDictionary<string, string>> IAccountSession.HeadersAsync(AccountLogin login, CancellationToken token)
+    {
+        var access = await AccessTokenAsync(login, token).ConfigureAwait(false)
+            ?? throw new IOException("Not signed in to ChatGPT");
+        return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Authorization"] = "Bearer " + access };
+    }
+
+    private async Task<string?> AccessTokenAsync(AccountLogin login, CancellationToken cancellationToken)
     {
         await mutex.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var current = record;
-            if (!current.SignedIn) return null;
+            if (!current.SignedIn || current.Login != login) return null;
             if (!string.IsNullOrWhiteSpace(current.AccessToken) && NowMs() < current.ExpiresAt - RefreshMarginMs)
                 return current.AccessToken;
             return await RefreshLockedAsync(current, cancellationToken).ConfigureAwait(false);
@@ -133,13 +147,19 @@ public sealed class ChatGptAccount : IOAuthAccount
         catch (Exception) { }
     }
 
-    public async Task<bool> OnUnauthorizedAsync(CancellationToken cancellationToken = default)
+    public Task<bool> OnUnauthorizedAsync(CancellationToken cancellationToken = default) =>
+        ReauthorizeAsync(record.Login, cancellationToken);
+
+    Task<bool> IAccountSession.ReauthorizeAsync(AccountLogin login, CancellationToken token) =>
+        ReauthorizeAsync(login, token);
+
+    private async Task<bool> ReauthorizeAsync(AccountLogin login, CancellationToken cancellationToken)
     {
         await mutex.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var current = record;
-            if (!current.SignedIn) return false;
+            if (!current.SignedIn || current.Login != login) return false;
             // A concurrent request already rotated the token after this one was sent.
             if (NowMs() - current.SavedAt < RecentRefreshMs) return true;
             return await RefreshLockedAsync(current, cancellationToken).ConfigureAwait(false) is not null;
@@ -154,7 +174,7 @@ public sealed class ChatGptAccount : IOAuthAccount
         {
             var result = await AuthorizeAsync(record, cancellationToken).ConfigureAwait(false);
             await mutex.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try { Save(result); }
+            try { Save(result with { Login = new() }); }
             finally { mutex.Release(); }
             Publish(StateOf(record));
         }

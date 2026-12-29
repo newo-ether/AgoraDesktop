@@ -6,7 +6,7 @@ using static Agora.Execution.OAuthHelpers;
 namespace Agora.Execution;
 
 /// <summary>Console device authorization. Only the Go inference endpoints receive these credentials.</summary>
-public sealed class OpenCodeAccount : IOAuthAccount
+public sealed class OpenCodeAccount : IAccountSession
 {
     public const string ProviderDisplayName = "OpenCode Account";
     public const string GoBaseUrl = "https://opencode.ai/inference/go/v1";
@@ -15,7 +15,11 @@ public sealed class OpenCodeAccount : IOAuthAccount
     private const string Auth = Origin + "/console/auth/";
     private const string Failure = "OpenCode sign-in failed. Please try again.";
     private const string Expired = "OpenCode authorization expired. Sign in again.";
-    private sealed record Session(string Access, string Refresh, long Expires, string? Organization);
+    private sealed record Session(string Access, string Refresh, long Expires, string? Organization)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal AccountLogin Login { get; init; } = new();
+    }
 
     private readonly IOAuthCredentialStore store;
     private readonly HttpClient http;
@@ -30,6 +34,7 @@ public sealed class OpenCodeAccount : IOAuthAccount
     public string ProviderName => ProviderDisplayName;
     public OAuthAccountState State => state;
     public bool SignedIn => session is not null;
+    AccountLogin? IAccountSession.Login => session?.Login;
     public IReadOnlyList<AccountDetailKind> DetailKinds => [];
     public event Action<OAuthAccountState>? StateChanged;
 
@@ -79,7 +84,8 @@ public sealed class OpenCodeAccount : IOAuthAccount
         var current = new Session(Required(result, "access_token"),
             result["refresh_token"] is null && previous is not null ? previous.Refresh : Required(result, "refresh_token"),
             clock.GetUtcNow().ToUnixTimeSeconds() + seconds,
-            result["org_id"] is null ? previous?.Organization : Required(result, "org_id"));
+            result["org_id"] is null ? previous?.Organization : Required(result, "org_id"))
+        { Login = previous?.Login ?? new() };
         store.Write(JsonSerializer.Serialize(current));
         session = current;
         return current;
@@ -139,7 +145,7 @@ public sealed class OpenCodeAccount : IOAuthAccount
         finally { gate.Release(); }
     }
 
-    private async Task<Session?> ResolveAsync(bool force, CancellationToken token)
+    private async Task<Session?> ResolveAsync(bool force, CancellationToken token, AccountLogin? login = null)
     {
         var before = session;
         if (before is null) return null;
@@ -147,8 +153,9 @@ public sealed class OpenCodeAccount : IOAuthAccount
         try
         {
             var current = session;
-            if (current is null || ((!force || before != current) &&
-                current.Expires > clock.GetUtcNow().ToUnixTimeSeconds() + 60)) return current;
+            if (current is null || current.Login != (login ?? before.Login)) return null;
+            if ((!force || before != current) && current.Expires > clock.GetUtcNow().ToUnixTimeSeconds() + 60)
+                return current;
             var result = await PostAsync("device/token", new
             {
                 client_id = ClientId, grant_type = "refresh_token", refresh_token = current.Refresh
@@ -169,9 +176,12 @@ public sealed class OpenCodeAccount : IOAuthAccount
     public async Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default) =>
         (await ResolveAsync(false, cancellationToken).ConfigureAwait(false))?.Access;
 
-    internal async Task<IReadOnlyDictionary<string, string>> HeadersAsync(CancellationToken token)
+    Task<IReadOnlyDictionary<string, string>> IAccountSession.HeadersAsync(AccountLogin login, CancellationToken token) =>
+        HeadersAsync(token, login);
+
+    internal async Task<IReadOnlyDictionary<string, string>> HeadersAsync(CancellationToken token, AccountLogin? login = null)
     {
-        var current = await ResolveAsync(false, token).ConfigureAwait(false) ?? throw new OAuthException(Expired);
+        var current = await ResolveAsync(false, token, login).ConfigureAwait(false) ?? throw new OAuthException(Expired);
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Authorization"] = "Bearer " + current.Access
@@ -180,9 +190,15 @@ public sealed class OpenCodeAccount : IOAuthAccount
         return headers;
     }
 
-    public async Task<bool> OnUnauthorizedAsync(CancellationToken cancellationToken = default)
+    public Task<bool> OnUnauthorizedAsync(CancellationToken cancellationToken = default) =>
+        ReauthorizeAsync(session?.Login, cancellationToken);
+
+    Task<bool> IAccountSession.ReauthorizeAsync(AccountLogin login, CancellationToken token) =>
+        ReauthorizeAsync(login, token);
+
+    private async Task<bool> ReauthorizeAsync(AccountLogin? login, CancellationToken cancellationToken)
     {
-        try { return await ResolveAsync(true, cancellationToken).ConfigureAwait(false) is not null; }
+        try { return login is not null && await ResolveAsync(true, cancellationToken, login).ConfigureAwait(false) is not null; }
         catch (OAuthException) { return false; }
     }
 

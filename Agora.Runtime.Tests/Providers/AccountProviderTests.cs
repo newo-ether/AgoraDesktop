@@ -315,10 +315,14 @@ public sealed class AccountProviderTests
         Assert.Equal("Pro", Assert.Single(account.State.Details).Value);
         Assert.Equal("access-1", await account.GetAccessTokenAsync(TestContext.Current.CancellationToken));
 
+        var session = (IAccountSession)account;
+        var original = session.Login!;
         // Advance near expiry -> rotates refresh-1 -> access-2 / refresh-2.
         clock.Advance(TimeSpan.FromMinutes(59));
         Assert.Equal("access-2", await account.GetAccessTokenAsync(TestContext.Current.CancellationToken));
         Assert.Equal(["refresh-1"], seenRefreshTokens);
+        Assert.Same(original, session.Login);
+        Assert.Equal("Bearer access-2", (await session.HeadersAsync(original, TestContext.Current.CancellationToken))["Authorization"]);
 
         // Unauthorized after refresh-2 is revoked -> ends session cleanly.
         clock.Advance(TimeSpan.FromSeconds(15));
@@ -329,6 +333,9 @@ public sealed class AccountProviderTests
         // Re-sign in and sign out -> hits revocation endpoint.
         tokenExchanges = 1; // skip invalid_grant on second sign-in
         await account.SignInAsync(TestContext.Current.CancellationToken);
+        Assert.True(account.SignedIn);
+        Assert.NotSame(original, session.Login);
+        Assert.False(await session.ReauthorizeAsync(original, TestContext.Current.CancellationToken));
         Assert.True(account.SignedIn);
         await account.SignOutAsync(TestContext.Current.CancellationToken);
         Assert.False(account.SignedIn);
@@ -346,6 +353,8 @@ public sealed class AccountProviderTests
         string? capturedRedirect = null;
         bool logoutCalled = false;
         int summaryCalls = 0;
+        var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var apiHandler = new DelegateHttpHandler(async (request, ct) =>
         {
@@ -391,8 +400,13 @@ public sealed class AccountProviderTests
             {
                 Assert.True(request.Headers.TryGetValues(DeepSeekAccount.TokenHeader, out var values));
                 Assert.Equal("dsh-token-xyz", Assert.Single(values));
-                summaryCalls++;
-                if (summaryCalls == 1)
+                int call = Interlocked.Increment(ref summaryCalls);
+                if (call is 2 or 3)
+                {
+                    if (call == 3) delayed.TrySetResult();
+                    await release.Task.WaitAsync(ct);
+                }
+                if (call is 1 or 2)
                 {
                     return JsonResponse(new JsonObject
                     {
@@ -448,6 +462,13 @@ public sealed class AccountProviderTests
         Assert.Equal("¥15.12 · $2.50", account.State.Details.Single(d => d.Kind == AccountDetailKind.Balance).Value);
         Assert.Equal("¥3.45", account.State.Details.Single(d => d.Kind == AccountDetailKind.BonusBalance).Value);
 
+        var session = (IAccountSession)account;
+        var original = session.Login!;
+        // Hold a successful balance and a session-ended response until the same token is reused.
+        var balance = account.RefreshDetailsAsync(TestContext.Current.CancellationToken);
+        var expired = account.RefreshDetailsAsync(TestContext.Current.CancellationToken);
+        await delayed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
         // Code 40003 ends session.
         await account.RefreshDetailsAsync(TestContext.Current.CancellationToken);
         Assert.False(account.SignedIn);
@@ -455,6 +476,13 @@ public sealed class AccountProviderTests
 
         // Re-sign in and sign out calls logout.
         await account.SignInAsync(TestContext.Current.CancellationToken);
+        release.TrySetResult();
+        await Task.WhenAll(balance, expired);
+        Assert.Empty(account.State.Details);
+        Assert.Null(account.State.Error);
+        Assert.True(account.SignedIn);
+        Assert.NotSame(original, session.Login);
+        Assert.False(await session.ReauthorizeAsync(original, TestContext.Current.CancellationToken));
         Assert.True(account.SignedIn);
         await account.SignOutAsync(TestContext.Current.CancellationToken);
         Assert.False(account.SignedIn);
@@ -590,6 +618,63 @@ public sealed class AccountProviderTests
         Assert.Null(result.Error);
         Assert.Equal("dsh-live", sentToken);
         Assert.Equal(["deepseek-chat", "deepseek-reasoner"], result.Models);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task PendingCatalogAndChatCannotUseTheReplacementLogin(HttpStatusCode status)
+    {
+        const string provider = DeepSeekAccount.ProviderDisplayName;
+        var ct = TestContext.Current.CancellationToken;
+        using var http = new HttpClient(new DelegateHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        DeepSeekAccount SignedIn(string token)
+        {
+            var store = new MemoryOAuthCredentialStore();
+            store.Write(new JsonObject { ["token"] = token }.ToJsonString());
+            return new DeepSeekAccount(store, http, "1.0.0", "https://platform.test");
+        }
+
+        var first = SignedIn("first");
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.SetAccountsForTest(deepSeek: first);
+        var model = new DesktopModelReference(provider, "kept");
+        runtime.SetFetchedModels(provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        runtime.SelectProviderModel(model);
+        var previous = runtime.ActiveConfiguration!.AccountTransport!;
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        using var client = new HttpClient(new DelegateHttpHandler(async (request, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            pending.TrySetResult(request.Headers.GetValues(DeepSeekAccount.TokenHeader).Single());
+            await release.Task.WaitAsync(token);
+            return new HttpResponseMessage(status) { Content = new StringContent("""{"data":[{"id":"stale"}]}""") };
+        }));
+
+        var sync = runtime.SyncProviderModelsAsync(provider, client, ct);
+        var second = SignedIn("second");
+        try
+        {
+            Assert.Equal("first", await pending.Task.WaitAsync(TimeSpan.FromSeconds(5), ct));
+            await first.SignOutAsync(ct);
+            runtime.SetAccountsForTest(deepSeek: second);
+        }
+        finally { release.TrySetResult(); }
+
+        var outcome = await sync;
+        Assert.Null(outcome.Models);
+        Assert.NotNull(outcome.Error);
+        Assert.Equal(1, calls);
+        Assert.True(second.SignedIn);
+        Assert.Equal(["kept"], runtime.ReadFetchedModels()[provider]);
+        Assert.Contains(model, runtime.ReadEnabledModels());
+        Assert.False(await previous.ReauthorizeAsync(ct));
+        await Assert.ThrowsAsync<OAuthException>(() => previous.ResolveHeadersAsync(ct));
+        var current = await runtime.ActiveConfiguration!.AccountTransport!.ResolveHeadersAsync(ct);
+        Assert.Equal("second", current[DeepSeekAccount.TokenHeader]);
     }
 
     // ---------------------------------------------------------------- helpers

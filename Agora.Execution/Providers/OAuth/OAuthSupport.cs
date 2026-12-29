@@ -49,6 +49,17 @@ public interface IOAuthAccount
     Task RefreshDetailsAsync(CancellationToken cancellationToken = default);
 }
 
+// Process-local identity. Keep this across token rotations and replace it on each sign-in,
+// even if the provider returns identical credentials. A request never retains the credential.
+internal sealed class AccountLogin { }
+
+internal interface IAccountSession : IOAuthAccount
+{
+    AccountLogin? Login { get; }
+    Task<IReadOnlyDictionary<string, string>> HeadersAsync(AccountLogin login, CancellationToken token);
+    Task<bool> ReauthorizeAsync(AccountLogin login, CancellationToken token);
+}
+
 internal interface IOAuthCredentialStore
 {
     string? Read();

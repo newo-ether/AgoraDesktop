@@ -49,7 +49,8 @@ public sealed partial class DesktopRuntime
             if (Volatile.Read(ref exiting) != 0 || !ReferenceEquals(account, GetAccount(account.ProviderName))) return;
             try { RefreshProviderBindings(); }
             catch (Exception error) { AccountActions.Report("binding refresh", error); }
-            if (Volatile.Read(ref exiting) == 0) AccountStateChanged?.Invoke(account.ProviderName, state);
+            if (Volatile.Read(ref exiting) == 0 && ReferenceEquals(state, account.State))
+                AccountStateChanged?.Invoke(account.ProviderName, state);
         };
     }
 
@@ -93,35 +94,24 @@ public sealed partial class DesktopRuntime
 
     public void CancelAccountAction(string providerName) => accountActions.Cancel(providerName);
 
-    private async Task<IReadOnlyDictionary<string, string>> ResolveAccountHeadersAsync(string providerName, CancellationToken cancellationToken)
-    {
-        if (string.Equals(providerName, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal))
-        {
-            string token = await chatGptAccount.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false)
-                ?? throw new IOException("Not signed in to ChatGPT");
-            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Authorization"] = "Bearer " + token
-            };
-        }
-        if (string.Equals(providerName, DeepSeekAccount.ProviderDisplayName, StringComparison.Ordinal))
-        {
-            string token = await deepSeekAccount.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false)
-                ?? throw new IOException("Not signed in to DeepSeek");
-            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                [DeepSeekAccount.TokenHeader] = token,
-                ["User-Agent"] = deepSeekAccount.UserAgent
-            };
-        }
-        if (providerName == OpenCodeAccount.ProviderDisplayName)
-            return await openCodeAccount.HeadersAsync(cancellationToken).ConfigureAwait(false);
-        throw new InvalidOperationException("Unknown account provider: " + providerName);
-    }
+    private AccountBinding? BindAccount(string name) =>
+        GetAccount(name) is IAccountSession { Login: { } login } account ? new(this, account, login) : null;
 
-    private Task<bool> ReauthorizeAccountAsync(string providerName, CancellationToken cancellationToken)
+    // Capture one login for the entire request, including retries and model-list commit.
+    // Account implementations check the same identity inside their token rotation gates.
+    private sealed class AccountBinding(DesktopRuntime runtime, IAccountSession account, AccountLogin login)
     {
-        var account = GetAccount(providerName);
-        return account is null ? Task.FromResult(false) : account.OnUnauthorizedAsync(cancellationToken);
+        public bool Current => ReferenceEquals(runtime.GetAccount(account.ProviderName), account) && account.Login == login;
+
+        public async Task<IReadOnlyDictionary<string, string>> ResolveHeadersAsync(CancellationToken token)
+        {
+            if (!Current) throw new OAuthException("Account changed. Please try again.");
+            var headers = await account.HeadersAsync(login, token).ConfigureAwait(false);
+            if (!Current) throw new OAuthException("Account changed. Please try again.");
+            return headers;
+        }
+
+        public async Task<bool> ReauthorizeAsync(CancellationToken token) =>
+            Current && await account.ReauthorizeAsync(login, token).ConfigureAwait(false) && Current;
     }
 }

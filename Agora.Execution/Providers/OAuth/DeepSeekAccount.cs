@@ -8,6 +8,12 @@ namespace Agora.Execution;
 
 internal sealed record DeepSeekCredential
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal AccountLogin Login { get; init; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SignedIn => !string.IsNullOrWhiteSpace(Token);
+
     public string DeviceId { get; init; } = Guid.NewGuid().ToString("D");
     public string? Token { get; init; }
     public string? Account { get; init; }
@@ -18,7 +24,7 @@ internal sealed record DeepSeekCredential
 /// The token goes in <c>x-dsh-auth-token</c> without a Bearer prefix and has no expiry or refresh;
 /// HTTP 401 or platform code 40003 ends the session.
 /// </summary>
-public sealed class DeepSeekAccount : IOAuthAccount
+public sealed class DeepSeekAccount : IAccountSession
 {
     public const string ProviderDisplayName = "DeepSeek Account";
     public const string TokenHeader = "x-dsh-auth-token";
@@ -50,7 +56,8 @@ public sealed class DeepSeekAccount : IOAuthAccount
     public OAuthAccountState State => state;
     public event Action<OAuthAccountState>? StateChanged;
     public IReadOnlyList<AccountDetailKind> DetailKinds { get; } = [AccountDetailKind.Balance, AccountDetailKind.BonusBalance];
-    public bool SignedIn => !string.IsNullOrWhiteSpace(record.Token);
+    public bool SignedIn => record.SignedIn;
+    AccountLogin? IAccountSession.Login => record is { SignedIn: true } current ? current.Login : null;
 
     internal DeepSeekAccount(
         IOAuthCredentialStore store,
@@ -70,49 +77,75 @@ public sealed class DeepSeekAccount : IOAuthAccount
         state = StateOf(record);
     }
 
-    public Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult(string.IsNullOrWhiteSpace(record.Token) ? null : record.Token);
-
-    public Task<bool> OnUnauthorizedAsync(CancellationToken cancellationToken = default)
+    public Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default)
     {
-        if (SignedIn)
+        var token = record.Token;
+        return Task.FromResult(string.IsNullOrWhiteSpace(token) ? null : token);
+    }
+
+    Task<IReadOnlyDictionary<string, string>> IAccountSession.HeadersAsync(AccountLogin login, CancellationToken token)
+    {
+        var current = record;
+        if (current.Login != login || string.IsNullOrWhiteSpace(current.Token))
+            throw new IOException("Not signed in to DeepSeek");
+        return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            details = [];
-            Save(record with { Token = null, Account = null });
-            Publish(StateOf(record) with { Error = "DeepSeek session ended; sign in again" });
+            [TokenHeader] = current.Token,
+            ["User-Agent"] = UserAgent
+        });
+    }
+
+    public Task<bool> OnUnauthorizedAsync(CancellationToken cancellationToken = default) =>
+        EndSessionAsync(record.Login);
+
+    Task<bool> IAccountSession.ReauthorizeAsync(AccountLogin login, CancellationToken token) =>
+        EndSessionAsync(login);
+
+    private Task<bool> EndSessionAsync(AccountLogin login)
+    {
+        lock (saveGate)
+        {
+            if (record.Login != login || !SignedIn) return Task.FromResult(false);
+            SaveLocked(record with { Token = null, Account = null });
+            state = StateOf(record) with { Error = "DeepSeek session ended; sign in again" };
         }
+        StateChanged?.Invoke(state);
         return Task.FromResult(false);
     }
 
     public async Task SignInAsync(CancellationToken cancellationToken = default)
     {
-        Publish(state with { Busy = true, Error = null });
+        Publish(busy: true);
         try
         {
             await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
-            Publish(StateOf(record));
+            Publish();
         }
         catch (TimeoutException)
         {
-            Publish(StateOf(record) with { Error = "Sign-in timed out" });
+            Publish(error: "Sign-in timed out");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            Publish(StateOf(record));
+            Publish();
             throw;
         }
         catch (Exception error)
         {
-            Publish(StateOf(record) with { Error = string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message });
+            Publish(error: string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message);
         }
     }
 
     public async Task SignOutAsync(CancellationToken cancellationToken = default)
     {
-        string? token = record.Token;
-        details = [];
-        Save(record with { Token = null, Account = null });
-        Publish(StateOf(record));
+        string? token;
+        lock (saveGate)
+        {
+            token = record.Token;
+            SaveLocked(record with { Token = null, Account = null });
+            state = StateOf(record);
+        }
+        StateChanged?.Invoke(state);
         if (string.IsNullOrWhiteSpace(token)) return;
         try
         {
@@ -128,7 +161,8 @@ public sealed class DeepSeekAccount : IOAuthAccount
 
     public async Task RefreshDetailsAsync(CancellationToken cancellationToken = default)
     {
-        string? token = record.Token;
+        var current = record;
+        string? token = current.Token;
         if (string.IsNullOrWhiteSpace(token)) return;
         JsonObject? summary;
         try
@@ -139,16 +173,14 @@ public sealed class DeepSeekAccount : IOAuthAccount
             var (code, text) = await OAuthHelpers.ExecuteForTextAsync(http, request, cancellationToken).ConfigureAwait(false);
             if (code == 401)
             {
-                if (string.Equals(record.Token, token, StringComparison.Ordinal))
-                    await OnUnauthorizedAsync(cancellationToken).ConfigureAwait(false);
+                await EndSessionAsync(current.Login).ConfigureAwait(false);
                 return;
             }
             var root = OAuthHelpers.ParseObject(text);
             int? rootCode = OAuthHelpers.JsonInt(root, "code");
             if (rootCode == UnauthorizedCode)
             {
-                if (string.Equals(record.Token, token, StringComparison.Ordinal))
-                    await OnUnauthorizedAsync(cancellationToken).ConfigureAwait(false);
+                await EndSessionAsync(current.Login).ConfigureAwait(false);
                 return;
             }
             var data = root?["data"] as JsonObject;
@@ -165,9 +197,13 @@ public sealed class DeepSeekAccount : IOAuthAccount
             next.Add(new AccountDetail(AccountDetailKind.Balance, normal));
         if (FormatWallets(summary["bonus_wallets"]) is { } bonus)
             next.Add(new AccountDetail(AccountDetailKind.BonusBalance, bonus));
-        if (!string.Equals(record.Token, token, StringComparison.Ordinal)) return;
-        details = next;
-        Publish(state with { Details = next });
+        lock (saveGate)
+        {
+            if (!ReferenceEquals(current, record)) return;
+            details = next;
+            state = state with { Details = next };
+        }
+        StateChanged?.Invoke(state);
     }
 
     internal static string? FormatWallets(JsonNode? element)
@@ -284,7 +320,11 @@ public sealed class DeepSeekAccount : IOAuthAccount
         if (string.IsNullOrWhiteSpace(completion) || !IsPlatformUrl(completion, "/dsh/authorized"))
             throw new OAuthException("DeepSeek returned an unexpected completion page");
 
-        Save(record with { Token = token, Account = AccountLabel(result["user"]) });
+        lock (saveGate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SaveLocked(record with { Login = new(), Token = token, Account = AccountLabel(result["user"]) });
+        }
         return AppendLoginSource(completion);
     }
 
@@ -377,18 +417,16 @@ public sealed class DeepSeekAccount : IOAuthAccount
         return new DeepSeekCredential();
     }
 
-    private void Save(DeepSeekCredential next)
+    private void SaveLocked(DeepSeekCredential next)
     {
-        lock (saveGate)
-        {
-            store.Write(JsonSerializer.Serialize(next, SerializerOptions));
-            record = next;
-        }
+        store.Write(JsonSerializer.Serialize(next, SerializerOptions));
+        details = [];
+        record = next;
     }
 
     private OAuthAccountState StateOf(DeepSeekCredential credential)
     {
-        bool signedIn = !string.IsNullOrWhiteSpace(credential.Token);
+        bool signedIn = credential.SignedIn;
         return new OAuthAccountState(
             SignedIn: signedIn,
             Account: signedIn ? credential.Account : null,
@@ -397,9 +435,10 @@ public sealed class DeepSeekAccount : IOAuthAccount
             Details: signedIn ? details : []);
     }
 
-    private void Publish(OAuthAccountState next)
+    private void Publish(bool busy = false, string? error = null)
     {
-        state = next;
-        StateChanged?.Invoke(next);
+        lock (saveGate)
+            state = StateOf(record) with { Busy = busy, Error = error };
+        StateChanged?.Invoke(state);
     }
 }

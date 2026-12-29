@@ -46,22 +46,21 @@ public sealed partial class DesktopRuntime
         if (provider is null || !Enabled(root, reference) || !ModelIds(root, provider).Contains(reference.Model)) return null;
         if (provider.IsAccountProvider)
         {
-            var account = GetAccount(provider.Name);
-            if (account is null || !account.SignedIn) return null;
+            var binding = BindAccount(provider.Name);
+            if (binding is null) return null;
             bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
             var protocol = isChatGpt ? Agora.Providers.ProviderProtocol.OpenAiResponses : Agora.Providers.ProviderProtocol.OpenAiChat;
-            bool isOpenCode = account is OpenCodeAccount;
+            bool isOpenCode = provider.Name == OpenCodeAccount.ProviderDisplayName;
             string baseUrl = isOpenCode ? OpenCodeAccount.GoBaseUrl : string.IsNullOrWhiteSpace(provider.BaseUrl)
                 ? (isChatGpt ? "https://api.openai.com/v1" : "https://api.deepseek.com")
                 : provider.BaseUrl;
             var accountEndpoint = DesktopProviderCatalog.BuildEndpoint(baseUrl, reference.Model, protocol);
-            string providerName = provider.Name;
             return new(accountEndpoint, qualified ? reference.Prefixed : reference.Model, bearerToken: null, protocol: protocol, apiModel: reference.Model)
             {
                 CatalogProvider = reference.Provider,
                 AccountTransport = new AccountTransportOptions(
-                    ct => ResolveAccountHeadersAsync(providerName, ct),
-                    ct => ReauthorizeAccountAsync(providerName, ct),
+                    binding.ResolveHeadersAsync,
+                    binding.ReauthorizeAsync,
                     IsChatGptAccount: isChatGpt,
                     RetryRateLimit: !isChatGpt,
                     IsOpenCodeAccount: isOpenCode)
@@ -149,17 +148,17 @@ public sealed partial class DesktopRuntime
         DesktopProviderInfo provider;
         string? key = null;
         long revision;
-        bool isAccount;
+        AccountBinding? binding = null;
         lock (automationGate)
         {
             var root = ProviderRoot();
             var current = Providers(root).FirstOrDefault(p => p.Name == name);
             if (current is null) return new(null, "Provider no longer exists.");
             provider = current;
-            isAccount = provider.IsAccountProvider;
-            if (isAccount)
+            if (provider.IsAccountProvider)
             {
-                if (GetAccount(name)?.SignedIn != true) return new(null, "Provider is not configured.");
+                binding = BindAccount(name);
+                if (binding is null) return new(null, "Provider is not configured.");
             }
             else
             {
@@ -168,11 +167,11 @@ public sealed partial class DesktopRuntime
             }
             revision = providerRevisions.GetValueOrDefault(name);
         }
-        var outcome = isAccount
+        var outcome = binding is not null
             ? await DesktopModelSync.FetchAccountAsync(
                 provider,
-                ct => ResolveAccountHeadersAsync(name, ct),
-                ct => ReauthorizeAccountAsync(name, ct),
+                binding.ResolveHeadersAsync,
+                binding.ReauthorizeAsync,
                 client,
                 cancellationToken)
             : await DesktopModelSync.FetchAsync(provider, key, client, cancellationToken);
@@ -181,8 +180,8 @@ public sealed partial class DesktopRuntime
         {
             cancellationToken.ThrowIfCancellationRequested();
             var current = GetProvider(name);
-            bool credentialChanged = isAccount
-                ? GetAccount(name)?.SignedIn != true
+            bool credentialChanged = binding is not null
+                ? !binding.Current
                 : GetProviderKey(name) != key;
             if (revision != providerRevisions.GetValueOrDefault(name) || current is null ||
                 current.BaseUrl != provider.BaseUrl || current.Protocol != provider.Protocol || credentialChanged)
