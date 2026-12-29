@@ -8,27 +8,33 @@ public sealed partial class DesktopRuntime
 {
     public async Task<ExecutionRun?> CompactAsync(string conversationId, OpenAiChatConfiguration configuration,
         int retainCount = DesktopContextOptions.DefaultRetainCount, string compactPrompt = CompactDefaults.Prompt,
-        bool preserveSystemPrompt = true, CancellationToken token = default, string? replaceMessageId = null,
+        bool preserveSystemPrompt = true, CancellationToken token = default, StoredMessage? expectedReplacement = null,
         bool automatic = false)
     {
         var prepared = await PrepareCompactAsync(conversationId, configuration, retainCount, compactPrompt,
-            preserveSystemPrompt, token, replaceMessageId, automatic).ConfigureAwait(false);
+            preserveSystemPrompt, token, expectedReplacement, automatic).ConfigureAwait(false);
         return prepared is null ? null : await Host.OpenConversation(conversationId)
             .SendAsync(prepared.Request, prepared.Worker, token).ConfigureAwait(false);
     }
 
     private async Task<PreparedGuidance?> PrepareCompactAsync(string conversationId, OpenAiChatConfiguration configuration,
         int retainCount, string compactPrompt, bool preserveSystemPrompt, CancellationToken token,
-        string? replaceMessageId = null, bool automatic = false, string? boundaryMessageId = null, bool allowLiveRun = false)
+        StoredMessage? expectedReplacement = null, bool automatic = false, string? boundaryMessageId = null, bool allowLiveRun = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(retainCount);
         ArgumentException.ThrowIfNullOrWhiteSpace(compactPrompt);
         var graph = Store.ReadSnapshot(conversationId) ?? throw new InvalidOperationException("There is no conversation to compact.");
         if (!allowLiveRun && graph.Runs.Any(run => run.IsLive)) return null;
-        StoredMessage? target = replaceMessageId is null ? null : graph.Messages.SingleOrDefault(m => m.Id == replaceMessageId)
-            ?? throw new InvalidOperationException("Compact target is missing.");
-        if (target is not null && !target.Id.StartsWith("compact_", StringComparison.Ordinal))
-            throw new ArgumentException("Recompact requires a Compact target.", nameof(replaceMessageId));
+        // A retry replaces the run in place. Never upgrade a stale menu's ID
+        // to the new run between choosing the row and preflighting this request.
+        var target = expectedReplacement;
+        if (target != null)
+        {
+            if (!target.Id.StartsWith("compact_", StringComparison.Ordinal))
+                throw new ArgumentException("Recompact requires a Compact target.", nameof(expectedReplacement));
+            if (target.ConversationId != conversationId || !SelectedMessages(graph).Contains(target))
+                throw new InvalidOperationException("Compact target changed.");
+        }
         var boundary = boundaryMessageId is not null ? graph.Messages.Single(m => m.Id == boundaryMessageId) :
             target?.ParentId is { } parent ? graph.Messages.Single(m => m.Id == parent) : SelectedMessages(graph).LastOrDefault();
         if (boundary is null) return null;

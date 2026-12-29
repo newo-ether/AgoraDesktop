@@ -16,9 +16,10 @@ public partial class MainWindow
     {
         if (_moreMenu is not null || (_pageDialog is not null && !_pageDialog.IsVisualAncestorOf(anchor))) return;
         var restore = FocusManager?.GetFocusedElement();
-        var menu = new WebMoreMenu(anchor, entries, ReducedMotion, action =>
+        WebMoreMenu? menu = null;
+        menu = new WebMoreMenu(anchor, entries, ReducedMotion, action =>
         {
-            if (_moreMenu is not { } current) return;
+            if (_moreMenu is not { } current || !ReferenceEquals(current, menu)) return;
             Shell.Children.Remove(current); _moreMenu = null;
             UpdateOverlayInput();
             if (anchor.IsAttachedToVisualTree()) anchor.Focus(); else restore?.Focus();

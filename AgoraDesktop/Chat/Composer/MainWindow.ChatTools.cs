@@ -41,6 +41,7 @@ public partial class MainWindow
     {
         string id = _conversationId;
         var config = _configuration;
+        long epoch = _selectionEpoch;
         var entries = new List<WebMenuItem>();
         bool ready = !ConversationSwitching && !ComposerLocked && !_loadingConversation;
         var thinking = _runtime.ReadChatThinking(id);
@@ -90,7 +91,7 @@ public partial class MainWindow
         bool idle = ready && _graph?.Runs.Any(run => run.IsLive) != true;
         entries.Add(new("ChatTools", UiText.Get("Tools"), BuildIcon, () => ShowSessionTools(id), ready && config is not null));
         entries.Add(new("ComposerCompactMenu", UiText.Get("Context Compact"), "M8 19h3v3h2v-3h3l-4-4-4 4zM16 4h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zM4 12h16v2H4z",
-            async () => await ConfigureCompactAsync(), idle && _graph is not null && config is not null));
+            async () => { if (CurrentPage(id, epoch)) await ConfigureCompactAsync(); }, idle && _graph is not null && config is not null));
         entries.Add(new("ComposerAdvancedMenu", UiText.Get("Advanced"), GenerationSettingsIcon, async () => await AdvancedSettingsAsync(), idle));
         OpenMessageMenu(ToolsButton, entries, above: true);
     }

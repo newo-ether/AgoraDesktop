@@ -324,7 +324,7 @@ public partial class MainWindow
                 {
                     if (!(rowChanged && !flagsChanged &&
                         (UpdateAnswerTail(cached.Control, cached.Row, row) ||
-                         UpdateCompactTail(cached.Control, cached.Row, row))))
+                         UpdateCompactTail(cached.Control, row))))
                     {
                         cached.Control.SetForceOpaque(opaque);
                         if (IsModelTurnRow(row) && cached.Control.Child is StackPanel panel)

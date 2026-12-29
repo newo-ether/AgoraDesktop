@@ -122,12 +122,13 @@ internal sealed partial class WebBrowserSession
                 string row = Text(command, "messageId") ?? throw new InvalidOperationException();
                 if (!row.StartsWith("compact_", StringComparison.Ordinal) ||
                     graph == null ||
-                    !DesktopRuntime.SelectedMessages(graph).Any(message => message.Id == row)) throw new InvalidOperationException();
+                    DesktopRuntime.SelectedMessages(graph).SingleOrDefault(message => message.Id == row) is not { } target ||
+                    !feed.MatchesCompact(target)) throw new InvalidOperationException();
                 var defaults = runtime.ReadContextOptions();
                 var chosen = runtime.CompactConfiguration(configuration ?? throw new InvalidOperationException(),
                     defaults.Model, defaults.PreserveSystemPrompt);
                 if (await runtime.CompactAsync(Target, chosen, defaults.RetainCount, defaults.Prompt, defaults.PreserveSystemPrompt,
-                    token, replaceMessageId: row) is null)
+                    token, expectedReplacement: target) is null)
                     await EmitAsync(new { type = "snackbar", message = "Unable to recompact this message." });
                 break;
             case "question_submit":

@@ -211,6 +211,31 @@ public sealed class WebUiPresentationTests
     }
 
     [Fact]
+    public void RecompactMatchesTheLastDeliveredSummaryUntilTheReplacementPayloadIsSent()
+    {
+        var feed = new BrowserMessageFeed();
+        var old = Row("compact_id", "{}");
+        var current = new StoredMessage(old.Id, "chat", null, "new-run", 0, old.Role, old.Status, 1);
+        IEnumerable<object> Frames(StoredMessage row)
+        {
+            var run = new StoredRun(row.RunId, "chat", null, RunStatus.Completed, 0, 1, 1,
+                endedAt: 1, endReason: RunEndReason.ModelCompleted);
+            var page = new BrowserMessagePath(new(new("chat", "Fixture", null, 1, 1), [run], [row], [], []));
+            return feed.Frames(page, 4, (item, _) => new { item.Id });
+        }
+        Assert.True(feed.MatchesCompact(old));
+        feed.Watch(JsonSerializer.SerializeToElement(new[] { old.Id }));
+        Assert.Single(Frames(old));
+        Assert.True(feed.MatchesCompact(old));
+        Assert.False(feed.MatchesCompact(current));
+        using (var interrupted = Frames(current).GetEnumerator()) Assert.True(interrupted.MoveNext());
+        Assert.False(feed.MatchesCompact(current));
+        Assert.Single(Frames(current));
+        Assert.True(feed.MatchesCompact(current));
+        Assert.False(feed.MatchesCompact(old));
+    }
+
+    [Fact]
     public async Task CompactRequiresLiveRunAndExposesProviderError()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());

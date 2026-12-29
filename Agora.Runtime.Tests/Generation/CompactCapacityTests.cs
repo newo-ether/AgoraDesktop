@@ -78,12 +78,12 @@ public sealed class CompactCapacityTests
         Assert.Contains(text, handler.Requests.Last());
         var capsule = Assert.Single(runtime.Store.ReadSnapshot("c")!.Messages, m => m.Id.StartsWith("compact_", StringComparison.Ordinal));
         await Assert.ThrowsAsync<CompactCapacityException>(() =>
-            runtime.CompactAsync("c", tiny, preserveSystemPrompt: false, token: token, replaceMessageId: capsule.Id));
+            runtime.CompactAsync("c", tiny, preserveSystemPrompt: false, token: token, expectedReplacement: capsule));
         Assert.Equal(capsule, runtime.Store.ReadSnapshot("c")!.Messages.Single(m => m.Id == capsule.Id));
         Assert.Equal(2, handler.Requests.Count);
 
         var unknown = runtime.CompactConfiguration(main, "TestProvider:unknown", false);
-        var retry = await runtime.CompactAsync("c", unknown, preserveSystemPrompt: false, token: token, replaceMessageId: capsule.Id);
+        var retry = await runtime.CompactAsync("c", unknown, preserveSystemPrompt: false, token: token, expectedReplacement: capsule);
         Assert.Equal(RunStatus.Completed, (await retry!.Completion.WaitAsync(token)).Status);
         Assert.Contains(text, handler.Requests.Last());
     }

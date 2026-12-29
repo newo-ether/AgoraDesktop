@@ -50,13 +50,18 @@ internal sealed class BrowserMessagePath(DurableGraphSnapshot graph)
 // Advance the cache only when the caller has sent the yielded frame.
 internal sealed class BrowserMessageFeed
 {
-    private readonly Dictionary<string, (int Hash, StoredMessageStatus State)> lastPayloads = [];
+    private readonly Dictionary<string, (int Hash, StoredMessageStatus State, StoredMessage? Compact)> lastPayloads = [];
     private HashSet<string> watched = [];
     private string? lastStream;
     private JsonObject? sentFrame;
 
     internal void Watch(JsonElement ids) =>
         watched = ids.EnumerateArray().Select(item => item.GetString()).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    // The legacy client supplies only an ID. When a payload has been delivered
+    // we can reject a newer same-ID summary even before the next socket refresh.
+    internal bool MatchesCompact(StoredMessage row) =>
+        !lastPayloads.TryGetValue(row.Id, out var shown) || shown.Compact == row;
 
     internal void InvalidateAppearance() => lastPayloads.Clear();
 
@@ -71,7 +76,8 @@ internal sealed class BrowserMessageFeed
             if (live) streaming = row.Id;
             if (!live && !watched.Contains(row.Id) && row.Id != lastStream) continue;
             var display = DesktopRuntime.ResolveDisplayMessage(page.Graph, row);
-            var fingerprint = (display.GetHashCode(), row.Status);
+            var fingerprint = (display.GetHashCode(), row.Status,
+                row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row : null);
             if (lastPayloads.TryGetValue(row.Id, out var prior) && prior == fingerprint) continue;
             if (live)
             {

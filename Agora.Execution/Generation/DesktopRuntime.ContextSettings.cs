@@ -55,9 +55,10 @@ public sealed partial class DesktopRuntime
     {
         var settings = Settings.Read().Element;
         string? Text(string key) => settings.TryGetProperty(key, out var value) ? value.GetString() : null;
-        return new(ReadGenerationDefaults().ContextWindow ?? 262144, ReadSwitch("visualizeContextRollout", false),
-            CompactEnabledByDefaultOrSetting, SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100),
-            SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue), ReadSwitch("contextCompactPreserveSystemPrompt", true),
+        bool Flag(string key, bool fallback) => settings.TryGetProperty(key, out var value) ? value.GetBoolean() : fallback;
+        return new(GenerationDefaults(settings, null).ContextWindow ?? 262144, Flag("visualizeContextRollout", false),
+            Flag("contextCompactEnabled", true), SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100),
+            SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue), Flag("contextCompactPreserveSystemPrompt", true),
             Text("contextCompactModel"), ReadCompactPrompt(settings));
     }
 

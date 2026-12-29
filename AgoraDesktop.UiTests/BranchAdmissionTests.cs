@@ -237,9 +237,9 @@ internal sealed partial class WindowTests
     private async Task CompactDeletionRaceAsync(DesktopRuntime runtime)
     {
         var configuration = runtime.ReadChatModels("OpenAI:" + Model).Configuration!;
-        async Task<StoredMessage> Compact(string answer, string? replace = null)
+        async Task<StoredMessage> Compact(string answer, StoredMessage? replace = null)
         {
-            var run = await runtime.CompactAsync("parent", configuration, retainCount: 0, replaceMessageId: replace);
+            var run = await runtime.CompactAsync("parent", configuration, retainCount: 0, expectedReplacement: replace);
             await using var response = await provider.NextAsync().WaitAsync(Limit);
             await response.FinishAsync(answer);
             Check((await run!.Completion.WaitAsync(Limit)).Persisted, "Compact answer persisted");
@@ -259,7 +259,7 @@ internal sealed partial class WindowTests
             button.Name == "ConversationRow" && button.Tag is "parent");
         parent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await ConfirmDialog();
-        var replacement = await Compact("Updated summary", initial.Id);
+        var replacement = await Compact("Updated summary", initial);
         Check(initial.Id == replacement.Id && initial.RunId != replacement.RunId, "Recompact replaces a run under the same message ID");
         Click("ConfirmDelete");
         await UntilAsync(() => Lookup<Button>("ConfirmDelete") is { IsEnabled: true } retry &&
@@ -278,6 +278,56 @@ internal sealed partial class WindowTests
             !Find<WebConversationCover>("ConversationCover").Active, "A fresh Compact confirmation deletes the displayed row");
         Check(runtime.Store.ReadSnapshot("parent")!.Messages.All(row => row.Id != replacement.Id) &&
             provider.Requests == 4, "No deletion starts an extra generation");
+
+        async Task<Button> OpenEditor()
+        {
+            await UntilAsync(() => Find<Button>("ToolsButton").IsEffectivelyEnabled, "Tools available after Compact");
+            Click("ToolsButton");
+            await UntilAsync(() => Lookup<Button>("ComposerCompactMenu") is { IsEffectivelyEnabled: true }, "Compact available");
+            Click("ComposerCompactMenu");
+            await UntilAsync(() => Lookup<Button>("StartCompact") is { IsLoaded: true }, "Compact editor open");
+            return Find<Button>("StartCompact");
+        }
+        int saved = runtime.ReadContextOptions().RetainCount;
+        var former = await OpenEditor();
+        Find<TextBox>("CompactRetain").Text = "77";
+        Click("CancelCompact");
+        former.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(() => Lookup<Button>("StartCompact") == null, "Cancelled Compact editor closed");
+        Check(runtime.ReadContextOptions().RetainCount == saved && provider.Requests == 4,
+            "A queued click during dismissal cannot save preferences or launch Compact");
+        var submit = await OpenEditor();
+        former.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(runtime.ReadContextOptions().RetainCount == saved, "A discarded editor cannot mutate the next visit");
+        var retain = Find<TextBox>("CompactRetain");
+        retain.Text = "1";
+        Click("StartCompact");
+        retain.Text = "99";
+        submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await using (var live = await provider.NextAsync().WaitAsync(Limit))
+        {
+            await UntilAsync(() => Lookup<CompactPillView>("CompactPill") is { IsLoaded: true }, "Compact pill mounted");
+            Click("CompactPill");
+            await UntilAsync(() => Lookup<TextBlock>("CompactPending") is { IsLoaded: true }, "Pending Compact detail mounted");
+            await live.FinishAsync("Accepted once");
+            await UntilAsync(() => Lookup<TextBlock>("CompactPending") is { Opacity: < .01 } &&
+                Lookup<CompactPillView>("CompactPill")?.Row.Status == StoredMessageStatus.Success, "Compact settled");
+            await CloseDetailsAsync();
+        }
+        Check(runtime.ReadContextOptions().RetainCount == 1 && provider.Requests == 5,
+            "Duplicate submission keeps the first confirmed settings and starts only one generation");
+        var displayed = Find<CompactPillView>("CompactPill").Row;
+        Click("CompactActions");
+        var stale = await MenuAsync("Recompact menu captured");
+        var newer = await Compact("Independent retry", displayed);
+        await UntilAsync(() => Lookup<CompactPillView>("CompactPill")?.Row == newer, "New Compact run became visible");
+        ClickMenuItem(stale, "RecompactMenu");
+        await UntilAsync(() => !stale.IsAttachedToVisualTree(), "Stale menu retired");
+        await ConfirmDialog();
+        Click("CancelDeleteCompact");
+        await UntilAsync(() => Lookup<Button>("ConfirmDelete") == null, "Fresh confirmation may be cancelled");
+        Check(provider.Requests == 6 && runtime.Store.ReadSnapshot("parent")!.Messages.Contains(newer),
+            "The old menu cannot launch a generation against the same ID's replacement");
     }
 
     private sealed class DelayedVision : IVoiceVision

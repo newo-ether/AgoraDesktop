@@ -27,7 +27,7 @@ public sealed class CompactGraphTests
         var before = runtime.Store.ReadSnapshot("c")!;
         var old = Assert.Single(before.Messages, row => row.Id.StartsWith("compact_", StringComparison.Ordinal));
         var run = await runtime.CompactAsync("c", new OpenAiChatConfiguration(server.Endpoint, "new-model"), retainCount: 2,
-            token: token, replaceMessageId: old.Id);
+            token: token, expectedReplacement: old);
         var result = await run!.Completion.WaitAsync(token);
         Assert.True(result.Persisted);
         Assert.Equal(RunStatus.Completed, result.Status);
@@ -44,6 +44,12 @@ public sealed class CompactGraphTests
         Assert.Equal("new-model", replacement.ModelName);
         foreach (var child in after.Runs.Where(r => r.ParentRunId == replacement.RunId))
             Assert.Contains(before.Runs, r => r.Id == child.Id && r.ParentRunId == old.RunId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.CompactAsync("c", config, token: token, expectedReplacement: old));
+        var unchanged = runtime.Store.ReadSnapshot("c")!;
+        Assert.Equal(after.Runs, unchanged.Runs);
+        Assert.Equal(after.Messages, unchanged.Messages);
+        Assert.Equal(after.MessageSelections, unchanged.MessageSelections);
         await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.DeleteCompactAsync("c", old.Id, token, old));
         Assert.Contains(replacement, runtime.Store.ReadSnapshot("c")!.Messages);
         Assert.True(await runtime.DeleteCompactAsync("c", old.Id, token, replacement));

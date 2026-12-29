@@ -26,9 +26,11 @@ public sealed partial class DesktopRuntime
 
     public int? ModelContextOverride(DesktopModelReference model) => ModelContextDefaults.Saved(Settings.Read().Element, model);
 
-    public GenerationParameters ReadGenerationDefaults(DesktopModelReference? model = null)
+    public GenerationParameters ReadGenerationDefaults(DesktopModelReference? model = null) =>
+        GenerationDefaults(Settings.Read().Element, model);
+
+    private static GenerationParameters GenerationDefaults(JsonElement settings, DesktopModelReference? model)
     {
-        var settings = Settings.Read().Element;
         var global = GenerationParameters.NormalizeContext(SettingInt(settings, "contextTokenBudget", 262144, int.MinValue, int.MaxValue));
         var defaults = new JsonObject { ["contextWindow"] = ModelContextDefaults.Resolve(settings, model, global) };
         foreach (string key in GenerationParameters.Fields.Where(key => key != "contextWindow"))
