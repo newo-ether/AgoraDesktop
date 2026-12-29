@@ -51,6 +51,73 @@ internal sealed partial class WindowTests
             Check(pulls == 2 && opens == 2, "Replay uses the cached video");
         }
         finally { host.Close(); }
+
+        await CheckVideoOwnershipAsync(root, clip);
+    }
+
+    private static async Task CheckVideoOwnershipAsync(string root, string clip)
+    {
+        var requests = new List<(bool Cached, CancellationToken Token, TaskCompletionSource<string?> Result)>();
+        var opened = new List<string>();
+        var tile = new UserVideoTile("clip.mp4", root, true, (cached, token) =>
+        {
+            var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            requests.Add((cached, token, result));
+            return result.Task;
+        }, path => { opened.Add(path); return Task.CompletedTask; });
+        var host = new Window { Content = tile, Width = 240, Height = 160, ShowInTaskbar = false };
+        host.Show();
+        try
+        {
+            void Click() => tile.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Click();
+            Click();
+            Check(requests.Count == 2 && requests[0].Cached && !requests[1].Cached &&
+                requests[0].Token.IsCancellationRequested && !requests[1].Token.IsCancellationRequested,
+                "A single explicit pull supersedes the cache lookup, ignoring duplicate clicks");
+            host.Content = null;
+            Check(requests[1].Token.IsCancellationRequested, "Detaching cancels the active video pull");
+            host.Content = tile;
+            host.UpdateLayout();
+            Click();
+            Check(requests.Count == 4, "A remounted video tile starts a new request");
+            requests[0].Result.SetResult(null);
+            requests[1].Result.SetResult(clip);
+            requests[2].Result.SetResult(Path.Combine(root, "previous.mp4"));
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { }, Avalonia.Threading.DispatcherPriority.Background);
+            Check(!tile.IsEnabled && opened.Count == 0, "Neither a stale transfer nor the current late cache result can claim the click");
+            requests[3].Result.SetResult(clip);
+            var image = tile.GetVisualDescendants().OfType<Image>().Single();
+            for (int i = 0; i < 200 && image.Source == null; i++) await Task.Delay(25);
+            Check(image.Source != null && opened.SequenceEqual([clip]) && tile.IsEnabled,
+                "Playback and the poster belong to the explicitly fetched path");
+        }
+        finally { host.Close(); }
+    }
+
+    private static void CheckAttachmentRoots(DirectoryInfo temp, string root)
+    {
+        string file = Path.Combine(root, "readme.txt");
+        File.WriteAllText(file, "attached text");
+        var meta = JsonSerializer.Serialize(new { items = new[] { new { type = "file", originalUri = file, storage = "app_private" } } });
+        StoredMessage[] branch = [new("u", "c", null, "r", 0, StoredMessageRole.User, StoredMessageStatus.Success, 1,
+            payload: new JsonObjectPayload(JsonSerializer.Serialize(new { attachmentMeta = meta })))];
+        Check(MessageAttachments.FindMarkdownAttachment(temp.FullName, file, branch)?.Text == "attached text" &&
+            MessageAttachments.FindMarkdownAttachment(temp.FullName, file, []) == null,
+            "A local text link requires a file reference on this branch");
+
+        bool CanOpen(string path)
+        {
+            try { using var stream = MessageAttachments.OpenOwned(path, root); return stream.CanRead; }
+            catch (IOException) { return false; }
+        }
+        string other = Path.Combine(temp.CreateSubdirectory("media-other").FullName, "readme.txt");
+        File.WriteAllText(other, "unrelated");
+        Check(!CanOpen(other) && !CanOpen(Path.Combine(root, "..", "media-other", "readme.txt")),
+            "A sibling sharing a path prefix is never part of the managed media directory");
+        string alternate = Path.Combine(temp.CreateSubdirectory("MEDIA").FullName, "case.txt");
+        File.WriteAllText(alternate, "case");
+        Check(CanOpen(alternate) == OperatingSystem.IsWindows(), "Managed directory case follows the platform contract");
     }
 
     public static async Task CheckMarkdownMediaAsync()
@@ -66,10 +133,11 @@ internal sealed partial class WindowTests
             File.WriteAllBytes(file, data.ToArray());
             StoredMessage[] branch = [new("u", "c", null, "r", 0, StoredMessageRole.User, StoredMessageStatus.Success, 1,
                 payload: new JsonObjectPayload(JsonSerializer.Serialize(new { images = new[] { file } })))];
-            Check(MainWindow.FindMarkdownAttachment(temp.FullName, file, branch)?.Path == file &&
-                MainWindow.FindMarkdownAttachment(temp.FullName, file, []) == null &&
-                MainWindow.FindMarkdownAttachment(temp.FullName, Path.Combine(root, "unrelated.png"), branch) == null,
+            Check(MessageAttachments.FindMarkdownAttachment(temp.FullName, file, branch)?.Path == file &&
+                MessageAttachments.FindMarkdownAttachment(temp.FullName, file, []) == null &&
+                MessageAttachments.FindMarkdownAttachment(temp.FullName, Path.Combine(root, "unrelated.png"), branch) == null,
                 "Only a managed picture already on the branch opens from a bare path");
+            CheckAttachmentRoots(temp, root);
             await CheckUserVideoTileAsync(root);
             await CheckMarkdownDocumentAsync(root, file, 420);
             await CheckMarkdownDocumentAsync(root, file, 219);

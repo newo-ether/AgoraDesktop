@@ -52,40 +52,51 @@ internal sealed class UserVideoTile : MaterialButton
             CornerRadius = CornerRadius, ClipToBounds = true, Background = Brushes.Black,
             Child = new Grid { Children = { _poster, _badge } }
         };
-        AttachedToVisualTree += async (_, _) =>
+        async Task ResolveAsync(bool cachedOnly)
         {
+            // A click supersedes an in-flight receipt lookup. Only the current
+            // request may install a path, display its poster, or open the player.
+            var previous = _life;
             var token = (_life = new()).Token;
-            var file = await resolve(true, token);
-            if (file != null && !token.IsCancellationRequested && _path == null)
-                await PresentAsync(file, root, token);
-        };
-        DetachedFromVisualTree += (_, _) =>
+            previous?.Cancel();
+            previous?.Dispose();
+            string? file;
+            try { file = await resolve(cachedOnly, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            if (token.IsCancellationRequested) return;
+            if (!cachedOnly) IsEnabled = true;
+            if (file == null)
+            {
+                if (cachedOnly) return;
+                _badge.Child = Icon(true);
+                Failed?.Invoke();
+                return;
+            }
+            _path = file;
+            _badge.Child = Icon(false);
+            _ = PresentAsync(file, root, token);
+            if (!cachedOnly) await open(file);
+        }
+
+        AttachedToVisualTree += async (_, _) => await ResolveAsync(true);
+        DetachedFromVisualTree += async (_, _) =>
         {
-            _life?.Cancel(); _life?.Dispose(); _life = null;
+            var retiring = _life;
+            _life = null;
             _poster.Source = null; _bitmap?.Dispose(); _bitmap = null; _path = null;
             _badge.Child = Icon(true); IsEnabled = true;
+            if (retiring == null) return;
+            // A running decoder can have a process-tree kill registered on this token.
+            using (retiring) await retiring.CancelAsync();
         };
         Click += async (_, e) =>
         {
             e.Handled = true;
             if (_life == null || !IsEnabled) return;
-            var token = _life.Token;
-            if (_path == null)
-            {
-                IsEnabled = false;
-                _badge.Child = new WebCircularProgress(18, 2, reduced) { Foreground = Brushes.White };
-                var file = await resolve(false, token);
-                if (token.IsCancellationRequested) return;
-                IsEnabled = true;
-                if (file == null)
-                {
-                    _badge.Child = Icon(true);
-                    Failed?.Invoke();
-                    return;
-                }
-                if (_path == null) _ = PresentAsync(file, root, token);
-            }
-            if (_path != null) await open(_path);
+            if (_path != null) { await open(_path); return; }
+            IsEnabled = false;
+            _badge.Child = new WebCircularProgress(18, 2, reduced) { Foreground = Brushes.White };
+            await ResolveAsync(false);
         };
     }
 
@@ -93,30 +104,42 @@ internal sealed class UserVideoTile : MaterialButton
 
     private async Task PresentAsync(string path, string root, CancellationToken token)
     {
-        _path = path;
-        _badge.Child = Icon(false);
         try
         {
-            using var owned = MessageAttachments.OpenOwned(path, root, video: true);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(12));
-            using var process = DesktopMediaPlayer.Start("ffmpeg", ["-nostdin", "-v", "error",
-                "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm,avi",
-                "-i", path, "-frames:v", "1", "-an", "-vf", "scale=320:180:force_original_aspect_ratio=increase,crop=320:180",
-                "-f", "image2pipe", "-vcodec", "png", "pipe:1"]);
-            using var stop = deadline.Token.Register(() =>
-            {
-                try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { }
-            });
-            using var bytes = new MemoryStream();
-            await Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(bytes, deadline.Token),
-                process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token), process.WaitForExitAsync(deadline.Token));
-            if (token.IsCancellationRequested || process.ExitCode != 0 || bytes.Length == 0) return;
-            bytes.Position = 0;
-            _poster.Source = _bitmap = new Bitmap(bytes);
+            var poster = await Task.Run(() => DecodePosterAsync(path, root, token), token);
+            if (poster == null) return;
+            if (token.IsCancellationRequested) { poster.Dispose(); return; }
+            _poster.Source = _bitmap = poster;
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException
             or InvalidDataException or InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException)
-        { /* A missing poster must not prevent opening the player. */ }
+        {
+            // A missing poster must not prevent opening the player.
+            System.Diagnostics.Trace.WriteLine($"Video poster unavailable ({error.GetType().Name})");
+        }
+    }
+
+    private static async Task<Bitmap?> DecodePosterAsync(string path, string root, CancellationToken token)
+    {
+        using var owned = MessageAttachments.OpenOwned(path, root, video: true);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        using var process = DesktopMediaPlayer.Start("ffmpeg", ["-nostdin", "-v", "error",
+            "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm,avi",
+            "-i", path, "-frames:v", "1", "-an", "-vf", "scale=320:180:force_original_aspect_ratio=increase,crop=320:180",
+            "-f", "image2pipe", "-vcodec", "png", "pipe:1"]);
+        using var stop = deadline.Token.Register(() =>
+        {
+            try { if (!process.HasExited) process.Kill(true); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            { System.Diagnostics.Trace.WriteLine($"Video poster shutdown failed ({error.GetType().Name})"); }
+        });
+        using var bytes = new MemoryStream();
+        await Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(bytes, deadline.Token),
+            process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token), process.WaitForExitAsync(deadline.Token));
+        if (token.IsCancellationRequested || process.ExitCode != 0 || bytes.Length == 0) return null;
+        bytes.Position = 0;
+        return new Bitmap(bytes);
     }
 }

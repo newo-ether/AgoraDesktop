@@ -1,8 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Agora.Execution;
@@ -21,7 +19,8 @@ public partial class MainWindow
         MarkdownMediaBinding? binding = null;
         bool Current() => CurrentPage(conversation, epoch) && ReferenceEquals(view.Media, binding) &&
             view.IsAttachedToVisualTree();
-        string root = Path.Combine(_runtime.Paths.Root, "markdown-media");
+        string home = _runtime.Paths.Root;
+        string root = Path.Combine(home, "markdown-media");
 
         StoredMessage[] Branch()
         {
@@ -71,15 +70,15 @@ public partial class MainWindow
                 var video = await _runtime.MarkdownMedia.LoadVideoAsync(messageId, link, false, path, token);
                 if (!StillVisible()) return false;
                 if (video == null) { Notice(UiText.Get("Attachment unavailable")); return false; }
-                var folder = video.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                    ? root : Path.Combine(_runtime.Paths.Root, "media");
+                var folder = video.StartsWith(root + Path.DirectorySeparatorChar, ExecutionPlatform.Current.PathComparison)
+                    ? root : Path.Combine(home, "media");
                 await OpenAttachmentViewerAsync([new(video, Path.GetFileName(video), "video", false, VideoPath: video)], 0, folder, _pageDialog);
                 return true;
             }
-            var item = await Task.Run(() => FindMarkdownAttachment(_runtime.Paths.Root, link, path), token);
+            var item = await Task.Run(() => MessageAttachments.FindMarkdownAttachment(home, link, path), token);
             if (!StillVisible()) return false;
             if (item == null) { Notice(UiText.Get("Attachment unavailable")); return false; }
-            await OpenAttachmentViewerAsync([item], 0, Path.Combine(_runtime.Paths.Root, "media"), _pageDialog);
+            await OpenAttachmentViewerAsync([item], 0, Path.Combine(home, "media"), _pageDialog);
             return true;
         }
 
@@ -89,49 +88,5 @@ public partial class MainWindow
             document == "answer" ? (link, token) => _runtime.MarkdownMedia.LoadVideoAsync(messageId, link, true, Branch(), token)
                 : null, epoch, run, parent);
         view.SetMedia(binding);
-    }
-
-    // Resolve only copies already attached on this branch. Generated paths must never
-    // start a shell command or launch a local executable through the Windows handler.
-    internal static MessageAttachment? FindMarkdownAttachment(string root, string link, StoredMessage[] branch)
-    {
-        try
-        {
-            string raw = link.Replace('\\', '/');
-            string local = Uri.UnescapeDataString(raw);
-            string prefix = $"shell://{LocalShellTools.ServerName}/";
-            if (local.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) local = LocalShellTools.FromLink(local[prefix.Length..]);
-            if (local.Length > 2 && local[1] == ':' && local[2] == '/')
-                raw = prefix + Uri.EscapeDataString(local);
-            if (MarkdownMedia.ManagedCopy(root, raw, branch) is { } image)
-                return new MessageAttachment(image, Path.GetFileName(image), "image", false);
-
-            if (!Path.IsPathFullyQualified(local) || local.StartsWith("//")) return null;
-            foreach (var row in branch.Where(x => x.Role == StoredMessageRole.User))
-            {
-                var payload = row.Payload.Element;
-                if (!payload.TryGetProperty("attachmentMeta", out var meta) || meta.ValueKind != JsonValueKind.String)
-                    continue;
-                using var data = JsonDocument.Parse(meta.GetString()!);
-                if (data.RootElement.ValueKind != JsonValueKind.Object ||
-                    !data.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) continue;
-                foreach (var item in items.EnumerateArray())
-                {
-                    if (!OpenAiChatContext.IsFileReference(item)) continue;
-                    string file = StringValue(item, "originalUri");
-                    if (!file.Replace('\\', '/').Equals(local, ExecutionPlatform.Current.PathComparison)) continue;
-                    using var stream = MessageAttachments.OpenOwned(file, Path.Combine(root, "media"));
-                    string name = Path.GetFileName(file);
-                    if (StringValue(item, "type") == "video") return new(file, name, "video", false, VideoPath: file);
-                    if (stream.Length > 2 * 1024 * 1024 || Path.GetExtension(file).ToLowerInvariant() is not
-                        (".txt" or ".md" or ".markdown" or ".csv" or ".json" or ".log" or ".xml" or ".html")) return null;
-                    using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
-                    return new(file, name, "file", false, reader.ReadToEnd());
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException
-            or FormatException or NotSupportedException) { }
-        return null;
     }
 }

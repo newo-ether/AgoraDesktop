@@ -7,7 +7,6 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -30,7 +29,7 @@ internal sealed class HtmlCanvas : Grid
     private readonly DispatcherTimer _resume = new() { Interval = TimeSpan.FromMilliseconds(90) };
     private readonly Pointer _wheelPointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
     private ScrollViewer? _parent;
-    private HtmlBrowser? _capturing;
+    private HtmlFrameCapture? _capture;
     private bool _updateQueued;
     private (Color Background, Color Foreground, bool Dark) _palette;
 
@@ -126,11 +125,8 @@ internal sealed class HtmlCanvas : Grid
         if (Ready) _browser?.Show(!active && !_menuVisible && !_resume.IsEnabled);
     }
 
-    internal async Task FreezeAsync()
-    {
-        if (Ready && _browser != null) await RefreshStillAsync(_browser);
-        Transition(true);
-    }
+    internal Task CaptureForTransitionAsync() => Ready && _capture != null
+        ? _capture.RefreshAsync() : Task.CompletedTask;
 
     internal bool HasStill => _still.Source != null;
     public void Reload()
@@ -143,34 +139,12 @@ internal sealed class HtmlCanvas : Grid
     private void Stop()
     {
         _resume.Stop();
-        SetStill(null);
+        _capture?.Dispose();
+        _capture = null;
         _browser?.Dispose();
         _browser = null;
         Ready = false;
         _placed = null;
-    }
-
-    private void SetStill(Bitmap? frame)
-    {
-        var previous = _still.Source as Bitmap;
-        _still.Source = frame;
-        previous?.Dispose();
-    }
-
-    // A child HWND and Avalonia present on different clocks. During parent motion
-    // draw the last Chromium frame in the same visual tree as the text. The live
-    // document stays mounted and resumes at the final position without reloading.
-    private async Task RefreshStillAsync(HtmlBrowser browser)
-    {
-        if (_capturing == browser) return;
-        _capturing = browser;
-        try
-        {
-            using var data = await browser.CaptureAsync();
-            if (_browser == browser) SetStill(new Bitmap(data));
-        }
-        catch (Exception) { /* Keep the last painted frame while the browser is busy. */ }
-        finally { if (_capturing == browser) _capturing = null; }
     }
 
     private void OuterWheel(double ticks)
@@ -249,14 +223,15 @@ internal sealed class HtmlCanvas : Grid
                 { Fail(); return; }
                 _browser = DesktopPlatform.Current.CreatePreview(handle.Handle, _value, _palette.Background,
                     _palette.Foreground, _palette.Dark, BrowserFailed, OpenExternal, _images);
+                _capture = new HtmlFrameCapture(_still, _browser.CaptureAsync);
                 _browser.Position(view, clip, scale);
-                _ = StartAsync(_browser);
+                _ = StartAsync(_browser, _capture);
             }
             else
             {
                 if (moving)
                 {
-                    if (!_resume.IsEnabled) _ = RefreshStillAsync(_browser);
+                    if (!_resume.IsEnabled) _ = CaptureForTransitionAsync();
                     _browser.Show(false);
                     _resume.Stop();
                     _resume.Start();
@@ -275,7 +250,7 @@ internal sealed class HtmlCanvas : Grid
         catch (Exception) { /* The browser may be unavailable. Never navigate inside the preview. */ }
     }
 
-    private async Task StartAsync(HtmlBrowser browser)
+    private async Task StartAsync(HtmlBrowser browser, HtmlFrameCapture capture)
     {
         try
         {
@@ -285,7 +260,7 @@ internal sealed class HtmlCanvas : Grid
             Failure = null;
             await browser.StartAsync(_parent == null ? null : OuterWheel).WaitAsync(TimeSpan.FromSeconds(20));
             if (_browser != browser) return;
-            var firstFrame = RefreshStillAsync(browser);
+            var firstFrame = capture.RefreshAsync();
             for (int i = 1; i <= 12; i++)
             {
                 await Task.Delay(15);
@@ -298,7 +273,7 @@ internal sealed class HtmlCanvas : Grid
             // Capture may run before the compositor has painted its first frame. Retry once
             // after showing this very browser. A retired page must never paint its successor.
             await firstFrame;
-            if (ReferenceEquals(_browser, browser) && !HasStill) await RefreshStillAsync(browser);
+            if (ReferenceEquals(_browser, browser) && !HasStill) await capture.RefreshAsync();
         }
         catch (Exception e) { if (_browser == browser) { Failure = browser.Stage + ": " + e.GetType().Name; BrowserFailed(); } }
     }

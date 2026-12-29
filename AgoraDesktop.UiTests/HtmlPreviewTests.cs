@@ -33,8 +33,41 @@ internal sealed partial class WindowTests
         finally { DeleteTestRegion(region); }
     }
 
+    private static async Task CheckPreviewCaptureAsync()
+    {
+        static MemoryStream Frame()
+        {
+            using var bitmap = new SkiaSharp.SKBitmap(16, 8);
+            bitmap.Erase(SkiaSharp.SKColors.Teal);
+            using var encoded = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            return new MemoryStream(encoded.ToArray(), writable: false);
+        }
+
+        var image = new Image();
+        var waiting = new TaskCompletionSource<MemoryStream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        using var first = new HtmlFrameCapture(image, () => { calls++; return waiting.Task; });
+        var pending = first.RefreshAsync();
+        Check(ReferenceEquals(pending, first.RefreshAsync()) && calls == 1 && !pending.IsCompleted,
+            "Scrolling and closing share a browser capture and both wait for the frame");
+        first.Dispose();
+        using var current = new HtmlFrameCapture(image, () => Task.FromResult(Frame()));
+        await current.RefreshAsync().WaitAsync(Limit);
+        var active = image.Source;
+        Check(active != null, "Replacement browser publishes its own decoded frame");
+        var late = Frame();
+        waiting.SetResult(late);
+        await pending.WaitAsync(Limit);
+        first.Dispose();
+        Check(!late.CanRead && ReferenceEquals(image.Source, active),
+            "A late capture closes its stream without repainting the replacement browser");
+        current.Dispose();
+        Check(image.Source == null, "Retiring the current browser releases the frame");
+    }
+
     public static async Task CheckHtmlPreviewAsync()
     {
+        await CheckPreviewCaptureAsync();
         await CheckPreviewAssetsAsync();
         var view = new MarkdownView { AllowHtmlPreview = true };
         var viewer = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };

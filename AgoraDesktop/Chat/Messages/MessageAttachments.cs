@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using Agora.Execution;
 using Agora.Storage;
@@ -75,12 +76,59 @@ internal static class MessageAttachments
     internal static MessageAttachment ForViewer(MessageAttachment item) => item.Type == "video" && item.VideoPath is { Length: > 0 } source
         ? item with { Path = source } : item.Type == "video" ? item with { Type = "image" } : item;
 
+    // Resolve only copies already attached on this branch. Generated paths must never
+    // start a shell command or launch a local executable through the Windows handler.
+    internal static MessageAttachment? FindMarkdownAttachment(string root, string link, StoredMessage[] branch)
+    {
+        try
+        {
+            string raw = link.Replace('\\', '/');
+            string local = Uri.UnescapeDataString(raw);
+            string prefix = $"shell://{LocalShellTools.ServerName}/";
+            if (local.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) local = LocalShellTools.FromLink(local[prefix.Length..]);
+            if (local.Length > 2 && local[1] == ':' && local[2] == '/')
+                raw = prefix + Uri.EscapeDataString(local);
+            if (MarkdownMedia.ManagedCopy(root, raw, branch) is { } image)
+                return new MessageAttachment(image, Path.GetFileName(image), "image", false);
+
+            if (!Path.IsPathFullyQualified(local) || local.StartsWith("//")) return null;
+            foreach (var row in branch.Where(x => x.Role == StoredMessageRole.User))
+            {
+                var payload = row.Payload.Element;
+                if (!payload.TryGetProperty("attachmentMeta", out var meta) || meta.ValueKind != JsonValueKind.String)
+                    continue;
+                using var data = JsonDocument.Parse(meta.GetString()!);
+                if (data.RootElement.ValueKind != JsonValueKind.Object ||
+                    !data.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) continue;
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (!OpenAiChatContext.IsFileReference(item)) continue;
+                    string file = Text(item, "originalUri");
+                    if (!file.Replace('\\', '/').Equals(local, ExecutionPlatform.Current.PathComparison)) continue;
+                    using var stream = MessageAttachments.OpenOwned(file, Path.Combine(root, "media"));
+                    string name = Path.GetFileName(file);
+                    if (Text(item, "type") == "video") return new(file, name, "video", false, VideoPath: file);
+                    if (stream.Length > 2 * 1024 * 1024 || Path.GetExtension(file).ToLowerInvariant() is not
+                        (".txt" or ".md" or ".markdown" or ".csv" or ".json" or ".log" or ".xml" or ".html")) return null;
+                    using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
+                    return new(file, name, "file", false, reader.ReadToEnd());
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException
+            or FormatException or NotSupportedException)
+        {
+            System.Diagnostics.Trace.WriteLine($"Markdown attachment unavailable ({ex.GetType().Name})");
+        }
+        return null;
+    }
+
     internal static Stream OpenOwned(string path, string root, bool video = false)
     {
         if (!System.IO.Path.IsPathFullyQualified(path)) throw new IOException(UiText.Get("Attachment is unavailable."));
         string full = System.IO.Path.GetFullPath(path);
         string owned = System.IO.Path.GetFullPath(root).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
-        if (!full.StartsWith(owned, StringComparison.OrdinalIgnoreCase)) throw new IOException(UiText.Get("Attachment is unavailable."));
+        if (!full.StartsWith(owned, ExecutionPlatform.Current.PathComparison)) throw new IOException(UiText.Get("Attachment is unavailable."));
         for (FileSystemInfo? item = new FileInfo(full); item is not null; item = item is FileInfo file ? file.Directory : ((DirectoryInfo)item).Parent)
             if ((item.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException(UiText.Get("Attachment is unavailable."));
         var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);

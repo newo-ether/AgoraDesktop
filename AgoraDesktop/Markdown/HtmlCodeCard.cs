@@ -187,7 +187,7 @@ internal sealed class HtmlCodeCard : Border
             e.Cancel = true;
             if (closing) return;
             closing = true;
-            await canvas.FreezeAsync().WaitAsync(TimeSpan.FromMilliseconds(100)).ConfigureAwait(
+            await canvas.CaptureForTransitionAsync().WaitAsync(TimeSpan.FromMilliseconds(100)).ConfigureAwait(
                 ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
             if (closed) return;
             canvas.Transition(true);
