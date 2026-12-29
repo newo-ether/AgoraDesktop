@@ -19,6 +19,19 @@ internal sealed partial class WindowTests
 
     private async Task CheckThreadSearchAsync(DesktopRuntime runtime)
     {
+        var field = new WebSearchText { Text = "Cat and dog" };
+        field.PaintSearch([new("test", 0, 3)], "test:0:3");
+        field.PaintSearch([], null);
+        Check(field.Text == "Cat and dog", "Leaving search restores plain text without case changes");
+        field.SelectionStart = 4;
+        field.SelectionEnd = 7;
+        field.PaintSearch([], null);
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) field.PaintSearch([], null, i);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Console.WriteLine($"Idle search paint 1000 calls allocated {allocated} bytes");
+        Check(allocated == 0 && field.SelectedText == "and", "Unmatched text keeps selection without rebuilding paint keys");
+
         static StoredMessage Answer(string id, string body, string chat = "A") =>
             new(id, chat, null, "run", 0, StoredMessageRole.Model, StoredMessageStatus.Success, 1,
                 payload: new JsonObjectPayload(JsonSerializer.Serialize(new

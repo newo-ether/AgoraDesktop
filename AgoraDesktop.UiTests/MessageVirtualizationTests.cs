@@ -449,6 +449,9 @@ internal sealed partial class WindowTests
         Check(string.Concat(highlighted) == "UniqueSearchPosition", "highlight matches rendered answer despite stale payload text");
         Click("ThreadSearchBack");
         await UntilAsync(() => Lookup<TextBox>("ThreadSearchField") == null, "leave thread search");
+        Check(!highlighted.Any() && Row("r120")!.GetVisualDescendants().OfType<MarkdownView>()
+                .Any(view => !view.HtmlSearchActive && view.Source.Contains("UniqueSearchPosition")),
+            "Dismissal restores the original answer and leaves no highlighted runs");
         window.Width = 540;
         await Task.Delay(200);
         Check(Rows().Count() < 65 && Visible("r120"), "resize preserves the reading anchor");

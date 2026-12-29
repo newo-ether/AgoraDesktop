@@ -38,7 +38,8 @@ public partial class MainWindow
         _messageScrollMotion?.Release();
         _viewport.RememberReadingAnchor();
         _viewport.QueueMessageWindow();
-        PaintThreadSearch();
+        foreach (var markdown in _markdownBodies.Values) markdown.HtmlSearchActive = false;
+        PaintThreadMatches(null);
         _topBarTransition!.Change(false, ReducedMotion, () =>
         {
             TopBar.Children.Remove(search);
@@ -146,15 +147,23 @@ public partial class MainWindow
 
     private void PaintThreadSearch()
     {
-        foreach (var markdown in _markdownBodies.Values) markdown.HtmlSearchActive = _threadSearch is not null;
-        string? active = _threadSearch?.Active?.Key;
+        // Every Markdown block publication can reach this callback. Dismissal
+        // restores the original inlines once, so idle frames have no work here.
+        if (_threadSearch != null && !_closingRuntime && !_windowClosed) PaintThreadMatches(_threadSearch);
+    }
+
+    private void PaintThreadMatches(ThreadSearchSession? search)
+    {
+        var selected = search?.Active;
+        bool filtering = search?.Filtering == true;
         foreach (var row in _messageRows.Keys)
         {
-            var matches = _threadSearch?.Matches(row) ?? [];
+            var active = selected?.MessageId == row ? selected.Key : null;
+            var matches = search?.Matches(row) ?? [];
             foreach (var (text, offset) in SearchTextParts(row))
             {
                 if (text.FindAncestorOfType<UserDisclosure>() is { } body)
-                    body.Search(_threadSearch?.Filtering == true, matches, active);
+                    body.Search(filtering, matches, active);
                 else text.PaintSearch(matches, active, offset);
             }
         }

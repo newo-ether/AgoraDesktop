@@ -96,6 +96,11 @@ public sealed class WebSearchText : SelectableTextBlock
 
     public void PaintSearch(IReadOnlyList<WebSearchMatch> matches, string? activeKey, int sourceStart = 0)
     {
+        if (matches.Count == 0 && _painted.Count == 0 && !_convertedPlain)
+        {
+            _paintKey = "";
+            return;
+        }
         string key = sourceStart + ":" + activeKey + ":" + string.Join(",", matches.Select(match => match.Key));
         if (key == _paintKey) return;
         _paintKey = key;
