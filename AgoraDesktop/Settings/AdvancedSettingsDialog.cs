@@ -12,21 +12,19 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class AdvancedSettingsDialog : WebPageDialog
 {
-    private async Task AdvancedSettingsAsync()
+    public AdvancedSettingsDialog(ISettingsSurface surface, GenerationParameterEdit edit)
+        : base(UiText.Get("Advanced Settings"), surface.ReducedMotion)
     {
-        if (_pageDialog is not null || _graph?.Runs.Any(run => run.IsLive) == true) return;
-        string id = _conversationId;
-        var defaults = _runtime.ReadGenerationDefaults(_chatModels.Selected?.Reference);
-        var draft = _runtime.ReadGenerationParameters(id);
+        var defaults = edit.Defaults;
+        var draft = edit.Initial;
         if (draft.ContextWindow is int stored) draft = draft with { ContextWindow = GenerationParameters.NormalizeContext(stored) };
-        var dialog = new WebPageDialog(UiText.Get("Advanced Settings"), ReducedMotion);
         var fields = new StackPanel { Name = "AdvancedParameters", Spacing = 0 };
         var viewport = new ScrollViewer { Name = "AdvancedViewport", Content = fields,
-            MaxHeight = Math.Max(0, ClientSize.Height - 230), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+            MaxHeight = Math.Max(0, surface.ClientHeight - 230), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var error = new TextBlock { Name = "AdvancedError", FontSize = 13, LineHeight = 19, IsVisible = false, TextWrapping = TextWrapping.Wrap };
-        error.Bind(ForegroundProperty, this.GetResourceObservable("Error"));
+        error.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Error"));
         double? Read(GenerationParameters value, int index) => index switch
         {
             0 => value.ContextWindow, 1 => value.Temperature, 2 => value.MaxTokens, 3 => value.TopP,
@@ -55,10 +53,10 @@ public partial class MainWindow
             var valueLabel = new TextBlock { Name = "AdvancedValue_" + key, FontSize = 11, LineHeight = 15, VerticalAlignment = VerticalAlignment.Center };
             var reset = new MaterialButton { Name = "AdvancedReset_" + key, Classes = { "textAction" }, Padding = new Thickness(0), MinHeight = 0,
                 CornerRadius = new CornerRadius(0), Content = new TextBlock { Text = UiText.Get("Reset"), FontSize = 11, LineHeight = 15, FontWeight = FontWeight.Medium } };
-            reset.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
+            reset.Bind(Button.ForegroundProperty, this.GetResourceObservable("Primary"));
             AutomationProperties.SetName(reset, UiText.Format("Reset %1$s", labels[index]));
             header.Children.Add(label); Grid.SetColumn(valueLabel, 2); header.Children.Add(valueLabel); Grid.SetColumn(reset, 4); header.Children.Add(reset);
-            var slider = new WebRangeSlider(presets is not null, ReducedMotion) { Name = "AdvancedSlider_" + key,
+            var slider = new WebRangeSlider(presets is not null, surface.ReducedMotion) { Name = "AdvancedSlider_" + key,
                 Minimum = presets is not null ? 0 : index is 1 or 3 ? 0 : -2,
                 Maximum = presets is not null ? presets.Length - 1 : index == 3 ? 1 : 2 };
             AutomationProperties.SetName(slider, labels[index]);
@@ -71,7 +69,7 @@ public partial class MainWindow
                 valueLabel.Text = value is null ? UiText.Get("Not specified") : field == 0 ? ContextUsage.CompactLabel((int)value)
                     : presets is not null ? value.Value.ToString("0", CultureInfo.InvariantCulture) : value.Value.ToString("F2", CultureInfo.InvariantCulture);
                 valueLabel.FontWeight = own is null ? FontWeight.Normal : FontWeight.Bold;
-                valueLabel.Bind(ForegroundProperty, this.GetResourceObservable(own is null ? "Muted" : "Primary"));
+                valueLabel.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(own is null ? "Muted" : "Primary"));
                 reset.IsVisible = own is not null;
                 double effective = value ?? (presets is not null ? 4096 : (slider.Minimum + slider.Maximum) / 2);
                 slider.Value = presets is null ? effective : Enumerable.Range(0, presets.Length).MinBy(i => Math.Abs(presets[i] - effective));
@@ -85,31 +83,30 @@ public partial class MainWindow
         var cancel = MaterialControls.DialogAction("Cancel", "CancelAdvanced");
         var save = MaterialControls.DialogAction("Save", "SaveAdvanced");
         resetAll.Click += (_, _) => { draft = new(); foreach (var update in refresh) update(); error.IsVisible = false; };
-        cancel.Click += (_, _) => dialog.Dismiss();
+        cancel.Click += (_, _) => Dismiss();
         save.Click += async (_, _) =>
         {
-            if (!dialog.CanDismiss) return;
-            dialog.CanDismiss = false; fields.IsEnabled = resetAll.IsEnabled = cancel.IsEnabled = save.IsEnabled = false;
+            if (!CanDismiss || IsClosing || !IsLoaded || surface.Closing) return;
+            CanDismiss = false; fields.IsEnabled = resetAll.IsEnabled = cancel.IsEnabled = save.IsEnabled = false;
             try
             {
-                await _runtime.SetGenerationParametersAsync(id, draft);
-                dialog.CanDismiss = true; dialog.Dismiss("save");
+                var accepted = draft;
+                await surface.Writes.RunAsync(() => edit.SaveAsync(accepted));
+                if (surface.Closing || !IsLoaded) { FinishForExit(); return; }
+                CanDismiss = true; Dismiss("save");
             }
             catch (Exception failure)
             {
-                error.Text = failure.Message; error.IsVisible = true;
-                dialog.CanDismiss = true; fields.IsEnabled = resetAll.IsEnabled = cancel.IsEnabled = save.IsEnabled = true;
+                if (surface.Closing || !IsLoaded) { FinishForExit(); return; }
+                error.Text = UiText.Get(failure.Message); error.IsVisible = true;
+                CanDismiss = true; fields.IsEnabled = resetAll.IsEnabled = cancel.IsEnabled = save.IsEnabled = true;
             }
         };
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 24, 0, 0) };
         resetAll.HorizontalAlignment = HorizontalAlignment.Left; footer.Children.Add(resetAll);
-        dialog.Footer.Margin = new Thickness(0); Grid.SetColumn(dialog.Footer, 1);
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save); footer.Children.Add(dialog.Footer);
-        dialog.Section.Children.Add(viewport); dialog.Section.Children.Add(error); dialog.Section.Children.Add(footer);
-        EventHandler<SizeChangedEventArgs> resized = (_, _) => viewport.MaxHeight = Math.Max(0, ClientSize.Height - 230);
-        SizeChanged += resized;
-        try { await OpenPageDialogAsync(dialog, dialog); }
-        finally { SizeChanged -= resized; }
-        RefreshContextUsage();
+        Footer.Margin = new Thickness(0); Grid.SetColumn(Footer, 1);
+        Footer.Children.Add(cancel); Footer.Children.Add(save); footer.Children.Add(Footer);
+        Section.Children.Add(viewport); Section.Children.Add(error); Section.Children.Add(footer);
+        SizeChanged += (_, _) => viewport.MaxHeight = Math.Max(0, surface.ClientHeight - 230);
     }
 }

@@ -10,6 +10,9 @@ public sealed record GenerationParameters(int? ContextWindow = null, double? Tem
     public static readonly int[] ContextPresets = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576];
     public static readonly int[] OutputPresets = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072];
 
+    public static GenerationParameters FromConversation(StoredConversation conversation) =>
+        conversation.Payload.Element.TryGetProperty("conversationSettings", out var settings) ? Read(settings) : new();
+
     public static GenerationParameters Read(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Null) return new();
@@ -71,7 +74,8 @@ public sealed partial class SqliteConversationStore
     }
 
     public void PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false,
-        StoredConversation? expected = null, string? model = null, string? systemPromptId = null)
+        StoredConversation? expected = null, string? model = null, string? systemPromptId = null,
+        GenerationParameters? expectedGeneration = null)
     {
         lock (gate)
         {
@@ -79,6 +83,8 @@ public sealed partial class SqliteConversationStore
             var current = ReadConversation(transaction, conversationId) ?? throw new InvalidOperationException("Conversation no longer exists.");
             if (expected != null && (expected.Id != conversationId || current.ModelId != expected.ModelId))
                 throw new InvalidOperationException("Conversation model changed.");
+            if (expectedGeneration != null && GenerationParameters.FromConversation(current) != expectedGeneration)
+                throw new InvalidOperationException("Conversation changed.");
             if (model != null)
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(model);

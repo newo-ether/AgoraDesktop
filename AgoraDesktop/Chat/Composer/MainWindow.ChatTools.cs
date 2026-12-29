@@ -18,6 +18,16 @@ public partial class MainWindow
 {
     private const string BuildIcon = WebChatIcons.Build;
 
+    private async Task AdvancedSettingsAsync()
+    {
+        if (_closingRuntime || _windowClosed || _pageDialog != null || _graph?.Runs.Any(run => run.IsLive) == true) return;
+        string id = _conversationId;
+        var edit = _runtime.EditGenerationParameters(id, _chatModels.Selected?.Reference);
+        var dialog = new AdvancedSettingsDialog(this, edit);
+        await OpenPageDialogAsync(dialog, dialog);
+        if (!_closingRuntime && !_windowClosed && id == _conversationId) RefreshContextUsage();
+    }
+
     private Button SwitchControl(string name, string label, bool initial, Func<bool,Task> save, bool fullSize = false)
     {
         return MaterialControls.Switch(name, label, initial, async next =>

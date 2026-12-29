@@ -11,6 +11,48 @@ public sealed class GenerationParametersTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task DraftEditorsCannotReplaceNewerValuesOrOverwriteTheFirstAdmittedTurn()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var old = runtime.EditGenerationParameters("draft", null);
+        var latest = runtime.EditGenerationParameters("draft", null);
+        await latest.SaveAsync(new(8192));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => old.SaveAsync(new(4096)));
+        Assert.Equal(8192, runtime.ReadGenerationParameters("draft").ContextWindow);
+        var admitted = runtime.EditGenerationParameters("draft", null);
+        await using var server = Server();
+        await (await runtime.SendAsync("draft", "question", new OpenAiChatConfiguration(server.Endpoint, "model"),
+            token: Token))!.Completion.WaitAsync(Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => admitted.SaveAsync(new(16384)));
+        Assert.Equal(8192, runtime.ReadGenerationParameters("draft").ContextWindow);
+    }
+
+    [Fact]
+    public async Task PersistedEditsKeepOtherSettingsAndRejectAReplacementModelOrDeletedConversation()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        await using var server = Server();
+        await (await runtime.SendAsync("chat", "question", new OpenAiChatConfiguration(server.Endpoint, "model"),
+            token: Token))!.Completion.WaitAsync(Token);
+        var old = runtime.EditGenerationParameters("chat", null);
+        runtime.Store.PatchConversationSettings("chat", new JsonObject { ["future"] = "保留" }, 1);
+        await old.SaveAsync(new(8192));
+        Assert.Equal("保留", runtime.Store.ReadConversationSettings("chat")!["future"]!.GetValue<string>());
+        var stale = runtime.EditGenerationParameters("chat", null);
+        runtime.Store.SetConversationGenerationParameters("chat", new(12288), 2);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => stale.SaveAsync(new(16384)));
+        Assert.Equal(12288, runtime.ReadGenerationParameters("chat").ContextWindow);
+        var priorModel = runtime.EditGenerationParameters("chat", null);
+        runtime.Store.PatchConversationSettings("chat", new(), 3, expected: runtime.Store.ReadChatHeader("chat"), model: "new-model");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => priorModel.SaveAsync(new(16384)));
+        var removed = runtime.EditGenerationParameters("chat", null);
+        Assert.True(runtime.Store.DeleteConversation(runtime.Store.ReadChatHeader("chat")!));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => removed.SaveAsync(new(4096)));
+        Assert.Null(runtime.Store.ReadChatHeader("chat"));
+        Assert.Equal(new GenerationParameters(), runtime.ReadGenerationParameters("chat"));
+    }
+
     [Theory]
     [InlineData("{\"temperature\":2.1}")]
     [InlineData("{\"topP\":-0.1}")]

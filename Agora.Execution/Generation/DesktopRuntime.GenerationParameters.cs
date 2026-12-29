@@ -12,7 +12,8 @@ public sealed partial class DesktopRuntime
 
     public GenerationParameters ReadGenerationParameters(string conversationId)
     {
-        var conversation = Store.ReadSnapshot(conversationId)?.Conversation;
+        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+        var conversation = Store.ReadChatHeader(conversationId);
         if (conversation is null)
         {
             if (draftGenerationParameters.TryGetValue(conversationId, out var draft)) return draft;
@@ -20,7 +21,7 @@ public sealed partial class DesktopRuntime
             return draftControls.TryGetValue(conversationId, out var controls) && controls.ContainsKey("contextWindow")
                 ? GenerationParameters.Read(JsonSerializer.SerializeToElement(controls)) : new();
         }
-        return conversation.Payload.Element.TryGetProperty("conversationSettings", out var settings) ? GenerationParameters.Read(settings) : new();
+        return GenerationParameters.FromConversation(conversation);
     }
 
     public int? ModelContextOverride(DesktopModelReference model) => ModelContextDefaults.Saved(Settings.Read().Element, model);
@@ -44,7 +45,7 @@ public sealed partial class DesktopRuntime
         parameters.Validate();
         return Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
         {
-            if (Store.ReadSnapshot(conversationId) is null) draftGenerationParameters[conversationId] = parameters;
+            if (Store.ReadChatHeader(conversationId) is null) draftGenerationParameters[conversationId] = parameters;
             else Store.SetConversationGenerationParameters(conversationId, parameters, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             return true;
         }, token);
@@ -58,7 +59,7 @@ public sealed partial class DesktopRuntime
         if (conversationId != null && ReadGenerationParameters(conversationId).ContextWindow is int budget)
             return GenerationParameters.NormalizeContext(budget);
         var model = configuration == null ? null : ContextModel(configuration);
-        if (model == null && conversationId != null && Store.ReadSnapshot(conversationId)?.Conversation.ModelId is string id)
+        if (model == null && conversationId != null && Store.ReadChatHeader(conversationId)?.ModelId is string id)
             model = DesktopModelReference.TryParse(id, out var reference) ? reference : new("", id);
         return ReadGenerationDefaults(model).ContextWindow!.Value;
     }
