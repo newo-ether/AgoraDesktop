@@ -201,7 +201,11 @@ public partial class MainWindow
             this.draw = draw;
             position = initial;
             timer = new FrameTimer(dial, Tick);
-            dial.DetachedFromVisualTree += (_, _) => timer.Stop();
+            dial.DetachedFromVisualTree += (_, _) =>
+            {
+                timer.Stop();
+                CancelAdvance();
+            };
         }
 
         public void WhenSettled(Action action)

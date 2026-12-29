@@ -29,7 +29,7 @@ public partial class MainWindow
         return gregorian;
     }
 
-    private Control TaskScheduleEditor(TaskScheduleDraft draft, Action<bool> validate)
+    private Control TaskScheduleEditor(TaskScheduleDraft draft, Func<bool> current, Action<bool> validate)
     {
         var host = new StackPanel();
         var culture = TaskCalendarCulture();
@@ -37,15 +37,16 @@ public partial class MainWindow
         void Build()
         {
             Button? repeat = null;
+            bool Current() => current() && repeat is { IsLoaded: true };
             repeat = Page.Row("TaskRepeat", Get("Repeat"), draft.Label, RoundedIcons.Repeat, () =>
                 OpenMessageMenu(repeat!, Enum.GetValues<Repeat>().Select(mode =>
                     new WebMenuItem("TaskRepeat" + mode, Get(mode == Repeat.Custom ? "Custom (cron)" : mode.ToString()),
-                        "", () => { draft.Select(mode); Build(); }, Selected: draft.Mode == mode))), compactLabels: false);
+                        "", () => { if (Current()) { draft.Select(mode); Build(); } }, Selected: draft.Mode == mode))), compactLabels: false);
             var rows = new System.Collections.Generic.List<Control> { repeat };
             var error = new TextBlock { Text = Get("Invalid cron expression"), FontSize = 11, LineHeight = 16, Margin = new Thickness(0, 6, 0, 0) };
             error.Bind(TextBlock.ForegroundProperty, error.GetResourceObservable("Error"));
             var toggle = Page.Switch("TaskEnabled", "Run on Schedule", "Pick a schedule first.", RoundedIcons.Timer,
-                () => draft.Enabled, () => draft.Enabled = !draft.Enabled);
+                () => draft.Enabled, () => { if (Current()) draft.Enabled = !draft.Enabled; });
             var nextText = ((Grid)toggle.Content!).Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().Last();
             TextBox? cronInput = null;
             void Validate()
@@ -64,7 +65,7 @@ public partial class MainWindow
                 toggle.IsEnabled = draft.Configured && !invalid && (draft.Enabled || (next is not null && !past));
                 validate(!invalid && (!draft.Enabled || (next is not null && !past)));
             }
-            toggle.Click += (_, _) => Validate();
+            toggle.Click += (_, _) => { if (Current()) Validate(); };
             if (draft.Mode is not (Repeat.Custom or Repeat.Daily))
             {
                 bool week = draft.Mode == Repeat.Weekly, month = draft.Mode == Repeat.Monthly;
@@ -78,21 +79,22 @@ public partial class MainWindow
                 };
                 rows.Add(Page.Row("TaskOn", title, text, RoundedIcons.CalendarMonth, async () =>
                 {
+                    if (!Current()) return;
                     if (week)
                     {
-                        if (await TaskWeekdaysAsync(draft.Days) is not { } days) return;
+                        if (await TaskWeekdaysAsync(draft.Days) is not { } days || !Current()) return;
                         draft.Days = days;
                     }
                     else if (month)
                     {
                         var days = Enumerable.Range(1, 31).Select(day => new TaskOption(day.ToString(), Get("Day %1$d").Replace("%1$d", day.ToString())));
-                        if (await TaskOptionsAsync("Day of Month", days, draft.Date.Day.ToString()) is not { } picked) return;
+                        if (await TaskOptionsAsync("Day of Month", days, draft.Date.Day.ToString()) is not { } picked || !Current()) return;
                         draft.Date = new DateOnly(2000, 1, int.Parse(picked));
                     }
                     else
                     {
                         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.Now, draft.Zone).DateTime);
-                        if (await PickDateAsync(draft.Date, draft.Mode == Repeat.Yearly, today) is not { } date) return;
+                        if (await PickDateAsync(draft.Date, draft.Mode == Repeat.Yearly, today) is not { } date || !Current()) return;
                         draft.Date = date;
                     }
                     Build();
@@ -103,7 +105,7 @@ public partial class MainWindow
                 var field = cronInput = MaterialControls.TextField("TaskCron", draft.Expression);
                 field.FontSize = 13;
                 field.PlaceholderText = Get("min hour day month weekday");
-                field.TextChanging += (_, _) => { draft.Expression = field.Text ?? ""; Validate(); };
+                field.TextChanging += (_, _) => { if (!Current()) return; draft.Expression = field.Text ?? ""; Validate(); };
                 var fields = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { field, error } };
                 rows.Add(Page.IconFieldRow("TaskCronField", RoundedIcons.Code, Get("Custom (cron)"), fields));
             }
@@ -111,7 +113,8 @@ public partial class MainWindow
             {
                 rows.Add(Page.Row("TaskAt", Get("At"), draft.Time.ToString(fullDay ? "HH:mm" : "h:mm tt", culture), RoundedIcons.Schedule, async () =>
                 {
-                    if (await PickTimeAsync(draft.Time, fullDay) is not { } time) return;
+                    if (!Current()) return;
+                    if (await PickTimeAsync(draft.Time, fullDay) is not { } time || !Current()) return;
                     draft.Time = time;
                     draft.Select(draft.Mode);
                     Build();

@@ -163,7 +163,11 @@ public partial class MainWindow
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             int row = (first.Year - firstYear) / 3;
             pages.Show(scroll);
-            Dispatcher.UIThread.Post(() => scroll.Offset = new Vector(0, Math.Max(0, row * 48 - 129)), DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (years && TopLevel.GetTopLevel(scroll) != null)
+                    scroll.Offset = new Vector(0, Math.Max(0, row * 48 - 129));
+            }, DispatcherPriority.Loaded);
         }
 
         void ShowMonth()

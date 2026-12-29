@@ -19,24 +19,19 @@ public partial class MainWindow
     private void EditTask(ScheduledAgentTask? original)
     {
         if (_settingsNavigation is null || _settingsDestination != "tasks") return;
-        string id = original?.Id ?? Guid.NewGuid().ToString("N");
+        var draft = new TaskEditorDraft(original);
         string title = Get(original is null ? "New Task" : "Edit Task");
         var name = MaterialControls.TextField("TaskName", original?.Name);
         name.PlaceholderText = Get("Untitled task");
         name.FontSize = 13;
         name.LineHeight = 19;
         name.LetterSpacing = .25;
-        string prompt = original?.Prompt ?? "";
-        string model = original?.Model ?? "";
-        string? promptId = original?.SystemPromptId;
-        string legacy = original?.SystemPrompt ?? "";
-        var schedule = new TaskScheduleDraft(original);
         var prompts = _runtime.ReadSystemPrompts();
         string? active = _runtime.Settings.Read().Element.TryGetProperty("activeSystemPromptId", out var value) ? value.GetString() : null;
         string global = TaskString("Global Default (%1$s)", prompts.FirstOrDefault(p => p.Id == active)?.Title ?? Get("No system prompt"));
-        string ModelLabel() => model.Length == 0 ? Get("App Default") : _runtime.ReadModelNames().Label(model);
-        string SystemLabel() => prompts.FirstOrDefault(p => p.Id == promptId)?.Title ?? (legacy.Length > 0 ? legacy : global);
-        string PromptLabel() => prompt.Length == 0 ? Get("What should this task do each run?") : prompt;
+        string ModelLabel() => draft.Model.Length == 0 ? Get("App Default") : _runtime.ReadModelNames().Label(draft.Model);
+        string SystemLabel() => prompts.FirstOrDefault(p => p.Id == draft.PromptId)?.Title ?? (draft.LegacyPrompt.Length > 0 ? draft.LegacyPrompt : global);
+        string PromptLabel() => draft.Prompt.Length == 0 ? Get("What should this task do each run?") : draft.Prompt;
         Action? goBack = null;
         var page = new Page(title, () => goBack?.Invoke(), () => ReducedMotion);
         var save = SettingsControls.Action(RoundedIcons.Save, Get("Save"));
@@ -47,23 +42,21 @@ public partial class MainWindow
             VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Children = { run } });
         page.Body.Margin = new Thickness(24, 154, 24, 108);
         bool valid = true, submitting = false, running = false;
-        (string, string, string, string?, string, string, DateOnly, TimeOnly, bool) State() =>
-            (name.Text?.Trim() ?? "", prompt, model, promptId, legacy, schedule.Cron, schedule.Date, schedule.Time, schedule.Enabled);
-        var baseline = State();
-        var persisted = original;
+        bool Current() => _settingsPage == page && !_windowClosed && !_closingRuntime;
         async Task<bool> Discard()
         {
-            if (baseline == State()) return true;
+            if (!Current()) return false;
+            if (!draft.HasChanges(name.Text)) return true;
             return await TaskConfirmAsync("Unsaved changes", Get("You have unsaved changes. Discard them?"), "Discard", "Keep editing");
         }
         goBack = async () =>
         {
-            if (!submitting && await Discard() && _settingsPage == page) NavigateSettings("tasks");
+            if (!submitting && await Discard() && Current()) NavigateSettings("tasks");
         };
         void Refresh()
         {
             page.Heading.Text = string.IsNullOrWhiteSpace(name.Text) ? title : name.Text.Trim();
-            save.IsEnabled = !submitting && valid && !string.IsNullOrWhiteSpace(name.Text) && !string.IsNullOrWhiteSpace(prompt);
+            save.IsEnabled = !submitting && valid && !string.IsNullOrWhiteSpace(name.Text) && !string.IsNullOrWhiteSpace(draft.Prompt);
             run.IsEnabled = save.IsEnabled && !running;
         }
         name.TextChanging += (_, _) => Refresh();
@@ -75,38 +68,45 @@ public partial class MainWindow
             var label = ((Grid)row.Content!).Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().Last();
             label.MaxLines = 3;
             label.TextTrimming = TextTrimming.CharacterEllipsis;
-            row.Click += async (_, _) => { await edit(); label.Text = read(); Refresh(); };
+            row.Click += async (_, _) =>
+            {
+                if (!Current()) return;
+                await edit();
+                if (!Current()) return;
+                label.Text = read();
+                Refresh();
+            };
             return row;
         }
         var promptRow = EditRow("TaskPrompt", "Prompt", RoundedIcons.EditNote, PromptLabel, async () =>
         {
-            var input = MaterialControls.TextField("TaskPromptText", prompt, true);
+            var input = MaterialControls.TextField("TaskPromptText", draft.Prompt, true);
             input.PlaceholderText = Get("What should this task do each run?");
             input.FontSize = 13; input.LineHeight = 19; input.LetterSpacing = .25;
             input.MinLines = 4; input.MaxLines = 12;
             input.MaxHeight = Math.Min(262, Math.Max(110, ClientSize.Height - 250));
             if (await ShowFieldDialogAsync("Prompt", input, () => !string.IsNullOrWhiteSpace(input.Text), "Save"))
-                prompt = input.Text!;
+                draft.Prompt = input.Text!;
         });
         var modelRow = EditRow("TaskModel", "Model", RoundedIcons.Layers, ModelLabel, async () =>
         {
             var names = _runtime.ReadModelNames();
             var choices = _runtime.ReadEnabledModels().Select(m => new TaskOption(m.Prefixed, names.Alias(m), names.ProviderName(m.Provider)))
                 .Prepend(new("", Get("App Default")));
-            model = await TaskOptionsAsync("Model", choices, model) ?? model;
+            draft.Model = await TaskOptionsAsync("Model", choices, draft.Model) ?? draft.Model;
         });
         var systemRow = EditRow("TaskSystemPrompt", "System Prompt", RoundedIcons.Psychology, SystemLabel, async () =>
         {
-            await SystemPromptSelectorAsync(promptId, picked =>
+            await SystemPromptSelectorAsync(draft.PromptId, picked =>
             {
+                if (!Current()) return Task.CompletedTask;
                 prompts = _runtime.ReadSystemPrompts();
-                promptId = picked;
-                legacy = "";
+                draft.SelectPrompt(picked);
                 return Task.CompletedTask;
             });
         });
         page.Body.Children.Add(Page.Group("Details", nameRow, promptRow, modelRow, systemRow));
-        page.Body.Children.Add(TaskScheduleEditor(schedule, ok => { valid = ok; Refresh(); }));
+        page.Body.Children.Add(TaskScheduleEditor(draft.Schedule, Current, ok => { valid = ok; Refresh(); }));
         var history = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         // TaskEditorPage: TaskHistorySkeleton rows stand in until the previews have been read.
         history.Content = TaskHistorySkeletonGroup(ReducedMotion);
@@ -114,7 +114,8 @@ public partial class MainWindow
         AutomationHistory[]? shown = null;
         void RefreshHistory()
         {
-            var log = _runtime.Automation.History.Where(h => h.Kind == "task" && h.SourceId == id).Reverse().ToArray();
+            if (!Current()) return;
+            var log = _runtime.Automation.History.Where(h => h.Kind == "task" && h.SourceId == draft.Id).Reverse().ToArray();
             if (shown is not null && shown.SequenceEqual(log)) return;
             shown = log;
             running = log.FirstOrDefault()?.Status == "claimed";
@@ -128,47 +129,44 @@ public partial class MainWindow
             if (log.Length != 0)
             {
                 try { previews = await Task.Run(() => _runtime.Store.ReadTaskPreviews(log.Select(h => h.ConversationId))); }
-                catch (Exception error) { if (_settingsPage == page) Notice(error.Message); }
-                if (shown != log || _settingsPage != page) return;
+                catch (Exception error) { if (Current() && shown == log) Notice(error.Message); }
+                if (shown != log || !Current()) return;
             }
             var rows = log.Select(h =>
             {
                 var data = previews?.GetValueOrDefault(h.ConversationId);
-                return (Control)TaskHistoryRow(h, data?.Conversation, data?.Preview, Discard);
+                return (Control)TaskHistoryRow(h, data?.Conversation, data?.Preview, Current, Discard);
             }).ToArray();
             history.Content = Page.Group("History", rows.Length > 0 ? rows :
                 [Page.Empty("TaskHistoryEmpty", UiText.Get("No runs yet"), UiText.Get("Run this task to create execution history."), RoundedIcons.History, compactLabels: false)]);
         }
         WhileVisible(history, RefreshHistory);
-        RefreshHistory();
 
         async Task Submit(bool start)
         {
-            if (!save.IsEnabled || _settingsPage != page || (start && running)) return;
+            if (submitting || !save.IsEnabled || !Current() || (start && running)) return;
             submitting = true;
             Refresh();
             try
             {
-                if (start || schedule.Enabled) ResolveTaskModel(model);
-                var task = new ScheduledAgentTask(id, name.Text!.Trim(), prompt, schedule.Cron, schedule.RunAt, model, legacy,
-                    schedule.Zone.Id, schedule.Enabled, NativePayload: original?.NativePayload, SystemPromptId: promptId);
-                persisted = _runtime.Automation.SaveTaskEdit(persisted, task, DateTimeOffset.UtcNow);
-                baseline = State();
+                if (start || draft.Schedule.Enabled) ResolveTaskModel(draft.Model);
+                draft.Save(_runtime.Automation, name.Text);
                 if (!start) NavigateSettings("tasks");
                 else
                 {
-                    if (await _runtime.RunTaskNowAsync(id) is null) Notice(Get("Running…"));
+                    if (await _runtime.RunTaskNowAsync(draft.Id) is null && Current()) Notice(Get("Running…"));
                     RefreshHistory();
                 }
             }
-            catch (Exception error) { Notice(error.Message); }
-            finally { submitting = false; Refresh(); }
+            catch (Exception error) { if (Current()) Notice(error.Message); }
+            finally { submitting = false; if (Current()) Refresh(); }
         }
         save.Click += async (_, _) => await Submit(false);
         run.Click += async (_, _) => await Submit(true);
         _managementParent = "tasks";
         _settingsDestination = "management-editor";
         _settingsPage = page;
+        RefreshHistory();
         _settingsNavigation.Navigate(page, RestoreSettingsFocus);
     }
 
@@ -197,7 +195,8 @@ public partial class MainWindow
         return row;
     }
 
-    private Button TaskHistoryRow(AutomationHistory entry, StoredConversation? conversation, string? preview, Func<Task<bool>> discard)
+    private Button TaskHistoryRow(AutomationHistory entry, StoredConversation? conversation, string? preview,
+        Func<bool> current, Func<Task<bool>> discard)
     {
         var status = entry.Status switch
         {
@@ -210,7 +209,7 @@ public partial class MainWindow
             e.Handled = true;
             OpenMessageMenu(more, [new("DeleteExecution", Get("Delete"), RoundedIcons.Delete, async () =>
             {
-                if (conversation is null) return;
+                if (conversation is null || !current()) return;
                 await DeleteConversationAsync(conversation);
             }, Destructive: true)]);
         };
@@ -219,7 +218,7 @@ public partial class MainWindow
         var title = string.IsNullOrWhiteSpace(conversation?.Title) ? excerpt ?? Get(status) : conversation.Title;
         var row = Page.Row("TaskHistory", title, summary, RoundedIcons.History, async () =>
         {
-            if (conversation is null || !await discard()) return;
+            if (conversation is null || !await discard() || !current()) return;
             CloseSettings();
             await OpenConversationAsync(conversation);
         }, conversation is not null && entry.Status != "claimed" ? more : null, compactLabels: false);

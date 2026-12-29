@@ -37,12 +37,37 @@ internal sealed partial class WindowTests
             {
                 var test = new WindowTests(host, provider);
                 await test.UntilAsync(() => test.Lookup<Button>("ToolsButton") is { Bounds.Height: > 0 }, "composer ready");
+                test.CheckTaskDraft(runtime.Automation);
                 await test.TaskDateAsync();
                 await test.TaskTimeAsync(reduced);
             }
             finally { host.Close(); }
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    private void CheckTaskDraft(AutomationStore store)
+    {
+        var original = store.SaveTaskEdit(null, new("draft", "Example", "first", "0 9 * * *", null, "",
+            "legacy prompt", TimeZoneInfo.Local.Id, NativePayload: "{}"), DateTimeOffset.UtcNow);
+        var editor = new TaskEditorDraft(original);
+        var stale = new TaskEditorDraft(original);
+        Check(!editor.HasChanges(" Example "), "Opening a task preserves the normalized name");
+        editor.Prompt = "second";
+        editor.SelectPrompt("selected");
+        Check(editor.HasChanges("Example"), "Prompt edits require discard confirmation");
+        editor.Save(store, "Example");
+        editor.Schedule.Time = new TimeOnly(10, 15);
+        editor.Save(store, "Example");
+        var saved = store.Tasks.Single();
+        Check(saved.Revision == original.Revision + 2 && saved.Cron == "15 10 * * *" &&
+            saved.SystemPrompt == "" && saved.SystemPromptId == "selected" && saved.NativePayload == "{}" &&
+            !editor.HasChanges("Example"), "Repeated task saves advance the revision and preserve native payloads");
+        bool rejected = false;
+        try { stale.Save(store, "Outdated"); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && stale.HasChanges("Outdated") && store.Tasks.Single() == saved,
+            "A rejected edit keeps its unsaved draft and the latest persisted task");
     }
 
     private async Task TaskDateAsync()
