@@ -260,7 +260,7 @@ public partial class MainWindow
             RenderGraph();
             var mount = _freshMountCompletion;
             if (!mount.IsCompleted) await mount;
-            if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return;
+            if (!CurrentPage(id, epoch) || version != _reloadVersion) return;
             _loadingConversation = false;
             UpdateCommands();
             if (data.Graph?.Conversation is { HasUnreadGeneration: true } seen && seen.Id == _conversationId)
@@ -303,16 +303,16 @@ public partial class MainWindow
         bool stop = ShouldStop;
         bool waiting = _composerSends.Pending(_draftOwner)?.Waiting == true;
         bool submitting = ComposerLocked || _stoppingChats.Contains(_conversationId) || _selectingModel;
-        bool ready = !ConversationSwitching && _branchVisual is null && !_loadingConversation;
+        bool ready = !_closingRuntime && !ConversationSwitching && _branchVisual is null && !_loadingConversation;
         bool valid = !_composerDraft.Attachments.Any(item => item.State is not ("processing" or "ready"));
         bool enabled = ready && (waiting || !submitting && (stop || valid && _configuration is not null &&
             (!EmptyComposer || HasQueuedMessages)));
         ModelButton.IsEnabled = ready && !submitting;
         // Admission owns a frozen revision. Let the user prepare the next draft while it settles.
-        DraftInput.IsReadOnly = !ready || _closingRuntime;
+        DraftInput.IsReadOnly = !ready;
         AttachButton.IsEnabled = ready && !ComposerLocked;
         var send = ResolveSendButton(submitting, waiting, stop, enabled, ready && !submitting && !waiting);
-        SendButton.IsEnabled = send.Actionable;
+        SendButton.IsEnabled = !_closingRuntime && send.Actionable;
         UpdateComposerVisuals(submitting, waiting, stop, send);
         UpdateVoiceActions(ready && !submitting && !waiting, send);
     }
@@ -562,10 +562,14 @@ public partial class MainWindow
         try
         {
             Release(DetachRuntimeObservers);
+            Release(CancelFreshMount);
             Release(CancelBranchDisplay);
             Release(DetachQueue);
             Release(CloseRemoteSettings);
             Release(StopVoiceSession);
+            Release(UpdateCommands);
+            try { await _archiveActivity.CloseAsync(); }
+            catch (Exception error) { failures.Add(error.GetType().Name); }
             Release(DisposePeerSync);
             if (_remoteServer != null) await Drain(_remoteServer);
             await Drain(_runtime);

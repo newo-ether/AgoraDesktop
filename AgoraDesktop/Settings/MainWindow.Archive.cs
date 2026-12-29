@@ -15,20 +15,36 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private readonly ArchiveActivity _archiveActivity = new();
+
+    private bool CanPickArchive => !_windowClosed && !_closingRuntime && !_backupPicking &&
+        _settingsDestination == "data" && _pageDialog == null;
+
+    private Task<string?> ShowArchiveDialogAsync(WebPageDialog dialog, Control focus) =>
+        _archiveActivity.ShowAsync(dialog, () => OpenPageDialogAsync(dialog, focus));
+
     private async Task ImportArchivePickerAsync()
     {
+        if (!CanPickArchive) return;
+        _backupPicking = true;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             { Title = UiText.Get("Import") + " .agora", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType(UiText.Get("Agora archive")) { Patterns = ["*.agora"] }] });
             if (files.Count == 0) return;
-            string path = files[0].TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a downloaded local archive."));
+            using var file = files[0];
+            if (_windowClosed || _closingRuntime) return;
+            string path = file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a downloaded local archive."));
             await ImportArchiveDialogAsync(path);
         }
         catch (Exception error) { Notice(UiText.Detail(UiText.Get("Import failed"), error.Message)); }
+        finally { _backupPicking = false; }
     }
 
-    private async Task ImportArchiveDialogAsync(string path)
+    internal Task ImportArchiveDialogAsync(string path) =>
+        _archiveActivity.RunAsync(() => ImportArchiveAsync(path));
+
+    private async Task ImportArchiveAsync(string path)
     {
         NativeArchive? archive = null;
         NativeArchivePreview? preview = null;
@@ -42,7 +58,7 @@ public partial class MainWindow
         catch { archive?.Dispose(); throw; }
         using (archive)
         {
-            if (archive is null || preview is null) return;
+            if (archive is null || preview is null || _windowClosed || _closingRuntime) return;
             var dialog = new WebPageDialog(UiText.Get("Import") + " .agora", ReducedMotion);
             dialog.Section.Children.Add(ArchiveText(Path.GetFileName(path)));
             if (archive.Categories.Contains("conversations"))
@@ -72,11 +88,12 @@ public partial class MainWindow
             import.IsEnabled = decisions.Count > 0;
             cancel.Click += (_, _) => dialog.Dismiss(); import.Click += (_, _) => dialog.Dismiss("import");
             dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(import); dialog.Section.Children.Add(dialog.Footer);
-            string? choice = await OpenPageDialogAsync(dialog, dialog);
-            if (choice is null) return;
+            string? choice = await ShowArchiveDialogAsync(dialog, dialog);
+            if (choice != "import") return;
             NativeArchiveResult? result = null;
             await ArchiveProgressAsync(UiText.Get("Importing…"), async () => result = await _runtime.ImportArchiveAsync(archive,
                 new(Strategy("conversations"), Strategy("memories"), Strategy("system_prompts"), Strategy("settings"))));
+            if (_windowClosed || _closingRuntime) return;
             if (Strategy("conversations") != NativeImportStrategy.Skip) SelectConversation(null);
             ApplyAppearance();
             await ReloadAsync();
@@ -103,22 +120,28 @@ public partial class MainWindow
 
     private async Task ExportArchivePickerAsync()
     {
+        if (!CanPickArchive) return;
+        _backupPicking = true;
         try
         {
             var selection = await ExportArchiveCategoriesAsync();
-            if (selection is null) return;
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            if (selection is null || _windowClosed || _closingRuntime) return;
+            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = UiText.Get("Export") + " .agora", SuggestedFileName = "Agora_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".agora", DefaultExtension = "agora",
                 FileTypeChoices = [new FilePickerFileType(UiText.Get("Agora archive")) { Patterns = ["*.agora"] }]
             });
-            if (file is null) return;
+            if (file is null || _windowClosed || _closingRuntime) return;
             string path = file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a local destination."));
-            NativeArchiveResult? result = null;
-            await ArchiveProgressAsync(UiText.Get("Exporting…"), async () => result = await _runtime.ExportArchiveAsync(path, selection));
-            await ArchiveResultAsync(UiText.Get("Export complete"), result!);
+            await _archiveActivity.RunAsync(async () =>
+            {
+                NativeArchiveResult? result = null;
+                await ArchiveProgressAsync(UiText.Get("Exporting…"), async () => result = await _runtime.ExportArchiveAsync(path, selection));
+                await ArchiveResultAsync(UiText.Get("Export complete"), result!);
+            });
         }
         catch (Exception error) { Notice(UiText.Detail(UiText.Get("Export failed"), error.Message)); }
+        finally { _backupPicking = false; }
     }
 
     private async Task<NativeExportSelection?> ExportArchiveCategoriesAsync()
@@ -134,7 +157,7 @@ public partial class MainWindow
         conversations.IsCheckedChanged += (_, _) => Update(); memories.IsCheckedChanged += (_, _) => Update(); prompts.IsCheckedChanged += (_, _) => Update(); settings.IsCheckedChanged += (_, _) => Update();
         cancel.Click += (_, _) => dialog.Dismiss(); next.Click += (_, _) => dialog.Dismiss("export");
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(next); dialog.Section.Children.Add(dialog.Footer);
-        return await OpenPageDialogAsync(dialog, cancel) is null ? null : new(conversations.IsChecked == true, memories.IsChecked == true, prompts.IsChecked == true, settings.IsChecked == true);
+        return await ShowArchiveDialogAsync(dialog, cancel) is null ? null : new(conversations.IsChecked == true, memories.IsChecked == true, prompts.IsChecked == true, settings.IsChecked == true);
     }
 
     private async Task ArchiveProgressAsync(string title, Func<Task> operation)
@@ -143,9 +166,13 @@ public partial class MainWindow
         var spinner = new WebCircularProgress(40, 4, ReducedMotion) { Margin = new Thickness(0, 8, 0, 8), HorizontalAlignment = HorizontalAlignment.Center };
         spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         dialog.Section.Children.Add(spinner);
-        var shown = OpenPageDialogAsync(dialog, dialog);
+        var shown = ShowArchiveDialogAsync(dialog, dialog);
         try { await operation(); }
-        finally { dialog.CanDismiss = true; dialog.Dismiss(); await shown; }
+        finally
+        {
+            if (!shown.IsCompleted) { dialog.CanDismiss = true; dialog.Dismiss(); }
+            await shown;
+        }
     }
 
     private async Task ArchiveResultAsync(string title, NativeArchiveResult result)
@@ -158,7 +185,7 @@ public partial class MainWindow
         foreach (string warning in result.Warnings) dialog.Section.Children.Add(ArchiveText(warning));
         var close = MaterialControls.DialogAction("Close", "CloseArchiveResult"); close.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(close); dialog.Section.Children.Add(dialog.Footer);
-        await OpenPageDialogAsync(dialog, dialog);
+        await ShowArchiveDialogAsync(dialog, dialog);
     }
 
     private static TextBlock ArchiveText(string text) => new()

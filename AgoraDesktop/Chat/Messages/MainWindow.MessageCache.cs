@@ -49,6 +49,7 @@ public partial class MainWindow
     private void StartFreshMount(StoredMessage[] rows, StoredMessage? newestUser, bool generating, bool sent)
     {
         CancelFreshMount();
+        if (_windowClosed || _closingRuntime) return;
         var state = new FreshMountState
         {
             Rows = rows, NewestUser = newestUser, Generating = generating, Sent = sent,
@@ -62,7 +63,7 @@ public partial class MainWindow
 
     private void ContinueFreshMount(FreshMountState state)
     {
-        if (state.Cancelled || _windowClosed)
+        if (state.Cancelled || _windowClosed || _closingRuntime)
         {
             state.Done.TrySetResult(false);
             return;

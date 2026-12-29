@@ -22,9 +22,8 @@ public partial class MainWindow
 {
     private async Task PickExternalHistoryAsync(bool claude)
     {
-        if (_backupPicking) return;
+        if (!CanPickArchive) return;
         _backupPicking = true;
-        ExternalHistory? history = null;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -33,10 +32,23 @@ public partial class MainWindow
                 FileTypeFilter = [new FilePickerFileType("ZIP / JSON") { Patterns = ["*.zip", "*.json"] }]
             });
             if (files.Count == 0) return;
-            var path = files[0].TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a downloaded local archive."));
+            using var file = files[0];
+            if (_windowClosed || _closingRuntime) return;
+            var path = file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a downloaded local archive."));
+            await _archiveActivity.RunAsync(() => ImportExternalHistoryAsync(path, claude));
+        }
+        catch (Exception error) { Notice(Get("Import failed") + " · " + Get(error.Message)); }
+        finally { _backupPicking = false; }
+    }
+
+    private async Task ImportExternalHistoryAsync(string path, bool claude)
+    {
+        ExternalHistory? history = null;
+        try
+        {
             await ArchiveProgressAsync(Get("Loading…"), async () =>
                 history = await Task.Run(() => ExternalHistory.PrepareAsync(path, claude, Path.Combine(_runtime.Paths.Root, "archive-work"))));
-            if (history is null) return;
+            if (history is null || _windowClosed || _closingRuntime) return;
             var preview = new WebPageDialog(Get("Import Preview"), ReducedMotion);
             preview.Section.Children.Add(ArchiveText(Path.GetFileName(path)));
             preview.Section.Children.Add(ArchiveText(Get("Conversations") + "   " + history.Conversations));
@@ -49,20 +61,19 @@ public partial class MainWindow
             import.Click += (_, _) => preview.Dismiss("import");
             preview.Footer.Children.Add(cancel); preview.Footer.Children.Add(import);
             preview.Section.Children.Add(preview.Footer);
-            if (await OpenPageDialogAsync(preview, preview) != "import") return;
+            if (await ShowArchiveDialogAsync(preview, preview) != "import") return;
             NativeArchiveResult? result = null;
             await ArchiveProgressAsync(Get("Importing…"), async () =>
             {
                 using var archive = await Task.Run(() => new NativeArchive(history.Path));
                 result = await _runtime.ImportArchiveAsync(archive, new NativeImportSelection());
             });
+            if (_windowClosed || _closingRuntime) return;
             await ReloadAsync();
             await ArchiveResultAsync(Get("Import Successful"), result!);
         }
-        catch (Exception error) { Notice(Get("Import failed") + " · " + Get(error.Message)); }
         finally
         {
-            _backupPicking = false;
             try { history?.Dispose(); }
             catch (IOException error) { Notice(error.Message); }
         }
@@ -258,20 +269,20 @@ public partial class MainWindow
             _backupPicking = true;
             try
             {
-                await ArchiveProgressAsync(Get("Deleting…"), async () =>
+                await _archiveActivity.RunAsync(() => ArchiveProgressAsync(Get("Deleting…"), async () =>
                 {
                     foreach (var row in pending)
                     {
                         await DeleteChatAndDraftsAsync(row.Chat);
                         selected.Remove(row.Chat.Id);
                     }
-                });
+                }));
             }
             catch (Exception error) { Notice(error.Message); }
             finally
             {
                 _backupPicking = false;
-                try { await ReloadAsync(); await Load(); }
+                try { if (!_closingRuntime && !_windowClosed) { await ReloadAsync(); await Load(); } }
                 catch (Exception error) { Notice(error.Message); }
             }
         };

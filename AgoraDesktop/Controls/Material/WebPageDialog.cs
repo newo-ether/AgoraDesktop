@@ -20,6 +20,7 @@ public class WebPageDialog : Grid
     private readonly MaterialDialogMotion _motion;
     protected readonly bool _reduced;
     private readonly TaskCompletionSource<string?> _completion = new();
+    private string? _dismissResult;
     protected bool IsClosing { get; private set; }
     public Task<string?> Completion => _completion.Task;
     public bool CanDismiss { get; set; } = true;
@@ -67,9 +68,19 @@ public class WebPageDialog : Grid
     {
         if (IsClosing || !CanDismiss) return;
         IsClosing = true;
+        _dismissResult = result;
         Section.IsHitTestVisible = false;
         Focus();
         Animate(true, () => _completion.TrySetResult(result));
+    }
+
+    // Exit cannot depend on another animation frame. Preserve a decision
+    // already made by the user, even during the 150 ms closing transition.
+    internal void FinishForExit()
+    {
+        IsClosing = true;
+        _motion.Stop();
+        _completion.TrySetResult(_dismissResult);
     }
 
     protected virtual void Animate(bool closing, Action? finish = null) => _motion.Animate(closing, finish);

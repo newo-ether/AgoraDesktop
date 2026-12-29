@@ -57,13 +57,29 @@ internal sealed partial class WindowTests
             window.Show();
             try
             {
-                await new WindowTests(window, provider).ExerciseBranchAdmissionAsync(runtime);
+                var test = new WindowTests(window, provider);
+                await test.ExerciseBranchAdmissionAsync(runtime);
                 await CheckVisionOwnershipAsync(window);
+                var archive = Path.Combine(directory.FullName, "branch.agora");
+                await runtime.ExportArchiveAsync(archive, new(true, false, false));
+                var preview = window.ImportArchiveDialogAsync(archive);
+                await test.UntilAsync(() => test.Lookup<Button>("CancelArchiveImport") is { IsLoaded: true }, "Archive preview available");
+                test.Click("CancelArchiveImport");
+                await preview.WaitAsync(Limit);
+                using (var exclusive = File.Open(archive, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    Check(exclusive.Length > 0, "Cancelling the preview releases the archive");
+                var confirmed = window.ImportArchiveDialogAsync(archive);
+                await test.UntilAsync(() => test.Lookup<Button>("ConfirmArchiveImport") is { IsLoaded: true }, "Archive can reopen after cancellation");
+                test.Click("ConfirmArchiveImport");
                 remote.Reenter = window.CloseRuntimeAsync;
                 var close = window.CloseRuntimeAsync();
-                Check(ReferenceEquals(close, remote.Reentered) && ReferenceEquals(close, window.CloseRuntimeAsync()),
-                    "reentrant and repeated exit await one shutdown");
+                Check(ReferenceEquals(close, window.CloseRuntimeAsync()), "repeated exit awaits one shutdown");
+                Check(!test.Find<Button>("SendButton").IsEnabled && test.Find<TextBox>("DraftInput").IsReadOnly,
+                    "shutdown locks the composer while awaiting archive completion");
                 await close.WaitAsync(Limit);
+                await confirmed.WaitAsync(Limit);
+                Check(ReferenceEquals(close, remote.Reentered), "reentrant exit waits for the confirmed archive operation");
+                using (File.Open(archive, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
                 bool closed = false;
                 try { runtime.Host.OpenConversation("parent"); }
                 catch (ObjectDisposedException) { closed = true; }
