@@ -17,7 +17,6 @@ internal sealed partial class WindowTests
         var original = service.Status;
         int reads = service.Reads, commands = service.Commands, detaches = 0, exits = 0;
         button.DetachedFromVisualTree += (_, _) => detaches++;
-        button.PointerExited += (_, _) => exits++;
         button.BringIntoView();
         Check(button.Focus(), "Refresh accepts keyboard focus");
         Point Center() => button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
@@ -35,6 +34,12 @@ internal sealed partial class WindowTests
         var pointer = new Pointer(91, PointerType.Mouse, true);
         button.RaiseEvent(new PointerEventArgs(InputElement.PointerEnteredEvent, button, pointer, window,
             point, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None));
+        // Scrolling to the button can move it away from the desktop mouse before our
+        // test pointer arrives. Measure exits during this pointer's refresh only.
+        button.PointerExited += (_, args) =>
+        {
+            if (ReferenceEquals(args.Pointer, pointer)) exits++;
+        };
         void CheckHover(string label)
         {
             Check(detaches == 0 && exits == 0 && button.IsPointerOver && Hits(point) &&
