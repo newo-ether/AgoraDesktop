@@ -13,8 +13,7 @@ namespace AgoraDesktop;
 public sealed partial class MarkdownView
 {
     private LinkReferenceDefinition[] _publishedDefinitions = [];
-    private readonly HashSet<ScrollViewer> _horizontalOwners = [];
-    private TaskCompletionSource? _horizontalWake;
+    private readonly MarkdownHorizontalGestures _horizontal = new();
 
     private static bool MetadataOnly(Block block, LinkReferenceDefinition[] metadata)
     {
@@ -47,17 +46,41 @@ public sealed partial class MarkdownView
         return CountBreaks(source, start, end);
     }
 
-    // Keep the measured tree during a horizontal gesture. Input can still replace
-    // a pending parse, but only the newest result is published after the last owner.
-    private void TrackHorizontalInteraction(ScrollViewer viewport)
+    private void TrackHorizontalInteraction(ScrollViewer viewport) =>
+        _horizontal.Track(viewport, () => _streaming);
+}
+
+// The parse loop is the sole waiter. Each viewport holds its own gesture,
+// and detaching the entire presenter always releases the publication barrier.
+internal sealed class MarkdownHorizontalGestures
+{
+    private readonly HashSet<ScrollViewer> owners = [];
+    private TaskCompletionSource? wake;
+    public bool Active => owners.Count != 0;
+    public void Invalidate() => wake?.TrySetResult();
+
+    public void Detach()
+    {
+        owners.Clear();
+        Invalidate();
+    }
+
+    public async Task WaitAsync()
+    {
+        if (!Active) return;
+        wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try { await wake.Task; }
+        finally { wake = null; }
+    }
+
+    public void Track(ScrollViewer viewport, Func<bool> streaming)
     {
         bool pressed = false;
         DispatcherTimer? idle = null;
         void Release()
         {
             idle?.Stop();
-            if (_horizontalOwners.Remove(viewport) && _horizontalOwners.Count == 0)
-                _horizontalWake?.TrySetResult();
+            if (owners.Remove(viewport) && !Active) Invalidate();
         }
         viewport.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
@@ -73,9 +96,9 @@ public sealed partial class MarkdownView
         viewport.DetachedFromVisualTree += (_, _) => EndPress();
         viewport.ScrollChanged += (_, e) =>
         {
-            if (!_streaming || e.Source != viewport || e.OffsetDelta.X == 0 ||
+            if (TopLevel.GetTopLevel(viewport) == null || !streaming() || e.Source != viewport || e.OffsetDelta.X == 0 ||
                 viewport.Extent.Width <= viewport.Viewport.Width) return;
-            _horizontalOwners.Add(viewport);
+            owners.Add(viewport);
             if (idle == null)
             {
                 idle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };

@@ -36,8 +36,9 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                 {
                     if (active != null && !active.StillEnabled())
                     {
-                        await active.DisposeAsync();
+                        var previous = active;
                         active = null;
+                        await previous.DisposeAsync();
                     }
                     active ??= TryStart(runtime);
                 } while (await timer.WaitForNextTickAsync(stop));
@@ -48,9 +49,12 @@ public sealed class FiloRemoteServer : IAsyncDisposable
 
         public async ValueTask DisposeAsync()
         {
-            await stop.CancelAsync();
-            await monitor;
-            stop.Dispose();
+            try { await stop.CancelAsync(); }
+            finally
+            {
+                try { await monitor; }
+                finally { stop.Dispose(); }
+            }
         }
     }
 
@@ -144,7 +148,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                 byte[] data;
                 try
                 {
-                    var result = await session.DispatchAsync(json.RootElement, token);
+                    var result = await session.DispatchAsync(json.RootElement, token, StillEnabled);
                     data = JsonSerializer.SerializeToUtf8Bytes(result, JsonSerializerOptions.Web);
                 }
                 catch (Exception) { data = "{\"refused\":true}"u8.ToArray(); }
@@ -170,10 +174,16 @@ public sealed class FiloRemoteServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await lifetime.CancelAsync();
-        await Task.WhenAll(listeners);
-        session.Dispose();
-        lifetime.Dispose();
-        CryptographicOperations.ZeroMemory(key);
+        try { await lifetime.CancelAsync(); }
+        finally
+        {
+            try { await Task.WhenAll(listeners); }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+                session.Dispose();
+                lifetime.Dispose();
+            }
+        }
     }
 }

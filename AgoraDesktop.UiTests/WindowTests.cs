@@ -115,6 +115,16 @@ public sealed class TestApplication : Application
                     desktop.Shutdown(0);
                     return;
                 }
+                if (Environment.GetCommandLineArgs().Contains("--markdown-parity"))
+                {
+                    await WindowTests.CheckSelectionFillAsync();
+                    await WindowTests.CheckFormulaAndScrollAsync();
+                    await WindowTests.CheckMarkdownEdgesAsync();
+                    await WindowTests.CheckMarkdownParityAsync();
+                    await WindowTests.CheckMarkdownMediaAsync();
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--chat-history"))
                 {
                     await WindowTests.CheckMessageVirtualizationAsync(desktop);

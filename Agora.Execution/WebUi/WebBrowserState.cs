@@ -88,6 +88,7 @@ internal sealed partial class WebBrowserSession
 
     private HashSet<string> activeChildren = [];
     private Func<ComposerDraft, Task>? emitComposer;
+    private string? displayedRun;
 
     private async Task RefreshAsync()
     {
@@ -104,6 +105,7 @@ internal sealed partial class WebBrowserSession
         var config = models.Configuration;
         var queue = graph == null ? [] : await runtime.Host.OpenConversation(Target).ReadQueueAsync();
         bool stopping = graph?.Runs.Any(run => run.StopRequestedAt != null && run.EndedAt == null) == true;
+        var stopRequestId = graph?.Runs.FirstOrDefault(run => run.IsLive)?.Id;
         bool modelValid = config != null;
         var modelId = models.Selected?.Reference.Prefixed ?? "";
         var choices = models.Choices.ToDictionary(choice => choice.Reference.Prefixed, choice => choice.Label);
@@ -116,10 +118,11 @@ internal sealed partial class WebBrowserSession
         emitComposer = draft => EmitAsync(new
         {
             type = "composer", conversationId, seq, phase = "IDLE", acceptedVersion, draft.Text, editRevision, actionId,
-            modelValid, generating, stopping, modelId, models = choices, queue, attachments = draft.Attachments.Select(Attachment),
+            modelValid, generating, stopping, stopRequestId, modelId, models = choices, queue, attachments = draft.Attachments.Select(Attachment),
             controls, advanced, compact, systemPrompt, newChatSync = BrowserSyncChoice(draft), sandboxAttachments = false
         });
         await emitComposer(runtime.ReadComposerDraft(Owner));
+        displayedRun = stopRequestId;
         if (graph != null)
         {
             await EmitAsync(new { type = "path", conversationId, seq, generating, messages = PathEntries(graph) });

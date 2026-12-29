@@ -14,15 +14,22 @@ public sealed class WebUiTests
 {
     private const string Password = "fixture-only-123";
     private const string SampleKey = "sk-local-not-a-real-key";
-    private sealed class FakeProvider : HttpMessageHandler
+    private sealed class FakeProvider(bool waitForStop = false) : HttpMessageHandler
     {
         public int Count;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref Count);
+            if (waitForStop) return HoldAsync(cancellationToken);
             const string body = """{"choices":[{"delta":{"content":"Synthetic **answer**: \\(x+1\\)"},"finish_reason":"stop"}]}""";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new StringContent("data: " + body + "\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream") });
+        }
+
+        private static async Task<HttpResponseMessage> HoldAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
         }
     }
 
@@ -218,10 +225,12 @@ public sealed class WebUiTests
         Assert.Contains(".code-header .code-copy{color:var(--md-primary)}", css);
     }
 
-    [Fact]
-    public async Task WebUiAuthenticatedChatUsesDesktopModelsAndScopesBrowserAttachments()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WebUiAuthenticatedChatUsesDesktopModelsAndScopesBrowserAttachments(bool exerciseStop)
     {
-        var handler = new FakeProvider();
+        var handler = new FakeProvider(exerciseStop);
         using var provider = new HttpClient(handler);
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), provider);
         runtime.SetProviderKey("OpenAI", SampleKey);
@@ -267,6 +276,27 @@ public sealed class WebUiTests
         var composer = await Read("composer");
         Assert.Equal("OpenAI:qwendemo", composer.GetProperty("modelId").GetString());
         Assert.True(composer.GetProperty("modelValid").GetBoolean());
+        if (exerciseStop)
+        {
+            await Send(new { type = "send", text = "first", seq = 0, actionId = 1 });
+            var first = await Read("composer", frame => frame.GetProperty("stopRequestId").ValueKind == JsonValueKind.String);
+            var chat = first.GetProperty("conversationId").GetString();
+            var previous = first.GetProperty("stopRequestId").GetString();
+            await Send(new { type = "stop", seq = 0 });
+            await Read("composer", frame => !frame.GetProperty("generating").GetBoolean());
+
+            await Send(new { type = "send", text = "next", seq = 0, actionId = 2 });
+            var secondRun = await Read("composer", frame => frame.GetProperty("stopRequestId").ValueKind == JsonValueKind.String);
+            var current = secondRun.GetProperty("stopRequestId").GetString();
+            Assert.NotEqual(previous, current);
+            await Send(new { type = "stop", seq = 0, conversationId = chat, requestId = previous, actionId = 999 });
+            await Send(new { type = "stop", seq = 0, conversationId = "old chat", requestId = current, actionId = 999 });
+            await Send(new { type = "stop", seq = 0, conversationId = chat, requestId = current, actionId = 3 });
+            var stopped = await Read("composer", frame => !frame.GetProperty("generating").GetBoolean());
+            Assert.Equal(3, stopped.GetProperty("actionId").GetInt64());
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
+            return;
+        }
         var attachment = new ByteArrayContent("fixture text"u8.ToArray());
         attachment.Headers.ContentType = new("application/octet-stream");
         string path = $"api/attachments/{connection}?seq=0&uploadId=42&name=fixture.txt";
@@ -322,6 +352,7 @@ public sealed class WebUiTests
         await Decide(5, next.GetProperty("items")[0].GetProperty("id").GetString()!, false);
         Assert.False(await second);
         await Send(new { type = "open", seq = 2 });
+        await Send(new { type = "stop", seq = 2, conversationId = id, actionId = 999 });
         await Send(new { type = "send", text = "stale", seq = 0, actionId = 6 });
         await Send(new { type = "search", revision = 1, text = "Synthetic", connectionId = connection });
         Assert.Equal(id, (await Read("search", frame => !frame.GetProperty("searching").GetBoolean()))

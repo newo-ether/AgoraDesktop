@@ -89,8 +89,9 @@ internal sealed partial class FiloSession : IDisposable
         };
     }
 
-    internal async Task<object> DispatchAsync(JsonElement command, CancellationToken token)
+    internal async Task<object> DispatchAsync(JsonElement command, CancellationToken token, Func<bool>? stillEnabled = null)
     {
+        token.ThrowIfCancellationRequested();
         var op = Text(command, "op");
         var cursor = Text(command, "cursor");
         if (op == "info")
@@ -132,9 +133,21 @@ internal sealed partial class FiloSession : IDisposable
         await mutations.WaitAsync(token);
         try
         {
+            // Authorization may have changed while another client held the
+            // mutation gate. Recheck before reading any upload or mutating state.
+            void CheckOwner()
+            {
+                token.ThrowIfCancellationRequested();
+                if (stillEnabled != null && !stillEnabled()) throw new UnauthorizedAccessException();
+            }
+            CheckOwner();
             using var files = op is "create-files" or "send-files"
                 ? await FiloUploads.OpenAsync(command, uploadDirectory, token) : null;
-            if (files != null) op = op == "create-files" ? "create" : "send";
+            if (files != null)
+            {
+                CheckOwner();
+                op = op == "create-files" ? "create" : "send";
+            }
             else if (command.TryGetProperty("uploadIds", out _)) throw new InvalidDataException();
             var graph = op == "create" ? null : Existing();
             if (op == "answer") return await AnswerAsync(graph!, command);
@@ -168,7 +181,7 @@ internal sealed partial class FiloSession : IDisposable
                 var compact = runtime.CompactConfiguration(config, options.Model, options.PreserveSystemPrompt);
                 token.ThrowIfCancellationRequested();
                 var run = await runtime.CompactAsync(id, compact, options.RetainCount, options.Prompt, options.PreserveSystemPrompt);
-                if (run == null || !await run.Acceptance) throw new InvalidOperationException();
+                await ExecutionRun.RequireAdmissionAsync(run);
                 return new { accepted = true };
             }
             if (op is not ("send" or "create")) throw new InvalidOperationException();
@@ -181,7 +194,7 @@ internal sealed partial class FiloSession : IDisposable
                 // never start a second conversation for the same draft.
                 var bytes = System.Text.Encoding.UTF8.GetBytes("filo-create/" + client);
                 id = new Guid(System.Security.Cryptography.SHA256.HashData(bytes).AsSpan(0, 16)).ToString("N");
-                if (runtime.Store.ReadSnapshot(id) != null) throw new InvalidOperationException();
+                if (runtime.Store.ReadChatHeader(id) != null) throw new InvalidOperationException();
             }
             if (graph?.Messages.Any(m => m.Role == StoredMessageRole.User &&
                 Text(m.Payload.Element, "filoClientId") == client) == true) throw new InvalidOperationException();
@@ -216,7 +229,7 @@ public sealed partial class DesktopRuntime
                 {
                     if (!existing || string.IsNullOrEmpty(receipt.QueueId)) throw new InvalidOperationException();
                 }
-                else if (receipt.Run == null || !await receipt.Run.Acceptance) throw new InvalidOperationException();
+                else await ExecutionRun.RequireAdmissionAsync(receipt.Run);
                 return receipt;
             }
             finally { Store.EndRemotePreparation(staged); }

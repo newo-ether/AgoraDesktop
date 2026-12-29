@@ -57,7 +57,7 @@ public sealed partial class MarkdownView
             _fading.Remove(text);
         }
         LayoutUpdated -= FirstPaint;
-        if (_fading.Count == 0) { _fadeClock.Stop(); return; }
+        if (_fading.Count == 0 || TopLevel.GetTopLevel(this) == null) { _fadeClock.Stop(); return; }
         // Preserve retained masks until the new line metrics are ready.
         LayoutUpdated += FirstPaint;
         _fadeClock.Start();

@@ -53,8 +53,8 @@ internal sealed partial class FiloSession
                 var run = action == "edit"
                     ? await runtime.EditMessageAsync(id, target, Text(command, "text")!, config!, CancellationToken.None, version)
                     : await runtime.RegenerateAsync(id, target, config!, CancellationToken.None, version);
-                if (run == null || !await run.Acceptance) throw new InvalidOperationException();
-                return new { accepted = true, turnId = run.Identity.RunId };
+                var accepted = await ExecutionRun.RequireAdmissionAsync(run);
+                return new { accepted = true, turnId = accepted.Identity.RunId };
             case "delete" when grant.Delete:
                 if (await runtime.DeleteBranchAsync(id, anchor, graph.MessageSelections, token, version))
                     return new { accepted = true };

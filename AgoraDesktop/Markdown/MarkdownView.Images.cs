@@ -123,10 +123,11 @@ internal sealed class MarkdownImageSlot : Decorator
     {
         _button.Focusable = _button.IsHitTestVisible = false;
         AutomationProperties.SetName(_button, _label);
-        _preview = new WebAttachmentImage("", _media.Root, false, _media.ReducedMotion, toolPreview: true,
+        var preview = _preview = new WebAttachmentImage("", _media.Root, false, _media.ReducedMotion, toolPreview: true,
             squareCrop: true, snapshot: () => _media.Load(_ordinal, _destination));
         _preview.Completed += success =>
         {
+            if (!ReferenceEquals(preview, _preview)) return;
             AutomationProperties.SetName(_button, success ? _label : UiText.Get("Retry"));
             _button.Focusable = _button.IsHitTestVisible = true;
         };

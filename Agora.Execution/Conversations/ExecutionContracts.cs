@@ -85,6 +85,17 @@ public sealed class ExecutionRun
         catch (Exception error) { return new(null, error); }
     }
 
+    // Socket commands return once the local runtime owns durable input. A
+    // disconnect stops the wait, while the runtime still owns settlement.
+    internal static async Task<ExecutionRun> RequireAdmissionAsync(ExecutionRun? run, CancellationToken display = default)
+    {
+        if (run == null) throw new InvalidOperationException("Generation was not started.");
+        _ = run.ObserveCompletionAsync();
+        if (!await run.Acceptance.WaitAsync(display).ConfigureAwait(false))
+            throw new InvalidOperationException("Generation input was not committed.");
+        return run;
+    }
+
     internal ExecutionRun(RunEffectIdentity identity, Task<ExecutionResult> completion, Task<bool> acceptance)
     {
         Identity = identity;

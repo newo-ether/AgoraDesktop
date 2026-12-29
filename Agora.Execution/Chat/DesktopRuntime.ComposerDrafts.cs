@@ -65,7 +65,9 @@ public sealed partial class DesktopRuntime
         return StageComposerAttachmentAsync(owner, Path.GetFileName(fileName), content, "image", token);
     }
 
-    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type, CancellationToken token, long? epoch = null, string? initialPair = null)
+    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type,
+        CancellationToken token, long? epoch = null, string? initialPair = null,
+        Func<DraftAttachment, string?, bool>? tryAppend = null)
     {
         epoch ??= Store.CaptureDraftEpoch(owner);
         initialPair ??= Store.NewChatSync.DefaultPair;
@@ -74,19 +76,23 @@ public sealed partial class DesktopRuntime
         string id = Guid.NewGuid().ToString("N");
         string directory = Path.Combine(Paths.Root, "media", "drafts", id); Directory.CreateDirectory(directory);
         string staged = Path.Combine(directory, "source" + Path.GetExtension(fileName));
+        DraftAttachment item;
         try
         {
             await CopyDraftSourceAsync(input, staged, token).ConfigureAwait(false);
-            var item = new DraftAttachment(id, fileName, staged, asFile ? staged : null,
+            item = new DraftAttachment(id, fileName, staged, asFile ? staged : null,
                 asFile ? "ready" : "processing", Type: type, AsFile: asFile);
-            if (Store.TryUpdateComposerDraft(owner, epoch.Value,
-                current => current with { Attachments = current.Attachments.Append(item).ToArray() }, initialPair) is null)
+            bool appended = tryAppend?.Invoke(item, initialPair) ?? Store.TryUpdateComposerDraft(owner, epoch.Value,
+                current => current with { Attachments = current.Attachments.Append(item).ToArray() }, initialPair) is not null;
+            if (!appended)
                 throw new InvalidOperationException("The draft was deleted during upload.");
-            NotifyDraft(owner);
-            if (!asFile) StartDraftImage(owner, item);
-            return id;
         }
         catch { if (Directory.Exists(directory)) Directory.Delete(directory, true); throw; }
+        // A committed draft owns the source even if a notification or the
+        // preparation scheduler fails. Its next open can restart preparation.
+        NotifyDraft(owner);
+        if (!asFile) StartDraftImage(owner, item);
+        return id;
     }
 
     private void StartDraftImage(string owner, DraftAttachment item)

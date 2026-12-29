@@ -158,6 +158,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         }
         finally
         {
+            PublishTarget(null);
             runtime.Store.Changed -= Changed;
             runtime.Store.NewChatPolicyChanged -= SyncPolicyChanged;
             runtime.ComposerDraftChanged -= DraftChanged;
@@ -203,6 +204,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
 
     private async Task OpenAsync(string? id)
     {
+        PublishTarget(null);
         var owner = draftPrefix + (id ?? "draft");
         long epoch = runtime.Store.CaptureDraftEpoch(owner);
         if (id != null && runtime.Store.ReadChatHeader(id) is null)
@@ -219,8 +221,9 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         lastPayloads.Clear();
         lastStream = null;
         sentFrame = null;
+        displayedRun = null;
         editRevision = 0;
-        Volatile.Write(ref current, new TargetSnapshot(seq, owner, epoch, id));
+        PublishTarget(new BrowserDraftTarget(seq, owner, epoch, id));
         runtime.OpenComposerDraft(Owner);
         await EmitAsync(new { type = "opened", conversationId, seq });
         await RefreshAsync();
@@ -246,7 +249,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 await ConversationDeleteAsync(command);
                 return;
             case "pin": case "conversation_title": case "conversation_rename":
-                var chat = id is null ? null : runtime.Store.ReadSnapshot(id)?.Conversation;
+                var chat = id is null ? null : runtime.Store.ReadChatHeader(id);
                 if (chat is null) { await SettleAsync(command, false); return; }
                 switch (type)
                 {
@@ -265,6 +268,12 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 return;
         }
         if (seq < 0 || request != seq || id != null && id != conversationId) return;
+        // Old clients sent only seq. An explicit target, including null, must match the
+        // displayed chat and generation before the command can advance the action counter.
+        if (type == "stop" && (displayedRun == null ||
+            Value(command, "conversationId").ValueKind != JsonValueKind.Undefined && id != conversationId ||
+            Value(command, "requestId").ValueKind != JsonValueKind.Undefined && Text(command, "requestId") != displayedRun))
+            return;
         if (Number(command, "actionId") is > 0 and var action)
         {
             if (action <= actionId) return;
@@ -313,6 +322,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                     throw new InvalidOperationException();
                 var receipt = await runtime.SendComposerInputAsync(frozen, Target, config, token);
                 if (receipt.Run == null && !receipt.Queued) throw new InvalidOperationException();
+                if (receipt.Run != null) _ = receipt.Run.ObserveCompletionAsync();
                 acceptedVersion++;
                 if (conversationId == null)
                 {
@@ -328,7 +338,10 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 if (snapshot == null) newModel = model.Reference.Prefixed;
                 else await runtime.SelectConversationModelAsync(snapshot.Conversation, model.Reference);
                 break;
-            case "stop": await runtime.Host.OpenConversation(Target).StopAsync(token); break;
+            case "stop":
+                if (displayedRun is { } expected)
+                    await runtime.Host.OpenConversation(Target).StopExpectedAsync(expected, token);
+                break;
             case "remove_queued": await runtime.Host.OpenConversation(Target).RemoveQueuedAsync(Text(command, "queuedId")!); break;
             case "send_queued": await runtime.Host.OpenConversation(Target).RetryGuidanceAsync(); break;
             case "session_tools": case "session_tool_toggle":
@@ -390,8 +403,14 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             return;
         }
         if (target == null) throw new InvalidOperationException();
-        if (type == "edit") { await runtime.EditMessageAsync(Target, target, Text(command, "text")!, models.Configuration!, token); return; }
-        if (type == "regenerate") { await runtime.RegenerateAsync(Target, target, models.Configuration!, token); return; }
+        if (type is "edit" or "regenerate")
+        {
+            var run = type == "edit"
+                ? await runtime.EditMessageAsync(Target, target, Text(command, "text")!, models.Configuration!, token)
+                : await runtime.RegenerateAsync(Target, target, models.Configuration!, token);
+            await ExecutionRun.RequireAdmissionAsync(run, token);
+            return;
+        }
         if (type == "delete" && target.Id.StartsWith("compact_", StringComparison.Ordinal))
         {
             await SettleAsync(command, await runtime.DeleteCompactAsync(Target, target.Id, token));

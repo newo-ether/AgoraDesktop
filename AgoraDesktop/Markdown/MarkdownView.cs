@@ -39,6 +39,7 @@ public sealed partial class MarkdownView : StackPanel
     {
         if (_inlineDollar == enabled) return;
         _inlineDollar = enabled; _blocks.Clear(); _revision++;
+        _horizontal.Invalidate();
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
     internal void SetDisplayOptions(Agora.Execution.DesktopAppearanceOptions options)
@@ -49,6 +50,7 @@ public sealed partial class MarkdownView : StackPanel
         _codeSize = options.CodeBlockFontSizeSp;
         _inlineDollar = options.ParseInlineDollarMath;
         _blocks.Clear(); _revision++;
+        _horizontal.Invalidate();
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
     private bool _parsing;
@@ -64,7 +66,13 @@ public sealed partial class MarkdownView : StackPanel
     {
         _thought = thought;
         _fadeClock = new FrameTimer(this, PaintStream);
-        DetachedFromVisualTree += (_, _) => { _fadeClock.Stop(); DetachSelection(); };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _horizontal.Detach();
+            _fadeClock.Stop();
+            LayoutUpdated -= FirstPaint;
+            DetachSelection();
+        };
         AttachedToVisualTree += (_, _) =>
         {
             if (_fading.Count > 0) _fadeClock.Start();
@@ -81,7 +89,13 @@ public sealed partial class MarkdownView : StackPanel
     {
         ArgumentNullException.ThrowIfNull(source);
         Dispatcher.UIThread.VerifyAccess();
-        bool changed = _source != source || _citationsChanged;
+        bool changed = _source != source || _citationsChanged ||
+            _withholdWrapper && _streaming && !streaming && StreamingPrefix(source) != source;
+        if (!source.StartsWith(_source, StringComparison.Ordinal))
+        {
+            _births = [];
+            _lastParseAt = 0;
+        }
         _citationsChanged = false;
         _source = source;
         _streaming = streaming;
@@ -96,7 +110,7 @@ public sealed partial class MarkdownView : StackPanel
         }
         _pendingStream = streaming;
         _revision++;
-        _horizontalWake?.TrySetResult();
+        _horizontal.Invalidate();
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
 
@@ -121,6 +135,8 @@ public sealed partial class MarkdownView : StackPanel
                 long revision = _revision;
                 string source = _withholdWrapper && _streaming ? StreamingPrefix(_source) : _source;
                 bool wrapCode = _wrapCode;
+                int codeSize = _codeSize, citationRevision = _citationRevision;
+                var media = Media;
                 var pipeline = _inlineDollar ? DollarPipeline : Pipeline;
                 // Only append-only growth with identical render options can reuse a
                 // previous block signature; anything else re-renders from scratch.
@@ -176,14 +192,13 @@ public sealed partial class MarkdownView : StackPanel
                 // Publish valid prefixes during a fast stream. A branch change,
                 // correction or rendering option change always supersedes them.
                 if (revision != _revision && (!_streaming || !_source.StartsWith(source, StringComparison.Ordinal)
-                    || wrapCode != _wrapCode || pipeline != (_inlineDollar ? DollarPipeline : Pipeline))) continue;
-                if (_horizontalOwners.Count > 0)
+                    || wrapCode != _wrapCode || codeSize != _codeSize || citationRevision != _citationRevision
+                    || !ReferenceEquals(media, Media) || pipeline != (_inlineDollar ? DollarPipeline : Pipeline))) continue;
+                if (_horizontal.Active)
                 {
                     if (revision != _revision) continue;
-                    _horizontalWake = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                    await _horizontalWake.Task;
-                    _horizontalWake = null;
-                    if (revision != _revision || _horizontalOwners.Count > 0) continue;
+                    await _horizontal.WaitAsync();
+                    if (revision != _revision || _horizontal.Active) continue;
                 }
                 if (!await PublishAsync(parsed, source, revision, metadata)) continue;
                 if (revision == _revision) return;

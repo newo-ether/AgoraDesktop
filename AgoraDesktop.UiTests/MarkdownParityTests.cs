@@ -65,6 +65,23 @@ internal sealed partial class WindowTests
             var last = await Read(wide + "\n\nlatest");
             Check(renders == 1 && last[^1].SelectedSourceText() == "latest" && scroll.IsLoaded && scroll.Offset.X == 60,
                 "Only the newest snapshot publishes after horizontal scrolling");
+
+            const string partial = "Answer ([pending";
+            string ordinary = (await Read(partial)).Single().SelectedSourceText();
+            view.SetCitations([], 0, _ => { }, withholdWrapper: true);
+            Check((await Read(partial, true)).Single().SelectedSourceText().Trim() == "Answer",
+                "a streaming citation may withhold an unfinished wrapper");
+            string restored = (await Read(partial)).Single().SelectedSourceText();
+            Check(restored == ordinary && restored.EndsWith("pending", StringComparison.Ordinal),
+                "settling unchanged source renders the same suffix as a non-streaming answer");
+            view.SetCitations([], 0, _ => { });
+            view.Update(string.Concat(Enumerable.Repeat("long paragraph text\n\n", 1500)), true);
+            host.Content = null;
+            view.Update("replacement on another branch", true);
+            await view.RenderCompletion.WaitAsync(TimeSpan.FromSeconds(5));
+            host.Content = view;
+            Check((await Read("replacement on another branch")).Single().SelectedSourceText() ==
+                "replacement on another branch", "detached parsing cannot overwrite a replacement after reattachment");
         }
         finally { host.Close(); }
     }

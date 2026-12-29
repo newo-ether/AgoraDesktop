@@ -7,9 +7,9 @@ namespace Agora.Runtime.Tests;
 
 public sealed class EmbeddedWebUiAssetsTests
 {
-    // Android WebUI tree 4d27dbedb900159ff9a84a50b84d5e0f6f0a0d8f. Keep shared capabilities in the client, including flags that
+    // Android app/src/main/assets/webui. Keep shared capabilities in the client, including flags that
     // Desktop deliberately leaves unset. Desktop also serves its native fonts and license.
-    private const string AndroidFingerprint = "526cc61dd2a6ce4b6fc34f54643da4fe4bc4970426c705ff757bf92cf36f77a2";
+    private const string AndroidFingerprint = "066d8458b074e617662e45f164e6f8fafdddfc774e88ccbdee93d037a0356046";
 
     [Fact]
     public void EmbeddedClientMatchesAndroid()

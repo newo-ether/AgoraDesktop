@@ -8,6 +8,37 @@ namespace Agora.Runtime.Tests;
 public sealed class FiloSessionTests
 {
     [Fact]
+    public async Task RemovedIntegrationCannotRunAnAlreadyQueuedMutation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        SqliteStorageAdmissionTests.SeedConversation(runtime.Paths.Database);
+        using var session = new FiloSession(runtime);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        static JsonElement Rename(string title) => JsonSerializer.SerializeToElement(new { op = "rename", id = "c", title });
+        var first = Task.Run(() => session.DispatchAsync(Rename("Allowed"), token, () =>
+        {
+            entered.SetResult();
+            release.Wait(token);
+            return true;
+        }), token);
+        bool enabled = true;
+        Task<object> stale;
+        try
+        {
+            await entered.Task.WaitAsync(token);
+            stale = session.DispatchAsync(Rename("Stale"), token, () => Volatile.Read(ref enabled));
+            Assert.False(stale.IsCompleted);
+            Volatile.Write(ref enabled, false);
+        }
+        finally { release.Set(); }
+        await first.WaitAsync(token);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => stale);
+        Assert.Equal("Allowed", runtime.Store.ReadChatHeader("c")!.Title);
+    }
+
+    [Fact]
     public async Task RemoteCatalogHidesOnlyEmptyRowsBeforePaging()
     {
         var token = TestContext.Current.CancellationToken;
