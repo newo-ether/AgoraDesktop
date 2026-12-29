@@ -14,7 +14,6 @@ public partial class MainWindow
 {
     private readonly Dictionary<string, (StoredMessage Row, WebMessageEntrance Control)> _messageRows = new();
     private readonly HashSet<string> _knownMessageRows = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _entranceSends = new(StringComparer.Ordinal);
     private string? _messageEntranceConversation;
     private bool _loadingConversation;
     private readonly Dictionary<(string Row, int Segment), MarkdownView> _markdownBodies = new();
@@ -223,12 +222,11 @@ public partial class MainWindow
         RefreshSegmentDetails(pathRows);
         var rows = SelectMessagePage(pathRows).ToArray();
         var pageAnchor = BeginPagePresentation(rows);
-        if (_branchVisual is { TargetRun: { } targetRun, UserVisual: { } sourceUser } branch)
+        if (_branchVisual is { TargetRun: { } targetRun, TargetUser: { } targetUser, UserVisual: { } sourceUser })
         {
-            var replacement = rows.FirstOrDefault(row => row.Role == StoredMessageRole.User && row.RunId == targetRun);
+            var replacement = rows.FirstOrDefault(row => row.Id == targetUser && row.Role == StoredMessageRole.User && row.RunId == targetRun);
             if (replacement is not null)
             {
-                branch.TargetUser = replacement.Id;
                 if (!_messageRows.TryGetValue(replacement.Id, out var transferred) || !ReferenceEquals(transferred.Control, sourceUser.Control))
                 {
                     _messageRows.Remove(sourceUser.Row.Id);
@@ -264,9 +262,9 @@ public partial class MainWindow
         foreach (var stale in _infoItems.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoItems.Remove(stale);
         var newestUser = rows.LastOrDefault(row => row.Role == StoredMessageRole.User);
         bool generating = _graph?.Runs.Any(run => run.IsLive) == true;
-        bool sent = _entranceSends.Contains(_conversationId);
+        bool sent = _composerSends.IsEntering(_conversationId);
         bool commandsReady = _configuration is not null && !generating && !ConversationSwitching &&
-            _branchVisual is null && !_submitting.Contains(_conversationId);
+            _branchVisual is null && !IsSubmitting(_conversationId);
         bool commandsChanged = _messageCommandsReady != commandsReady;
         _messageCommandsReady = commandsReady;
         if (!VirtualPage && _branchVisual is null && rows.Length > FreshMountThreshold &&
@@ -359,8 +357,5 @@ public partial class MainWindow
         }
         RestorePageAnchor(pageAnchor);
         QueueMessageWindow();
-        if (_branchVisual is { TargetUser: { } presented, UserVisual: { } retained } pending &&
-            _messageRows.TryGetValue(presented, out var actual) && ReferenceEquals(actual.Control, retained.Control) && actual.Row.Id == presented)
-            pending.Presented.TrySetResult(true);
     }
 }

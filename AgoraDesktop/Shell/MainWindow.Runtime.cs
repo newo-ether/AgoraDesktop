@@ -29,7 +29,7 @@ public partial class MainWindow
 
     private void OnStoreChanged(string conversationId)
     {
-        if (_windowClosed) return;
+        if (_windowClosed || _closingRuntime) return;
         lock (_dirtyGate) _dirtyConversations.Add(conversationId);
         System.Threading.Interlocked.Exchange(ref _reloadQueued, 1);
         if (System.Threading.Interlocked.Exchange(ref _reloadArmed, 1) != 0) return;
@@ -70,7 +70,7 @@ public partial class MainWindow
     // requests a follow-up read without invalidating every snapshot in flight.
     private void DrainStoreChanges()
     {
-        if (_windowClosed || _drainingStoreChanges) return;
+        if (_windowClosed || _closingRuntime || _drainingStoreChanges || _branchVisual != null) return;
         if (System.Threading.Interlocked.Exchange(ref _reloadQueued, 0) == 0) return;
         string[] dirty;
         lock (_dirtyGate)
@@ -107,7 +107,7 @@ public partial class MainWindow
 
     private void OnStreamingCheckpoint(StreamingCheckpointUpdate update)
     {
-        if (_windowClosed) return;
+        if (_windowClosed || _closingRuntime) return;
         if (!string.Equals(update.ConversationId, System.Threading.Volatile.Read(ref _conversationId), StringComparison.Ordinal)) return;
         System.Threading.Volatile.Write(ref _pendingStreaming, update);
         if (System.Threading.Interlocked.Exchange(ref _streamingPosted, 1) != 0) return;
@@ -117,9 +117,8 @@ public partial class MainWindow
     private void DrainStreamingCheckpoints()
     {
         System.Threading.Interlocked.Exchange(ref _streamingPosted, 0);
-        while (!_windowClosed && System.Threading.Volatile.Read(ref _pendingStreaming) is { } update)
+        while (!_windowClosed && !_closingRuntime && System.Threading.Interlocked.Exchange(ref _pendingStreaming, null) is { } update)
         {
-            System.Threading.Volatile.Write(ref _pendingStreaming, null);
             ApplyStreamingCheckpoint(update);
         }
     }
@@ -164,7 +163,7 @@ public partial class MainWindow
                             or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
                 return (Graph: graph, Costs: costs);
             });
-            if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return true;
+            if (!CurrentPage(id, epoch) || version != _reloadVersion) return true;
             var previousPayload = _graph?.Conversation.Payload;
             _graph = state.Graph;
             if (previousPayload != _graph?.Conversation.Payload) RefreshToolsRow();
@@ -179,17 +178,40 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
+            if (CurrentPage(id, epoch) && version == _reloadVersion)
+                Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
             return true;
         }
     }
 
-    private async Task ReloadAsync(bool recover = false)
+    private void ResumeBranchReloads()
     {
-        if (_windowClosed) return;
+        if (!_windowClosed && !_closingRuntime && System.Threading.Volatile.Read(ref _reloadQueued) != 0)
+            ScheduleStoreReload();
+    }
+
+    private async Task ReloadAsync(bool recover = false, BranchVisual? branch = null, BranchReplacement? replacement = null)
+    {
+        if (_windowClosed || _closingRuntime) return;
+        if (branch == null && _branchVisual != null)
+        {
+            // Keep the pre-click geometry stable until the owning commit is observed.
+            OnStoreChanged(_conversationId);
+            return;
+        }
         var id = _conversationId;
         var epoch = _selectionEpoch;
         var version = ++_reloadVersion;
+        if (branch != null)
+        {
+            // This read also refreshes the catalog. Changes arriving during the
+            // read remain queued and are drained after the transition.
+            lock (_dirtyGate)
+            {
+                _dirtyConversations.Remove(id);
+                if (_dirtyConversations.Count == 0) System.Threading.Interlocked.Exchange(ref _reloadQueued, 0);
+            }
+        }
         try
         {
             var data = await Task.Run(async () =>
@@ -202,9 +224,15 @@ public partial class MainWindow
                 var costs = recover && graph is not null
                     ? WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage))
                     : null;
-                return (Conversations: conversations, Generating: generating, Graph: graph, Costs: costs);
+                return (Conversations: conversations, Generating: generating, Graph: graph, Costs: costs,
+                    Target: replacement?.Resolve(graph));
             });
-            if (_windowClosed || epoch != _selectionEpoch || version != _reloadVersion) return;
+            if (!CurrentPage(id, epoch) || version != _reloadVersion || !ReferenceEquals(branch, _branchVisual)) return;
+            if (branch != null)
+            {
+                if (data.Target == null) { OnStoreChanged(id); return; }
+                branch.Commit(replacement!, data.Target);
+            }
             _agentChats = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) != null).ToArray();
             _conversations = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) == null)
                 .OrderByDescending(c => c.LastUpdated).ThenBy(c => c.Id, StringComparer.Ordinal).ToArray();
@@ -240,12 +268,12 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            if (epoch == _selectionEpoch && version == _reloadVersion)
+            if (CurrentPage(id, epoch) && version == _reloadVersion)
             {
                 _loadingConversation = false;
-                _branchVisual?.Presented.TrySetResult(false);
+                if (branch != null) OnStoreChanged(id);
+                Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
             }
-            Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
         }
     }
 
@@ -273,13 +301,12 @@ public partial class MainWindow
     {
         if (_windowClosed || SendButton is null) return;
         bool stop = ShouldStop;
-        _composerSends.TryGetValue(_draftOwner, out var submission);
-        bool waiting = submission?.Waiting == true;
+        bool waiting = _composerSends.Pending(_draftOwner)?.Waiting == true;
         bool submitting = ComposerLocked || _stoppingChats.Contains(_conversationId) || _selectingModel;
         bool ready = !ConversationSwitching && _branchVisual is null && !_loadingConversation;
         bool valid = !_composerDraft.Attachments.Any(item => item.State is not ("processing" or "ready"));
         bool enabled = ready && (waiting || !submitting && (stop || valid && _configuration is not null &&
-            (!EmptyComposer || _queued.Length > 0)));
+            (!EmptyComposer || HasQueuedMessages)));
         ModelButton.IsEnabled = ready && !submitting;
         // Admission owns a frozen revision. Let the user prepare the next draft while it settles.
         DraftInput.IsReadOnly = !ready || _closingRuntime;
@@ -364,115 +391,122 @@ public partial class MainWindow
 
     private async Task SubmitComposerAsync(SpokenSubmission? spoken = null, VoiceSendDraft? dictation = null)
     {
-        if (_closingRuntime || spoken?.Token.IsCancellationRequested == true) return;
-        if (_composerSends.TryGetValue(_draftOwner, out var pending))
+        if (_closingRuntime || _windowClosed || spoken?.Token.IsCancellationRequested == true) return;
+        if (_composerSends.Pending(_draftOwner) is { } pending)
         {
-            if (spoken == null && dictation == null && pending.Waiting) pending.Cancel.Cancel();
+            if (spoken == null && dictation == null && pending.Waiting) pending.Cancel();
             return;
         }
-        if (ConversationSwitching || _submitting.Contains(_conversationId)) return;
+        if (ConversationSwitching || IsSubmitting(_conversationId)) return;
+        var id = _conversationId;
+        var epoch = _selectionEpoch;
+        bool Current() => CurrentPage(id, epoch);
         if (spoken == null && EmptyComposer)
         {
-            if (dictation != null) return;
-            var owner = _conversationId;
-            bool stop = ShouldStop;
-            if (!_stoppingChats.Add(owner)) return;
-            if (stop) _messageScrollMotion?.Release();
+            if (dictation != null || !_stoppingChats.Add(id)) return;
+            var target = _graph?.Runs.FirstOrDefault(run => run.IsLive);
+            if (target != null) _messageScrollMotion?.Release();
             UpdateCommands();
             try
             {
-                var session = _runtime.Host.OpenConversation(owner);
-                if (stop) await session.StopAsync();
-                else if (_queued.Length > 0) await session.RetryGuidanceAsync();
-                if (owner == _conversationId) await ReloadAsync();
+                var session = _runtime.Host.OpenConversation(id);
+                if (target != null) await session.StopExpectedAsync(target.Id);
+                else if (HasQueuedMessages) await session.RetryGuidanceAsync();
+                if (Current()) await ReloadAsync();
             }
-            catch (Exception error) { Notice(error.Message); }
-            finally { _stoppingChats.Remove(owner); UpdateCommands(); }
+            catch (Exception error)
+            {
+                if (Current()) Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
+            }
+            finally { _stoppingChats.Remove(id); UpdateCommands(); }
             return;
         }
-        if (_configuration is null) return;
+        if (_configuration is not { } configuration) return;
         AttachQueue();
-        var id = _conversationId;
-        var epoch = _selectionEpoch;
         string draftOwner = _draftOwner;
         long draftEpoch = _draftEpoch;
-        var configuration = _configuration;
-        _submitting.Add(id);
-        UpdateCommands();
-        FrozenComposerInput frozen;
+        var submission = _composerSends.Begin(draftOwner, id);
+        var token = submission.Token;
+        var revoke = spoken?.Token.Register(submission.Cancel);
+        bool freezing = true;
         try
         {
-            frozen = await _runtime.DraftWriter.FreezeAsync(draftOwner, draftEpoch);
-        }
-        catch (Exception error)
-        {
-            _submitting.Remove(id);
-            Notice(UiText.Detail(UiText.Get("Draft save failed"), error.GetType().Name));
             UpdateCommands();
-            return;
-        }
-        if (_windowClosed || _closingRuntime || epoch != _selectionEpoch || draftOwner != _draftOwner ||
-            spoken != null && !VoiceDraftMatches(spoken, frozen) ||
-            dictation != null && (dictation.Model != _presentedModel ||
-                !dictation.Matches(frozen.Owner, frozen.Text, frozen.Attachments)))
-        {
-            _submitting.Remove(id);
+            var frozen = await _runtime.DraftWriter.FreezeAsync(draftOwner, draftEpoch);
+            freezing = false;
+            if (!Current() || draftOwner != _draftOwner || draftEpoch != _draftEpoch ||
+                spoken != null && !VoiceDraftMatches(spoken, frozen) ||
+                dictation != null && (dictation.Model != _presentedModel ||
+                    !dictation.Matches(frozen.Owner, frozen.Text, frozen.Attachments))) return;
+            submission.WaitForImports();
             UpdateCommands();
-            return;
-        }
-        var submission = new ComposerSubmission(frozen, id);
-        var cancel = submission.Cancel;
-        var revoke = spoken?.Token.Register(cancel.Cancel);
-        _composerSends.Add(frozen.Owner, submission);
-        bool pendingAdmission = true;
-        _entranceSends.Add(id);
-        UpdateCommands(); RenderComposerAttachments();
-        try
-        {
+            RenderComposerAttachments();
             if (spoken is not null && draftOwner == "new-chat" && frozen.SyncPair is null && spoken.Draft.Pair.Length > 0)
             {
                 _runtime.ChooseNewChatSync(draftOwner, spoken.Draft.Pair);
                 frozen = frozen with { SyncPair = spoken.Draft.Pair };
             }
-            var receipt = await _runtime.SendComposerInputAsync(frozen,id,configuration,cancel.Token,()=>
-                Dispatcher.UIThread.Post(()=> { if (_windowClosed) return; submission.Waiting=false; UpdateCommands(); RenderComposerAttachments(); }), spoken?.Input);
-            if (receipt.Run is null && !receipt.Queued) { Notice(UiText.Get("This conversation is busy.")); return; }
+
+            var receipt = await _runtime.SendComposerInputAsync(frozen, id, configuration, token, () =>
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!submission.Committing() || _windowClosed || _closingRuntime || _draftOwner != draftOwner) return;
+                    UpdateCommands();
+                    RenderComposerAttachments();
+                }), spoken?.Input);
+            if (receipt.Run is null && !receipt.Queued)
+            {
+                if (Current()) Notice(UiText.Get("This conversation is busy."));
+                return;
+            }
+            var completion = receipt.Run?.ObserveCompletionAsync();
             if (spoken != null) _ = FollowVoiceReplyAsync(spoken.Call, receipt);
-            if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
             // Edits typed during admission belong to the next draft. Flush them
             // before a successful first send transfers its owner to the new chat.
-            while (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch &&
-                _draftOwner == frozen.Owner && frozen.Owner == "new-chat" &&
+            while (Current() && _draftOwner == frozen.Owner && frozen.Owner == "new-chat" &&
                 _runtime.DraftWriter.PendingText(frozen.Owner, draftEpoch) is not null)
                 await _runtime.DraftWriter.FreezeAsync(frozen.Owner, draftEpoch);
             if (!_closingRuntime && !_windowClosed && _draftOwner == frozen.Owner && _draftEpoch == draftEpoch)
             {
-                if (frozen.Owner == "new-chat" && epoch == _selectionEpoch && id == _conversationId)
+                if (frozen.Owner == "new-chat" && Current())
                 {
                     _runtime.MoveComposerDraft(frozen.Owner, id);
                     _draftOwner = id;
                 }
                 RestoreComposerDraft(_draftOwner);
             }
-            _submitting.Remove(id); pendingAdmission = false;
-            await ReloadAsync();
-            if (receipt.Queued) return;
-            var result = await receipt.Run!.Completion;
-            if (!result.Persisted) Notice(UiText.Get("The generation could not be saved. Recovery is required."));
-            else if (result.Error is not null) Notice(UiText.Detail(UiText.Get("Generation failed"), result.Error.GetType().Name));
-            await ReloadAsync();
+            submission.ReleaseDraft();
+            if (Current()) await ReloadAsync();
+            if (completion == null || receipt.Queued || !Current()) return;
+            var settlement = await completion;
+            if (Current()) ReportSettlement(settlement, UiText.Get("Could not send message"));
         }
-        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
-        catch (SyncScopeChangedException) { Notice(UiText.Get("Review sync")); }
-        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not send message"), error.GetType().Name)); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (SyncScopeChangedException) { if (Current()) Notice(UiText.Get("Review sync")); }
+        catch (Exception error)
+        {
+            if (Current()) Notice(UiText.Detail(freezing ? UiText.Get("Draft save failed") : UiText.Get("Could not send message"), error.GetType().Name));
+        }
         finally
         {
-            if (_composerSends.TryGetValue(frozen.Owner, out var active) && ReferenceEquals(active, submission)) _composerSends.Remove(frozen.Owner);
             revoke?.Dispose();
-            cancel.Dispose();
-            if (pendingAdmission) _submitting.Remove(id);
-            _entranceSends.Remove(id); UpdateCommands(); RenderComposerAttachments();
+            submission.Dispose();
+            if (!_windowClosed && !_closingRuntime)
+            {
+                UpdateCommands();
+                if (_draftOwner == draftOwner || Current()) RenderComposerAttachments();
+            }
         }
+    }
+
+    private void ReportSettlement(ExecutionSettlement settlement, string action)
+    {
+        if (settlement.Failure is { } failure)
+            Notice(UiText.Detail(action, failure.GetType().Name));
+        else if (settlement.Result is { Persisted: false })
+            Notice(UiText.Get("The generation could not be saved. Recovery is required."));
+        else if (settlement.Result?.Error is { } error)
+            Notice(UiText.Detail(UiText.Get("Generation failed"), error.GetType().Name));
     }
 
     private void Notice(string text) => (_settingsShell?.NoticeBar ?? Snackbar).Show(text, ReducedMotion);
@@ -485,17 +519,60 @@ public partial class MainWindow
     internal DesktopLifetime? Lifetime { get; set; }
     internal Task ExitAsync() => Lifetime?.ExitAsync() ?? CloseRuntimeAsync();
 
-    private bool _closingRuntime;
-    internal async Task CloseRuntimeAsync()
+    private Task? _runtimeClose;
+    private bool _closingRuntime => _runtimeClose != null;
+
+    internal Task CloseRuntimeAsync()
     {
-        _closingRuntime = true;
-        DisposePeerSync();
-        if (_remoteServer != null) await _remoteServer.DisposeAsync();
-        try { await _runtime.DisposeAsync(); }
-        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Exit could not settle all writes"), error.GetType().Name)); }
+        if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.InvokeAsync(CloseRuntimeAsync);
+        if (_runtimeClose != null) return _runtimeClose;
+        // Cancellation and disposal can invoke the exit callback synchronously.
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _runtimeClose = completion.Task;
+        _ = DrainRuntimeAsync(completion);
+        return _runtimeClose;
+    }
+
+    private void DetachRuntimeObservers()
+    {
+        _runtime.DraftWriter.Failed -= DraftSaveFailed;
         _runtime.Store.Changed -= OnStoreChanged;
+        _runtime.StreamingCheckpoint -= OnStreamingCheckpoint;
+        _runtime.Host.ReplyFinished -= OnReplyFinished;
         _runtime.AgentActivityChanged -= OnStoreChanged;
         _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
         _runtime.Questions.Changed -= ShellInteractionChanged;
+        _runtime.AccountStateChanged -= OnAccountStateChanged;
+        _runtime.ComposerDraftChanged -= OnComposerDraftChanged;
+    }
+
+    private async Task DrainRuntimeAsync(TaskCompletionSource completion)
+    {
+        List<string> failures = [];
+        void Release(Action action)
+        {
+            try { action(); }
+            catch (Exception error) { failures.Add(error.GetType().Name); }
+        }
+        async Task Drain(IAsyncDisposable owner)
+        {
+            try { await owner.DisposeAsync(); }
+            catch (Exception error) { failures.Add(error.GetType().Name); }
+        }
+        try
+        {
+            Release(DetachRuntimeObservers);
+            Release(CancelBranchDisplay);
+            Release(DetachQueue);
+            Release(CloseRemoteSettings);
+            Release(StopVoiceSession);
+            Release(DisposePeerSync);
+            if (_remoteServer != null) await Drain(_remoteServer);
+            await Drain(_runtime);
+            if (failures.Count > 0 && !_windowClosed)
+                Notice(UiText.Detail(UiText.Get("Exit could not settle all writes"), string.Join(", ", failures)));
+            completion.TrySetResult();
+        }
+        catch (Exception error) { completion.TrySetException(error); }
     }
 }

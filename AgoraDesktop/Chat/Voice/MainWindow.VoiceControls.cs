@@ -225,7 +225,7 @@ public partial class MainWindow
             return new(actionable, sendPending ? ComposerGlyph.Busy : ComposerGlyph.Send, "Send");
         }
         bool voiceChat = _voiceInputAvailable && _voiceOutputAvailable && ready && _configuration is not null &&
-            EmptyComposer && !ShouldStop && _queued.Length == 0;
+            EmptyComposer && !ShouldStop && !HasQueuedMessages;
         _voiceChatEntry = voiceChat;
         if (voiceChat) return new(true, ComposerGlyph.Voice, "Start voice chat");
         return new(enabled, busy ? ComposerGlyph.Busy : stop ? ComposerGlyph.Stop : ComposerGlyph.Send,

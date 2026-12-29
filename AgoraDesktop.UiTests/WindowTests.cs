@@ -64,6 +64,16 @@ public sealed class TestApplication : Application
         {
             try
             {
+                bool branchOnly = Environment.GetCommandLineArgs().Contains("--branch-admission");
+                if (branchOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await WindowTests.CheckBranchAdmissionAsync(desktop);
+                    if (branchOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 bool modelContextOnly = Environment.GetCommandLineArgs().Contains("--model-context");
                 if (modelContextOnly || Environment.GetCommandLineArgs().Length == 1)
                 {

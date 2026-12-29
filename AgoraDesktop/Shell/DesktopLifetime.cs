@@ -14,6 +14,7 @@ internal sealed class DesktopLifetime : IDisposable
     private TrayMenuWindow? menu;
     private bool exiting;
     private Task? exit;
+    private bool disposed;
 
     public DesktopLifetime(MainWindow window, IClassicDesktopStyleApplicationLifetime application)
     {
@@ -39,6 +40,7 @@ internal sealed class DesktopLifetime : IDisposable
 
     private void ShowMenu(PixelPoint cursor)
     {
+        if (exit is not null || disposed) return;
         if (menu is not null)
         {
             menu.Dismiss();
@@ -51,39 +53,52 @@ internal sealed class DesktopLifetime : IDisposable
         menu.ShowNear(cursor);
     }
 
-    private void Restore()
+    private void Restore() => RestoreAnd(null);
+
+    private void RestoreAnd(Action? command)
     {
-        if (exit is not null) return;
+        if (exit is not null || disposed) return;
         menu?.Dismiss();
         window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();
+        if (exit is null && !disposed) command?.Invoke();
     }
 
-    private void NewChat()
+    private void NewChat() => RestoreAnd(() => window.StartNewChat());
+    private void OpenSettings() => RestoreAnd(() => window.ShowSettings());
+
+    public Task ExitAsync()
     {
-        Restore();
-        window.StartNewChat();
+        // Tray callbacks run on the UI thread and may reenter through window events.
+        if (exit is not null) return exit;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        exit = completion.Task;
+        _ = ExitCoreAsync(completion);
+        return exit;
     }
 
-    private void OpenSettings()
+    private async Task ExitCoreAsync(TaskCompletionSource completion)
     {
-        Restore();
-        window.ShowSettings();
-    }
-
-    public Task ExitAsync() => exit ??= ExitCoreAsync();
-
-    private async Task ExitCoreAsync()
-    {
-        await window.CloseRuntimeAsync();
-        exiting = true;
-        Dispose();
-        application.Shutdown();
+        try
+        {
+            menu?.Dismiss();
+            await window.CloseRuntimeAsync();
+            exiting = true;
+            Dispose();
+            application.Shutdown();
+            completion.TrySetResult();
+        }
+        catch (Exception error)
+        {
+            completion.TrySetException(error);
+        }
     }
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         tray.Dispose();
         menu?.Close();
     }

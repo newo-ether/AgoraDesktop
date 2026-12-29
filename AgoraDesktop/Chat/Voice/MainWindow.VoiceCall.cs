@@ -12,69 +12,13 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private sealed record VoiceDraft(string Owner, long Epoch, string[] Attachments, string Pair, string? Model);
-    private sealed record SpokenSubmission(VoiceCall Call, VoiceDraft Draft, VoiceTurnInput Input, CancellationToken Token);
-
-    private sealed class VoiceCall(VoiceProfile input, VoiceProfile output, VoiceCallPreferences preferences)
-    {
-        public VoiceProfile Input => input;
-        public VoiceProfile Output => output;
-        public VoiceCallPreferences Preferences => preferences;
-        public readonly CancellationTokenSource Stop = new();
-        public readonly VoiceTurnDetector Detector = new(preferences, input.MaxSeconds);
-        public VoiceTurnCollector Turns = null!;
-        public VoiceDraft? Draft;
-        public volatile int CaptureEpoch;
-        public volatile bool Playing, Muted, Waiting, Capturing;
-        public volatile int Pending;
-        public bool Processing => Turns.Processing;
-        public bool Hold => Capturing || Processing;
-        public VoiceReplyReader? Reader;
-        public Task Playback = Task.CompletedTask;
-        public Task NextSynthesis = Task.CompletedTask;
-        public CancellationTokenSource? Reply, Filler;
-
-        public void SetMuted(bool muted)
-        {
-            if (Muted == muted) return;
-            lock (Detector)
-            {
-                Muted = muted;
-                CaptureEpoch++;
-                Detector.Reset();
-                Capturing = false;
-            }
-            Draft = null;
-            Turns.Reset();
-        }
-
-        public void StopFiller()
-        {
-            Waiting = false;
-            Filler?.Cancel();
-            Filler?.Dispose();
-            Filler = null;
-        }
-
-        public void Interrupt()
-        {
-            Reader = null;
-            Pending = 0;
-            StopFiller();
-            Reply?.Cancel();
-            Reply?.Dispose();
-            Reply = null;
-            NextSynthesis = Task.CompletedTask;
-        }
-    }
-
     private VoiceCall? _voiceCall;
     private CancellationTokenSource? _voiceConnecting;
 
     private async Task RunVoiceCallAsync()
     {
         if (_voiceConnecting != null || _voiceCall != null || _voiceCapture != null || !EmptyComposer ||
-            _graph?.Runs.Any(r => r.IsLive) == true || _queued.Length > 0 || _configuration == null) return;
+            _graph?.Runs.Any(r => r.IsLive) == true || HasQueuedMessages || _configuration == null) return;
         _voiceRead?.Cancel();
         using var connecting = _voiceConnecting = new CancellationTokenSource();
         UpdateCommands();
@@ -83,7 +27,7 @@ public partial class MainWindow
             var (stt, tts, preferences) = await Task.Run(() =>
                 (_runtime.ReadVoice(false), _runtime.ReadVoice(true), _runtime.ReadVoiceCall()), connecting.Token);
             if (connecting.IsCancellationRequested || _windowClosed || !EmptyComposer || _configuration == null ||
-                _graph?.Runs.Any(r => r.IsLive) == true || _queued.Length > 0 ||
+                _graph?.Runs.Any(r => r.IsLive) == true || HasQueuedMessages ||
                 stt is not { Enabled: true, Active: { } input } || tts is not { Enabled: true, Active: { } output }) return;
             await CaptureVoiceCallAsync(new VoiceCall(input, output, preferences), stt.InputDevice);
         }
@@ -157,7 +101,7 @@ public partial class MainWindow
     }
 
     private VoiceDraft? SnapshotVoiceDraft() =>
-        string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && _queued.Length == 0
+        string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && !HasQueuedMessages
             ? new(_draftOwner, _draftEpoch, _composerDraft.Attachments.Select(a => a.Id).ToArray(),
                 _draftOwner == "new-chat" ? _runtime.Store.NewChatSync.Choice(_composerDraft) : "", _presentedModel)
             : null;
@@ -166,7 +110,7 @@ public partial class MainWindow
         !token.IsCancellationRequested && _voiceCall == call && !call.Muted && !_windowClosed && !_closingRuntime &&
         _draftOwner == draft.Owner && _draftEpoch == draft.Epoch && _presentedModel == draft.Model &&
         !ConversationSwitching && !_selectingModel && !_loadingConversation && _configuration != null &&
-        _queued.Length == 0 && string.IsNullOrWhiteSpace(DraftInput.Text) &&
+        !HasQueuedMessages && string.IsNullOrWhiteSpace(DraftInput.Text) &&
         (_draftOwner != "new-chat" || _runtime.Store.NewChatSync.Choice(_composerDraft) == draft.Pair) &&
         draft.Attachments.SequenceEqual(_composerDraft.Attachments.Select(a => a.Id));
 
@@ -184,10 +128,10 @@ public partial class MainWindow
             if (intent == VoiceInterruption.Resume) return;
             call.Interrupt();
             if (intent == VoiceInterruption.Stop) return;
-            if (_graph?.Runs.Any(r => r.IsLive) == true)
+            if (_graph?.Runs.FirstOrDefault(r => r.IsLive) is { } live)
             {
-                await _runtime.Host.OpenConversation(_conversationId).StopAsync();
-                if (token.IsCancellationRequested) return;
+                await _runtime.Host.OpenConversation(_conversationId).StopExpectedAsync(live.Id);
+                if (!VoiceDraftMatches(call, draft, token)) return;
                 await ReloadAsync();
             }
             if (!VoiceDraftMatches(call, draft, token) || ComposerLocked || _graph?.Runs.Any(r => r.IsLive) == true) return;
@@ -203,9 +147,7 @@ public partial class MainWindow
     private async Task FollowVoiceReplyAsync(VoiceCall call, SendReceipt receipt)
     {
         if (_voiceCall != call || call.Stop.IsCancellationRequested) return;
-        call.Interrupt();
-        call.Reply = CancellationTokenSource.CreateLinkedTokenSource(call.Stop.Token);
-        var token = call.Reply.Token;
+        var token = call.StartReply();
         try
         {
             var run = receipt.Run;
@@ -216,8 +158,7 @@ public partial class MainWindow
             call.Waiting = true;
             if (call.Preferences.ThinkingSound != "OFF" && !run.Completion.IsCompleted)
             {
-                call.Filler = CancellationTokenSource.CreateLinkedTokenSource(token);
-                call.Playback = PlayVoiceFillerAsync(call, call.Playback, call.Filler.Token);
+                call.Playback = PlayVoiceFillerAsync(call, call.Playback, call.StartFiller(token));
             }
             ObserveVoiceReply();
             var result = await run.Completion.WaitAsync(token);

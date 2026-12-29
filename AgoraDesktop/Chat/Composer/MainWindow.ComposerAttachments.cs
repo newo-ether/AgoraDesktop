@@ -20,15 +20,9 @@ public partial class MainWindow
     private bool _loadingDraft;
     private readonly Dictionary<string, WebComposerAttachmentTile> _attachmentTiles = new(StringComparer.Ordinal);
     private ComposerDraft _composerDraft = ComposerDraft.Empty;
-    private sealed class ComposerSubmission(FrozenComposerInput input, string conversationId)
-    {
-        public FrozenComposerInput Input { get; } = input;
-        public string ConversationId { get; } = conversationId;
-        public CancellationTokenSource Cancel { get; } = new();
-        public bool Waiting { get; set; } = true;
-    }
-    private readonly Dictionary<string, ComposerSubmission> _composerSends = new(StringComparer.Ordinal);
-    private bool ComposerLocked => _composerSends.ContainsKey(_draftOwner) || _submitting.Contains(_conversationId);
+    private readonly ComposerSubmissions _composerSends = new();
+    private bool IsSubmitting(string id) => _branchVisual?.Conversation == id || _composerSends.IsSubmitting(id);
+    private bool ComposerLocked => _composerSends.Pending(_draftOwner) != null || IsSubmitting(_conversationId);
 
     private void InitializeComposerAttachments()
     {
@@ -36,16 +30,16 @@ public partial class MainWindow
         DraftInput.PastingFromClipboard += ComposerPasting;
         InitializeAttachmentDrop();
         _runtime.ComposerDraftChanged += OnComposerDraftChanged;
-        Closed += (_, _) => _runtime.ComposerDraftChanged -= OnComposerDraftChanged;
     }
     private void OnComposerDraftChanged(string owner) => Dispatcher.UIThread.Post(() =>
     {
-        if (_windowClosed || owner != _draftOwner) return;
+        if (_windowClosed || _closingRuntime || owner != _draftOwner) return;
         RenderComposerAttachments(); UpdateCommands(); TryOpenMediaEditor();
     });
     private void DraftSaveFailed(string owner, Exception error) => Dispatcher.UIThread.Post(() =>
     {
-        if (!_windowClosed) Notice(UiText.Detail(UiText.Get("Draft save failed"), error.GetType().Name));
+        if (!_windowClosed && !_closingRuntime && owner == _draftOwner)
+            Notice(UiText.Detail(UiText.Get("Draft save failed"), error.GetType().Name));
     });
 
     private void RestoreComposerDraft(string owner)

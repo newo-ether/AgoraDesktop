@@ -1,156 +1,135 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
-using Avalonia;
-using Avalonia.Automation;
-using Avalonia.Controls;
 using Avalonia.Threading;
 
 namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private sealed class BranchVisual
-    {
-        public required string Conversation { get; init; }
-        public required long Epoch { get; init; }
-        public required WebMessageEntrance[] Outgoing { get; init; }
-        public string? SourceUser { get; init; }
-        public string? TargetUser { get; set; }
-        public string? TargetRun { get; set; }
-        public (StoredMessage Row, WebMessageEntrance Control)? UserVisual { get; init; }
-        public TaskCompletionSource<bool> Presented { get; } = new();
-        public bool Committed { get; set; }
-    }
     private BranchVisual? _branchVisual;
+    private CancellationTokenSource? _branchDisplay;
 
-    private async Task RunBranchReplacementAsync(StoredMessage source, bool editing, Func<Task<ExecutionRun?>> start)
+    private bool CurrentPage(string id, long epoch) =>
+        !_windowClosed && !_closingRuntime && _conversationId == id && _selectionEpoch == epoch;
+
+    private void CancelBranchDisplay()
     {
-        if (_branchVisual is not null || _graph is not { } graph || !MessageCommandsEnabled(source)) return;
+        _branchDisplay?.Cancel();
+        _branchDisplay = null;
+        if (_branchVisual is not { } visual) return;
+        _branchVisual = null;
+        _messageScrollMotion?.Release();
+        visual.Release();
+    }
+
+    private async Task RunBranchReplacementAsync(StoredMessage source, string? edited, OpenAiChatConfiguration configuration)
+    {
+        if (_windowClosed || _closingRuntime || _graph is not { } graph || !MessageCommandsEnabled(source)) return;
         var path = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToList();
-        int sourceIndex = path.FindIndex(row => row.Id == source.Id);
+        int sourceIndex = path.FindIndex(row => row == source);
         if (sourceIndex < 0) return;
+        bool editing = edited != null;
         // A regeneration can replace several assistant/tool rows in one turn.
-        // Keep the real user message as the anchor and fade everything after it.
         int anchor = editing || sourceIndex == 0 ? -1 : path.FindLastIndex(sourceIndex - 1, row =>
             row.Role == StoredMessageRole.User);
         string? target = anchor >= 0 ? path[anchor].Id : null;
         int outgoingIndex = editing ? sourceIndex + 1 : anchor >= 0 ? anchor + 1 : sourceIndex;
         var outgoingIds = path.Skip(outgoingIndex).Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         var visual = new BranchVisual { Conversation = source.ConversationId, Epoch = _selectionEpoch,
-            SourceUser = editing ? source.Id : null, TargetUser = target,
+            Offset = MessageScroll.Offset, TargetUser = target,
             UserVisual = editing && _messageRows.TryGetValue(source.Id, out var sourceVisual) ? sourceVisual : null,
             Outgoing = MessageColumn.Children.OfType<WebMessageEntrance>().Where(row => outgoingIds.Contains(row.Tag as string ?? "")).ToArray() };
+        _branchDisplay?.Cancel();
+        using var display = _branchDisplay = new CancellationTokenSource();
+        bool Current() => !display.IsCancellationRequested && CurrentPage(visual.Conversation, visual.Epoch);
         _branchVisual = visual;
-        _messageScrollMotion?.Release();
-        _submitting.Add(source.ConversationId); UpdateCommands();
-        foreach (var outgoing in visual.Outgoing)
-        {
-            outgoing.IsHitTestVisible = false;
-            AutomationProperties.SetAccessibilityView(outgoing, AccessibilityView.Raw);
-        }
-        var scrolling = target is not null && _messageRows.TryGetValue(target, out var targetRow) && _messageScrollMotion is { } scroll
-            ? scroll.ScrollBranchAsync(targetRow.Control) : null;
-        ExecutionRun? run = null;
+        _reloadVersion++; // Discard any snapshot taken before this click.
+        BranchReplacement? change = null;
         try
         {
-            await FadeBranchAsync(visual.Outgoing, 0);
-            if (!ReferenceEquals(_branchVisual, visual) || _conversationId != visual.Conversation || _selectionEpoch != visual.Epoch) return;
-            run = await Task.Run(start);
-            if (run is null) { Notice(UiText.Get("This conversation is busy.")); return; }
-            visual.TargetRun = run.Identity.RunId;
-            // Admission returns before SQLite commits. Poll only this exact Run and retain the old geometry until it exists.
-            while (ReferenceEquals(_branchVisual, visual) && _conversationId == visual.Conversation && _selectionEpoch == visual.Epoch)
+            try
             {
-                var current = _runtime.Store.ReadSnapshot(visual.Conversation);
-                bool completed = run.Completion.IsCompleted;
-                // Completion can race the preceding read. Reconcile its final committed snapshot before releasing the visual owner.
-                if (completed && current?.Runs.Any(value => value.Id == run.Identity.RunId) != true)
-                    current = _runtime.Store.ReadSnapshot(visual.Conversation);
-                if (current?.Runs.Any(value => value.Id == run.Identity.RunId) == true &&
-                    DesktopRuntime.SelectedMessages(current).All(row => row.Id != source.Id))
+                _messageScrollMotion?.Release();
+                UpdateCommands();
+                visual.Begin();
+                var scrolling = target is not null && _messageRows.TryGetValue(target, out var targetRow) && _messageScrollMotion is { } scroll
+                    ? scroll.ScrollBranchAsync(targetRow.Control) : null;
+                await visual.FadeAsync(this, false, ReducedMotion, display.Token);
+                if (!Current()) return;
+                change = await Task.Run(() => _runtime.ReplaceBranchAsync(graph, source, edited, configuration));
+                if (!Current()) return;
+                if (change is null) { Notice(UiText.Get("This conversation is busy.")); return; }
+                await change.WaitForAdmissionAsync(display.Token);
+                if (!Current()) return;
+
+                // Consume the same background projection used for ordinary reloads.
+                // No store notification can publish the new path before acceptance.
+                await ReloadAsync(branch: visual, replacement: change);
+                if (!Current() || !visual.Committed) return;
+                if (editing && visual.TargetUser is { } user)
                 {
-                    visual.Committed = true;
-                    if (editing) visual.TargetUser = current.Messages.Single(row => row.RunId == run.Identity.RunId && row.Role == StoredMessageRole.User).Id;
-                    await ReloadAsync();
-                    if (editing && !await visual.Presented.Task) return;
-                    if (editing && visual.TargetUser is { } user && _messageRows.TryGetValue(user, out var entered) && _messageScrollMotion is { } actor)
-                    {
-                        await NextBranchLayoutAsync();
-                        scrolling = actor.ScrollBranchAsync(entered.Control);
-                    }
-                    if (scrolling is not null) await scrolling;
                     await NextBranchLayoutAsync();
-                    break;
+                    if (!Current()) return;
+                    if (_messageRows.TryGetValue(user, out var entered) && _messageScrollMotion is { } actor)
+                        scrolling = actor.ScrollBranchAsync(entered.Control);
                 }
-                if (completed) break;
-                await Task.Delay(16);
+                if (scrolling is not null) await scrolling.WaitAsync(display.Token);
+                await NextBranchLayoutAsync();
             }
+            finally
+            {
+                if (ReferenceEquals(_branchVisual, visual))
+                {
+                    try
+                    {
+                        if (!visual.Committed)
+                        {
+                            _messageScrollMotion?.Release();
+                            MessageScroll.Offset = visual.Offset;
+                            await visual.FadeAsync(this, true, ReducedMotion, display.Token);
+                        }
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(_branchVisual, visual))
+                        {
+                            _branchVisual = null;
+                            if (visual.Committed)
+                                foreach (var outgoing in visual.Outgoing) MessageColumn.Children.Remove(outgoing);
+                            visual.Release();
+                            UpdateCommands();
+                            ReconcileMessageRows();
+                            ResumeBranchReloads();
+                        }
+                    }
+                    await NextBranchLayoutAsync();
+                    if (Current()) _messageScrollMotion?.FinishBranch(visual.Committed && !editing);
+                }
+            }
+            if (!Current() || change == null) return;
+            var settlement = await change.Completion.WaitAsync(display.Token);
+            if (!Current() || change.Resolve(_graph) == null) return;
+            ReportSettlement(settlement, UiText.Get("Could not change message"));
         }
-        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name)); }
+        catch (OperationCanceledException) when (display.IsCancellationRequested) { /* The page detached. */ }
+        catch (Exception error)
+        {
+            if (Current()) Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
+        }
         finally
         {
-            if (ReferenceEquals(_branchVisual, visual))
-            {
-                bool restore = !visual.Committed;
-                _branchVisual = null;
-                if (restore) await FadeBranchAsync(visual.Outgoing, 1);
-                else
-                {
-                    foreach (var outgoing in visual.Outgoing) MessageColumn.Children.Remove(outgoing);
-                }
-                foreach (var outgoing in visual.Outgoing)
-                {
-                    outgoing.IsHitTestVisible = true;
-                    AutomationProperties.SetAccessibilityView(outgoing, AccessibilityView.Default);
-                }
-                _submitting.Remove(source.ConversationId);
-                if (restore) _messageScrollMotion?.Release();
-                await ReloadAsync();
-                // The hidden old reply still contributed to Extent during the
-                // branch animation. Measure the new path before handing off.
-                await NextBranchLayoutAsync();
-                if (_conversationId == visual.Conversation && _selectionEpoch == visual.Epoch)
-                    _messageScrollMotion?.FinishBranch(!editing && !restore);
-                UpdateCommands();
-            }
-            _submitting.Remove(source.ConversationId);
-            UpdateCommands();
+            if (ReferenceEquals(_branchDisplay, display)) _branchDisplay = null;
         }
-        if (run is null) return;
-        var result = await run.Completion;
-        if (!result.Persisted) Notice(UiText.Get("The generation could not be saved. Recovery is required."));
-        else if (result.Error is not null) Notice(UiText.Detail(UiText.Get("Generation failed"), result.Error.GetType().Name));
-        await ReloadAsync();
     }
 
     private static Task NextBranchLayoutAsync()
     {
         var completion = new TaskCompletionSource();
         Dispatcher.UIThread.Post(() => completion.TrySetResult(), DispatcherPriority.Loaded);
-        return completion.Task;
-    }
-
-    private Task FadeBranchAsync(IReadOnlyList<WebMessageEntrance> rows, double target)
-    {
-        if (rows.Count == 0) return Task.CompletedTask;
-        var completion = new TaskCompletionSource();
-        var initial = rows.Select(row => row.BranchOpacity).ToArray();
-        long started = Stopwatch.GetTimestamp();
-        FrameTimer? clock = null;
-        clock = new FrameTimer(this, () =>
-        {
-            double progress = Math.Clamp(Stopwatch.GetElapsedTime(started).TotalMilliseconds / 180, 0, 1);
-            for (int index = 0; index < rows.Count; index++)
-                rows[index].SetBranchOpacity(initial[index] + (target - initial[index]) * progress);
-            if (progress < 1) return;
-            clock?.Stop(); completion.TrySetResult();
-        });
-        clock.Start();
         return completion.Task;
     }
 }

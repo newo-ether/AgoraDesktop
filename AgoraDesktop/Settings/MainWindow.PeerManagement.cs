@@ -179,7 +179,7 @@ public partial class MainWindow
             return;
         try
         {
-            if (_submitting.Contains(item.Id)) throw new InvalidOperationException();
+            if (IsSubmitting(item.Id)) throw new InvalidOperationException();
             await service.ManageAsync(pair, item, action);
             if ((action is PeerAction.Trash or PeerAction.Remove) && (_agentParent ?? _conversationId) == item.Id)
                 SelectConversation(null);

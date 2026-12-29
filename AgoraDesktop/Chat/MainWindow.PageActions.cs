@@ -20,7 +20,7 @@ public partial class MainWindow
 
     private void OpenPageActions()
     {
-        bool ready = _graph is not null && !ConversationSwitching && !_pageActionBusy && !_submitting.Contains(_conversationId);
+        bool ready = _graph is not null && !ConversationSwitching && !_pageActionBusy && !IsSubmitting(_conversationId);
         bool enabled = ready && !_graph!.Runs.Any(run => run.IsLive);
         var current = _graph?.Conversation;
         OpenMessageMenu(MoreButton,

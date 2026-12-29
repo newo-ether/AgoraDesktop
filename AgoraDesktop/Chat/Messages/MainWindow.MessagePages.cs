@@ -106,7 +106,7 @@ public partial class MainWindow
         bool newTurn=_pageNewestUser is not null && _pageNewestUser!=newest;
         _pageNewestUser=newest;
         _messagePages.Update(_conversationId,rows,_graphCosts);
-        if (newTurn && _entranceSends.Contains(_conversationId) && newest is not null) _messagePages.Target(newest,true);
+        if (newTurn && _composerSends.IsEntering(_conversationId) && newest is not null) _messagePages.Target(newest,true);
         if (_branchVisual?.TargetUser is { } target) _messagePages.Target(target);
         if (ConversationSwitching && _switchDestination is { } destination) _messagePages.Target(destination);
         return _messagePages.Rows.ToArray();

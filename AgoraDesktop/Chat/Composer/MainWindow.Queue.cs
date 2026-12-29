@@ -5,24 +5,18 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 
 namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private ConversationRuntime? _queueOwner;
-    private QueuedMessage[] _queued = [];
-    private long _queueRevision;
-    private Exception? _lastQueueError;
+    private ComposerQueueWatch? _queue;
+    private bool HasQueuedMessages => _queue?.HasItems == true;
 
     private void DetachQueue()
     {
-        if (_queueOwner is not null) _queueOwner.QueueChanged -= OnQueueChanged;
-        _queueOwner = null;
-        _queueRevision++;
-        _lastQueueError = null;
-        _queued = [];
+        _queue?.Dispose();
+        _queue = null;
         QueueHost.Reset();
     }
 
@@ -34,47 +28,28 @@ public partial class MainWindow
 
     private void AttachQueue()
     {
-        if (_queueOwner?.ConversationId == _conversationId) return;
-        _queueOwner = _runtime.Host.OpenConversation(_conversationId);
-        _queueOwner.QueueChanged += OnQueueChanged;
-        OnQueueChanged();
+        if (_queue?.ConversationId == _conversationId) return;
+        _queue?.Dispose();
+        _queue = new ComposerQueueWatch(_runtime.Host.OpenConversation(_conversationId), ShowQueue,
+            () => Notice(UiText.Get("Queue paused. Press Send to retry.")));
     }
 
-    private void OnQueueChanged() => Dispatcher.UIThread.Post(async () =>
+    private void ShowQueue(ComposerQueueWatch owner, QueuedMessage[] items)
     {
-        var owner = _queueOwner;
-        if (_windowClosed || owner is null) return;
-        long revision = ++_queueRevision;
-        try
-        {
-            var items = await owner.ReadQueueAsync();
-            if (_windowClosed || revision != _queueRevision) return;
-            if (owner.PendingGuidanceError is { } error && !ReferenceEquals(error, _lastQueueError))
-                Notice(UiText.Get("Queue paused. Press Send to retry."));
-            _lastQueueError = owner.PendingGuidanceError;
-            if (_queued.SequenceEqual(items)) return;
-            _queued = items;
-            ShowQueue(owner);
-            UpdateCommands();
-        }
-        catch (ObjectDisposedException) { }
-    });
-
-    private void ShowQueue(ConversationRuntime owner)
-    {
-        var stack = QueueHost.Present(_queued.Select(item => item.Id).ToArray());
+        if (_closingRuntime || _windowClosed || _queue != owner) return;
+        UpdateCommands();
+        var stack = QueueHost.Present(items.Select(item => item.Id).ToArray());
         if (stack == null) return;
-        for (int i = 0; i < _queued.Length; i++)
+        for (int i = 0; i < items.Length; i++)
         {
-            var item = _queued[i];
+            var item = items[i];
             if (i == stack.Children.Count)
             {
                 var row = new QueueRow(this);
                 row.Remove.Click += async (_, _) =>
                 {
-                    if (owner != _queueOwner || stack != QueueHost.Current) return;
-                    try { await owner.RemoveQueuedAsync(item.Id); }
-                    catch (ObjectDisposedException) { }
+                    if (owner != _queue || stack != QueueHost.Current) return;
+                    await owner.RemoveAsync(item.Id);
                 };
                 stack.Children.Add(row);
             }
@@ -91,7 +66,7 @@ public partial class MainWindow
         private readonly TextBlock _count = new() { FontSize = 11, LineHeight = 15, LetterSpacing = 0.5, FontWeight = FontWeight.Medium };
         internal readonly Button Remove = SettingsControls.Action(WebChatIcons.Close, "Remove");
 
-        public QueueRow(MainWindow window)
+        public QueueRow(Control window)
         {
             Name = "QueuedMessage";
             Height = 40;

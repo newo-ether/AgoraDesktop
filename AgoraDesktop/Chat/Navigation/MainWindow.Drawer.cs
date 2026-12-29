@@ -117,7 +117,7 @@ public partial class MainWindow
 
     private void OpenConversationMenu(StoredConversation conversation, Control anchor)
     {
-        bool enabled = !_loadingConversation && !ConversationSwitching && !_submitting.Contains(conversation.Id);
+        bool enabled = !_loadingConversation && !ConversationSwitching && !IsSubmitting(conversation.Id);
         OpenMessageMenu(anchor,
         [
             new("PinConversation", IsPinned(conversation) ? UiText.Get("Unpin") : UiText.Get("Pin"), "M16 9V4h1V2H7v2h1v5l-2 2v2h5v9h2v-9h5v-2z",
@@ -216,7 +216,7 @@ public partial class MainWindow
 
     private async Task DeleteChatAndDraftsAsync(StoredConversation conversation)
     {
-        if (_submitting.Contains(conversation.Id)) throw new InvalidOperationException(UiText.Get("A message is being submitted into this chat."));
+        if (IsSubmitting(conversation.Id)) throw new InvalidOperationException(UiText.Get("A message is being submitted into this chat."));
         await _runtime.DeleteConversationTreeAsync(conversation);
         if ((_agentParent ?? _conversationId) == conversation.Id) SelectConversation(null);
     }

@@ -17,8 +17,6 @@ public partial class MainWindow
 {
     private readonly VoiceSpectrum _spectrum = new() { Name = "VoiceCallSpectrum" };
     private Button _callMute = null!, _callVision = null!, _callAdd = null!, _callEnd = null!;
-    private IVoiceVision? _vision;
-    private bool _visionReady;
 
     private void BuildVoiceCallBar()
     {
@@ -113,7 +111,8 @@ public partial class MainWindow
         }
         Paint(_callMute, muted ? "Primary" : "Tonal2", muted ? "OnPrimary" : "Muted");
         Paint(_callAdd, "Tonal2", "Muted");
-        Paint(_callVision, _visionReady ? "PrimaryContainer" : "Tonal2", _visionReady ? "OnPrimaryContainer" : "Muted");
+        bool ready = _voiceCall?.Vision.Ready == true;
+        Paint(_callVision, ready ? "PrimaryContainer" : "Tonal2", ready ? "OnPrimaryContainer" : "Muted");
         Paint(_callEnd, "ErrorContainer", "OnErrorContainer");
         AutomationProperties.SetName(_callMute, Get(muted ? "Unmute microphone" : "Mute microphone"));
         _spectrum.ShowPhase(phase, ReducedMotion);
@@ -132,7 +131,7 @@ public partial class MainWindow
             new("VoiceCamera", Get("Live camera"), WebChatIcons.Video, () => _ = StartVoiceVisionAsync(false)),
             new("VoiceScreen", Get("Share screen"), IVoiceVision.ShareScreenIcon, () => _ = StartVoiceVisionAsync(true))
         };
-        if (_vision != null)
+        if (_voiceCall?.Vision.Active == true)
             items.Add(new("VoiceVisionStop", Get("Stop live vision"), VoiceIcons.Stop, StopVoiceVision, Destructive: true));
         OpenMessageMenu(_callVision, items, above: true);
     }
@@ -141,40 +140,24 @@ public partial class MainWindow
     {
         if (_voiceCall is not { } call || call.Stop.IsCancellationRequested) return;
         StopVoiceVision();
-        var source = _vision = DesktopPlatform.Current.CreateVision();
-        source.Ended += () => Dispatcher.UIThread.Post(() =>
-        {
-            if (_vision == source) StopVoiceVision();
-        });
         try
         {
-            await source.StartAsync(this, screen, call.Stop.Token);
-            if (_vision != source || _voiceCall != call || call.Stop.IsCancellationRequested) return;
-            _visionReady = true;
+            if (!await call.Vision.StartAsync(DesktopPlatform.Current.CreateVision(), this, screen,
+                call.Stop.Token, StopVoiceVision) || _voiceCall != call || call.Stop.IsCancellationRequested) return;
             _callVision.Content = ChatIcon(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video, 21);
             AutomationProperties.SetName(_callVision, Get(screen ? "Sharing screen" : "Live camera"));
             PaintCallState(call);
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { if (_vision == source) Notice(Get("Unable to start video. Please try again.")); }
-        finally { if (_vision == source && !_visionReady) StopVoiceVision(); }
+        catch (Exception) { if (_voiceCall == call && !call.Stop.IsCancellationRequested) Notice(Get("Unable to start video. Please try again.")); }
     }
 
-    private async Task<byte[]?> CaptureVoiceFrameAsync(CancellationToken token)
-    {
-        if (_vision is not { } source || !_visionReady) return null;
-        var jpeg = await source.SnapshotAsync(token);
-        token.ThrowIfCancellationRequested();
-        return _vision == source && _visionReady ? jpeg : null;
-    }
+    private Task<byte[]?> CaptureVoiceFrameAsync(CancellationToken token) =>
+        _voiceCall?.Vision.SnapshotAsync(token) ?? Task.FromResult<byte[]?>(null);
 
     private void StopVoiceVision()
     {
-        var source = _vision;
-        if (source == null) return;
-        _vision = null;
-        _visionReady = false;
-        source.Dispose();
+        if (_voiceCall?.Vision.Stop() != true) return;
         _callVision.Content = ChatIcon(WebChatIcons.Video, 21);
         AutomationProperties.SetName(_callVision, Get("Live vision"));
         if (_voiceCall is { } call) PaintCallState(call);

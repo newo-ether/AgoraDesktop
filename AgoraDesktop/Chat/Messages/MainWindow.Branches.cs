@@ -17,8 +17,8 @@ public partial class MainWindow
 {
     private bool MessageCommandsEnabled(StoredMessage row) => MessageMutationAllowed(row) && _configuration is not null;
 
-    private bool MessageMutationAllowed(StoredMessage row) => row.ConversationId == _conversationId && !ConversationSwitching && _branchVisual is null && _graph is { } graph &&
-        !graph.Runs.Any(run => run.IsLive) && !_submitting.Contains(row.ConversationId);
+    private bool MessageMutationAllowed(StoredMessage row) => !_closingRuntime && !_windowClosed && row.ConversationId == _conversationId && !ConversationSwitching && _branchVisual is null && _graph is { } graph &&
+        !graph.Runs.Any(run => run.IsLive) && !IsSubmitting(row.ConversationId);
 
     private Control? MessageActions(StoredMessage row)
     {
@@ -41,7 +41,7 @@ public partial class MainWindow
             {
                 e.Handled = true;
                 if (_configuration is { } configuration)
-                    await RunBranchReplacementAsync(row, false, () => _runtime.RegenerateAsync(row.ConversationId, row, configuration));
+                    await RunBranchReplacementAsync(row, null, configuration);
             };
             actions.Children.Add(regenerate);
             var fork = MessageButton("ForkFromHere", UiText.Get("Fork From Here"), ForkGeometry, iconSize: 18);
@@ -82,9 +82,19 @@ public partial class MainWindow
 
     private async Task EditRowAsync(StoredMessage row)
     {
-        if (_configuration is not { } configuration) return;
-        var edited = await EditMessageTextAsync(row);
-        if (edited is not null) await RunBranchReplacementAsync(row, true, () => _runtime.EditMessageAsync(row.ConversationId, row, edited, configuration));
+        if (_configuration is not { } configuration || !MessageCommandsEnabled(row)) return;
+        var epoch = _selectionEpoch;
+        try
+        {
+            var edited = await EditMessageTextAsync(row);
+            if (edited is not null && CurrentPage(row.ConversationId, epoch))
+                await RunBranchReplacementAsync(row, edited, configuration);
+        }
+        catch (Exception error)
+        {
+            if (CurrentPage(row.ConversationId, epoch))
+                Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
+        }
     }
     private async Task CopyMessageAsync(StoredMessage row)
     {
@@ -96,6 +106,9 @@ public partial class MainWindow
     }
     private async Task DeleteMessageAsync(StoredMessage row, StoredMessage anchor, DurableGraphSnapshot graph)
     {
+        if (!MessageMutationAllowed(row)) return;
+        long epoch = _selectionEpoch;
+        bool Current() => CurrentPage(row.ConversationId, epoch);
         bool warnsConversation = DesktopRuntime.SelectedMessages(graph).FirstOrDefault()?.Id == row.Id;
         var scope = IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null;
         var dialog = new WebPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
@@ -117,6 +130,7 @@ public partial class MainWindow
         confirm.Click += async (_, _) =>
         {
             if (!dialog.CanDismiss) return;
+            if (!Current()) { dialog.Dismiss(); return; }
             dialog.CanDismiss = false; cancel.IsEnabled = confirm.IsEnabled = false;
             failure.IsVisible = false;
             confirm.Content = new WebCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
@@ -131,20 +145,20 @@ public partial class MainWindow
                 // after the scroll target settles.
                 await CoverConversationMutationAsync(async () =>
                 {
+                    if (!Current() || scope != (IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null))
+                        throw new InvalidOperationException();
                     await _runtime.DeleteBranchAsync(row.ConversationId, anchor, graph.MessageSelections);
-                    if (_runtime.Store.ReadSnapshot(row.ConversationId) is { } remaining)
-                        settlementTarget = DeleteSettlementTarget(graph, anchor, remaining);
-                    else
-                    {
-                        removedConversation = true;
-                        if (_conversationId == row.ConversationId) SelectConversation(null);
-                    }
                     dialog.CanDismiss = true; dialog.Dismiss();
-                    if (_conversationId == row.ConversationId) await ReloadAsync();
+                    if (!Current()) return;
+                    await ReloadAsync();
+                    if (Current() && _graph is { } remaining)
+                        settlementTarget = DeleteSettlementTarget(graph, anchor, remaining);
+                    else removedConversation = true;
                 }, () => removedConversation ? CoverLayoutSample() : CoverTargetSample(settlementTarget));
             }
             catch
             {
+                if (!Current()) { dialog.CanDismiss = true; dialog.Dismiss(); return; }
                 dialog.CanDismiss = true; cancel.IsEnabled = confirm.IsEnabled = true;
                 failure.IsVisible = true;
                 confirm.Content = new TextBlock { Text = UiText.Get("Retry"), FontSize = 13, LineHeight = 18,

@@ -21,7 +21,6 @@ public partial class MainWindow : Window
     private DurableGraphSnapshot? _graph;
     private string _conversationId = Guid.NewGuid().ToString("N");
     private bool _drawerOpen = true;
-    private readonly HashSet<string> _submitting = new();
     private long _selectionEpoch;
     private OpenAiChatConfiguration? _configuration => _chatModels.Configuration;
     private bool _windowClosed;
@@ -34,9 +33,10 @@ public partial class MainWindow : Window
         _remoteServer = FiloRemoteServer.Watch(_runtime);
     }
 
-    internal MainWindow(DesktopRuntime runtime, IDesktopNotifications native) : this(runtime)
+    internal MainWindow(DesktopRuntime runtime, IDesktopNotifications native, IAsyncDisposable? remote = null) : this(runtime)
     {
         _notifications = new(runtime, native, ReadingChat);
+        _remoteServer = remote;
     }
 
     public MainWindow(DesktopRuntime runtime)
@@ -54,22 +54,16 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _windowClosed = true;
+            CancelBranchDisplay();
             _notifications?.Close();
             CloseRemoteSettings();
             DisposePeerSync();
-            _runtime.DraftWriter.Failed -= DraftSaveFailed;
+            DetachRuntimeObservers();
             StopVoiceSession();
             DetachQueue();
             _titleStop.Cancel(); _titleStop.Dispose();
             _modelSyncStop.Cancel();
             _modelSyncStop.Dispose();
-            _runtime.Store.Changed -= OnStoreChanged;
-            _runtime.StreamingCheckpoint -= OnStreamingCheckpoint;
-            _runtime.Host.ReplyFinished -= OnReplyFinished;
-            _runtime.AgentActivityChanged -= OnStoreChanged;
-            _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
-            _runtime.Questions.Changed -= ShellInteractionChanged;
-            _runtime.AccountStateChanged -= OnAccountStateChanged;
             _providerEditor?.Detach();
         };
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
@@ -268,8 +262,8 @@ public partial class MainWindow : Window
     {
         CancelFreshMount();
         DismissThreadSearch();
-        _branchVisual?.Presented.TrySetResult(false);
-        _branchVisual = null;
+        _switchDestination = null;
+        CancelBranchDisplay();
         _messageScrollMotion?.Release();
         _loadingConversation = conversation is not null;
         _conversationId = conversation?.Id ?? Guid.NewGuid().ToString("N");
@@ -277,6 +271,7 @@ public partial class MainWindow : Window
         _graph = null;
         _graphCosts = null;
         _selectionEpoch++;
+        ResumeBranchReloads();
         StopVoiceSession();
         _moreMenu?.Close();
         _newChatModel = null;

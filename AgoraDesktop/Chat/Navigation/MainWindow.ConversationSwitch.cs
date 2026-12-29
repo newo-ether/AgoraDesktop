@@ -189,24 +189,29 @@ public partial class MainWindow
 
     private async Task SwitchBranchAsync(StoredMessage row, StoredMessage anchor, string destination, DurableGraphSnapshot graph)
     {
-        if (ConversationSwitching) return;
+        if (!MessageMutationAllowed(row)) return;
         var epoch = _selectionEpoch;
         try
         {
             await CoverConversationMutationAsync(async () =>
             {
-                if (_selectionEpoch != epoch || _conversationId != row.ConversationId) return;
+                if (!CurrentPage(row.ConversationId, epoch)) return;
                 _messageScrollMotion?.Release();
                 _switchDestination = destination;
                 _pageAnchorRoom.Height = 0;
                 await _runtime.SelectBranchAsync(row.ConversationId, anchor, destination, graph.MessageSelections);
-                if (_selectionEpoch != epoch) return;
+                if (!CurrentPage(row.ConversationId, epoch)) return;
                 await ReloadAsync();
+                if (!CurrentPage(row.ConversationId, epoch)) return;
                 await Task.WhenAll(_markdownBodies.Values.Select(view => view.RenderCompletion));
                 await NextBranchLayoutAsync();
             }, () => CoverTargetSample(destination));
         }
-        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not switch branch"), error.GetType().Name)); }
-        finally { if (_switchDestination == destination) _switchDestination = null; }
+        catch (Exception error)
+        {
+            if (CurrentPage(row.ConversationId, epoch))
+                Notice(UiText.Detail(UiText.Get("Could not switch branch"), error.GetType().Name));
+        }
+        finally { if (_switchDestination == destination && epoch == _selectionEpoch) _switchDestination = null; }
     }
 }
