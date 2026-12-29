@@ -166,7 +166,11 @@ public static class NativeSettingsArchive
             }
             else
             {
-                settings[key] = merged[key]?.DeepClone();
+                // Capture sanitizes records for export. A local merge must retain
+                // unrelated device-only profiles and extensions in their original rows.
+                settings[key] = !replace && key is ("speechRecognitionConfigs" or "textToSpeechConfigs") &&
+                    settings[key] is JsonArray local
+                    ? MergeRecords(local, incoming[key]!.AsArray(), localVoiceKey: key) : merged[key]?.DeepClone();
                 suppressed.Remove(key);
             }
         }
@@ -226,7 +230,7 @@ public static class NativeSettingsArchive
             }
     }
 
-    private static JsonArray MergeRecords(JsonArray existing, JsonArray imported)
+    private static JsonArray MergeRecords(JsonArray existing, JsonArray imported, string? localVoiceKey = null)
     {
         var result = (JsonArray)existing.DeepClone();
         foreach (var raw in imported)
@@ -235,7 +239,17 @@ public static class NativeSettingsArchive
             int index = Enumerable.Range(0, result.Count).FirstOrDefault(index =>
                 id is not null && Text(result[index]!.AsObject(), "id") == id ||
                 id is null && string.Equals(Text(result[index]!.AsObject(), "name"), name, StringComparison.OrdinalIgnoreCase), -1);
-            if (index < 0) result.Add(record.DeepClone()); else result[index] = record.DeepClone();
+            if (index < 0) { result.Add(record.DeepClone()); continue; }
+            var next = record.DeepClone().AsObject();
+            var prior = result[index]!.AsObject();
+            // Extensions belong to this local profile. An imported replacement
+            // may reuse its ID while pointing to a different service.
+            if (localVoiceKey != null && !string.IsNullOrWhiteSpace(id) &&
+                Text(prior, "type") == Text(next, "type") && Text(prior, "protocol") == Text(next, "protocol") &&
+                Text(prior, "baseUrl") == Text(next, "baseUrl"))
+                foreach (var (field, value) in prior)
+                    if (!Records[localVoiceKey].Contains(field)) next[field] = value?.DeepClone();
+            result[index] = next;
         }
         return result;
     }

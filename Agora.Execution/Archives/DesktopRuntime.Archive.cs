@@ -109,26 +109,32 @@ public sealed partial class DesktopRuntime
             {
                 if (automationRuns.Count != 0) throw new InvalidOperationException("Wait for active Tasks to finish before importing data.");
                 token.ThrowIfCancellationRequested();
-                var settings = JsonNode.Parse(Settings.Read().Json)!.AsObject();
-                var currentPrompts = settings["systemPrompts"] is { } current ? NativePromptArchive.Read(JsonSerializer.SerializeToElement(current)) : new JsonArray();
-                var promptPlan = NativePromptArchive.Plan(currentPrompts, importedPrompts, selection.SystemPrompts == NativeImportStrategy.Replace);
-                var warnings = new List<string>(); JsonObject? before = null, published = null;
-                string? ResolvePrompt(string? id)
+                NativePromptPlan? promptPlan = null;
+                if (importedPrompts != null)
                 {
-                    string? resolved = promptPlan.Resolve(id);
-                    if (id is not null && resolved is null)
-                    { warnings.Add("Active System Prompt was not found; selection cleared: " + id); return null; }
-                    return resolved;
+                    var current = Settings.Read().Element.TryGetProperty("systemPrompts", out var prompts) && prompts.ValueKind != JsonValueKind.Null
+                        ? NativePromptArchive.Read(prompts) : new JsonArray();
+                    promptPlan = NativePromptArchive.Plan(current, importedPrompts, selection.SystemPrompts == NativeImportStrategy.Replace);
                 }
+                var warnings = new List<string>(); JsonObject? before = null, published = null;
                 void PublishSettings()
                 {
-                    if (importedPrompts is null && importedSettings is null) return;
+                    if (promptPlan == null && importedSettings == null) return;
+                    JsonObject? staged = null;
                     Settings.Update(root =>
                     {
                         before = (JsonObject)root.DeepClone();
-                        if (importedPrompts is not null) root["systemPrompts"] = promptPlan.Prompts.DeepClone();
+                        promptPlan?.Publish(root);
                         if (importedSettings is not null)
                         {
+                            string? ResolvePrompt(string? id)
+                            {
+                                var resolved = promptPlan != null ? promptPlan.Resolve(id)
+                                    : NativePromptPlan.ResolveExisting(root["systemPrompts"] as JsonArray, id);
+                                if (id != null && resolved == null)
+                                    warnings.Add("Active System Prompt was not found; selection cleared: " + id);
+                                return resolved;
+                            }
                             var plan = NativeSettingsArchive.Apply(root, importedSettings, selection.Settings == NativeImportStrategy.Replace, ResolvePrompt);
                             // An explicit import after upgrade is a new user choice, even on a fresh install.
                             if (root.ContainsKey("contextCompactPrompt")) root[CompactPromptMigration] = true;
@@ -137,8 +143,9 @@ public sealed partial class DesktopRuntime
                             else if (selection.Settings == NativeImportStrategy.Replace) root.Remove("portableFontPath");
                             if (font is not null) warnings.Add("Custom font bytes retained for round trip; font was not activated on this desktop.");
                         }
-                        published = (JsonObject)root.DeepClone();
+                        staged = (JsonObject)root.DeepClone();
                     });
+                    published = staged;
                 }
                 NativeArchiveResult result;
                 try
@@ -146,7 +153,7 @@ public sealed partial class DesktopRuntime
                     if (selection.Conversations != NativeImportStrategy.Skip)
                         result = NativeConversationArchive.Import(Store, archive, selection.Conversations == NativeImportStrategy.Replace,
                             ArchiveWorkspace, token, Path.Combine(Paths.Root, "media"), Automation,
-                            importedPrompts is null ? null : promptPlan.Resolve, PublishSettings);
+                            promptPlan is null ? null : promptPlan.Resolve, PublishSettings);
                     else { PublishSettings(); result = new(0, archive.Warnings.ToArray()); }
                 }
                 catch
@@ -182,7 +189,7 @@ public sealed partial class DesktopRuntime
                         "settings" => selection.Settings == NativeImportStrategy.Skip, _ => true })
                         warnings.Add("Skipped category: " + category);
                 return result with { Warnings = warnings.Distinct(StringComparer.Ordinal).ToArray(), Memories = instructionCount,
-                    SystemPrompts = promptPlan.Count, Settings = importedSettings?.Values.Count ?? 0 };
+                    SystemPrompts = promptPlan?.Count ?? 0, Settings = importedSettings?.Values.Count ?? 0 };
             }
         }, token).ConfigureAwait(false);
     }, token);
