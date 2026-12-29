@@ -51,17 +51,10 @@ public interface IGenerationSettings : IThinkingSettings
 
 public interface IAgentSettings : IChatModelChoices
 {
-    bool TodoEnabled { get; }
-    bool GoalEnabled { get; }
-    bool PlanAfterCompact { get; }
     bool SubagentsEnabled { get; }
-    bool SubagentDeletionEnabled { get; }
-    bool GroupSubagents { get; }
-    int SubagentTotal { get; }
-    int SubagentConcurrent { get; }
+    AgentLimitSettings Limits { get; }
     string? RecommendedAgentModel { get; }
     string[] AgentModels();
-    void SetAgentLimits(int total, int concurrent);
 }
 
 public sealed partial class DesktopRuntime : IGenerationSettings, IContextSettings, ITitleSettings, IAgentSettings, IImageModels

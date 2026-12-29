@@ -84,25 +84,31 @@ internal sealed class AgentSettings(IAgentSettings settings, AgentPreferences pr
             UiText.Get("Show subagents individually or together in one capsule"), AgentTree, () =>
                 surface.ShowMenu(value, [Mode("individual", "Individual", !grouped), Mode("grouped", "Grouped", grouped)]), value)));
 
-        var total = settings.SubagentTotal;
-        var concurrent = settings.SubagentConcurrent;
-        void SetLimits(int limit, int concurrentLimit, bool redraw)
+        var limits = settings.Limits;
+        var displayed = limits.Read();
+        var (total, concurrent) = displayed;
+        void SetLimits(int valueToSave, bool changeTotal)
         {
             if (!surface.IsCurrent(page) || !value.IsLoaded) return;
-            try { settings.SetAgentLimits(limit, concurrentLimit); }
-            catch (Exception error) { surface.Notice(error.Message); redraw = true; }
-            if (redraw) Redraw();
+            try
+            {
+                var saved = changeTotal ? limits.ChangeTotal(displayed, valueToSave) : limits.ChangeConcurrent(displayed, valueToSave);
+                if (saved == null) surface.Notice(UiText.Get("Failed to submit. Please try again."));
+                else if (!changeTotal && saved.Total == total) { displayed = saved; return; }
+            }
+            catch (Exception error) { surface.Notice(error.Message); }
+            Redraw();
         }
         var running = new DesktopSettingsSlider("AgentConcurrent", "Concurrent Subagents",
             "Maximum subagents running at the same time per parent conversation. Extra work waits; lowering this limit lets running subagents finish.",
             RoundedIcons.Tune, 1, Math.Max(2, total), concurrent, true, surface.ReducedMotion, v => Math.Round(v).ToString(),
-            v => SetLimits(total, (int)Math.Round(v), false));
+            v => SetLimits((int)Math.Round(v), false));
         running.Input.IsEnabled = total > 1;
         page.Body.Children.Add(Page.Group("Limits",
             new DesktopSettingsSlider("AgentTotal", "Total Subagents",
                 "Maximum existing subagents per parent conversation, including completed ones. Lowering this limit does not stop or delete existing subagents.",
                 RoundedIcons.Tune, 1, 16, total, true, surface.ReducedMotion, v => Math.Round(v).ToString(),
-                v => SetLimits((int)Math.Round(v), settings.SubagentConcurrent, true)),
+                v => SetLimits((int)Math.Round(v), true)),
             running));
     }
 

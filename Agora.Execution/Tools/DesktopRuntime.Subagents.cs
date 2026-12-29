@@ -88,21 +88,13 @@ public sealed partial class DesktopRuntime
         finally { await Host.RetireDeletedAsync(sessions).ConfigureAwait(false); }
     }
 
-    public void SetAgentLimits(int total, int concurrent)
-    {
-        total = Math.Clamp(total, 1, 16);
-        Settings.Update(root =>
-        {
-            root["subagentMaxTotal"] = total;
-            root["subagentMaxConcurrent"] = Math.Clamp(concurrent, 1, total);
-        });
-        Host.AgentSlots!.Pulse();
-    }
+    AgentLimitSettings IAgentSettings.Limits => new(Settings, Host.AgentSlots!);
+    public void SetAgentLimits(int total, int concurrent) => ((IAgentSettings)this).Limits.Set(total, concurrent);
 
     public bool SubagentsEnabled => ReadSwitch("subagentToolsEnabled", false);
     public bool SubagentDeletionEnabled => ReadSwitch("subagentDeleteEnabled", false);
     public int SubagentTotal => SettingInt(Settings.Read().Element, "subagentMaxTotal", 16, 1, 16);
-    public int SubagentConcurrent => Math.Min(SubagentTotal, SettingInt(Settings.Read().Element, "subagentMaxConcurrent", 4, 1, 16));
+    public int SubagentConcurrent => AgentLimitSettings.Limits(Settings.Read().Element).Concurrent;
     public bool GroupSubagents => Text(ProviderRoot(), "subagentCapsuleDisplayMode") != "individual";
     public string? RecommendedAgentModel => Text(ProviderRoot(), "subagentRecommendedModel");
 
