@@ -99,12 +99,23 @@ public sealed partial class DesktopRuntime
     public static bool BranchDeletesConversation(DurableGraphSnapshot graph, string rootId)
     {
         if (graph.Messages.All(row => row.Id != rootId)) return false;
+        var children = graph.Messages.ToLookup(row => row.ParentId);
         var removed = new HashSet<string>(StringComparer.Ordinal) { rootId };
         var pending = new Queue<string>(); pending.Enqueue(rootId);
         while (pending.TryDequeue(out var parent))
-            foreach (var row in graph.Messages.Where(row => row.ParentId == parent))
+            foreach (var row in children[parent])
                 if (removed.Add(row.Id)) pending.Enqueue(row.Id);
         return removed.Count == graph.Messages.Count;
+    }
+
+    public async Task<BranchReplacement?> ReplaceBranchAsync(DurableGraphSnapshot displayed, StoredMessage source,
+        string? editedText, OpenAiChatConfiguration configuration)
+    {
+        var revision = GraphRevision(displayed);
+        var run = editedText is null
+            ? await RegenerateAsync(displayed.Conversation.Id, source, configuration, expectedRevision: revision).ConfigureAwait(false)
+            : await EditMessageAsync(displayed.Conversation.Id, source, editedText, configuration, expectedRevision: revision).ConfigureAwait(false);
+        return run is null ? null : new BranchReplacement(source, run);
     }
 
     public Task<ExecutionRun?> EditMessageAsync(string conversationId, StoredMessage expected, string text,

@@ -126,7 +126,7 @@ public sealed partial class ConversationRuntime
                     store.ReplaceOutputGraph(work.Identity, work.Run, work.Messages.Single(), target,
                         work.Request.ExpectedSelections!, Now(), work.Request.TouchConversation);
                 else
-                    store.AdmitGraph(work.Identity, work.Run, work.Messages,
+                    store.CommitAdmission(work.Identity, work.Run, work.Messages,
                         work.Messages.Select(message => new BranchSelection(message.ParentId, message.Id)).ToArray(),
                         work.Request.ConversationModelId, Now(), work.Request.TouchConversation,
                         work.Request.NewConversation, work.Request.ExpectedSelections, work.Request.DraftConsumption);

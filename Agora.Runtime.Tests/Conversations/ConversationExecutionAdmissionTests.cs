@@ -9,6 +9,55 @@ namespace Agora.Runtime.Tests;
 
 public sealed class ConversationExecutionAdmissionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReturningRunDoesNotAdmitItAndFailedCommitNeverStartsWorker(bool reject)
+    {
+        using var store = new SqliteConversationStore(SqliteStorageSchemaTests.DatabasePath());
+        await using var host = new RuntimeHost(store);
+        var session = host.OpenConversation("c");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var token = TestContext.Current.CancellationToken;
+        session.BeforeAdmissionCommit = () =>
+        {
+            entered.SetResult();
+            release.Wait(token);
+            if (reject) throw new IOException("before commit");
+        };
+        int launches = 0;
+        var run = await session.SendAsync(Request(), _ =>
+        {
+            Interlocked.Increment(ref launches);
+            return Task.FromResult(Completed("immediate"));
+        }, token);
+        try
+        {
+            Assert.NotNull(run);
+            await entered.Task.WaitAsync(token);
+            Assert.False(run.Acceptance.IsCompleted);
+            Assert.False(run.Completion.IsCompleted);
+            Assert.Null(store.FindRun("c", run.Identity.RunId));
+            Assert.Equal(0, Volatile.Read(ref launches));
+        }
+        finally { release.Set(); }
+        Assert.Equal(!reject, await run.Acceptance.WaitAsync(token));
+        if (reject)
+        {
+            await Assert.ThrowsAsync<IOException>(() => run.Completion);
+            Assert.Null(store.ReadSnapshot("c"));
+            Assert.Equal(0, launches);
+        }
+        else
+        {
+            Assert.True((await run.Completion.WaitAsync(token)).Persisted);
+            Assert.Equal(RunStatus.Completed, store.FindRun("c", run.Identity.RunId)!.Status);
+            Assert.Equal(1, launches);
+        }
+        Assert.IsType<RunState.Idle>(await session.ReadStateAsync());
+    }
+
     [Fact]
     public async Task GraphIsDurableAndExactOwnerBoundBeforeWorkerAndFinalCompletionReleases()
     {
@@ -104,6 +153,7 @@ public sealed class ConversationExecutionAdmissionTests
         var session = host.OpenConversation("c");
         var run = await session.SendAsync(Request(), _ => { launched = true; return Task.FromResult(Completed("bad")); }, TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<SqliteException>(() => run!.Completion);
+        Assert.False(await run!.Acceptance.WaitAsync(TestContext.Current.CancellationToken));
         Assert.False(launched);
         Assert.Null(store.ReadSnapshot("c"));
         Assert.IsType<RunState.Idle>(await session.ReadStateAsync());

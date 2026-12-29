@@ -271,14 +271,27 @@ public sealed partial class SqliteConversationStore : IDisposable
         (RunStatus)reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(5), reader.GetInt64(6),
         Number(reader, 7), Number(reader, 8), reader.IsDBNull(9) ? null : (RunEndReason)reader.GetInt32(9), new JsonObjectPayload(reader.GetString(10)));
 
+    private const string MessageSelect = "SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload FROM messages WHERE conversation_id=$c";
+
+    private List<StoredMessage> ReadRunMessages(SqliteTransaction transaction, StoredRun run)
+    {
+        using var command = Command(transaction, MessageSelect + " AND run_id=$run ORDER BY run_sequence",
+            ("$c", run.ConversationId), ("$run", run.Id));
+        return ReadMessageRows(command);
+    }
+
     private List<StoredMessage> ReadMessages(SqliteTransaction transaction, string conversationId,
         string? runIds = null)
     {
-        const string select = "SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload FROM messages WHERE conversation_id=$c";
         const string order = " ORDER BY run_id,run_sequence";
-        using var command = runIds == null ? Command(transaction, select + order, ("$c", conversationId)) :
-            Command(transaction, select + " AND run_id IN (SELECT value FROM json_each($runs))" + order,
+        using var command = runIds == null ? Command(transaction, MessageSelect + order, ("$c", conversationId)) :
+            Command(transaction, MessageSelect + " AND run_id IN (SELECT value FROM json_each($runs))" + order,
                 ("$c", conversationId), ("$runs", runIds));
+        return ReadMessageRows(command);
+    }
+
+    private static List<StoredMessage> ReadMessageRows(SqliteCommand command)
+    {
         using var reader = command.ExecuteReader();
         var result = new List<StoredMessage>();
         while (reader.Read()) result.Add(ReadMessageRow(reader));

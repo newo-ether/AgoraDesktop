@@ -18,15 +18,15 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            var messages = ReadMessages(transaction, run.ConversationId);
-            var runs = ReadRuns(transaction, run.ConversationId);
-            var target = messages.SingleOrDefault(m => m.Id == expected.Id);
-            var oldRun = runs.SingleOrDefault(r => r.Id == expected.RunId);
-            if (target != expected || oldRun is null || oldRun.IsLive || runs.Any(r => r.IsLive) ||
-                messages.Count(m => m.RunId == oldRun.Id) != 1 ||
+            var target = ReadMessage(transaction, run.ConversationId, expected.Id);
+            var oldRun = ReadRun(transaction, run.ConversationId, expected.RunId);
+            if (target != expected || oldRun is null || oldRun.IsLive || HasLiveRun(transaction, run.ConversationId) ||
+                ScalarLong(transaction, "SELECT count(*) FROM messages WHERE conversation_id=$c AND run_id=$r",
+                    ("$c", run.ConversationId), ("$r", oldRun.Id)) != 1 ||
                 expected.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped) ||
                 oldRun.ParentRunId != run.ParentRunId ||
-                (expected.ParentId is not null && messages.Single(m => m.Id == expected.ParentId).RunId != run.ParentRunId) ||
+                (expected.ParentId is not null && (ReadMessage(transaction, run.ConversationId, expected.ParentId) is not { } parent ||
+                    parent.RunId != run.ParentRunId)) ||
                 !SelectionsEqual(ReadSelections(transaction, "message_selections", run.ConversationId), expectedSelections))
                 throw new InvalidOperationException("Replacement target, branch or lifecycle changed.");
             InsertRun(transaction, run);
@@ -50,10 +50,9 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            var rows = ReadMessages(transaction, conversationId);
-            if (rows.All(m => m.Id != expected.Id)) return false;
-            var runs = ReadRuns(transaction, conversationId);
-            if (rows.Single(m => m.Id == expected.Id) != expected || runs.Any(r => r.IsLive))
+            var target = ReadMessage(transaction, conversationId, expected.Id);
+            if (target is null) return false;
+            if (target != expected || HasLiveRun(transaction, conversationId))
                 throw new InvalidOperationException("Deletion target changed or the conversation is busy.");
             var selections = ReadSelections(transaction, "message_selections", conversationId);
             var child = selections.SingleOrDefault(s => s.ParentId == expected.Id);
@@ -65,9 +64,11 @@ public sealed partial class SqliteConversationStore
                 WriteSelection(transaction, "message_selections", conversationId, new BranchSelection(expected.ParentId, child.ChildId));
             Execute(transaction, "DELETE FROM messages WHERE id=$id", ("$id", expected.Id));
             EraseStaleSyncDetails(transaction, conversationId);
-            if (rows.Count(m => m.RunId == expected.RunId) == 1)
+            if (ScalarLong(transaction, "SELECT count(*) FROM messages WHERE conversation_id=$c AND run_id=$r",
+                ("$c", conversationId), ("$r", expected.RunId)) == 0)
             {
-                var run = runs.Single(r => r.Id == expected.RunId);
+                var run = ReadRun(transaction, conversationId, expected.RunId)
+                    ?? throw new InvalidOperationException("Compact Run is missing.");
                 RewireRun(transaction, conversationId, run, run.ParentRunId);
                 Execute(transaction, "DELETE FROM runs WHERE id=$id", ("$id", run.Id));
             }

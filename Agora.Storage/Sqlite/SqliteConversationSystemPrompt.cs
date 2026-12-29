@@ -9,7 +9,7 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            if (ReadConversation(transaction, expected.Id) != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
+            if (ReadConversation(transaction, expected.Id) != expected || HasLiveRun(transaction, expected.Id))
                 throw new InvalidOperationException("Conversation changed or is generating.");
             var payload = JsonNode.Parse(expected.Payload.Json)!.AsObject();
             payload["systemPromptId"] = promptId;

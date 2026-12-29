@@ -9,7 +9,25 @@ public sealed partial class SqliteConversationStore
         IReadOnlyList<StoredMessage> messages, IReadOnlyList<BranchSelection> messageSelections,
         string? conversationModelId, long at, bool touchConversationOnAdmission,
         StoredConversation? newConversation = null, IReadOnlyList<BranchSelection>? expectedSelections = null,
-        DraftConsumption? draftConsumption = null)
+        DraftConsumption? draftConsumption = null) =>
+        AdmitGraphCore(inputIdentity, run, messages, messageSelections, conversationModelId, at,
+            touchConversationOnAdmission, newConversation, expectedSelections, draftConsumption, snapshot: true)!;
+
+    // Execution already owns the proposed identity. It needs the commit barrier,
+    // not a second materialization of the conversation under the writer lock.
+    public void CommitAdmission(RunEffectIdentity inputIdentity, StoredRun run,
+        IReadOnlyList<StoredMessage> messages, IReadOnlyList<BranchSelection> messageSelections,
+        string? conversationModelId, long at, bool touchConversationOnAdmission,
+        StoredConversation? newConversation, IReadOnlyList<BranchSelection>? expectedSelections,
+        DraftConsumption? draftConsumption) =>
+        AdmitGraphCore(inputIdentity, run, messages, messageSelections, conversationModelId, at,
+            touchConversationOnAdmission, newConversation, expectedSelections, draftConsumption, snapshot: false);
+
+    private DurableGraphSnapshot? AdmitGraphCore(RunEffectIdentity inputIdentity, StoredRun run,
+        IReadOnlyList<StoredMessage> messages, IReadOnlyList<BranchSelection> messageSelections,
+        string? conversationModelId, long at, bool touchConversationOnAdmission,
+        StoredConversation? newConversation, IReadOnlyList<BranchSelection>? expectedSelections,
+        DraftConsumption? draftConsumption, bool snapshot)
     {
         ArgumentNullException.ThrowIfNull(inputIdentity);
         ArgumentNullException.ThrowIfNull(run);
@@ -36,16 +54,14 @@ public sealed partial class SqliteConversationStore
                 conversation = newConversation;
             }
             if (conversation is null) throw new InvalidOperationException("Conversation does not exist.");
-            var priorRuns = ReadRuns(transaction, run.ConversationId);
-            if (priorRuns.Any(r => r.IsLive) || ScalarLong(transaction, "SELECT count(*) FROM runs WHERE id=$id", ("$id", run.Id)) != 0)
+            if (HasLiveRun(transaction, run.ConversationId) || ScalarLong(transaction, "SELECT count(*) FROM runs WHERE id=$id", ("$id", run.Id)) != 0)
                 throw new InvalidOperationException("Run identity is used or the conversation already has live work.");
-            if (run.ParentRunId is not null && !priorRuns.Any(r => r.Id == run.ParentRunId && !r.IsLive))
+            if (run.ParentRunId is not null && ReadRun(transaction, run.ConversationId, run.ParentRunId) is not { IsLive: false })
                 throw new InvalidOperationException("Parent Run is missing or not terminal.");
-            var oldSelections = ReadSelections(transaction, "message_selections", run.ConversationId);
-            if (expectedSelections is not null && !SelectionsEqual(oldSelections, expectedSelections))
+            if (expectedSelections is not null &&
+                !SelectionsEqual(ReadSelections(transaction, "message_selections", run.ConversationId), expectedSelections))
                 throw new InvalidOperationException("Branch selection changed before admission.");
-            var priorMessages = ReadMessages(transaction, run.ConversationId);
-            var graph = priorMessages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+            var graph = ReadAdmissionAncestors(transaction, run.ConversationId, messages);
             foreach (var message in messages)
             {
                 if (!graph.TryAdd(message.Id, message)) throw new InvalidOperationException("Message identity is used.");
@@ -71,9 +87,9 @@ public sealed partial class SqliteConversationStore
                     last_updated=CASE WHEN $touch=1 THEN $at ELSE last_updated END WHERE id=$c
                 """, ("$model", conversationModelId), ("$at", at), ("$touch", touchConversationOnAdmission), ("$c", run.ConversationId));
             if (draftConsumption is not null) ConsumeComposerDraft(transaction, draftConsumption);
-            var receipt = new DurableGraphSnapshot(ReadConversation(transaction, run.ConversationId)!,
+            var receipt = snapshot ? new DurableGraphSnapshot(ReadConversation(transaction, run.ConversationId)!,
                 ReadRuns(transaction, run.ConversationId), ReadMessages(transaction, run.ConversationId),
-                ReadSelections(transaction, "message_selections", run.ConversationId), ReadSelections(transaction, "run_selections", run.ConversationId));
+                ReadSelections(transaction, "message_selections", run.ConversationId), ReadSelections(transaction, "run_selections", run.ConversationId)) : null;
             CommitChange(transaction, run.ConversationId);
             return receipt;
         }
@@ -87,11 +103,45 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction(deferred: true);
-            var result = ReadRuns(transaction, conversationId).SingleOrDefault(r => r.Id == runId);
+            var result = ReadRun(transaction, conversationId, runId);
             transaction.Commit();
             return result;
         }
     }
+
+    // Only ancestors of new rows can affect chain validation and input plan deltas.
+    // UNION bounds corrupt cycles. ValidateParentChain still rejects them as well
+    // as missing edges, including edges between rows of this admission.
+    private Dictionary<string, StoredMessage> ReadAdmissionAncestors(SqliteTransaction transaction,
+        string conversationId, IReadOnlyList<StoredMessage> messages)
+    {
+        var incoming = messages.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+        var parents = messages.Select(row => row.ParentId).OfType<string>().Where(id => !incoming.Contains(id))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var graph = new Dictionary<string, StoredMessage>(StringComparer.Ordinal);
+        if (parents.Length == 0) return graph;
+        using var command = Command(transaction, """
+            WITH RECURSIVE ancestors(id) AS (
+                SELECT value FROM json_each($parents)
+                UNION
+                SELECT m.parent_id FROM ancestors a JOIN messages m ON m.id=a.id
+                WHERE m.conversation_id=$c AND m.parent_id IS NOT NULL
+            )
+            SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload
+            FROM messages WHERE conversation_id=$c AND id IN (SELECT id FROM ancestors)
+            """, ("$c", conversationId), ("$parents", System.Text.Json.JsonSerializer.Serialize(parents)));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var row = ReadMessageRow(reader);
+            graph.Add(row.Id, row);
+        }
+        return graph;
+    }
+
+    private bool HasLiveRun(SqliteTransaction transaction, string conversationId) =>
+        ScalarLong(transaction, "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=$c AND active_slot=1)",
+            ("$c", conversationId)) != 0;
 
     private void InsertConversation(SqliteTransaction transaction, StoredConversation conversation) =>
         Execute(transaction, "INSERT INTO conversations VALUES($id,$title,$model,$updated,$changed,$unread,$payload)",

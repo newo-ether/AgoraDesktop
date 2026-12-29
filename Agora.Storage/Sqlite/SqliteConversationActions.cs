@@ -110,7 +110,7 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            if (ReadConversation(transaction, expected.Id) != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
+            if (ReadConversation(transaction, expected.Id) != expected || HasLiveRun(transaction, expected.Id))
                 throw new InvalidOperationException("Conversation changed or is generating.");
             var payload = JsonNode.Parse(expected.Payload.Json)!.AsObject();
             if (!RecordLocalFields(transaction, expected.Id, title, pinned))
@@ -154,7 +154,7 @@ public sealed partial class SqliteConversationStore
             }
             if (localOnly && HasSyncBinding(transaction, expected.Id))
                 throw new InvalidOperationException("Sharing changed during confirmation.");
-            if (actual != expected || ReadRuns(transaction, expected.Id).Any(run => run.IsLive))
+            if (actual != expected || HasLiveRun(transaction, expected.Id))
                 throw new InvalidOperationException("Conversation changed or is generating.");
             return DeleteConversationTree(transaction, expected.Id);
         }
@@ -176,7 +176,7 @@ public sealed partial class SqliteConversationStore
         var media = RemoveDrafts(transaction, ids);
         foreach (var id in ids)
         {
-            if (ReadRuns(transaction, id).Any(run => run.IsLive))
+            if (HasLiveRun(transaction, id))
                 throw new InvalidOperationException("Wait for subagents to finish before deleting the conversation.");
             CollectMedia(transaction, media, id);
             Execute(transaction, """

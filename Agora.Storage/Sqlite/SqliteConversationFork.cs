@@ -31,7 +31,7 @@ public sealed partial class SqliteConversationStore
                 !ReadRuns(transaction, source).ToHashSet().SetEquals(expected.Runs) ||
                 !SelectionsEqual(ReadSelections(transaction, "message_selections", source), expected.MessageSelections) ||
                 !SelectionsEqual(ReadSelections(transaction, "run_selections", source), expected.RunSelections) ||
-                ReadRuns(transaction, source).Any(run => run.IsLive))
+                expected.Runs.Any(run => run.IsLive))
                 throw new InvalidOperationException("Fork source changed or is generating.");
             if (fork.Conversation.Id == source || fork.Runs.Any(run => run.ConversationId != fork.Conversation.Id || run.IsLive) ||
                 fork.Messages.Any(row => row.ConversationId != fork.Conversation.Id))

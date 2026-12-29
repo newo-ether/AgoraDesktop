@@ -8,7 +8,7 @@ public sealed partial class ConversationRuntime
     public Task<ExecutionResult?> StopAsync(CancellationToken cancellationToken = default) =>
         StopExpectedAsync(null, cancellationToken);
 
-    internal async Task<ExecutionResult?> StopExpectedAsync(string? expected, CancellationToken cancellationToken)
+    public async Task<ExecutionResult?> StopExpectedAsync(string? expected, CancellationToken cancellationToken = default)
     {
         var pending = await InvokeAsync(() =>
         {

@@ -49,7 +49,7 @@ public sealed partial class SqliteConversationStore
 
     private StoredMessage? ReadMessage(SqliteTransaction transaction, string conversationId, string messageId)
     {
-        using var command = Command(transaction, "SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload FROM messages WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", messageId));
+        using var command = Command(transaction, MessageSelect + " AND id=$id", ("$c", conversationId), ("$id", messageId));
         using var reader = command.ExecuteReader();
         return reader.Read() ? ReadMessageRow(reader) : null;
     }
@@ -74,7 +74,7 @@ public sealed partial class SqliteConversationStore
                 transaction.Commit();
                 return Array.AsReadOnly(matched.Select(m => m!).ToArray());
             }
-            var run = ReadRuns(transaction, identity.ConversationId).SingleOrDefault(r => r.Id == identity.RunId);
+            var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
             if (run is null || run.Status != RunStatus.Active || run.CurrentPass != identity.Pass)
                 throw new InvalidOperationException("Tool commit requires the exact current live Run/pass.");
             long next = checked(existing.Where(m => m.RunId == run.Id).Select(m => m.RunSequence).DefaultIfEmpty(-1).Max() + 1);

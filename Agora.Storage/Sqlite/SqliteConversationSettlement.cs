@@ -34,9 +34,9 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            var run = ReadRuns(transaction, identity.ConversationId).SingleOrDefault(r => r.Id == identity.RunId);
+            var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
             if (run is null || run.CurrentPass != identity.Pass) return false;
-            var rows = ReadMessages(transaction, run.ConversationId).Where(m => m.RunId == run.Id).ToArray();
+            var rows = ReadRunMessages(transaction, run);
             foreach (var checkpoint in checkpoints)
             {
                 var row = rows.SingleOrDefault(m => m.Id == checkpoint.MessageId);
@@ -62,7 +62,7 @@ public sealed partial class SqliteConversationStore
                     throw new InvalidOperationException("Terminal checkpoint cannot replace an already terminal model row.");
                 ApplyCheckpoint(transaction, row, checkpoint.Status, checkpoint.Patch);
             }
-            var after = ReadMessages(transaction, run.ConversationId).Where(m => m.RunId == run.Id).ToArray();
+            var after = ReadRunMessages(transaction, run);
             foreach (var row in after.Where(m => m.Role == StoredMessageRole.Model))
             {
                 if (status != RunStatus.Stopped && IsInFlight(row.Status))
@@ -96,7 +96,7 @@ public sealed partial class SqliteConversationStore
             var runs = ReadRuns(transaction, expected.ConversationId);
             var run = runs.SingleOrDefault(r => r.Id == expected.RunId);
             if (run is null || !run.IsLive || run.Status != expected.Status || run.CurrentPass != expected.Pass) return false;
-            foreach (var row in ReadMessages(transaction, expected.ConversationId).Where(m => m.RunId == run.Id))
+            foreach (var row in ReadRunMessages(transaction, run))
             {
                 var payload = row.Role == StoredMessageRole.Model ? StopIncompleteTools(row.Payload) : row.Payload;
                 var recoveredStatus = row.Role == StoredMessageRole.Model && IsInFlight(row.Status) ? StoredMessageStatus.Stopped : row.Status;
@@ -113,7 +113,7 @@ public sealed partial class SqliteConversationStore
                     Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c AND parent_id IS $parent",
                         ("$c", run.ConversationId), ("$parent", edge.ParentId));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$c", ("$at", at), ("$c", run.ConversationId));
-            var interrupted = ReadMessages(transaction, expected.ConversationId).Where(m => m.RunId == run.Id).ToArray();
+            var interrupted = ReadRunMessages(transaction, run);
             if (!interrupted.Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal)))
                 RecordAgentCompletion(transaction, expected.ConversationId, RunStatus.Failed, interrupted, at);
             CommitChange(transaction, expected.ConversationId);

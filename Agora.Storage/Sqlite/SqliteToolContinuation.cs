@@ -24,7 +24,7 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            var run = ReadRuns(transaction, identity.ConversationId).SingleOrDefault(r => r.Id == identity.RunId);
+            var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
             if (run is null || run.Status != RunStatus.Active || run.CurrentPass != identity.Pass)
                 throw new InvalidOperationException("Tool continuation requires the current live pass.");
             var existing = ReadMessages(transaction, identity.ConversationId);

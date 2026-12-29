@@ -150,6 +150,42 @@ public sealed class SqliteStorageAdmissionTests
         Assert.Equal("new-model", receipt.Conversation.ModelId);
     }
 
+    [Fact]
+    public void LightweightCommitMatchesFullReceiptAndRejectsStalePathWithoutMutation()
+    {
+        static DurableGraphSnapshot Admit(bool full)
+        {
+            var path = SqliteStorageSchemaTests.DatabasePath();
+            using var store = new SqliteConversationStore(path);
+            SeedConversation(path);
+            var initial = store.AdmitGraph(Input(), Run(), Messages(), Selections(), null, 2, true);
+            using (var raw = SqliteStorageSchemaTests.Open(path))
+                SqliteStorageSchemaTests.Sql(raw, "UPDATE runs SET status=2,active_slot=NULL,ended_at=3,end_reason=0 WHERE id='r'; UPDATE messages SET status=4 WHERE id='model'");
+            var next = new StoredRun("next", "c", "r", RunStatus.Active, 0, 4, 4);
+            StoredMessage[] rows = [
+                new("a", "c", "model", "next", 0, StoredMessageRole.User, StoredMessageStatus.Success, 4),
+                new("b", "c", "a", "next", 1, StoredMessageRole.Model, StoredMessageStatus.Sending, 4)
+            ];
+            BranchSelection[] edges = [new("model", "a"), new("a", "b")];
+            Assert.Throws<InvalidOperationException>(() => store.CommitAdmission(
+                Input("next"), next, rows, edges, "changed", 5, true, null, [], null));
+            Assert.Null(store.FindRun("c", "next"));
+            Assert.Equal(initial.Conversation, store.ReadSnapshot("c")!.Conversation);
+            if (full)
+                return store.AdmitGraph(Input("next"), next, rows, edges, "model", 6, false,
+                    expectedSelections: initial.MessageSelections);
+            store.CommitAdmission(Input("next"), next, rows, edges, "model", 6, false, null, initial.MessageSelections, null);
+            return store.ReadSnapshot("c")!;
+        }
+        var expected = Admit(true);
+        var actual = Admit(false);
+        Assert.Equal(expected.Conversation, actual.Conversation);
+        Assert.Equal(expected.Messages, actual.Messages);
+        Assert.Equal(expected.Runs, actual.Runs);
+        Assert.Equal(expected.MessageSelections, actual.MessageSelections);
+        Assert.Equal(expected.RunSelections, actual.RunSelections);
+    }
+
     internal static void SeedConversation(string path)
     {
         using var raw = SqliteStorageSchemaTests.Open(path);

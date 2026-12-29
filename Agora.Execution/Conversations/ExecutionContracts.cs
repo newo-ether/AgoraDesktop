@@ -70,11 +70,21 @@ public sealed class ExecutionOutcome
 
 public sealed record ExecutionResult(RunStatus Status, bool Persisted, Exception? Error);
 
+public sealed record ExecutionSettlement(ExecutionResult? Result, Exception? Failure);
+
 public sealed class ExecutionRun
 {
     public RunEffectIdentity Identity { get; }
     public Task<ExecutionResult> Completion { get; }
     public Task<bool> Acceptance { get; }
+    // Display observers can detach independently of execution. Always consume a
+    // fault even if the display stops waiting, without altering Completion.
+    public async Task<ExecutionSettlement> ObserveCompletionAsync()
+    {
+        try { return new(await Completion.ConfigureAwait(false), null); }
+        catch (Exception error) { return new(null, error); }
+    }
+
     internal ExecutionRun(RunEffectIdentity identity, Task<ExecutionResult> completion, Task<bool> acceptance)
     {
         Identity = identity;
