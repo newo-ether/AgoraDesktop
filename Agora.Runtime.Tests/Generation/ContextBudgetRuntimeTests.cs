@@ -9,8 +9,10 @@ public sealed class ContextBudgetRuntimeTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task SmallConversationBudgetDropsOnlyOldPrefixWhileCanonicalUsageRemainsComplete()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SmallBudgetDropsOnlyOldPrefixWhileCanonicalUsageRemainsComplete(bool byModel)
     {
         await using var server = new LoopbackProviderServer(async (stream, token) =>
         {
@@ -18,11 +20,13 @@ public sealed class ContextBudgetRuntimeTests
             await LoopbackProviderServer.WriteAsync(stream, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", token);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        var config = new OpenAiChatConfiguration(server.Endpoint, "model", systemPrompt: _ => ValueTask.FromResult<string?>("fixed instruction"));
+        var config = new OpenAiChatConfiguration(server.Endpoint, "model", systemPrompt: _ => ValueTask.FromResult<string?>("fixed instruction"))
+            { CatalogProvider = "Relay" };
         string old = "old-prefix:" + new string('x', 40000);
         await (await runtime.SendAsync("c", old, config, token: Token))!.Completion.WaitAsync(Token);
         await server.NextRequestAsync(Token);
-        await runtime.SetGenerationParametersAsync("c", new(4096), Token);
+        if (byModel) runtime.SetModelAlias(new("Relay", "model"), null, context: new(4096));
+        else await runtime.SetGenerationParametersAsync("c", new(4096), Token);
         var usage = await runtime.EstimateContextAsync("c", config, Token);
         Assert.True(usage.MessageTokens > 4096); Assert.Equal(4096, usage.TokenBudget);
         await (await runtime.SendAsync("c", "latest-user", config, token: Token))!.Completion.WaitAsync(Token);

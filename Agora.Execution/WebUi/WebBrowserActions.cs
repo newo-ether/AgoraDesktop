@@ -5,9 +5,9 @@ namespace Agora.Execution;
 
 internal sealed partial class WebBrowserSession
 {
-    internal object Advanced()
+    internal object Advanced(DesktopModelReference? model = null)
     {
-        var defaults = runtime.ReadGenerationDefaults();
+        var defaults = runtime.ReadGenerationDefaults(model);
         var overrides = runtime.ReadGenerationParameters(Target);
         // Android WebUiSync.kt: the editor shows and labels the normalized budget, so a legacy
         // logical-window value must never reach the sheet as it was stored.
@@ -15,16 +15,12 @@ internal sealed partial class WebBrowserSession
         {
             ContextWindow = overrides.ContextWindow is { } stored ? GenerationParameters.NormalizeContext(stored) : null
         };
-        var shownDefaults = defaults with
-        {
-            ContextWindow = defaults.ContextWindow is { } configured ? GenerationParameters.NormalizeContext(configured) : null
-        };
         return new
         {
-            overrides = shownOverrides, defaults = shownDefaults, contextPresets = GenerationParameters.ContextPresets,
+            overrides = shownOverrides, defaults, contextPresets = GenerationParameters.ContextPresets,
             contextLabels = GenerationParameters.ContextPresets.Select(value => ContextUsage.CompactLabel(value)),
             contextOverrideLabel = shownOverrides.ContextWindow is { } context ? ContextUsage.CompactLabel(context) : null,
-            contextDefaultLabel = ContextUsage.CompactLabel(GenerationParameters.NormalizeContext(shownDefaults.ContextWindow ?? 0)),
+            contextDefaultLabel = ContextUsage.CompactLabel(defaults.ContextWindow!.Value),
             maxTokensPresets = GenerationParameters.OutputPresets
         };
     }

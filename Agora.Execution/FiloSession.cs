@@ -71,7 +71,7 @@ internal sealed partial class FiloSession : IDisposable
                 status = run == null ? "idle" : "active", activeTurnId = run?.Id,
                 title = graph.Conversation.Title, plan = plan.Todos, plan.Goal,
                 contextTokens = sample == null ? (long?)null : Math.Min(int.MaxValue, sample.EstimatedTokens),
-                contextWindow = sample?.TokenBudget ?? runtime.EffectiveContextWindow(id),
+                contextWindow = sample?.TokenBudget ?? runtime.EffectiveContextWindow(id, model.Configuration),
                 contextBreakdown = sample == null ? null : new
                 {
                     sample.SystemTokens, sample.ToolTokens, sample.MessageTokens,

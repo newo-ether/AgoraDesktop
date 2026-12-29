@@ -31,6 +31,7 @@ public partial class MainWindow
         var dialog = new WebPageDialog(UiText.Get(creating ? "Add Custom Model" : "Edit Custom Model"), ReducedMotion);
         var model = ModelInput(creating ? "CustomModelId" : "CustomModelEditId", original?.Model ?? "");
         var alias = ModelInput(creating ? "CustomModelAlias" : "CustomModelEditAlias", initialAlias);
+        var context = new ModelContextField(_runtime, original);
         var tag = SettingsControls.Glyph(RoundedIcons.Tag);
         tag.Margin = new Thickness(12, 0, 0, 0);
         tag.HorizontalAlignment = HorizontalAlignment.Left;
@@ -53,7 +54,8 @@ public partial class MainWindow
             bool exists = pending != original && chosen.Models.Contains(pending.Model, StringComparer.Ordinal);
             idField.SetError(exists);
             duplicate.IsVisible = exists;
-            save.IsEnabled = pending.Model.Length > 0 && !exists;
+            context.Validate(pending);
+            save.IsEnabled = pending.Model.Length > 0 && !exists && context.Valid;
             visibility.IsChecked = ShowName();
             error.IsVisible = false;
         }
@@ -69,6 +71,7 @@ public partial class MainWindow
         fields.Children.Add(new WebOutlinedField(UiText.Get("Alias"), alias, floating: true));
         dialog.Section.Children.Add(fields);
         dialog.Section.Children.Add(visibility);
+        dialog.Section.Children.Add(context.View);
         dialog.Section.Children.Add(error);
 
         var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 24, 0, 0) };
@@ -82,6 +85,7 @@ public partial class MainWindow
         var cancel = MaterialControls.DialogAction("Cancel", creating ? "CancelCustomModel" : "CancelCustomModelEdit");
         cancel.Click += (_, _) => dialog.Dismiss();
         model.TextChanging += (_, _) => Validate();
+        context.Input.TextChanging += (_, _) => Validate();
         save.Click += (_, _) =>
         {
             Validate();
@@ -89,7 +93,7 @@ public partial class MainWindow
             var target = new DesktopModelReference(chosen.Name, ModelId());
             try
             {
-                _runtime.SaveCustomModel(original, target, EditedAlias(alias, initialAlias, rawAlias), ShowName());
+                _runtime.SaveCustomModel(original, target, EditedAlias(alias, initialAlias, rawAlias), ShowName(), context.Edit);
                 if (original is not null && _newChatModel == original.Prefixed) _newChatModel = target.Prefixed;
                 RefreshProviderControls();
                 dialog.Dismiss("saved");
@@ -161,6 +165,48 @@ public partial class MainWindow
         MinHeight = 56, Padding = new Thickness(15, 0), VerticalContentAlignment = VerticalAlignment.Center
     };
 
+    private sealed class ModelContextField
+    {
+        private readonly int global;
+        private readonly WebOutlinedField field;
+        private readonly TextBlock hint = new()
+        {
+            Name = "ModelContextHint", FontSize = 13, LineHeight = 18, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(16, 4, 16, 0)
+        };
+        private bool changed;
+        public TextBox Input { get; }
+        public StackPanel View { get; }
+        public bool Valid => string.IsNullOrWhiteSpace(Input.Text) || Tokens != null;
+        private int? Tokens => ModelContextDefaults.Parse(Input.Text ?? "");
+        public ModelContextEdit? Edit => changed ? new(Tokens) : null;
+
+        public ModelContextField(DesktopRuntime runtime, DesktopModelReference? original)
+        {
+            global = runtime.ReadGenerationDefaults().ContextWindow!.Value;
+            var saved = original == null ? null : runtime.ModelContextOverride(original);
+            Input = ModelInput("ModelContextWindow", saved?.ToString() ?? "");
+            Input.TextChanging += (_, _) => changed = true;
+            var title = UiText.Get("Default Context Window");
+            AutomationProperties.SetName(Input, title);
+            field = new WebOutlinedField(title, Input, floating: true);
+            hint.Bind(TextBlock.ForegroundProperty, hint.GetResourceObservable("Muted"));
+            View = new StackPanel { Margin = new Thickness(0, 12, 0, 0), Children = { field, hint } };
+            if (original != null) Validate(original);
+        }
+
+        public void Validate(DesktopModelReference model)
+        {
+            int? automatic = ModelContextDefaults.Automatic(model);
+            var size = (automatic ?? global).ToString("N0");
+            field.SetError(!Valid);
+            hint.Text = !Valid ? UiText.Get("Enter 128 to 100,000,000 tokens") :
+                !string.IsNullOrWhiteSpace(Input.Text) ? UiText.Format("Clear to use %1$s tokens", size) :
+                automatic == null ? UiText.Format("Global default · %1$s tokens", size) :
+                UiText.Format("Matched model · %1$s tokens", size);
+        }
+    }
+
     private static string EditedAlias(TextBox input, string initial, string raw)
     {
         string edited = input.Text?.Trim() ?? "";
@@ -208,6 +254,7 @@ public partial class MainWindow
             Margin = new Thickness(0, 0, 0, 8)
         };
         current.Bind(TextBlock.ForegroundProperty, current.GetResourceObservable("Muted"));
+        var context = new ModelContextField(_runtime, reference);
         var alias = ModelInput("RenameModelAlias", initial);
         alias.GotFocus += (_, _) => alias.PlaceholderText = apiName;
         alias.LostFocus += (_, _) => alias.PlaceholderText = null;
@@ -217,15 +264,21 @@ public partial class MainWindow
         dialog.Section.Children.Add(current);
         dialog.Section.Children.Add(new WebOutlinedField(UiText.Get("Alias"), alias, floating: true));
         dialog.Section.Children.Add(visibility);
+        dialog.Section.Children.Add(context.View);
         dialog.Section.Children.Add(error);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelRenameModel");
         cancel.Click += (_, _) => dialog.Dismiss();
         var save = MaterialControls.DialogAction("Save", "ConfirmRenameModel");
+        context.Input.TextChanging += (_, _) =>
+        {
+            context.Validate(reference);
+            save.IsEnabled = context.Valid;
+        };
         save.Click += (_, _) =>
         {
             try
             {
-                _runtime.SetModelAlias(reference, EditedAlias(alias, initial, raw), show);
+                _runtime.SetModelAlias(reference, EditedAlias(alias, initial, raw), show, context.Edit);
                 RefreshProviderControls();
                 dialog.Dismiss("saved");
             }

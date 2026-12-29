@@ -770,3 +770,21 @@ item is an approved deviation, not a licence to redesign chat interaction.
   appearance authority and dynamic-color data stays safely retained.
 - **Packaging.** The product ships as an MSIX package with the Agora identity. No
   deployment, signing or publication is implied by building the package.
+
+## Model defaults, Remote and scheduled tasks (2026-12-29)
+
+- An explicit chat window overrides a saved provider and model value. If neither
+  exists, use the Android offline catalog, then the global context setting. Changing
+  models recalculates inherited values. Clearing an edit restores inheritance.
+  Refresh the files in Agora.Execution/Generation/Context together from the Android
+  agora/context resource directory, including licenses and source fingerprints.
+  Check every key in ModelContextDefaultsTests after a refresh.
+- Show the advanced thinking budget only when the resolved capability supports it.
+  A provider may offer different controls for different models.
+- Expose View Image results through the existing lazy image-index read after
+  verifying the selected branch and the managed original. A non-blocking Ask User
+  answer carries askUserReply on its user row so Remote can follow it once.
+- Tasks use the Compose split between one-time dates (including year selection
+  and typed entry) and recurring month/day choices. The clock follows the system
+  time format and honors reduced motion. Run the isolated --task-pickers UI tests
+  after changing calendar navigation or clock hand motion.

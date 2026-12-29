@@ -18,6 +18,7 @@
     <EmbeddedResource Condition="'$(AgoraPackagePlatform)' != 'Linux'" Include="Platform/Windows/FiloWindows.ps1" LogicalName="FiloWindows.ps1" />
     <EmbeddedResource Condition="'$(FiloBundle)' != '' and '$(AgoraPackagePlatform)' != 'Linux'" Include="$(FiloBundle)" LogicalName="FiloWindows.zip" />
     <EmbeddedResource Condition="'$(FiloLinuxBundle)' != '' and '$(AgoraPackagePlatform)' != 'Windows'" Include="$(FiloLinuxBundle)" LogicalName="FiloLinux" />
+    <EmbeddedResource Include="Generation/Context/*" LogicalName="Context/%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="Generation/Tokens/O200kBase.br" LogicalName="O200kBase.br" />
     <EmbeddedResource Include="Generation/Tokens/O200k.LICENSE.txt" LogicalName="O200k.LICENSE.txt" />
     <EmbeddedResource Include="ToolPresentation/Strings/*.json" LogicalName="ToolStrings/%(Filename)%(Extension)" WithCulture="false" />

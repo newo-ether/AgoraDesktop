@@ -20550,5 +20550,61 @@
     "pl": "%1$d połączonych agentów",
     "ar": "الوكلاء المتصلون (%1$d)",
     "vi": "Đã kết nối %1$d tác nhân"
+  },
+  "Matched model · %1$s tokens": {
+    "zh": "自动匹配 · %1$s 个 token",
+    "zh-Hant": "自動比對 · %1$s 個 token",
+    "es": "Detección automática · %1$s tokens",
+    "fr": "Détection automatique · %1$s tokens",
+    "de": "Automatisch erkannt · %1$s Token",
+    "ru": "Определено автоматически · %1$s токенов",
+    "pt-BR": "Detecção automática · %1$s tokens",
+    "ja": "自動判定 · %1$s トークン",
+    "ko": "자동 감지 · %1$s 토큰",
+    "pl": "Rozpoznany model · %1$s tokenów",
+    "ar": "اكتشاف تلقائي · %1$s رمز",
+    "vi": "Tự động nhận diện · %1$s token"
+  },
+  "Global default · %1$s tokens": {
+    "zh": "全局默认 · %1$s 个 token",
+    "zh-Hant": "全域預設 · %1$s 個 token",
+    "es": "Valor global · %1$s tokens",
+    "fr": "Valeur globale · %1$s tokens",
+    "de": "Globaler Standard · %1$s Token",
+    "ru": "Общее значение · %1$s токенов",
+    "pt-BR": "Padrão global · %1$s tokens",
+    "ja": "全体の既定値 · %1$s トークン",
+    "ko": "전체 기본값 · %1$s 토큰",
+    "pl": "Domyślna wartość globalna · %1$s tokenów",
+    "ar": "الإعداد العام · %1$s رمز",
+    "vi": "Mặc định chung · %1$s token"
+  },
+  "Clear to use %1$s tokens": {
+    "zh": "清空后自动使用 %1$s 个 token",
+    "zh-Hant": "清空後自動使用 %1$s 個 token",
+    "es": "Deja el campo vacío para usar %1$s tokens",
+    "fr": "Laisser vide pour utiliser %1$s tokens",
+    "de": "Leer lassen für %1$s Token",
+    "ru": "Оставьте поле пустым для %1$s токенов",
+    "pt-BR": "Deixe em branco para usar %1$s tokens",
+    "ja": "空欄にすると %1$s トークンを使用",
+    "ko": "비워 두면 %1$s 토큰 사용",
+    "pl": "Wyczyść pole, aby użyć %1$s tokenów",
+    "ar": "اترك الحقل فارغًا لاستخدام %1$s رمز",
+    "vi": "Để trống để dùng %1$s token"
+  },
+  "Enter 128 to 100,000,000 tokens": {
+    "zh": "请输入 128 到 100,000,000 之间的整数",
+    "zh-Hant": "請輸入 128 到 100,000,000 之間的整數",
+    "es": "Introduce entre 128 y 100.000.000 tokens",
+    "fr": "Saisir entre 128 et 100 000 000 tokens",
+    "de": "128 bis 100.000.000 Token eingeben",
+    "ru": "Введите число от 128 до 100 000 000",
+    "pt-BR": "Insira de 128 a 100.000.000 tokens",
+    "ja": "128 ～ 100,000,000 の整数を入力してください",
+    "ko": "128~100,000,000 사이의 정수를 입력하세요",
+    "pl": "Wpisz liczbę tokenów od 128 do 100 000 000",
+    "ar": "أدخل عددًا صحيحًا من 128 إلى 100,000,000",
+    "vi": "Nhập từ 128 đến 100.000.000 token"
   }
 }

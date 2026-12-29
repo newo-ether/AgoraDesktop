@@ -59,6 +59,7 @@ public sealed partial class DesktopRuntime
             var catalog = ReadChatModels(null, true);
             var defaults = ReadThinkingOptions();
             var composerDefaults = ComposerDefaults();
+            var settings = Settings.Read().Element;
             return new { models = catalog.Choices.Select(m =>
             {
                 var config = Resolve(root, m.Reference, qualified: true);
@@ -72,7 +73,13 @@ public sealed partial class DesktopRuntime
                         id = t, name = t == "ultrafast" ? "Ultra Fast" : char.ToUpperInvariant(t[0]) + t[1..], description = ""
                     }),
                     defaultServiceTier = controls.Tier,
-                    composer = config == null ? null : FiloComposer(config, defaults, null, composerDefaults)
+                    composer = config == null ? null : FiloComposer(config, defaults, null, composerDefaults with
+                    {
+                        Defaults = composerDefaults.Defaults with
+                        {
+                            ContextWindow = ModelContextDefaults.Resolve(settings, m.Reference, composerDefaults.Defaults.ContextWindow!.Value)
+                        }
+                    })
                 };
             }).ToArray() };
         }

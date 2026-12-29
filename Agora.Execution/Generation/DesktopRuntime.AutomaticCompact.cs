@@ -13,10 +13,10 @@ public sealed partial class DesktopRuntime
         var selected = boundaryMessageId is null ? SelectedMessages(graph) : Ancestors(graph, boundaryMessageId);
         if (selected.Count == 0) return null;
         var settings = Settings.Read().Element;
-        int budget = ContextBudgetFor(conversationId);
         int threshold = SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100);
         int retain = SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue);
         var resolved = ResolveInstructions(configuration, conversationId);
+        int budget = resolved.RequestTokenBudget!.Value;
         var messages = await OpenAiChatContext.CompileMessagesAsync(graph, selected[^1].Id, resolved,
             CancellationToken.None, accountPendingTools: true).ConfigureAwait(false);
         var estimate = ContextTokenEstimate.Measure(JsonSerializer.SerializeToElement(new { messages }),

@@ -7,11 +7,15 @@ public sealed partial class DesktopRuntime
     public bool? ModelProviderNameOverride(DesktopModelReference model) =>
         ProviderRoot()["modelProviderNames"]?[model.Prefixed]?.GetValue<bool>();
 
-    public void SetModelAlias(DesktopModelReference model, string? alias, bool? showProviderName = null)
+    public void SetModelAlias(DesktopModelReference model, string? alias, bool? showProviderName = null, ModelContextEdit? context = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model.Provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model.Model);
-        Settings.Update(root => WriteModelDisplay(root, model, alias, showProviderName));
+        Settings.Update(root =>
+        {
+            WriteModelDisplay(root, model, alias, showProviderName);
+            ModelContextDefaults.Edit(root, model, model, context);
+        });
     }
 
     private static void WriteModelDisplay(JsonObject root, DesktopModelReference model, string? alias, bool? show)
@@ -27,7 +31,7 @@ public sealed partial class DesktopRuntime
     // A model can move to a different provider. Persist the catalog, display
     // preferences and selection together so readers never see an intermediate ID.
     public void SaveCustomModel(DesktopModelReference? original, DesktopModelReference? model,
-        string? alias = null, bool? showProviderName = null)
+        string? alias = null, bool? showProviderName = null, ModelContextEdit? context = null)
     {
         if (original is null && model is null) throw new ArgumentNullException(nameof(model));
         if (model is not null) ArgumentException.ThrowIfNullOrWhiteSpace(model.Model);
@@ -66,6 +70,7 @@ public sealed partial class DesktopRuntime
                     WriteProviders(root, providers);
                     UpdateModelSelection(root, original, model);
                 }
+                ModelContextDefaults.Edit(root, original, model, context);
                 if (model is not null) WriteModelDisplay(root, model, alias, showProviderName);
             });
             if (original == model) return;

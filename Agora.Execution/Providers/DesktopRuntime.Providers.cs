@@ -174,7 +174,7 @@ public sealed partial class DesktopRuntime
         foreach (var key in new[] { "fetchedModels", "fetchedModelLimits" })
             if (root[key] is JsonObject fetched && fetched.Remove(oldName, out var models) && name is not null)
                 fetched[name] = models;
-        foreach (var key in new[] { "modelAliases", "modelProviderNames" })
+        foreach (var key in new[] { "modelAliases", "modelProviderNames", "modelContextWindows" })
         {
             if (root[key] is not JsonObject map) continue;
             foreach (var entry in map.Where(e => e.Key.StartsWith(oldName + ":", StringComparison.Ordinal)).ToArray())

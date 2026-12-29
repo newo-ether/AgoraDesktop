@@ -33,7 +33,7 @@ public static class NativeSettingsArchive
     private static readonly HashSet<string> Numbers = Words("ragThreshold");
     private static readonly HashSet<string> NullableNumbers = Words("defaultTemperature defaultMaxTokens defaultTopP defaultFrequencyPenalty defaultPresencePenalty");
     private static readonly HashSet<string> Sets = Words("customModels enabledModels imageTranscriptionEnabledModels subagentEnabledModels");
-    private static readonly HashSet<string> Maps = Words("modelAliases modelProviderNames providerBaseUrls");
+    private static readonly HashSet<string> Maps = Words("modelAliases modelProviderNames modelContextWindows providerBaseUrls");
     private static readonly Dictionary<string, HashSet<string>> Records = new(StringComparer.Ordinal)
     {
         ["customProviders"] = Words("name protocol id legacyNames responsesApiEnabled anthropicCacheEnabled anthropicCacheTtl"),
@@ -44,6 +44,7 @@ public static class NativeSettingsArchive
         ["remoteEmbeddingModels"] = Words("id name type remoteModelName remoteBaseUrl batchSize")
     };
     private static readonly HashSet<string> Applied = Words("""
+        modelContextWindows
         proxyEnabled proxyType proxyHost proxyPort proxyUsername proxyBypass
         accessPastConversations searchMatchLimit searchContextWindow
         speechRecognitionEnabled speechRecognitionConfigs speechRecognitionActiveId speechRecognitionInputDevice
@@ -248,6 +249,8 @@ public static class NativeSettingsArchive
             : Numbers.Contains(name) ? value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number) && double.IsFinite(number)
             : NullableNumbers.Contains(name) ? value.ValueKind == JsonValueKind.Null || value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double nullable) && double.IsFinite(nullable)
             : Maps.Contains(name) ? value.ValueKind == JsonValueKind.Object && value.EnumerateObject().All(item =>
+                name == "modelContextWindows" ? !string.IsNullOrWhiteSpace(item.Name) &&
+                    item.Value.ValueKind == JsonValueKind.Number && item.Value.TryGetInt32(out var tokens) && tokens is >= 128 and <= 100_000_000 :
                 name == "modelProviderNames" ? item.Value.ValueKind is JsonValueKind.True or JsonValueKind.False : item.Value.ValueKind == JsonValueKind.String)
             : value.ValueKind == JsonValueKind.Array && (!Sets.Contains(name) || value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String));
         if (!valid) throw new InvalidDataException("Invalid portable Settings field: " + name);

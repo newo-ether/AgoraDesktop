@@ -86,7 +86,7 @@ public sealed partial class DesktopRuntime
         var payload = JsonSerializer.SerializeToElement(new { messages });
         var definitions = Tools(conversationId, configuration).PricingDefinitions(configuration);
         var estimate = ContextTokenEstimate.Measure(payload, definitions, resolved.ApiModel, resolved.InitialUserPrompt != null);
-        return new ContextUsage(ContextBudgetFor(conversationId), estimate.System, estimate.Tools, estimate.Messages,
+        return new ContextUsage(resolved.RequestTokenBudget!.Value, estimate.System, estimate.Tools, estimate.Messages,
             SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting)
             { ImageEstimates = estimate.Images };
     }
@@ -96,7 +96,7 @@ public sealed partial class DesktopRuntime
     public ContextUsage EmptyContextUsage()
     {
         var settings = Settings.Read().Element;
-        return new ContextUsage(ContextBudgetFor(null), 0, 0, 0,
+        return new ContextUsage(EffectiveContextWindow(null), 0, 0, 0,
             SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting);
     }
 }

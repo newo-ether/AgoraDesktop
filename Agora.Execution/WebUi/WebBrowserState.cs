@@ -108,7 +108,7 @@ internal sealed partial class WebBrowserSession
         var modelId = models.Selected?.Reference.Prefixed ?? "";
         var choices = models.Choices.ToDictionary(choice => choice.Reference.Prefixed, choice => choice.Label);
         var controls = Controls(config);
-        var advanced = Advanced();
+        var advanced = Advanced(models.Selected?.Reference);
         var compact = Compact(models, graph);
         var systemPrompt = SystemPrompt(graph);
         // A draft revision changes neither graph nor controls. Reuse the last projected
@@ -195,7 +195,7 @@ internal sealed partial class WebBrowserSession
             thinkingEnabled = selected.Enabled, thinkingLevel = selected.Effort,
             thinkingBudgetEnabled = selected.BudgetEnabled, thinkingBudgetTokens = selected.BudgetTokens,
             openAiServiceTier = selected.ServiceTier,
-            contextWindow = runtime.EffectiveContextWindow(Target),
+            contextWindow = runtime.EffectiveContextWindow(Target, config),
             isGemini = config?.Protocol == ProviderProtocol.Gemini,
             googleSearchEnabled = runtime.ChatSwitch(Target, "googleSearchEnabled"),
             codeExecutionEnabled = runtime.ChatSwitch(Target, "codeExecutionEnabled"),

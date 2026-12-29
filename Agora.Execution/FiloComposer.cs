@@ -13,8 +13,8 @@ public sealed partial class DesktopRuntime
 
     private ComposerValues ComposerDefaults() => ComposerValuesFor(new());
 
-    private ComposerValues ComposerValuesFor(JsonObject settings) => new(
-        ReadGenerationDefaults(),
+    private ComposerValues ComposerValuesFor(JsonObject settings, DesktopModelReference? model = null) => new(
+        ReadGenerationDefaults(model),
         ShellEnabled ? ChatSwitch(settings, "shellEnabled") : null,
         WebSearchEnabled ? ChatSwitch(settings, "webSearchEnabled") : null,
         ChatSwitch(settings, "codeExecutionEnabled"), ChatSwitch(settings, "googleSearchEnabled"),
@@ -28,7 +28,7 @@ public sealed partial class DesktopRuntime
             raw.ValueKind == JsonValueKind.Object ? JsonNode.Parse(raw.GetRawText())!.AsObject() : new JsonObject();
         var thinking = ChatThinking(settings);
         var composer = includeComposer && config != null
-            ? FiloComposer(config, thinking, settings, ComposerValuesFor(settings),
+            ? FiloComposer(config, thinking, settings, ComposerValuesFor(settings, ContextModel(config)),
                 chat.Payload.Element.TryGetProperty("systemPromptId", out var prompt) ? prompt.GetString() : null) : null;
         return (FiloModelOptions.Read(config, thinking), composer);
     }

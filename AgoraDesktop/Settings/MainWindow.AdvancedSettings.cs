@@ -18,8 +18,9 @@ public partial class MainWindow
     {
         if (_pageDialog is not null || _graph?.Runs.Any(run => run.IsLive) == true) return;
         string id = _conversationId;
-        var defaults = _runtime.ReadGenerationDefaults();
+        var defaults = _runtime.ReadGenerationDefaults(_chatModels.Selected?.Reference);
         var draft = _runtime.ReadGenerationParameters(id);
+        if (draft.ContextWindow is int stored) draft = draft with { ContextWindow = GenerationParameters.NormalizeContext(stored) };
         var dialog = new WebPageDialog(UiText.Get("Advanced Settings"), ReducedMotion);
         var fields = new StackPanel { Name = "AdvancedParameters", Spacing = 0 };
         var viewport = new ScrollViewer { Name = "AdvancedViewport", Content = fields,

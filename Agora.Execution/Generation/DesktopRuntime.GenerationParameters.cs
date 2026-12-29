@@ -23,10 +23,13 @@ public sealed partial class DesktopRuntime
         return conversation.Payload.Element.TryGetProperty("conversationSettings", out var settings) ? GenerationParameters.Read(settings) : new();
     }
 
-    public GenerationParameters ReadGenerationDefaults()
+    public int? ModelContextOverride(DesktopModelReference model) => ModelContextDefaults.Saved(Settings.Read().Element, model);
+
+    public GenerationParameters ReadGenerationDefaults(DesktopModelReference? model = null)
     {
         var settings = Settings.Read().Element;
-        var defaults = new JsonObject { ["contextWindow"] = GenerationParameters.NormalizeContext(SettingInt(settings, "contextTokenBudget", 262144, int.MinValue, int.MaxValue)) };
+        var global = GenerationParameters.NormalizeContext(SettingInt(settings, "contextTokenBudget", 262144, int.MinValue, int.MaxValue));
+        var defaults = new JsonObject { ["contextWindow"] = ModelContextDefaults.Resolve(settings, model, global) };
         foreach (string key in GenerationParameters.Fields.Where(key => key != "contextWindow"))
         {
             string name = "default" + char.ToUpperInvariant(key[0]) + key[1..];
@@ -47,16 +50,24 @@ public sealed partial class DesktopRuntime
         }, token);
     }
 
-    private int ContextBudgetFor(string? conversationId) => conversationId is not null && ReadGenerationParameters(conversationId).ContextWindow is { } budget
-        ? GenerationParameters.NormalizeContext(budget) : ReadGenerationDefaults().ContextWindow ?? 262144;
+    internal static DesktopModelReference ContextModel(OpenAiChatConfiguration config) =>
+        new(config.CatalogProvider ?? "", config.ApiModel);
 
-    // Android EffectiveConversationControls.contextWindow: the normalized budget this
-    // conversation actually sends, global default included.
-    public int EffectiveContextWindow(string? conversationId) => ContextBudgetFor(conversationId);
+    public int EffectiveContextWindow(string? conversationId, OpenAiChatConfiguration? configuration = null)
+    {
+        if (conversationId != null && ReadGenerationParameters(conversationId).ContextWindow is int budget)
+            return GenerationParameters.NormalizeContext(budget);
+        var model = configuration == null ? null : ContextModel(configuration);
+        if (model == null && conversationId != null && Store.ReadSnapshot(conversationId)?.Conversation.ModelId is string id)
+            model = DesktopModelReference.TryParse(id, out var reference) ? reference : new("", id);
+        return ReadGenerationDefaults(model).ContextWindow!.Value;
+    }
 
     private OpenAiChatConfiguration ResolveGenerationParameters(OpenAiChatConfiguration configuration, string? conversationId)
     {
-        var values = (conversationId is null ? new GenerationParameters() : ReadGenerationParameters(conversationId)).Inherit(ReadGenerationDefaults());
+        var overrides = conversationId is null ? new GenerationParameters() : ReadGenerationParameters(conversationId);
+        var values = overrides.Inherit(ReadGenerationDefaults(ContextModel(configuration)));
+        var budget = overrides.ContextWindow is int chat ? GenerationParameters.NormalizeContext(chat) : values.ContextWindow!.Value;
         var options = JsonNode.Parse(configuration.Options.Json)!.AsObject();
         foreach (var (value, wire) in new[] { (values.Temperature, "temperature"), (values.TopP, "top_p"),
             (values.FrequencyPenalty, "frequency_penalty"), (values.PresencePenalty, "presence_penalty"), ((double?)values.MaxTokens, "max_tokens") })
@@ -74,7 +85,7 @@ public sealed partial class DesktopRuntime
         }
         ApplyGenerationControls(configuration, options, conversationId);
         return configuration.WithProtocolOptions(new JsonObjectPayload(options.ToJsonString()), configuration.Protocol)
-            .WithContextBudget(ContextBudgetFor(conversationId));
+            .WithContextBudget(budget);
     }
 }
 
