@@ -203,9 +203,13 @@ internal sealed class DesktopProviderEditor
         return display.Length > 0 ? display : UiText.Get("Custom Provider");
     }
 
-    private static string MaskKey(string key) =>
-        key.Substring(0, Math.Min(4, key.Length)) + "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
-        + key.Substring(key.Length - Math.Min(4, key.Length));
+    // Match the mobile preview without exposing an entire short key or suggesting a missing key exists.
+    internal static string MaskKey(string key) => key.Length switch
+    {
+        0 => "",
+        <= 8 => "••••••••",
+        _ => key[..4] + "••••••••" + key[^4..]
+    };
 
     private void RenderKeys()
     {

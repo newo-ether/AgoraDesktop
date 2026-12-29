@@ -88,7 +88,7 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
         foreach (var device in devices.ConchConfigurations)
         {
             var current = device;
-            rows.Add(DeviceRow("Conch", device.Name, device.Description, device.Enabled,
+            rows.Add(DeviceRow("Conch", device.Name, device.Description, device.Enabled && devices.HasConchSession(device.Id),
                 activate => EditDevice(current, enableOnSave: activate),
                 () => devices.ConchConfigurations.Contains(current), () => devices.PrepareDeletion(current),
                 on =>
@@ -103,7 +103,7 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
         foreach (var device in devices.SshConfigurations)
         {
             var current = device;
-            rows.Add(DeviceRow("SSH", device.Name, device.Description, device.Enabled,
+            rows.Add(DeviceRow("SSH", device.Name, device.Description, device.Enabled && devices.HasSshSession(device.Id) && !string.IsNullOrEmpty(device.HostKey),
                 activate => EditDevice(null, current, activate),
                 () => devices.SshConfigurations.Contains(current), () => devices.PrepareDeletion(current),
                 on =>
@@ -162,7 +162,7 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
                 {
                     if (!save(on))
                     {
-                        // Session credentials are deliberately memory-only. Verify in the editor before enabling.
+                        // An older or locked record may have no usable credential.
                         edit(true);
                         return Task.FromResult(false);
                     }

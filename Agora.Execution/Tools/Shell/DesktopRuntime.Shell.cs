@@ -28,7 +28,7 @@ public sealed partial class DesktopRuntime
                 if (server.Enabled && client is not null)
                     devices.Add(new(server.Name, server.Description, server, client));
             foreach (var ssh in sshServers.Values)
-                if (ssh.Settings.Enabled && ssh.Configured)
+                if (ssh.Settings.Enabled && ssh.Configured && !string.IsNullOrWhiteSpace(ssh.Settings.HostKey))
                     devices.Add(new(ssh.Settings.Name, ssh.Settings.Description, Ssh: ssh));
         }
         return devices.ToArray();

@@ -10,6 +10,9 @@ internal sealed partial class WindowTests
 {
     private async Task ShellDevicesAsync(DesktopRuntime runtime)
     {
+        Check(DesktopProviderEditor.MaskKey("") == "" && DesktopProviderEditor.MaskKey("tiny") == "••••••••" &&
+            DesktopProviderEditor.MaskKey("abcd-hidden-wxyz") == "abcd••••••••wxyz",
+            "provider preview distinguishes missing, short and masked keys");
         bool wasEnabled = runtime.ShellEnabled;
         runtime.Settings.Update(root => root["shellEnabled"] = true);
         runtime.SaveConch(new("demo-conch", "Lab", new("https://example.invalid/"), true), "fixture");
@@ -43,6 +46,8 @@ internal sealed partial class WindowTests
             Lookup<Control>("SettingsDevice") == null, "the disabled SSH row goes straight to its own editor");
         Check(!runtime.SshConfigurations.Single().Enabled && Lookup<Button>("EditShellDevice") == null,
             "direct edit neither enables the device nor opens a popup");
+        Check(Find<TextBox>("SshPassword") is { Text: "fixture", PasswordChar: '•' },
+            "editing SSH displays a masked saved password");
         var oldName = Find<TextBox>("DeviceName");
         var oldSave = Find<Button>("SettingsEditorSave");
         Click("SettingsBack");
@@ -56,6 +61,7 @@ internal sealed partial class WindowTests
         Click("SettingsAddDevice");
         await UntilAsync(() => Lookup<Button>("ConchGuideEntry") is { IsLoaded: true }, "New device help available");
         var draft = Find<TextBox>("DeviceName");
+        Check(string.IsNullOrEmpty(Find<TextBox>("DeviceKey").Text), "empty credentials have no synthetic dots");
         draft.Text = "Uncommitted fixture";
         Click("ConchGuideEntry");
         await UntilAsync(() => Lookup<Button>("ConchIntroduction") is { IsLoaded: true } && !draft.IsLoaded,
@@ -78,6 +84,16 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Lookup<Control>("DeviceName") is { IsEffectivelyVisible: true } &&
             Lookup<Control>("SettingsDevice") == null, "device editor opened");
         Check(Lookup<Control>("DeviceEnabled") == null, "device editor does not duplicate the list switch");
+        var key = Find<TextBox>("DeviceKey");
+        Check(key.Text == "fixture" && key.PasswordChar == '•', "Conch editor restores the masked key");
+        Click("DeviceKeyVisibility");
+        Check(key.PasswordChar == '\0', "the eye reveals the saved key");
+        Click("DeviceKeyVisibility");
+        Check(key.PasswordChar == '•', "the eye masks the saved key again");
+        Find<TextBox>("DeviceUrl").Text = "https://another.invalid/";
+        Check(string.IsNullOrEmpty(key.Text), "an edited endpoint cannot inherit a saved key");
+        Find<TextBox>("DeviceUrl").Text = "https://example.invalid/";
+        key.Text = "fixture";
         runtime.RemoveConch("demo-conch");
         runtime.RemoveSsh("demo-ssh");
         runtime.Settings.Update(root => root["shellEnabled"] = wasEnabled);

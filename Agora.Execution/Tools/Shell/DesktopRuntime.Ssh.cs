@@ -16,6 +16,13 @@ public sealed partial class DesktopRuntime
         get { lock (conchGate) return sshServers.Values.Select(s => s.Settings).OrderBy(s => s.Name).ToArray(); }
     }
 
+    string? IShellDevices.SshPasswordForEdit(SshServerConfiguration expected)
+    {
+        lock (conchGate)
+            return sshServers.TryGetValue(expected.Id, out var session) && session.Settings == expected
+                ? session.PasswordForEdit : null;
+    }
+
     public bool HasSshSession(string id)
     {
         lock (conchGate) return sshServers.TryGetValue(id, out var value) && value.Configured;
@@ -29,10 +36,12 @@ public sealed partial class DesktopRuntime
     private void InitializeSshSettings()
     {
         if (!Settings.Read().Element.TryGetProperty("sshServers", out var list)) return;
-        foreach (var server in list.Deserialize<SshServerConfiguration[]>(JsonSerializerOptions.Web) ?? [])
+        foreach (var row in list.EnumerateArray())
         {
+            var server = row.Deserialize<SshServerConfiguration>(JsonSerializerOptions.Web)!;
             ValidateSsh(server);
-            sshServers.Add(server.Id, new SshSession(server));
+            var secret = ShellRecords.Read(row, ShellCredentials.For(server));
+            sshServers.Add(server.Id, new SshSession(server, secret?.Password, secret?.PrivateKey, secret?.Passphrase));
         }
     }
 
@@ -61,15 +70,19 @@ public sealed partial class DesktopRuntime
                 sshServers.Values.Any(t => t.Settings.Id != server.Id && t.Settings.Name.Equals(server.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("Shell server names must be unique.");
             var session = new SshSession(server, password, privateKey, passphrase);
-            if (!session.Configured && sshServers.TryGetValue(server.Id, out var old) &&
-                old.Settings.Host == server.Host && old.Settings.Username == server.Username &&
-                old.Settings.Port == server.Port && old.Settings.HostKey == server.HostKey)
-                session = old.WithSettings(server);
+            var old = sshServers.GetValueOrDefault(server.Id);
+            bool reuse = password == null && privateKey == null && old != null &&
+                ShellCredentials.For(old.Settings) == ShellCredentials.For(server);
+            if (reuse) session = old!.WithSettings(server);
             if (server.Enabled && !session.Configured) throw new ArgumentException("Enter an SSH password or a private key.");
             if (server.Enabled && string.IsNullOrWhiteSpace(server.HostKey))
                 throw new ArgumentException("Verify the host fingerprint before enabling SSH.");
-            PersistSsh(sshServers.Values.Select(t => t.Settings).Where(t => t.Id != server.Id).Append(server),
-                replaceProtocol ? server.Id : null);
+            var row = JsonSerializer.SerializeToNode(server, JsonSerializerOptions.Web)!.AsObject();
+            ShellRecords.Change("sshServers", server.Id, row,
+                reuse || !session.Configured ? null : new ShellCredentials {
+                    Binding = ShellCredentials.For(server), Password = session.UsesPrivateKey ? null : password,
+                    PrivateKey = session.UsesPrivateKey ? privateKey : null, Passphrase = session.UsesPrivateKey ? passphrase : null },
+                reuse, replaceProtocol ? "conchServers" : null);
             if (replaceProtocol) conchServers.Remove(server.Id);
             sshServers[server.Id] = session;
             if (replaceProtocol) conchGate.Removed((false, server.Id));
@@ -77,24 +90,16 @@ public sealed partial class DesktopRuntime
         }
     }
 
-    private void PersistSsh(IEnumerable<SshServerConfiguration> settings, string? replacedConch = null) =>
-        Settings.Update(root =>
-        {
-            root["sshServers"] = JsonSerializer.SerializeToNode(settings, JsonSerializerOptions.Web);
-            if (replacedConch is not null)
-                root["conchServers"] = SerializeConch(conchServers.Values.Select(x => x.Configuration).Where(x => x.Id != replacedConch));
-        });
-
     SettingsDeletion IShellDevices.PrepareDeletion(SshServerConfiguration expected) =>
         conchGate.PrepareServer((true, expected.Id), Settings, "sshServers", expected.Id,
             () => sshServers.GetValueOrDefault(expected.Id)?.Settings == expected,
-            () => { sshServers.Remove(expected.Id); return Task.CompletedTask; });
+            () => { sshServers.Remove(expected.Id); return Task.CompletedTask; }, ShellRecords.Retire);
 
     public void RemoveSsh(string id)
     {
         lock (conchGate)
         {
-            PersistSsh(sshServers.Values.Select(t => t.Settings).Where(t => t.Id != id));
+            ShellRecords.Change("sshServers", id);
             sshServers.Remove(id);
             conchGate.Removed((true, id));
         }
@@ -114,13 +119,14 @@ public sealed partial class DesktopRuntime
     }
 }
 
-// Authentication material is session-only, never part of the serialized server definition.
+// A new session always gets fresh trust, even when credentials were restored.
 internal sealed class SshSession(SshServerConfiguration settings, string? password = null,
     string? key = null, string? passphrase = null)
 {
     public SshServerConfiguration Settings { get; } = settings;
     public string TrustKey { get; } = Guid.NewGuid().ToString("N");
     public bool UsesPrivateKey => !string.IsNullOrWhiteSpace(key);
+    internal string? PasswordForEdit => UsesPrivateKey ? null : password;
     public bool Configured => !string.IsNullOrEmpty(password) || UsesPrivateKey;
     public SshSession WithSettings(SshServerConfiguration next) => new(next, password, key, passphrase);
 

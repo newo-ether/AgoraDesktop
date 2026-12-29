@@ -112,13 +112,14 @@ public sealed class ConchRuntimeTests
     }
 
     [Fact]
-    public async Task ReopenRetainsDefinitionButNeverConnectsWithoutSessionKey()
+    public async Task ReopenRestoresProtectedKeyWithoutConnecting()
     {
         var paths = DesktopRuntimeTests.Paths();
         await using (var runtime = new DesktopRuntime(paths)) runtime.SaveConch(new("s", "Synthetic", new Uri("http://127.0.0.1:1/"), true), "synthetic-secret");
         await using var reopened = new DesktopRuntime(paths);
         Assert.True(Assert.Single(reopened.ConchConfigurations).Enabled);
-        Assert.False(reopened.HasConchSession("s"));
+        Assert.True(reopened.HasConchSession("s"));
+        Assert.Equal("synthetic-secret", ((IShellDevices)reopened).ConchKeyForEdit(reopened.ConchConfigurations.Single()));
         Assert.DoesNotContain("synthetic-secret", File.ReadAllText(paths.Settings));
     }
 }

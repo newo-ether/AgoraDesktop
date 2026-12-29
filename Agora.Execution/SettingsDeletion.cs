@@ -50,7 +50,7 @@ internal sealed class SettingsRevisionGate<TKey> where TKey : notnull
     }
 
     public SettingsDeletion PrepareServer(TKey key, DesktopSettingsStore settings, string section, string id,
-        Func<bool> matches, Func<Task> removed)
+        Func<bool> matches, Func<Task> removed, Action<JsonObject>? retire = null)
     {
         JsonObject? Find(JsonObject root) => (root[section] as JsonArray)?.OfType<JsonObject>()
             .SingleOrDefault(item => item["id"]?.GetValue<string>() == id);
@@ -67,6 +67,7 @@ internal sealed class SettingsRevisionGate<TKey> where TKey : notnull
                     root[section]!.AsArray().Remove(item);
                 });
                 Removed(key);
+                retire?.Invoke(expected!.AsObject());
                 return removed();
             });
         }

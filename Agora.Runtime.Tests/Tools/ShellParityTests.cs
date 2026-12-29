@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Agora.Runtime.Tests;
 
-public sealed class ShellParityTests
+public sealed partial class ShellParityTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly OpenAiChatConfiguration Config = new(new Uri("https://example.invalid/v1/chat/completions"), "model");
@@ -285,7 +285,7 @@ public sealed class ShellParityTests
         {
             Assert.Empty(reopened.ConchConfigurations);
             Assert.Equal(ssh, Assert.Single(reopened.SshConfigurations));
-            Assert.False(reopened.UsesSshPrivateKey("a"));
+            Assert.True(reopened.UsesSshPrivateKey("a"));
             Assert.Throws<ArgumentException>(() => reopened.SaveConch(conch, replaceProtocol: true));
             Assert.Equal(ssh, Assert.Single(reopened.SshConfigurations));
             reopened.SaveConch(conch, ConchFixture.Credential, replaceProtocol: true);
@@ -294,11 +294,11 @@ public sealed class ShellParityTests
         await using var final = new DesktopRuntime(paths);
         Assert.Empty(final.SshConfigurations);
         Assert.Equal(conch, Assert.Single(final.ConchConfigurations));
-        Assert.False(final.HasConchSession("a"));
+        Assert.True(final.HasConchSession("a"));
     }
 
     [Fact]
-    public async Task SshConfigurationIsSessionOnlyAndNeverOffersDurableJobs()
+    public async Task SshRestoresProtectedPasswordAndNeverOffersDurableJobs()
     {
         var paths = DesktopRuntimeTests.Paths();
         await using (var runtime = new DesktopRuntime(paths))
@@ -317,8 +317,11 @@ public sealed class ShellParityTests
         }
         await using var reopened = new DesktopRuntime(paths);
         Assert.Single(reopened.SshConfigurations);
-        Assert.False(reopened.HasSshSession("a"));
-        Assert.DoesNotContain(reopened.BuildTools("c", Config, false).Entries, t => t.Name == "shell_exec");
+        Assert.True(reopened.HasSshSession("a"));
+        Assert.Equal("example-password", ((IShellDevices)reopened).SshPasswordForEdit(reopened.SshConfigurations.Single()));
+        var resumed = reopened.BuildTools("c", Config, false);
+        Assert.Contains(resumed.Entries, t => t.Name == "shell_exec");
+        Assert.DoesNotContain(resumed.Entries, t => t.Name.StartsWith("shell_job_"));
     }
 
     [Fact]

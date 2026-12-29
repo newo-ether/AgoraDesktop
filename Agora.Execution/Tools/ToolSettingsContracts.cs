@@ -25,6 +25,8 @@ public interface IShellDevices
 {
     IReadOnlyList<ConchServerConfiguration> ConchConfigurations { get; }
     IReadOnlyList<SshServerConfiguration> SshConfigurations { get; }
+    string? ConchKeyForEdit(ConchServerConfiguration expected);
+    string? SshPasswordForEdit(SshServerConfiguration expected);
     bool HasConchSession(string id);
     bool HasSshSession(string id);
     bool UsesSshPrivateKey(string id);

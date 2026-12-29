@@ -43,13 +43,13 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
         var name = Input("DeviceName", original?.Name ?? ssh?.Name, Get("My Server"));
         var description = Input("DeviceDescription", original?.Description ?? ssh?.Description, Get("Build server in the office"));
         var url = Input("DeviceUrl", original?.Endpoint.ToString(), "http://192.168.1.100:14216");
-        var key = Input("DeviceKey", hint: Get(devices.HasConchSession(id)
-            ? "Leave blank to keep the current session key" : "Current session only"));
+        var savedKey = original is null ? null : devices.ConchKeyForEdit(original);
+        var key = Input("DeviceKey", savedKey);
         var host = Input("SshHost", ssh?.Host, "192.168.1.100");
         var port = Input("SshPort", (ssh?.Port ?? 22).ToString());
         var user = Input("SshUsername", ssh?.Username, "root");
-        var password = Input("SshPassword", hint: Get(devices.HasSshSession(id) && !privateMode
-            ? "Leave blank to retain session credentials" : "Current session only"));
+        var savedPassword = ssh is null ? null : devices.SshPasswordForEdit(ssh);
+        var password = Input("SshPassword", savedPassword);
         var passphrase = Input("SshPassphrase");
         static string Value(TextBox field) => field.Text?.Trim() ?? "";
         int Port() => int.TryParse(port.Text, out int number) && number is > 0 and <= 65535 ? number : 0;
@@ -164,6 +164,7 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
             {
                 if (!Owns() || saving) return;
                 pin = "";
+                if (password.Text == savedPassword) password.Text = "";
                 Changed();
                 DrawPin();
             };
@@ -184,8 +185,9 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
             keyPanel.Children.Add(verify);
         }
 
-        bool CanKeepKey() => originalMode && ssh is not null && ssh.Host == Value(host) && ssh.Port == Port()
-            && ssh.Username == Username() && ssh.HostKey == pin && devices.UsesSshPrivateKey(id);
+        bool SameSshTarget() => ssh is not null && ssh.Host == Value(host) && ssh.Port == Port()
+            && ssh.Username == Username() && ssh.HostKey == pin;
+        bool CanKeepKey() => originalMode && SameSshTarget() && devices.UsesSshPrivateKey(id);
         bool NameAvailable()
         {
             var value = Value(name);
@@ -205,7 +207,7 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
             guideEntry.IsEnabled = free;
             verify.IsEnabled = free && validKey && Value(host).Length > 0;
             importDescription.Text = imported is { } file ? $"{file.Name} · {file.Bytes / 1024d:0.#} KiB"
-                : Get(CanKeepKey() ? "Leave blank to retain session credentials" : "Import an SSH private key up to 256 KiB.");
+                : CanKeepKey() ? "••••••••" : Get("Import an SSH private key up to 256 KiB.");
         }
         void ArrangeAuth()
         {
@@ -298,6 +300,7 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
                 string fingerprint = await DesktopRuntime.ProbeSshFingerprintAsync(address, number, cancellation.Token);
                 if (!Owns() || revision != attempt || !await controls.ConfirmFingerprintAsync(address, number, fingerprint) ||
                     !Owns() || revision != attempt) return false;
+                if (pin != fingerprint && password.Text == savedPassword) password.Text = "";
                 pin = fingerprint;
                 DrawPin();
                 return true;
@@ -341,14 +344,20 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
                 if (useSsh)
                 {
                     if (Port() == 0) throw new ArgumentException(Get("Enter a valid port."));
-                    if (!privateMode && string.IsNullOrEmpty(password.Text) && originalMode && devices.HasSshSession(id))
+                    if (!privateMode && string.IsNullOrEmpty(password.Text) && enabled)
                         throw new ArgumentException(Get("Credentials required"));
                     devices.SaveSsh(new(id, Value(name), Value(host), Port(), Username(), pin, enabled, Value(description)),
-                        privateMode ? null : password.Text, privateMode ? imported?.Pem : null, privateMode ? passphrase.Text : null,
+                        privateMode || (password.Text == savedPassword && SameSshTarget()) ? null : password.Text ?? "",
+                        privateMode ? imported?.Pem : null, privateMode ? passphrase.Text : null,
                         replaceProtocol: original is not null);
                 }
-                else devices.SaveConch(new(id, Value(name), new Uri(Value(url), UriKind.Absolute), enabled, Value(description)),
-                    Value(key), replaceProtocol: ssh is not null);
+                else
+                {
+                    if (enabled && Value(key).Length == 0) throw new ArgumentException(Get("Credentials required"));
+                    var endpoint = new Uri(Value(url), UriKind.Absolute);
+                    devices.SaveConch(new(id, Value(name), endpoint, enabled, Value(description)),
+                        Value(key) == savedKey && original?.Endpoint == endpoint ? null : Value(key), replaceProtocol: ssh is not null);
+                }
                 Release();
                 surface.ToolsChanged();
                 surface.ReturnToCategory("shell");
@@ -400,6 +409,10 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
                 if (!Owns()) return;
                 if (field == port && port.Text is { } number && number.Any(c => !char.IsAsciiDigit(c)))
                     port.Text = new string(number.Where(char.IsAsciiDigit).ToArray());
+                // An unchanged saved secret belongs only to its original destination.
+                if (field == url && key.Text == savedKey) key.Text = "";
+                if ((field == host || field == port || field == user) && password.Text == savedPassword)
+                    password.Text = "";
                 if ((field == host || field == port) && pin.Length != 0)
                 {
                     pin = "";

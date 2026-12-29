@@ -11,6 +11,7 @@ public sealed partial class ConchClient
     private readonly HttpClient http;
     private readonly Uri endpoint;
     private readonly string apiKey;
+    internal string KeyForEdit => apiKey;
     public ConchClient(HttpClient http, Uri endpoint, string apiKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
