@@ -13,29 +13,29 @@ namespace AgoraDesktop;
 
 // Android MainApplicationDialogs: update dialog, pending crash report, one-time follow-up
 // messages and the rating prompt. Startup runs them in order: crash, rating prompt, update check.
-public partial class MainWindow
+internal sealed class FeedbackDialogs(IDesktopFeedback feedback, ISettingsSurface surface)
 {
-    private async Task RunStartupDialogsAsync()
+    public async Task RunStartupDialogsAsync(string dataRoot)
     {
-        if (_windowClosed) return;
-        await RunCrashReportAsync();
-        if (_windowClosed) return;
+        if (surface.Closing) return;
+        await RunCrashReportAsync(dataRoot);
+        if (surface.Closing) return;
         await RunRatingPromptAsync();
-        if (_windowClosed) return;
+        if (surface.Closing) return;
         await CheckDesktopUpdateAtLaunchAsync();
     }
 
     private async Task CheckDesktopUpdateAtLaunchAsync()
     {
-        var info = await _runtime.CheckDesktopUpdateIfDueAsync(AppIdentity.VersionName);
-        if (info is null || _windowClosed) return;
+        var info = await feedback.CheckDesktopUpdateIfDueAsync(AppIdentity.VersionName);
+        if (info is null || surface.Closing) return;
         await ShowUpdateDialogAsync(info);
     }
 
     internal async Task ShowUpdateDialogAsync(DesktopUpdateInfo info)
     {
         string titleText = Get("Update available: v%1$s").Replace("%1$s", info.Version);
-        var dialog = new WebPageDialog(titleText, ReducedMotion);
+        var dialog = new WebPageDialog(titleText, surface.ReducedMotion);
         dialog.Heading.IsVisible = false;
         var icon = new WebIcon { Width = 32, Height = 32, Data = StreamGeometry.Parse(RoundedIcons.Download),
             HorizontalAlignment = HorizontalAlignment.Center };
@@ -81,14 +81,16 @@ public partial class MainWindow
         later.Click += (_, _) => dialog.Dismiss();
         view.Click += async (_, _) =>
         {
+            var launcher = TopLevel.GetTopLevel(dialog)?.Launcher;
+            if (launcher == null || surface.Closing) return;
             dialog.Dismiss("open");
-            try { if (!await Launcher.LaunchUriAsync(new Uri(info.Url))) Notice(info.Url); }
-            catch (Exception error) { Notice(error.Message); }
+            try { if (!await launcher.LaunchUriAsync(new Uri(info.Url))) surface.Notice(info.Url); }
+            catch (Exception error) { surface.Notice(error.Message); }
         };
         dialog.Footer.Children.Add(later);
         dialog.Footer.Children.Add(view);
         dialog.Section.Children.Add(dialog.Footer);
-        await OpenPageDialogAsync(dialog, later);
+        await surface.ShowAsync(dialog, later);
     }
 
     private static TextBlock NoteLine(string text, Thickness margin)
@@ -100,12 +102,13 @@ public partial class MainWindow
 
     // Android MainApplicationDialogs pending crash report: opt-in, shown once on the first launch
     // after an unexpected exit; the report leaves the disk only after Submit report is accepted.
-    private async Task RunCrashReportAsync()
+    private async Task RunCrashReportAsync(string dataRoot)
     {
-        var reporter = new DesktopCrashReporter(_runtime.Paths.Root);
+        if (surface.DialogOpen) return;
+        var reporter = new DesktopCrashReporter(dataRoot);
         string? report = reporter.PendingReport();
         if (report is null || DesktopCrashReporter.SubmissionJson(report, AppIdentity.Name) is not { } payload) return;
-        var dialog = new WebPageDialog(Get("Agora quit unexpectedly"), ReducedMotion);
+        var dialog = new WebPageDialog(Get("Agora quit unexpectedly"), surface.ReducedMotion);
         dialog.Heading.IsVisible = false;
         var icon = new WebIcon { Width = 40, Height = 40, Data = StreamGeometry.Parse(RoundedIcons.BugReport),
             HorizontalAlignment = HorizontalAlignment.Center };
@@ -141,11 +144,11 @@ public partial class MainWindow
             var logRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 12, 0, 0) };
             var logLabel = new TextBlock { Text = Get("Report details"), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
                 LetterSpacing = .1, VerticalAlignment = VerticalAlignment.Center };
-            var arrow = ChatIcon(ChevronDownIcon, 18);
+            var arrow = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.KeyboardArrowDown), Width = 18, Height = 18 };
             var details = new MaterialButton { Name = "CrashDetails", HorizontalAlignment = HorizontalAlignment.Left,
                 Height = 40, CornerRadius = new CornerRadius(20), Padding = new Thickness(12, 0),
                 Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { logLabel, arrow } } };
-            details.Bind(ForegroundProperty, details.GetResourceObservable("Primary"));
+            details.Bind(Button.ForegroundProperty, details.GetResourceObservable("Primary"));
             Avalonia.Automation.AutomationProperties.SetName(details, logLabel.Text);
             logRow.Children.Add(details);
             var copyIcon = new WebIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse(RoundedIcons.ContentCopy),
@@ -157,9 +160,9 @@ public partial class MainWindow
             copy.Click += async (_, e) =>
             {
                 e.Handled = true;
-                if (Clipboard is null) return;
-                try { await Clipboard.SetTextAsync(payload); }
-                catch (Exception) { }
+                if (TopLevel.GetTopLevel(copy)?.Clipboard is not { } clipboard) return;
+                try { await clipboard.SetTextAsync(payload); }
+                catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Clipboard unavailable ({0})", error.GetType().Name); }
             };
             Grid.SetColumn(copy, 1);
             logRow.Children.Add(copy);
@@ -179,7 +182,7 @@ public partial class MainWindow
             details.Click += (_, _) =>
             {
                 traceBox.IsVisible = copy.IsVisible = !traceBox.IsVisible;
-                arrow.Data = StreamGeometry.Parse(traceBox.IsVisible ? ChevronUpIcon : ChevronDownIcon);
+                arrow.Data = StreamGeometry.Parse(traceBox.IsVisible ? RoundedIcons.KeyboardArrowUp : RoundedIcons.KeyboardArrowDown);
             };
         }
 
@@ -191,23 +194,23 @@ public partial class MainWindow
         dialog.Footer.Children.Add(dismiss);
         dialog.Footer.Children.Add(submit);
         dialog.Section.Children.Add(dialog.Footer);
-        string? result = await OpenPageDialogAsync(dialog, dismiss);
-        if (_windowClosed) return;
-        if (result != "submit") { reporter.Clear(); return; }
-        var response = await _runtime.SubmitCrashReportAsync(reporter, report, AppIdentity.Name);
-        if (response.Accepted) reporter.Clear();
-        if (_windowClosed) return;
+        string? result = await surface.ShowAsync(dialog, dismiss);
+        if (surface.Closing) return;
+        if (result != "submit") { reporter.ClearIfCurrent(report); return; }
+        var response = await feedback.SubmitCrashReportAsync(reporter, report, AppIdentity.Name);
+        if (response.Accepted) reporter.ClearIfCurrent(report);
+        if (surface.Closing) return;
         SubmissionMessage? follow = null;
         if (response.Message is { } received)
-            try { if (_runtime.ClaimSubmissionMessage(received.Id)) follow = received; }
+            try { if (feedback.ClaimSubmissionMessage(received.Id)) follow = received; }
             catch (Exception) { follow = null; }
         if (follow is not null) await ShowSubmissionMessageAsync(follow);
-        else if (response.Accepted) Notice(Get("Crash report sent. Thank you!"));
+        else if (response.Accepted) surface.Notice(Get("Crash report sent. Thank you!"));
     }
 
-    private async Task ShowSubmissionMessageAsync(SubmissionMessage message)
+    internal async Task ShowSubmissionMessageAsync(SubmissionMessage message)
     {
-        var dialog = new WebPageDialog(message.Title, ReducedMotion);
+        var dialog = new WebPageDialog(message.Title, surface.ReducedMotion);
         var body = new TextBlock { Text = message.Body, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         body.Bind(TextBlock.ForegroundProperty, body.GetResourceObservable("OnSurface"));
         var scroll = new ScrollViewer { MaxHeight = 300, Content = body,
@@ -218,7 +221,7 @@ public partial class MainWindow
         ok.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(ok);
         dialog.Section.Children.Add(dialog.Footer);
-        await OpenPageDialogAsync(dialog, ok);
+        await surface.ShowAsync(dialog, ok);
     }
 
     // Android MainApplicationDialogs rating prompt: only shown on a later launch once enough
@@ -226,23 +229,23 @@ public partial class MainWindow
     private async Task RunRatingPromptAsync()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (!_runtime.CheckRatingPrompt(now)) return;
+        if (!feedback.CheckRatingPrompt(now) || surface.DialogOpen) return;
         WebPageDialog? dialog = null;
         SubmissionMessage? submitted = null;
-        var form = new RatingFormControl(_runtime, () => ReducedMotion, message =>
+        var form = new RatingFormControl(feedback, surface, message =>
         {
             submitted = message;
             dialog?.Dismiss("submitted");
         });
-        dialog = new WebPageDialog("", ReducedMotion);
+        dialog = new WebPageDialog("", surface.ReducedMotion);
         dialog.Heading.IsVisible = false;
         dialog.Section.Margin = new Thickness(24, 20, 24, 20);
         dialog.Section.Children.Add(form);
         dialog.PreferredWidth = 400;
-        string? result = await OpenPageDialogAsync(dialog);
-        if (_windowClosed) return;
-        if (result != "submitted") { _runtime.MarkRatingPromptDismissed(); return; }
-        _runtime.MarkRatingPromptSubmitted();
+        string? result = await surface.ShowAsync(dialog, null);
+        if (surface.Closing) return;
+        if (result != "submitted") { feedback.MarkRatingPromptDismissed(); return; }
+        feedback.MarkRatingPromptSubmitted();
         if (submitted is not null) await ShowSubmissionMessageAsync(submitted);
     }
 }

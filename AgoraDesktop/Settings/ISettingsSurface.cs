@@ -12,6 +12,7 @@ internal interface ISettingsSurface
     bool IsCurrent(DesktopSettingsPage page);
     SettingsWrites Writes { get; }
     bool ReducedMotion { get; }
+    bool Closing { get; }
     bool DialogOpen { get; }
     bool MenuOpen { get; }
     double ClientHeight { get; }

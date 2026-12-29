@@ -17,7 +17,6 @@ namespace AgoraDesktop;
 
 internal interface IArchiveHost : ISettingsSurface
 {
-    bool Closing { get; }
     Task ImportedAsync(bool resetSelection, bool applyAppearance);
     void ShowStorage(DesktopSettingsPage page);
     void ReturnToData();

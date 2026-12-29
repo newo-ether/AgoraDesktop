@@ -172,6 +172,25 @@ public sealed class DesktopCrashReporter
         catch (Exception) { }
     }
 
+    // A newer report can arrive while the previous one is being previewed or sent.
+    public bool ClearIfCurrent(string expected)
+    {
+        try
+        {
+            lock (PendingGate)
+            {
+                if (!File.Exists(PendingPath) || new DirectoryInfo(directory).LinkTarget != null ||
+                    new FileInfo(PendingPath).LinkTarget != null || File.ReadAllText(PendingPath) != expected) return false;
+                File.Delete(PendingPath);
+                return true;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     // The preview, clipboard and POST body share this projection of the immutable report.
     // Never enrich an older report with hardware details from the current session.
     public static string? SubmissionJson(string reportJson, string packageName)

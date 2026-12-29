@@ -17,7 +17,8 @@ internal sealed class RatingFormControl : StackPanel
 {
     private const int CommentLimit = 10_000;
     private const string ProjectUrl = "https://github.com/newo-ether/AgoraDesktop";
-    private readonly DesktopRuntime runtime;
+    private readonly IRatingService runtime;
+    private readonly ISettingsSurface surface;
     private readonly Func<bool> reduced;
     private readonly Action<SubmissionMessage?>? onSubmitted;
     private readonly StarButton[] stars = new StarButton[5];
@@ -41,10 +42,11 @@ internal sealed class RatingFormControl : StackPanel
     private bool failed;
     private bool attached;
 
-    public RatingFormControl(DesktopRuntime runtime, Func<bool> reduced, Action<SubmissionMessage?>? onSubmitted = null)
+    public RatingFormControl(IRatingService runtime, ISettingsSurface surface, Action<SubmissionMessage?>? onSubmitted = null)
     {
         this.runtime = runtime;
-        this.reduced = reduced;
+        this.surface = surface;
+        reduced = () => surface.ReducedMotion;
         this.onSubmitted = onSubmitted;
         Name = "RatingForm";
 
@@ -199,7 +201,7 @@ internal sealed class RatingFormControl : StackPanel
 
     private void Notify(string text)
     {
-        if (TopLevel.GetTopLevel(this) is MainWindow window) window.ShowNotice(text);
+        if (attached && !surface.Closing) surface.Notice(text);
     }
 
     private void PaintCount(int length)
@@ -218,7 +220,7 @@ internal sealed class RatingFormControl : StackPanel
 
     private async Task SubmitAsync()
     {
-        if (!IsReady) return;
+        if (!attached || surface.Closing || !IsReady) return;
         submitting = true;
         failed = false;
         RefreshState(true);
@@ -238,11 +240,12 @@ internal sealed class RatingFormControl : StackPanel
             SubmissionMessage? message = null;
             try
             {
-                if (response.Message is { } received && runtime.ClaimSubmissionMessage(received.Id)) message = received;
+                if (attached && !surface.Closing && response.Message is { } received &&
+                    runtime.ClaimSubmissionMessage(received.Id)) message = received;
             }
             catch (Exception) { message = null; }
             RefreshState(true);
-            onSubmitted?.Invoke(message);
+            if (attached && !surface.Closing) onSubmitted?.Invoke(message);
         }
         catch (Exception)
         {

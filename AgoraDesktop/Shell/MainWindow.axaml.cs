@@ -105,7 +105,7 @@ public partial class MainWindow : Window
             await RestorePeerSyncAsync();
             _ = RestoreWebUiAsync();
             CrashReports.Note("Window.opened");
-            await RunStartupDialogsAsync();
+            await new FeedbackDialogs(_runtime, this).RunStartupDialogsAsync(_runtime.Paths.Root);
         };
         SelectConversation(null);
         UpdateDrawer();

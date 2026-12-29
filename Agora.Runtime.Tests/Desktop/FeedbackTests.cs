@@ -8,6 +8,23 @@ namespace Agora.Runtime.Tests;
 
 public sealed class FeedbackTests
 {
+    [Fact]
+    public void ADecisionAboutAnEarlierReportCannotRetireItsReplacement()
+    {
+        var root = DesktopRuntimeTests.Paths().Root;
+        var writer = new DesktopCrashReporter(root);
+        var viewer = new DesktopCrashReporter(root);
+        var fixture = new DesktopCrashHardware("Fixture", 4, 8L << 30);
+        var first = writer.Write(new InvalidOperationException(), fixture);
+        Assert.Equal(first, viewer.PendingReport());
+        var second = writer.Write(new IOException(), fixture);
+        Assert.False(viewer.ClearIfCurrent(first));
+        Assert.Equal(second, writer.PendingReport());
+        Assert.True(viewer.ClearIfCurrent(second));
+        Assert.False(viewer.ClearIfCurrent(second));
+        Assert.False(File.Exists(writer.PendingPath));
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]

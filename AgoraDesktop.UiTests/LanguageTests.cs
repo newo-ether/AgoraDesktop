@@ -109,12 +109,16 @@ internal sealed partial class WindowTests
         string choice = "LanguageChoice_" + code;
         await UntilAsync(() => Ready() && Lookup<RadioButton>(choice) is { IsLoaded: true }, "language choices");
         var option = Find<RadioButton>(choice);
+        var stale = Find<RadioButton>("LanguageChoice_en");
         option.BringIntoView();
         Click(choice);
         await UntilAsync(() => Ready() && Lookup<RadioButton>(choice) is { IsChecked: true } current &&
             !ReferenceEquals(option, current), "selected language shown after the settings page rebuilds");
         Check(runtime.Settings.Read().Element.GetProperty("appLanguage").GetString() == code &&
             UiText.Get("Providers") == providers, $"Changing to {code} applies immediately");
+        stale.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Check(runtime.Settings.Read().Element.GetProperty("appLanguage").GetString() == code && UiText.Selection == code,
+            "A detached language choice cannot replace the new locale or rebuild the current settings page");
         await Snapshot("languages-" + code);
         if (narrow) Click("SettingsBack");
         await UntilAsync(() => Ready() && Lookup<Button>(nav + "provider") is { IsEffectivelyVisible: true }, "providers entry");

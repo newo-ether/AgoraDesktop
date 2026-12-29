@@ -18,6 +18,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         !_closingRuntime && !_windowClosed && _settingsPage == page;
     bool ISettingsSurface.ReducedMotion => ReducedMotion;
     SettingsWrites ISettingsSurface.Writes => _settingsWrites;
+    bool ISettingsSurface.Closing => _closingRuntime || _windowClosed;
     bool ISettingsSurface.DialogOpen => _pageDialog != null;
     bool ISettingsSurface.MenuOpen => _moreMenu != null;
     double ISettingsSurface.ClientHeight => ClientSize.Height;
@@ -212,6 +213,8 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else _settingsShell.FocusCategory();
     }
 
+    private SettingsDocumentation Documentation => new(_runtime.Settings, this);
+
     private void NavigateSettings(string destination)
     {
         if (_settingsNavigation is null || _archiveActivity.Busy || InstructionBusy || destination == _settingsDestination) return;
@@ -242,9 +245,9 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else if (destination == "tasks") RenderTasks();
         else if (destination == "mcp") (_mcpSettings ??= new(_runtime, _runtime.Mcp, this)).Open(_settingsPage, !returningToMcp);
         else if (destination == "appearance") RenderAppearanceSettings();
-        else if (destination == "language") RenderLanguageSettings(_settingsPage);
-        else if (destination == "about") RenderAboutSettings(_settingsPage);
-        else if (destination == "interaction") RenderInteractionSettings(_settingsPage);
+        else if (destination == "language") new LanguageSettings(_runtime.Settings, this, _settingsPage, RebuildLanguagePage).Render();
+        else if (destination == "about") new AboutSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
+        else if (destination == "interaction") new InteractionSettings(_runtime.Settings, this, _settingsPage, _runtime.QuestionTimeoutMinutes).Render();
         else if (destination == "prompts") new PromptSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
         else if (destination == "context") RenderContextSettings();
         else if (destination == "generation") RenderGenerationSettings();
@@ -265,7 +268,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             (_remoteSettings ??= new RemoteSettings(RemoteServiceManager ?? new FiloManager(_runtime), this)).Open(_settingsPage);
         else if (destination == "usage") new UsageSettings(_runtime.Usage, _runtime.ReadModelNames, this).Render(_settingsPage);
         else RenderDataSettings();
-        AddDocumentation(_settingsPage, destination switch
+        Documentation.Attach(_settingsPage, destination switch
         {
             "models" or "generation" or "context" or "transcription" or "automation" or "skills" or "appearance" or "memory" => destination,
             "data" => "import-export", "titlegen" => "title-generation", "imagegen" => "image-generation",
@@ -306,7 +309,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         _managementParent = category;
         _settingsDestination = "management-editor";
         _settingsPage = page;
-        if (document) AddDocumentation(page, category);
+        if (document) Documentation.Attach(page, category);
         _settingsNavigation.Navigate(page, RestoreSettingsFocus);
     }
 
@@ -315,7 +318,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         if (_settingsNavigation == null || _closingRuntime || _windowClosed) return;
         _settingsDestination = "prompt-editor";
         _settingsPage = page;
-        AddDocumentation(page, "system-prompts");
+        Documentation.Attach(page, "system-prompts");
         _settingsNavigation.Navigate(page);
     }
 
@@ -381,7 +384,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         if (_settingsNavigation == null || _windowClosed || _closingRuntime) return;
         _settingsDestination = editing ? "provider-editor" : "provider-add";
         _settingsPage = page;
-        if (editing) AddDocumentation(page, "provider");
+        if (editing) Documentation.Attach(page, "provider");
         _settingsNavigation.Navigate(page, restoreFocus ? RestoreSettingsFocus : null);
     }
 
@@ -392,7 +395,6 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     private ArchiveTransfer Archives => _archives ??= new(_runtime, _archiveActivity, this, _runtime.Paths.Root, StorageProvider);
     internal Task ImportArchiveDialogAsync(string path) => Archives.ImportArchiveDialogAsync(path);
 
-    bool IArchiveHost.Closing => _windowClosed || _closingRuntime;
     async Task IArchiveHost.ImportedAsync(bool resetSelection, bool applyAppearance)
     {
         if (resetSelection) SelectConversation(null);
