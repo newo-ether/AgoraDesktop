@@ -13,9 +13,27 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    // Repeat rules use Gregorian dates. Keep the user's regional formatting when
+    // it matches the chosen UI language, including their preferred hour cycle.
+    internal static CultureInfo TaskCalendarCulture()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        if (UiText.Selection != "system" && culture.Name != UiText.Language &&
+            !culture.Name.StartsWith(UiText.Language + "-", StringComparison.OrdinalIgnoreCase))
+            culture = CultureInfo.GetCultureInfo(UiText.Language);
+        if (culture.DateTimeFormat.Calendar is GregorianCalendar) return culture;
+        if (culture.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault() is not { } calendar)
+            return CultureInfo.InvariantCulture;
+        var gregorian = (CultureInfo)culture.Clone();
+        gregorian.DateTimeFormat.Calendar = calendar;
+        return gregorian;
+    }
+
     private Control TaskScheduleEditor(TaskScheduleDraft draft, Action<bool> validate)
     {
         var host = new StackPanel();
+        var culture = TaskCalendarCulture();
+        bool fullDay = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H');
         void Build()
         {
             Button? repeat = null;
@@ -53,10 +71,10 @@ public partial class MainWindow
                 string title = Get(week ? "Days of Week" : month ? "Day of Month" : "On");
                 string text = draft.Mode switch
                 {
-                    Repeat.Weekly => string.Join(", ", draft.Days.Select(day => CultureInfo.CurrentCulture.DateTimeFormat.AbbreviatedDayNames[day])),
+                    Repeat.Weekly => string.Join(", ", draft.Days.Select(day => culture.DateTimeFormat.AbbreviatedDayNames[day])),
                     Repeat.Monthly => Get("Day %1$d").Replace("%1$d", draft.Date.Day.ToString()),
-                    Repeat.Yearly => draft.Date.ToString("M"),
-                    _ => draft.Date.ToString("D")
+                    Repeat.Yearly => draft.Date.ToString("M", culture),
+                    _ => draft.Date.ToString("D", culture)
                 };
                 rows.Add(Page.Row("TaskOn", title, text, RoundedIcons.CalendarMonth, async () =>
                 {
@@ -73,7 +91,8 @@ public partial class MainWindow
                     }
                     else
                     {
-                        if (await PickDateAsync(draft.Date, draft.Mode == Repeat.Yearly) is not { } date) return;
+                        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.Now, draft.Zone).DateTime);
+                        if (await PickDateAsync(draft.Date, draft.Mode == Repeat.Yearly, today) is not { } date) return;
                         draft.Date = date;
                     }
                     Build();
@@ -90,9 +109,9 @@ public partial class MainWindow
             }
             else
             {
-                rows.Add(Page.Row("TaskAt", Get("At"), draft.Time.ToString("HH:mm"), RoundedIcons.Schedule, async () =>
+                rows.Add(Page.Row("TaskAt", Get("At"), draft.Time.ToString(fullDay ? "HH:mm" : "h:mm tt", culture), RoundedIcons.Schedule, async () =>
                 {
-                    if (await PickTimeAsync(draft.Time) is not { } time) return;
+                    if (await PickTimeAsync(draft.Time, fullDay) is not { } time) return;
                     draft.Time = time;
                     draft.Select(draft.Mode);
                     Build();

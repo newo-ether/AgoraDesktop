@@ -64,6 +64,17 @@ public sealed class TestApplication : Application
         {
             try
             {
+                bool pickersOnly = Environment.GetCommandLineArgs().Contains("--task-pickers");
+                if (pickersOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await WindowTests.CheckTaskPickersAsync(desktop, 1280);
+                    await WindowTests.CheckTaskPickersAsync(desktop, 480);
+                    if (pickersOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 await WindowTests.CheckReadingControlsAsync();
                 if (Environment.GetCommandLineArgs().Contains("--inline-preview"))
                 {
