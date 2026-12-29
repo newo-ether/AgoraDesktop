@@ -123,16 +123,19 @@ public sealed partial class SqliteConversationStore
             .Distinct(StringComparer.Ordinal).ToArray();
         var graph = new Dictionary<string, AdmissionEdge>(StringComparer.Ordinal);
         if (parents.Length == 0) return graph;
-        using var command = Command(transaction, """
+        // Most submissions extend a single tip. Bind it directly without starting the JSON serializer.
+        var roots = parents.Length == 1 ? "SELECT $parents" : "SELECT value FROM json_each($parents)";
+        var argument = parents.Length == 1 ? parents[0] : System.Text.Json.JsonSerializer.Serialize(parents);
+        using var command = Command(transaction, $"""
             WITH RECURSIVE ancestors(id) AS (
-                SELECT value FROM json_each($parents)
+                {roots}
                 UNION
                 SELECT m.parent_id FROM ancestors a JOIN messages m ON m.id=a.id
                 WHERE m.conversation_id=$c AND m.parent_id IS NOT NULL
             )
             SELECT id,parent_id,status
             FROM messages WHERE conversation_id=$c AND id IN (SELECT id FROM ancestors)
-            """, ("$c", conversationId), ("$parents", System.Text.Json.JsonSerializer.Serialize(parents)));
+            """, ("$c", conversationId), ("$parents", argument));
         using var reader = command.ExecuteReader();
         while (reader.Read())
             graph.Add(reader.GetString(0), new(Text(reader, 1), (StoredMessageStatus)reader.GetInt32(2)));
