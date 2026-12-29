@@ -13649,6 +13649,20 @@
     "ar": "تبديل الكاميرا",
     "vi": "Chuyển camera"
   },
+  "Select date": {
+    "ar": "تحديد التاريخ",
+    "de": "Datum auswählen",
+    "es": "Seleccionar fecha",
+    "fr": "Sélectionner une date",
+    "ja": "日付を選択",
+    "ko": "날짜 선택",
+    "pl": "Wybierz datę",
+    "pt-BR": "Selecionar data",
+    "ru": "Выберите дату",
+    "vi": "Chọn ngày",
+    "zh": "选择日期",
+    "zh-Hant": "選擇日期"
+  },
   "Switch to Calendar": {
     "ar": "التبديل إلى التقويم",
     "de": "Zum Kalender wechseln",
