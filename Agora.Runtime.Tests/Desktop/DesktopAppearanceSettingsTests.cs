@@ -9,6 +9,30 @@ namespace Agora.Runtime.Tests;
 public sealed class DesktopAppearanceSettingsTests
 {
     [Fact]
+    public async Task SingleRowEditsMergeIndependentChangesAndKeepUnknownAppearanceOptions()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.Settings.Update(root => root["colorScheme"] = "FUTURE_PALETTE");
+        IAppearanceSettings settings = runtime;
+        var displayed = settings.ReadAppearanceOptions();
+        var token = TestContext.Current.CancellationToken;
+        int events = 0;
+        runtime.AppearanceChanged += () => Interlocked.Increment(ref events);
+        var changes = await Task.WhenAll(
+            Task.Run(() => settings.TryConfigure(displayed, displayed with { ThemeMode = "DARK" }), token),
+            Task.Run(() => settings.TryConfigure(displayed, displayed with { StickToBottom = false }), token));
+        Assert.All(changes, Assert.True);
+        Assert.Equal(2, events);
+        Assert.Equal(displayed with { ThemeMode = "DARK", StickToBottom = false }, settings.ReadAppearanceOptions());
+        var stored = runtime.Settings.Read();
+        Assert.Equal("FUTURE_PALETTE", stored.Element.GetProperty("colorScheme").GetString());
+        Assert.False(stored.Element.TryGetProperty("blurEffectsEnabled", out _));
+        Assert.False(settings.TryConfigure(displayed, displayed with { ThemeMode = "LIGHT", Amoled = true }));
+        Assert.Same(stored, runtime.Settings.Read());
+        Assert.Equal(2, events);
+    }
+
+    [Fact]
     public async Task DefaultsAreReadOnlyAndConfigurationSurvivesReopenAndPortableCapture()
     {
         var paths = DesktopRuntimeTests.Paths();

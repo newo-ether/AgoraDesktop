@@ -162,7 +162,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             "Export or import your data"),
         new("usage", "Usage", "Memory & Data", SettingsSymbols.BarChart, () => NavigateSettings("usage"),
             "Token and request activity"),
-        new("appearance", "Appearance", "Appearance & Language", AppearanceIcon, () => NavigateSettings("appearance"),
+        new("appearance", "Appearance", "Appearance & Language", RoundedIcons.Palette, () => NavigateSettings("appearance"),
             "Theme, color scheme, and dynamic color"),
         new("language", "Language", "Appearance & Language", RoundedIcons.Translate, () => NavigateSettings("language"),
             "Change the app display language"),
@@ -245,7 +245,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else if (destination == "notifications") RenderNotifications();
         else if (destination == "tasks") RenderTasks();
         else if (destination == "mcp") (_mcpSettings ??= new(_runtime, _runtime.Mcp, this)).Open(_settingsPage, !returningToMcp);
-        else if (destination == "appearance") RenderAppearanceSettings();
+        else if (destination == "appearance") new AppearanceSettings(_runtime, this, _settingsPage, () => ApplyAppearance()).Render();
         else if (destination == "language") new LanguageSettings(_runtime.Settings.Language, this, _settingsPage, RebuildLanguagePage).Render();
         else if (destination == "about") new AboutSettings(_runtime, _runtime.Settings.AutoUpdate, _runtime.Settings.Documentation, this, _settingsPage).Render();
         else if (destination == "interaction") new InteractionSettings(_runtime.Settings.AskUser, _runtime.Settings.QuestionTimeout, this, _settingsPage, _runtime.QuestionTimeoutMinutes).Render();
