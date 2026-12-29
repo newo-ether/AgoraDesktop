@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
-using Agora.Execution;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -12,12 +10,12 @@ using static AgoraDesktop.SettingsIcons;
 
 namespace AgoraDesktop;
 
-internal sealed class ImageQualitySettings(DesktopSettingsStore preferences, IToolSettingsHost surface, DesktopSettingsPage page)
+internal sealed class ImageQualitySettings(ImagePreferences preferences, IToolSettingsHost surface, DesktopSettingsPage page)
 {
-    public DesktopSettingsSlider Slider(JsonObject options, string key, string title, string summary, int min, int max, int fallback,
+    public DesktopSettingsSlider Slider(SettingValue<int> setting, string key, string title, string summary, int min, int max,
         string icon = ImageRoundedIcon, int[]? presets = null, Action? redraw = null)
     {
-        int persisted = Math.Clamp(options[key]?.GetValue<int>() ?? fallback, min, max);
+        int persisted = setting.Read();
         var position = presets is null ? persisted :
             Enumerable.Range(0, presets.Length).MinBy(i => Math.Abs(presets[i] - persisted));
         bool batch = key == "imageTranscriptionBatchSize";
@@ -36,7 +34,7 @@ internal sealed class ImageQualitySettings(DesktopSettingsStore preferences, ITo
                 if (value == persisted || !surface.IsCurrent(page)) return;
                 try
                 {
-                    preferences.Update(root => root[key] = value);
+                    setting.Save(persisted, value);
                     persisted = value;
                     redraw?.Invoke();
                     surface.ToolsChanged();
@@ -56,12 +54,12 @@ internal sealed class ImageQualitySettings(DesktopSettingsStore preferences, ITo
 
     public void Render(StackPanel body, Action redraw)
     {
-        var options = JsonNode.Parse(preferences.Read().Json)!.AsObject();
+        var savedMode = preferences.QualityMode.Read();
         string[] modes = ["light", "balanced", "high", "custom"];
         string[] labels = ["Light", "Balanced", "High quality", "Custom"];
-        int[] lengths = [1024, 2048, 4096, Math.Clamp(options["imageQualityMaxLongEdge"]?.GetValue<int>() ?? 2048, 128, 8192)];
-        int[] quality = [75, 80, 95, Math.Clamp(options["imageQualityJpegQuality"]?.GetValue<int>() ?? 80, 1, 100)];
-        int index = Array.IndexOf(modes, options["imageQualityMode"]?.GetValue<string>());
+        int[] lengths = [1024, 2048, 4096, preferences.LongEdge.Read()];
+        int[] quality = [75, 80, 95, preferences.JpegQuality.Read()];
+        int index = Array.IndexOf(modes, savedMode);
         if (index < 0) index = 1;
         Button selector = null!;
         var summary = UiText.Get("New images: up to %1$d px, JPEG %2$d. Existing attachments stay unchanged.")
@@ -75,7 +73,7 @@ internal sealed class ImageQualitySettings(DesktopSettingsStore preferences, ITo
             if (!selector.IsLoaded || !surface.IsCurrent(page)) return;
             try
             {
-                preferences.Update(root => root["imageQualityMode"] = mode);
+                preferences.QualityMode.Save(savedMode, mode);
                 redraw();
                 surface.ToolsChanged();
             }
@@ -88,9 +86,9 @@ internal sealed class ImageQualitySettings(DesktopSettingsStore preferences, ITo
         var rows = new List<Control> { selector };
         if (index == 3)
         {
-            rows.Add(Slider(options, "imageQualityMaxLongEdge", "Maximum Long Edge", "Pixel limit for new images, screenshots, PDF pages and video frames. Small images are not enlarged.", 128, 8192, 2048,
+            rows.Add(Slider(preferences.LongEdge, "imageQualityMaxLongEdge", "Maximum Long Edge", "Pixel limit for new images, screenshots, PDF pages and video frames. Small images are not enlarged.", 128, 8192,
                 PhotoSizeSelectLargeIcon, [128, 256, 512, 1024, 2048, 4096, 8192], redraw));
-            rows.Add(Slider(options, "imageQualityJpegQuality", "JPEG Quality", "Higher values retain more detail. Transparent images use PNG.", 1, 100, 80, RoundedIcons.Tune, redraw: redraw));
+            rows.Add(Slider(preferences.JpegQuality, "imageQualityJpegQuality", "JPEG Quality", "Higher values retain more detail. Transparent images use PNG.", 1, 100, RoundedIcons.Tune, redraw: redraw));
         }
         body.Children.Add(DesktopSettingsPage.Group("Image Quality", rows.ToArray()));
     }

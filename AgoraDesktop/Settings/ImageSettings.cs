@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using Agora.Execution;
 using Avalonia;
 using Avalonia.Controls;
@@ -15,42 +14,35 @@ namespace AgoraDesktop;
 internal sealed class ImageSettings
 {
     private readonly IImageModels settings;
-    private readonly DesktopSettingsStore preferences;
+    private readonly ImagePreferences preferences;
     private readonly IToolSettingsHost surface;
     private readonly DesktopSettingsPage page;
     private readonly SettingsModelPicker picker;
 
-    public ImageSettings(IImageModels settings, DesktopSettingsStore preferences, IToolSettingsHost surface, DesktopSettingsPage page)
+    public ImageSettings(IImageModels settings, ImagePreferences preferences, IToolSettingsHost surface, DesktopSettingsPage page)
     {
         this.settings = settings;
         this.preferences = preferences;
         this.surface = surface;
         this.page = page;
-        picker = new(settings, preferences, surface, page);
+        picker = new(settings, surface, page);
     }
 
-    private JsonObject ImageOptions() => JsonNode.Parse(preferences.Read().Json)!.AsObject();
-
-    private void SaveImageOption(string key, JsonNode? value, Action? render = null)
+    private void Change(Action write, Action render)
     {
         if (!surface.IsCurrent(page)) return;
         try
         {
-            preferences.Update(root =>
-            {
-                if (value is null) root.Remove(key);
-                else root[key] = value;
-            });
-            render?.Invoke();
+            write();
+            render();
             surface.ToolsChanged();
         }
         catch (Exception error) { surface.Notice(error.Message); }
     }
 
-    private Button ImageSettingSwitch(string key, string title, string description, string icon, Action render) =>
+    private Button ImageSettingSwitch(SettingToggle toggle, string key, string title, string description, string icon, Action render) =>
         DesktopSettingsPage.Switch("Setting" + key, title, description, icon,
-            () => ImageOptions()[key]?.GetValue<bool>() == true,
-            () => SaveImageOption(key, ImageOptions()[key]?.GetValue<bool>() != true, render));
+            () => toggle.Enabled, () => Change(toggle.Toggle, render));
 
     public void RenderGeneration()
     {
@@ -59,18 +51,18 @@ internal sealed class ImageSettings
         if (body.Children.Count == 0)
         {
             picker.ShowAll = false;
-            body.Children.Add(DesktopSettingsPage.Group("Image Generation", ImageSettingSwitch("imageGenEnabled", "Enable Image Generation",
+            body.Children.Add(DesktopSettingsPage.Group("Image Generation", ImageSettingSwitch(preferences.Generation, "imageGenEnabled", "Enable Image Generation",
                 "Let the model create images via a tool call", AddPhotoAlternateIcon, RenderGeneration)));
         }
         else body.Children.RemoveRange(1, body.Children.Count - 1);
         // Detaching the old size editor flushes its pending 500 ms save.
-        var options = ImageOptions();
-        if (options["imageGenEnabled"]?.GetValue<bool>() != true) return;
-        string? selected = options["imageGenModel"]?.GetValue<string>();
+        if (!preferences.Generation.Enabled) return;
+        string? selected = preferences.Generator.Read();
         body.Children.Add(DesktopSettingsPage.Group("Image Model", picker.Row("ImageGenerationModel", selected, "No model selected",
             async () => await picker.SelectAsync("Select Image Model", settings.ImageGenerationModels(), selected,
-                id => SaveImageOption("imageGenModel", id, RenderGeneration), true))));
-        var values = (options["imageGenSize"]?.GetValue<string>() ?? "").Split(['x', 'X'], 2, StringSplitOptions.TrimEntries);
+                id => Change(() => preferences.Generator.Save(selected, id), RenderGeneration), preferences.CustomModels()))));
+        var size = preferences.Size.Read();
+        var values = (size ?? "").Split(['x', 'X'], 2, StringSplitOptions.TrimEntries);
         TextBox SizeInput(string name, int index)
         {
             var field = new MaterialTextField { Name = name, PlaceholderText = "1024",
@@ -94,7 +86,9 @@ internal sealed class ImageSettings
                 save.Schedule(() =>
                 {
                     if (string.IsNullOrEmpty(w) || string.IsNullOrEmpty(h)) return;
-                    preferences.Update(root => root["imageGenSize"] = $"{w}x{h}");
+                    var next = $"{w}x{h}";
+                    preferences.Size.Save(size, next);
+                    size = next;
                     if (surface.IsCurrent(page)) surface.ToolsChanged();
                 });
             };
@@ -107,41 +101,22 @@ internal sealed class ImageSettings
     {
         if (!surface.IsCurrent(page)) return;
         var body = page.Body;
-        var options = ImageOptions();
         if (body.Children.Count == 0)
-            body.Children.Add(DesktopSettingsPage.Group("Image Transcription", ImageSettingSwitch("imageTranscriptionEnabled",
+            body.Children.Add(DesktopSettingsPage.Group("Image Transcription", ImageSettingSwitch(preferences.Transcription, "imageTranscriptionEnabled",
                 "Enable Image Transcription", "Use a vision model to describe images for non-vision models", ImageRoundedIcon, RenderTranscription)));
         else body.Children.RemoveRange(1, body.Children.Count - 1);
-        if (options["imageTranscriptionEnabled"]?.GetValue<bool>() != true) return;
+        if (!preferences.Transcription.Enabled) return;
         var models = settings.ReadEnabledModels();
         var names = settings.ReadModelNames();
-        string? selected = options["imageTranscriptionModel"]?.GetValue<string>();
+        string? selected = preferences.Transcriber.Read();
         var preferred = picker.Row("TranscriptionModel", selected, "Not selected", async () =>
             await picker.SelectAsync("Select Transcription Model", models, selected,
-                id => SaveImageOption("imageTranscriptionModel", id, RenderTranscription)), names: names);
+                id => Change(() => preferences.Transcriber.Save(selected, id), RenderTranscription)), names: names);
         preferred.Focusable = preferred.IsHitTestVisible = models.Count != 0;
         body.Children.Add(DesktopSettingsPage.Group("Transcription Model", preferred));
-        var enabled = (options["imageTranscriptionEnabledModels"] as JsonArray ?? []).OfType<JsonValue>()
-            .Select(v => v.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-        void Update(string[] additions, string? remove = null)
-        {
-            if (!surface.IsCurrent(page)) return;
-            try
-            {
-                preferences.Update(root =>
-                {
-                    var next = (root["imageTranscriptionEnabledModels"] as JsonArray ?? []).OfType<JsonValue>()
-                        .Select(item => item.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-                    if (remove != null) next.Remove(remove);
-                    next.UnionWith(additions);
-                    root["imageTranscriptionEnabledModels"] = new JsonArray(next.Order(StringComparer.Ordinal)
-                        .Select(v => (JsonNode?)JsonValue.Create(v)).ToArray());
-                });
-                RenderTranscription();
-                surface.ToolsChanged();
-            }
-            catch (Exception error) { surface.Notice(error.Message); }
-        }
+        var enabled = preferences.Targets();
+        void Update(string[] additions, string? remove = null) =>
+            Change(() => preferences.ChangeTargets(additions, remove), RenderTranscription);
         var rows = new List<Control>();
         if (enabled.Count == 0) rows.Add(DesktopSettingsPage.Empty("TranscriptionEmpty", UiText.Get("No models enabled"),
             UiText.Get("Add models above to enable image transcription"), RoundedIcons.Layers));
@@ -158,7 +133,8 @@ internal sealed class ImageSettings
             rows.Add(DesktopSettingsPage.Add("TranscriptionAdd", "Add Model", async () =>
                 await picker.AddAsync("Add Model", available, ids => Update(ids))));
         body.Children.Add(DesktopSettingsPage.Group("Enabled Models", rows.ToArray()));
-        var prompt = options["imageTranscriptionPrompt"]?.GetValue<string>();
+        var original = preferences.Prompt.Read();
+        var prompt = original;
         if (string.IsNullOrWhiteSpace(prompt)) prompt = DesktopRuntime.DefaultTranscriptionPrompt;
         body.Children.Add(DesktopSettingsPage.Group("Advanced",
             DesktopSettingsPage.PromptRow("TranscriptionPrompt", "Transcription Prompt",
@@ -166,14 +142,10 @@ internal sealed class ImageSettings
                     await SettingPromptDialog.EditAsync(surface, page, "TranscriptionPromptInput", "Transcription Prompt", prompt,
                         text =>
                         {
-                            preferences.Update(root =>
-                            {
-                                if (string.IsNullOrWhiteSpace(text)) root.Remove("imageTranscriptionPrompt");
-                                else root["imageTranscriptionPrompt"] = text;
-                            });
+                            preferences.Prompt.Save(original, text);
                             RenderTranscription();
                             surface.ToolsChanged();
                         })),
-            new ImageQualitySettings(preferences, surface, page).Slider(options, "imageTranscriptionBatchSize", "Batch Size", "Number of images per API call (1–10)", 1, 10, 3)));
+            new ImageQualitySettings(preferences, surface, page).Slider(preferences.BatchSize, "imageTranscriptionBatchSize", "Batch Size", "Number of images per API call (1–10)", 1, 10)));
     }
 }

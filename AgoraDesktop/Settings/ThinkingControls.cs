@@ -12,7 +12,7 @@ using static AgoraDesktop.SettingsIcons;
 
 namespace AgoraDesktop;
 
-internal sealed class ThinkingControls(IThinkingSettings settings, DesktopSettingsStore preferences,
+internal sealed class ThinkingControls(IThinkingSettings settings, SettingToggle replayHistory,
     IToolSettingsHost surface, DesktopSettingsPage page)
 {
     private static string TitleWords(string value) => string.Join(" ", value.Replace('_', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -89,8 +89,7 @@ internal sealed class ThinkingControls(IThinkingSettings settings, DesktopSettin
                 try
                 {
                     if (!surface.IsCurrent(page)) return;
-                    var next = !settings.ReplayReasoning;
-                    preferences.Update(root => root["replayReasoningInHistory"] = next);
+                    replayHistory.Toggle();
                     surface.ToolsChanged();
                 }
                 catch (Exception error) { surface.Notice(error.Message); }

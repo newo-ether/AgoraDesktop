@@ -11,11 +11,12 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class LanguageSettings(DesktopSettingsStore preferences, ISettingsSurface surface, Page page,
+internal sealed class LanguageSettings(SettingValue<string?> language, ISettingsSurface surface, Page page,
     Action<Vector> changed)
 {
     public void Render()
     {
+        var previous = language.Read();
         var rows = new List<Control>();
         for (int row = 0; row < Languages.Length; row++)
         {
@@ -36,7 +37,7 @@ internal sealed class LanguageSettings(DesktopSettingsStore preferences, ISettin
             radio.Click += (_, _) =>
             {
                 if (Selection == code || !surface.IsCurrent(page) || !radio.IsLoaded) return;
-                try { preferences.Update(root => root["appLanguage"] = code); }
+                try { language.Save(previous, code); }
                 catch (Exception error) { surface.Notice(error.Message); page.Body.Children.Clear(); Render(); return; }
                 changed(page.Viewport.Offset);
             };

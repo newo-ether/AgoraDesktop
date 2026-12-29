@@ -11,7 +11,7 @@ using static AgoraDesktop.SettingsIcons;
 
 namespace AgoraDesktop;
 
-internal sealed class GenerationSettings(IGenerationSettings settings, DesktopSettingsStore preferences,
+internal sealed class GenerationSettings(IGenerationSettings settings, ImagePreferences images, SettingToggle replay,
     IToolSettingsHost surface, DesktopSettingsPage page)
 {
     private bool ApplyGenerationDefault(string field, double? value, bool rerender)
@@ -32,9 +32,9 @@ internal sealed class GenerationSettings(IGenerationSettings settings, DesktopSe
         if (!surface.IsCurrent(page)) return;
         var values = settings.ReadGenerationDefaults();
         var body = page.Body; body.Children.Clear();
-        new ThinkingControls(settings, preferences, surface, page).Render(body, Render);
+        new ThinkingControls(settings, replay, surface, page).Render(body, Render);
         AddAttachmentDefaults(body);
-        new ImageQualitySettings(preferences, surface, page).Render(body, Render);
+        new ImageQualitySettings(images, surface, page).Render(body, Render);
         string[] fields = ["temperature", "maxTokens", "topP", "frequencyPenalty", "presencePenalty"];
         string[] titles = ["Temperature", "Max Output Tokens", "Top P", "Frequency Penalty", "Presence Penalty"];
         string[] descriptions = ["Controls randomness (0.0 = deterministic, 2.0 = creative)", "Maximum tokens in response", "Nucleus sampling threshold (0.0-1.0)",

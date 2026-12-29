@@ -15,7 +15,7 @@ using Avalonia.VisualTree;
 namespace AgoraDesktop;
 
 internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills, InstructionFileStore files,
-    InstructionFileStore activeMemory, DesktopSettingsStore preferences, IPromptSettingsHost surface, SettingsWrites writes)
+    InstructionFileStore activeMemory, InstructionPermissions permissions, IPromptSettingsHost surface, SettingsWrites writes)
 {
     private long revision;
     public bool Busy { get; private set; }
@@ -39,21 +39,14 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
 
     private StackPanel InstructionAccessGroup()
     {
-        Button Access(string key, string title, string summary, string icon)
+        Button Access(string key, SettingToggle toggle, string title, string summary, string icon)
         {
-            bool Read() => preferences.Read().Element.TryGetProperty(key, out var saved) ? saved.GetBoolean() : key != "accessSkills";
-            return DesktopSettingsPage.Switch("InstructionAccess_" + key, title, summary, icon, Read, () =>
+            return DesktopSettingsPage.Switch("InstructionAccess_" + key, title, summary, icon, () => toggle.Enabled, () =>
             {
                 try
                 {
                     if (!surface.IsCurrent(page)) return;
-                    var next = !Read();
-                    preferences.Update(root =>
-                    {
-                        root[key] = next;
-                        // Keep an existing read-only grant until the user explicitly changes access.
-                        if (key == "accessSkills") root["accessSkillsModify"] = next;
-                    });
+                    toggle.Toggle();
                     surface.InstructionsChanged();
                 }
                 catch (Exception error) { if (surface.IsCurrent(page)) surface.Notice(error.Message); }
@@ -61,10 +54,10 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
         }
         return skills
             ? DesktopSettingsPage.Group("Access",
-                Access("accessSkills", "Access Saved Skills", "Allow the model to read, create, and edit skill files", RoundedIcons.Extension))
+                Access("accessSkills", permissions.Skills, "Access Saved Skills", "Allow the model to read, create, and edit skill files", RoundedIcons.Extension))
             : DesktopSettingsPage.Group("Access",
-                Access("accessSavedMemories", "Access Saved Memories", "Allow the model to read, create, and edit memory files", RoundedIcons.Description),
-                Access("accessActiveMemory", "Access Active Memory", "Allow the model to update active memory", RoundedIcons.Memory));
+                Access("accessSavedMemories", permissions.SavedMemories, "Access Saved Memories", "Allow the model to read, create, and edit memory files", RoundedIcons.Description),
+                Access("accessActiveMemory", permissions.ActiveMemory, "Access Active Memory", "Allow the model to update active memory", RoundedIcons.Memory));
     }
 
     private async Task RenderAsync()

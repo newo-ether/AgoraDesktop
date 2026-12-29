@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Avalonia;
@@ -12,12 +11,10 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
-using Agora.Storage;
 
 namespace AgoraDesktop;
 
-internal sealed class SettingsModelPicker(IModelLabels settings, DesktopSettingsStore preferences,
-    ISettingsSurface surface, DesktopSettingsPage page)
+internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurface surface, DesktopSettingsPage page)
 {
     private static readonly string[] ImageModelTerms = [
         "dall-e", "dalle", "gpt-image", "imagen", "image-generation", "imagegeneration", "nano-banana", "flash-image",
@@ -57,20 +54,20 @@ internal sealed class SettingsModelPicker(IModelLabels settings, DesktopSettings
     }
 
     public Task SelectAsync(string title, IEnumerable<DesktopModelReference> models, string? selected,
-        Action<string> save, bool imagesOnly = false, string? emptyChoice = null) =>
-        OpenAsync(title, models, selected, save, null, imagesOnly, emptyChoice);
+        Action<string> save, IReadOnlySet<string>? imageModels = null, string? emptyChoice = null) =>
+        OpenAsync(title, models, selected, save, null, imageModels, emptyChoice);
 
     public Task AddAsync(string title, IEnumerable<DesktopModelReference> models, Action<string[]> save) =>
-        OpenAsync(title, models, null, null, save, false, null);
+        OpenAsync(title, models, null, null, save, null, null);
 
     private async Task OpenAsync(string title, IEnumerable<DesktopModelReference> models, string? selected,
-        Action<string>? choose, Action<string[]>? add, bool imagesOnly, string? emptyChoice)
+        Action<string>? choose, Action<string[]>? add, IReadOnlySet<string>? imageModels, string? emptyChoice)
     {
         if (surface.DialogOpen || !surface.IsCurrent(page)) return;
         var dialog = new WebPageDialog(UiText.Get(title), surface.ReducedMotion);
         var names = settings.ReadModelNames();
         var all = models.DistinctBy(model => model.Prefixed).ToArray();
-        if (imagesOnly || add is not null) all = all.OrderBy(m => m.Prefixed, StringComparer.Ordinal).ToArray();
+        if (imageModels != null || add is not null) all = all.OrderBy(m => m.Prefixed, StringComparer.Ordinal).ToArray();
         var pending = new HashSet<string>(StringComparer.Ordinal);
         string? picked = null;
         Control Choice(DesktopModelReference? model)
@@ -123,11 +120,9 @@ internal sealed class SettingsModelPicker(IModelLabels settings, DesktopSettings
             ItemTemplate = new FuncDataTemplate<DesktopModelReference>((model, _) => model is null ? null : Choice(model))
         };
         var viewport = new ScrollViewer { Content = options, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        if (imagesOnly)
+        if (imageModels != null)
         {
-            var manual = (JsonNode.Parse(preferences.Read().Json)!["customModels"] as JsonArray ?? []).OfType<JsonValue>()
-                .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-            var likely = all.Where(model => manual.Contains(model.Prefixed) ||
+            var likely = all.Where(model => imageModels.Contains(model.Prefixed) ||
                 ImageModelTerms.Any(term => model.Prefixed.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
             if (likely.Length > 0)
             {

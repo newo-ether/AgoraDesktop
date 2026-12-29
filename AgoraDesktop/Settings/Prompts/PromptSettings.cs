@@ -13,7 +13,7 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed class PromptSettings(ISystemPromptCatalog catalog, DesktopSettingsStore settings, IPromptSettingsHost surface, DesktopSettingsPage page)
+internal sealed class PromptSettings(ISystemPromptCatalog catalog, Func<string?> readActive, IPromptSettingsHost surface, DesktopSettingsPage page)
 {
     public void Render()
     {
@@ -22,7 +22,7 @@ internal sealed class PromptSettings(ISystemPromptCatalog catalog, DesktopSettin
         try
         {
             var prompts = catalog.ReadSystemPrompts();
-            string? active = settings.Read().Element.TryGetProperty("activeSystemPromptId", out var value) ? value.GetString() : null;
+            string? active = readActive();
             var rows = new List<Control>();
             if (prompts.Count == 0)
             {

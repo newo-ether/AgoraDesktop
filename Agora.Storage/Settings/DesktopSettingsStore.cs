@@ -39,6 +39,19 @@ public sealed class DesktopSettingsStore
     private (DateTime WriteTime, long Length, JsonObjectPayload Payload)? cached;
     public DesktopSettingsStore(DesktopDataPaths paths) => this.paths = paths ?? throw new ArgumentNullException(nameof(paths));
 
+    public ImagePreferences Images => new(this);
+    public SettingToggle ReplayReasoning => new(this, "replayReasoningInHistory", false);
+    public SettingToggle Automation => new(this, "automationToolsEnabled", false);
+    public SettingToggle Documentation => new(this, "showDocumentationFab", true);
+    public SettingToggle AutoUpdate => new(this, "desktopAutoUpdateCheck", true);
+    public SettingToggle AskUser => new(this, "askUserEnabled", true);
+    public SettingValue<string?> Language => new(this, "appLanguage", null);
+    public SettingValue<int> QuestionTimeout => new(this, "askUserTimeoutMinutes", 5);
+    public string? ReadActivePromptId() => Read().Element.TryGetProperty("activeSystemPromptId", out var id) ? id.GetString() : null;
+    public InstructionPermissions Instructions => new(this);
+    public TitlePreferences Titles => new(this);
+    public AgentPreferences Agents => new(this);
+
     public JsonObjectPayload Read()
     {
         lock (gate) return ReadCore();
@@ -47,12 +60,18 @@ public sealed class DesktopSettingsStore
     public JsonObjectPayload Update(Action<JsonObject> edit)
     {
         ArgumentNullException.ThrowIfNull(edit);
+        return Edit(root => { edit(root); return true; })!;
+    }
+
+    // A conflicting edit must not publish a new document or touch the disk.
+    internal JsonObjectPayload? Edit(Func<JsonObject, bool> edit)
+    {
         lock (gate)
         {
             var root = JsonNode.Parse(ReadCore().Json)!.AsObject();
             var executionBefore = new[] { "shellEnabled", "automationToolsEnabled" }
                 .ToDictionary(key => key, key => root[key]?.DeepClone(), StringComparer.Ordinal);
-            edit(root);
+            if (!edit(root)) return null;
             foreach (var entry in executionBefore)
             {
                 string key = entry.Key;

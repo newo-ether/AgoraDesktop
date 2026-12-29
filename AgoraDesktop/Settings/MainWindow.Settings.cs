@@ -214,7 +214,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else _settingsShell.FocusCategory();
     }
 
-    private SettingsDocumentation Documentation => new(_runtime.Settings, this);
+    private SettingsDocumentation Documentation => new(_runtime.Settings.Documentation, this);
 
     private void NavigateSettings(string destination)
     {
@@ -234,29 +234,29 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
         if (destination == "provider") _providerSession.Catalog.Open(_settingsPage);
         else if (destination == "models") _providerSession.Models.Open(_settingsPage);
-        else if (destination == "transcription") new ImageSettings(_runtime, _runtime.Settings, this, _settingsPage).RenderTranscription();
+        else if (destination == "transcription") new ImageSettings(_runtime, _runtime.Settings.Images, this, _settingsPage).RenderTranscription();
         else if (destination == "websearch") new WebSearchSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
-        else if (destination == "imagegen") new ImageSettings(_runtime, _runtime.Settings, this, _settingsPage).RenderGeneration();
-        else if (destination == "plan") new AgentSettings(_runtime, _runtime.Settings, this, RefreshToolsRow).RenderPlan(_settingsPage);
-        else if (destination == "subagent") new AgentSettings(_runtime, _runtime.Settings, this, RefreshToolsRow).RenderSubagents(_settingsPage);
+        else if (destination == "imagegen") new ImageSettings(_runtime, _runtime.Settings.Images, this, _settingsPage).RenderGeneration();
+        else if (destination == "plan") new AgentSettings(_runtime, _runtime.Settings.Agents, this, RefreshToolsRow).RenderPlan(_settingsPage);
+        else if (destination == "subagent") new AgentSettings(_runtime, _runtime.Settings.Agents, this, RefreshToolsRow).RenderSubagents(_settingsPage);
         else if (destination == "shell") (_shellSettings ??= new(_runtime, this)).Open(_settingsPage);
-        else if (destination == "titlegen") new TitleSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
-        else if (destination == "automation") RenderAutomationSettings();
+        else if (destination == "titlegen") new TitleSettings(_runtime, _runtime.Settings.Titles, this, _settingsPage).Render();
+        else if (destination == "automation") new AutomationSettings(_runtime.Settings.Automation, this).Render(_settingsPage);
         else if (destination == "notifications") RenderNotifications();
         else if (destination == "tasks") RenderTasks();
         else if (destination == "mcp") (_mcpSettings ??= new(_runtime, _runtime.Mcp, this)).Open(_settingsPage, !returningToMcp);
         else if (destination == "appearance") RenderAppearanceSettings();
-        else if (destination == "language") new LanguageSettings(_runtime.Settings, this, _settingsPage, RebuildLanguagePage).Render();
-        else if (destination == "about") new AboutSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
-        else if (destination == "interaction") new InteractionSettings(_runtime.Settings, this, _settingsPage, _runtime.QuestionTimeoutMinutes).Render();
-        else if (destination == "prompts") new PromptSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
+        else if (destination == "language") new LanguageSettings(_runtime.Settings.Language, this, _settingsPage, RebuildLanguagePage).Render();
+        else if (destination == "about") new AboutSettings(_runtime, _runtime.Settings.AutoUpdate, _runtime.Settings.Documentation, this, _settingsPage).Render();
+        else if (destination == "interaction") new InteractionSettings(_runtime.Settings.AskUser, _runtime.Settings.QuestionTimeout, this, _settingsPage, _runtime.QuestionTimeoutMinutes).Render();
+        else if (destination == "prompts") new PromptSettings(_runtime, _runtime.Settings.ReadActivePromptId, this, _settingsPage).Render();
         else if (destination == "context") new ContextSettings(_runtime, this, _settingsPage).Render();
-        else if (destination == "generation") new GenerationSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
+        else if (destination == "generation") new GenerationSettings(_runtime, _runtime.Settings.Images, _runtime.Settings.ReplayReasoning, this, _settingsPage).Render();
         else if (destination is "memory" or "skills")
         {
             bool skills = destination == "skills";
             _instructions = new(_settingsPage, skills, skills ? _runtime.Skills : _runtime.Memories,
-                _runtime.ActiveMemory, _runtime.Settings, this, _settingsWrites);
+                _runtime.ActiveMemory, _runtime.Settings.Instructions, this, _settingsWrites);
             _ = _instructions.OpenAsync();
         }
         else if (destination == "voice")

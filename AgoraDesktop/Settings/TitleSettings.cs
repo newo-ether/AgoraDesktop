@@ -11,7 +11,7 @@ using Agora.Storage;
 
 namespace AgoraDesktop;
 
-internal sealed class TitleSettings(ITitleSettings settings, DesktopSettingsStore preferences,
+internal sealed class TitleSettings(ITitleSettings settings, TitlePreferences preferences,
     ISettingsSurface surface, Page page)
 {
     private async Task PickSettingsModelAsync(string title, string? selected, bool current, Action<string?> apply)
@@ -47,40 +47,38 @@ internal sealed class TitleSettings(ITitleSettings settings, DesktopSettingsStor
     {
         if (!surface.IsCurrent(page)) return;
         page.Body.Children.Clear();
-        Control Toggle(string key, string title, string summary, string icon, Func<bool> read) =>
-            Page.Switch("Setting" + key, title, summary, icon, read, () =>
+        Control Toggle(string key, string title, string summary, string icon, SettingToggle toggle) =>
+            Page.Switch("Setting" + key, title, summary, icon, () => toggle.Enabled, () =>
             {
                 if (!surface.IsCurrent(page)) return;
-                try { bool next = !read(); preferences.Update(root => root[key] = next); Render(); }
+                try { toggle.Toggle(); Render(); }
                 catch (Exception failure) { surface.Notice(failure.Message); }
             }, independentSwitch: true);
         var rows = new System.Collections.Generic.List<Control> {
             Toggle("titleGenerationEnabled", "Auto-Generate Title", "Generate a title after the first response",
-                RoundedIcons.Edit, () => settings.AutoGenerateTitle)
+                RoundedIcons.Edit, preferences.Automatic)
         };
-        if (settings.AutoGenerateTitle)
+        if (preferences.Automatic.Enabled)
         {
             var selected = settings.TitleModel;
             string label = selected is null ? "Use Current Model" : settings.ReadModelNames().Label(selected);
             rows.Add(Page.Row("SettingsTitleModel", UiText.Get("Title Model"), selected == null ? UiText.Get(label) : label, RoundedIcons.Layers,
                 async () => await PickSettingsModelAsync("Select Title Model", selected, true, value =>
                 {
-                    preferences.Update(root => { if (value is null) root.Remove("titleGenerationModel"); else root["titleGenerationModel"] = value; });
+                    preferences.Model.Save(selected, value);
                     Render();
                 })));
         }
         rows.Add(Toggle("titleGenerationNotificationsEnabled", "Show Title Generation Notifications",
-            "Show progress and result messages while generating titles", RoundedIcons.Notifications, () => settings.TitleNotifications));
+            "Show progress and result messages while generating titles", RoundedIcons.Notifications, preferences.Notifications));
         page.Body.Children.Add(Page.Group("Title Generation", rows.ToArray()));
+        var original = preferences.Prompt.Read();
+        string prompt = original ?? DesktopRuntime.DefaultTitlePrompt;
         page.Body.Children.Add(Page.Group("Advanced", Page.PromptRow("SettingsTitlePrompt", "Title Prompt",
-            "System instruction used when generating conversation titles", settings.TitlePrompt,
-            async () => await SettingPromptDialog.EditAsync(surface, page, "TitlePrompt", "Title Prompt", settings.TitlePrompt, value =>
+            "System instruction used when generating conversation titles", prompt,
+            async () => await SettingPromptDialog.EditAsync(surface, page, "TitlePrompt", "Title Prompt", prompt, value =>
             {
-                preferences.Update(root =>
-                {
-                    if (string.IsNullOrWhiteSpace(value) || value == DesktopRuntime.DefaultTitlePrompt) root.Remove("titleGenerationPrompt");
-                    else root["titleGenerationPrompt"] = value;
-                });
+                preferences.Prompt.Save(original, value == DesktopRuntime.DefaultTitlePrompt ? null : value);
                 Render();
             }))));
     }

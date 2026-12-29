@@ -10,13 +10,12 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class AboutSettings(IDesktopFeedback feedback, DesktopSettingsStore preferences,
+internal sealed class AboutSettings(IDesktopFeedback feedback, SettingToggle updatesEnabled, SettingToggle links,
     ISettingsSurface surface, Page page)
 {
     public void Render()
     {
         var dialogs = new FeedbackDialogs(feedback, surface);
-        var documentation = new SettingsDocumentation(preferences, surface);
         const string project = "https://github.com/newo-ether/AgoraDesktop";
         string version = AppIdentity.VersionName;
         Button Link(string id, string title, string text, string glyph, string url) =>
@@ -31,13 +30,12 @@ internal sealed class AboutSettings(IDesktopFeedback feedback, DesktopSettingsSt
             Page.Information("AboutDeveloper", Get("Developer"), Get("Newo Ether · Solo developer"), RoundedIcons.Person),
             Page.Information("AboutVersion", Get("Version"), "Agora Desktop " + version, RoundedIcons.Info)));
         var auto = Page.Switch("AboutAutoCheck", "Auto-Check for Updates", "Check on app launch (at most once per day)",
-            SettingsSymbols.Sync, () => feedback.DesktopAutoUpdate, () =>
+            SettingsSymbols.Sync, () => updatesEnabled.Enabled, () =>
             {
                 if (!surface.IsCurrent(page)) return;
                 try
                 {
-                    var next = !feedback.DesktopAutoUpdate;
-                    preferences.Update(root => root["desktopAutoUpdateCheck"] = next);
+                    updatesEnabled.Toggle();
                 }
                 catch (Exception error) { if (surface.IsCurrent(page)) surface.Notice(error.Message); }
             });
@@ -74,11 +72,10 @@ internal sealed class AboutSettings(IDesktopFeedback feedback, DesktopSettingsSt
             });
         page.Body.Children.Add(Page.Group("Updates", updates, auto));
         var docs = Page.Switch("SettingsDocumentation", "Show Documentation Links",
-            "Display documentation button on settings pages", RoundedIcons.MenuBook, documentation.Enabled, () =>
+            "Display documentation button on settings pages", RoundedIcons.MenuBook, () => links.Enabled, () =>
             {
                 if (!surface.IsCurrent(page)) return;
-                bool next = !documentation.Enabled();
-                try { preferences.Update(root => root["showDocumentationFab"] = next); }
+                try { links.Toggle(); }
                 catch (Exception error) { if (surface.IsCurrent(page)) surface.Notice(error.Message); }
             });
         docs.MinHeight = 80;

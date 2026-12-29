@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -13,15 +12,15 @@ using static AgoraDesktop.SettingsIcons;
 
 namespace AgoraDesktop;
 
-internal sealed class AgentSettings(IAgentSettings settings, DesktopSettingsStore preferences,
+internal sealed class AgentSettings(IAgentSettings settings, AgentPreferences preferences,
     IToolSettingsHost surface, Action refreshTools)
 {
-    private void SaveAgentSetting(Page page, Action<JsonObject> update, Action? redraw = null)
+    private void SaveAgentSetting(Page page, Action update, Action? redraw = null)
     {
         if (!surface.IsCurrent(page)) return;
         try
         {
-            preferences.Update(update);
+            update();
             surface.ToolsChanged();
             refreshTools();
             redraw?.Invoke();
@@ -31,22 +30,18 @@ internal sealed class AgentSettings(IAgentSettings settings, DesktopSettingsStor
 
     public void RenderPlan(Page page)
     {
-        Control Option(string name, string key, string title, string description, string icon, Func<bool> read) =>
-            Page.Switch(name, title, description, icon, read, () =>
-            {
-                bool next = !read();
-                SaveAgentSetting(page, root => root[key] = next);
-            });
+        Control Option(string name, SettingToggle toggle, string title, string description, string icon) =>
+            Page.Switch(name, title, description, icon, () => toggle.Enabled, () => SaveAgentSetting(page, toggle.Toggle));
         page.Body.Children.Clear();
         page.Body.Children.Add(Page.Group("Plan",
-            Option("SettingTodoEnabled", "todoEnabled", "Enable Todo List",
+            Option("SettingTodoEnabled", preferences.Todo, "Enable Todo List",
                 "Allow the model to read and update the conversation checklist. Turning this off keeps existing lists.",
-                PlanChecklistPath, () => settings.TodoEnabled),
-            Option("SettingGoalEnabled", "goalEnabled", "Enable Goal",
-                "Allow the model to read and replace the current goal.", PlanFlagPath, () => settings.GoalEnabled),
-            Option("SettingPlanAfterCompact", "planAfterCompact", "Include Plan After Compaction",
+                PlanChecklistPath),
+            Option("SettingGoalEnabled", preferences.Goal, "Enable Goal",
+                "Allow the model to read and replace the current goal.", PlanFlagPath),
+            Option("SettingPlanAfterCompact", preferences.PlanAfterCompact, "Include Plan After Compaction",
                 "Save a snapshot of the enabled goal and checklist with each new summary.",
-                PlanNotePath, () => settings.PlanAfterCompact)));
+                PlanNotePath)));
     }
 
     public void RenderSubagents(Page page)
@@ -60,8 +55,7 @@ internal sealed class AgentSettings(IAgentSettings settings, DesktopSettingsStor
             "Allow the model to delegate work to isolated conversations. Turning this off does not stop existing subagents.",
             AgentTree, () => settings.SubagentsEnabled, () =>
             {
-                bool next = !settings.SubagentsEnabled;
-                SaveAgentSetting(page, root => root["subagentToolsEnabled"] = next, Redraw);
+                SaveAgentSetting(page, preferences.Enabled.Toggle, Redraw);
             });
         if (settings.SubagentsEnabled)
         {
@@ -69,14 +63,14 @@ internal sealed class AgentSettings(IAgentSettings settings, DesktopSettingsStor
                 "Let the parent conversation permanently delete its idle subagents to free slots. Running subagents and undelivered results are never deleted.",
                 RoundedIcons.Delete, () => settings.SubagentDeletionEnabled, () =>
                 {
-                    bool next = !settings.SubagentDeletionEnabled;
-                    SaveAgentSetting(page, root => root["subagentDeleteEnabled"] = next);
+                    SaveAgentSetting(page, preferences.Deletion.Toggle);
                 })));
             AddSubagentModelGroups(page, Redraw);
         }
         else page.Body.Children.Add(Page.Group("Subagents", enable));
 
-        bool grouped = settings.GroupSubagents;
+        string? displayMode = preferences.DisplayMode.Read();
+        bool grouped = displayMode != "individual";
         var value = new TextBlock
         {
             Text = UiText.Get(grouped ? "Grouped" : "Individual"), Width = 96, Padding = new Thickness(0, 0, 4, 0),
@@ -86,7 +80,7 @@ internal sealed class AgentSettings(IAgentSettings settings, DesktopSettingsStor
         value.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Primary"));
         WebMenuItem Mode(string id, string label, bool selected) =>
             new("AgentDisplay_" + id, UiText.Get(label), "", () =>
-                SaveAgentSetting(page, root => root["subagentCapsuleDisplayMode"] = id, Redraw), Selected: selected);
+                SaveAgentSetting(page, () => preferences.DisplayMode.Save(displayMode, id), Redraw), Selected: selected);
         page.Body.Children.Add(Page.Group("Capsule Display", Page.Row("SubagentGroup", UiText.Get("Capsule Display"),
             UiText.Get("Show subagents individually or together in one capsule"), AgentTree, () =>
                 surface.ShowMenu(value, [Mode("individual", "Individual", !grouped), Mode("grouped", "Grouped", grouped)]), value)));
@@ -115,38 +109,29 @@ internal sealed class AgentSettings(IAgentSettings settings, DesktopSettingsStor
 
     private void AddSubagentModelGroups(Page page, Action redraw)
     {
-        var picker = new SettingsModelPicker(settings, preferences, surface, page);
+        var picker = new SettingsModelPicker(settings, surface, page);
         var allowed = settings.AgentModels().ToHashSet(StringComparer.Ordinal);
         var all = settings.ReadChoices().Select(m => m.Reference)
             .DistinctBy(m => m.Prefixed).OrderBy(m => m.Prefixed, StringComparer.Ordinal).ToArray();
         var add = all.Where(m => !allowed.Contains(m.Prefixed)).ToArray();
         var selected = all.Where(m => allowed.Contains(m.Prefixed)).ToArray();
-        var recommended = settings.RecommendedAgentModel is { } hint && allowed.Contains(hint) ? hint : null;
+        var previous = settings.RecommendedAgentModel;
+        var recommended = previous is { } hint && allowed.Contains(hint) ? hint : null;
         var preference = picker.Row("AgentRecommendation", recommended, "No Preference", async () =>
         {
             if (selected.Length == 0) return;
             await picker.SelectAsync("Recommended Model", selected, recommended, id =>
-                SaveAgentSetting(page, root =>
+                SaveAgentSetting(page, () =>
                 {
-                    if (string.IsNullOrEmpty(id)) root.Remove("subagentRecommendedModel");
-                    else root["subagentRecommendedModel"] = id;
+                    if (!preferences.TryRecommend(previous, id))
+                        throw new InvalidOperationException(UiText.Get("Failed to submit. Please try again."));
                 }, redraw), emptyChoice: "No Preference");
         });
         preference.IsHitTestVisible = preference.Focusable = selected.Length != 0;
         page.Body.Children.Add(Page.Group("Recommended Model", preference));
 
-        void Update(string[] additions, string? remove = null) => SaveAgentSetting(page, root =>
-        {
-            var ids = (root["subagentEnabledModels"] as JsonArray)?.OfType<JsonValue>()
-                .Select(v => v.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
-            if (remove != null)
-            {
-                ids.Remove(remove);
-                if (root["subagentRecommendedModel"]?.GetValue<string>() == remove) root.Remove("subagentRecommendedModel");
-            }
-            ids.UnionWith(additions);
-            root["subagentEnabledModels"] = new JsonArray(ids.Order(StringComparer.Ordinal).Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
-        }, redraw);
+        void Update(string[] additions, string? remove = null) =>
+            SaveAgentSetting(page, () => preferences.ChangeModels(additions, remove), redraw);
 
         var rows = new List<Control>();
         if (selected.Length == 0)

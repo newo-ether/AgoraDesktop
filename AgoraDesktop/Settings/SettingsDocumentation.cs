@@ -8,15 +8,11 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class SettingsDocumentation(DesktopSettingsStore preferences, ISettingsSurface surface)
+internal sealed class SettingsDocumentation(SettingToggle links, ISettingsSurface surface)
 {
-    public bool Enabled() =>
-        !preferences.Read().Element.TryGetProperty("showDocumentationFab", out var field) ||
-        field.ValueKind != System.Text.Json.JsonValueKind.False;
-
     public void Attach(Page page, string? path)
     {
-        if (path is null || !Enabled()) return;
+        if (path is null || !links.Enabled) return;
         var button = new MaterialActionFab(RoundedIcons.MenuBook, () => surface.ReducedMotion) { Name = "SettingsDocumentationFab" };
         button.SetLabel(Get("Documentation"), false);
         button.Click += async (_, e) =>
