@@ -238,7 +238,16 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Row("u1")?.TranslatePoint(default, scroll) is { Y: >= 88 and < 108 },
             "Rail restores an evicted page and lands on its first user");
         await Task.Delay(220);
+        // Synthetic events do not activate native windows. Auto-scroll intentionally
+        // stops as soon as its window loses foreground ownership.
+        if (!window.IsActive) window.Activate();
+        await UntilAsync(() => window.IsActive, "history window active before middle press");
         var origin = scroll.TranslatePoint(new Point(232, 260), window)!.Value;
+        var hitPoint = origin + new Vector(0, 120);
+        var client = new Rect(window.ClientSize);
+        var scrollArea = new Rect(scroll.TranslatePoint(default, window)!.Value, scroll.Bounds.Size);
+        Check(client.Contains(origin) && client.Contains(hitPoint) && scrollArea.Contains(origin) && scrollArea.Contains(hitPoint),
+            $"middle pointer path inside scroll and client areas ({origin} to {hitPoint}, scroll={scrollArea}, client={client})");
         scroll.RaiseEvent(new PointerPressedEventArgs(scroll, pointer, window, origin, 3,
             new PointerPointProperties(RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed),
             KeyModifiers.None));
@@ -249,8 +258,21 @@ internal sealed partial class WindowTests
         Check(!rail.Preview.IsVisible, "Middle mode dismisses the hover card");
         // The hit-test tree is published by the compositor. Pointer capture can scroll
         // the viewport before the first frame containing the cursor layer is visible.
-        await UntilAsync(() => window.InputHitTest(origin + new Vector(0, 120)) == pointerLayer,
-            "the middle cursor hit surface is presented before release");
+        try
+        {
+            await UntilAsync(() => window.InputHitTest(origin + new Vector(0, 120)) == pointerLayer,
+                "the middle cursor hit surface is presented before release");
+        }
+        catch (TimeoutException)
+        {
+            var hit = window.InputHitTest(hitPoint);
+            Console.WriteLine($"middle pointer active={window.IsActive} state={window.WindowState} " +
+                $"visible={pointerLayer.IsEffectivelyVisible} hitEnabled={pointerLayer.IsHitTestVisible} " +
+                $"layer={pointerLayer.Bounds} z={pointerLayer.ZIndex} parent={pointerLayer.Parent?.GetType().Name} " +
+                $"origin={origin} hitPoint={hitPoint} client={window.ClientSize} scroll={scroll.Bounds} " +
+                $"capture={pointer.Captured?.GetType().Name} hit={hit?.GetType().Name} name={(hit as Control)?.Name}");
+            throw;
+        }
         prior = scroll.Offset.Y;
         scroll.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, scroll, pointer, window,
             origin + new Vector(0, 120), 4, new PointerPointProperties(RawInputModifiers.MiddleMouseButton,

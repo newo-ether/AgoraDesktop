@@ -16,10 +16,12 @@ public sealed class SqliteStorageSettlementTests
             var checkpoint = new StoredCheckpoint("model", StoredMessageStatus.Success, new JsonObjectPayload("{\"text\":\"final\"}"));
             Assert.True(store.FinishRun(Identity(), RunStatus.Completed, RunEndReason.ModelCompleted, [checkpoint], 20, true));
             var shown = Assert.Single(store.ReadConversations());
-            Assert.False(store.MarkGenerationRead(new StoredConversation(shown.Id, shown.Title, shown.ModelId, shown.LastUpdated, 19, true)));
+            var token = TestContext.Current.CancellationToken;
+            Assert.False(store.MarkGenerationRead(new StoredConversation(shown.Id, shown.Title, shown.ModelId, shown.LastUpdated, 19, true), token));
+            Assert.False(store.MarkGenerationRead(shown, new CancellationToken(canceled: true)));
             Assert.True(store.ReadSnapshot(shown.Id)!.Conversation.HasUnreadGeneration);
-            Assert.True(store.MarkGenerationRead(shown));
-            Assert.False(store.MarkGenerationRead(shown));
+            Assert.True(store.MarkGenerationRead(shown, token));
+            Assert.False(store.MarkGenerationRead(shown, token));
             var current = Assert.Single(store.ReadConversations());
             Assert.Equal(shown.LastUpdated, current.LastUpdated);
             Assert.Equal(shown.DataChangedAt, current.DataChangedAt);
