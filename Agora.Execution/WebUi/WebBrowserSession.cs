@@ -431,6 +431,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         }
         if (type == "delete" && target.Id.StartsWith("compact_", StringComparison.Ordinal))
         {
+            if (!feed.MatchesCompact(target)) return await SettleAsync(command, false);
             return await SettleAsync(command, await runtime.DeleteCompactAsync(Target, target.Id, token, target));
         }
         var anchor = ChatPath.MessageActionAnchor(graph, target) ?? throw new InvalidOperationException();

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
@@ -58,10 +59,20 @@ internal sealed class BrowserMessageFeed
     internal void Watch(JsonElement ids) =>
         watched = ids.EnumerateArray().Select(item => item.GetString()).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
-    // The legacy client supplies only an ID. When a payload has been delivered
-    // we can reject a newer same-ID summary even before the next socket refresh.
+    // The legacy command carries only an ID. Keep the last delivered version
+    // for this Open, independently of the viewport and appearance caches. A
+    // digest lets an unwatched row release its text, segments and tool data.
+    private readonly Dictionary<string, byte[]> deliveredSummaries = new(StringComparer.Ordinal);
+
+    private static byte[] SummaryVersion(StoredMessage row) =>
+        SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            row.Id, row.ConversationId, row.ParentId, row.RunId, row.RunSequence, row.ConsumedAtPass,
+            row.Role, row.Status, row.Timestamp, row.ModelName, row.Payload.Json
+        }));
+
     internal bool MatchesCompact(StoredMessage row) =>
-        !lastPayloads.TryGetValue(row.Id, out var shown) || shown.Compact == row;
+        !deliveredSummaries.TryGetValue(row.Id, out var shown) || shown.AsSpan().SequenceEqual(SummaryVersion(row));
 
     internal void InvalidateAppearance() => lastPayloads.Clear();
 
@@ -77,8 +88,9 @@ internal sealed class BrowserMessageFeed
             if (!live && !watched.Contains(row.Id) && row.Id != lastStream) continue;
             var display = DesktopRuntime.ResolveDisplayMessage(page.Graph, row);
             var fingerprint = (display.GetHashCode(), row.Status,
-                row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row : null);
+                Compact: row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row : null);
             if (lastPayloads.TryGetValue(row.Id, out var prior) && prior == fingerprint) continue;
+            bool delivered = true;
             if (live)
             {
                 var frame = JsonSerializer.SerializeToNode(message(display, true), JsonSerializerOptions.Web)!.AsObject();
@@ -86,11 +98,13 @@ internal sealed class BrowserMessageFeed
                 {
                     if (WebJsonPatch.Diff(baseFrame, frame) is { } patch)
                         yield return new { type = "streaming_patch", conversationId, seq, messageId = row.Id, patch };
+                    else delivered = false;
                 }
                 else yield return new { type = "streaming", conversationId, seq, message = frame };
                 sentFrame = frame;
             }
             else yield return new { type = "payload", conversationId, seq, message = message(display, false) };
+            if (delivered && fingerprint.Compact != null) deliveredSummaries[row.Id] = SummaryVersion(row);
             lastPayloads[row.Id] = fingerprint;
         }
         if (lastStream != null && streaming == null)

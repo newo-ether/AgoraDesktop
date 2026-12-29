@@ -6,6 +6,7 @@ using Agora.Execution;
 using Agora.Execution.Sync;
 using Agora.Providers;
 using Agora.Storage;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace Agora.Runtime.Tests;
@@ -323,6 +324,71 @@ public sealed class WebUiParityTests
         public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) => Task.CompletedTask;
         public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompactDeleteChecksTheDeliveredVersionUntilReopenOrReconnect(bool reconnect)
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = runtime.Paths.Database, Pooling = false }.ToString());
+        db.Open();
+        using var write = db.CreateCommand();
+        write.CommandText = """
+            INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
+                VALUES('chat','Fixture',1,1,0,'{}');
+            INSERT INTO runs VALUES('run','chat',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
+            INSERT INTO messages VALUES('user','chat',NULL,'run',0,NULL,0,4,1,NULL,'{"text":"user"}');
+            INSERT INTO messages VALUES('compact_row','chat','user','run',1,NULL,1,4,2,NULL,'{"text":"first"}');
+            """;
+        write.ExecuteNonQuery();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var original = new BrowserSocket();
+        using var replacement = new BrowserSocket();
+        var page = original;
+        var serving = new WebBrowserSession(runtime, page, "same-profile").ServeAsync(timeout.Token);
+        async Task Open(int seq)
+        {
+            page.Send(new { type = "open", seq, conversationId = "chat" });
+            await page.Until("composer", timeout.Token);
+        }
+        async Task<bool> Delete(int actionId, int seq)
+        {
+            page.Send(new { type = "delete", seq, actionId, messageId = "compact_row" });
+            return (await page.Until("row_action", timeout.Token)).GetProperty("success").GetBoolean();
+        }
+        try
+        {
+            await Open(1);
+            original.Send(new { type = "watch", messageIds = new[] { "compact_row" } });
+            await original.Until("payload", timeout.Token);
+            original.Send(new { type = "watch", messageIds = Array.Empty<string>() });
+            // Simulate a committed edit before its invalidation reaches the socket.
+            write.CommandText = """UPDATE messages SET payload='{"text":"replacement"}' WHERE id='compact_row'""";
+            Assert.Equal(1, write.ExecuteNonQuery());
+            Assert.False(await Delete(1, 1));
+            Assert.Contains(runtime.Store.ReadSnapshot("chat")!.Messages, item => item.Id == "compact_row");
+            if (reconnect)
+            {
+                original.End();
+                await serving.WaitAsync(timeout.Token);
+                page = replacement;
+                serving = new WebBrowserSession(runtime, page, "same-profile").ServeAsync(timeout.Token);
+            }
+            // Legacy ID-only commands are still supported before this visit's first watch.
+            int next = reconnect ? 1 : 2;
+            await Open(next);
+            Assert.True(await Delete(2, next));
+            Assert.DoesNotContain(runtime.Store.ReadSnapshot("chat")!.Messages, item => item.Id == "compact_row");
+        }
+        finally
+        {
+            page.End();
+            await serving.WaitAsync(timeout.Token);
+        }
     }
 
     private sealed class BrowserSocket : WebSocket

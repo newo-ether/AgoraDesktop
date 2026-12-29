@@ -160,8 +160,12 @@ with DPAPI and send model requests only to the Go inference endpoint.
    the previous target and resets the watch set, edit revision, displayed
    run and streaming patch base.
 2. `BrowserMessagePath` projects one graph per refresh. `BrowserMessageFeed`
-   advances the patch base after a successful send. Apply catalog eligibility
-   before the page limit, retaining one extra eligible row to detect more.
+   advances the patch base after a successful send. For summary deletion
+   and replacement, preserve the last delivered version through an appearance
+   change or a watch change. Older ID-only commands work before first delivery
+   on this page. Reopen and reconnect each start with a fresh delivery history.
+   Apply catalog eligibility before the page limit, retaining one extra
+   eligible row to detect more.
 3. The current sequence scopes draft edits and attachment requests. Require
    increasing text revisions within the page. `BrowserAttachments` serializes
    uploads on the connection. While holding the draft transaction, check the

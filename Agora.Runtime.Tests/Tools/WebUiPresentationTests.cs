@@ -228,11 +228,39 @@ public sealed class WebUiPresentationTests
         Assert.Single(Frames(old));
         Assert.True(feed.MatchesCompact(old));
         Assert.False(feed.MatchesCompact(current));
+        feed.InvalidateAppearance();
+        Assert.False(feed.MatchesCompact(current));
+        Assert.Single(Frames(old));
+        feed.Watch(JsonSerializer.SerializeToElement(Array.Empty<string>()));
+        Assert.Empty(Frames(current));
+        Assert.False(feed.MatchesCompact(current));
+        Assert.True(feed.MatchesCompact(old));
+        Assert.False(feed.MatchesCompact(Row(old.Id, """{"text":"different"}""")));
+        Assert.True(new BrowserMessageFeed().MatchesCompact(current));
+        feed.Watch(JsonSerializer.SerializeToElement(new[] { old.Id }));
         using (var interrupted = Frames(current).GetEnumerator()) Assert.True(interrupted.MoveNext());
         Assert.False(feed.MatchesCompact(current));
         Assert.Single(Frames(current));
         Assert.True(feed.MatchesCompact(current));
         Assert.False(feed.MatchesCompact(old));
+    }
+
+    [Fact]
+    public void EmptyStreamingPatchDoesNotReplaceTheLastDeliveredSummary()
+    {
+        var feed = new BrowserMessageFeed();
+        var old = Row("compact_id", "{}", StoredMessageStatus.Thinking);
+        var current = Row("compact_id", """{"changed":true}""", StoredMessageStatus.Thinking);
+        IEnumerable<object> Frames(StoredMessage row)
+        {
+            var run = new StoredRun(row.RunId, "chat", null, RunStatus.Active, 0, 1, 1);
+            var page = new BrowserMessagePath(new(new("chat", "Fixture", null, 1, 1), [run], [row], [], []));
+            return feed.Frames(page, 4, (item, _) => new { id = item.Id });
+        }
+        Assert.Single(Frames(old));
+        Assert.Empty(Frames(current));
+        Assert.True(feed.MatchesCompact(old));
+        Assert.False(feed.MatchesCompact(current));
     }
 
     [Fact]
