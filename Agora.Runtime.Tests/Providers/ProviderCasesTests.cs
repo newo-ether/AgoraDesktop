@@ -179,7 +179,7 @@ public sealed class ProviderCasesTests
         if (owner != "ChatGPT Account") return preset.CreateConfiguration();
         return new OpenAiChatConfiguration(preset.Endpoint!, preset.ModelId, protocol: preset.Protocol, apiModel: model)
         {
-            AccountTransport = new(_ => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()),
+            AccountTransport = new(preset.Endpoint!, _ => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()),
                 _ => Task.FromResult(false), IsChatGptAccount: true, RetryRateLimit: false)
         };
     }

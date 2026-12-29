@@ -99,14 +99,7 @@ public static class DesktopModelSync
     {
         bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
         bool isOpenCode = provider.Name == OpenCodeAccount.ProviderDisplayName;
-        string fallbackBase = isChatGpt ? "https://api.openai.com/v1" : "https://api.deepseek.com";
-        string baseUrl = isOpenCode ? OpenCodeAccount.GoBaseUrl
-            : string.IsNullOrWhiteSpace(provider.BaseUrl) ? fallbackBase : provider.BaseUrl.Trim().TrimEnd('/');
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) || baseUri.Scheme is not ("http" or "https"))
-            return new(null, "Set a valid base URL for this Provider.");
-        string url = baseUrl + "/models";
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var requestUri) || requestUri.Scheme is not ("http" or "https"))
-            return new(null, "Set a valid base URL for this Provider.");
+        var requestUri = new Uri(DesktopProviderCatalog.AccountTarget(provider).BaseUrl + "/models");
 
         using var ownedClient = http is null
             ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) }
@@ -119,7 +112,7 @@ public static class DesktopModelSync
             IReadOnlyDictionary<string, string> headers;
             try { headers = await resolveHeaders(cancellationToken).ConfigureAwait(false); }
             catch (OperationCanceledException) { return new(null, "The request was canceled."); }
-            catch (Exception failure) { return new(null, string.IsNullOrWhiteSpace(failure.Message) ? failure.GetType().Name : failure.Message); }
+            catch (Exception failure) { return new(null, "The request failed: " + failure.GetType().Name); }
 
             using var message = new HttpRequestMessage(HttpMethod.Get, requestUri);
             foreach (var (k, v) in headers) message.Headers.TryAddWithoutValidation(k, v);
@@ -136,8 +129,12 @@ public static class DesktopModelSync
                 if ((int)response.StatusCode == 401 && !reauthorized && reauthorize is not null)
                 {
                     reauthorized = true;
-                    if (await reauthorize(cancellationToken).ConfigureAwait(false))
-                        continue;
+                    try
+                    {
+                        if (await reauthorize(cancellationToken).ConfigureAwait(false)) continue;
+                    }
+                    catch (OperationCanceledException) { return new(null, "The request was canceled."); }
+                    catch (Exception failure) { return new(null, "The request failed: " + failure.GetType().Name); }
                 }
                 if (!response.IsSuccessStatusCode)
                     return new(null, "The Provider returned HTTP " + (int)response.StatusCode + ".");

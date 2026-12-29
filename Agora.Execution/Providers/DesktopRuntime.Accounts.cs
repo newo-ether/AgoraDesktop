@@ -49,7 +49,8 @@ public sealed partial class DesktopRuntime
             if (Volatile.Read(ref exiting) != 0 || !ReferenceEquals(account, GetAccount(account.ProviderName))) return;
             try { RefreshProviderBindings(); }
             catch (Exception error) { AccountActions.Report("binding refresh", error); }
-            if (Volatile.Read(ref exiting) == 0 && ReferenceEquals(state, account.State))
+            if (Volatile.Read(ref exiting) == 0 && ReferenceEquals(account, GetAccount(account.ProviderName)) &&
+                ReferenceEquals(state, account.State))
                 AccountStateChanged?.Invoke(account.ProviderName, state);
         };
     }
@@ -95,13 +96,24 @@ public sealed partial class DesktopRuntime
     public void CancelAccountAction(string providerName) => accountActions.Cancel(providerName);
 
     private AccountBinding? BindAccount(string name) =>
-        GetAccount(name) is IAccountSession { Login: { } login } account ? new(this, account, login) : null;
+        Volatile.Read(ref exiting) == 0 && GetAccount(name) is IAccountSession { Login: { } login } account
+            ? new(this, account, login, providerRevisions.GetValueOrDefault(name).Connection) : null;
 
     // Capture one login for the entire request, including retries and model-list commit.
     // Account implementations check the same identity inside their token rotation gates.
-    private sealed class AccountBinding(DesktopRuntime runtime, IAccountSession account, AccountLogin login)
+    private sealed class AccountBinding(DesktopRuntime runtime, IAccountSession account, AccountLogin login, long connection)
     {
-        public bool Current => ReferenceEquals(runtime.GetAccount(account.ProviderName), account) && account.Login == login;
+        public bool Current
+        {
+            get
+            {
+                // Hold the catalog lock only for identity checks, never while rotating a token.
+                lock (runtime.automationGate)
+                    return Volatile.Read(ref runtime.exiting) == 0 &&
+                        runtime.providerRevisions.GetValueOrDefault(account.ProviderName).Connection == connection &&
+                        ReferenceEquals(runtime.GetAccount(account.ProviderName), account) && account.Login == login;
+            }
+        }
 
         public async Task<IReadOnlyDictionary<string, string>> ResolveHeadersAsync(CancellationToken token)
         {

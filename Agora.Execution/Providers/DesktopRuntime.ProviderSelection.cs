@@ -53,21 +53,18 @@ public sealed partial class DesktopRuntime
             var binding = BindAccount(provider.Name);
             if (binding is null) return null;
             bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
-            var protocol = isChatGpt ? Agora.Providers.ProviderProtocol.OpenAiResponses : Agora.Providers.ProviderProtocol.OpenAiChat;
-            bool isOpenCode = provider.Name == OpenCodeAccount.ProviderDisplayName;
-            string baseUrl = isOpenCode ? OpenCodeAccount.GoBaseUrl : string.IsNullOrWhiteSpace(provider.BaseUrl)
-                ? (isChatGpt ? "https://api.openai.com/v1" : "https://api.deepseek.com")
-                : provider.BaseUrl;
+            var (baseUrl, protocol) = DesktopProviderCatalog.AccountTarget(provider);
             var accountEndpoint = DesktopProviderCatalog.BuildEndpoint(baseUrl, reference.Model, protocol);
             return new(accountEndpoint, qualified ? reference.Prefixed : reference.Model, bearerToken: null, protocol: protocol, apiModel: reference.Model)
             {
                 CatalogProvider = reference.Provider,
                 AccountTransport = new AccountTransportOptions(
+                    accountEndpoint,
                     binding.ResolveHeadersAsync,
                     binding.ReauthorizeAsync,
                     IsChatGptAccount: isChatGpt,
                     RetryRateLimit: !isChatGpt,
-                    IsOpenCodeAccount: isOpenCode)
+                    IsOpenCodeAccount: provider.Name == OpenCodeAccount.ProviderDisplayName)
             };
         }
         var key = ActiveKey(root, provider.Name);
@@ -155,6 +152,7 @@ public sealed partial class DesktopRuntime
         AccountBinding? binding = null;
         lock (automationGate)
         {
+            if (Volatile.Read(ref exiting) != 0) return new(null, "The request was canceled.");
             var root = ProviderRoot();
             var current = Providers(root).FirstOrDefault(p => p.Name == name);
             if (current is null) return new(null, "Provider no longer exists.");
@@ -183,12 +181,10 @@ public sealed partial class DesktopRuntime
         lock (automationGate)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var current = GetProvider(name);
-            bool credentialChanged = binding is not null
-                ? !binding.Current
-                : GetProviderKey(name) != key;
-            if (revision != providerRevisions.GetValueOrDefault(name) || current is null ||
-                current.BaseUrl != provider.BaseUrl || current.Protocol != provider.Protocol || credentialChanged)
+            if (Volatile.Read(ref exiting) != 0) return new(null, "The request was canceled.");
+            var root = ProviderRoot();
+            if (revision != providerRevisions.GetValueOrDefault(name) || !ConnectionEdit.Matches(root, provider) ||
+                (binding is not null ? !binding.Current : ActiveKey(root, name) != key))
                 return new(null, "Provider changed during sync. Please sync again.");
             SetFetchedModels(name, models, outcome.Capacities);
             return outcome;

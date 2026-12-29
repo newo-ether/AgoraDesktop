@@ -60,6 +60,15 @@ public static class DesktopProviderCatalog
         string.Equals(name, DeepSeekAccount.ProviderDisplayName, StringComparison.Ordinal) ||
         name == OpenCodeAccount.ProviderDisplayName;
 
+    // A saved or imported URL is never an authority for sending a browser login.
+    // A custom API-key provider can legitimately have the same display name.
+    internal static (string BaseUrl, ProviderProtocol Protocol) AccountTarget(DesktopProviderInfo provider)
+    {
+        if (!provider.IsAccountProvider) throw new ArgumentException("Expected a built-in account.", nameof(provider));
+        var target = BuiltIns.Single(option => option.Name == provider.Name);
+        return (target.BaseUrl, target.Protocol);
+    }
+
     internal static OpenAiPromptCache PromptCacheFor(string provider, bool builtIn, bool? enabled) =>
         builtIn ? provider == "OpenAI" ? OpenAiPromptCache.Official : OpenAiPromptCache.None
             : enabled == false ? OpenAiPromptCache.None : OpenAiPromptCache.Custom;

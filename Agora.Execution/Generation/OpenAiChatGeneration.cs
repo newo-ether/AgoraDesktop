@@ -10,6 +10,7 @@ namespace Agora.Execution;
 internal enum OpenAiPromptCache { None, Official, Custom }
 
 internal sealed record AccountTransportOptions(
+    Uri Endpoint,
     Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> ResolveHeadersAsync,
     Func<CancellationToken, Task<bool>> ReauthorizeAsync,
     bool IsChatGptAccount,

@@ -56,11 +56,11 @@ public static partial class OpenAiChatContext
                 configuration.BearerToken, configuration.Headers, protocol: configuration.Protocol);
         }
 
+        if (configuration.Endpoint.AbsoluteUri != transport.Endpoint.AbsoluteUri)
+            throw new InvalidOperationException("Account requests require the original provider endpoint.");
         var headers = new Dictionary<string, string>(configuration.Headers, StringComparer.OrdinalIgnoreCase);
         if (transport.IsOpenCodeAccount)
         {
-            if (configuration.Endpoint.AbsoluteUri != OpenCodeAccount.GoBaseUrl + "/chat/completions")
-                throw new InvalidOperationException("OpenCode Account requires the Go chat endpoint.");
             headers["x-opencode-session"] = ChatGptResponsesAdapter.IsValidSessionHeader(sessionId)
                 ? sessionId! : Guid.NewGuid().ToString("N");
         }
