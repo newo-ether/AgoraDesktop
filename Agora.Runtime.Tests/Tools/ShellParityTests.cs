@@ -318,7 +318,7 @@ public sealed partial class ShellParityTests
         await using var reopened = new DesktopRuntime(paths);
         Assert.Single(reopened.SshConfigurations);
         Assert.True(reopened.HasSshSession("a"));
-        Assert.Equal("example-password", ((IShellDevices)reopened).SshPasswordForEdit(reopened.SshConfigurations.Single()));
+        Assert.Equal("example-password", reopened.ShellDevices.BeginEdit(reopened.ShellDevices.Read().Single()).ReadCredential());
         var resumed = reopened.BuildTools("c", Config, false);
         Assert.Contains(resumed.Entries, t => t.Name == "shell_exec");
         Assert.DoesNotContain(resumed.Entries, t => t.Name.StartsWith("shell_job_"));

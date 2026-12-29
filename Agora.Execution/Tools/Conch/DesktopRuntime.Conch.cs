@@ -9,81 +9,14 @@ public sealed record ConchServerConfiguration(string Id, string Name, Uri Endpoi
 
 public sealed partial class DesktopRuntime
 {
-    private readonly SettingsRevisionGate<(bool Ssh, string Id)> conchGate = new();
-    private readonly Dictionary<string, (ConchServerConfiguration Configuration, ConchClient? Client)> conchServers = new(StringComparer.Ordinal);
-    public IReadOnlyList<ConchServerConfiguration> ConchConfigurations
-    { get { lock (conchGate) return conchServers.Values.Select(value => value.Configuration).OrderBy(value => value.Name).ToArray(); } }
-    public bool HasConchSession(string id) { lock (conchGate) return conchServers.TryGetValue(id, out var value) && value.Client is not null; }
-    string? IShellDevices.ConchKeyForEdit(ConchServerConfiguration expected)
-    {
-        lock (conchGate)
-            return conchServers.TryGetValue(expected.Id, out var device) && device.Configuration == expected
-                ? device.Client?.KeyForEdit : null;
-    }
+    public ShellDeviceCatalog ShellDevices { get; }
+    public IReadOnlyList<ConchServerConfiguration> ConchConfigurations =>
+        ShellDevices.Read().Select(entry => entry.Conch).OfType<ConchServerConfiguration>().ToArray();
+    public bool HasConchSession(string id) => ShellDevices.Read().Any(entry => entry.Conch?.Id == id && entry.Configured);
+    public void SaveConch(ConchServerConfiguration configuration, string? sessionKey = null, bool replaceProtocol = false) =>
+        ShellDevices.SaveConch(configuration, sessionKey, replaceProtocol);
+    public void RemoveConch(string id) => ShellDevices.Remove(false, id);
 
-    private ShellCredentialStore ShellRecords => new(Settings, Paths.Root, LocalProtection);
-    private void InitializeConchSettings()
-    {
-        InitializeSshSettings();
-        if (!Settings.Read().Element.TryGetProperty("conchServers", out var values)) return;
-        foreach (var value in values.EnumerateArray())
-        {
-            var configuration = new ConchServerConfiguration(value.GetProperty("id").GetString()!, value.GetProperty("name").GetString()!,
-                new Uri(value.GetProperty("endpoint").GetString()!, UriKind.Absolute), value.GetProperty("enabled").GetBoolean(),
-                value.TryGetProperty("description", out var description) ? description.GetString() ?? "" : "");
-            ValidateConch(configuration);
-            var key = ShellRecords.Read(value, ShellCredentials.For(configuration))?.ApiKey;
-            var client = string.IsNullOrWhiteSpace(key) ? null : new ConchClient(http, configuration.Endpoint, key);
-            if (!conchServers.TryAdd(configuration.Id, (configuration, client))) throw new InvalidDataException("Duplicate Conch identity.");
-        }
-    }
-    public void SaveConch(ConchServerConfiguration configuration, string? sessionKey = null, bool replaceProtocol = false)
-    {
-        ValidateConch(configuration);
-        lock (conchGate)
-        {
-            if (replaceProtocol && (!sshServers.ContainsKey(configuration.Id) || conchServers.ContainsKey(configuration.Id)))
-                throw new InvalidOperationException("Device changed during editing.");
-            if (conchServers.Values.Any(value => value.Configuration.Id != configuration.Id && value.Configuration.Name.Equals(configuration.Name, StringComparison.OrdinalIgnoreCase)) ||
-                sshServers.Values.Any(value => (!replaceProtocol || value.Settings.Id != configuration.Id) && value.Settings.Name.Equals(configuration.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new ArgumentException("Conch server names must be unique.");
-            conchServers.TryGetValue(configuration.Id, out var old);
-            bool reuse = sessionKey is null && old.Configuration?.Endpoint == configuration.Endpoint;
-            var client = reuse ? old.Client : string.IsNullOrEmpty(sessionKey) ? null :
-                new ConchClient(http, configuration.Endpoint, sessionKey);
-            if (configuration.Enabled && client is null) throw new ArgumentException("An API key is required to enable Conch.");
-            var row = JsonSerializer.SerializeToNode(configuration, JsonSerializerOptions.Web)!.AsObject();
-            ShellRecords.Change("conchServers", configuration.Id, row,
-                string.IsNullOrEmpty(sessionKey) ? null : new ShellCredentials {
-                    Binding = ShellCredentials.For(configuration), ApiKey = sessionKey },
-                reuse, replaceProtocol ? "sshServers" : null);
-            if (replaceProtocol) sshServers.Remove(configuration.Id);
-            conchServers[configuration.Id] = (configuration, client);
-            if (replaceProtocol) conchGate.Removed((true, configuration.Id));
-            conchGate.Saved((false, configuration.Id));
-        }
-    }
-    SettingsDeletion IShellDevices.PrepareDeletion(ConchServerConfiguration expected) =>
-        conchGate.PrepareServer((false, expected.Id), Settings, "conchServers", expected.Id,
-            () => conchServers.GetValueOrDefault(expected.Id).Configuration == expected,
-            () => { conchServers.Remove(expected.Id); return Task.CompletedTask; }, ShellRecords.Retire);
-
-    public void RemoveConch(string id)
-    {
-        lock (conchGate)
-        {
-            ShellRecords.Change("conchServers", id);
-            conchServers.Remove(id);
-            conchGate.Removed((false, id));
-        }
-    }
-    private void ValidateConch(ConchServerConfiguration configuration)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Id); ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Name);
-        if (configuration.Name.Equals(LocalShellTools.ServerName, StringComparison.OrdinalIgnoreCase) || !configuration.Endpoint.IsAbsoluteUri || configuration.Endpoint.AbsolutePath != "/" ||
-            configuration.Endpoint.Scheme is not ("http" or "https") || configuration.Endpoint.UserInfo.Length != 0 ||
-            configuration.Endpoint.Query.Length != 0 || configuration.Endpoint.Fragment.Length != 0) throw new ArgumentException("Invalid Conch server.");
-    }
     private async Task<AgentToolResult> ExecuteConchToolAsync(ConchClient client, string tool, JsonObject payload, CancellationToken token, ToolProgress? progress)
     {
         if (tool == "shell_exec")

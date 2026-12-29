@@ -16,21 +16,23 @@ using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
 
-internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost surface)
+internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost surface)
 {
     private Func<Action, bool>? _shellEditorGuard;
     private Action? release;
     public void Close() => release?.Invoke();
     public bool GuardNavigation(Action leave) => _shellEditorGuard?.Invoke(leave) == true;
 
-    public void Open(ConchServerConfiguration? original, SshServerConfiguration? ssh = null, bool enableOnSave = false)
+    public void Open(bool enableOnSave)
     {
+        var original = edit.Source?.Conch;
+        var ssh = edit.Source?.Ssh;
         var controls = new ShellDeviceFields(surface);
         bool adding = original is null && ssh is null;
-        string id = original?.Id ?? ssh?.Id ?? Guid.NewGuid().ToString("N");
+        string id = edit.Id;
         bool useSsh = ssh is not null;
         bool enabled = enableOnSave || original?.Enabled == true || ssh?.Enabled == true;
-        bool privateMode = useSsh && devices.UsesSshPrivateKey(id);
+        bool privateMode = edit.Source?.UsesPrivateKey == true;
         bool originalMode = privateMode;
         bool saving = false, importing = false, verifying = false, asking = false;
         int revision = 0;
@@ -43,12 +45,12 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
         var name = Input("DeviceName", original?.Name ?? ssh?.Name, Get("My Server"));
         var description = Input("DeviceDescription", original?.Description ?? ssh?.Description, Get("Build server in the office"));
         var url = Input("DeviceUrl", original?.Endpoint.ToString(), "http://192.168.1.100:14216");
-        var savedKey = original is null ? null : devices.ConchKeyForEdit(original);
+        var savedKey = original is null ? null : edit.ReadCredential();
         var key = Input("DeviceKey", savedKey);
         var host = Input("SshHost", ssh?.Host, "192.168.1.100");
         var port = Input("SshPort", (ssh?.Port ?? 22).ToString());
         var user = Input("SshUsername", ssh?.Username, "root");
-        var savedPassword = ssh is null ? null : devices.SshPasswordForEdit(ssh);
+        var savedPassword = ssh is null ? null : edit.ReadCredential();
         var password = Input("SshPassword", savedPassword);
         var passphrase = Input("SshPassphrase");
         static string Value(TextBox field) => field.Text?.Trim() ?? "";
@@ -187,15 +189,8 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
 
         bool SameSshTarget() => ssh is not null && ssh.Host == Value(host) && ssh.Port == Port()
             && ssh.Username == Username() && ssh.HostKey == pin;
-        bool CanKeepKey() => originalMode && SameSshTarget() && devices.UsesSshPrivateKey(id);
-        bool NameAvailable()
-        {
-            var value = Value(name);
-            bool Matches(string other) => value.Equals(other, StringComparison.OrdinalIgnoreCase);
-            return value.Length > 0 && !Matches(LocalShellTools.ServerName) &&
-                !devices.ConchConfigurations.Any(c => c.Id != original?.Id && Matches(c.Name)) &&
-                !devices.SshConfigurations.Any(c => c.Id != ssh?.Id && Matches(c.Name));
-        }
+        bool CanKeepKey() => originalMode && SameSshTarget();
+        bool NameAvailable() => edit.NameAvailable(Value(name));
         void Refresh()
         {
             bool available = NameAvailable();
@@ -297,7 +292,9 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
                 string address = Value(host);
                 int number = Port();
                 if (number == 0) throw new ArgumentException(Get("Enter a valid port."));
+                edit.CheckCurrent();
                 string fingerprint = await DesktopRuntime.ProbeSshFingerprintAsync(address, number, cancellation.Token);
+                edit.CheckCurrent();
                 if (!Owns() || revision != attempt || !await controls.ConfirmFingerprintAsync(address, number, fingerprint) ||
                     !Owns() || revision != attempt) return false;
                 if (pin != fingerprint && password.Text == savedPassword) password.Text = "";
@@ -332,6 +329,7 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
             Refresh();
             try
             {
+                edit.CheckCurrent();
                 if (useSsh && privateMode && imported is { } file)
                 {
                     string phrase = passphrase.Text ?? "";
@@ -346,17 +344,16 @@ internal sealed class ShellDeviceEditor(IShellDevices devices, IToolSettingsHost
                     if (Port() == 0) throw new ArgumentException(Get("Enter a valid port."));
                     if (!privateMode && string.IsNullOrEmpty(password.Text) && enabled)
                         throw new ArgumentException(Get("Credentials required"));
-                    devices.SaveSsh(new(id, Value(name), Value(host), Port(), Username(), pin, enabled, Value(description)),
-                        privateMode || (password.Text == savedPassword && SameSshTarget()) ? null : password.Text ?? "",
-                        privateMode ? imported?.Pem : null, privateMode ? passphrase.Text : null,
-                        replaceProtocol: original is not null);
+                    edit.SaveSsh(new(id, Value(name), Value(host), Port(), Username(), pin, enabled, Value(description)),
+                        privateMode || ((password.Text ?? "") == (savedPassword ?? "") && SameSshTarget()) ? null : password.Text ?? "",
+                        privateMode ? imported?.Pem : null, privateMode ? passphrase.Text : null);
                 }
                 else
                 {
                     if (enabled && Value(key).Length == 0) throw new ArgumentException(Get("Credentials required"));
                     var endpoint = new Uri(Value(url), UriKind.Absolute);
-                    devices.SaveConch(new(id, Value(name), endpoint, enabled, Value(description)),
-                        Value(key) == savedKey && original?.Endpoint == endpoint ? null : Value(key), replaceProtocol: ssh is not null);
+                    edit.SaveConch(new(id, Value(name), endpoint, enabled, Value(description)),
+                        Value(key) == (savedKey ?? "") && original?.Endpoint == endpoint ? null : Value(key));
                 }
                 Release();
                 surface.ToolsChanged();

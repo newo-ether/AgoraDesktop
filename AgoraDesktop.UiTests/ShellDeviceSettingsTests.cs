@@ -50,6 +50,13 @@ internal sealed partial class WindowTests
             "editing SSH displays a masked saved password");
         var oldName = Find<TextBox>("DeviceName");
         var oldSave = Find<Button>("SettingsEditorSave");
+        runtime.SaveSsh(runtime.SshConfigurations.Single(), "replacement");
+        oldName.Text = "Edited before replacement";
+        Click("SettingsEditorSave");
+        Check(oldName.IsLoaded && oldName.Text == "Edited before replacement" &&
+            runtime.SshConfigurations.Single().Name == "Remote" && Find<TextBox>("SshPassword").Text == "fixture",
+            "an open editor keeps its draft without acquiring or overwriting replacement credentials");
+        oldName.Text = "Remote";
         Click("SettingsBack");
         await UntilAsync(() => Lookup<Button>("SettingsDevice") is { IsEffectivelyVisible: true, Bounds.Height: > 0 } &&
             Lookup<Control>("DeviceName") == null, "leaving the editor restores device controls");

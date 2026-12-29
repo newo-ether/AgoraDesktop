@@ -28,7 +28,7 @@ public sealed partial class ShellParityTests
         foreach (var server in reopened.ConchConfigurations)
         {
             Assert.Contains(rows, row => row!["name"]!.GetValue<string>() == server.Name);
-            Assert.Equal("private-" + server.Id, ((IShellDevices)reopened).ConchKeyForEdit(server));
+            Assert.Equal("private-" + server.Id, reopened.ShellDevices.BeginEdit(reopened.ShellDevices.Read().Single(entry => entry.Id == server.Id)).ReadCredential());
         }
         Assert.DoesNotContain("private-device", catalog.ToJsonString());
         Assert.DoesNotContain("private-device", File.ReadAllText(paths.Settings));
@@ -60,7 +60,7 @@ public sealed partial class ShellParityTests
         foreach (var device in reopened.ConchConfigurations.Where(c => c.Id != "ok"))
         {
             Assert.False(reopened.HasConchSession(device.Id));
-            Assert.Null(((IShellDevices)reopened).ConchKeyForEdit(device));
+            Assert.Null(reopened.ShellDevices.BeginEdit(reopened.ShellDevices.Read().Single(entry => entry.Id == device.Id)).ReadCredential());
         }
         var list = await Success(Tools(reopened), "shell_list", new { });
         Assert.Equal(2, list["devices"]!.AsArray().Count);
@@ -87,11 +87,11 @@ public sealed partial class ShellParityTests
             var original = store.Read(row, ShellCredentials.For(server));
             Assert.Equal(pem, original?.PrivateKey);
             Assert.Equal("private-phrase", original?.Passphrase);
-            Assert.Null(((IShellDevices)reopened).SshPasswordForEdit(reopened.SshConfigurations.Single()));
+            Assert.Null(reopened.ShellDevices.BeginEdit(reopened.ShellDevices.Read().Single()).ReadCredential());
             foreach (var changed in new[] { server with { Port = 23 }, server with { Host = "other.invalid" },
                 server with { HostKey = "SHA256:other" }, server with { Username = "other" }, server with { Id = "other" } })
                 Assert.Null(store.Read(row, ShellCredentials.For(changed)));
-            var deletion = ((IShellDevices)reopened).PrepareDeletion(reopened.SshConfigurations.Single());
+            var deletion = reopened.ShellDevices.PrepareDeletion(reopened.ShellDevices.Read().Single());
             Assert.True(await deletion.TryCommitAsync());
             Assert.Empty(Directory.GetFiles(Path.Combine(paths.Root, "shell-credentials")));
         }
@@ -114,11 +114,11 @@ public sealed partial class ShellParityTests
             try { Assert.Throws<UnauthorizedAccessException>(() => runtime.SaveConch(server, "updated")); }
             finally { File.SetAttributes(paths.Settings, flags); }
             Assert.Equal(file, Assert.Single(Directory.GetFiles(directory)));
-            Assert.Equal("original", ((IShellDevices)runtime).ConchKeyForEdit(server));
+            Assert.Equal("original", runtime.ShellDevices.BeginEdit(runtime.ShellDevices.Read().Single(entry => entry.Id == server.Id)).ReadCredential());
         }
         await using (var runtime = new DesktopRuntime(paths))
         {
-            Assert.Equal("original", ((IShellDevices)runtime).ConchKeyForEdit(server));
+            Assert.Equal("original", runtime.ShellDevices.BeginEdit(runtime.ShellDevices.Read().Single(entry => entry.Id == server.Id)).ReadCredential());
             runtime.SaveConch(server, "updated");
             Assert.Single(Directory.GetFiles(directory));
             runtime.SaveConch(server with { Enabled = false }, "");

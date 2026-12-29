@@ -119,7 +119,7 @@ public sealed class ConchRuntimeTests
         await using var reopened = new DesktopRuntime(paths);
         Assert.True(Assert.Single(reopened.ConchConfigurations).Enabled);
         Assert.True(reopened.HasConchSession("s"));
-        Assert.Equal("synthetic-secret", ((IShellDevices)reopened).ConchKeyForEdit(reopened.ConchConfigurations.Single()));
+        Assert.Equal("synthetic-secret", reopened.ShellDevices.BeginEdit(reopened.ShellDevices.Read().Single()).ReadCredential());
         Assert.DoesNotContain("synthetic-secret", File.ReadAllText(paths.Settings));
     }
 }

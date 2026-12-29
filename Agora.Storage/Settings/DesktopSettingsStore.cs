@@ -50,6 +50,9 @@ public sealed class DesktopSettingsStore
     public ImagePreferences Images => new(this);
     public SettingToggle ReplayReasoning => new(this, "replayReasoningInHistory", false);
     public SettingToggle Automation => new(this, "automationToolsEnabled", false);
+    public SettingToggle ShellTools => new(this, "shellEnabled", true);
+    public SettingToggle ShellConfirmation => new(this, "shellConfirmEnabled", true);
+    public SettingToggle LocalShell => new(this, "localShellEnabled", false);
     public SettingToggle Documentation => new(this, "showDocumentationFab", true);
     public SettingToggle AutoUpdate => new(this, "desktopAutoUpdateCheck", true);
     public SettingToggle AskUser => new(this, "askUserEnabled", true);

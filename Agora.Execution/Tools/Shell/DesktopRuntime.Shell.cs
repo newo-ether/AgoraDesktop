@@ -1,3 +1,4 @@
+using Target = Agora.Execution.ShellDeviceCatalog.Target;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -7,32 +8,7 @@ namespace Agora.Execution;
 public sealed partial class DesktopRuntime
 {
     public bool LocalShellEnabled => ReadSwitch("localShellEnabled", false);
-    private sealed record Target(string Name, string Description, ConchServerConfiguration? Server = null,
-        ConchClient? Client = null, SshSession? Ssh = null)
-    {
-        public string TrustKey => Ssh?.TrustKey ?? Client?.TrustKey ?? LocalShellTools.ServerName;
-        public object Describe() => Ssh is not null
-            ? new { name = Name, description = Description, type = "ssh", host = Ssh.Settings.Host, port = Ssh.Settings.Port }
-            : Server is not null
-                ? new { name = Name, description = Description, type = "conch", url = Server.Endpoint }
-                : new { name = Name, description = Description, type = "local" };
-    }
-
-    private Target[] Targets()
-    {
-        var devices = new List<Target>();
-        if (LocalShellEnabled) devices.Add(new(LocalShellTools.ServerName, $"{ExecutionPlatform.Current.ShellName} as the current user"));
-        lock (conchGate)
-        {
-            foreach (var (server, client) in conchServers.Values)
-                if (server.Enabled && client is not null)
-                    devices.Add(new(server.Name, server.Description, server, client));
-            foreach (var ssh in sshServers.Values)
-                if (ssh.Settings.Enabled && ssh.Configured && !string.IsNullOrWhiteSpace(ssh.Settings.HostKey))
-                    devices.Add(new(ssh.Settings.Name, ssh.Settings.Description, Ssh: ssh));
-        }
-        return devices.ToArray();
-    }
+    private Target[] Targets() => ShellDevices.Targets(LocalShellEnabled);
 
     private void CheckShellTarget(string id, Target target, CancellationToken token)
     {

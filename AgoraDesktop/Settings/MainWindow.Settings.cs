@@ -239,7 +239,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else if (destination == "imagegen") new ImageSettings(_runtime, _runtime.Settings.Images, this, _settingsPage).RenderGeneration();
         else if (destination == "plan") new AgentSettings(_runtime, _runtime.Settings.Agents, this, RefreshToolsRow).RenderPlan(_settingsPage);
         else if (destination == "subagent") new AgentSettings(_runtime, _runtime.Settings.Agents, this, RefreshToolsRow).RenderSubagents(_settingsPage);
-        else if (destination == "shell") (_shellSettings ??= new(_runtime, this)).Open(_settingsPage);
+        else if (destination == "shell") (_shellSettings ??= new(_runtime.ShellDevices, this)).Open(_settingsPage);
         else if (destination == "titlegen") new TitleSettings(_runtime, _runtime.Settings.Titles, this, _settingsPage).Render();
         else if (destination == "automation") new AutomationSettings(_runtime.Settings.Automation, this).Render(_settingsPage);
         else if (destination == "notifications") RenderNotifications();

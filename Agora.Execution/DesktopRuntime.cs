@@ -62,7 +62,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         http = httpClient ?? CreateNetworkClient();
         Mcp = new McpRegistry(http);
         InitializeMcpSettings();
-        InitializeConchSettings();
+        ShellDevices = new(Settings, new ShellCredentialStore(Settings, paths.Root, LocalProtection), http);
         generation = new OpenAiChatGeneration(Store, MeteredClient());
         generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
         Branches = new BranchCommands(this);
@@ -271,6 +271,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         await Drain(async () => await Host.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(AwaitAutomationAsync).ConfigureAwait(false);
         await Drain(async () => await ShellJobs.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        ShellDevices.Close();
         await Drain(async () => await Mcp.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(DraftWriter.CloseAsync).ConfigureAwait(false);
         await Drain(async () => await Usage.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);

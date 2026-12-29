@@ -82,13 +82,8 @@ internal sealed class ShellCredentialStore(DesktopSettingsStore settings, string
         row?[Reference] is JsonValue value && value.TryGetValue<string>(out var text) &&
         Guid.TryParseExact(text, "N", out var id) ? id : null;
 
-    internal void Retire(JsonObject row)
-    {
-        if (Ref(row) is { } id) Delete(id);
-    }
-
-    internal void Change(string section, string id, JsonObject? next = null, ShellCredentials? secret = null,
-        bool retain = false, string? replace = null)
+    internal void Change(ServerRecord expected, string section, JsonObject? next = null,
+        ShellCredentials? secret = null, bool retain = false)
     {
         Guid? staged = secret == null ? null : Write(secret);
         Guid? retired = null;
@@ -96,18 +91,18 @@ internal sealed class ShellCredentialStore(DesktopSettingsStore settings, string
         {
             settings.Update(document =>
             {
-                var previous = replace ?? section;
-                var list = document[previous] as JsonArray;
-                var row = list?.OfType<JsonObject>().SingleOrDefault(item => item["id"]?.GetValue<string>() == id);
-                var previousRef = Ref(row);
-                if (row != null) list!.Remove(row);
-                var keep = retain && replace == null && staged == null && next != null;
-                if (!keep) retired = previousRef;
-                if (next == null) return;
-                if ((keep ? previousRef : staged) is { } reference)
-                    next[Reference] = reference.ToString("N");
-                if (document[section] is not JsonArray entries) document[section] = entries = [];
-                entries.Add(next);
+                var row = expected.CheckedRow(document, section, deleting: next == null);
+                if (retain && staged == null && next != null)
+                {
+                    // A locked or newer record can become readable later.
+                    if (row?.TryGetPropertyValue(Reference, out var old) == true) next[Reference] = old?.DeepClone();
+                }
+                else
+                {
+                    retired = Ref(row);
+                    if (next != null && staged.HasValue) next[Reference] = staged.Value.ToString("N");
+                }
+                expected.Replace(document, row, section, next);
             });
         }
         catch

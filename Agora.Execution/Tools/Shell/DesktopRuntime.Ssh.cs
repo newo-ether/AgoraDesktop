@@ -10,100 +10,13 @@ public sealed record SshServerConfiguration(string Id, string Name, string Host,
 
 public sealed partial class DesktopRuntime
 {
-    private readonly Dictionary<string, SshSession> sshServers = new(StringComparer.Ordinal);
-    public IReadOnlyList<SshServerConfiguration> SshConfigurations
-    {
-        get { lock (conchGate) return sshServers.Values.Select(s => s.Settings).OrderBy(s => s.Name).ToArray(); }
-    }
-
-    string? IShellDevices.SshPasswordForEdit(SshServerConfiguration expected)
-    {
-        lock (conchGate)
-            return sshServers.TryGetValue(expected.Id, out var session) && session.Settings == expected
-                ? session.PasswordForEdit : null;
-    }
-
-    public bool HasSshSession(string id)
-    {
-        lock (conchGate) return sshServers.TryGetValue(id, out var value) && value.Configured;
-    }
-
-    public bool UsesSshPrivateKey(string id)
-    {
-        lock (conchGate) return sshServers.TryGetValue(id, out var value) && value.UsesPrivateKey;
-    }
-
-    private void InitializeSshSettings()
-    {
-        if (!Settings.Read().Element.TryGetProperty("sshServers", out var list)) return;
-        foreach (var row in list.EnumerateArray())
-        {
-            var server = row.Deserialize<SshServerConfiguration>(JsonSerializerOptions.Web)!;
-            ValidateSsh(server);
-            var secret = ShellRecords.Read(row, ShellCredentials.For(server));
-            sshServers.Add(server.Id, new SshSession(server, secret?.Password, secret?.PrivateKey, secret?.Passphrase));
-        }
-    }
-
-    private static void ValidateSsh(SshServerConfiguration server)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(server.Id);
-        ArgumentException.ThrowIfNullOrWhiteSpace(server.Name);
-        ArgumentException.ThrowIfNullOrWhiteSpace(server.Host);
-        ArgumentException.ThrowIfNullOrWhiteSpace(server.Username);
-        if (server.Name.Equals(LocalShellTools.ServerName, StringComparison.OrdinalIgnoreCase) ||
-            server.Port is < 1 or > 65535 || Uri.CheckHostName(server.Host) == UriHostNameType.Unknown)
-            throw new ArgumentException("Invalid SSH server name, host or port.");
-        if (!string.IsNullOrWhiteSpace(server.HostKey) && !server.HostKey.StartsWith("SHA256:", StringComparison.Ordinal))
-            throw new ArgumentException("Enter the host key fingerprint in SHA256:… format.");
-    }
-
+    public IReadOnlyList<SshServerConfiguration> SshConfigurations =>
+        ShellDevices.Read().Select(entry => entry.Ssh).OfType<SshServerConfiguration>().ToArray();
+    public bool HasSshSession(string id) => ShellDevices.HasSshSession(id);
+    public bool UsesSshPrivateKey(string id) => ShellDevices.Read().Any(entry => entry.Ssh?.Id == id && entry.UsesPrivateKey);
     public void SaveSsh(SshServerConfiguration server, string? password = null, string? privateKey = null, string? passphrase = null,
-        bool replaceProtocol = false)
-    {
-        ValidateSsh(server);
-        lock (conchGate)
-        {
-            if (replaceProtocol && (!conchServers.ContainsKey(server.Id) || sshServers.ContainsKey(server.Id)))
-                throw new InvalidOperationException("Device changed during editing.");
-            if (conchServers.Values.Any(t => (!replaceProtocol || t.Configuration.Id != server.Id) && t.Configuration.Name.Equals(server.Name, StringComparison.OrdinalIgnoreCase)) ||
-                sshServers.Values.Any(t => t.Settings.Id != server.Id && t.Settings.Name.Equals(server.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new ArgumentException("Shell server names must be unique.");
-            var session = new SshSession(server, password, privateKey, passphrase);
-            var old = sshServers.GetValueOrDefault(server.Id);
-            bool reuse = password == null && privateKey == null && old != null &&
-                ShellCredentials.For(old.Settings) == ShellCredentials.For(server);
-            if (reuse) session = old!.WithSettings(server);
-            if (server.Enabled && !session.Configured) throw new ArgumentException("Enter an SSH password or a private key.");
-            if (server.Enabled && string.IsNullOrWhiteSpace(server.HostKey))
-                throw new ArgumentException("Verify the host fingerprint before enabling SSH.");
-            var row = JsonSerializer.SerializeToNode(server, JsonSerializerOptions.Web)!.AsObject();
-            ShellRecords.Change("sshServers", server.Id, row,
-                reuse || !session.Configured ? null : new ShellCredentials {
-                    Binding = ShellCredentials.For(server), Password = session.UsesPrivateKey ? null : password,
-                    PrivateKey = session.UsesPrivateKey ? privateKey : null, Passphrase = session.UsesPrivateKey ? passphrase : null },
-                reuse, replaceProtocol ? "conchServers" : null);
-            if (replaceProtocol) conchServers.Remove(server.Id);
-            sshServers[server.Id] = session;
-            if (replaceProtocol) conchGate.Removed((false, server.Id));
-            conchGate.Saved((true, server.Id));
-        }
-    }
-
-    SettingsDeletion IShellDevices.PrepareDeletion(SshServerConfiguration expected) =>
-        conchGate.PrepareServer((true, expected.Id), Settings, "sshServers", expected.Id,
-            () => sshServers.GetValueOrDefault(expected.Id)?.Settings == expected,
-            () => { sshServers.Remove(expected.Id); return Task.CompletedTask; }, ShellRecords.Retire);
-
-    public void RemoveSsh(string id)
-    {
-        lock (conchGate)
-        {
-            ShellRecords.Change("sshServers", id);
-            sshServers.Remove(id);
-            conchGate.Removed((true, id));
-        }
-    }
+        bool replaceProtocol = false) => ShellDevices.SaveSsh(server, password, privateKey, passphrase, replaceProtocol);
+    public void RemoveSsh(string id) => ShellDevices.Remove(true, id);
 
     // Capture the key at transport negotiation and reject the connection before authentication.
     public static async Task<string> ProbeSshFingerprintAsync(string host, int port, CancellationToken token)

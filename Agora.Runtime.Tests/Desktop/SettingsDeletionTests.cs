@@ -83,23 +83,23 @@ public sealed class SettingsDeletionTests
     public async Task ShellConfirmationRejectsReusedDefinitionsAndProtocolChanges()
     {
         await using var runtime = Create();
-        IShellDevices devices = runtime;
+        var devices = runtime.ShellDevices;
         var conch = new ConchServerConfiguration("id", "Local", new("https://example.invalid/"));
         var ssh = new SshServerConfiguration("id", "Local", "example.invalid", 22, "user", "SHA256:fixture");
         runtime.SaveConch(conch, "old");
-        var old = devices.PrepareDeletion(conch);
+        var old = devices.PrepareDeletion(devices.Read().Single());
         runtime.RemoveConch(conch.Id);
         runtime.SaveConch(conch, "replacement");
         Assert.False(await old.TryCommitAsync());
         Assert.True(runtime.HasConchSession(conch.Id));
-        var replaced = devices.PrepareDeletion(conch);
+        var replaced = devices.PrepareDeletion(devices.Read().Single());
         runtime.SaveSsh(ssh, "old", replaceProtocol: true);
         Assert.False(await replaced.TryCommitAsync());
-        var stale = devices.PrepareDeletion(ssh);
+        var stale = devices.PrepareDeletion(devices.Read().Single());
         runtime.SaveSsh(ssh, "changed");
         Assert.False(await stale.TryCommitAsync());
         Assert.True(runtime.HasSshSession(ssh.Id));
-        var latest = devices.PrepareDeletion(ssh);
+        var latest = devices.PrepareDeletion(devices.Read().Single());
         runtime.SaveSsh(ssh with { Id = "other", Name = "Other" });
         Assert.True(await latest.TryCommitAsync());
         Assert.Equal("other", Assert.Single(runtime.SshConfigurations).Id);
@@ -112,7 +112,7 @@ public sealed class SettingsDeletionTests
         await using var runtime = Create();
         var server = new ConchServerConfiguration("id", "Original", new("https://example.invalid/"));
         runtime.SaveConch(server);
-        var deletion = ((IShellDevices)runtime).PrepareDeletion(server);
+        var deletion = runtime.ShellDevices.PrepareDeletion(runtime.ShellDevices.Read().Single());
         runtime.Settings.Update(root => root["conchServers"]![0]!["name"] = "Replaced");
         var before = runtime.Settings.Read().Json;
         Assert.False(await deletion.TryCommitAsync());
