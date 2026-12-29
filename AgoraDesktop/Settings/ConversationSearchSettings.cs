@@ -1,4 +1,6 @@
 using System;
+using Agora.Execution;
+using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -10,21 +12,21 @@ using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class ConversationSearchSettings(IConversationSearchSettings settings, DesktopSettingsStore preferences, IToolSettingsHost surface, Page page)
 {
-    private void RenderConversationSearchSettings(Page page)
+    public void Render()
     {
         var access = Page.Switch("AccessPastConversations", "Access Past Conversations",
-            "Allow the model to search conversation history", SettingsSymbols.Message, () => _runtime.AccessPastConversations, () =>
+            "Allow the model to search conversation history", SettingsSymbols.Message, () => settings.AccessPastConversations, () =>
             {
-                if (_settingsPage != page) return;
+                if (!surface.IsCurrent(page)) return;
                 try
                 {
-                    bool enabled = !_runtime.AccessPastConversations;
-                    _runtime.Settings.Update(root => root["accessPastConversations"] = enabled);
-                    RefreshContextUsage();
+                    bool enabled = !settings.AccessPastConversations;
+                    preferences.Update(root => root["accessPastConversations"] = enabled);
+                    surface.ToolsChanged();
                 }
-                catch (Exception error) { Notice(error.Message); }
+                catch (Exception error) { surface.Notice(error.Message); }
             });
         access.MinHeight = 80;
         access.VerticalContentAlignment = VerticalAlignment.Center;
@@ -45,16 +47,15 @@ public partial class MainWindow
         page.Body.Children.Add(Page.Group("Search Methods", model,
             Method("ManualSearchMethod", "Manual Search Method", "How the search bar in the drawer finds results", SettingsSymbols.ManageSearch)));
         page.Body.Children.Add(Page.Group("Advanced",
-            SearchSlider("searchContextWindow", "Context messages per search hit", "%1$d messages", _runtime.SearchContextWindow, 4, 8),
-            SearchSlider("searchMatchLimit", "Max search results", "%1$d hits", _runtime.SearchMatchLimit, 5, 6)));
-        AddDocumentation(page, "search");
+            SearchSlider("searchContextWindow", "Context messages per search hit", "%1$d messages", settings.SearchContextWindow, 4, 8),
+            SearchSlider("searchMatchLimit", "Max search results", "%1$d hits", settings.SearchMatchLimit, 5, 6)));
     }
 
     private Border SearchSlider(string key, string title, string pattern, int stored, int step, int positions)
     {
         var label = new TextBlock { FontSize = 13, LineHeight = 18, Margin = new Thickness(0, 4, 0, 0) };
         label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Muted"));
-        var slider = new WebRangeSlider(true, ReducedMotion) { Name = key, Minimum = 1, Maximum = positions,
+        var slider = new WebRangeSlider(true, surface.ReducedMotion) { Name = key, Minimum = 1, Maximum = positions,
             Value = (double)stored / step, Height = 48, Margin = new Thickness(0, 8, 0, 0) };
         Avalonia.Automation.AutomationProperties.SetName(slider, Get(title));
         int Current() => (int)Math.Round(slider.Value) * step;
@@ -62,13 +63,13 @@ public partial class MainWindow
         void Commit()
         {
             int next = Current();
-            if (next == stored) return;
+            if (next == stored || !surface.IsCurrent(page) || !slider.IsLoaded) return;
             try
             {
-                _runtime.Settings.Update(root => root[key] = next);
+                preferences.Update(root => root[key] = next);
                 stored = next;
             }
-            catch (Exception error) { Notice(error.Message); slider.Value = (double)stored / step; }
+            catch (Exception error) { surface.Notice(error.Message); slider.Value = (double)stored / step; }
         }
         Feedback();
         slider.ValueChanged += (_, _) => Feedback();

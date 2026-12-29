@@ -171,6 +171,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     private void ShowSettingsOverview()
     {
         if (_settingsShell is null || _archiveActivity.Busy || InstructionBusy) return;
+        _settingsWrites.FlushEdits();
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
         DetachProviderPages();
@@ -215,6 +216,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     {
         if (_settingsNavigation is null || _archiveActivity.Busy || InstructionBusy || destination == _settingsDestination) return;
         if (GuardSettingsNavigation(() => NavigateSettings(destination))) return;
+        _settingsWrites.FlushEdits();
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
         if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
         CloseRemoteSettings();
@@ -229,7 +231,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         if (destination == "provider") _providers.Open(_settingsPage);
         else if (destination == "models") _models.Open(_settingsPage);
         else if (destination == "transcription") RenderTranscriptionSettings();
-        else if (destination == "websearch") RenderWebSearch(_settingsPage);
+        else if (destination == "websearch") new WebSearchSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
         else if (destination == "imagegen") RenderImageGenerationSettings();
         else if (destination == "plan") RenderPlanSettings(_settingsPage);
         else if (destination == "subagent") RenderSubagentSettings(_settingsPage);
@@ -255,8 +257,8 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         }
         else if (destination == "voice")
             (_voiceSettings ??= new(_runtime, _runtime, _runtime.Settings, this, FillerAudio)).Open(_settingsPage);
-        else if (destination == "search") RenderConversationSearchSettings(_settingsPage);
-        else if (destination == "proxy") RenderProxySettings(_settingsPage);
+        else if (destination == "search") new ConversationSearchSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
+        else if (destination == "proxy") new ProxySettings(_runtime, this, _settingsPage).Render();
         else if (destination == "webui") new WebUiSettings(_runtime.WebUi, this).Render(_settingsPage);
         else if (destination == "sync") RenderPeerSync(_settingsPage);
         else if (destination == "remote")
@@ -267,7 +269,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         {
             "models" or "generation" or "context" or "transcription" or "automation" or "skills" or "appearance" or "memory" => destination,
             "data" => "import-export", "titlegen" => "title-generation", "imagegen" => "image-generation",
-            "websearch" => "web-search", _ => null
+            "websearch" => "web-search", "proxy" or "search" => destination, _ => null
         });
         _settingsNavigation.Navigate(_settingsPage, RestoreSettingsFocus);
     }
@@ -335,6 +337,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         var shell = _settingsShell;
         if (navigation is null || shell is null || _archiveActivity.Busy || InstructionBusy) return;
         if (GuardSettingsNavigation(CloseSettings)) return;
+        _settingsWrites.FlushEdits();
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
         navigation.Cancel();

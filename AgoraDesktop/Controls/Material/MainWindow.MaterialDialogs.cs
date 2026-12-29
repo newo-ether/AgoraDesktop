@@ -62,16 +62,7 @@ public partial class MainWindow
     private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string action, string cancelText,
         Func<WebPageDialog, Control, Task<string?>>? present = null)
     {
-        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
-        dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-        var cancel = MaterialControls.DialogAction(UiText.Get(cancelText), "CancelShellDialog");
-        var accept = MaterialControls.DialogAction(UiText.Get(action), "ConfirmShellDialog");
-        accept.Bind(Button.ForegroundProperty, accept.GetResourceObservable("Error"));
-        cancel.Click += (_, _) => dialog.Dismiss();
-        accept.Click += (_, _) => dialog.Dismiss("confirm");
-        dialog.Footer.Children.Add(cancel);
-        dialog.Footer.Children.Add(accept);
-        dialog.Section.Children.Add(dialog.Footer);
-        return await (present ?? OpenPageDialogAsync)(dialog, cancel) == "confirm";
+        var question = SettingsConfirmation.Destructive(ReducedMotion, title, message, action, cancelText);
+        return await question.ShowAsync(present ?? OpenPageDialogAsync);
     }
 }

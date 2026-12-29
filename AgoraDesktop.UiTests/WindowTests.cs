@@ -489,6 +489,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await AttachmentDefaultsAsync(runtime);
         await ModelInputStabilityAsync();
         await ImageSettingsAsync(runtime);
+        await SearchPreferencesAsync(runtime);
         await VoiceSettingsAsync(runtime);
         await StorageSettingsAsync();
         await ShellDevicesAsync(runtime);

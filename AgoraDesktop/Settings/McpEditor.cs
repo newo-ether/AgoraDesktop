@@ -32,7 +32,7 @@ internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToo
 
     private async Task ConfirmLeaveAsync(Page page, Action leave)
     {
-        if (await SettingsConfirmation.ShowAsync(surface, Get("Unsaved changes"), Get("You have unsaved changes. Discard them?"), "Keep editing", "Discard")
+        if (await SettingsConfirmation.Compact(surface.ReducedMotion, Get("Unsaved changes"), Get("You have unsaved changes. Discard them?"), "Keep editing", "Discard").ShowAsync(surface.ShowAsync)
             && surface.IsCurrent(page))
         {
             _mcpDirty = null;

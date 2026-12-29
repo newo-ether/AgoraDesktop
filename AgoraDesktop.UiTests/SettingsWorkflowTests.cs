@@ -75,8 +75,8 @@ internal sealed partial class WindowTests
         foreach (bool cancel in new[] { false, true })
         {
             var owner = new SettingsWrites();
-            var pending = owner.DeleteAsync(surface, page, present =>
-                SettingsConfirmation.ShowAsync(surface, "Delete", "Fixture", "Cancel", "Delete", present), Commit);
+            var question = SettingsConfirmation.Compact(surface.ReducedMotion, "Delete", "Fixture", "Cancel", "Delete");
+            var pending = owner.DeleteAsync(surface, page, question, Commit);
             await UntilAsync(() => Lookup<Button>("CancelMcpDelete") is { IsLoaded: true }, "Pending deletion dialog mounted");
             if (cancel) Click("CancelMcpDelete");
             await owner.CloseAsync().WaitAsync(Limit);
@@ -86,7 +86,7 @@ internal sealed partial class WindowTests
 
         var accepting = new SettingsWrites();
         Task<bool> Start() => accepting.DeleteAsync(surface, page,
-            present => surface.ConfirmAsync("Delete Shell Device?", "Fixture", "Delete", present), Commit);
+            SettingsConfirmation.Destructive(surface.ReducedMotion, "Delete Shell Device?", "Fixture", "Delete"), Commit);
         var accepted = Start();
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Device confirmation mounted");
         Click("ConfirmShellDialog");

@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Agora.Execution;
+using Agora.Storage;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -8,30 +9,30 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Fields = AgoraDesktop.MaterialFields;
 using Page = AgoraDesktop.DesktopSettingsPage;
 using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class WebSearchSettings(IWebSearchSettings settings, DesktopSettingsStore preferences, IToolSettingsHost surface, Page page)
 {
-    private void RenderWebSearch(Page page)
+    public void Render()
     {
         page.Body.Children.Clear();
         Action? refresh = null;
         var enabled = Page.Switch("WebSearchEnabled", "Enable Web Search", "Allow models to search the web via tool calling",
-            RoundedIcons.Language, () => _runtime.WebSearchEnabled, () =>
+            RoundedIcons.Language, () => settings.WebSearchEnabled, () =>
             {
                 try
                 {
-                    var next = !_runtime.WebSearchEnabled;
-                    _runtime.Settings.Update(root => root["webSearchEnabled"] = next);
-                    RefreshContextUsage();
+                    if (!surface.IsCurrent(page)) return;
+                    var next = !settings.WebSearchEnabled;
+                    preferences.Update(root => root["webSearchEnabled"] = next);
+                    surface.ToolsChanged();
                     refresh?.Invoke();
                 }
-                catch (Exception error) { Notice(error.Message); }
+                catch (Exception error) { surface.Notice(error.Message); }
             });
         // Compose gives this independently clickable switch a 48dp touch target.
         enabled.MinHeight = 80;
@@ -42,10 +43,10 @@ public partial class MainWindow
             while (group.Children.Count > 2) group.Children.RemoveAt(2);
             while (page.Body.Children.Count > 1) page.Body.Children.RemoveAt(1);
             enabled.CornerRadius = new CornerRadius(24);
-            if (!_runtime.WebSearchEnabled) return;
-            var provider = _runtime.WebSearchProvider;
+            if (!settings.WebSearchEnabled) return;
+            var provider = settings.WebSearchProvider;
             var selector = Page.Row("WebSearchProvider", Get("Search Provider"), Get(DesktopRuntime.WebProviderName(provider)),
-                RoundedIcons.Api, async () => await ChooseWebProviderAsync(page, provider));
+                RoundedIcons.Api, async () => await ChooseWebProviderAsync(provider));
             enabled.CornerRadius = new CornerRadius(24, 24, 5, 5);
             selector.Margin = new Thickness(0, 2, 0, 0);
             selector.CornerRadius = provider == "duckduckgo" ? new CornerRadius(5, 5, 24, 24) : new CornerRadius(5);
@@ -78,21 +79,16 @@ public partial class MainWindow
 
     private Control WebBaseUrl()
     {
-        var url = WebSearchInput("WebSearchBaseUrl", _runtime.WebSearchBaseUrl, "https://searx.be");
-        var debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        void Persist()
+        var url = WebSearchInput("WebSearchBaseUrl", settings.WebSearchBaseUrl, "https://searx.be");
+        var save = new SettingsTextSave(surface, page, url);
+        url.TextChanging += (_, _) =>
         {
-            if (!debounce.IsEnabled) return;
-            debounce.Stop();
-            try { _runtime.Settings.Update(root => root["webSearchBaseUrl"] = url.Text ?? ""); }
-            catch (Exception e) { Notice(e.Message); }
-        }
-        debounce.Tick += (_, _) => Persist();
-        url.TextChanging += (_, _) => { debounce.Stop(); debounce.Start(); };
-        url.DetachedFromVisualTree += (_, _) => Persist();
+            string next = url.Text ?? "";
+            save.Schedule(() => preferences.Update(root => root["webSearchBaseUrl"] = next));
+        };
         var hint = new TextBlock { Text = Get("Public instances are often rate-limited. Self-hosting is recommended for reliable use."),
             TextWrapping = TextWrapping.Wrap, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Opacity = .6 };
-        hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+        hint.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
         var field = Fields.Outlined(url);
         AutomationProperties.SetName(url, Get("SearXNG Base URL"));
         return Fields.Row("SearxngUrl", RoundedIcons.Link, "SearXNG Base URL",
@@ -101,10 +97,10 @@ public partial class MainWindow
 
     private Control WebResultLimit()
     {
-        int saved = _runtime.WebSearchLimit;
+        int saved = settings.WebSearchLimit;
         var label = new TextBlock { Name = "WebSearchLimitValue", FontSize = 13, LineHeight = 16, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
-        label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-        var input = new WebRangeSlider(true, ReducedMotion)
+        label.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
+        var input = new WebRangeSlider(true, surface.ReducedMotion)
         {
             Name = "WebSearchLimit", Minimum = 1, Maximum = 10, Value = saved, Height = 48, Margin = new Thickness(0, 8, 0, 0)
         };
@@ -115,9 +111,9 @@ public partial class MainWindow
         void Commit()
         {
             int next = (int)Math.Round(input.Value);
-            if (next == saved) return;
-            try { _runtime.Settings.Update(root => root["webSearchNumResults"] = next); saved = next; RefreshContextUsage(); }
-            catch (Exception error) { input.Value = saved; Notice(error.Message); }
+            if (next == saved || !surface.IsCurrent(page) || !input.IsLoaded) return;
+            try { preferences.Update(root => root["webSearchNumResults"] = next); saved = next; surface.ToolsChanged(); }
+            catch (Exception error) { input.Value = saved; surface.Notice(error.Message); }
         }
         input.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Commit(), Avalonia.Interactivity.RoutingStrategies.Bubble, true);
         input.KeyUp += (_, _) => Commit();
@@ -137,21 +133,23 @@ public partial class MainWindow
             _ => ("Exa API Key (optional)", "Optional. Leave blank to use Exa's keyless public endpoint.")
         };
         string key;
-        try { key = _runtime.ReadWebKey(provider); }
-        catch (Exception e) { Notice(e.Message); key = ""; }
+        try { key = settings.ReadWebKey(provider); }
+        catch (Exception e) { surface.Notice(e.Message); key = ""; }
         var field = WebSearchInput("WebSearchApiKey", key, Get(hint));
         AutomationProperties.SetName(field, Get(label));
         field.TextChanging += (_, _) =>
         {
-            try { _runtime.SaveWebKey(provider, field.Text ?? ""); }
-            catch (Exception e) { Notice(e.Message); }
+            if (!surface.IsCurrent(page) || !field.IsLoaded || settings.WebSearchProvider != provider) return;
+            try { settings.SaveWebKey(provider, field.Text ?? ""); }
+            catch (Exception e) { surface.Notice(e.Message); }
         };
         return Fields.Row("WebSearchCredential", RoundedIcons.Key, label, Fields.Outlined(field, secret: true));
     }
 
-    private async Task ChooseWebProviderAsync(Page page, string current)
+    private async Task ChooseWebProviderAsync(string current)
     {
-        var dialog = new WebPageDialog(Get("Select Search Provider"), ReducedMotion) { PreferredWidth = 560 };
+        if (!surface.IsCurrent(page) || current != settings.WebSearchProvider) return;
+        var dialog = new WebPageDialog(Get("Select Search Provider"), surface.ReducedMotion) { PreferredWidth = 560 };
         var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var provider in DesktopRuntime.WebProviders)
         {
@@ -168,7 +166,7 @@ public partial class MainWindow
             var title = new TextBlock { Text = Get(DesktopRuntime.WebProviderName(provider)), FontSize = 16, LineHeight = 23, LetterSpacing = .5,
                 FontWeight = provider == current ? FontWeight.Bold : FontWeight.Normal };
             var summary = new TextBlock { Text = Get(description), FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
-            summary.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+            summary.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
             var item = new MaterialRadioButton
             {
                 Name = "WebProvider_" + provider, IsChecked = current == provider, GroupName = "SearchProviders",
@@ -181,16 +179,16 @@ public partial class MainWindow
         }
         var cancel = MaterialControls.DialogAction("Cancel", "CancelWebProvider");
         cancel.Click += (_, _) => dialog.Dismiss();
-        var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(ClientSize.Height - 240, 112, 480),
+        var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(surface.ClientHeight - 240, 112, 480),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        SmoothScroll.Attach(scroll, () => ReducedMotion);
-        WebOverlayScrollBar.Attach(scroll, () => ReducedMotion);
+        SmoothScroll.Attach(scroll, () => surface.ReducedMotion);
+        WebOverlayScrollBar.Attach(scroll, () => surface.ReducedMotion);
         dialog.Section.Children.Add(scroll);
         dialog.Footer.Children.Add(cancel);
         dialog.Section.Children.Add(dialog.Footer);
-        var selected = await OpenPageDialogAsync(dialog, cancel);
-        if (selected == null || !ReferenceEquals(page, _settingsPage)) return;
-        try { _runtime.Settings.Update(root => root["webSearchProvider"] = selected); RenderWebSearch(page); RefreshContextUsage(); }
-        catch (Exception e) { Notice(e.Message); }
+        var selected = await surface.ShowAsync(dialog, cancel);
+        if (selected == null || !surface.IsCurrent(page) || current != settings.WebSearchProvider) return;
+        try { preferences.Update(root => root["webSearchProvider"] = selected); Render(); surface.ToolsChanged(); }
+        catch (Exception e) { surface.Notice(e.Message); }
     }
 }

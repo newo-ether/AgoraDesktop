@@ -144,9 +144,8 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
                         try
                         {
                             var deletion = prepare();
-                            if (!await surface.Writes.DeleteAsync(surface, page,
-                                present => surface.ConfirmAsync("Delete Shell Device?", message, "Delete", present),
-                                deletion.TryCommitAsync) || !Current()) return;
+                            var question = SettingsConfirmation.Destructive(surface.ReducedMotion, "Delete Shell Device?", message, "Delete");
+                            if (!await surface.Writes.DeleteAsync(surface, page, question, deletion.TryCommitAsync) || !Current()) return;
                             section.Children.RemoveAt(section.Children.Count - 1);
                             RenderDevices(page, section);
                             surface.ToolsChanged();

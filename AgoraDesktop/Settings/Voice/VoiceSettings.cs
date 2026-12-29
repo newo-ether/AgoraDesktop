@@ -134,10 +134,10 @@ internal sealed class VoiceSettings
                             try
                             {
                                 var deletion = profiles.PrepareDeletion(output, profile);
-                                if (!await surface.Writes.DeleteAsync(surface, page, present =>
-                                    SettingsConfirmation.ShowAsync(surface, Get(output ? "Delete Synthesizer" : "Delete Recognizer"),
-                                        Get("Delete \"%1$s\"?").Replace("%1$s", profile.Name), "Cancel", "Delete", present),
-                                    deletion.TryCommitAsync) || !surface.IsCurrent(page)) return;
+                                var question = SettingsConfirmation.Compact(surface.ReducedMotion, Get(output ? "Delete Synthesizer" : "Delete Recognizer"),
+                                        Get("Delete \"%1$s\"?").Replace("%1$s", profile.Name), "Cancel", "Delete");
+                                if (!await surface.Writes.DeleteAsync(surface, page, question, deletion.TryCommitAsync) ||
+                                    !surface.IsCurrent(page)) return;
                                 Redraw();
                                 surface.VoiceChanged();
                             }

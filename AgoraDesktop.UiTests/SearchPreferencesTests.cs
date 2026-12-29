@@ -1,0 +1,68 @@
+using Agora.Execution;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+
+namespace AgoraDesktop.UiTests;
+
+internal sealed partial class WindowTests
+{
+    private async Task SearchPreferencesAsync(DesktopRuntime runtime)
+    {
+        bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
+        var original = runtime.ReadProxySettings();
+        string originalProvider = runtime.WebSearchProvider, originalBase = runtime.WebSearchBaseUrl;
+        bool originalEnabled = runtime.WebSearchEnabled;
+        runtime.Settings.Update(root =>
+        {
+            root["webSearchEnabled"] = true;
+            root["webSearchProvider"] = "searxng";
+        });
+        Click("SettingsNavwebsearch");
+        await UntilAsync(() => Lookup<TextBox>("WebSearchBaseUrl") is { IsLoaded: true } && Ready(), "SearXNG address mounted");
+        var address = Find<TextBox>("WebSearchBaseUrl");
+        var oldToggle = Find<Button>("WebSearchEnabled");
+        address.Text = "https://old.invalid";
+        address.Text = "https://new.invalid/搜索";
+        Click("SettingsNavsearch");
+        await UntilAsync(() => !address.IsLoaded && Lookup<Button>("AccessPastConversations") is { IsLoaded: true } && Ready(),
+            "Conversation search replaces the web search fields");
+        Check(runtime.WebSearchBaseUrl == "https://new.invalid/搜索", "Leaving web search commits the last address without waiting for a timer");
+        address.Text = "https://detached.invalid";
+        oldToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var access = Find<Button>("AccessPastConversations");
+        bool before = runtime.AccessPastConversations;
+        Click("AccessPastConversations");
+        await UntilAsync(() => runtime.AccessPastConversations != before, "History access changes independently of web search");
+        Click("AccessPastConversations");
+        await UntilAsync(() => runtime.AccessPastConversations == before, "History access restored");
+
+        runtime.ConfigureProxy(original with { Enabled = true, Host = "proxy.invalid", Username = "fixture" });
+        Click("SettingsNavproxy");
+        await UntilAsync(() => Lookup<TextBox>("ProxyPassword") is { IsLoaded: true } && Ready(), "Proxy credentials mounted");
+        access.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var password = Find<TextBox>("ProxyPassword");
+        var host = Find<TextBox>("ProxyHost");
+        password.Text = "fixture-a";
+        host.Text = "other.invalid";
+        Check(password.Text == "", "Changing proxy scope clears the previous password field");
+        password.Text = "fixture-b";
+        Click("ProxyEnabled");
+        await UntilAsync(() => !password.IsLoaded, "Disabled proxy disposes its credential fields");
+        Click("ProxyEnabled");
+        await UntilAsync(() => Lookup<TextBox>("ProxyPassword") is { IsLoaded: true, Text: "fixture-b" }, "Proxy credentials restored for the matching endpoint");
+        password.Text = "obsolete";
+        host.Text = "obsolete.invalid";
+        var saved = runtime.ReadProxySettings();
+        Check(saved.Host == "other.invalid" && runtime.ReadProxyPassword(saved) == "fixture-b",
+            "Detached proxy fields cannot change a re-enabled endpoint or password");
+        Check(runtime.WebSearchBaseUrl == "https://new.invalid/搜索" && runtime.WebSearchEnabled && runtime.AccessPastConversations == before,
+            "Detached search fields and switches cannot overwrite subsequent preferences");
+        runtime.ConfigureProxy(original);
+        runtime.Settings.Update(root =>
+        {
+            root["webSearchEnabled"] = originalEnabled;
+            root["webSearchProvider"] = originalProvider;
+            root["webSearchBaseUrl"] = originalBase;
+        });
+    }
+}

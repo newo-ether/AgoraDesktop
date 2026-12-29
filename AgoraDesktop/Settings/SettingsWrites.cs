@@ -1,6 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
-using Avalonia.Controls;
 
 namespace AgoraDesktop;
 
@@ -16,22 +17,31 @@ internal sealed class SettingsWrites
 
     public Task Pending => idle?.Task ?? Task.CompletedTask;
 
+    private readonly HashSet<SettingsTextSave> edits = [];
+
+    public void Track(SettingsTextSave edit) => edits.Add(edit);
+    public void Untrack(SettingsTextSave edit) => edits.Remove(edit);
+    public void FlushEdits()
+    {
+        foreach (var edit in edits.ToArray()) edit.Flush();
+    }
+
+    public void ReportEditFailure(Exception error, ISettingsSurface surface)
+    {
+        if (closing) failure ??= error;
+        else surface.Notice(error.Message);
+    }
+
     public async Task<bool> DeleteAsync(ISettingsSurface surface, DesktopSettingsPage page,
-        Func<Func<WebPageDialog, Control, Task<string?>>, Task<bool>> ask, Func<Task<bool>> remove)
+        SettingsConfirmation question, Func<Task<bool>> remove)
     {
         if (closing || confirmation != null || !surface.IsCurrent(page)) return false;
-        async Task<string?> Present(WebPageDialog dialog, Control focus)
-        {
-            if (closing || confirmation != null) return null;
-            confirmation = dialog;
-            try { return await surface.ShowAsync(dialog, focus); }
-            finally { confirmation = null; }
-        }
-
         bool deleted = false;
         await RunAsync(async () =>
         {
-            if (!await ask(Present)) return;
+            confirmation = question.Dialog;
+            try { if (!await question.ShowAsync(surface.ShowAsync)) return; }
+            finally { confirmation = null; }
             // A confirmed decision survives navigation and shutdown. Only UI
             // feedback depends on the original page still being mounted.
             deleted = await remove();
@@ -64,6 +74,7 @@ internal sealed class SettingsWrites
     public async Task CloseAsync()
     {
         closing = true;
+        FlushEdits();
         var pending = Pending;
         confirmation?.FinishForExit();
         await pending;

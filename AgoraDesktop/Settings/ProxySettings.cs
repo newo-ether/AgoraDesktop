@@ -11,24 +11,24 @@ using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class ProxySettings(IProxySettings settings, ISettingsSurface surface, Page page)
 {
-    private void RenderProxySettings(Page page)
+    public void Render()
     {
-        var current = _runtime.ReadProxySettings();
+        var current = settings.ReadProxySettings();
         string[] types = ["http", "https", "socks5"];
         if (!types.Contains(current.Type)) current = current with { Type = "http" };
         bool Apply(DesktopProxySettings next)
         {
-            if (_settingsPage != page) return false;
+            if (!surface.IsCurrent(page)) return false;
             if (next == current) return true;
             try
             {
-                _runtime.ConfigureProxy(next);
+                settings.ConfigureProxy(next);
                 current = next;
                 return true;
             }
-            catch (Exception error) { Notice(error.Message); return false; }
+            catch (Exception error) { surface.Notice(error.Message); return false; }
         }
         Action? refresh = null;
         var enabled = Page.Switch("ProxyEnabled", "Enable Proxy", "Route all app network traffic through the proxy",
@@ -40,7 +40,6 @@ public partial class MainWindow
         enabled.VerticalContentAlignment = VerticalAlignment.Center;
         var group = Page.Group("Proxy", enabled);
         page.Body.Children.Add(group);
-        AddDocumentation(page, "proxy");
 
         void RenderFields()
         {
@@ -61,23 +60,23 @@ public partial class MainWindow
                 refreshing = true;
                 try
                 {
-                    password.Text = _runtime.ReadProxyPassword(current);
+                    password.Text = settings.ReadProxyPassword(current);
                 }
-                catch (Exception error) { password.Text = ""; Notice(error.Message); }
+                catch (Exception error) { password.Text = ""; surface.Notice(error.Message); }
                 finally { refreshing = false; }
             }
             ReloadPassword();
             password.TextChanging += (_, _) =>
             {
-                if (refreshing || !current.Enabled || _settingsPage != page) return;
-                try { _runtime.SaveProxyPassword(current, password.Text ?? ""); }
-                catch (Exception error) { Notice(error.Message); }
+                if (refreshing || !current.Enabled || !password.IsLoaded || !surface.IsCurrent(page)) return;
+                try { settings.SaveProxyPassword(current, password.Text ?? ""); }
+                catch (Exception error) { surface.Notice(error.Message); }
             };
 
             DesktopPillTabs? tabs = null;
-            tabs = new DesktopPillTabs(["HTTP", "HTTPS", "SOCKS5"], "ProxyType", ReducedMotion, index =>
+            tabs = new DesktopPillTabs(["HTTP", "HTTPS", "SOCKS5"], "ProxyType", surface.ReducedMotion, index =>
             {
-                if (!current.Enabled || types[index] == current.Type || !Apply(current with { Type = types[index] })) return;
+                if (!current.Enabled || !host.IsLoaded || types[index] == current.Type || !Apply(current with { Type = types[index] })) return;
                 tabs!.Select(index);
                 ReloadPassword();
             });
@@ -101,7 +100,7 @@ public partial class MainWindow
             }
             void EndpointChanged()
             {
-                if (!current.Enabled || refreshing) return;
+                if (!current.Enabled || refreshing || !host.IsLoaded || !surface.IsCurrent(page)) return;
                 string digits = new((port.Text ?? "").Where(char.IsAsciiDigit).ToArray());
                 if (digits != port.Text) port.Text = digits;
                 var next = current with { Host = host.Text ?? "", Port = digits, Username = username.Text ?? "" };
@@ -117,7 +116,7 @@ public partial class MainWindow
             bypass.TextWrapping = TextWrapping.Wrap;
             bypass.TextChanging += (_, _) =>
             {
-                if (current.Enabled) Apply(current with { Bypass = bypass.Text ?? "" });
+                if (current.Enabled && bypass.IsLoaded) Apply(current with { Bypass = bypass.Text ?? "" });
             };
             var rules = LabeledInput("Bypass List", bypass);
             var description = new TextBlock { Text = Get("Hosts and CIDR ranges that connect directly, one per line"),

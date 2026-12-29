@@ -27,7 +27,7 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
         return true;
         async Task ConfirmDiscard()
         {
-            if (await SettingsConfirmation.ShowAsync(surface, Get("Unsaved changes"), Get("You have unsaved changes. Discard them?"), "Keep editing", "Discard")
+            if (await SettingsConfirmation.Compact(surface.ReducedMotion, Get("Unsaved changes"), Get("You have unsaved changes. Discard them?"), "Keep editing", "Discard").ShowAsync(surface.ShowAsync)
                 && surface.IsCurrent(page))
             {
                 _voiceEditorChanged = null;
