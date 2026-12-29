@@ -6,6 +6,7 @@ namespace Agora.Storage;
 public sealed record NativeArchiveResult(int Conversations, IReadOnlyList<string> Warnings)
 {
     public int ReusedConversations { get; init; }
+    public bool CompleteExport { get; init; }
     public int Memories { get; init; }
     public int SystemPrompts { get; init; }
     public int Settings { get; init; }
@@ -46,6 +47,7 @@ public static class NativeConversationArchive
                 .Where(pair => pair.Item is not null).ToDictionary(pair => pair.Id, pair => pair.Item!, StringComparer.Ordinal);
             var retained = reused.Values.SelectMany(item => item.Media.Append(item.Entry)).ToHashSet(StringComparer.Ordinal);
             var warnings = new List<string>();
+            bool complete;
             if (includeConversations && baselinePath is not null && baseline is null)
                 warnings.Add("Incremental baseline was not usable; wrote a complete archive.");
             using (var file = new FileStream(baseline is null ? temporary : delta, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -95,6 +97,7 @@ public static class NativeConversationArchive
                         using var output = zip.CreateEntry("custom_font/font", CompressionLevel.Optimal).Open();
                         NativeSettingsFont.Copy(input, output, token);
                     }
+                    complete = media.Warnings.Count == 0;
                     warnings.AddRange(media.Warnings);
                 }
                 file.Flush(flushToDisk: true);
@@ -103,7 +106,7 @@ public static class NativeConversationArchive
             baseline?.Dispose();
             token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: true);
-            return new(conversations.Count, warnings) { ReusedConversations = reused.Count };
+            return new(conversations.Count, warnings) { ReusedConversations = reused.Count, CompleteExport = complete };
         }
         finally
         {

@@ -53,6 +53,7 @@ public sealed partial class DesktopRuntime
                 Path.Combine(Paths.Root, "media"), entries, selection.Conversations, font, baselinePath);
             return result with { Memories = entries.Keys.Count(name => name.EndsWith(".md", StringComparison.OrdinalIgnoreCase)),
                 SystemPrompts = selection.SystemPrompts ? JsonNode.Parse(entries["system_prompts.json"])!.AsArray().Count : 0,
+                CompleteExport = result.CompleteExport && warnings.Count == 0,
                 Settings = settingCount, Warnings = result.Warnings.Concat(warnings).Distinct(StringComparer.Ordinal).ToArray() };
         }
     }, token);

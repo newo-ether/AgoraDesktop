@@ -313,6 +313,15 @@ public partial class MainWindow
                 : string.Join(", ", names.Where((_, i) => flags[i]).Select(UiText.Get)), RoundedIcons.Topic, async () => await BackupCategoriesAsync()));
             rows.Add(DesktopSettingsPage.Row("SettingsBackupDirectory", UiText.Get("Backup Location"), options.Directory ?? UiText.Get("Select a folder"), FolderIcon,
                 async () => await ChooseBackupFolderAsync(false)));
+            rows.Add(DesktopSettingsPage.Switch("SettingsBackupDeleteOld", "Delete Old Backups",
+                "Keep the newest automatic backups. Delete extra copies after a complete backup.", RoundedIcons.Delete,
+                () => _runtime.ReadBackupOptions().DeleteOldBackups, () =>
+                {
+                    var current = _runtime.ReadBackupOptions();
+                    if (current.Enabled && current.DeleteOldBackups == options.DeleteOldBackups)
+                        ApplyBackup(current with { DeleteOldBackups = !current.DeleteOldBackups });
+                }));
+            if (options.DeleteOldBackups) rows.Add(BackupCountRow(options.MaxCount));
         }
         body.Children.Add(DesktopSettingsPage.Group("Auto Backup", rows.ToArray()));
         _backupError = new TextBlock { Name = "SettingsBackupError", FontSize = 14, LineHeight = 20, Text = _backupUiError, IsVisible = _backupUiError is not null, TextWrapping = TextWrapping.Wrap };
@@ -323,6 +332,31 @@ public partial class MainWindow
 
     private static string BackupPeriodLabel(int hours) => UiText.Get(hours switch
     { 24 => "1 day", 72 => "3 days", 120 => "5 days", 168 => "1 week", 720 => "1 month", _ => UiText.Format("%1$d hours", hours) });
+
+    private Button BackupCountRow(int count)
+    {
+        var page = _settingsPage;
+        Button? row = null;
+        bool Current() => !_closingRuntime && !_windowClosed && _settingsPage == page && row is { IsLoaded: true };
+        void Save(int value)
+        {
+            if (!Current() || value == count) return;
+            var options = _runtime.ReadBackupOptions();
+            if (options.Enabled && options.DeleteOldBackups && options.MaxCount == count)
+                ApplyBackup(options with { MaxCount = value });
+        }
+        async Task Custom()
+        {
+            if (!Current()) return;
+            var dialog = new BackupRetentionDialog(count, ReducedMotion);
+            if (await OpenPageDialogAsync(dialog, dialog.Input) == "save" && dialog.ConfirmedCount is { } value)
+                Save(value);
+        }
+        row = DesktopSettingsPage.Row("SettingsBackupCount", UiText.Get("Maximum Backups to Keep"),
+            count.ToString(System.Globalization.CultureInfo.InvariantCulture), RoundedIcons.History,
+            () => OpenMessageMenu(row!, BackupRetentionDialog.Choices(count, Save, Custom)));
+        return row;
+    }
 
     private void ApplyBackup(DesktopBackupOptions options)
     {
@@ -347,22 +381,27 @@ public partial class MainWindow
 
     private async Task ChooseBackupFolderAsync(bool enable)
     {
-        if (_backupPicking || _settingsPage is null) return;
+        if (!CanPickArchive || _settingsPage is null) return;
         _backupPicking = true;
         try
         {
             _backupUiError = null;
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = UiText.Get("Backup Location"), AllowMultiple = false });
             if (folders.Count == 0) return;
-            string directory = folders[0].TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a local backup directory."));
+            using var folder = folders[0];
+            if (_closingRuntime || _windowClosed) return;
+            string directory = folder.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a local backup directory."));
             ApplyBackup(_runtime.ReadBackupOptions() with { Directory = directory, Enabled = enable || _runtime.ReadBackupOptions().Enabled });
         }
         catch (Exception error) { BackupFailure(error); }
         finally
         {
             _backupPicking = false;
-            RenderDataSettings();
-            _settingsPage?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == "SettingsBackupEnabled")?.Focus();
+            if (!_closingRuntime && !_windowClosed)
+            {
+                RenderDataSettings();
+                _settingsPage?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == "SettingsBackupEnabled")?.Focus();
+            }
         }
     }
 

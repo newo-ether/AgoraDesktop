@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Agora.Execution;
 
 public sealed record DesktopBackupOptions(bool Enabled = false, string? Directory = null, int PeriodHours = 24,
-    NativeExportSelection? Categories = null);
+    NativeExportSelection? Categories = null, bool DeleteOldBackups = false, int MaxCount = 3);
 public sealed record DesktopBackupResult(string State, string? Path = null, Agora.Storage.NativeArchiveResult? Archive = null, string? Error = null);
 
 public sealed partial class DesktopRuntime
@@ -13,6 +13,7 @@ public sealed partial class DesktopRuntime
     private readonly CancellationTokenSource backupStop = new();
     private CancellationTokenSource? backupScheduleStop;
     private Task backupPump = Task.CompletedTask;
+    private long backupRevision;
     private TimeProvider backupClock = TimeProvider.System;
     public DesktopBackupResult? LastBackupResult { get; private set; }
 
@@ -33,6 +34,7 @@ public sealed partial class DesktopRuntime
         {
             ObjectDisposedException.ThrowIf(backupStop.IsCancellationRequested, this);
             Settings.Update(root => root["desktopBackup"] = JsonSerializer.SerializeToNode(options));
+            backupRevision++;
             ScheduleBackup(options.Enabled);
         }
     }
@@ -40,6 +42,8 @@ public sealed partial class DesktopRuntime
     private static void ValidateBackup(DesktopBackupOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (options.MaxCount < 1)
+            throw new ArgumentOutOfRangeException(nameof(options), "Backup count must be positive.");
         if (options.PeriodHours is < 1 or > 8760)
             throw new ArgumentOutOfRangeException(nameof(options), "Backup period must be between 1 and 8760 hours.");
         if (options.Directory is not null && !Path.IsPathFullyQualified(options.Directory))
@@ -95,25 +99,67 @@ public sealed partial class DesktopRuntime
         try
         {
             stop.Token.ThrowIfCancellationRequested();
-            var options = ReadBackupOptions();
+            DesktopBackupOptions options;
+            long revision;
+            lock (backupScheduleGate)
+            {
+                options = ReadBackupOptions();
+                revision = backupRevision;
+            }
             if (!options.Enabled) return new("disabled");
             var settings = Settings.Read().Element;
             long now = backupClock.GetUtcNow().ToUnixTimeMilliseconds();
             long last = settings.TryGetProperty("lastDesktopBackupTimestamp", out var value) ? value.GetInt64() : 0;
             if (now - last < TimeSpan.FromHours(options.PeriodHours).TotalMilliseconds) return new("not_due");
-            string directory = Path.GetFullPath(options.Directory!);
+            string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Directory!));
             foreach (var info in BackupAncestors(directory))
                 if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
                     throw new IOException("Backup destination cannot use a link.");
             Directory.CreateDirectory(directory);
             string destination = Path.Combine(directory, "Agora_backup_" + backupClock.GetUtcNow().ToString("yyyy-MM-dd_HH-mm-ss-fff")
                 + "_" + Guid.NewGuid().ToString("N") + ".agora");
-            string? baseline = Directory.EnumerateFiles(directory, "Agora_backup_*.agora", SearchOption.TopDirectoryOnly)
+            string? baseline = options.DeleteOldBackups
+                ? BackupRetention.LatestComplete(settings, directory)
+                : Directory.EnumerateFiles(directory, "Agora_backup_*.agora", SearchOption.TopDirectoryOnly)
                 .Where(path => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
                 .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
             var result = await ExportArchiveAsync(destination, options.Categories ?? new(true, true, true, true), baseline, stop.Token).ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
-            Settings.Update(root => root["lastDesktopBackupTimestamp"] = now);
+            var retention = options.DeleteOldBackups && result.CompleteExport
+                ? BackupRetention.Prepare(settings, destination, options.MaxCount)
+                : null;
+            lock (backupScheduleGate)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                // A direct check may outlive reconfiguration even when the timer has retired.
+                if (revision != backupRevision) return new("success", destination, result);
+                Settings.Update(root =>
+                {
+                    root["lastDesktopBackupTimestamp"] = now;
+                    retention?.Record(root);
+                });
+            }
+
+            if (retention != null)
+            {
+                foreach (var candidate in retention.Excess)
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        lock (backupScheduleGate)
+                        {
+                            if (revision != backupRevision) break;
+                            stop.Token.ThrowIfCancellationRequested();
+                            retention.DeleteIfUnchanged(candidate);
+                        }
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        result = result with { Warnings = [.. result.Warnings, "Backup cleanup: " + error.GetType().Name] };
+                    }
+                }
+            }
             return LastBackupResult = new("success", destination, result);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
