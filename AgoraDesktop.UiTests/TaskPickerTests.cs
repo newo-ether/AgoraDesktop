@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 
 namespace AgoraDesktop.UiTests;
 
@@ -40,6 +41,7 @@ internal sealed partial class WindowTests
                 test.CheckTaskDraft(runtime.Automation);
                 await test.TaskDateAsync();
                 await test.TaskTimeAsync(reduced);
+                await test.TaskEditorAsync(runtime.Automation);
             }
             finally { host.Close(); }
         }
@@ -52,6 +54,21 @@ internal sealed partial class WindowTests
             "legacy prompt", TimeZoneInfo.Local.Id, NativePayload: "{}"), DateTimeOffset.UtcNow);
         var editor = new TaskEditorDraft(original);
         var stale = new TaskEditorDraft(original);
+        var unscheduled = new TaskEditorDraft(original with { Cron = "" });
+        var sameDate = unscheduled.Schedule.Date;
+        unscheduled.Schedule.Select(TaskScheduleDraft.Repeat.Once);
+        unscheduled.Schedule.Date = sameDate;
+        Check(unscheduled.HasChanges(original.Name), "selecting a one-shot on the default date is a draft change");
+        var overlap = DateTimeOffset.Parse("2026-11-01T05:30:00Z");
+        var eastern = new TaskScheduleDraft(original with { Cron = "", RunAt = overlap, TimeZone = "Eastern Standard Time" });
+        Check(eastern.Time == new TimeOnly(1, 30) && eastern.RunAt == overlap,
+            "reopening the first DST overlap keeps its original instant and zone");
+        eastern.Date = new DateOnly(2026, 3, 8);
+        eastern.Time = new TimeOnly(2, 30);
+        bool gap = false;
+        try { _ = eastern.Next(); }
+        catch (ArgumentException) { gap = true; }
+        Check(gap, "one-shot DST gaps are rejected instead of silently shifting the requested time");
         Check(!editor.HasChanges(" Example "), "Opening a task preserves the normalized name");
         editor.Prompt = "second";
         editor.SelectPrompt("selected");
@@ -70,10 +87,59 @@ internal sealed partial class WindowTests
             "A rejected edit keeps its unsaved draft and the latest persisted task");
     }
 
+    private async Task TaskEditorAsync(AutomationStore store)
+    {
+        if (!Find<Border>("Drawer").IsHitTestVisible) Click("DrawerToggle");
+        await UntilAsync(() => Find<Button>("DrawerTasks").IsEffectivelyVisible, "tasks drawer action");
+        Click("DrawerTasks");
+        bool Settled() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
+        bool Listed() => Settled() && Lookup<Button>("SettingsTask") is { IsLoaded: true };
+        bool Editing() => Settled() && Lookup<TextBox>("TaskName") is { IsLoaded: true };
+        await UntilAsync(Listed, "task list mounted");
+        var oldRow = Find<Button>("SettingsTask");
+        Click("SettingsTask");
+        await UntilAsync(Editing, "existing task editor");
+        var firstName = Find<TextBox>("TaskName");
+        var firstSave = Find<Button>("SettingsEditorSave");
+        var before = store.Tasks.Single();
+        firstName.Text = "Renamed";
+        Click("TaskPrompt");
+        await UntilAsync(() => Lookup<TextBox>("TaskPromptText") is { IsLoaded: true }, "prompt editor");
+        Find<TextBox>("TaskPromptText").Text = "cancelled";
+        var dialog = Find<WebPageDialog>("PageDialogLayer");
+        dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "escape dismisses prompt");
+        Click("SettingsEditorSave");
+        firstSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(Listed, "save returns to tasks");
+        var saved = store.Tasks.Single();
+        Check(saved.Revision == before.Revision + 1 && saved.Name == "Renamed" && saved.Prompt == before.Prompt,
+            "a double save writes only once and Escape leaves the original prompt intact");
+        oldRow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Listed() && Lookup<TextBox>("TaskName") == null, "a retired task card cannot open an old revision");
+        Click("SettingsTask");
+        await UntilAsync(Editing, "same task reopened");
+        firstName.Text = "stale editor";
+        firstSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var secondName = Find<TextBox>("TaskName");
+        Check(secondName.Text == "Renamed" && store.Tasks.Single() == saved, "same-ID reopen rejects old callbacks");
+        secondName.Text = "pending";
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("CancelTaskAction") is { IsLoaded: true }, "unsaved task confirmation");
+        Click("CancelTaskAction");
+        await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "keep editing");
+        Check(secondName.Text == "pending" && store.Tasks.Single() == saved, "cancel keeps changes private to the editor");
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("ConfirmTaskAction") is { IsLoaded: true }, "discard confirmation");
+        Click("ConfirmTaskAction");
+        await UntilAsync(Listed, "discard returns to tasks");
+        Check(store.Tasks.Single() == saved, "discard leaves the saved task unchanged");
+    }
+
     private async Task TaskDateAsync()
     {
         var today = new DateOnly(2027, 2, 17);
-        var date = window.PickDateAsync(today, false, today);
+        var date = new MaterialPickers(window, window).PickDateAsync(today, false, today);
         await UntilAsync(() => Lookup<Border>("PageDialogSurface") is { Bounds.Height: > 0, Opacity: > .99 }, "date picker open");
         var surface = Find<Border>("PageDialogSurface");
         var actions = Find<Button>("SaveTaskField");
@@ -82,6 +148,7 @@ internal sealed partial class WindowTests
             Find<Button>("TaskDate17").IsEnabled, "fixed date surface and task-local past-date cutoff");
         var scroll = (ScrollViewer)surface.Child!;
         Check(scroll.Extent.Height <= scroll.Viewport.Height, "calendar fits without an extra scroll range");
+        var staleDay = Find<Button>("TaskDate18");
         Click("TaskPickYear");
         await UntilAsync(() => Lookup<ScrollViewer>("TaskYearList")?.Offset.Y > 0, "current year scrolled into view");
         Check(Find<Button>("TaskYear2027").TranslatePoint(default, Find<ScrollViewer>("TaskYearList"))?.Y is > 0 and < 270,
@@ -89,10 +156,11 @@ internal sealed partial class WindowTests
         Click("TaskYear2028");
         await UntilAsync(() => Lookup<Button>("TaskDate29") is { Bounds.Width: > 0 }, "leap day in selected year");
         Click("TaskDate29");
+        staleDay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click("TaskDateMode");
         await UntilAsync(() => Lookup<TextBox>("TaskDateInput") is { Bounds.Width: > 0 }, "date input open");
         var input = Find<TextBox>("TaskDateInput");
-        Check(input.Text == new DateOnly(2028, 2, 29).ToString("d", MainWindow.TaskCalendarCulture()) && actions.TranslatePoint(default, surface) == actionPosition,
+        Check(input.Text == new DateOnly(2028, 2, 29).ToString("d", MaterialPickers.TaskCalendarCulture()) && actions.TranslatePoint(default, surface) == actionPosition,
             "mode switch keeps the leap date and footer position");
         input.Text = "2027-02-29";
         await UntilAsync(() => !actions.IsEnabled, "invalid date disables save");
@@ -104,10 +172,12 @@ internal sealed partial class WindowTests
         await UntilAsync(() => actions.IsEnabled, "valid date enables save");
         Click("TaskDateMode");
         await UntilAsync(() => Lookup<Button>("TaskDate31") is { Bounds.Height: > 0 }, "calendar follows typed date");
+        var afterAccept = Find<Button>("TaskDate31");
         Click("SaveTaskField");
+        afterAccept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(await date == new DateOnly(2029, 3, 21), "save commits the typed year, month and day");
 
-        var yearly = window.PickDateAsync(today, true, today);
+        var yearly = new MaterialPickers(window, window).PickDateAsync(today, true, today);
         await UntilAsync(() => Lookup<Button>("TaskPickMonth") is { Bounds.Width: > 0 }, "annual month and day picker");
         Check(Lookup<Button>("TaskPickYear") == null && Find<Button>("TaskDate29").IsEnabled,
             "recurring annual tasks have no fixed year and allow leap day");
@@ -117,7 +187,7 @@ internal sealed partial class WindowTests
 
     private async Task TaskTimeAsync(bool reduced)
     {
-        var time = window.PickTimeAsync(new TimeOnly(9, 0), fullDay: !reduced);
+        var time = new MaterialPickers(window, window).PickTimeAsync(new TimeOnly(9, 0), fullDay: !reduced);
         await UntilAsync(() => Lookup<Border>("PageDialogSurface") is { Bounds.Height: > 0, Opacity: > .99 }, "clock open");
         var hand = Find<Line>("TaskClockHand");
         var frames = new List<Point>();
@@ -125,6 +195,7 @@ internal sealed partial class WindowTests
         static bool CloseTo(Point value, Point target) => double.Hypot(value.X - target.X, value.Y - target.Y) < .1;
         bool Near(Point target) => CloseTo(hand.EndPoint, target);
         Check(Near(new Point(22, 126)), "clock positioned at nine");
+        var staleHour = Find<Button>("TaskClock3");
         if (reduced) Click("TaskPm");
         void Tap(Point local)
         {
@@ -148,6 +219,8 @@ internal sealed partial class WindowTests
                 "hour tap visits inner ring before moving to minutes");
         }
         await UntilAsync(() => Lookup<Button>("TaskClock3") == null, "hour labels leave the dial");
+        staleHour.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Find<Button>("TaskTimeMinute").Content?.ToString() == "00", "retired hour ticks cannot write minutes");
         frames.Clear();
         if (reduced) Click("TaskClock15");
         else Tap(new Point(230, 126));
@@ -163,7 +236,9 @@ internal sealed partial class WindowTests
             Check(Near(before), "interrupting a switch continues from the current angle and radius");
             await UntilAsync(() => Near(new Point(230, 126)), "interrupted switch returns to minutes");
         }
+        var lateMinute = Find<Button>("TaskClock30");
         Click("SaveTaskField");
+        lateMinute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(await time == new TimeOnly(15, 15), "12-hour PM and 24-hour inner ring map to the same result");
     }
 }

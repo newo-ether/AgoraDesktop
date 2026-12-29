@@ -39,26 +39,6 @@ public partial class MainWindow
         }
     }
 
-    private async Task<bool> ShowFieldDialogAsync(string title, Control field, Func<bool>? valid = null, string action = "OK",
-        double preferredWidth = 480, double preferredHeight = double.NaN)
-    {
-        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion) { PreferredWidth = preferredWidth };
-        dialog.Surface.Height = preferredHeight;
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelTaskField");
-        var save = MaterialControls.DialogAction(action, "SaveTaskField");
-        void Validate() => save.IsEnabled = valid?.Invoke() ?? true;
-        field.AddHandler(TextBox.TextChangedEvent, (_, _) => Validate());
-        field.AddHandler(ToggleButton.IsCheckedChangedEvent, (_, _) => Validate());
-        field.AddHandler(Button.ClickEvent, (_, _) => Validate(), handledEventsToo: true);
-        Validate();
-        cancel.Click += (_, _) => dialog.Dismiss();
-        save.Click += (_, _) => { Validate(); if (save.IsEnabled) dialog.Dismiss("save"); };
-        dialog.Section.Children.Add(field);
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save);
-        dialog.Section.Children.Add(dialog.Footer);
-        return await OpenPageDialogAsync(dialog, field is TextBox ? field : dialog) == "save";
-    }
-
     private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string action, string cancelText,
         Func<WebPageDialog, Control, Task<string?>>? present = null)
     {

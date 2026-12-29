@@ -51,7 +51,7 @@ public partial class MainWindow
             if (failure.Key != "loop:" + _conversationId || failure == _shownLoopFailure) return;
             _shownLoopFailure = failure;
         }
-        Notice(UiText.Get("Automation") + " · " + AutomationFailureLabel(failure));
+        Notice(UiText.Get("Automation") + " · " + TaskPresentation.AutomationFailureLabel(failure));
     });
 
     private void LoopChanged(string id) => Dispatcher.UIThread.Post(() =>

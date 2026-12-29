@@ -8,7 +8,7 @@ namespace AgoraDesktop;
 internal sealed class TaskEditorDraft
 {
     private sealed record Snapshot(string Name, string Prompt, string Model, string? PromptId,
-        string LegacyPrompt, string Cron, DateOnly Date, TimeOnly Time, bool Enabled);
+        string LegacyPrompt, string Cron, DateOnly Date, TimeOnly Time, bool Enabled, bool OneShot);
 
     private ScheduledAgentTask? persisted;
     private Snapshot baseline;
@@ -38,11 +38,12 @@ internal sealed class TaskEditorDraft
     }
 
     private Snapshot Capture(string? name) => new(name?.Trim() ?? "", Prompt, Model, PromptId,
-        LegacyPrompt, Schedule.Cron, Schedule.Date, Schedule.Time, Schedule.Enabled);
+        LegacyPrompt, Schedule.Cron, Schedule.Date, Schedule.Time, Schedule.Enabled,
+        Schedule.Mode == TaskScheduleDraft.Repeat.Once);
 
     public bool HasChanges(string? name) => baseline != Capture(name);
 
-    public void Save(AutomationStore store, string? name)
+    public ScheduledAgentTask Save(AutomationStore store, string? name)
     {
         var next = Capture(name);
         var task = new ScheduledAgentTask(Id, next.Name, next.Prompt, next.Cron, Schedule.RunAt, next.Model,
@@ -50,5 +51,6 @@ internal sealed class TaskEditorDraft
             SystemPromptId: next.PromptId);
         persisted = store.SaveTaskEdit(persisted, task, DateTimeOffset.UtcNow);
         baseline = next;
+        return persisted;
     }
 }

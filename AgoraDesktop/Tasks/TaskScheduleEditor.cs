@@ -8,40 +8,28 @@ using Avalonia.Media;
 using Page = AgoraDesktop.DesktopSettingsPage;
 using Repeat = AgoraDesktop.TaskScheduleDraft.Repeat;
 using static AgoraDesktop.UiText;
+using static AgoraDesktop.TaskPresentation;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class TaskScheduleEditor(ISettingsSurface surface, TaskDialogs dialogs, MaterialPickers pickers)
 {
-    // Repeat rules use Gregorian dates. Keep the user's regional formatting when
-    // it matches the chosen UI language, including their preferred hour cycle.
-    internal static CultureInfo TaskCalendarCulture()
-    {
-        var culture = CultureInfo.CurrentCulture;
-        if (UiText.Selection != "system" && culture.Name != UiText.Language &&
-            !culture.Name.StartsWith(UiText.Language + "-", StringComparison.OrdinalIgnoreCase))
-            culture = CultureInfo.GetCultureInfo(UiText.Language);
-        if (culture.DateTimeFormat.Calendar is GregorianCalendar) return culture;
-        if (culture.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault() is not { } calendar)
-            return CultureInfo.InvariantCulture;
-        var gregorian = (CultureInfo)culture.Clone();
-        gregorian.DateTimeFormat.Calendar = calendar;
-        return gregorian;
-    }
-
-    private Control TaskScheduleEditor(TaskScheduleDraft draft, Func<bool> current, Action<bool> validate)
+    internal Control BuildSchedule(TaskScheduleDraft draft, Func<bool> current, Action<bool> validate)
     {
         var host = new StackPanel();
-        var culture = TaskCalendarCulture();
+        var culture = MaterialPickers.TaskCalendarCulture();
         bool fullDay = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H');
         void Build()
         {
             Button? repeat = null;
             bool Current() => current() && repeat is { IsLoaded: true };
             repeat = Page.Row("TaskRepeat", Get("Repeat"), draft.Label, RoundedIcons.Repeat, () =>
-                OpenMessageMenu(repeat!, Enum.GetValues<Repeat>().Select(mode =>
+            {
+                if (!Current()) return;
+                surface.ShowMenu(repeat!, Enum.GetValues<Repeat>().Select(mode =>
                     new WebMenuItem("TaskRepeat" + mode, Get(mode == Repeat.Custom ? "Custom (cron)" : mode.ToString()),
-                        "", () => { if (Current()) { draft.Select(mode); Build(); } }, Selected: draft.Mode == mode))), compactLabels: false);
+                        "", () => { if (Current()) { draft.Select(mode); Build(); } }, Selected: draft.Mode == mode)));
+            }, compactLabels: false);
             var rows = new System.Collections.Generic.List<Control> { repeat };
             var error = new TextBlock { Text = Get("Invalid cron expression"), FontSize = 11, LineHeight = 16, Margin = new Thickness(0, 6, 0, 0) };
             error.Bind(TextBlock.ForegroundProperty, error.GetResourceObservable("Error"));
@@ -49,6 +37,8 @@ public partial class MainWindow
                 () => draft.Enabled, () => { if (Current()) draft.Enabled = !draft.Enabled; });
             var nextText = ((Grid)toggle.Content!).Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().Last();
             TextBox? cronInput = null;
+            IDisposable? colorBinding = null;
+            bool? wasPast = null;
             void Validate()
             {
                 bool invalid = false;
@@ -61,7 +51,12 @@ public partial class MainWindow
                 nextText.Text = !draft.Configured ? Get("Pick a schedule first.") :
                     past ? Get("That time has already passed.") :
                     next is { } time ? TaskString("Next run: %1$s", TaskDate(time)) : Get("Off means the task only runs when you tap Run now.");
-                nextText.Bind(TextBlock.ForegroundProperty, nextText.GetResourceObservable(past ? "Error" : "Muted"));
+                if (wasPast != past)
+                {
+                    colorBinding?.Dispose();
+                    colorBinding = nextText.Bind(TextBlock.ForegroundProperty, nextText.GetResourceObservable(past ? "Error" : "Muted"));
+                    wasPast = past;
+                }
                 toggle.IsEnabled = draft.Configured && !invalid && (draft.Enabled || (next is not null && !past));
                 validate(!invalid && (!draft.Enabled || (next is not null && !past)));
             }
@@ -82,19 +77,19 @@ public partial class MainWindow
                     if (!Current()) return;
                     if (week)
                     {
-                        if (await TaskWeekdaysAsync(draft.Days) is not { } days || !Current()) return;
+                        if (await dialogs.TaskWeekdaysAsync(draft.Days) is not { } days || !Current()) return;
                         draft.Days = days;
                     }
                     else if (month)
                     {
-                        var days = Enumerable.Range(1, 31).Select(day => new TaskOption(day.ToString(), Get("Day %1$d").Replace("%1$d", day.ToString())));
-                        if (await TaskOptionsAsync("Day of Month", days, draft.Date.Day.ToString()) is not { } picked || !Current()) return;
+                        var days = Enumerable.Range(1, 31).Select(day => new TaskDialogs.TaskOption(day.ToString(), Get("Day %1$d").Replace("%1$d", day.ToString())));
+                        if (await dialogs.TaskOptionsAsync("Day of Month", days, draft.Date.Day.ToString()) is not { } picked || !Current()) return;
                         draft.Date = new DateOnly(2000, 1, int.Parse(picked));
                     }
                     else
                     {
                         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.Now, draft.Zone).DateTime);
-                        if (await PickDateAsync(draft.Date, draft.Mode == Repeat.Yearly, today) is not { } date || !Current()) return;
+                        if (await pickers.PickDateAsync(draft.Date, draft.Mode == Repeat.Yearly, today) is not { } date || !Current()) return;
                         draft.Date = date;
                     }
                     Build();
@@ -114,7 +109,7 @@ public partial class MainWindow
                 rows.Add(Page.Row("TaskAt", Get("At"), draft.Time.ToString(fullDay ? "HH:mm" : "h:mm tt", culture), RoundedIcons.Schedule, async () =>
                 {
                     if (!Current()) return;
-                    if (await PickTimeAsync(draft.Time, fullDay) is not { } time || !Current()) return;
+                    if (await pickers.PickTimeAsync(draft.Time, fullDay) is not { } time || !Current()) return;
                     draft.Time = time;
                     draft.Select(draft.Mode);
                     Build();

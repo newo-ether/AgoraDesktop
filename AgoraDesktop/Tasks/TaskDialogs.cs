@@ -13,15 +13,15 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class TaskDialogs(ISettingsSurface surface, MaterialPickers pickers)
 {
-    private sealed record TaskOption(string Id, string Label, string? Description = null);
+    internal sealed record TaskOption(string Id, string Label, string? Description = null);
 
-    private async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string selected, bool confirm = false)
+    internal async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string selected)
     {
-        var dialog = new WebPageDialog(Get(title), ReducedMotion);
+        var dialog = new WebPageDialog(Get(title), surface.ReducedMotion);
         var list = new StackPanel();
-        var viewport = new ScrollViewer { Content = list, MaxHeight = Math.Max(120, ClientSize.Height - 260),
+        var viewport = new ScrollViewer { Content = list, MaxHeight = Math.Max(120, surface.ClientHeight - 260),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Button? focus = null;
         foreach (var option in options)
@@ -40,26 +40,20 @@ public partial class MainWindow
             {
                 selected = option.Id;
                 radio.IsChecked = true;
-                if (!confirm) dialog.Dismiss(option.Id);
+                dialog.Dismiss(option.Id);
             };
             radio.IsCheckedChanged += (_, _) => caption.FontWeight = radio.IsChecked == true ? FontWeight.Bold : FontWeight.Normal;
             list.Children.Add(row);
         }
         dialog.Section.Children.Add(viewport);
-        var cancel = MaterialControls.DialogAction(confirm ? "Cancel" : "Close", "CloseTaskChoice");
+        var cancel = MaterialControls.DialogAction("Close", "CloseTaskChoice");
         cancel.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(cancel);
-        if (confirm)
-        {
-            var save = MaterialControls.DialogAction("Save", "SaveTaskChoice");
-            save.Click += (_, _) => dialog.Dismiss(selected);
-            dialog.Footer.Children.Add(save);
-        }
         dialog.Section.Children.Add(dialog.Footer);
-        return await OpenPageDialogAsync(dialog, focus ?? cancel);
+        return await surface.ShowAsync(dialog, focus ?? cancel);
     }
 
-    private async Task<int[]?> TaskWeekdaysAsync(int[] selected)
+    internal async Task<int[]?> TaskWeekdaysAsync(int[] selected)
     {
         var list = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = CultureInfo.CurrentCulture.DateTimeFormat.DayNames;
@@ -70,8 +64,24 @@ public partial class MainWindow
             list.Children.Add(check);
         }
         int[] Days() => list.Children.OfType<CheckBox>().Where(box => box.IsChecked == true).Select(box => (int)box.Tag!).ToArray();
-        var scroll = new ScrollViewer { MaxHeight = Math.Max(120, ClientSize.Height - 260), Content = list,
+        var scroll = new ScrollViewer { MaxHeight = Math.Max(120, surface.ClientHeight - 260), Content = list,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        return await ShowFieldDialogAsync("Days of Week", scroll, () => Days().Length > 0) ? Days() : null;
+        int[]? chosen = null;
+        return await pickers.ShowFieldDialogAsync("Days of Week", scroll,
+            () => chosen = Days(), () => Days().Length > 0) ? chosen : null;
+    }
+
+    internal static SettingsConfirmation Confirm(bool reduced, string title, string message, string action, string cancelText)
+    {
+        var dialog = new WebPageDialog(Get(title), reduced);
+        dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
+        var cancel = MaterialControls.DialogAction(cancelText, "CancelTaskAction");
+        var confirm = MaterialControls.DialogAction(action, "ConfirmTaskAction");
+        confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
+        cancel.Click += (_, _) => dialog.Dismiss();
+        confirm.Click += (_, _) => dialog.Dismiss("confirmed");
+        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm);
+        dialog.Section.Children.Add(dialog.Footer);
+        return new(dialog, cancel, "confirmed");
     }
 }

@@ -57,7 +57,7 @@ public partial class MainWindow
                 choice.IsCheckedChanged += (_, _) => { if (choice.IsChecked == true) selected = id; };
                 options.Children.Add(choice);
             }
-            Add(null, TaskString("Global Default (%1$s)", prompts.FirstOrDefault(item => item.Id == active)?.Title ?? Get("No system prompt")));
+            Add(null, Get("Global Default (%1$s)").Replace("%1$s", prompts.FirstOrDefault(item => item.Id == active)?.Title ?? Get("No system prompt")));
             foreach (var item in prompts) Add(item.Id, item.Title);
             dialog.Section.Children.Add(viewport);
             var cancel = MaterialControls.DialogAction("Cancel", "CancelSystemPrompt");
