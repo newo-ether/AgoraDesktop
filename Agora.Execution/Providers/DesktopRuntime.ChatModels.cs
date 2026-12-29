@@ -30,10 +30,13 @@ public sealed partial class DesktopRuntime
         {
             lock (automationGate)
             {
-                if (Catalog(ProviderRoot()).Resolve(model, qualified: true) is null)
+                var root = ProviderRoot();
+                if (Catalog(root).Resolve(model, qualified: true) is not { } config)
                     throw new InvalidOperationException("This model is no longer available.");
+                var selection = new TaskProviderMap(root).Select(model.Prefixed);
                 Store.SetConversationModel(conversation.Id, conversation.ModelId, model.Prefixed,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                bindings.Select(conversation.Id, selection, config);
                 return true;
             }
         });

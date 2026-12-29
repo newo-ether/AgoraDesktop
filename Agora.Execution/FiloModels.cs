@@ -91,8 +91,10 @@ public sealed partial class DesktopRuntime
         {
             lock (automationGate)
             {
-                var config = Catalog(ProviderRoot()).Resolve(model, qualified: true) ?? throw new InvalidOperationException();
+                var root = ProviderRoot();
+                var config = Catalog(root).Resolve(model, qualified: true) ?? throw new InvalidOperationException();
                 bool selecting = command.TryGetProperty("model", out _);
+                var selection = selecting ? new TaskProviderMap(root).Select(model.Prefixed) : default;
                 if (command.TryGetProperty("composer", out _) && selecting)
                     throw new InvalidOperationException("Select the model before changing conversation controls.");
                 var (patch, prompt) = FiloControlPatch(chat.Id, config, command, draft: false);
@@ -100,6 +102,7 @@ public sealed partial class DesktopRuntime
                 Store.PatchConversationSettings(chat.Id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     requireIdle: patch.ContainsKey("contextWindow"), expected: chat, model: selecting ? model.Prefixed : null,
                     systemPromptId: prompt);
+                if (selecting) bindings.Select(chat.Id, selection, config);
             }
             return true;
         });

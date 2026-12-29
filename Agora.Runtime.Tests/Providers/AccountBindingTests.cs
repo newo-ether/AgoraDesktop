@@ -101,6 +101,7 @@ public sealed class AccountBindingTests
         await Assert.ThrowsAsync<OAuthException>(() => original.ResolveHeadersAsync(Ct));
         Assert.Equal("example-deepseek", (await current.ResolveHeadersAsync(Ct))[DeepSeekAccount.TokenHeader]);
         await runtime.DisposeAsync();
+        Assert.Null(runtime.ActiveConfiguration);
         Assert.False(await current.ReauthorizeAsync(Ct));
         await Assert.ThrowsAsync<OAuthException>(() => current.ResolveHeadersAsync(Ct));
     }

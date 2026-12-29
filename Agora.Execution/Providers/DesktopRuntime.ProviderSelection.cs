@@ -14,7 +14,7 @@ public sealed partial class DesktopRuntime
     private readonly ProviderBindings bindings = new();
     public OpenAiChatConfiguration? ActiveConfiguration
     {
-        get { lock (automationGate) return bindings.Active; }
+        get { lock (automationGate) return Volatile.Read(ref exiting) == 0 ? bindings.Active : null; }
     }
 
     private static void PruneModels(JsonObject root, DesktopProviderInfo provider)

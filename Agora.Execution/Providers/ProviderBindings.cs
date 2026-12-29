@@ -1,3 +1,5 @@
+using Agora.Storage;
+
 namespace Agora.Execution;
 
 // All operations run under automationGate. Scheduled work can only use a
@@ -11,9 +13,42 @@ internal sealed class ProviderBindings
     }
 
     private Dictionary<string, Slot> slots = new(StringComparer.Ordinal);
-    internal OpenAiChatConfiguration? Active { get; private set; }
+    private OpenAiChatConfiguration? activeConfiguration;
+    internal OpenAiChatConfiguration? Active => Available(activeConfiguration);
 
-    internal OpenAiChatConfiguration? ForAutomation(string model) => slots.GetValueOrDefault(model).Configuration;
+    private static OpenAiChatConfiguration? Available(OpenAiChatConfiguration? config) =>
+        config?.AccountTransport?.Current?.Invoke() == false ? null : config;
+
+    internal OpenAiChatConfiguration? ForAutomation(string model) => Available(slots.GetValueOrDefault(model).Configuration);
+
+    // Startup disables all loops. Their authority exists only for the live
+    // conversation and changes on an explicit selection, even of the same ID.
+    private sealed record LoopTarget(TaskModelSelection Selection, Uri? Endpoint, Func<bool>? Current);
+    private readonly Dictionary<string, LoopTarget> loops = new(StringComparer.Ordinal);
+
+    internal void StartLoop(string conversation, TaskModelSelection selection)
+    {
+        var config = ForAutomation(selection.Model);
+        loops[conversation] = new(selection, config?.Endpoint, config?.AccountTransport?.Current);
+    }
+
+    internal void Select(string conversation, TaskModelSelection selection, OpenAiChatConfiguration config)
+    {
+        Track(config.CatalogProvider!, config);
+        if (loops.ContainsKey(conversation))
+            loops[conversation] = new(selection, config.Endpoint, config.AccountTransport?.Current);
+    }
+
+    internal void StopLoop(string conversation) => loops.Remove(conversation);
+
+    internal OpenAiChatConfiguration? ForLoop(string conversation, string? model, TaskProviderMap providers)
+    {
+        if (!loops.TryGetValue(conversation, out var target) || target.Current?.Invoke() == false ||
+            providers.Resolve(target.Selection) is not { } resolved ||
+            model != target.Selection.Model && model != resolved) return null;
+        var config = ForAutomation(resolved);
+        return target.Endpoint == null || config?.Endpoint == target.Endpoint ? config : null;
+    }
 
     internal void Register(OpenAiChatConfiguration configuration)
     {
@@ -24,7 +59,7 @@ internal sealed class ProviderBindings
     internal void Activate(string provider, OpenAiChatConfiguration configuration)
     {
         slots[configuration.Model] = new(provider, null, configuration);
-        Active = configuration;
+        activeConfiguration = configuration;
     }
 
     internal void Track(string provider, OpenAiChatConfiguration configuration) =>
@@ -46,7 +81,7 @@ internal sealed class ProviderBindings
 
     internal void RevokeCatalog()
     {
-        Active = null;
+        activeConfiguration = null;
         foreach (var (model, slot) in slots)
             if (!slot.External) slots[model] = default;
     }
@@ -76,6 +111,6 @@ internal sealed class ProviderBindings
         var active = activeProvider != null && activeModel != null ? Resolve(activeProvider, activeModel, false) : null;
         if (active != null) next[active.Model] = new(activeProvider, null, active);
         slots = next;
-        Active = active;
+        activeConfiguration = active;
     }
 }

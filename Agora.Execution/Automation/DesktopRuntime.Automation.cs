@@ -113,16 +113,38 @@ public sealed partial class DesktopRuntime
 
     public event Action<string>? LoopChanged;
 
-    public ConversationLoop StartLoop(string conversationId, int intervalSeconds, int maxCycles = 10, string? prompt = null)
+    public ConversationLoop StartLoop(string conversationId, int intervalSeconds, int maxCycles = 10, string? prompt = null) =>
+        StartLoop(conversationId, intervalSeconds, maxCycles, prompt, null, null);
+
+    private ConversationLoop StartLoop(string conversationId, int intervalSeconds, int maxCycles, string? prompt,
+        TaskProviderMap? offered, OpenAiChatConfiguration? source)
     {
-        if (Store.ReadSnapshot(conversationId) is null) throw new InvalidOperationException("Conversation is missing.");
-        var loop = Automation.StartLoop(conversationId, intervalSeconds, maxCycles, prompt, automationClock.GetUtcNow());
+        ConversationLoop loop;
+        lock (automationGate)
+        {
+            var chat = Store.ReadSnapshot(conversationId)?.Conversation ?? throw new InvalidOperationException("Conversation is missing.");
+            var providers = Automation.TaskProviders;
+            var selection = providers.Select(chat.ModelId ?? "");
+            if (source != null)
+            {
+                if (offered!.Select(source.Model) != selection || source.AccountTransport?.Current?.Invoke() == false ||
+                    source.CatalogProvider != null && bindings.ForAutomation(source.Model)?.Endpoint != source.Endpoint)
+                    throw new InvalidOperationException("The selected provider changed.");
+                bindings.Register(source);
+            }
+            loop = Automation.StartLoop(conversationId, intervalSeconds, maxCycles, prompt, automationClock.GetUtcNow());
+            bindings.StartLoop(conversationId, selection);
+        }
         LoopChanged?.Invoke(conversationId);
         return loop;
     }
     public void StopLoop(string conversationId)
     {
-        Automation.StopLoop(conversationId);
+        lock (automationGate)
+        {
+            Automation.StopLoop(conversationId);
+            bindings.StopLoop(conversationId);
+        }
         LoopChanged?.Invoke(conversationId);
     }
 
@@ -232,10 +254,15 @@ public sealed partial class DesktopRuntime
             var graph = Store.ReadSnapshot(loop.ConversationId);
             if (graph is null) { StopLoop(loop.ConversationId); return null; }
             OpenAiChatConfiguration? configuration;
-            lock (automationGate) configuration = bindings.ForAutomation(graph.Conversation.ModelId ?? "");
-            if (configuration is null) return null;
-            var claimed = Automation.ClaimLoop(loop, now);
-            if (claimed is null) return null;
+            ConversationLoop? claimed;
+            lock (automationGate)
+            {
+                configuration = bindings.ForLoop(loop.ConversationId, graph.Conversation.ModelId, Automation.TaskProviders);
+                if (configuration is null) return null;
+                claimed = Automation.ClaimLoop(loop, now);
+                if (claimed is null) return null;
+                if (!claimed.Active) bindings.StopLoop(loop.ConversationId);
+            }
             try
             {
                 LoopChanged?.Invoke(loop.ConversationId);

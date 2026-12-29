@@ -49,10 +49,9 @@ public sealed partial class DesktopRuntime
             """{"type":"object","properties":{"interval_seconds":{"type":"integer","minimum":10,"maximum":604800},"max_cycles":{"type":"integer","minimum":1,"maximum":100},"prompt":{"type":"string"}},"required":["interval_seconds"],"additionalProperties":false}""",
             args =>
             {
-                RegisterAutomationProvider(configuration);
                 return Task.FromResult<object>(StartLoop(conversation, args.GetProperty("interval_seconds").GetInt32(),
                     args.TryGetProperty("max_cycles", out var maximum) ? maximum.GetInt32() : 10,
-                    args.TryGetProperty("prompt", out var prompt) ? prompt.GetString() : null));
+                    args.TryGetProperty("prompt", out var prompt) ? prompt.GetString() : null, providers, configuration));
             });
         yield return Tool("loop_stop", "Stop future timer cycles without cancelling a generation already in flight.",
             """{"type":"object","properties":{},"additionalProperties":false}""",

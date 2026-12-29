@@ -80,7 +80,8 @@ internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<Des
                     binding.ReauthorizeAsync,
                     IsChatGptAccount: isChatGpt,
                     RetryRateLimit: !isChatGpt,
-                    IsOpenCodeAccount: provider.Name == OpenCodeAccount.ProviderDisplayName)
+                    IsOpenCodeAccount: provider.Name == OpenCodeAccount.ProviderDisplayName,
+                    Current: () => binding.Current)
             };
         }
         if (!TryKey(provider.Name, out var key)) return null;
