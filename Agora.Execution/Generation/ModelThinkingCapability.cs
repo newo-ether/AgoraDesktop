@@ -334,7 +334,8 @@ public static partial class ModelThinkingCapabilities
             return Gpt6SolLuna;
         if (MatchesAnySnapshot(model, "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1"))
             return Anthropic with { CanDisableThinking = false, SupportsThinkingBudget = false };
-        if (MatchesSnapshot(model, "claude-haiku-5-5"))
+        if (MatchesAnySnapshot(model, "claude-opus-4-7", "claude-opus-4-8", "claude-haiku-5-5",
+            "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2"))
             return Anthropic with { SupportsThinkingBudget = false };
         if (MatchesAnySnapshot(model, "gemini-4-neon", "gemini-4-hydrogen"))
             return Gemini with { CanDisableThinking = false, SupportedEfforts = ["low", "medium", "high", "xhigh"], SupportsThinkingBudget = false };
@@ -342,7 +343,9 @@ public static partial class ModelThinkingCapabilities
             return Gemini with { CanDisableThinking = false, SupportedEfforts = ["minimal", "low", "medium", "high", "xhigh"], SupportsThinkingBudget = false };
         if (MatchesAnySnapshot(model, "gemini-4-carbon", "gemini-4-argon") || MatchesSnapshot(model, "gemini-3-8-flash"))
             return Gemini with { CanDisableThinking = false, SupportedEfforts = ["low", "medium", "high"], SupportsThinkingBudget = false };
-        if (MatchesAnySnapshot(model, "gemini-3-6-flash", "gemini-3-5-flash", "gemini-3-5-flash-lite"))
+        if (MatchesAnySnapshot(model, "gemini-3-pro", "gemini-3-pro-preview", "gemini-3-1-pro", "gemini-3-1-pro-preview",
+            "gemini-3-flash", "gemini-3-flash-preview", "gemini-3-1-flash-lite", "gemini-3-1-flash-lite-preview",
+            "gemini-3-7-flash", "gemini-3-6-flash", "gemini-3-5-flash", "gemini-3-5-flash-lite"))
             return Gemini with { CanDisableThinking = false, SupportsThinkingBudget = false };
         if (MatchesSnapshot(model, "grok-4-7") || MatchesSnapshot(model, "grok-4-6"))
             return Gpt6Astra with { SupportedEfforts = ["low", "medium", "high", "xhigh"] };
@@ -379,6 +382,8 @@ public static partial class ModelThinkingCapabilities
 
     private static ModelThinkingCapability QwenCapability(string model)
     {
+        if (MatchesAnySnapshot(model, "qwen4-max", "qwen4-35b-a3b"))
+            return Qwen38Effort with { SupportedEfforts = ["low", "high", "xhigh"], MaxBudgetTokens = null };
         if (model is "qwen3.8-max" or "qwen3.8-flash" or "qwen3.8-27b" or "qwen3.8-2.4t-a95b" ||
             model.StartsWith("qwen3.8-max-", StringComparison.Ordinal) || model.StartsWith("qwen3.8-flash-", StringComparison.Ordinal))
             return Qwen38Effort;

@@ -10,6 +10,28 @@ namespace Agora.Runtime.Tests;
 public sealed class ThinkingSettingsTests
 {
     [Theory]
+    [InlineData(ThinkingProviderFamily.Anthropic, "claude-opus-4-7-20260416", false)]
+    [InlineData(ThinkingProviderFamily.Anthropic, "anthropic/claude-opus-4.8", false)]
+    [InlineData(ThinkingProviderFamily.Anthropic, "claude-fable-5.2", false)]
+    [InlineData(ThinkingProviderFamily.Anthropic, "claude-opus-4-6", true)]
+    [InlineData(ThinkingProviderFamily.Gemini, "models/gemini-3.1-pro-preview", false)]
+    [InlineData(ThinkingProviderFamily.Gemini, "gemini-3-flash", false)]
+    [InlineData(ThinkingProviderFamily.Gemini, "gemini-3.7-flash", false)]
+    [InlineData(ThinkingProviderFamily.Gemini, "gemini-2.5-flash", true)]
+    public void BudgetSupportFollowsModelGeneration(ThinkingProviderFamily family, string id, bool supported) =>
+        Assert.Equal(supported, ModelThinkingCapabilities.ForModel(family, id).SupportsThinkingBudget);
+
+    [Fact]
+    public void DashScopeQwen4DoesNotCombineEffortAndNumericBudget()
+    {
+        var qwen = ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.Qwen, "qwen4-max");
+        Assert.Equal(new[] { "low", "high", "xhigh" }, qwen.SupportedEfforts);
+        var resolved = ThinkingResolution.Resolve(qwen, true, "high", true, 65536);
+        Assert.Equal(65536, resolved.BudgetTokens);
+        Assert.Null(resolved.Effort);
+    }
+
+    [Theory]
     [InlineData("kimi/kimi-k3")]
     [InlineData("Kimi-K3.1-Pro")]
     [InlineData("deepseek-v4.1-flash")]
