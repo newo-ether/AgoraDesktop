@@ -6,6 +6,27 @@ namespace Agora.Runtime.Tests;
 public sealed class InstructionEditorSaveTests
 {
     [Fact]
+    public void DeleteRequiresTheBodyDescriptionAndRevisionShownWhenConfirming()
+    {
+        var store = new InstructionFileStore(DesktopRuntimeTests.Paths().Root, "meta.json");
+        store.Create("target", "body", "one");
+        var before = store.ReadFile("target");
+        store.Save(before, before with { Description = "two" });
+        Assert.Throws<InvalidOperationException>(() => store.Delete(before, store.ModifiedTicks("target")));
+        var current = store.ReadFile("target");
+        Assert.Equal("two", current.Description);
+        var time = store.ModifiedTicks("target");
+        Assert.Throws<InvalidOperationException>(() => store.Delete(current, time - 1));
+        store.Delete("target");
+        store.Create("target", "replacement", "two");
+        Assert.Throws<InvalidOperationException>(() => store.Delete(current, store.ModifiedTicks("target")));
+        Assert.Equal("replacement", store.Read("target"));
+        store.Create("other", "keep", "");
+        store.Delete(store.ReadFile("target"), store.ModifiedTicks("target"));
+        Assert.Equal("other.md", Assert.Single(store.List()).Name);
+    }
+
+    [Fact]
     public void FrozenDraftSavesBodyDescriptionAndRenameAndRejectsStaleEditor()
     {
         var store = new InstructionFileStore(DesktopRuntimeTests.Paths().Root, "meta.json");

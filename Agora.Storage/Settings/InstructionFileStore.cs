@@ -160,7 +160,12 @@ public sealed partial class InstructionFileStore
         CatalogChanged?.Invoke();
         return true;
     }
-    public void Delete(string name)
+    public void Delete(string name) => Delete(name, null, null);
+
+    public void Delete(StoredInstructionFile expected, long modifiedTicks) =>
+        Delete(expected.Name, expected, modifiedTicks);
+
+    private void Delete(string name, StoredInstructionFile? expected, long? modifiedTicks)
     {
         lock (gate)
         {
@@ -168,6 +173,10 @@ public sealed partial class InstructionFileStore
             if (!File.Exists(path)) throw new FileNotFoundException("Instruction file is missing.");
             var descriptions = Descriptions();
             var file = Path.GetFileName(path);
+            if (expected != null && (File.GetLastWriteTimeUtc(path).Ticks != modifiedTicks ||
+                expected.Content != File.ReadAllText(path, Utf8) ||
+                expected.Description != descriptions.GetValueOrDefault(file, "")))
+                throw new InvalidOperationException("The instruction file changed before deletion. Reopen the list and try again.");
             bool removed = descriptions.Remove(file, out var description);
             if (removed) WriteDescriptions(descriptions);
             try { File.Delete(path); }
