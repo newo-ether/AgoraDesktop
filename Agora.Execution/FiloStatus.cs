@@ -34,11 +34,12 @@ internal sealed partial class FiloSession
         return sample;
     }
 
-    private object[] Statuses(IEnumerable<StoredConversation> chats)
+    private object[] Statuses(IEnumerable<StoredConversation> chats, CancellationToken token = default)
     {
         var running = runtime.ReadGeneratingConversations();
         return chats.Select(chat =>
         {
+            token.ThrowIfCancellationRequested();
             var (active, completed) = runtime.Store.ReadRunHeads(chat.Id);
             var prompt = PendingPrompt(chat.Id, active);
             return (object)new

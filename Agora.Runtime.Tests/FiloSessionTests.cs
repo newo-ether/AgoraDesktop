@@ -39,7 +39,7 @@ public sealed class FiloSessionTests
     }
 
     [Fact]
-    public async Task RemoteCatalogHidesOnlyEmptyRowsBeforePaging()
+    public async Task RemoteCatalogHidesPlaceholdersWithoutChangingDirectAccessOrLocalTitles()
     {
         var token = TestContext.Current.CancellationToken;
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
@@ -70,11 +70,97 @@ public sealed class FiloSessionTests
         var saved = runtime.Store.ReadSnapshot("draft-1")!.Conversation;
         runtime.Store.RenameConversation(saved, "New Chat", saved.LastUpdated + 1);
         list = await Catalog();
+        Assert.Empty(list.GetProperty("sessions").EnumerateArray());
+        Assert.Empty(list.GetProperty("statuses").EnumerateArray());
+        Assert.Equal("New Chat", runtime.ReadChatCatalog().Single(row => row.Id == "draft-1").Title);
+        var direct = JsonSerializer.SerializeToElement(await session.DispatchAsync(
+            JsonSerializer.SerializeToElement(new { op = "page", id = "draft-1" }), token), JsonSerializerOptions.Web);
+        Assert.NotEmpty(direct.GetProperty("messages").EnumerateArray());
+        var placeholder = runtime.Store.ReadChatHeader("draft-1")!;
+        runtime.Store.RenameConversation(placeholder, "New Chat design", placeholder.LastUpdated + 1);
+        list = await Catalog();
         var item = Assert.Single(list.GetProperty("sessions").EnumerateArray());
-        Assert.Equal("New Chat", item.GetProperty("title").GetString());
+        Assert.Equal("New Chat design", item.GetProperty("title").GetString());
         Assert.Equal("draft-1", item.GetProperty("id").GetString());
         Assert.Single(list.GetProperty("statuses").EnumerateArray());
         Assert.Equal(51, runtime.ReadChatCatalog().Count);
+    }
+
+    [Fact]
+    public async Task RemoteCatalogPagesOnlyNamedVisibleSessionsAndRealProgress()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var session = new FiloSession(runtime);
+        using (var raw = SqliteStorageSchemaTests.Open(runtime.Paths.Database))
+            SqliteStorageSchemaTests.Sql(raw, """
+                CREATE TEMP TABLE cases(id TEXT, title TEXT, kind TEXT);
+                INSERT INTO cases VALUES
+                    ('raw', ' raw ', 'visible'), ('space', char(9,32,160), 'visible'),
+                    ('english', ' NEW '||char(9)||' cHAT ', 'visible'),
+                    ('zh', '新对话', 'visible'), ('zh-Hant', '新對話', 'visible'),
+                    ('es', 'Nuevo chat', 'visible'), ('fr', 'Nouvelle discussion', 'visible'),
+                    ('de', 'Neuer Chat', 'visible'), ('ru', 'Новый чат', 'visible'),
+                    ('pt', 'Nova conversa', 'visible'), ('ja', '新しいチャット', 'visible'),
+                    ('ko', '새 채팅', 'visible'), ('pl', 'Nowa rozmowa', 'visible'),
+                    ('ar', 'محادثة جديدة', 'visible'), ('vi', 'Trò chuyện mới', 'visible'),
+                    ('tools', 'Tool history', 'protocol'), ('results', 'Result history', 'protocol'),
+                    ('embedded', 'Legacy result', 'protocol'),
+                    ('opening', 'Pending', 'empty'), ('running', 'Working', 'progress'),
+                    ('hidden-live', 'New Chat', 'progress'), ('specific', 'New Chat 2', 'visible'),
+                    ('photo', 'Photo only', 'image'), ('agent', 'Researcher', 'agent');
+                WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<211)
+                INSERT INTO cases SELECT printf('draft%03d',n), 'New Chat', 'visible' FROM ids;
+                WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<57)
+                INSERT INTO cases SELECT printf('z%02d',n),'Title '||n,'visible' FROM ids;
+                INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
+                    SELECT id,title,1,1,0,CASE kind WHEN 'agent' THEN '{"origin":"subagent","parentConversationId":"specific"}'
+                        ELSE '{}' END FROM cases;
+                INSERT INTO runs SELECT 'r-'||id,id,NULL,2,0,1,1,NULL,2,0,NULL,'{}'
+                    FROM cases WHERE kind NOT IN ('empty','progress');
+                INSERT INTO runs SELECT 'r-'||id,id,NULL,0,0,1,CASE WHEN kind='progress' THEN 2 ELSE 1 END,
+                    NULL,NULL,NULL,1,'{}' FROM cases WHERE kind IN ('empty','progress');
+                INSERT INTO messages SELECT CASE id WHEN 'tools' THEN 'tool_1' WHEN 'results' THEN 'result_1'
+                        ELSE 'm-'||id END,id,NULL,'r-'||id,0,NULL,0,4,1,NULL,
+                    CASE WHEN id='embedded' THEN '{"segments":[{"toolResult":null}]}'
+                         WHEN kind='image' THEN '{"images":["private.jpg"]}' ELSE '{"text":"visible"}' END
+                    FROM cases WHERE kind NOT IN ('empty','progress');
+                """);
+        async Task<JsonElement> Catalog(string? cursor) => JsonSerializer.SerializeToElement(await session.DispatchAsync(
+            JsonSerializer.SerializeToElement(new { op = "list", cursor }), token), JsonSerializerOptions.Web);
+        static string[] Ids(JsonElement page, string key) =>
+            page.GetProperty(key).EnumerateArray().Select(item => item.GetProperty("id").GetString()!).ToArray();
+        var first = await Catalog(null);
+        var expected = new[] { "agent", "photo", "running", "specific" }
+            .Concat(Enumerable.Range(1, 57).Select(n => $"z{n:00}")).ToArray();
+        Assert.Equal(expected.Take(50), Ids(first, "sessions"));
+        Assert.Equal(Ids(first, "sessions"), Ids(first, "statuses"));
+        Assert.Equal(expected[50], first.GetProperty("nextCursor").GetString());
+        var last = await Catalog(expected[50]);
+        Assert.Equal(expected.Skip(50), Ids(last, "sessions"));
+        Assert.Equal(Ids(last, "sessions"), Ids(last, "statuses"));
+        Assert.Equal(JsonValueKind.Null, last.GetProperty("nextCursor").ValueKind);
+        var agent = first.GetProperty("sessions")[0];
+        Assert.Equal("specific", agent.GetProperty("parentId").GetString());
+        Assert.Equal("active", first.GetProperty("statuses")[2].GetProperty("status").GetString());
+        Assert.Equal(292, runtime.ReadChatCatalog().Count);
+        Assert.NotNull(runtime.Store.ReadSnapshot("tools"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Catalog("missing"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Catalog("draft002"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Catalog("embedded"));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() =>
+            runtime.ReadRemoteCatalog(51, new(null, new HashSet<string>(), cancelled.Token)));
+
+        using (var raw = SqliteStorageSchemaTests.Open(runtime.Paths.Database))
+            SqliteStorageSchemaTests.Sql(raw, "UPDATE conversations SET title='New Chat'");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Catalog(expected[50]));
+        var hidden = await Catalog(null);
+        Assert.Empty(Ids(hidden, "sessions"));
+        Assert.Empty(Ids(hidden, "statuses"));
+        Assert.Equal(JsonValueKind.Null, hidden.GetProperty("nextCursor").ValueKind);
+        Assert.Equal(292, runtime.ReadChatCatalog().Count);
     }
 
     [Fact]

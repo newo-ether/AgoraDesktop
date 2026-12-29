@@ -47,7 +47,7 @@ Use **Settings → Remote** to select clients and manage Filo. On Linux this is 
 
 Agora Desktop serves existing conversations directly from its running owner. Keep these behaviors when extending the protocol.
 
-- The catalog filters empty drafts before paging. Local drafts and direct lookups stay available.
+- The [Filo session list](README.md#filo-remote-session-acceptance-2026-12-26) filters blank, ID-only and localized New Chat titles before paging. Named sessions need visible content or an active run with recorded progress. Local drafts, direct lookups and subagent navigation stay available.
 - New Chat can preview the model's token budget and the selected prompt without creating a chat, sending a model request or persisting edits. Only prompt IDs and titles are exposed in the picker. A stale selection must be replaceable.
 - Preview and first send use the same native overrides. System prompt inheritance, tool permissions and the selected branch belong to the native runtime.
 - Allow the existing single-message actions. Keep permanent deletion of a whole conversation outside the Remote surface.

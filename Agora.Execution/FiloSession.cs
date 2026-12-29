@@ -32,6 +32,14 @@ internal sealed partial class FiloSession : IDisposable
     private static string? Text(JsonElement element, string key) =>
         element.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
+    // Exact labels from AgoraDesktop/Assets/strings.json. A saved placeholder
+    // can predate a language change, so recognize every supported translation.
+    private static readonly HashSet<string> NewChatTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "New Chat", "新对话", "新對話", "Nuevo chat", "Nouvelle discussion", "Neuer Chat",
+        "Новый чат", "Nova conversa", "新しいチャット", "새 채팅", "Nowa rozmowa", "محادثة جديدة", "Trò chuyện mới"
+    };
+
     private static object Row(StoredConversation row) => new
     {
         row.Id, row.Title, parentId = SqliteConversationStore.AgentParent(row), cwd = "", updatedAt = row.LastUpdated / 1000
@@ -105,12 +113,12 @@ internal sealed partial class FiloSession : IDisposable
         if (op == "list")
         {
             // Only Remote browsing hides drafts. Direct lookups, creation and the local catalog retain them.
-            var rows = runtime.ReadChatCatalog(requireContent: true);
-            var from = string.IsNullOrEmpty(cursor) ? 0 : rows.ToList().FindIndex(row => row.Id == cursor);
-            if (from < 0) throw new InvalidOperationException();
-            var batch = rows.Skip(from).Take(50).ToArray();
-            return new { sessions = batch.Select(Row), statuses = Statuses(batch),
-                nextCursor = from + 50 < rows.Count ? rows[from + 50].Id : null };
+            const int pageSize = 50;
+            var rows = runtime.ReadRemoteCatalog(pageSize + 1, new(cursor, NewChatTitles, token));
+            var batch = rows.Take(pageSize).ToArray();
+            token.ThrowIfCancellationRequested();
+            return new { sessions = batch.Select(Row), statuses = Statuses(batch, token),
+                nextCursor = rows.Count > pageSize ? rows[pageSize].Id : null };
         }
         string id = Text(command, "id") ?? "";
         DurableGraphSnapshot Existing()
