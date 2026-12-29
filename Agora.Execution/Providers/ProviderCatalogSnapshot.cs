@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Agora.Execution;
 
-// One synchronous catalog read under automationGate. Never retain this cache past
+// One synchronous catalog read. Never retain this cache past
 // the operation: a different login or key must be observed on the next read.
 internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<DesktopProviderInfo> providers,
     Func<string, string?> readKey, Func<string, DesktopRuntime.AccountBinding?> bindAccount)
@@ -37,6 +37,8 @@ internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<Des
         if (!accounts.TryGetValue(name, out var account)) accounts[name] = account = bindAccount(name);
         return account;
     }
+
+    internal bool AccountsCurrent => accounts.All(pair => pair.Value?.Current ?? (bindAccount(pair.Key) == null));
 
     private bool Configured(DesktopProviderInfo provider)
     {

@@ -113,12 +113,16 @@ public sealed partial class DesktopRuntime
 
     public void RenameProvider(string oldName, string newName)
     {
+        DesktopProviderInfo source;
+        long revision;
         lock (automationGate)
         {
             if (oldName == newName || GetProvider(oldName) is not { } provider) return;
-            var (keys, active) = ReadProviderKeyState(oldName);
-            SaveProviderDraft(oldName, provider with { Name = newName }, keys, active);
+            source = provider;
+            revision = providerRevisions.GetValueOrDefault(oldName).Connection;
         }
+        var (keys, active) = ReadProviderKeyState(oldName);
+        ConnectionEdit.Save(this, oldName, source with { Name = newName }, keys, active, expectedRevision: revision);
     }
 
     SettingsDeletion IProviderCatalogEditor.PrepareDeletion(DesktopProviderInfo expected)
@@ -146,27 +150,29 @@ public sealed partial class DesktopRuntime
     {
         if (expected == null && DesktopProviderCatalog.IsAccountProvider(name))
             CancelAccountAction(name);
+        JsonObject before;
+        DesktopProviderInfo? source;
+        long revision;
+        bool Confirmed(DesktopProviderInfo? item) => expected == null || current!() && item != null &&
+            item with { Models = expected.Models } == expected && item.Models.SequenceEqual(expected.Models);
         lock (automationGate)
         {
-            var before = ProviderRoot();
-            var source = Providers(before).FirstOrDefault(item => item.Name == name);
-            var revision = providerRevisions.GetValueOrDefault(name).Connection;
+            before = ProviderRoot();
+            source = Providers(before).FirstOrDefault(item => item.Name == name);
+            revision = providerRevisions.GetValueOrDefault(name).Connection;
             if (expected == null && source == null) return;
-            bool Confirmed(DesktopProviderInfo? item) => expected == null || current!() && item != null &&
-                item with { Models = expected.Models } == expected && item.Models.SequenceEqual(expected.Models);
             SettingsDeletion.Require(Confirmed(source));
-            providerKeys.Commit(Settings, before, name, null, [], null, root =>
-            {
-                var providers = Providers(root);
-                SettingsDeletion.Require(providerRevisions.GetValueOrDefault(name).Connection == revision &&
-                    ConnectionEdit.Matches(root, source!) && Confirmed(providers.FirstOrDefault(p => p.Name == name)));
-                if (expected?.IsAccountProvider == true) CancelAccountAction(name);
-                providers.RemoveAll(p => p.Name == name);
-                WriteProviders(root, providers);
-                MoveReferences(root, name, null);
-            });
-            ProviderEdited(name, null);
         }
+        providerKeys.Commit(Settings, before, name, null, [], null, root =>
+        {
+            var providers = Providers(root);
+            SettingsDeletion.Require(providerRevisions.GetValueOrDefault(name).Connection == revision &&
+                ConnectionEdit.Matches(root, source!) && Confirmed(providers.FirstOrDefault(p => p.Name == name)));
+            if (expected?.IsAccountProvider == true) CancelAccountAction(name);
+            providers.RemoveAll(p => p.Name == name);
+            WriteProviders(root, providers);
+            MoveReferences(root, name, null);
+        }, () => ProviderEdited(name, null));
     }
 
     private static void MoveReferences(JsonObject root, string oldName, string? name)

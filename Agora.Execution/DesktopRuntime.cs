@@ -43,7 +43,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public DesktopRuntime(DesktopDataPaths paths, HttpClient? httpClient = null, TimeProvider? clock = null,
         IProviderKeyVault? providerVault = null)
     {
-        providerKeys = new(providerVault ?? new MemoryProviderKeyVault());
+        providerKeys = new(providerVault ?? new MemoryProviderKeyVault(), automationGate);
         Paths = paths ?? throw new ArgumentNullException(nameof(paths));
         Directory.CreateDirectory(paths.Root);
         Settings = new DesktopSettingsStore(paths);
@@ -271,10 +271,12 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         }
 
         var accounts = accountActions.CloseAsync();
+        var credentials = providerKeys.CloseAsync();
         var imports = Imports.CloseAsync();
         await Drain(StopWebUiAsync).ConfigureAwait(false);
         await Drain(async () => await MarkdownMedia.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(() => accounts).ConfigureAwait(false);
+        await Drain(() => credentials).ConfigureAwait(false);
         await Drain(Backups.StopAsync).ConfigureAwait(false);
         await Drain(() => imports).ConfigureAwait(false);
         await Drain(StopAutomationPumpAsync).ConfigureAwait(false);

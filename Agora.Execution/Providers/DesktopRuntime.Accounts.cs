@@ -95,9 +95,12 @@ public sealed partial class DesktopRuntime
 
     public void CancelAccountAction(string providerName) => accountActions.Cancel(providerName);
 
-    private AccountBinding? BindAccount(string name) =>
-        Volatile.Read(ref exiting) == 0 && GetAccount(name) is IAccountSession { Login: { } login } account
-            ? new(this, account, login, providerRevisions.GetValueOrDefault(name).Connection) : null;
+    private AccountBinding? BindAccount(string name)
+    {
+        lock (automationGate)
+            return Volatile.Read(ref exiting) == 0 && GetAccount(name) is IAccountSession { Login: { } login } account
+                ? new(this, account, login, providerRevisions.GetValueOrDefault(name).Connection) : null;
+    }
 
     IProviderModelSync? IProviderAccounts.CaptureAccountSync(string name, OAuthAccountState expected)
     {

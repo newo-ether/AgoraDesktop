@@ -2,7 +2,7 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-// All operations run under automationGate. Scheduled work can only use a
+// All publication runs under automationGate. Scheduled work can only use a
 // configuration selected in this session. A revoked slot stays reserved so a
 // late tool callback cannot register a previously selected key as an external one.
 internal sealed class ProviderBindings
@@ -86,8 +86,12 @@ internal sealed class ProviderBindings
             if (!slot.External) slots[model] = default;
     }
 
-    internal void Refresh(ProviderCatalogSnapshot catalog, string? activeProvider, string? activeModel)
+    internal Func<bool> PrepareRefresh(ProviderCatalogSnapshot catalog, string? activeProvider, string? activeModel,
+        object publicationGate)
     {
+        Dictionary<string, Slot> observed;
+        lock (publicationGate) observed = new(slots, StringComparer.Ordinal);
+
         OpenAiChatConfiguration? Resolve(string owner, string model, bool qualified)
         {
             try { return catalog.Resolve(new(owner, model), qualified); }
@@ -98,7 +102,7 @@ internal sealed class ProviderBindings
         }
 
         var next = new Dictionary<string, Slot>(StringComparer.Ordinal);
-        foreach (var (model, slot) in slots)
+        foreach (var (model, slot) in observed)
         {
             if (slot.Owner is not { } owner)
             {
@@ -110,7 +114,15 @@ internal sealed class ProviderBindings
         }
         var active = activeProvider != null && activeModel != null ? Resolve(activeProvider, activeModel, false) : null;
         if (active != null) next[active.Model] = new(activeProvider, null, active);
-        slots = next;
-        activeConfiguration = active;
+        // Recheck under the same publication gate. A new automation binding
+        // or account login cannot be overwritten by a delayed keyring lookup.
+        return () =>
+        {
+            if (!catalog.AccountsCurrent || observed.Count != slots.Count ||
+                observed.Any(pair => !slots.TryGetValue(pair.Key, out var current) || current != pair.Value)) return false;
+            slots = next;
+            activeConfiguration = active;
+            return true;
+        };
     }
 }

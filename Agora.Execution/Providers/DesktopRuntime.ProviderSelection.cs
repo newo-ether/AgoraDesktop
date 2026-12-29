@@ -50,23 +50,10 @@ public sealed partial class DesktopRuntime
         RefreshProviderBindings();
     }
 
-    public void RefreshProviderBindings()
-    {
-        lock (automationGate)
-        {
-            try
-            {
-                var root = ProviderRoot();
-                bindings.Refresh(Catalog(root), Text(root, "activeProvider"), Text(root, "activeModel"));
-            }
-            catch
-            {
-                // A damaged settings document cannot authorize another catalog request.
-                bindings.RevokeCatalog();
-                throw;
-            }
-        }
-    }
+    public void RefreshProviderBindings() =>
+        providerKeys.ReadPublished(Settings,
+            root => bindings.PrepareRefresh(Catalog(root), Text(root, "activeProvider"), Text(root, "activeModel"), automationGate),
+            static apply => apply(), bindings.RevokeCatalog);
 
     public Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, HttpClient client,
         CancellationToken cancellationToken = default) => FetchModelsAsync(name, client, null, cancellationToken);
@@ -103,12 +90,20 @@ public sealed partial class DesktopRuntime
                 if (binding is not { Current: true })
                     return new(null, "Provider is not configured.");
             }
-            else
+            revision = providerRevisions.GetValueOrDefault(name);
+        }
+        bool CurrentConnection() => revision == providerRevisions.GetValueOrDefault(name) &&
+            ConnectionEdit.Matches(ProviderRoot(), provider);
+        if (binding == null)
+        {
+            key = GetProviderKey(name);
+            lock (automationGate)
             {
-                key = ActiveKey(root, name);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Volatile.Read(ref exiting) != 0) return new(null, "The request was canceled.");
+                if (!CurrentConnection()) return new(null, "Provider changed during sync. Please sync again.");
                 if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key)) return new(null, "Provider is not configured.");
             }
-            revision = providerRevisions.GetValueOrDefault(name);
         }
         var outcome = binding is not null
             ? await DesktopModelSync.FetchAccountAsync(
@@ -119,13 +114,13 @@ public sealed partial class DesktopRuntime
                 cancellationToken)
             : await DesktopModelSync.FetchAsync(provider, key, client, cancellationToken);
         if (outcome.Models is not { } models) return outcome;
+        cancellationToken.ThrowIfCancellationRequested();
+        var currentKey = binding == null ? GetProviderKey(name) : null;
         lock (automationGate)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (Volatile.Read(ref exiting) != 0) return new(null, "The request was canceled.");
-            var root = ProviderRoot();
-            if (revision != providerRevisions.GetValueOrDefault(name) || !ConnectionEdit.Matches(root, provider) ||
-                (binding is not null ? !binding.Current : ActiveKey(root, name) != key))
+            if (!CurrentConnection() || (binding is not null ? !binding.Current : currentKey != key))
                 return new(null, "Provider changed during sync. Please sync again.");
             SetFetchedModels(name, models, outcome.Capacities);
             return outcome;

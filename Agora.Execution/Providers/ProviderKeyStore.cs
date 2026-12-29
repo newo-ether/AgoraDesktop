@@ -3,15 +3,63 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-// Provider mutations and reads share automationGate. An OS vault callback can
-// re-enter it on the same thread. Expose the published keys until settings commit.
-internal sealed class ProviderKeyStore(IProviderKeyVault vault)
+// Reserve only the provider names being edited. A keyring callback may
+// re-enter from any thread. Expose the published keys until settings commit.
+internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicationGate)
 {
     internal IProviderKeyVault Vault => vault;
     private readonly HashSet<string> editing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> prior = new(StringComparer.OrdinalIgnoreCase);
 
-    private string? Get(string target) => prior.TryGetValue(target, out var old) ? old : vault.Get(target);
+    private object revision = new();
+    private TaskCompletionSource? closing;
+
+    internal Task CloseAsync()
+    {
+        lock (publicationGate)
+        {
+            closing ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (editing.Count == 0) closing.TrySetResult();
+            return closing.Task;
+        }
+    }
+
+    private string? Get(string target)
+    {
+        lock (publicationGate)
+            if (prior.TryGetValue(target, out var old)) return old;
+        return vault.Get(target);
+    }
+
+    // The OS can prompt to unlock a keyring. Read on the caller without
+    // excluding automation and publish only if the entire selection survived.
+    // A replacement key may retain exactly the same settings and key ID.
+    internal T ReadPublished<T>(DesktopSettingsStore settings, Func<JsonObject, T> read,
+        Func<T, bool>? publish = null, Action? revoke = null)
+    {
+        while (true)
+        {
+            object observed;
+            lock (publicationGate) observed = revision;
+            try
+            {
+                string document = settings.Read().Json;
+                var value = read(JsonNode.Parse(document)!.AsObject());
+                lock (publicationGate)
+                {
+                    if (observed != revision || settings.Read().Json != document) continue;
+                    if (publish == null || publish(value)) return value;
+                }
+            }
+            catch
+            {
+                lock (publicationGate)
+                    if (observed == revision) revoke?.Invoke();
+                throw;
+            }
+        }
+    }
+
     private static string? Text(JsonObject root, string key) =>
         root[key] is JsonValue field && field.TryGetValue<string>(out var text) ? text : null;
 
@@ -83,43 +131,64 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault)
     }
 
     internal void Commit(DesktopSettingsStore settings, JsonObject before, string? previous, string? name,
-        IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId, Action<JsonObject> publish)
+        IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId, Action<JsonObject> publish, Action published, Action? validate = null)
     {
-        var names = new[] { previous, name }.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-        SettingsDeletion.Require(!names.Any(editing.Contains));
+        var names = new[] { previous, name }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var catalog = StageKeys(before, previous, name, keys, activeId, changes);
-        SettingsDeletion.Require(!changes.Keys.Any(prior.ContainsKey));
+        var original = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var undo = new Stack<string>();
-        editing.UnionWith(names);
+        bool committed = false;
+        lock (publicationGate)
+        {
+            ObjectDisposedException.ThrowIf(closing != null, this);
+            SettingsDeletion.Require(!names.Any(editing.Contains) && !changes.Keys.Any(prior.ContainsKey));
+            editing.UnionWith(names);
+        }
         try
         {
-            foreach (var target in changes.Keys) prior.Add(target, vault.Get(target));
-            if (name != null && !string.Equals(previous, name, StringComparison.OrdinalIgnoreCase) && Get(name) != null)
+            foreach (var target in changes.Keys) original.Add(target, vault.Get(target));
+            if (name != null && !string.Equals(previous, name, StringComparison.OrdinalIgnoreCase) &&
+                (original.TryGetValue(name, out var existing) ? existing : vault.Get(name)) != null)
                 throw new InvalidOperationException("This name already has saved credentials. Choose a different provider name.");
+
+            // Readers that started before staging must retry. From here through
+            // rollback even a partially written multi-key edit presents old values.
+            lock (publicationGate)
+            {
+                foreach (var pair in original) prior.Add(pair.Key, pair.Value);
+                revision = new();
+                validate?.Invoke();
+            }
             foreach (var (target, value) in changes.OrderBy(pair => pair.Value is null))
             {
-                if (prior[target] == value) continue;
-                SettingsDeletion.Require(vault.Get(target) == prior[target]);
+                if (original[target] == value) continue;
+                SettingsDeletion.Require(vault.Get(target) == original[target]);
                 undo.Push(target);
                 Write(target, value);
             }
             foreach (var (target, value) in changes) SettingsDeletion.Require(vault.Get(target) == value);
 
-            // Only the selected records participate in the compare and swap.
-            // Reapply model/reference changes to the latest settings document.
-            settings.Update(root =>
+            lock (publicationGate)
             {
-                foreach (var owner in names)
-                    SettingsDeletion.Require(JsonNode.DeepEquals(KeyCatalog(before, owner), KeyCatalog(root, owner)));
-                publish(root);
-                if (previous != null) (root["providerKeys"] as JsonObject)?.Remove(previous);
-                if (catalog == null) return;
-                if (root["providerKeys"] is not JsonObject store) root["providerKeys"] = store = new JsonObject();
-                store[name!] = catalog;
-            });
+                // Reapply model/reference changes to the latest settings document.
+                settings.Update(root =>
+                {
+                    foreach (var owner in names)
+                        SettingsDeletion.Require(JsonNode.DeepEquals(KeyCatalog(before, owner), KeyCatalog(root, owner)));
+                    publish(root);
+                    if (previous != null) (root["providerKeys"] as JsonObject)?.Remove(previous);
+                    if (catalog == null) return;
+                    if (root["providerKeys"] is not JsonObject store) root["providerKeys"] = store = new JsonObject();
+                    store[name!] = catalog;
+                });
+                committed = true;
+                foreach (var pair in changes) prior[pair.Key] = pair.Value;
+                revision = new();
+                published();
+            }
         }
-        catch (Exception failure)
+        catch (Exception failure) when (!committed)
         {
             List<Exception> errors = [failure];
             while (undo.TryPop(out var target))
@@ -128,7 +197,7 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault)
                 {
                     // A vault write can throw after taking effect. Never undo a
                     // newer value installed by an independent writer.
-                    if (vault.Get(target) == changes[target]) Write(target, prior[target]);
+                    if (vault.Get(target) == changes[target]) Write(target, original[target]);
                 }
                 catch (Exception rollback) { errors.Add(rollback); }
             }
@@ -139,8 +208,13 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault)
         }
         finally
         {
-            foreach (var target in changes.Keys) prior.Remove(target);
-            editing.ExceptWith(names);
+            lock (publicationGate)
+            {
+                foreach (var target in changes.Keys) prior.Remove(target);
+                editing.ExceptWith(names);
+                revision = new();
+                if (editing.Count == 0) closing?.TrySetResult();
+            }
         }
     }
 

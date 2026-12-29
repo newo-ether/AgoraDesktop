@@ -15,14 +15,14 @@ public sealed partial class DesktopRuntime
     // Read-only. A legacy entry is migrated only when the user commits an edit.
     public (IReadOnlyList<DesktopProviderKeyEntry> Keys, string? ActiveId) ReadProviderKeyState(string name)
     {
-        lock (automationGate) return providerKeys.Read(ProviderRoot(), name);
+        return providerKeys.ReadPublished(Settings, root => providerKeys.Read(root, name));
     }
 
     public IReadOnlyList<DesktopProviderKeyEntry> ReadProviderKeys(string name) => ReadProviderKeyState(name).Keys;
 
     public string? GetProviderKey(string name)
     {
-        lock (automationGate) return ActiveKey(ProviderRoot(), name);
+        return providerKeys.ReadPublished(Settings, root => ActiveKey(root, name));
     }
 
     private string? ActiveKey(JsonObject root, string name) => providerKeys.Active(root, name);
@@ -32,10 +32,13 @@ public sealed partial class DesktopRuntime
 
     public void CommitProviderKeys(string name, IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId)
     {
+        DesktopProviderInfo provider;
+        long revision;
         lock (automationGate)
         {
-            var provider = GetProvider(name) ?? throw new InvalidOperationException("This provider no longer exists.");
-            SaveProviderDraft(name, provider, keys, activeId);
+            provider = GetProvider(name) ?? throw new InvalidOperationException("This provider no longer exists.");
+            revision = providerRevisions.GetValueOrDefault(name).Connection;
         }
+        ConnectionEdit.Save(this, name, provider, keys, activeId, expectedRevision: revision);
     }
 }

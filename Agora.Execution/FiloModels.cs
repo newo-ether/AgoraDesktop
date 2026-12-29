@@ -51,13 +51,9 @@ internal sealed record FiloModelOptions(string[] Efforts, string? Effort, string
 
 public sealed partial class DesktopRuntime
 {
-    internal object FiloModels()
-    {
-        lock (automationGate)
+    internal object FiloModels() =>
+        ReadChatProjection(null, true, (snapshot, catalog) =>
         {
-            var snapshot = Catalog(ProviderRoot());
-            var catalog = snapshot.Chats(null, true);
-            if (catalog.Configuration is { } selected) bindings.Track(catalog.Selected!.Reference.Provider, selected);
             var defaults = ReadThinkingOptions();
             var composerDefaults = ComposerDefaults();
             var settings = Settings.Read().Element;
@@ -83,8 +79,7 @@ public sealed partial class DesktopRuntime
                     })
                 };
             }).ToArray() };
-        }
-    }
+        });
 
     internal Task PatchFiloControlsAsync(StoredConversation chat, DesktopModelReference model, JsonElement command) =>
         Host.OpenConversation(chat.Id).InvokeAsync(() =>

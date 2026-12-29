@@ -14,16 +14,23 @@ public sealed partial class DesktopRuntime
         return new DesktopModelNames(root, Providers(root));
     }
 
-    public ChatModelState ReadChatModels(string? modelId, bool webSelector = false)
-    {
-        lock (automationGate)
+    public ChatModelState ReadChatModels(string? modelId, bool webSelector = false) =>
+        ReadChatProjection(modelId, webSelector, static (_, state) => state);
+
+    private T ReadChatProjection<T>(string? modelId, bool webSelector,
+        Func<ProviderCatalogSnapshot, ChatModelState, T> project) =>
+        providerKeys.ReadPublished(Settings, root =>
         {
-            var result = Catalog(ProviderRoot()).Chats(modelId, webSelector);
-            if (result.Configuration is { } configuration)
-                bindings.Track(result.Selected!.Reference.Provider, configuration);
-            return result;
-        }
-    }
+            var snapshot = Catalog(root);
+            var state = snapshot.Chats(modelId, webSelector);
+            return (snapshot, state, result: project(snapshot, state));
+        }, value =>
+        {
+            if (!value.snapshot.AccountsCurrent) return false;
+            if (value.state.Configuration is { } configuration)
+                bindings.Track(value.state.Selected!.Reference.Provider, configuration);
+            return true;
+        }).result;
 
     public Task SelectConversationModelAsync(StoredConversation conversation, DesktopModelReference model) =>
         Host.OpenConversation(conversation.Id).InvokeAsync(() =>
