@@ -14,7 +14,6 @@ internal sealed class BackupRetentionDialog : WebPageDialog
 {
     private static readonly int[] Presets = [1, 2, 3, 7, 14, 30];
     public TextBox Input { get; }
-    public int? ConfirmedCount { get; private set; }
 
     public static IEnumerable<WebMenuItem> Choices(int current, Action<int> select, Func<Task> custom)
     {
@@ -25,7 +24,7 @@ internal sealed class BackupRetentionDialog : WebPageDialog
             Selected: !Presets.Contains(current));
     }
 
-    public BackupRetentionDialog(int current, bool reduced) : base(UiText.Get("Maximum Backups to Keep"), reduced)
+    public BackupRetentionDialog(int current, bool reduced, Action<int> commit) : base(UiText.Get("Maximum Backups to Keep"), reduced)
     {
         PreferredWidth = 380;
         Heading.TextWrapping = TextWrapping.Wrap;
@@ -55,15 +54,24 @@ internal sealed class BackupRetentionDialog : WebPageDialog
         Input.TextChanging += (_, _) =>
         {
             save.IsEnabled = ReadCount().HasValue;
+            error.Text = UiText.Get("Enter a positive whole number.");
             error.IsVisible = !save.IsEnabled;
         };
         error.IsVisible = false;
         cancel.Click += (_, _) => Dismiss();
         save.Click += (_, _) =>
         {
-            if (IsClosing || ReadCount() is not { } count) return;
-            ConfirmedCount = count;
-            Dismiss("save");
+            if (IsClosing || !save.IsLoaded || ReadCount() is not { } count) return;
+            try
+            {
+                commit(count);
+                Dismiss("save");
+            }
+            catch (Exception failure)
+            {
+                error.Text = failure.Message;
+                error.IsVisible = true;
+            }
         };
         Section.Children.Add(Input);
         Section.Children.Add(error);

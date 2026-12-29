@@ -288,6 +288,94 @@ public sealed class DesktopBackupTests
     }
 
     [Fact]
+    public async Task StaleBackupEditorCannotRestoreRevokedCleanupOrRestartTheSchedule()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var clock = new Clock();
+        await using var runtime = new DesktopRuntime(paths, clock: clock);
+        runtime.Settings.Update(root => root["lastDesktopBackupTimestamp"] = Start.ToUnixTimeMilliseconds());
+        var options = new DesktopBackupOptions(true, Path.Combine(paths.Root, "chosen"), DeleteOldBackups: true);
+        runtime.ConfigureBackup(options);
+        await clock.TimerCreated.Task.WaitAsync(Token);
+        var editor = runtime.BackupSettings;
+        var displayed = editor.ReadBackupOptions();
+        runtime.ConfigureBackup(options with { Enabled = false, DeleteOldBackups = false });
+        var retired = runtime.Backups.ScheduledWork;
+        var disabled = runtime.Settings.Read().Json;
+        Assert.False(editor.TryConfigureBackup(displayed, displayed with { MaxCount = 1 }));
+        Assert.Same(retired, runtime.Backups.ScheduledWork);
+        await retired.WaitAsync(Token);
+        Assert.Equal(0, clock.ActiveTimers);
+        Assert.Equal(disabled, runtime.Settings.Read().Json);
+        Assert.False(Directory.Exists(options.Directory));
+    }
+
+    [Fact]
+    public async Task CompetingEditorsPublishOnceAndPreserveNewerExtensionsAndOtherPreferences()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var initial = new DesktopBackupOptions(Categories: new(true, true, true, true));
+        runtime.ConfigureBackup(initial);
+        var editor = runtime.BackupSettings;
+        var displayed = editor.ReadBackupOptions();
+        runtime.Settings.Update(root =>
+        {
+            root["desktopBackup"]!["future"] = new JsonObject { ["input"] = "عربي" };
+            root["desktopBackup"]!["Categories"]!["extra"] = 17;
+            root["unrelated"] = true;
+        });
+        var changes = new[] { displayed with { Categories = new(true, true, false, false) }, displayed with { MaxCount = 19 } };
+        var results = await Task.WhenAll(changes.Select(next => Task.Run(() => editor.TryConfigureBackup(displayed, next), Token)));
+        Assert.Single(results, changed => changed);
+        Assert.Equal(changes[Array.IndexOf(results, true)], runtime.ReadBackupOptions());
+        var settings = runtime.Settings.Read().Element;
+        Assert.True(settings.GetProperty("unrelated").GetBoolean());
+        Assert.Equal("عربي", settings.GetProperty("desktopBackup").GetProperty("future").GetProperty("input").GetString());
+        Assert.Equal(17, settings.GetProperty("desktopBackup").GetProperty("Categories").GetProperty("extra").GetInt32());
+    }
+
+    [Fact]
+    public async Task CancellationCanReenterConfigurationWhileRetirementDrainsThePreviousExport()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var store = new DesktopSettingsStore(paths);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var changed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disabled = new DesktopBackupOptions(false, Path.Combine(paths.Root, "chosen"));
+        var newer = disabled with { MaxCount = 4 };
+        DesktopBackupScheduler scheduler = null!;
+        async Task<NativeArchiveResult> Export(string file, NativeExportSelection selection, string? baseline, CancellationToken token)
+        {
+            using var callback = token.Register(() =>
+            {
+                try { changed.TrySetResult(scheduler.TryConfigureBackup(disabled, newer)); }
+                catch (Exception failure) { changed.TrySetException(failure); }
+            });
+            started.TrySetResult();
+            await release.Task;
+            throw new OperationCanceledException(token);
+        }
+        scheduler = new DesktopBackupScheduler(store, Export, new Clock());
+        try
+        {
+            scheduler.ConfigureBackup(disabled with { Enabled = true });
+            await started.Task.WaitAsync(Token);
+            scheduler.ConfigureBackup(disabled);
+            Assert.True(await changed.Task.WaitAsync(Token));
+            Assert.False(scheduler.ScheduledWork.IsCompleted);
+            release.TrySetResult();
+            await scheduler.ScheduledWork.WaitAsync(Token);
+            Assert.Equal(newer, scheduler.ReadBackupOptions());
+        }
+        finally
+        {
+            release.TrySetResult();
+            await scheduler.StopAsync();
+        }
+    }
+
+    [Fact]
     public async Task LegacySettingsStayOptedOutAndChangingCountDoesNotChangeScheduleOrRunCleanup()
     {
         var paths = DesktopRuntimeTests.Paths();

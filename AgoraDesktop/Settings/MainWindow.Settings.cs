@@ -452,10 +452,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
                 ImportIcon, async () => await Archives.PickExternalHistoryAsync(page, false)),
             DesktopSettingsPage.Row("SettingsImportClaude", UiText.Get("Import from Claude"), UiText.Get("Import conversations from a Claude export .zip file."),
                 ImportIcon, async () => await Archives.PickExternalHistoryAsync(page, true))));
-        body.Children.Add(new BackupSettingsSection(_runtime.ReadBackupOptions, _runtime.ConfigureBackup,
-            _archiveActivity, () => !_windowClosed && !_closingRuntime && _settingsPage == page &&
-                _settingsDestination == "data" && _pageDialog == null,
-            (anchor, entries) => OpenMessageMenu(anchor, entries), OpenPageDialogAsync, ReducedMotion));
+        body.Children.Add(new BackupSettingsSection(_runtime.BackupSettings, _archiveActivity, this, page));
         if (focused is not null) page.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == focused)?.Focus();
     }
 }

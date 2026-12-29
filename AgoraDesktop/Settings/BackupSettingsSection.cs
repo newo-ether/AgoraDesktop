@@ -19,44 +19,39 @@ namespace AgoraDesktop;
 // options stay with the backup scheduler, including after a folder picker returns.
 internal sealed class BackupSettingsSection : StackPanel
 {
-    private readonly Func<DesktopBackupOptions> read;
-    private readonly Action<DesktopBackupOptions> configure;
+    private readonly IBackupSettings settings;
     private readonly ArchiveActivity activity;
-    private readonly Func<bool> currentPage;
-    private readonly Action<Control, IEnumerable<WebMenuItem>> menu;
-    private readonly Func<WebPageDialog, Control, Task<string?>> show;
-    private readonly bool reduced;
+    private readonly ISettingsSurface surface;
+    private readonly Page page;
     private readonly TextBlock error = new()
     {
         Name = "SettingsBackupError", FontSize = 14, LineHeight = 20, IsVisible = false, TextWrapping = TextWrapping.Wrap
     };
     private int revision;
 
-    internal BackupSettingsSection(Func<DesktopBackupOptions> read, Action<DesktopBackupOptions> configure,
-        ArchiveActivity activity, Func<bool> currentPage, Action<Control, IEnumerable<WebMenuItem>> menu,
-        Func<WebPageDialog, Control, Task<string?>> show, bool reduced)
+    internal BackupSettingsSection(IBackupSettings settings, ArchiveActivity activity, ISettingsSurface surface, Page page)
     {
-        this.read = read;
-        this.configure = configure;
+        this.settings = settings;
         this.activity = activity;
-        this.currentPage = currentPage;
-        this.menu = menu;
-        this.show = show;
-        this.reduced = reduced;
+        this.surface = surface;
+        this.page = page;
         Spacing = 24;
         error.Bind(TextBlock.ForegroundProperty, error.GetResourceObservable("Error"));
         Render();
     }
 
-    private bool Current(int version) => version == revision && IsLoaded && currentPage() && !activity.Busy;
+    private bool Current(int version) =>
+        version == revision && IsLoaded && surface.IsCurrent(page) && !activity.Busy;
+
+    private bool Ready(int version) => Current(version) && !surface.DialogOpen;
 
     private void Render(string? focus = null)
     {
         int version = ++revision;
-        var options = read();
+        var options = settings.ReadBackupOptions();
         async Task Toggle()
         {
-            if (!Current(version)) return;
+            if (!Ready(version)) return;
             if (!options.Enabled && options.Directory == null) await ChooseFolderAsync(version, options);
             else Apply(version, options, options with { Enabled = !options.Enabled });
         }
@@ -68,8 +63,8 @@ internal sealed class BackupSettingsSection : StackPanel
             Button? period = null;
             period = Page.Row("SettingsBackupPeriod", Get("Backup Frequency"), PeriodLabel(options.PeriodHours), RoundedIcons.Timer, () =>
             {
-                if (!Current(version)) return;
-                menu(period!, new[] { 24, 72, 120, 168, 720 }.Select(hours => new WebMenuItem("BackupPeriod" + hours,
+                if (!Ready(version)) return;
+                surface.ShowMenu(period!, new[] { 24, 72, 120, 168, 720 }.Select(hours => new WebMenuItem("BackupPeriod" + hours,
                     PeriodLabel(hours), "", () => Apply(version, options, options with { PeriodHours = hours }),
                     Selected: hours == options.PeriodHours)));
             });
@@ -105,29 +100,51 @@ internal sealed class BackupSettingsSection : StackPanel
         }
         async Task Custom()
         {
-            if (!Current(version)) return;
-            var dialog = new BackupRetentionDialog(options.MaxCount, reduced);
-            if (await show(dialog, dialog.Input) == "save" && dialog.ConfirmedCount is { } value) Save(value);
+            if (!Ready(version)) return;
+            var dialog = new BackupRetentionDialog(options.MaxCount, surface.ReducedMotion,
+                value => Commit(version, options, options with { MaxCount = value }));
+            await surface.ShowAsync(dialog, dialog.Input);
+            RefreshAfterDialog(version, options, "SettingsBackupCount");
         }
         Button? row = null;
         row = Page.Row("SettingsBackupCount", Get("Maximum Backups to Keep"),
             options.MaxCount.ToString(CultureInfo.InvariantCulture), RoundedIcons.History, () =>
             {
-                if (Current(version)) menu(row!, BackupRetentionDialog.Choices(options.MaxCount, Save, Custom));
+                if (Ready(version)) surface.ShowMenu(row!, BackupRetentionDialog.Choices(options.MaxCount, Save, Custom));
             });
         return row;
     }
 
     private void Apply(int version, DesktopBackupOptions expected, DesktopBackupOptions next, string? focus = null)
     {
-        if (!Current(version)) return;
+        if (!Ready(version)) return;
         try
         {
             focus ??= (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)?.Name;
-            if (read() == expected) configure(next);
+            if (!settings.TryConfigureBackup(expected, next))
+            {
+                Render(focus);
+                throw new InvalidOperationException(Get("Failed to submit. Please try again."));
+            }
             error.IsVisible = false;
             Render(focus);
         }
+        catch (Exception failure) { ShowError(failure); }
+    }
+
+    // Save explicit decisions in the click handler. A window may exit while
+    // the dialog is fading, so only focus and rendering wait for completion.
+    private void Commit(int version, DesktopBackupOptions expected, DesktopBackupOptions next)
+    {
+        if (!Current(version) || expected != next && !settings.TryConfigureBackup(expected, next))
+            throw new InvalidOperationException(Get("Failed to submit. Please try again."));
+        error.IsVisible = false;
+    }
+
+    private void RefreshAfterDialog(int version, DesktopBackupOptions expected, string focus)
+    {
+        if (!Ready(version)) return;
+        try { if (settings.ReadBackupOptions() != expected) Render(focus); }
         catch (Exception failure) { ShowError(failure); }
     }
 
@@ -139,7 +156,7 @@ internal sealed class BackupSettingsSection : StackPanel
 
     private async Task ChooseFolderAsync(int version, DesktopBackupOptions options)
     {
-        if (!Current(version) || TopLevel.GetTopLevel(this) is not { } owner) return;
+        if (!Ready(version) || TopLevel.GetTopLevel(this) is not { } owner) return;
         error.IsVisible = false;
         try
         {
@@ -173,8 +190,8 @@ internal sealed class BackupSettingsSection : StackPanel
 
     private async Task ChooseCategoriesAsync(int version, DesktopBackupOptions options)
     {
-        if (!Current(version)) return;
-        var dialog = new WebPageDialog(Get("Choose Backup Content"), reduced);
+        if (!Ready(version)) return;
+        var dialog = new WebPageDialog(Get("Choose Backup Content"), surface.ReducedMotion);
         bool[] values = Categories(options);
         var choices = CategoryNames().Select((name, index) => new MaterialCheckBox
         {
@@ -188,18 +205,28 @@ internal sealed class BackupSettingsSection : StackPanel
             choice.IsCheckedChanged += (_, _) => accept.IsEnabled = choices.Any(item => item.IsChecked == true);
         }
         bool Selected(int index) => choices[index].IsChecked == true;
-        NativeExportSelection? confirmed = null;
+        var problem = new TextBlock { Name = "BackupContentError", IsVisible = false, TextWrapping = TextWrapping.Wrap };
+        problem.Bind(TextBlock.ForegroundProperty, problem.GetResourceObservable("Error"));
+        dialog.Section.Children.Add(problem);
         cancel.Click += (_, _) => dialog.Dismiss();
         accept.Click += (_, _) =>
         {
-            if (!accept.IsEnabled || confirmed != null) return;
-            confirmed = new(Selected(0), Selected(1), Selected(2), Selected(3));
-            dialog.Dismiss("apply");
+            if (!accept.IsEnabled || !accept.IsLoaded || !dialog.Section.IsHitTestVisible) return;
+            try
+            {
+                Commit(version, options, options with { Categories = new(Selected(0), Selected(1), Selected(2), Selected(3)) });
+                dialog.Dismiss("apply");
+            }
+            catch (Exception failure)
+            {
+                problem.Text = failure.Message;
+                problem.IsVisible = true;
+            }
         };
         dialog.Footer.Children.Add(cancel);
         dialog.Footer.Children.Add(accept);
         dialog.Section.Children.Add(dialog.Footer);
-        if (await show(dialog, dialog) == "apply" && confirmed != null)
-            Apply(version, options, options with { Categories = confirmed });
+        await surface.ShowAsync(dialog, dialog);
+        RefreshAfterDialog(version, options, "SettingsBackupContent");
     }
 }

@@ -1,10 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agora.Storage;
 
 namespace Agora.Execution;
 
 // Scheduled and explicit checks share one gate. No lock is held while exporting or draining.
-internal sealed class DesktopBackupScheduler
+internal sealed class DesktopBackupScheduler : IBackupSettings
 {
     internal delegate Task<NativeArchiveResult> Export(
         string destination, NativeExportSelection selection, string? baseline, CancellationToken token);
@@ -32,16 +33,53 @@ internal sealed class DesktopBackupScheduler
         return result;
     }
 
-    public void ConfigureBackup(DesktopBackupOptions options)
+    public void ConfigureBackup(DesktopBackupOptions options) => Configure(null, options);
+
+    public bool TryConfigureBackup(DesktopBackupOptions expected, DesktopBackupOptions next)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return Configure(expected, next);
+    }
+
+    private sealed class Changed : Exception { }
+
+    private bool Configure(DesktopBackupOptions? expected, DesktopBackupOptions options)
     {
         ValidateBackup(options);
         lock (backupScheduleGate)
         {
             ObjectDisposedException.ThrowIf(backupStop.IsCancellationRequested, this);
-            settingsStore.Update(root => root["desktopBackup"] = JsonSerializer.SerializeToNode(options));
+            try
+            {
+                settingsStore.Update(root =>
+                {
+                    if (expected != null)
+                    {
+                        var current = root.TryGetPropertyValue("desktopBackup", out var value)
+                            ? value?.Deserialize<DesktopBackupOptions>() : new DesktopBackupOptions();
+                        if (current != expected) throw new Changed();
+                    }
+                    var next = JsonSerializer.SerializeToNode(options)!.AsObject();
+                    if (root["desktopBackup"] is JsonObject previous)
+                    {
+                        PreserveExtensions(previous, next);
+                        if (previous["Categories"] is JsonObject oldCategories && next["Categories"] is JsonObject categories)
+                            PreserveExtensions(oldCategories, categories);
+                    }
+                    root["desktopBackup"] = next;
+                });
+            }
+            catch (Changed) { return false; }
             backupRevision++;
             ScheduleBackup(options.Enabled);
+            return true;
         }
+    }
+
+    private static void PreserveExtensions(JsonObject previous, JsonObject next)
+    {
+        foreach (var (key, value) in previous)
+            if (!next.ContainsKey(key)) next[key] = value?.DeepClone();
     }
 
     private static void ValidateBackup(DesktopBackupOptions options)
@@ -73,13 +111,7 @@ internal sealed class DesktopBackupScheduler
     {
         var schedule = backupScheduleStop;
         backupScheduleStop = null;
-        if (schedule is not null)
-        {
-            schedule.Cancel();
-            var retiring = backupPump;
-            _ = retiring.ContinueWith(_ => schedule.Dispose(), CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        }
+        if (schedule is not null) backupPump = RetireAsync(schedule, backupPump);
         if (!enabled) return;
         var previous = backupPump;
         var source = CancellationTokenSource.CreateLinkedTokenSource(backupStop.Token);
@@ -97,6 +129,14 @@ internal sealed class DesktopBackupScheduler
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         });
+    }
+
+    private static async Task RetireAsync(CancellationTokenSource schedule, Task worker)
+    {
+        // Token callbacks can re-enter backup configuration. Cancellation is
+        // signaled immediately, but work and callbacks drain outside the gate.
+        try { await Task.WhenAll(schedule.CancelAsync(), worker).ConfigureAwait(false); }
+        finally { schedule.Dispose(); }
     }
 
     public async Task<DesktopBackupResult> CheckBackupAsync(CancellationToken token = default)
@@ -185,15 +225,18 @@ internal sealed class DesktopBackupScheduler
 
     internal async Task StopAsync()
     {
-        Task pending;
+        Task pending, cancel;
         lock (backupScheduleGate)
         {
-            backupStop.Cancel();
-            backupScheduleStop?.Cancel();
+            cancel = backupStop.CancelAsync();
+            ScheduleBackup(false);
             pending = backupPump;
         }
-        await pending.ConfigureAwait(false);
-        await backupGate.WaitAsync().ConfigureAwait(false);
-        backupGate.Release();
+        try { await Task.WhenAll(pending, cancel).ConfigureAwait(false); }
+        finally
+        {
+            await backupGate.WaitAsync().ConfigureAwait(false);
+            backupGate.Release();
+        }
     }
 }
