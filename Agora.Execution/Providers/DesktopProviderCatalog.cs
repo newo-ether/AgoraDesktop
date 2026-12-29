@@ -7,6 +7,8 @@ namespace Agora.Execution;
 public sealed record DesktopProviderPreset(string ModelId, string ApiModel, string ProviderName, ProviderProtocol Protocol,
     Uri? Endpoint, JsonObjectPayload Options, string? UnavailableReason, string? BaseUrl = null)
 {
+    internal OpenAiPromptCache PromptCache { get; init; }
+
     /// <summary>
     /// A Provider row that carries no model. It lets every supported Provider be
     /// picked even when the phone never enabled a model for it; the model field
@@ -19,7 +21,7 @@ public sealed record DesktopProviderPreset(string ModelId, string ApiModel, stri
 
     public OpenAiChatConfiguration CreateConfiguration(string? credential = null) => UnavailableReason is not null || Endpoint is null
         ? throw new InvalidOperationException(UnavailableReason ?? "Provider endpoint is missing.")
-        : new(Endpoint, ModelId, credential, Options, protocol: Protocol, apiModel: ApiModel);
+        : new(Endpoint, ModelId, credential, Options, protocol: Protocol, apiModel: ApiModel) { PromptCache = PromptCache };
 }
 
 // Imported structures are read-only suggestions until the local connection editor explicitly saves one.
@@ -57,6 +59,10 @@ public static class DesktopProviderCatalog
         string.Equals(name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal) ||
         string.Equals(name, DeepSeekAccount.ProviderDisplayName, StringComparison.Ordinal) ||
         name == OpenCodeAccount.ProviderDisplayName;
+
+    internal static OpenAiPromptCache PromptCacheFor(string provider, bool builtIn, bool? enabled) =>
+        builtIn ? provider == "OpenAI" ? OpenAiPromptCache.Official : OpenAiPromptCache.None
+            : enabled == false ? OpenAiPromptCache.None : OpenAiPromptCache.Custom;
 
     /// <summary>Only what the archive carries; an empty archive yields no presets.</summary>
     public static IReadOnlyList<DesktopProviderPreset> Read(JsonObject portable) => Imported(portable);
@@ -155,7 +161,11 @@ public static class DesktopProviderCatalog
             try { endpoint = Endpoint(baseUrl, apiModel, protocol); }
             catch (ArgumentException error) { unavailable = error.Message; }
         }
-        return new(modelId, apiModel, providerName, protocol, endpoint, new JsonObjectPayload(options.ToJsonString()), unavailable);
+        return new(modelId, apiModel, providerName, protocol, endpoint, new JsonObjectPayload(options.ToJsonString()), unavailable)
+        {
+            PromptCache = PromptCacheFor(providerName, custom.Provider is null,
+                custom.Provider?["anthropicCacheEnabled"]?.GetValue<bool>())
+        };
     }
 
     /// <summary>The chat endpoint for a Provider's base URL and model.</summary>

@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace Agora.Providers;
 
-public sealed class AnthropicStream
+public sealed class AnthropicStream : IProviderStreamDecoder
 {
     private sealed class Block(JsonElement data)
     {

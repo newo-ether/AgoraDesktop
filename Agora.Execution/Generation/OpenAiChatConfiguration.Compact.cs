@@ -12,7 +12,7 @@ public sealed partial class OpenAiChatConfiguration
         new(Endpoint, Model, BearerToken, Options, preserve ? systemPrompt : _ => ValueTask.FromResult<string?>(prompt),
             Headers, protocol: Protocol, apiModel: ApiModel)
         {
-            CatalogProvider = CatalogProvider,
+            CatalogProvider = CatalogProvider, PromptCache = PromptCache,
             AccountTransport = AccountTransport,
             InitialUserPrompt = preserve ? prompt + "\n\n" + CompactDefaults.Control : CompactDefaults.Control,
             ToolsDisabled = true,

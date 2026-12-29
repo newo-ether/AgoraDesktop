@@ -87,16 +87,10 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
         cancellationToken.ThrowIfCancellationRequested();
         if (failure is not null) { yield return new ProviderStreamEvent.Failed(failure); yield break; }
         using var readCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var framed = compiledRequest.Protocol == ProviderProtocol.Ollama ? JsonLines.ReadAsync(ownedStream!, readCancellation.Token) :
-            ServerSentEvents.ReadAsync(ownedStream!, cancellationToken: readCancellation.Token);
+        var (decoder, framed) = Decode(compiledRequest, ownedStream!, readCancellation.Token);
         await using var events = framed.GetAsyncEnumerator(readCancellation.Token);
-        var decoder = new OpenAiChatStream(compiledRequest.HasDeepSeekSearch);
-        var responses = compiledRequest.ResponsesApi ? new OpenAiResponsesStream() : null;
-        var anthropic = compiledRequest.Protocol == ProviderProtocol.Anthropic ? new AnthropicStream() : null;
-        var gemini = compiledRequest.Protocol == ProviderProtocol.Gemini ? new GeminiStream(compiledRequest.Payload.GetProperty("model").GetString()!.Contains("gemini-3", StringComparison.OrdinalIgnoreCase)) : null;
-        var ollama = compiledRequest.Protocol == ProviderProtocol.Ollama ? new OllamaStream() : null;
         var tailStarted = false;
-        while (!(ollama?.IsClosed ?? gemini?.IsClosed ?? anthropic?.IsClosed ?? responses?.IsClosed ?? decoder.IsClosed))
+        while (!decoder.IsClosed)
         {
             bool next = false;
             bool tailExpired = false;
@@ -110,16 +104,16 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
             cancellationToken.ThrowIfCancellationRequested();
             if (failure is not null)
             {
-                foreach (var item in ollama?.Fail(failure) ?? gemini?.Fail(failure) ?? anthropic?.Fail(failure) ?? responses?.Fail(failure) ?? decoder.Fail(failure)) yield return item;
+                foreach (var item in decoder.Fail(failure)) yield return item;
                 yield break;
             }
             if (tailExpired || !next)
             {
-                foreach (var item in ollama?.Complete() ?? gemini?.Complete() ?? anthropic?.Complete() ?? responses?.Complete() ?? decoder.Complete()) yield return item;
+                foreach (var item in decoder.Complete()) yield return item;
                 yield break;
             }
-            var decoded = ollama?.Accept(events.Current.Data) ?? gemini?.Accept(events.Current.Data) ?? anthropic?.Accept(events.Current.Data) ?? responses?.Accept(events.Current.Data) ?? decoder.Accept(events.Current.Data);
-            if (ollama is null && responses is null && (gemini?.HasSemanticTerminal ?? anthropic?.HasSemanticTerminal ?? decoder.HasSemanticTerminal) && !tailStarted)
+            var decoded = decoder.Accept(events.Current.Data);
+            if (!tailStarted && !decoder.IsClosed && decoder.HasSemanticTerminal)
             {
                 tailStarted = true;
                 // One deadline for the optional usage/DONE tail; later events cannot extend it.
@@ -127,6 +121,22 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
             }
             foreach (var item in decoded) yield return item;
         }
+    }
+
+    private static (IProviderStreamDecoder Decoder, IAsyncEnumerable<ServerSentEvent> Frames) Decode(
+        OpenAiChatRequest request, Stream stream, CancellationToken token)
+    {
+        IAsyncEnumerable<ServerSentEvent> Sse() => ServerSentEvents.ReadAsync(stream, cancellationToken: token);
+        return request.Protocol switch
+        {
+            ProviderProtocol.OpenAiChat => (new OpenAiChatStream(request.HasDeepSeekSearch), Sse()),
+            ProviderProtocol.OpenAiResponses => (new OpenAiResponsesStream(), Sse()),
+            ProviderProtocol.Anthropic => (new AnthropicStream(), Sse()),
+            ProviderProtocol.Gemini => (new GeminiStream(request.Payload.GetProperty("model").GetString()!
+                .Contains("gemini-3", StringComparison.OrdinalIgnoreCase)), Sse()),
+            ProviderProtocol.Ollama => (new OllamaStream(), JsonLines.ReadAsync(stream, token)),
+            _ => throw new ArgumentOutOfRangeException(nameof(request.Protocol))
+        };
     }
 
     private static bool IsTransport(Exception error, CancellationToken caller)

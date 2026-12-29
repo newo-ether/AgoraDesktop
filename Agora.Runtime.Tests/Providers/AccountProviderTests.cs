@@ -568,7 +568,8 @@ public sealed class AccountProviderTests
         var dsProvider = runtime.GetProvider(DeepSeekAccount.ProviderDisplayName)!;
         var status = runtime.ProviderStatus(dsProvider);
         Assert.True(status.Configured);
-        Assert.Equal("dev@deepseek.test", status.Summary);
+        Assert.Equal(ProviderState.SignedIn, status.State);
+        Assert.Equal("dev@deepseek.test", status.Detail);
 
         string? sentToken = null;
         using var syncClient = new HttpClient(new DelegateHttpHandler(req =>

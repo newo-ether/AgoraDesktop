@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Agora.Providers;
 
 // Responses terminal proof and output identities stay separate from Chat's finish/DONE rules.
-public sealed class OpenAiResponsesStream
+public sealed class OpenAiResponsesStream : IProviderStreamDecoder
 {
     private sealed class Item(JsonElement data)
     {
@@ -19,6 +19,7 @@ public sealed class OpenAiResponsesStream
     private string? summaryPart;
     private bool hasOutput;
     public bool IsClosed { get; private set; }
+    bool IProviderStreamDecoder.HasSemanticTerminal => IsClosed;
 
     public IReadOnlyList<ProviderStreamEvent> Accept(string payload)
     {
@@ -168,6 +169,12 @@ public sealed class OpenAiResponsesStream
             ("total_tokens", "total_tokens"), ("cache_write_tokens", "cache_write_tokens"),
             ("input_tokens_details", "prompt_tokens_details"), ("output_tokens_details", "completion_tokens_details") })
             if (usage.TryGetProperty(source, out var field)) result[target] = JsonNode.Parse(field.GetRawText());
+        // The Responses detail supersedes the legacy counter, including a reported zero.
+        // Normalize here so ordinary Chat and Anthropic retain their own precedence.
+        if (usage.TryGetProperty("input_tokens_details", out var details) && details.ValueKind == JsonValueKind.Object &&
+            details.TryGetProperty("cache_write_tokens", out var writes) && writes.ValueKind == JsonValueKind.Number &&
+            writes.TryGetInt64(out long count))
+            result["cache_write_tokens"] = count;
         return JsonSerializer.SerializeToElement(result);
     }
     private static string String(JsonElement root, string name) => root.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString()! : "";

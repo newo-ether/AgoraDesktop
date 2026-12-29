@@ -65,7 +65,7 @@ public partial class MainWindow
         trailing.Children.Add(handle);
 
         var status = _runtime.ProviderStatus(provider);
-        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, UiText.Get(status.Summary),
+        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, UiText.ProviderSummary(status),
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(provider), trailing, compactLabels: false);
         reorder.Attach(provider.Name, row, handle, index => OpenProviderMenu(provider, index, count, handle));
         if (!status.Configured)
@@ -146,7 +146,7 @@ public partial class MainWindow
                     : _runtime.GetAccount(option.Name) is { } account
                         ? account.State.SignedIn ? account.State.Account ?? UiText.Get("Signed in") : UiText.Get("Not signed in")
                         : _runtime.GetProvider(option.Name) is { } listed
-                            ? UiText.Get(_runtime.ProviderStatus(listed).Summary)
+                            ? UiText.ProviderSummary(_runtime.ProviderStatus(listed))
                             : UiText.Get("Not configured");
                 var row = DesktopSettingsPage.Row("SettingsAddBuiltIn" + SafeName(option.Name), option.Name, summary, ProviderIcons.For(option.Name),
                     () => OpenProviderEditor(builtIn: option), compactLabels: false);

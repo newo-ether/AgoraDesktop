@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace Agora.Providers;
 
-public sealed class GeminiStream(bool requiresCallSignature = false)
+public sealed class GeminiStream(bool requiresCallSignature = false) : IProviderStreamDecoder
 {
     private readonly List<ProviderToolCall> calls = [];
     private readonly HashSet<string> ids = new(StringComparer.Ordinal);

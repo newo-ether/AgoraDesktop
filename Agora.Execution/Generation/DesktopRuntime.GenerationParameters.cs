@@ -93,5 +93,5 @@ public sealed partial class OpenAiChatConfiguration
 {
     internal int? RequestTokenBudget { get; private init; }
     internal OpenAiChatConfiguration WithContextBudget(int budget) => new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-    { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = budget };
+    { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = budget };
 }

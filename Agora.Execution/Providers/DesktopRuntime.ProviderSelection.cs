@@ -71,7 +71,10 @@ public sealed partial class DesktopRuntime
         if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(provider.BaseUrl)) return null;
         var endpoint = DesktopProviderCatalog.BuildEndpoint(provider.BaseUrl, reference.Model, provider.Protocol);
         return new(endpoint, qualified ? reference.Prefixed : reference.Model, key, protocol: provider.Protocol, apiModel: reference.Model)
-        { CatalogProvider = reference.Provider };
+        {
+            CatalogProvider = reference.Provider,
+            PromptCache = DesktopProviderCatalog.PromptCacheFor(provider.Name, provider.BuiltIn, provider.PromptCacheEnabled)
+        };
     }
 
     public void SelectProviderModel(DesktopModelReference reference)

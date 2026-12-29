@@ -45,6 +45,17 @@ internal static class UiText
         language = ToolStrings.Language(Selection);
     }
 
+    internal static string ProviderSummary(ProviderAvailability status) => status.State switch
+    {
+        ProviderState.SignedIn => status.Detail ?? Get("Signed in"),
+        ProviderState.Address => status.Detail ?? string.Empty,
+        ProviderState.NotSignedIn => Get("Not signed in"),
+        ProviderState.NotConfigured => Get("Not configured"),
+        ProviderState.ApiKey => Get("API key"),
+        ProviderState.CredentialsUnavailable => Get("Credential store unavailable"),
+        _ => throw new ArgumentOutOfRangeException(nameof(status))
+    };
+
     internal static string ContextLabel(ContextUsage usage) =>
         Get("~%1$s / %2$s tokens")
             .Replace("%1$s", ContextUsage.CompactLabel(usage.EstimatedTokens))

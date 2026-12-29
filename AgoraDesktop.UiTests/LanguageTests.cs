@@ -34,6 +34,12 @@ internal sealed partial class WindowTests
             foreach (var (code, _) in UiText.Languages.Where(option => option.Code != "system"))
             {
                 UiText.InitializeLanguage(code);
+                Check(UiText.ProviderSummary(new(ProviderState.SignedIn, "Settings")) == "Settings" &&
+                    UiText.ProviderSummary(new(ProviderState.Address, "Settings")) == "Settings",
+                    $"Provider values matching a translation key stay literal in {code}");
+                var unavailable = UiText.ProviderSummary(new(ProviderState.CredentialsUnavailable));
+                Check(!string.IsNullOrWhiteSpace(unavailable) &&
+                    (code == "en" || unavailable != "Credential store unavailable"), $"Credential warning in {code}");
                 Check(UiText.Language == code && UiText.DocumentationPrefix == (code == "en" ? "" : code + "/"),
                     $"Interface, tool cards and help agree for {code}");
             }

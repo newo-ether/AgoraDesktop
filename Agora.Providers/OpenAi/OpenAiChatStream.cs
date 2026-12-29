@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Agora.Providers;
 
 // One Chat request's protocol state. Transport EOF is never a semantic terminal marker.
-public sealed class OpenAiChatStream(bool deepSeekSearch = false)
+public sealed class OpenAiChatStream(bool deepSeekSearch = false) : IProviderStreamDecoder
 {
     private readonly DeepSeekSearchStream? search = deepSeekSearch ? new() : null;
     private readonly Dictionary<int, PendingCall> calls = [];

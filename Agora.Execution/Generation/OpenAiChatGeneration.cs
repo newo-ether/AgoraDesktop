@@ -5,6 +5,10 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
+// Only recognized catalog entries can opt a conversation into a provider cache.
+// ChatGPT Account derives this directly from its authenticated transport.
+internal enum OpenAiPromptCache { None, Official, Custom }
+
 internal sealed record AccountTransportOptions(
     Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> ResolveHeadersAsync,
     Func<CancellationToken, Task<bool>> ReauthorizeAsync,
@@ -23,12 +27,13 @@ public sealed partial class OpenAiChatConfiguration
     public ProviderProtocol Protocol { get; }
     internal string? MediaRoot { get; private init; }
     internal AccountTransportOptions? AccountTransport { get; init; }
+    internal OpenAiPromptCache PromptCache { get; init; }
 
     public OpenAiChatConfiguration WithMediaRoot(string root)
     {
         if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Media root must be absolute.");
         return new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
+        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
             ToolsDisabled = ToolsDisabled, OutputTextProjection = OutputTextProjection, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
     }
 
@@ -71,7 +76,8 @@ public sealed partial class OpenAiChatConfiguration
         ProviderProtocol.Anthropic => AnthropicRequest.Compile(chat),
         ProviderProtocol.Gemini => GeminiRequest.Compile(chat),
         ProviderProtocol.Ollama => OllamaRequest.Compile(chat),
-        _ => chat
+        ProviderProtocol.OpenAiChat => chat,
+        _ => throw new ArgumentOutOfRangeException(nameof(Protocol))
     };
 
     public OpenAiChatConfiguration WithConnection(Uri endpoint, string model, string? replacementCredential,
@@ -82,6 +88,7 @@ public sealed partial class OpenAiChatConfiguration
             apiModel: model == Model ? ApiModel : model)
         {
             CatalogProvider = model == Model && endpoint == Endpoint ? CatalogProvider : null,
+            PromptCache = model == Model && endpoint == Endpoint ? PromptCache : OpenAiPromptCache.None,
             AccountTransport = replacementCredential is null && Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? AccountTransport : null,
             MediaRoot = MediaRoot
         };
@@ -91,17 +98,17 @@ public sealed partial class OpenAiChatConfiguration
 
     public OpenAiChatConfiguration WithProtocolOptions(JsonObjectPayload options, ProviderProtocol protocol) =>
         new(Endpoint, Model, BearerToken, options, systemPrompt, Headers, protocol: protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
+        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
 
     public OpenAiChatConfiguration WithResponsesApi(bool enabled) => WithOptions(Options, enabled);
 
     public OpenAiChatConfiguration WithSystemPrompt(Func<CancellationToken, ValueTask<string?>> resolver) =>
         new(Endpoint, Model, BearerToken, Options, resolver, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = MediaRoot };
+        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot };
 
     internal OpenAiChatConfiguration WithPromptProjection(Func<CancellationToken, ValueTask<CompiledPrompt>> resolver) =>
         new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = resolver, RequestTokenBudget = RequestTokenBudget };
+        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = resolver, RequestTokenBudget = RequestTokenBudget };
 
     internal async ValueTask<CompiledPrompt> ResolvePromptAsync(CancellationToken token) => PromptProjection is { } resolver
         ? await resolver(token).ConfigureAwait(false) : new(await systemPrompt(token).ConfigureAwait(false));

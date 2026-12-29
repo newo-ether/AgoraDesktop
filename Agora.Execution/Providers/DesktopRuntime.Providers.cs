@@ -12,6 +12,9 @@ namespace Agora.Execution;
 /// </summary>
 public sealed record DesktopProviderInfo(string Name, ProviderProtocol Protocol, string BaseUrl, bool BuiltIn, IReadOnlyList<string> Models)
 {
+    // Preserve an imported OpenAI cache opt-out across edits, protocol changes and renames.
+    internal bool? PromptCacheEnabled { get; init; }
+
     /// <summary>Custom providers and the local runner are configured by their base URL; the key-based
     /// built-ins are configured by having a key. Mirrors the phone's providerStatus rules.</summary>
     public bool IsUrlConfigured => !BuiltIn || Protocol == ProviderProtocol.Ollama;
@@ -22,6 +25,13 @@ public sealed record DesktopProviderInfo(string Name, ProviderProtocol Protocol,
 
 /// <summary>A selectable built-in provider the desktop can configure: display name, default base URL and wire protocol.</summary>
 public sealed record DesktopProviderOption(string Name, string BaseUrl, ProviderProtocol Protocol);
+
+public enum ProviderState { NotConfigured, NotSignedIn, SignedIn, Address, ApiKey, CredentialsUnavailable }
+
+public readonly record struct ProviderAvailability(ProviderState State, string? Detail = null)
+{
+    public bool Configured => State is ProviderState.SignedIn or ProviderState.Address or ProviderState.ApiKey;
+}
 
 public sealed partial class DesktopRuntime
 {
@@ -44,25 +54,25 @@ public sealed partial class DesktopRuntime
 
     private static List<DesktopProviderInfo> Providers(JsonObject root) =>
         root["providers"] is JsonArray saved
-            ? saved.OfType<JsonObject>().Select(ParseProvider).OfType<DesktopProviderInfo>().ToList()
+            ? saved.OfType<JsonObject>().Select(value => ParseProvider(value, root)).OfType<DesktopProviderInfo>().ToList()
             : SeedProviders(root);
 
     public DesktopProviderInfo? GetProvider(string name) => ReadProviders().FirstOrDefault(p => p.Name == name);
 
-    public (bool Configured, string Summary) ProviderStatus(DesktopProviderInfo provider)
+    public ProviderAvailability ProviderStatus(DesktopProviderInfo provider)
     {
         try
         {
             if (provider.IsAccountProvider && GetAccount(provider.Name) is { } account)
             {
                 var state = account.State;
-                return state.SignedIn ? (true, state.Account ?? "Signed in") : (false, "Not signed in");
+                return state.SignedIn ? new(ProviderState.SignedIn, state.Account) : new(ProviderState.NotSignedIn);
             }
             if (provider.IsUrlConfigured)
-                return provider.BaseUrl.Trim() is { Length: > 0 } url ? (true, url) : (false, "Not configured");
-            return GetProviderKey(provider.Name) is { Length: > 0 } ? (true, "API key") : (false, "Not configured");
+                return provider.BaseUrl.Trim() is { Length: > 0 } url ? new(ProviderState.Address, url) : new(ProviderState.NotConfigured);
+            return GetProviderKey(provider.Name) is { Length: > 0 } ? new(ProviderState.ApiKey) : new(ProviderState.NotConfigured);
         }
-        catch (System.ComponentModel.Win32Exception) { return (false, "Credential store unavailable"); }
+        catch (System.ComponentModel.Win32Exception) { return new(ProviderState.CredentialsUnavailable); }
     }
 
     public void SaveProvider(DesktopProviderInfo provider)
@@ -73,7 +83,7 @@ public sealed partial class DesktopRuntime
             int index = providers.FindIndex(p => p.Name == provider.Name);
             ValidateProvider(providers, provider, index);
             if (index < 0) providers.Add(provider);
-            else providers[index] = provider;
+            else providers[index] = provider with { PromptCacheEnabled = providers[index].PromptCacheEnabled };
             Settings.Update(root =>
             {
                 WriteProviders(root, providers);
@@ -107,7 +117,11 @@ public sealed partial class DesktopRuntime
                 && vault.Get(provider.Name) is not null)
                 throw new InvalidOperationException("This name already has saved credentials. Choose a different provider name.");
             if (index < 0) providers.Add(provider);
-            else providers[index] = provider with { Models = providers[index].Models };
+            else providers[index] = provider with
+            {
+                Models = providers[index].Models,
+                PromptCacheEnabled = providers[index].PromptCacheEnabled
+            };
             CommitWithVault((root, changes) =>
             {
                 WriteProviders(root, providers);
@@ -235,7 +249,10 @@ public sealed partial class DesktopRuntime
                 var name = Text(custom, "name");
                 if (string.IsNullOrWhiteSpace(name) || !seen.Add(name)) continue;
                 var baseUrl = baseUrls is not null ? Text(baseUrls, name) ?? "" : "";
-                list.Add(new(name, ParseProtocol(Text(custom, "protocol")), baseUrl, false, []));
+                list.Add(new(name, ParseProtocol(Text(custom, "protocol")), baseUrl, false, [])
+                {
+                    PromptCacheEnabled = custom["anthropicCacheEnabled"]?.GetValue<bool>()
+                });
             }
         }
         return list;
@@ -252,7 +269,7 @@ public sealed partial class DesktopRuntime
     {
         var models = new JsonArray();
         foreach (var model in provider.Models) models.Add(model);
-        return new JsonObject
+        var value = new JsonObject
         {
             ["name"] = provider.Name,
             ["protocol"] = FormatProtocol(provider.Protocol),
@@ -260,9 +277,12 @@ public sealed partial class DesktopRuntime
             ["builtIn"] = provider.BuiltIn,
             ["models"] = models
         };
+        if (!provider.BuiltIn && provider.PromptCacheEnabled is bool enabled)
+            value["promptCacheEnabled"] = enabled;
+        return value;
     }
 
-    private static DesktopProviderInfo? ParseProvider(JsonObject value)
+    private static DesktopProviderInfo? ParseProvider(JsonObject value, JsonObject root)
     {
         var name = Text(value, "name");
         if (string.IsNullOrWhiteSpace(name)) return null;
@@ -271,8 +291,13 @@ public sealed partial class DesktopRuntime
             : [];
         if (name == OpenCodeAccount.ProviderDisplayName && value["builtIn"]?.GetValue<bool>() == true)
             return new(name, ProviderProtocol.OpenAiChat, OpenCodeAccount.GoBaseUrl, true, models);
+        var builtIn = value["builtIn"]?.GetValue<bool>() ?? false;
+        var cache = value["promptCacheEnabled"]?.GetValue<bool>();
+        if (!builtIn && cache is null && root["customProviders"] is JsonArray customs)
+            cache = customs.OfType<JsonObject>().FirstOrDefault(custom => Text(custom, "name") == name)
+                ?["anthropicCacheEnabled"]?.GetValue<bool>();
         return new(name, ParseProtocol(Text(value, "protocol")), Text(value, "baseUrl") ?? "",
-            value["builtIn"]?.GetValue<bool>() ?? false, models);
+            builtIn, models) { PromptCacheEnabled = cache };
     }
 
     private static ProviderProtocol ParseProtocol(string? protocol) => (protocol ?? "").Trim().ToLowerInvariant() switch

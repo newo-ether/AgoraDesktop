@@ -9617,6 +9617,20 @@
     "zh": "未设置",
     "zh-Hant": "未設定"
   },
+  "Credential store unavailable": {
+    "zh": "凭据存储不可用",
+    "zh-Hant": "認證資料儲存區無法使用",
+    "es": "Almacén de credenciales no disponible",
+    "fr": "Stockage des identifiants indisponible",
+    "de": "Anmeldedatenspeicher nicht verfügbar",
+    "ru": "Хранилище учётных данных недоступно",
+    "pt-BR": "Armazenamento de credenciais indisponível",
+    "ja": "資格情報ストアを利用できません",
+    "ko": "자격 증명 저장소를 사용할 수 없습니다",
+    "pl": "Magazyn poświadczeń jest niedostępny",
+    "ar": "مخزن بيانات الاعتماد غير متاح",
+    "vi": "Kho thông tin xác thực không khả dụng"
+  },
   "Not configured": {
     "zh": "未配置",
     "zh-Hant": "未設定",

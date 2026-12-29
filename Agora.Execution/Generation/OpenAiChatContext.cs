@@ -49,6 +49,7 @@ public static partial class OpenAiChatContext
     internal static async Task<OpenAiChatRequest> FinalizeRequestAsync(OpenAiChatConfiguration configuration,
         JsonObject compiledPayload, string? sessionId, CancellationToken cancellationToken)
     {
+        ApplyConversationCache(configuration, compiledPayload, sessionId);
         if (configuration.AccountTransport is not { } transport)
         {
             return new OpenAiChatRequest(configuration.Endpoint, JsonSerializer.SerializeToElement(compiledPayload),
@@ -78,6 +79,30 @@ public static partial class OpenAiChatContext
         {
             RetryRateLimit = transport.RetryRateLimit
         };
+    }
+
+    private static void ApplyConversationCache(OpenAiChatConfiguration configuration, JsonObject body, string? sessionId)
+    {
+        if (configuration.Protocol is not (ProviderProtocol.OpenAiChat or ProviderProtocol.OpenAiResponses)) return;
+        var account = configuration.AccountTransport?.IsChatGptAccount == true;
+        if (!account && configuration.PromptCache == OpenAiPromptCache.None) return;
+        if (!string.IsNullOrWhiteSpace(sessionId) && !body.ContainsKey("prompt_cache_key"))
+            body["prompt_cache_key"] = sessionId;
+
+        // Account instructions and namespaces belong to ChatGptResponsesAdapter.Transform.
+        if (account) return;
+        var model = configuration.ApiModel;
+        if (configuration.PromptCache == OpenAiPromptCache.Custom)
+        {
+            if (body["prompt_cache_key"] is not JsonValue key || !key.TryGetValue<string>(out var text) ||
+                string.IsNullOrWhiteSpace(text)) return;
+            model = model[(model.LastIndexOf('/') + 1)..];
+        }
+        if (!ChatGptResponsesAdapter.UsesInstructionSuffix(model)) return;
+        var messages = body[configuration.ResponsesApi ? "input" : "messages"]!.AsArray();
+        foreach (var message in messages.OfType<JsonObject>())
+            if (message["role"]?.GetValue<string>() == "system" && message["type"]?.GetValue<string>() is null or "message")
+                message["role"] = "developer";
     }
 
     internal static async Task<JsonArray> CompileMessagesAsync(DurableGraphSnapshot graph, string parentMessageId,

@@ -3,11 +3,12 @@ using System.Text.Json;
 
 namespace Agora.Providers;
 
-public sealed class OllamaStream
+public sealed class OllamaStream : IProviderStreamDecoder
 {
     private readonly List<ProviderToolCall> calls = [];
     private readonly HashSet<string> ids = new(StringComparer.Ordinal);
     public bool IsClosed { get; private set; }
+    bool IProviderStreamDecoder.HasSemanticTerminal => IsClosed;
     public IReadOnlyList<ProviderStreamEvent> Accept(string payload)
     {
         if (IsClosed) return [];
