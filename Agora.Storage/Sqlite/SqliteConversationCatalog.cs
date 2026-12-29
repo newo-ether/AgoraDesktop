@@ -53,15 +53,19 @@ public sealed partial class SqliteConversationStore
     }
 
     // A delayed acknowledgement must not clear a newer result or reorder the drawer.
-    public bool MarkGenerationRead(StoredConversation presented)
+    public bool MarkGenerationRead(StoredConversation presented, CancellationToken token = default)
     {
         if (!presented.HasUnreadGeneration) return false;
         lock (gate)
         {
+            if (token.IsCancellationRequested) return false;
             using var transaction = connection.BeginTransaction();
+            if (token.IsCancellationRequested) return false;
             int changed = Execute(transaction,
                 "UPDATE conversations SET unread=0 WHERE id=$id AND unread=1 AND data_changed_at=$seen",
                 ("$id", presented.Id), ("$seen", presented.DataChangedAt));
+            // Losing the page while SQL was blocked rolls the uncommitted change back.
+            if (token.IsCancellationRequested) return false;
             if (changed != 0) CommitChange(transaction, presented.Id);
             else transaction.Commit();
             return changed != 0;

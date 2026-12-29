@@ -75,6 +75,44 @@ public sealed class ChatPresentationTests
         Assert.Equal(before, reads);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadWaitingOnStorageCannotAcknowledgeAfterReselectionOrClose(bool close)
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var page = new ChatPresentation(runtime, () => { }, () => { }, _ => { });
+        page.Select("c");
+        var store = runtime.Store;
+        Send(store, "c", "a", settle: false);
+        var input = new RunEffectIdentity("c", 1, "arun", 0, "input");
+        Assert.True(store.FinishRun(input, RunStatus.Completed, RunEndReason.ModelCompleted,
+            [new StoredCheckpoint("aanswer", StoredMessageStatus.Success, JsonObjectPayload.Empty)], 3, true));
+        var shown = store.ReadSnapshot("c")!.Conversation;
+        Assert.True(shown.HasUnreadGeneration);
+
+        // Hold the real write gate until the original presentation has gone away.
+        // No task waits inside this edit and no timing assumption is needed.
+        Task acknowledgement = Task.CompletedTask;
+        store.UpdateComposerDraft("barrier", draft =>
+        {
+            acknowledgement = page.MarkReadAsync(shown);
+            if (close) page.Dispose();
+            else
+            {
+                page.Select("other");
+                page.Select(shown.Id);
+            }
+            return draft;
+        });
+        await acknowledgement.WaitAsync(Token);
+        Assert.Equal(shown, store.ReadSnapshot(shown.Id)!.Conversation);
+        await page.MarkReadAsync(shown).WaitAsync(Token);
+        var current = store.ReadSnapshot(shown.Id)!.Conversation;
+        Assert.Equal(close, current.HasUnreadGeneration);
+        Assert.Equal(shown.DataChangedAt, current.DataChangedAt);
+    }
+
     [Fact]
     public async Task RecoveryOwnsFirstMountAndDiscardedSelectionCannotPublishOldPatch()
     {

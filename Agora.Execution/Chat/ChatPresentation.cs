@@ -59,7 +59,7 @@ public sealed class ChatPresentation : IDisposable
     private int foregroundReads;
     private bool disposed;
     private string? selected;
-    private long selection;
+    private CancellationTokenSource? acknowledgement;
     private StreamingCheckpointUpdate? pending;
 
     public ChatPresentation(DesktopRuntime runtime, Action scheduleRead, Action schedulePatch, Action<ChatReply> reply)
@@ -78,7 +78,8 @@ public sealed class ChatPresentation : IDisposable
     {
         lock (gate)
         {
-            selection++;
+            if (disposed) return;
+            RevokeRead();
             selected = id;
             pending = null;
         }
@@ -211,14 +212,21 @@ public sealed class ChatPresentation : IDisposable
 
     public Task MarkReadAsync(StoredConversation presented)
     {
-        long requested;
-        lock (gate) requested = selection;
-        return Task.Run(() =>
+        CancellationToken token;
+        lock (gate)
         {
-            lock (gate) { if (disposed || selection != requested || selected != presented.Id) return; }
-            // MarkGenerationRead rechecks the exact durable data clock inside its transaction.
-            runtime.Store.MarkGenerationRead(presented);
-        });
+            if (disposed || selected != presented.Id) return Task.CompletedTask;
+            token = (acknowledgement ??= new()).Token;
+        }
+        return Task.Run(() => runtime.Store.MarkGenerationRead(presented, token));
+    }
+
+    // Private, polling-only token. No callbacks or SQL run under the presentation lock.
+    private void RevokeRead()
+    {
+        acknowledgement?.Cancel();
+        acknowledgement?.Dispose();
+        acknowledgement = null;
     }
 
     public void Dispose()
@@ -227,6 +235,7 @@ public sealed class ChatPresentation : IDisposable
         {
             if (disposed) return;
             disposed = true;
+            RevokeRead();
             dirty.Clear();
             pending = null;
         }
