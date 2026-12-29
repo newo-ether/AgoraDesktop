@@ -65,7 +65,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         // process that is gone. Settle them before automation or the UI can read them.
         RecoverOrphanedRuns();
         InitializeAutomation(clock);
-        InitializeBackup(clock);
+        Backups = new DesktopBackupScheduler(Settings, ExportArchiveAsync, clock);
         InitializeAccounts(clock);
     }
 
@@ -256,7 +256,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         await Drain(StopWebUiAsync).ConfigureAwait(false);
         await Drain(async () => await MarkdownMedia.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(() => accounts).ConfigureAwait(false);
-        await Drain(StopBackupAsync).ConfigureAwait(false);
+        await Drain(Backups.StopAsync).ConfigureAwait(false);
         await Drain(StopComposerImportsAsync).ConfigureAwait(false);
         await Drain(StopAutomationPumpAsync).ConfigureAwait(false);
         await Drain(async () => await Host.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);

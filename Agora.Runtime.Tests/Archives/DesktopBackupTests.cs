@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Execution;
@@ -19,7 +18,7 @@ public sealed class DesktopBackupTests
         var clock = new Clock();
         await using var runtime = new DesktopRuntime(paths, clock: clock);
         Assert.Equal(new DesktopBackupOptions(Enabled: false, Directory: null, PeriodHours: 24), runtime.ReadBackupOptions());
-        Assert.Same(Task.CompletedTask, typeof(DesktopRuntime).GetField("backupPump", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runtime));
+        Assert.Same(Task.CompletedTask, runtime.Backups.ScheduledWork);
         Assert.Equal("disabled", (await runtime.CheckBackupAsync(Token)).State);
         Assert.Equal(0, clock.TimerCount);
         Assert.Empty(Directory.EnumerateFiles(paths.Root, "*.agora", SearchOption.AllDirectories));
@@ -238,6 +237,53 @@ public sealed class DesktopBackupTests
             Assert.NotEmpty(partial.Archive.Warnings);
             Assert.True(File.Exists(first.Path));
             Assert.Equal(first.Path, BackupRetention.LatestComplete(runtime.Settings.Read().Element, directory));
+        }
+    }
+
+    [Fact]
+    public async Task ReconfigurationWhileAnExplicitExportIsBlockedCannotPruneOrAdvanceTheNewSchedule()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var folder = Directory.CreateDirectory(Path.Combine(paths.Root, "chosen")).FullName;
+        var store = new DesktopSettingsStore(paths);
+        var clock = new Clock();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<NativeArchiveResult> Export(string file, NativeExportSelection selection, string? prior, CancellationToken token)
+        {
+            File.WriteAllText(file, "new");
+            started.SetResult();
+            await resume.Task.WaitAsync(token);
+            return new(1, []) { CompleteExport = true };
+        }
+        var scheduler = new DesktopBackupScheduler(store, Export, clock);
+        var old = Path.Combine(folder, "Agora_backup_test_" + Guid.NewGuid().ToString("N") + ".agora");
+        File.WriteAllText(old, "old");
+        store.Update(root =>
+        {
+            root["lastDesktopBackupTimestamp"] = Start.ToUnixTimeMilliseconds();
+            BackupRetention.Prepare(JsonSerializer.SerializeToElement(root), old, 1).Record(root);
+        });
+        try
+        {
+            var options = new DesktopBackupOptions(true, folder, DeleteOldBackups: true, MaxCount: 1);
+            scheduler.ConfigureBackup(options);
+            await clock.TimerCreated.Task.WaitAsync(Token);
+            clock.Now = Start.AddDays(1);
+            var pending = scheduler.CheckBackupAsync(Token);
+            await started.Task.WaitAsync(Token);
+            scheduler.ConfigureBackup(options with { Enabled = false });
+            var disabled = store.Read().Json;
+            resume.SetResult();
+            Assert.Equal("success", (await pending).State);
+            Assert.Equal(disabled, store.Read().Json);
+            Assert.True(File.Exists(old));
+            Assert.Equal("disabled", (await scheduler.CheckBackupAsync(Token)).State);
+        }
+        finally
+        {
+            resume.TrySetResult();
+            await scheduler.StopAsync();
         }
     }
 
