@@ -161,7 +161,17 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
             requiresExistingHistory: true, voice: voice, remote: remote, draft: consumption).ConfigureAwait(false);
         // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
         // user input increments the sent-message counter that gates the rating prompt.
-        if (receipt.Run is not null || receipt.Queued) IncrementMessagesSent();
+        if (receipt.Run is not null || receipt.Queued)
+        {
+            // Admission has already transferred ownership. A rating preference
+            // write cannot revoke a receipt or authorize another send.
+            try { IncrementMessagesSent(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                InvalidDataException or JsonException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Message counter update failed ({0})", error.GetType().Name);
+            }
+        }
         return receipt;
     }
 

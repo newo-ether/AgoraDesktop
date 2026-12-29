@@ -29,7 +29,10 @@ internal sealed partial class WindowTests
             input.Text = text;
             await UntilAsync(() => Find<Button>("SendButton").IsEffectivelyEnabled, "queue action enabled");
             Click("SendButton");
-            await UntilAsync(() => host.Current?.Children.Count == count && string.IsNullOrEmpty(input.Text), "queue admitted " + text);
+            var send = Find<Button>("SendButton");
+            await UntilAsync(() => host.Current?.Children.Count == count && string.IsNullOrEmpty(input.Text) &&
+                send.IsEffectivelyEnabled && AutomationProperties.GetName(send) == UiText.Get("Stop"),
+                "queue admitted, cleared and ready to stop " + text);
         }
         void Remove(StackPanel panel, int index) => panel.Children[index].GetVisualDescendants()
             .OfType<Button>().Single(b => b.Name == "RemoveQueued").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

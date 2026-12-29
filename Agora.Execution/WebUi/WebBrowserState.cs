@@ -90,6 +90,40 @@ internal sealed partial class WebBrowserSession
     private Func<ComposerDraft, Task>? emitComposer;
     private string? displayedRun;
 
+    // Queuing transfers draft ownership without changing the conversation graph.
+    // Observe the selected mailbox before its first read so an enqueue or removal
+    // from another client cannot be missed while this socket is projecting.
+    private ConversationRuntime? queueSource;
+    private QueuedMessage[] projectedQueue = [];
+
+    private void QueueChanged() => Invalidate(Invalidation.Queue);
+
+    private void ObserveQueue(ConversationRuntime? source)
+    {
+        if (queueSource == source) return;
+        if (queueSource != null) queueSource.QueueChanged -= QueueChanged;
+        queueSource = source;
+        projectedQueue = [];
+        if (source != null) source.QueueChanged += QueueChanged;
+    }
+
+    private async Task<bool> RefreshQueueAsync()
+    {
+        if (queueSource == null) return false;
+        QueuedMessage[] items;
+        try { items = await queueSource.ReadQueueAsync(); }
+        catch (ObjectDisposedException)
+        {
+            // Conversation retirement owns the next full projection.
+            ObserveQueue(null);
+            Invalidate(Invalidation.Chat);
+            return false;
+        }
+        if (projectedQueue.SequenceEqual(items)) return false;
+        projectedQueue = items;
+        return true;
+    }
+
     private async Task RefreshAsync(BrowserMessagePath? settled = null)
     {
         var graph = conversationId == null ? null : settled?.Graph ?? runtime.Store.ReadSnapshot(conversationId);
@@ -103,7 +137,8 @@ internal sealed partial class WebBrowserSession
         bool generating = running.Contains(Target);
         var models = runtime.ReadChatModels(graph?.Conversation.ModelId ?? newModel, true);
         var config = models.Configuration;
-        var queue = graph == null ? [] : await runtime.Host.OpenConversation(Target).ReadQueueAsync();
+        ObserveQueue(graph == null ? null : runtime.Host.OpenConversation(Target));
+        await RefreshQueueAsync();
         bool stopping = graph?.Runs.Any(run => run.StopRequestedAt != null && run.EndedAt == null) == true;
         var stopRequestId = graph?.Runs.FirstOrDefault(run => run.IsLive)?.Id;
         bool modelValid = config != null;
@@ -127,7 +162,7 @@ internal sealed partial class WebBrowserSession
             await EmitAsync(new
             {
                 type = "composer", conversationId, seq, phase = "IDLE", acceptedVersion, draft.Text, editRevision, actionId,
-                modelValid, generating, stopping, stopRequestId, modelId, models = choices, queue, attachments,
+                modelValid, generating, stopping, stopRequestId, modelId, models = choices, queue = projectedQueue, attachments,
                 controls, advanced, compact, systemPrompt, newChatSync = BrowserSyncChoice(draft), sandboxAttachments = false
             });
             owner.Display(displayed);

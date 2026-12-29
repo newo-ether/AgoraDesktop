@@ -212,6 +212,58 @@ public sealed class ComposerAdmissionTests
         return run!;
     }
 
+    [Theory]
+    [InlineData("rating")]
+    [InlineData("queue")]
+    [InlineData("draft")]
+    public async Task AcceptedQueueKeepsReceiptAndNotifiesOtherViewsAfterAncillaryFailure(string failure)
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var mailbox = runtime.Host.OpenConversation("c");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = await StartBlockedRun(mailbox, release.Task);
+        runtime.Settings.Update(root => root["totalMessagesSent"] = 1);
+        var path = runtime.Paths.Settings;
+        var attributes = System.IO.File.GetAttributes(path);
+        int shown = 0, cleared = 0;
+        static void BrokenQueue() => throw new InvalidOperationException();
+        static void BrokenDraft(string owner) => throw new InvalidOperationException();
+        void Show() => shown++;
+        void Clear(string owner) { if (owner == "c") cleared++; }
+        try
+        {
+            Put(runtime, "p1", "x1");
+            if (failure == "rating") System.IO.File.SetAttributes(path, attributes | FileAttributes.ReadOnly);
+            if (failure == "queue") mailbox.QueueChanged += BrokenQueue;
+            if (failure == "draft") runtime.ComposerDraftChanged += BrokenDraft;
+            mailbox.QueueChanged += Show;
+            runtime.ComposerDraftChanged += Clear;
+            var receipt = await runtime.SendComposerInputAsync(runtime.FreezeComposerInput("c"), "c", Model, Token);
+            Assert.True(receipt.Queued);
+            var item = Assert.Single(await mailbox.ReadQueueAsync());
+            Assert.Equal(receipt.QueueId, item.Id);
+            Assert.Equal("x1", item.Text);
+            Assert.Equal(1, item.AttachmentCount);
+            var draft = runtime.ReadComposerDraft("c");
+            Assert.Empty(draft.Attachments);
+            Assert.Equal("", draft.Text);
+            Assert.Equal(1, shown);
+            Assert.Equal(1, cleared);
+            Assert.Equal(failure == "rating" ? 1 : 2, runtime.TotalMessagesSent());
+        }
+        finally
+        {
+            mailbox.QueueChanged -= BrokenQueue;
+            mailbox.QueueChanged -= Show;
+            runtime.ComposerDraftChanged -= BrokenDraft;
+            runtime.ComposerDraftChanged -= Clear;
+            if (failure == "rating") System.IO.File.SetAttributes(path, attributes);
+            foreach (var item in await mailbox.ReadQueueAsync()) await mailbox.RemoveQueuedAsync(item.Id);
+            release.TrySetResult();
+            await first.Completion.WaitAsync(Token);
+        }
+    }
+
     [Fact]
     public async Task FailedQueueCommitDoesNotPublishOrDiscardTheDraft()
     {

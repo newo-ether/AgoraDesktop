@@ -11,6 +11,7 @@ internal sealed partial class WebBrowserSession
     private void PublishTarget(BrowserDraftTarget? target)
     {
         current?.Retire();
+        ObserveQueue(null);
         Volatile.Write(ref current, target);
         if (token.IsCancellationRequested) target?.Retire();
     }

@@ -1,7 +1,6 @@
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Threading.Channels;
 using Agora.Execution;
 using Agora.Execution.Sync;
 using Agora.Providers;
@@ -267,7 +266,7 @@ public sealed class WebUiParityTests
             """);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var socket = new BrowserSocket();
+        using var socket = new WebUiSearchTests.Socket();
         var session = new WebBrowserSession(runtime, socket, "controls");
         var run = session.ServeAsync(timeout.Token);
         try
@@ -346,8 +345,8 @@ public sealed class WebUiParityTests
         write.ExecuteNonQuery();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var original = new BrowserSocket();
-        using var replacement = new BrowserSocket();
+        using var original = new WebUiSearchTests.Socket();
+        using var replacement = new WebUiSearchTests.Socket();
         var page = original;
         var serving = new WebBrowserSession(runtime, page, "same-profile").ServeAsync(timeout.Token);
         async Task Open(int seq)
@@ -391,48 +390,181 @@ public sealed class WebUiParityTests
         }
     }
 
-    private sealed class BrowserSocket : WebSocket
+    [Fact]
+    public async Task QueueFramesAcknowledgeOnlyThisBrowsersSendWhileOriginalTurnIsRunning()
     {
-        private readonly Channel<byte[]> requests = Channel.CreateUnbounded<byte[]>();
-        private readonly Channel<JsonElement> events = Channel.CreateUnbounded<JsonElement>();
-        public void Send(object message) => requests.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(message));
-        public void End() => requests.Writer.TryComplete();
-        public ValueTask<JsonElement> Next(CancellationToken token) => events.Reader.ReadAsync(token);
-        public async Task<JsonElement> Until(string type, CancellationToken token)
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new LoopbackProviderServer(async (stream, cancellation) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, cancellation);
+            await release.Task.WaitAsync(cancellation);
+            await LoopbackProviderServer.WriteAsync(stream,
+                "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", cancellation);
+        });
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, server.Endpoint.GetLeftPart(UriPartial.Authority), false, ["a"]));
+        runtime.SetEnabledModels([new("Relay", "a")]);
+        using var remote = new FiloSession(runtime);
+        async Task<JsonElement> Request(object command) => JsonSerializer.SerializeToElement(
+            await remote.DispatchAsync(JsonSerializer.SerializeToElement(command), token), JsonSerializerOptions.Web);
+        var initial = await Request(new { op = "create", clientId = "a0", text = "x0", model = "Relay:a" });
+        await server.NextRequestAsync(token);
+        string id = Assert.Single(runtime.ReadChatCatalog()).Id;
+        string turn = initial.GetProperty("turnId").GetString()!;
+        var mailbox = runtime.Host.OpenConversation(id);
+        using var socket = new WebUiSearchTests.Socket();
+        var session = new WebBrowserSession(runtime, socket, "q");
+        var serving = session.ServeAsync(token);
+        async Task<JsonElement> Composer(long seq, long revision, long action)
         {
             while (true)
             {
-                var frame = await Next(token);
-                if (frame.GetProperty("type").GetString() == type) return frame;
+                var frame = await socket.Until("composer", token);
+                if (frame.GetProperty("seq").GetInt64() != seq ||
+                    frame.GetProperty("editRevision").GetInt64() != revision ||
+                    frame.GetProperty("actionId").GetInt64() < action) continue;
+                Assert.Equal(action, frame.GetProperty("actionId").GetInt64());
+                return frame;
             }
         }
-
-        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+        try
         {
-            events.Writer.TryWrite(JsonSerializer.Deserialize<JsonElement>(buffer.AsSpan()));
-            return Task.CompletedTask;
-        }
+            socket.Send(new { type = "open", seq = 1, conversationId = id });
+            Assert.Equal(turn, (await Composer(1, 0, 0)).GetProperty("stopRequestId").GetString());
+            socket.Send(new { type = "draft", seq = 1, text = "x1", revision = 1 });
+            await Composer(1, 1, 0);
 
-        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
-        {
-            if (!await requests.Reader.WaitToReadAsync(cancellationToken)) return new(0, WebSocketMessageType.Close, true);
-            var bytes = await requests.Reader.ReadAsync(cancellationToken);
-            bytes.CopyTo(buffer.AsSpan());
-            return new(bytes.Length, WebSocketMessageType.Text, true);
-        }
+            var queued = await Request(new { op = "send", id, clientId = "a1", text = "x1" });
+            Assert.Equal("submitted_observed", queued.GetProperty("kind").GetString());
+            string first = queued.GetProperty("messageId").GetString()!;
+            socket.Send(new { type = "draft", seq = 1, text = "x1", revision = 2 });
+            var other = await Composer(1, 2, 0);
+            Assert.Equal("x1", other.GetProperty("text").GetString());
+            Assert.Equal(0, other.GetProperty("acceptedVersion").GetInt64());
+            Assert.Equal(first, Assert.Single(other.GetProperty("queue").EnumerateArray()).GetProperty("id").GetString());
 
-        public override WebSocketState State => WebSocketState.Open;
-        public override string? SubProtocol => null;
-        public override WebSocketCloseStatus? CloseStatus => null;
-        public override string? CloseStatusDescription => null;
-        public override void Abort() => End();
-        public override void Dispose() => End();
-        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? description, CancellationToken cancellationToken)
-            => CloseOutputAsync(closeStatus, description, cancellationToken);
-        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? description, CancellationToken cancellationToken)
-        {
-            End();
-            return Task.CompletedTask;
+            socket.Send(new { type = "send", seq = 1, actionId = 1, text = "x1" });
+            socket.Send(new { type = "draft", seq = 1, text = "x2", revision = 3 });
+            var ack = await Composer(1, 2, 1);
+            Assert.Equal("IDLE", ack.GetProperty("phase").GetString());
+            Assert.Equal(1, ack.GetProperty("acceptedVersion").GetInt64());
+            Assert.Equal("", ack.GetProperty("text").GetString());
+            Assert.Empty(ack.GetProperty("attachments").EnumerateArray());
+            Assert.True(ack.GetProperty("generating").GetBoolean());
+            Assert.False(ack.GetProperty("stopping").GetBoolean());
+            Assert.Equal(turn, ack.GetProperty("stopRequestId").GetString());
+            var actual = await mailbox.ReadQueueAsync();
+            Assert.Equal(2, actual.Length);
+            Assert.Equal(new[] { first, actual[1].Id }, ack.GetProperty("queue").EnumerateArray()
+                .Select(row => row.GetProperty("id").GetString()!).ToArray());
+            Assert.NotEqual(first, actual[1].Id);
+            Assert.Equal("x2", (await Composer(1, 3, 1)).GetProperty("text").GetString());
+
+            // No stream or draft notification accompanies a queue-only removal.
+            Assert.True(await mailbox.RemoveQueuedAsync(first));
+            var removed = await Composer(1, 3, 1);
+            Assert.Equal("x2", removed.GetProperty("text").GetString());
+            Assert.Equal(actual[1].Id, Assert.Single(removed.GetProperty("queue").EnumerateArray()).GetProperty("id").GetString());
+
+            socket.Send(new { type = "open", seq = 2 });
+            Assert.Empty((await Composer(2, 0, 1)).GetProperty("queue").EnumerateArray());
+            Assert.True(await mailbox.RemoveQueuedAsync(actual[1].Id));
+            socket.Send(new { type = "open", seq = 3, conversationId = id });
+            socket.Send(new { type = "send", seq = 1, actionId = 2, text = "x1" });
+            socket.Send(new { type = "send", seq = 3, connectionId = "retired", actionId = 2, text = "x1" });
+            socket.Send(new { type = "draft", seq = 3, text = "x3", revision = 1 });
+            var reopened = await Composer(3, 0, 1);
+            Assert.Equal("x2", reopened.GetProperty("text").GetString());
+            Assert.Empty(reopened.GetProperty("queue").EnumerateArray());
+            Assert.Equal("x3", (await Composer(3, 1, 1)).GetProperty("text").GetString());
+            Assert.Empty(await mailbox.ReadQueueAsync());
+
+            // Close after the queue transfer but before this socket receives
+            // the ACK. Reconnection starts with independent action counters.
+            var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            socket.Sending = (frame, cancellation) =>
+            {
+                if (frame.GetProperty("type").GetString() != "composer" ||
+                    frame.GetProperty("actionId").GetInt64() != 2) return Task.CompletedTask;
+                writing.TrySetResult();
+                return Task.Delay(Timeout.Infinite, cancellation);
+            };
+            socket.Send(new { type = "send", seq = 3, actionId = 2, text = "x3" });
+            await writing.Task.WaitAsync(token);
+            socket.End();
+            await serving.WaitAsync(token);
+            var saved = Assert.Single(await mailbox.ReadQueueAsync());
+            Assert.Equal("x3", saved.Text);
+            using var next = new WebUiSearchTests.Socket();
+            var connected = new WebBrowserSession(runtime, next, "q").ServeAsync(token);
+            try
+            {
+                next.Send(new { type = "open", seq = 1, conversationId = id });
+                var current = await next.Until("composer", token);
+                Assert.Equal("", current.GetProperty("text").GetString());
+                Assert.Equal(0, current.GetProperty("actionId").GetInt64());
+                Assert.Equal(0, current.GetProperty("acceptedVersion").GetInt64());
+                Assert.Equal(turn, current.GetProperty("stopRequestId").GetString());
+                Assert.Equal(saved.Id, Assert.Single(current.GetProperty("queue").EnumerateArray()).GetProperty("id").GetString());
+                next.Send(new { type = "send", seq = 1, connectionId = session.Id, actionId = 3, text = "x3" });
+                next.Send(new { type = "draft", seq = 1, revision = 1, text = "x4" });
+                var fresh = await next.Until("composer", token);
+                Assert.Equal("x4", fresh.GetProperty("text").GetString());
+                Assert.Equal(0, fresh.GetProperty("actionId").GetInt64());
+                Assert.Equal(saved, Assert.Single(await mailbox.ReadQueueAsync()));
+                Assert.True(await mailbox.RemoveQueuedAsync(saved.Id));
+            }
+            finally { next.End(); await connected; }
+            Assert.Equal(1, server.RequestCount);
         }
+        finally
+        {
+            socket.End();
+            release.TrySetResult();
+            await serving;
+        }
+    }
+
+    [Fact]
+    public async Task QueueSubscriptionReleasesDisconnectedAndPreviouslySelectedMailboxes()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        string chat = await Import(runtime, """
+            [{"uuid":"c","name":"x","chat_messages":[{"uuid":"u","sender":"human","text":"x1"}]}]
+            """);
+        var mailbox = runtime.Host.OpenConversation(chat);
+        async Task<WeakReference> Visit(bool leave)
+        {
+            using var socket = new WebUiSearchTests.Socket();
+            var page = new WebBrowserSession(runtime, socket, "q");
+            var serving = page.ServeAsync(timeout.Token);
+            try
+            {
+                socket.Send(new { type = "open", seq = 1, conversationId = chat });
+                await socket.Until("context", timeout.Token);
+                if (leave)
+                {
+                    socket.Send(new { type = "open", seq = 2 });
+                    await socket.Until("context", timeout.Token);
+                }
+            }
+            finally { socket.End(); await serving; }
+            return new WeakReference(page);
+        }
+        var visits = new[] { await Visit(false), await Visit(true) };
+        for (int i = 0; i < 5 && visits.Any(reference => reference.IsAlive); i++)
+        {
+            await Task.Yield();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.All(visits, reference => Assert.False(reference.IsAlive));
+        GC.KeepAlive(mailbox);
+        GC.KeepAlive(runtime);
     }
 }

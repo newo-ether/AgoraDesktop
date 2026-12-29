@@ -259,20 +259,26 @@ public sealed class FiloSessionTests
         runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, server.Endpoint.GetLeftPart(UriPartial.Authority), false, ["a"]));
         runtime.SetEnabledModels([new("Relay", "a")]);
         JsonElement Send(string id, string client) => JsonSerializer.SerializeToElement(new { op = "send", id, clientId = client, text = "same content" });
-        string id;
+        string id, turn;
+        List<string> identities = [];
         using (var initial = new FiloSession(runtime))
         using (var connection = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
-            await initial.DispatchAsync(JsonSerializer.SerializeToElement(new { op = "create", clientId = "first", text = "hello", model = "Relay:a" }), connection.Token);
+            var started = await initial.DispatchAsync(JsonSerializer.SerializeToElement(
+                new { op = "create", clientId = "first", text = "hello", model = "Relay:a" }), connection.Token);
+            turn = JsonSerializer.SerializeToElement(started, JsonSerializerOptions.Web).GetProperty("turnId").GetString()!;
             await server.NextRequestAsync(token);
             id = Assert.Single(runtime.ReadChatCatalog()).Id;
             runtime.WriteComposerText(id, "ongoing draft");
             foreach (var client in new[] { "second", "third" })
             {
                 var receipt = JsonSerializer.SerializeToElement(await initial.DispatchAsync(Send(id, client), connection.Token), JsonSerializerOptions.Web);
+                Assert.Equal(client, receipt.GetProperty("clientId").GetString());
+                Assert.Equal("submitted_observed", receipt.GetProperty("kind").GetString());
                 Assert.Equal("submitted", receipt.GetProperty("state").GetString());
                 Assert.Equal("", receipt.GetProperty("turnId").GetString());
                 Assert.False(string.IsNullOrEmpty(receipt.GetProperty("messageId").GetString()));
+                identities.Add(receipt.GetProperty("messageId").GetString()!);
             }
             await connection.CancelAsync();
         }
@@ -281,7 +287,11 @@ public sealed class FiloSessionTests
             JsonSerializer.SerializeToElement(new { op = "page", id }), token), JsonSerializerOptions.Web);
         try
         {
-            var pending = (await Page()).GetProperty("queued");
+            var snapshot = await Page();
+            Assert.Equal(turn, snapshot.GetProperty("runtime").GetProperty("activeTurnId").GetString());
+            var pending = snapshot.GetProperty("queued");
+            Assert.NotEqual(identities[0], identities[1]);
+            Assert.Equal(identities, pending.EnumerateArray().Select(q => q.GetProperty("id").GetString()));
             Assert.Equal(new[] { "second", "third" }, pending.EnumerateArray().Select(q => q.GetProperty("clientId").GetString()));
             await Assert.ThrowsAsync<InvalidOperationException>(() => next.DispatchAsync(Send(id, "second"), token));
             Assert.Single(runtime.ReadGeneratingConversations());

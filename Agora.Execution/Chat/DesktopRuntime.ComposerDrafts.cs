@@ -38,7 +38,17 @@ public sealed partial class DesktopRuntime
         if (draft != null) NotifyDraft(owner);
         return draft;
     }
-    private void NotifyDraft(string owner) => ComposerDraftChanged?.Invoke(owner);
+    private void NotifyDraft(string owner)
+    {
+        foreach (var observer in Delegate.EnumerateInvocationList(ComposerDraftChanged))
+        {
+            try { observer(owner); }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.TraceWarning("Draft observer failed ({0})", error.GetType().Name);
+            }
+        }
+    }
 
     public Task AddComposerImagesAsync(string owner, IEnumerable<string> sources, CancellationToken token = default) =>
         Imports.AddFilesAsync(owner, sources, "image", token);

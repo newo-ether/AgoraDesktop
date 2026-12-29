@@ -179,6 +179,14 @@ with DPAPI and send model requests only to the Go inference endpoint.
 5. On disconnect retire the page and cancel outstanding waits. A reconnect
    starts a fresh session. Preserve accepted draft contents and require a
    fresh projection before acting on a displayed attachment.
+6. Observe queue changes on the selected mailbox, including entries added or
+   removed by native and Filo clients. Retire the subscription on page change
+   or disconnect. A queue-only change updates the list without advancing the
+   browser's action counter. A successful browser enqueue projects the accepted
+   action, cleared input and current run together. Preserve edits newer than
+   the acknowledged revision and keep the current run's Stop action available
+   when the draft is empty. A lost acknowledgement can restore unconfirmed
+   input on reconnect. Never replay a send or deduplicate by text.
 
 The new-chat sync switch stays in the open menu and shows the target device.
 For saved conversations, project the visible rows' delivery status independently

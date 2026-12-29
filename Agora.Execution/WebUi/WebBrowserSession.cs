@@ -66,7 +66,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
     }
 
     [Flags]
-    private enum Invalidation { Catalog = 1, Chat = 2, Draft = 4, Interactions = 8, Appearance = 16, Delivery = 32 }
+    private enum Invalidation { Catalog = 1, Chat = 2, Draft = 4, Interactions = 8, Appearance = 16, Delivery = 32, Queue = 64 }
 
     private void Changed(string id)
     {
@@ -113,7 +113,8 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         }
         if (seq < 0) return;
         if (scope.HasFlag(Invalidation.Chat)) { await RefreshAsync(); return; }
-        if (scope.HasFlag(Invalidation.Draft) && emitComposer != null)
+        bool queueChanged = scope.HasFlag(Invalidation.Queue) && await RefreshQueueAsync();
+        if ((queueChanged || scope.HasFlag(Invalidation.Draft)) && emitComposer != null)
             await emitComposer(runtime.ReadComposerDraft(Owner));
         if (scope.HasFlag(Invalidation.Interactions)) await InteractionsAsync();
     }

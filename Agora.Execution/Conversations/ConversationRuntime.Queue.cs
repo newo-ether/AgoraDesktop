@@ -63,8 +63,16 @@ public sealed partial class ConversationRuntime
     private void NotifyQueue(DraftConsumption? draft = null)
     {
         SyncQueuedMedia(draft);
-        try { QueueChanged?.Invoke(); }
-        catch (Exception) { /* A detached view cannot interrupt admission or settlement. */ }
+        // Subscribers own only their projections. A detached view cannot
+        // interrupt another view or roll back an admitted queue entry.
+        foreach (var observer in Delegate.EnumerateInvocationList(QueueChanged))
+        {
+            try { observer(); }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.TraceWarning("Queue observer failed ({0})", error.GetType().Name);
+            }
+        }
     }
 
     public Task<QueuedMessage[]> ReadQueueAsync() => InvokeAsync(() =>
