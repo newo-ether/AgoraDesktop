@@ -126,11 +126,15 @@ public sealed class FiloSessionTests
     [Fact]
     public async Task CreationCannotBeReplayedByAReconnectedWorker()
     {
-        var token = TestContext.Current.CancellationToken;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        var token = limit.Token;
+        var replied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = new LoopbackProviderServer(async (stream, cancellation) =>
         {
             await LoopbackProviderServer.HeadersAsync(stream, cancellation);
             await LoopbackProviderServer.WriteAsync(stream, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", cancellation);
+            replied.TrySetResult();
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, server.Endpoint.GetLeftPart(UriPartial.Authority), false, ["a"]));
@@ -145,6 +149,11 @@ public sealed class FiloSessionTests
             JsonSerializer.SerializeToElement(new { op = "send", id = row.Id, clientId = "draft", text = "hello" }), token));
         await next.DispatchAsync(JsonSerializer.SerializeToElement(new { op = "rename", id = row.Id, title = "Renamed" }), token);
         Assert.Equal("Renamed", Assert.Single(runtime.ReadChatCatalog()).Title);
+        // Dispatch acknowledges admission. Let the original request reach the
+        // provider and finish writing its response before tearing down the host.
+        Assert.Contains("hello", (await server.NextRequestAsync(token)).Body);
+        await replied.Task.WaitAsync(token);
+        Assert.Equal(1, server.RequestCount);
     }
 
     [Fact]
