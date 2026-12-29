@@ -6,70 +6,11 @@ namespace Agora.Execution;
 
 internal sealed partial class WebBrowserSession
 {
-    private readonly Dictionary<string, (int Hash, StoredMessageStatus State)> lastPayloads = [];
-    private string? lastStream;
-    // The frame this browser holds for the in-flight message; later frames of the same message
-    // travel as patches against it (Android WebUiSync.kt sentFrame).
-    private JsonObject? sentFrame;
-    private static bool IsVisible(StoredMessage row) => DesktopRuntime.IsVisibleMessage(row);
-    private static bool Live(StoredMessage row) => row.Status is not
-        (StoredMessageStatus.Stopped or StoredMessageStatus.Success or StoredMessageStatus.Error);
-    private static string Status(StoredMessage row) =>
-        row.Status == StoredMessageStatus.ToolCalling ? "TOOL_CALLING" : row.Status.ToString().ToUpperInvariant();
-    private static object[] PathEntries(DurableGraphSnapshot graph)
+    private async Task BodiesAsync(BrowserMessagePath page)
     {
-        var selected = DesktopRuntime.SelectedMessages(graph).Where(IsVisible).ToArray();
-        var siblings = graph.Messages.Where(row => !row.Id.StartsWith("compact_", StringComparison.Ordinal) && IsVisible(row))
-            .ToLookup(row => (row.ParentId, row.Role));
-        var runs = selected.Where(row => row.Role == StoredMessageRole.Model).ToLookup(row => row.RunId);
-        return selected.Select(row =>
-        {
-            var anchor = row.Role == StoredMessageRole.Model ? runs[row.RunId].First() : row;
-            var branches = siblings[(anchor.ParentId, anchor.Role)].OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).ToArray();
-            int index = Array.FindIndex(branches, m => m.Id == anchor.Id);
-            bool visible = branches.Length > 1 && index >= 0 && (row.Role == StoredMessageRole.User ||
-                row.Role == StoredMessageRole.Model && runs[row.RunId].Last().Id == row.Id);
-            return (object)new
-            {
-                row.Id, row.ParentId, participant = row.Role.ToString().ToUpperInvariant(), status = Status(row),
-                showBranchSelector = visible, branchIndex = visible ? index : 0, totalBranches = visible ? branches.Length : 1,
-                branchAnchorParentId = visible ? anchor.ParentId : null, branchAnchorMessageId = visible ? anchor.Id : null
-            };
-        }).ToArray();
+        foreach (var frame in feed.Frames(page, seq, Message)) await EmitAsync(frame);
     }
-    private async Task BodiesAsync(DurableGraphSnapshot graph)
-    {
-        foreach (string old in lastPayloads.Keys.Where(id => !watched.Contains(id) && id != lastStream).ToList()) lastPayloads.Remove(old);
-        string? streaming = null;
-        foreach (var row in DesktopRuntime.SelectedMessages(graph).Where(IsVisible))
-        {
-            bool live = Live(row);
-            if (live) streaming = row.Id;
-            if (!live && !watched.Contains(row.Id) && row.Id != lastStream) continue;
-            var display = DesktopRuntime.ResolveDisplayMessage(graph, row);
-            var fingerprint = (display.Payload.Json.GetHashCode(StringComparison.Ordinal), row.Status);
-            if (lastPayloads.TryGetValue(row.Id, out var prior) && prior == fingerprint) continue;
-            lastPayloads[row.Id] = fingerprint;
-            if (live)
-            {
-                var frame = JsonSerializer.SerializeToNode(Message(display, true), JsonSerializerOptions.Web)!.AsObject();
-                if (sentFrame is { } baseFrame && baseFrame["id"]?.GetValue<string>() == row.Id)
-                {
-                    if (WebJsonPatch.Diff(baseFrame, frame) is { } patch)
-                        await EmitAsync(new { type = "streaming_patch", conversationId, seq, messageId = row.Id, patch });
-                }
-                else await EmitAsync(new { type = "streaming", conversationId, seq, message = frame });
-                sentFrame = frame;
-            }
-            else await EmitAsync(new { type = "payload", conversationId, seq, message = Message(display, false) });
-        }
-        if (lastStream != null && streaming == null)
-        {
-            await EmitAsync(new { type = "streaming", conversationId, seq, message = (object?)null });
-            sentFrame = null;
-        }
-        lastStream = streaming;
-    }
+
     private string Language() => ToolStrings.Language(Text(runtime.Settings.Read().Element, "appLanguage"));
     // Copy and edit consume the original source; rendered bodies live only in presentation.
     private static object RawText(string raw) =>
@@ -100,7 +41,7 @@ internal sealed partial class WebBrowserSession
         bool compact = row.Id.StartsWith("compact_", StringComparison.Ordinal);
         return new
         {
-            row.Id, row.ParentId, participant = row.Role.ToString().ToUpperInvariant(), status = Status(row), row.Timestamp,
+            row.Id, row.ParentId, participant = row.Role.ToString().ToUpperInvariant(), status = BrowserMessagePath.Status(row), row.Timestamp,
             row.ModelName, modelDisplay = string.IsNullOrEmpty(row.ModelName) ? null : runtime.ReadModelNames().Label(row.ModelName),
             text = RawText(raw),
             presentation = user ? null : Presentation(row, raw, records, isStreaming), compact,

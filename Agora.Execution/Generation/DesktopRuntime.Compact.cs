@@ -75,10 +75,14 @@ public sealed partial class DesktopRuntime
         return generation.Prepare(request, output, definitions);
     }
 
-    public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default) =>
+    public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default,
+        StoredMessage? expected = null) =>
         Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
         {
-            var target = Store.ReadSnapshot(conversationId)?.Messages.SingleOrDefault(m => m.Id == messageId);
+            // Recompact retains the ID but replaces the run. The exact row
+            // selected by the caller must survive the wait for this mailbox.
+            if (expected != null && expected.Id != messageId) throw new InvalidOperationException("Compact target changed.");
+            var target = expected ?? Store.ReadSnapshot(conversationId)?.Messages.SingleOrDefault(m => m.Id == messageId);
             return target is not null && Store.DeleteCompact(conversationId, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }, token);
 

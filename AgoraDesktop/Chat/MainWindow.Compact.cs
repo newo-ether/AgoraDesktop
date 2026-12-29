@@ -89,7 +89,7 @@ public partial class MainWindow
                 // layout signature to stabilize.
                 await CoverConversationMutationAsync(async () =>
                 {
-                    await _runtime.DeleteCompactAsync(row.ConversationId, row.Id);
+                    await _runtime.DeleteCompactAsync(row.ConversationId, row.Id, expected: row);
                     dialog.CanDismiss = true; dialog.Dismiss();
                     if (_conversationId == row.ConversationId) await ReloadAsync();
                 }, CoverLayoutSample);
@@ -177,12 +177,13 @@ public partial class MainWindow
             actions.Click += (_, e) =>
             {
                 e.Handled = true;
-                bool running = CompactRunning(_row);
+                var displayed = _row;
+                bool running = CompactRunning(displayed);
                 bool idle = !running && _owner._graph?.Runs.Any(run => run.IsLive) == false;
                 _owner.OpenMessageMenu(actions,
                 [
                     new("RecompactMenu", UiText.Get("Recompact"), RefreshGeometry, async () => await _owner.RecompactAsync(_row), idle && _owner._configuration is not null),
-                    new("DeleteCompactMenu", UiText.Get("Delete"), DeleteGeometry, async () => await _owner.DeleteCompactAsync(_row), idle, true)
+                    new("DeleteCompactMenu", UiText.Get("Delete"), DeleteGeometry, async () => await _owner.DeleteCompactAsync(displayed), idle, true)
                 ]);
             };
             Click += (_, _) => _owner.ShowCompactDetails(_row);

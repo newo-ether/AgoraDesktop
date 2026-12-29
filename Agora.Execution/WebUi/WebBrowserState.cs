@@ -90,9 +90,9 @@ internal sealed partial class WebBrowserSession
     private Func<ComposerDraft, Task>? emitComposer;
     private string? displayedRun;
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(BrowserMessagePath? settled = null)
     {
-        var graph = conversationId == null ? null : runtime.Store.ReadSnapshot(conversationId);
+        var graph = conversationId == null ? null : settled?.Graph ?? runtime.Store.ReadSnapshot(conversationId);
         if (graph == null && conversationId != null)
         {
             await EmitAsync(new { type = "deleted", conversationId, seq });
@@ -111,7 +111,8 @@ internal sealed partial class WebBrowserSession
         var choices = models.Choices.ToDictionary(choice => choice.Reference.Prefixed, choice => choice.Label);
         var controls = Controls(config);
         var advanced = Advanced(models.Selected?.Reference);
-        var compact = Compact(models, graph);
+        var page = graph == null ? null : settled ?? new BrowserMessagePath(graph);
+        var compact = Compact(models, page);
         var systemPrompt = SystemPrompt(graph);
         // A draft revision changes neither graph nor controls. Reuse the last projected
         // state and only read this browser owner's draft when updating the composer.
@@ -133,11 +134,12 @@ internal sealed partial class WebBrowserSession
         };
         await emitComposer(runtime.ReadComposerDraft(Owner));
         displayedRun = stopRequestId;
-        if (graph != null)
+        if (page != null)
         {
-            await EmitAsync(new { type = "path", conversationId, seq, generating, messages = PathEntries(graph) });
-            await BodiesAsync(graph);
-            if (!generating && graph.Conversation.HasUnreadGeneration) runtime.Store.MarkGenerationRead(graph.Conversation, token);
+            await EmitAsync(new { type = "path", conversationId, seq, generating, messages = page.Entries() });
+            await BodiesAsync(page);
+            if (!generating && page.Graph.Conversation.HasUnreadGeneration)
+                runtime.Store.MarkGenerationRead(page.Graph.Conversation, token);
         }
         var plan = DesktopRuntime.ReadPlan(graph?.Conversation);
         await EmitAsync(new { type = "todo", conversationId, seq, items = plan.Todos, plan.Goal });
@@ -154,18 +156,18 @@ internal sealed partial class WebBrowserSession
             items = graph == null ? [] : DesktopRuntime.AgentSummaries(agentOwner, agents, running)
         });
         await InteractionsAsync();
-        if (!generating || contextTarget != Target) await ContextAsync(config);
+        if (!generating || contextTarget != Target) await ContextAsync(config, graph);
     }
 
     private string? contextTarget;
-    private async Task ContextAsync(OpenAiChatConfiguration? config)
+    private async Task ContextAsync(OpenAiChatConfiguration? config, DurableGraphSnapshot? graph)
     {
         contextTarget = Target;
         var usage = runtime.EmptyContextUsage();
         bool failed = false;
         try
         {
-            if (config != null && conversationId != null) usage = await runtime.EstimateContextAsync(Target, config, token);
+            if (config != null && conversationId != null) usage = await runtime.EstimateContextAsync(Target, config, token, graph);
         }
         catch (Exception e) when (e is not OperationCanceledException) { failed = true; }
         // Android WebUiContextAccounting.contextAccountingEvent: a failed projection has no figure and

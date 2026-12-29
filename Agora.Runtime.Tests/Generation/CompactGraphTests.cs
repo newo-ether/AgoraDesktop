@@ -44,7 +44,9 @@ public sealed class CompactGraphTests
         Assert.Equal("new-model", replacement.ModelName);
         foreach (var child in after.Runs.Where(r => r.ParentRunId == replacement.RunId))
             Assert.Contains(before.Runs, r => r.Id == child.Id && r.ParentRunId == old.RunId);
-        Assert.True(await runtime.DeleteCompactAsync("c", old.Id, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.DeleteCompactAsync("c", old.Id, token, old));
+        Assert.Contains(replacement, runtime.Store.ReadSnapshot("c")!.Messages);
+        Assert.True(await runtime.DeleteCompactAsync("c", old.Id, token, replacement));
         var deleted = runtime.Store.ReadSnapshot("c")!;
         Assert.Equal(before.Messages.Count - 1, deleted.Messages.Count);
         foreach (var row in before.Messages.Where(m => m.Id != old.Id))

@@ -31,7 +31,8 @@ internal sealed partial class WebBrowserSession
     private sealed record DeleteTarget(long Seq, string? Open, StoredConversation Chat, string? Message,
         string? Pair = null, SyncItem? Item = null, string? Device = null);
 
-    private (string Token, DeleteTarget Target)? deleteOffer;
+    private sealed record DeleteOffer(string Token, DeleteTarget Target, BranchRemovalConfirmation? Branch);
+    private DeleteOffer? deleteOffer;
 
     private async Task<DeleteTarget> ResolveDeleteAsync(string id, string? message)
     {
@@ -48,13 +49,14 @@ internal sealed partial class WebBrowserSession
         return target with { Pair = pair, Item = item, Device = "Desktop · " + policy.Device };
     }
 
-    private async Task<bool> AuthorizeBranchDeleteAsync(JsonElement command, string message)
+    private async Task<BranchRemovalConfirmation?> AuthorizeBranchDeleteAsync(JsonElement command, string message)
     {
         var offered = deleteOffer;
         deleteOffer = null;
-        return offered != null && Text(command, "connectionId") == Id && Text(command, "conversationId") == conversationId &&
-            Text(command, "requestId") == offered.Value.Token && offered.Value.Target.Message == message &&
-            offered.Value.Target == await ResolveDeleteAsync(Target, message);
+        if (offered?.Branch == null || Text(command, "connectionId") != Id || Text(command, "conversationId") != conversationId ||
+            Text(command, "requestId") != offered.Token || offered.Target.Message != message ||
+            offered.Target != await ResolveDeleteAsync(Target, message)) return null;
+        return offered.Branch;
     }
 
     private async Task ConversationDeleteAsync(JsonElement command)
@@ -70,10 +72,22 @@ internal sealed partial class WebBrowserSession
         {
             if (seq < 0 || Text(command, "connectionId") != Id || Number(command, "seq") != seq)
                 throw new InvalidOperationException();
-            if (!preview && (offered == null || offered.Value.Token != Text(command, "requestId") ||
-                offered.Value.Target.Chat.Id != id)) throw new InvalidOperationException();
+            if (!preview && (offered == null || offered.Token != Text(command, "requestId") ||
+                offered.Target.Chat.Id != id)) throw new InvalidOperationException();
             var target = await ResolveDeleteAsync(id, preview ? Text(command, "messageId") : null);
-            if (preview) deleteOffer = (Guid.NewGuid().ToString("N"), target);
+            if (preview)
+            {
+                BranchRemovalConfirmation? confirmation = null;
+                if (target.Message != null)
+                {
+                    var graph = runtime.Store.ReadSnapshot(id);
+                    if (graph == null || graph.Conversation != target.Chat ||
+                        !DesktopRuntime.SelectedMessages(graph).Any(row => row.Id == target.Message))
+                        throw new InvalidOperationException("The requested branch is no longer selected.");
+                    confirmation = new(graph, target.Pair, target.Item?.Root);
+                }
+                deleteOffer = new(Guid.NewGuid().ToString("N"), target, confirmation);
+            }
             else if (target == offered?.Target)
             {
                 if (target.Item is { } item)

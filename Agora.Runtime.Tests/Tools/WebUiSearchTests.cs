@@ -184,6 +184,69 @@ public sealed class WebUiSearchTests
     }
 
     [Fact]
+    public async Task StaleScopedWatchCannotSubscribeAfterReopeningTheSameConversation()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        string id = await Import(runtime);
+        var message = DesktopRuntime.SelectedMessages(runtime.Store.ReadSnapshot(id)!).Last().Id;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var socket = new Socket();
+        var run = new WebBrowserSession(runtime, socket, "watch").ServeAsync(timeout.Token);
+        try
+        {
+            foreach (long seq in new[] { 1L, 2L })
+            {
+                socket.Send(new { type = "open", seq, conversationId = id });
+                await socket.Until("context", timeout.Token);
+            }
+            socket.Send(new { type = "watch", seq = 1, conversationId = id, messageIds = new[] { message } });
+            socket.Send(new { type = "watch", seq = 2, conversationId = "old", messageIds = new[] { message } });
+            socket.Send(new { type = "search", revision = 1, text = "" });
+            Assert.Equal("search", (await socket.Next(timeout.Token)).GetProperty("type").GetString());
+            socket.Send(new { type = "watch", messageIds = new[] { message } });
+            var body = await socket.Until("payload", timeout.Token);
+            Assert.Equal(message, body.GetProperty("message").GetProperty("id").GetString());
+            Assert.Equal(2, body.GetProperty("seq").GetInt32());
+        }
+        finally { socket.End(); await run; }
+    }
+
+    [Fact]
+    public async Task BranchPreviewRejectsChangedRowsEvenWhenTheHeaderMatches()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        string id = await Import(runtime);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var socket = new Socket();
+        var session = new WebBrowserSession(runtime, socket, "branch-preview");
+        var run = session.ServeAsync(timeout.Token);
+        var actions = new DeleteCommands(socket, session.Id, id, timeout.Token);
+        try
+        {
+            socket.Send(new { type = "open", seq = 1, conversationId = id });
+            await socket.Until("context", timeout.Token);
+            var message = DesktopRuntime.SelectedMessages(runtime.Store.ReadSnapshot(id)!).Last().Id;
+            var preview = await actions.Preview(message);
+            var header = runtime.Store.ReadChatHeader(id);
+            using (var db = SqliteStorageSchemaTests.Open(runtime.Paths.Database))
+            using (var update = db.CreateCommand())
+            {
+                update.CommandText = "UPDATE messages SET payload=json_set(payload,'$.text','replacement') WHERE id=$id";
+                update.Parameters.AddWithValue("$id", message);
+                Assert.Equal(1, update.ExecuteNonQuery());
+            }
+            Assert.Equal(header, runtime.Store.ReadChatHeader(id));
+            Assert.False(await actions.ConfirmBranch(preview, message));
+            Assert.Contains(runtime.Store.ReadSnapshot(id)!.Messages, row => row.Id == message);
+            Assert.False(await actions.ConfirmBranch(preview, message));
+            Assert.True(await actions.ConfirmBranch(await actions.Preview(message), message));
+        }
+        finally { socket.End(); await run; }
+    }
+
+    [Fact]
     public async Task BrowserDrawerFollowsPairRestorationAndSharingWithoutOpeningChat()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());

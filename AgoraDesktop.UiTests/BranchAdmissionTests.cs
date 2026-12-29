@@ -61,6 +61,7 @@ internal sealed partial class WindowTests
             {
                 var test = new WindowTests(window, provider);
                 await test.ExerciseBranchAdmissionAsync(runtime);
+                await test.CompactDeletionRaceAsync(runtime);
                 await CheckVisionOwnershipAsync(window);
                 await CheckVoiceCaptureAsync(runtime);
                 var archive = Path.Combine(directory.FullName, "branch.agora");
@@ -231,6 +232,52 @@ internal sealed partial class WindowTests
             "new page stays usable through old completion");
         Check(draft.Text == "draft on another page" && provider.Requests == 2 &&
             runtime.Store.ReadSnapshot("parent")!.Runs.Count == 3, "no duplicate request or stale page mutation");
+    }
+
+    private async Task CompactDeletionRaceAsync(DesktopRuntime runtime)
+    {
+        var configuration = runtime.ReadChatModels("OpenAI:" + Model).Configuration!;
+        async Task<StoredMessage> Compact(string answer, string? replace = null)
+        {
+            var run = await runtime.CompactAsync("parent", configuration, retainCount: 0, replaceMessageId: replace);
+            await using var response = await provider.NextAsync().WaitAsync(Limit);
+            await response.FinishAsync(answer);
+            Check((await run!.Completion.WaitAsync(Limit)).Persisted, "Compact answer persisted");
+            return runtime.Store.ReadSnapshot("parent")!.Messages.Single(row => row.Id.StartsWith("compact_", StringComparison.Ordinal));
+        }
+        async Task ConfirmDialog()
+        {
+            await UntilAsync(() => Lookup<Button>("CompactActions") is { IsLoaded: true, IsEffectivelyEnabled: true } &&
+                !Find<WebConversationCover>("ConversationCover").Active, "Compact actions available");
+            Click("CompactActions");
+            ClickMenuItem(await MenuAsync("Compact menu opened"), "DeleteCompactMenu");
+            await UntilAsync(() => Lookup<Button>("ConfirmDelete") is { IsLoaded: true }, "Compact delete prompt opened");
+        }
+
+        var initial = await Compact("Initial summary");
+        var parent = window.GetVisualDescendants().OfType<Button>().Single(button =>
+            button.Name == "ConversationRow" && button.Tag is "parent");
+        parent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ConfirmDialog();
+        var replacement = await Compact("Updated summary", initial.Id);
+        Check(initial.Id == replacement.Id && initial.RunId != replacement.RunId, "Recompact replaces a run under the same message ID");
+        Click("ConfirmDelete");
+        await UntilAsync(() => Lookup<Button>("ConfirmDelete") is { IsEnabled: true } retry &&
+            AutomationProperties.GetName(retry) == "Retry", "Old Compact confirmation was rejected");
+        Check(runtime.Store.ReadSnapshot("parent")!.Messages.Contains(replacement), "Old prompt leaves the replacement untouched");
+        Click("CancelDeleteCompact");
+        await UntilAsync(() => Lookup<Button>("ConfirmDelete") == null, "Stale Compact prompt dismissed");
+        Click("CompactPill");
+        await UntilAsync(() => Lookup<StackPanel>("DetailContent") is { IsLoaded: true } content &&
+            content.GetVisualDescendants().OfType<MarkdownView>()
+            .Any(view => !view.IsStreaming && view.Source.Contains("Updated summary")), "Replacement appears in the detail sheet");
+        await CloseDetailsAsync();
+        await ConfirmDialog();
+        Click("ConfirmDelete");
+        await UntilAsync(() => Lookup<Button>("ConfirmDelete") == null && Lookup<Button>("CompactPill") == null &&
+            !Find<WebConversationCover>("ConversationCover").Active, "A fresh Compact confirmation deletes the displayed row");
+        Check(runtime.Store.ReadSnapshot("parent")!.Messages.All(row => row.Id != replacement.Id) &&
+            provider.Requests == 4, "No deletion starts an extra generation");
     }
 
     private sealed class DelayedVision : IVoiceVision

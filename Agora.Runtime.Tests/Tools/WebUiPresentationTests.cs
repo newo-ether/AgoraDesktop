@@ -177,6 +177,40 @@ public sealed class WebUiPresentationTests
     }
 
     [Fact]
+    public void PatchBaseAdvancesOnlyAfterSuccessfulDeliveryAndClearsAtTheTerminalFrame()
+    {
+        var run = new StoredRun("run", "chat", null, RunStatus.Active, 0, 1, 1);
+        BrowserMessagePath Page(string text, StoredMessageStatus state = StoredMessageStatus.Thinking)
+        {
+            var row = Row("answer", JsonSerializer.Serialize(new { text }), state);
+            return new BrowserMessagePath(new(new("chat", "Fixture", null, 1, 1), [run], [row], [], []));
+        }
+        var feed = new BrowserMessageFeed();
+        IEnumerable<object> Send(BrowserMessagePath page) =>
+            feed.Frames(page, 4, (row, live) => new { row.Id, text = row.Payload.Element.GetProperty("text").GetString(), live });
+        static string? Kind(object frame) => JsonSerializer.SerializeToElement(frame).GetProperty("type").GetString();
+
+        var first = Page("start");
+        Assert.Same(first.Entries(), first.Entries());
+        // Dispose before the iterator is resumed, exactly as a failed socket send would.
+        using (var interrupted = Send(first).GetEnumerator()) Assert.True(interrupted.MoveNext());
+        Assert.Equal("streaming", Kind(Assert.Single(Send(first))));
+        Assert.Empty(Send(first));
+        var patch = JsonSerializer.SerializeToElement(Assert.Single(Send(Page("start more"))));
+        Assert.Equal("streaming_patch", patch.GetProperty("type").GetString());
+        Assert.Equal(" more", patch.GetProperty("patch").GetProperty("o").GetProperty("text").GetProperty("a").GetString());
+        var terminal = Page("end", StoredMessageStatus.Success);
+        Assert.Equal(["payload", "streaming"], Send(terminal).Select(Kind));
+        Assert.Empty(Send(terminal));
+        feed.Watch(JsonSerializer.SerializeToElement(new[] { "answer" }));
+        Assert.Equal("payload", Kind(Assert.Single(Send(terminal))));
+        Assert.Empty(Send(terminal));
+        feed.InvalidateAppearance();
+        Assert.Equal("payload", Kind(Assert.Single(Send(terminal))));
+        Assert.Equal("streaming", Kind(Assert.Single(Send(first))));
+    }
+
+    [Fact]
     public async Task CompactRequiresLiveRunAndExposesProviderError()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
@@ -192,9 +226,9 @@ public sealed class WebUiPresentationTests
         Assert.Equal("Generation failed", fallback.GetProperty("presentation").GetProperty("compactDetailErrorText").GetString());
         var run = new StoredRun("run", "chat", null, RunStatus.Active, 0, 1, 1);
         DurableGraphSnapshot Graph(StoredMessage current) => new(new("chat", "Fixture", null, 1, 1), [run], [current], [], []);
-        Assert.False(WebBrowserSession.IsCompacting(Graph(row)));
-        Assert.True(WebBrowserSession.IsCompacting(Graph(Row("compact_id", "{}", StoredMessageStatus.Thinking))));
-        Assert.False(WebBrowserSession.IsCompacting(Graph(Row("ordinary", "{}", StoredMessageStatus.Thinking))));
+        Assert.False(new BrowserMessagePath(Graph(row)).Compacting);
+        Assert.True(new BrowserMessagePath(Graph(Row("compact_id", "{}", StoredMessageStatus.Thinking))).Compacting);
+        Assert.False(new BrowserMessagePath(Graph(Row("ordinary", "{}", StoredMessageStatus.Thinking))).Compacting);
     }
 
     [Fact]

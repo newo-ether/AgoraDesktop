@@ -48,7 +48,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
     // the limit it is showing.
     private const int DrawerPageSize = 80;
     private int dirty, listLimit = DrawerPageSize;
-    private readonly HashSet<string> watched = [];
+    private BrowserMessageFeed feed = new();
     private string Target => conversationId ?? newId;
     private string Owner => draftPrefix + (conversationId ?? "draft");
     private CancellationToken token;
@@ -108,7 +108,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             await CatalogAsync();
         if (scope.HasFlag(Invalidation.Appearance))
         {
-            lastPayloads.Clear();
+            feed.InvalidateAppearance();
             await DisplayAsync();
         }
         if (seq < 0) return;
@@ -227,10 +227,8 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         emitComposer = null;
         localSearch.Reset();
         conversationId = id;
-        watched.Clear();
-        lastPayloads.Clear();
-        lastStream = null;
-        sentFrame = null;
+        feed = new BrowserMessageFeed();
+        deleteOffer = null;
         displayedRun = null;
         editRevision = 0;
         PublishTarget(new BrowserDraftTarget(seq, owner, epoch, id));
@@ -270,11 +268,14 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 await CatalogAsync();
                 return;
             case "watch":
-                watched.Clear();
-                foreach (var item in Value(command, "messageIds").EnumerateArray())
-                    if (item.GetString() is { } message) watched.Add(message);
+                // The bundled client sends an unscoped watch after Open. Also
+                // honor explicit scope from newer clients without dropping the
+                // current watch set on a late or malformed subscription.
+                if (seq < 0 || Value(command, "seq").ValueKind != JsonValueKind.Undefined && request != seq ||
+                    Value(command, "conversationId").ValueKind != JsonValueKind.Undefined && id != conversationId) return;
+                feed.Watch(Value(command, "messageIds"));
                 if (conversationId != null && runtime.Store.ReadSnapshot(conversationId) is { } graph)
-                    await BodiesAsync(graph);
+                    await BodiesAsync(new BrowserMessagePath(graph));
                 return;
         }
         if (seq < 0 || request != seq || id != null && id != conversationId) return;
@@ -308,10 +309,22 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             editRevision = Number(command, "revision");
             return;
         }
-        var snapshot = conversationId == null ? null : runtime.Store.ReadSnapshot(conversationId);
-        if (conversationId != null && snapshot == null) { await OpenAsync(null); return; }
-        var models = runtime.ReadChatModels(snapshot?.Conversation.ModelId ?? newModel, true);
-        OpenAiChatConfiguration Config() => models.Configuration ?? throw new InvalidOperationException();
+        // A stop already carries the identity from the last successful composer
+        // projection. The mailbox checks it again without waiting on a graph read.
+        if (type == "stop" && displayedRun is { } expected)
+        {
+            await runtime.Host.OpenConversation(Target).StopExpectedAsync(expected, token);
+            await RefreshAsync();
+            return;
+        }
+        bool needsGraph = type is "edit" or "regenerate" or "branch" or "delete" or "fork" or "recompact";
+        var snapshot = conversationId != null && needsGraph ? runtime.Store.ReadSnapshot(conversationId) : null;
+        var header = conversationId == null || needsGraph ? snapshot?.Conversation : runtime.Store.ReadChatHeader(conversationId);
+        if (conversationId != null && header == null) { await OpenAsync(null); return; }
+        ChatModelState? models = null;
+        ChatModelState Models() => models ??= runtime.ReadChatModels(header?.ModelId ?? newModel, true);
+        OpenAiChatConfiguration Config() => Models().Configuration ?? throw new InvalidOperationException();
+        BrowserMessagePath? settled = null;
         switch (type)
         {
             case "new_chat_sync":
@@ -345,20 +358,16 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 }
                 break;
             case "model":
-                var model = models.Choices.Single(entry => entry.Reference.Prefixed == Text(command, "modelId"));
-                if (snapshot == null) newModel = model.Reference.Prefixed;
-                else await runtime.SelectConversationModelAsync(snapshot.Conversation, model.Reference);
-                break;
-            case "stop":
-                if (displayedRun is { } expected)
-                    await runtime.Host.OpenConversation(Target).StopExpectedAsync(expected, token);
+                var model = Models().Choices.Single(entry => entry.Reference.Prefixed == Text(command, "modelId"));
+                if (header == null) newModel = model.Reference.Prefixed;
+                else await runtime.SelectConversationModelAsync(header, model.Reference);
                 break;
             case "remove_queued": await runtime.Host.OpenConversation(Target).RemoveQueuedAsync(Text(command, "queuedId")!); break;
             case "send_queued": await runtime.Host.OpenConversation(Target).RetryGuidanceAsync(); break;
             case "session_tools": case "session_tool_toggle":
                 await SessionToolsAsync(command, Config()); break;
             case "setting":
-                if (models.Selected?.Reference.Prefixed != Text(command, "modelId")) throw new InvalidOperationException();
+                if (Models().Selected?.Reference.Prefixed != Text(command, "modelId")) throw new InvalidOperationException();
                 var setting = Text(command, "setting")!;
                 var controls = Config().ControlsFor(runtime.ReadChatThinking(Target));
                 bool supported = setting switch
@@ -382,56 +391,57 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                     await runtime.SetChatLevelAsync(Target, setting, Text(command, "value") ?? Number(command, "tokens").ToString());
                 else await runtime.SetChatSwitchAsync(Target, setting, Flag(command, "enabled"));
                 break;
-            case "edit": case "regenerate": case "branch": case "delete": case "fork": case "share":
-                await RowAsync(command, snapshot!, models); break;
+            case "share":
+                await SettleAsync(command, true, runtime.ShareConversation(Target, Text(command, "messageId")));
+                break;
+            case "edit": case "regenerate": case "branch": case "delete": case "fork":
+                if (snapshot == null) throw new InvalidOperationException();
+                settled = await RowAsync(command, snapshot, type is "edit" or "regenerate" ? Config() : null);
+                break;
             case "attachment_retry": case "attachment_remove": case "attachment_pdf": case "attachment_video":
                 await ChangeAttachmentAsync(command); break;
-            default: await ExtraAsync(command, models); break;
+            default:
+                await ExtraAsync(command, type is "compact" or "recompact" ? Config() : null, snapshot);
+                break;
         }
-        await RefreshAsync();
+        await RefreshAsync(settled);
     }
 
-    private async Task RowAsync(JsonElement command, DurableGraphSnapshot graph, ChatModelState models)
+    private async Task<BrowserMessagePath?> RowAsync(JsonElement command, DurableGraphSnapshot graph, OpenAiChatConfiguration? config)
     {
         var type = Text(command, "type");
         var rows = DesktopRuntime.SelectedMessages(graph);
         var target = rows.SingleOrDefault(row => row.Id == Text(command, "messageId"));
-        if (type == "share")
-        {
-            // Android WebUiSync.kt: a row's Share names its own message, the top bar shares the
-            // whole conversation; both use formatShareText.
-            string? messageId = Text(command, "messageId");
-            string transcript = runtime.ShareConversation(Target, messageId);
-            await SettleAsync(command, true, transcript);
-            return;
-        }
         if (type == "fork")
         {
             if (target == null && Text(command, "messageId") != null) throw new InvalidOperationException();
             var chat = await runtime.Branches.ForkAsync(Target, target?.Id, token);
             await SettleAsync(command, true);
             await OpenAsync(chat.Id);
-            return;
+            return null;
         }
         if (target == null) throw new InvalidOperationException();
         if (type is "edit" or "regenerate")
         {
             var run = type == "edit"
-                ? await runtime.Branches.EditAsync(Target, target, Text(command, "text")!, models.Configuration!, token)
-                : await runtime.Branches.RegenerateAsync(Target, target, models.Configuration!, token);
+                ? await runtime.Branches.EditAsync(Target, target, Text(command, "text")!, config!, token)
+                : await runtime.Branches.RegenerateAsync(Target, target, config!, token);
             await ExecutionRun.RequireAdmissionAsync(run, token);
-            return;
+            return null;
         }
         if (type == "delete" && target.Id.StartsWith("compact_", StringComparison.Ordinal))
         {
-            await SettleAsync(command, await runtime.DeleteCompactAsync(Target, target.Id, token));
-            return;
+            return await SettleAsync(command, await runtime.DeleteCompactAsync(Target, target.Id, token, target));
         }
         var anchor = ChatPath.MessageActionAnchor(graph, target) ?? throw new InvalidOperationException();
         bool success;
         if (type == "delete")
-            success = await AuthorizeBranchDeleteAsync(command, target.Id) &&
-                await runtime.Branches.DeleteAsync(Target, anchor, graph.MessageSelections, token);
+        {
+            var confirmation = await AuthorizeBranchDeleteAsync(command, target.Id);
+            success = confirmation != null &&
+                await runtime.Branches.DeleteAsync(Target, anchor, confirmation.Displayed.MessageSelections, token,
+                    confirmation: confirmation);
+        }
         else
         {
             var branches = ChatPath.MessageBranches(graph, anchor);
@@ -443,10 +453,10 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 index + direction >= 0 && index + direction < branches.Count &&
                 await runtime.Branches.SelectAsync(Target, anchor, branches[index + direction].Id, graph.MessageSelections, token);
         }
-        await SettleAsync(command, success);
+        return await SettleAsync(command, success);
     }
 
-    private async Task SettleAsync(JsonElement command, bool success, string? text = null)
+    private async Task<BrowserMessagePath?> SettleAsync(JsonElement command, bool success, string? text = null)
     {
         var request = Number(command, "actionId");
         var action = Text(command, "type");
@@ -454,14 +464,16 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         {
             case "branch": case "delete":
                 var graph = runtime.Store.ReadSnapshot(Target);
+                var page = graph == null ? null : new BrowserMessagePath(graph);
                 await EmitAsync(new { type = "row_action", conversationId, seq, actionId = request, success,
-                    path = graph == null ? [] : PathEntries(graph) });
-                break;
+                    path = page?.Entries() ?? [] });
+                return page;
             case "fork": case "share":
                 await EmitAsync(new { type = "page_action", action, conversationId, seq, actionId = request, success, text }); break;
             case "conversation_delete":
                 await EmitAsync(new { type = action, conversationId = Text(command, "conversationId"), actionId = request, success });
                 break;
         }
+        return null;
     }
 }

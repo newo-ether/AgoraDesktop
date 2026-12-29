@@ -25,19 +25,15 @@ internal sealed partial class WebBrowserSession
         };
     }
 
-    private object? Compact(ChatModelState models, DurableGraphSnapshot? graph)
+    private object? Compact(ChatModelState models, BrowserMessagePath? page)
     {
         if (conversationId == null) return null;
         var options = runtime.ReadContextOptions();
         string? model = options.PreserveSystemPrompt ? models.Configuration?.Model : options.Model ?? models.Configuration?.Model;
-        bool compacting = graph != null && IsCompacting(graph);
+        bool compacting = page?.Compacting == true;
         return new { modelId = model, options.Prompt, options.RetainCount, compacting,
             preserveContext = options.PreserveSystemPrompt };
     }
-
-    internal static bool IsCompacting(DurableGraphSnapshot graph) =>
-        DesktopRuntime.SelectedMessages(graph).Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal) &&
-            Live(row) && graph.Runs.Any(run => run.IsLive && run.Id == row.RunId));
 
     private object SystemPrompt(DurableGraphSnapshot? graph) => new
     {
@@ -102,7 +98,7 @@ internal sealed partial class WebBrowserSession
             await runtime.Questions.SubmitAsync(request.Id, ids.Select(id => parsed[id]).ToArray());
         }
     }
-    private async Task ExtraAsync(JsonElement command, ChatModelState models)
+    private async Task ExtraAsync(JsonElement command, OpenAiChatConfiguration? configuration, DurableGraphSnapshot? graph)
     {
         switch (Text(command, "type"))
         {
@@ -116,7 +112,7 @@ internal sealed partial class WebBrowserSession
                 break;
             case "compact" when conversationId != null:
                 var options = runtime.ReadContextOptions();
-                var config = runtime.CompactConfiguration(models.Configuration ?? throw new InvalidOperationException(),
+                var config = runtime.CompactConfiguration(configuration ?? throw new InvalidOperationException(),
                     Text(command, "modelId"), options.PreserveSystemPrompt);
                 if (await runtime.CompactAsync(Target, config, checked((int)Number(command, "retainCount")),
                     Text(command, "text") ?? options.Prompt, options.PreserveSystemPrompt, token) is null)
@@ -125,10 +121,10 @@ internal sealed partial class WebBrowserSession
             case "recompact" when conversationId != null:
                 string row = Text(command, "messageId") ?? throw new InvalidOperationException();
                 if (!row.StartsWith("compact_", StringComparison.Ordinal) ||
-                    runtime.Store.ReadSnapshot(Target) is not { } graph ||
+                    graph == null ||
                     !DesktopRuntime.SelectedMessages(graph).Any(message => message.Id == row)) throw new InvalidOperationException();
                 var defaults = runtime.ReadContextOptions();
-                var chosen = runtime.CompactConfiguration(models.Configuration ?? throw new InvalidOperationException(),
+                var chosen = runtime.CompactConfiguration(configuration ?? throw new InvalidOperationException(),
                     defaults.Model, defaults.PreserveSystemPrompt);
                 if (await runtime.CompactAsync(Target, chosen, defaults.RetainCount, defaults.Prompt, defaults.PreserveSystemPrompt,
                     token, replaceMessageId: row) is null)
