@@ -16,21 +16,39 @@ public sealed partial class DesktopRuntime
             .ToArray();
     }
 
-    private ImageEndpoint? ImageModel(JsonObject settings)
+    private ImageEndpoint? ImageModel(JsonObject settings, out string? key)
     {
+        key = null;
         if (settings["imageGenEnabled"]?.GetValue<bool>() != true ||
             !DesktopModelReference.TryParse(Text(settings, "imageGenModel") ?? "", out var reference)) return null;
         var provider = Providers(settings).FirstOrDefault(p => p.Name == reference.Provider);
-        if (provider is null || !SupportsImageGeneration(provider) || !ProviderCatalogSnapshot.ModelIds(settings, provider).Contains(reference.Model) ||
-            !ProviderStatus(provider).Configured) return null;
+        if (provider is null || !SupportsImageGeneration(provider) ||
+            !ProviderCatalogSnapshot.ModelIds(settings, provider).Contains(reference.Model)) return null;
+        if (provider.IsAccountProvider)
+        {
+            if (!ProviderStatus(provider).Configured) return null;
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(provider.BaseUrl)) return null;
+            try { key = ActiveKey(settings, provider.Name); }
+            catch (Exception error) when (ProviderCatalogSnapshot.Unavailable(error)) { return null; }
+            if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key)) return null;
+        }
         var size = Text(settings, "imageGenSize");
         return new(provider.Name, provider.BaseUrl, reference.Model, provider.Protocol == ProviderProtocol.Gemini,
-            string.IsNullOrWhiteSpace(size) ? "1024x1024" : size);
+            string.IsNullOrWhiteSpace(size) ? "1024x1024" : size)
+        {
+            Account = provider.IsAccountProvider,
+            Connection = providerRevisions.GetValueOrDefault(provider.Name).Connection
+        };
     }
 
     private IEnumerable<AgentTool> ImageGenerationTools(string id)
     {
-        var captured = ImageModel(ProviderRoot());
+        ImageEndpoint? captured;
+        string? key;
+        lock (automationGate) captured = ImageModel(ProviderRoot(), out key);
         if (captured is null) yield break;
         yield return new AgentTool("image_generate",
             "Generate or edit images. Results are displayed automatically. Pass up to 10 reference images as server/path pairs. " +
@@ -39,19 +57,21 @@ public sealed partial class DesktopRuntime
             ImageGenerationApi.Schema(captured.Google), async (args, token) =>
             {
                 bool LocalAccess() => ShellEnabled && LocalShellEnabled && ChatSwitch(id, "shellEnabled");
-                try
+                void RequireCurrent()
                 {
-                    string? key;
                     lock (automationGate)
                     {
-                        var current = ProviderRoot();
-                        if (ImageModel(current) != captured || DisabledGroups(ChatSettings(id)).Contains("image"))
-                            return new("Image settings changed. Request the tool again.", true);
-                        key = ActiveKey(current, captured.Provider);
+                        if (Volatile.Read(ref exiting) != 0 || ImageModel(ProviderRoot(), out var current) != captured ||
+                            current != key || DisabledGroups(ChatSettings(id)).Contains("image"))
+                            throw new InvalidDataException("Image settings changed. Request the tool again.");
                     }
+                }
+                try
+                {
+                    RequireCurrent();
                     return await ImageGenerationApi.GenerateAsync(http, captured, key, args, ModelImagePolicy.From(Settings.Read().Element),
                         (server, path, cancellation) => ReadImageSourceAsync(id, server, path, cancellation),
-                        LocalAccess, token).ConfigureAwait(false);
+                        LocalAccess, token, RequireCurrent).ConfigureAwait(false);
                 }
                 catch (InvalidDataException error) { return new(error.Message, true); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new("Image generation timed out.", true); }

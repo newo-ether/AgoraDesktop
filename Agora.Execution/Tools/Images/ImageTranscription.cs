@@ -13,23 +13,33 @@ public sealed partial class DesktopRuntime
     private OpenAiChatConfiguration ConfigureImages(OpenAiChatConfiguration config)
     {
         config.ImagePolicy = () => ModelImagePolicy.From(Settings.Read().Element);
-        var root = ProviderRoot();
-        if (root["imageTranscriptionEnabled"]?.GetValue<bool>() != true ||
-            root["imageTranscriptionEnabledModels"] is not JsonArray models ||
-            !models.Any(m => m?.GetValue<string>() == config.Model)) return config;
-        var model = Text(root, "imageTranscriptionModel");
+        JsonObject root;
+        DesktopModelReference id;
+        OpenAiChatConfiguration? selected;
+        long connection;
+        string? model;
+        lock (automationGate)
+        {
+            root = ProviderRoot();
+            if (root["imageTranscriptionEnabled"]?.GetValue<bool>() != true ||
+                root["imageTranscriptionEnabledModels"] is not JsonArray models ||
+                !models.Any(m => m?.GetValue<string>() == config.Model)) return config;
+            model = Text(root, "imageTranscriptionModel");
+            DesktopModelReference.TryParse(model ?? "", out id);
+            selected = id.Provider.Length == 0 ? null : Catalog(root).Resolve(id, qualified: true);
+            connection = providerRevisions.GetValueOrDefault(id.Provider).Connection;
+        }
         var prompt = Text(root, "imageTranscriptionPrompt");
         if (string.IsNullOrWhiteSpace(prompt)) prompt = DefaultTranscriptionPrompt;
         int batchSize = Math.Clamp(root["imageTranscriptionBatchSize"]?.GetValue<int>() ?? 3, 1, 10);
-        DesktopModelReference.TryParse(model ?? "", out var id);
-        OpenAiChatConfiguration? selected;
-        lock (automationGate) selected = id.Provider.Length == 0 ? null : Catalog(root).Resolve(id, qualified: true);
         config.Transcription = context => new ImageTranscription(context, () =>
         {
             lock (automationGate)
             {
                 var current = ProviderRoot();
-                if (current["imageTranscriptionEnabled"]?.GetValue<bool>() == true &&
+                if (Volatile.Read(ref exiting) == 0 && providerRevisions.GetValueOrDefault(id.Provider).Connection == connection &&
+                    selected?.AccountTransport?.Current?.Invoke() != false &&
+                    current["imageTranscriptionEnabled"]?.GetValue<bool>() == true &&
                     current["imageTranscriptionEnabledModels"] is JsonArray enabled &&
                     enabled.Any(m => m?.GetValue<string>() == config.Model) &&
                     model == Text(current, "imageTranscriptionModel") &&
@@ -130,6 +140,7 @@ internal sealed class ImageTranscription(ExecutionContext context, Func<OpenAiCh
         });
         async Task<OpenAiChatRequest> BuildRequest(CancellationToken ct)
         {
+            if (resolve() == null) throw new TranscriptionException("Select an available image transcription model.");
             var compiled = JsonNode.Parse(config.CompilePayload(input).GetRawText())!.AsObject();
             try { return await OpenAiChatContext.FinalizeRequestAsync(config, compiled, null, ct).ConfigureAwait(false); }
             catch (IOException error) { throw new TranscriptionException(error.Message); }

@@ -299,6 +299,147 @@ public sealed class ImageRuntimeTests
     }
 
     [Theory]
+    [InlineData("replace")]
+    [InlineData("rotate")]
+    [InlineData("remove")]
+    [InlineData("anonymous")]
+    [InlineData("unchanged")]
+    public async Task ImageToolCannotSwitchCredentialsAfterItWasOffered(string change)
+    {
+        string? authorization = null;
+        using var wire = new Wire((request, _) =>
+        {
+            authorization = request.Headers.Authorization?.ToString();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { data = new[] { new { b64_json = Raster() } } }))
+            };
+        });
+        using var http = new HttpClient(wire);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        var config = Configure(runtime, false);
+        if (change != "anonymous") runtime.SetProviderKey("Mock", "first");
+        var tools = runtime.BuildTools("chat", config, false);
+        if (change == "replace")
+        {
+            runtime.DeleteProvider("Mock");
+            Configure(runtime, false);
+            runtime.SetProviderKey("Mock", "first");
+        }
+        if (change == "rotate") runtime.SetProviderKey("Mock", "second");
+        if (change == "remove") runtime.SetProviderKey("Mock", null);
+        if (change == "unchanged") runtime.SetFetchedModels("Mock", ["other"]);
+        var result = await tools.ExecuteAsync(new ProviderToolCall("draw", "draw", "image_generate",
+            """{"prompt":"example"}""", JsonSerializer.SerializeToElement(new { })), Token);
+        if (change is "anonymous" or "unchanged")
+        {
+            Assert.False(result.IsError);
+            Assert.Single(wire.Bodies);
+            Assert.Equal(change == "anonymous" ? null : "Bearer first", authorization);
+        }
+        else
+        {
+            Assert.True(result.IsError);
+            Assert.Empty(wire.Bodies);
+        }
+    }
+
+    [Fact]
+    public async Task TranscriptionRejectsRecreatedConnectionDuringCheckpointBeforeSendingPixels()
+    {
+        using var wire = new Wire((_, _) => Answer("unexpected"));
+        using var http = new HttpClient(wire);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        var config = Configure(runtime, true);
+        var session = runtime.Host.OpenConversation("chat");
+        bool replaced = false;
+        session.BeforeCheckpointWrite = () =>
+        {
+            session.BeforeCheckpointWrite = null;
+            runtime.DeleteProvider("Mock");
+            Configure(runtime, true);
+            replaced = true;
+        };
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(runtime.Paths.Root, "media")).FullName, "image.png");
+        await File.WriteAllBytesAsync(path, Raster(), Token);
+        var receipt = await runtime.SendInputOrQueueAsync("chat",
+            new JsonObjectPayload(JsonSerializer.Serialize(new { text = "read", images = new[] { path } })), config, Token);
+        Assert.Equal(RunStatus.Failed, (await receipt.Run!.Completion.WaitAsync(Token)).Status);
+        Assert.True(replaced);
+        Assert.Empty(wire.Bodies);
+    }
+
+    [Fact]
+    public async Task ReferenceReadRechecksPermissionBeforeSendingPixels()
+    {
+        using var wire = new Wire((_, _) => Answer("unexpected"));
+        using var http = new HttpClient(wire);
+        var input = JsonSerializer.SerializeToElement(new
+        {
+            prompt = "edit", images = new[] { new { server = "example", path = "/sample" } }
+        });
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool current = true;
+        var pending = ImageGenerationApi.GenerateAsync(http,
+            new("Mock", "https://mock.example/v1", "image", false, "1024x1024"), null, input, new(),
+            (_, _, token) => { reading.TrySetResult(); return release.Task.WaitAsync(token); },
+            () => false, Token, () => { if (!current) throw new InvalidDataException("revoked"); });
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        current = false;
+        release.SetResult(Raster());
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() => pending);
+        Assert.Equal("revoked", failure.Message);
+        Assert.Empty(wire.Bodies);
+    }
+
+    [Fact]
+    public async Task AccountImageSelectionPreservesSettingsAndVisionWithoutUsingAnImportedImageAddress()
+    {
+        var calls = new List<(string Host, string? Key)>();
+        using var wire = new Wire((request, _) =>
+        {
+            var key = request.Headers.TryGetValues(DeepSeekAccount.TokenHeader, out var values) ? values.Single() : null;
+            calls.Add((request.RequestUri!.Host, key));
+            return Answer("description");
+        });
+        using var http = new HttpClient(wire);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        var config = Configure(runtime, false);
+        const string account = DeepSeekAccount.ProviderDisplayName;
+        var credentials = new MemoryOAuthCredentialStore();
+        credentials.Write("""{"token":"example"}""");
+        runtime.SetAccountsForTest(deepSeek: new DeepSeekAccount(credentials, http, "1.0", "https://platform.example"));
+        runtime.SaveProvider(runtime.GetProvider(account)! with { BaseUrl = "https://override.example/v1" });
+        var image = new DesktopModelReference(account, "vision");
+        runtime.SetFetchedModels(account, [image.Model]);
+        runtime.SetEnabledModels([.. runtime.ReadEnabledModels(), image]);
+        runtime.Settings.Update(root => root["imageGenModel"] = image.Prefixed);
+        Assert.Contains(image, runtime.ImageGenerationModels());
+        Assert.NotNull(runtime.ReadChatModels(image.Prefixed).Configuration?.AccountTransport);
+        var tools = runtime.BuildTools("chat", config, false);
+        var result = await tools.ExecuteAsync(new ProviderToolCall("draw", "draw", "image_generate",
+            """{"prompt":"example"}""", JsonSerializer.SerializeToElement(new { })), Token);
+        Assert.True(result.IsError);
+        Assert.Contains("account", result.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(wire.Bodies);
+        Assert.Equal(image.Prefixed, runtime.Settings.Read().Element.GetProperty("imageGenModel").GetString());
+        runtime.Settings.Update(root =>
+        {
+            root["imageTranscriptionEnabled"] = true;
+            root["imageTranscriptionModel"] = image.Prefixed;
+        });
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(runtime.Paths.Root, "media")).FullName, "input.png");
+        await File.WriteAllBytesAsync(path, Raster(), Token);
+        var receipt = await runtime.SendInputOrQueueAsync("chat",
+            new JsonObjectPayload(JsonSerializer.Serialize(new { text = "read", images = new[] { path } })), config, Token);
+        Assert.Equal(RunStatus.Completed, (await receipt.Run!.Completion.WaitAsync(Token)).Status);
+        Assert.Equal([("api.deepseek.com", "example"), ("mock.invalid", (string?)null)], calls);
+        Assert.Contains("data:image/png", wire.Bodies[0]);
+        Assert.DoesNotContain("data:image", wire.Bodies[1]);
+    }
+
+    [Theory]
     [InlineData("Mock", false, "/v1/images/edits")]
     [InlineData("OpenRouter", false, "/v1/images")]
     [InlineData("Gemini", true, "/v1/models/img:generateContent")]
@@ -318,8 +459,10 @@ public sealed class ImageRuntimeTests
         });
         using var http = new HttpClient(wire);
         var input = JsonSerializer.SerializeToElement(new { prompt = "edit", images = new[] { new { server = "test", path = "/sample" } } });
+        bool authorized = false;
         var result = await ImageGenerationApi.GenerateAsync(http, new(provider, "https://unit.invalid/v1", "img", gemini, "1024x1024"),
-            "synthetic", input, new(), (_, _, _) => Task.FromResult(image), () => false, Token);
+            "synthetic", input, new(), (_, _, _) => Task.FromResult(image), () => false, Token, () => authorized = true);
+        Assert.True(authorized);
         Assert.Equal(path, endpoint!.AbsolutePath);
         Assert.Contains(gemini ? "inlineData" : "image[]", Assert.Single(wire.Bodies));
         Assert.Equal(image, Assert.Single(result.Images!).Bytes);

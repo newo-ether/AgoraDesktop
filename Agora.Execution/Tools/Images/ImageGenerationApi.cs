@@ -8,7 +8,11 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed record ImageEndpoint(string Provider, string BaseUrl, string Model, bool Google, string Size);
+internal sealed record ImageEndpoint(string Provider, string BaseUrl, string Model, bool Google, string Size)
+{
+    internal bool Account { get; init; }
+    internal long Connection { get; init; }
+}
 
 internal static class ImageGenerationApi
 {
@@ -166,8 +170,12 @@ internal static class ImageGenerationApi
 
     internal static async Task<AgentToolResult> GenerateAsync(HttpClient http, ImageEndpoint config, string? key, JsonElement input,
         ModelImagePolicy policy, Func<string, string, CancellationToken, Task<byte[]>> readSource,
-        Func<bool> publishLocal, CancellationToken token)
+        Func<bool> publishLocal, CancellationToken token, Action revalidateAfterRead)
     {
+        // Browser sign-in grants chat and model-list access. Neither an OAuth
+        // token nor a same-name API key grants access to the Images API.
+        if (config.Account)
+            throw new InvalidDataException("Image generation is unavailable for this account. Select an API provider.");
         var args = JsonNode.Parse(input.GetRawText())!.AsObject();
         var data = Validate(args, config);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -193,6 +201,9 @@ internal static class ImageGenerationApi
             if (config.Google) request.Headers.Add("x-goog-api-key", key);
             else request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         }
+        // Reading references may have waited on another device. Check the
+        // original authorization again before sending any image bytes.
+        if (sources.Count > 0) revalidateAfterRead();
         // A generation POST can incur costs. Never replay an uncertain outcome.
         var response = await ReadAsync(http, request, MaxOutputBytes, token).ConfigureAwait(false);
         var payloads = Payloads(JsonNode.Parse(response)!.AsObject(), config.Google).ToArray();
