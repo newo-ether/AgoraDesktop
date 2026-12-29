@@ -148,20 +148,22 @@ public sealed partial class DesktopRuntime
             CancelAccountAction(name);
         lock (automationGate)
         {
-            if (expected == null && GetProvider(name) == null) return;
-            CommitWithVault((root, changes) =>
+            var before = ProviderRoot();
+            var source = Providers(before).FirstOrDefault(item => item.Name == name);
+            var revision = providerRevisions.GetValueOrDefault(name).Connection;
+            if (expected == null && source == null) return;
+            bool Confirmed(DesktopProviderInfo? item) => expected == null || current!() && item != null &&
+                item with { Models = expected.Models } == expected && item.Models.SequenceEqual(expected.Models);
+            SettingsDeletion.Require(Confirmed(source));
+            providerKeys.Commit(Settings, before, name, null, [], null, root =>
             {
                 var providers = Providers(root);
-                if (expected != null)
-                {
-                    SettingsDeletion.Require(current!() && providers.FirstOrDefault(p => p.Name == name) is { } item &&
-                        item with { Models = expected.Models } == expected && item.Models.SequenceEqual(expected.Models));
-                    if (expected.IsAccountProvider) CancelAccountAction(name);
-                }
+                SettingsDeletion.Require(providerRevisions.GetValueOrDefault(name).Connection == revision &&
+                    ConnectionEdit.Matches(root, source!) && Confirmed(providers.FirstOrDefault(p => p.Name == name)));
+                if (expected?.IsAccountProvider == true) CancelAccountAction(name);
                 providers.RemoveAll(p => p.Name == name);
                 WriteProviders(root, providers);
                 MoveReferences(root, name, null);
-                StageKeys(root, name, null, [], null, changes);
             });
             ProviderEdited(name, null);
         }

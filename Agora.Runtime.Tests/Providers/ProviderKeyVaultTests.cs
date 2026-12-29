@@ -30,6 +30,30 @@ public sealed class ProviderKeyVaultTests
     }
 
     [Fact]
+    public async Task ConcurrentScopesRetainCaseInsensitiveReplacementAndRemoval()
+    {
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workers = Enumerable.Range(0, 32).Select(async i =>
+        {
+            await start.Task;
+            for (int j = 0; j < 64; j++)
+            {
+                var target = (i % 2 == 0 ? "Voice" : "Provider") + i + "." + j;
+                vault.Set(target, "initial");
+                vault.Set(target.ToLowerInvariant(), "updated");
+                Assert.Equal("updated", vault.Get(target.ToUpperInvariant()));
+                if (j % 2 == 0) vault.Set(target, null);
+                else vault.Delete(target.ToUpperInvariant());
+                Assert.Null(vault.Get(target));
+            }
+        }).ToArray();
+        vault.Set(Probe, "retained");
+        start.SetResult();
+        await Task.WhenAll(workers);
+        Assert.Equal("retained", vault.Get(Probe));
+    }
+
+    [Fact]
     public void RoundTripStoresAndReadsTheKey()
     {
         vault.Set(Probe, "sk-test-12345");

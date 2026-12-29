@@ -1,0 +1,152 @@
+using System.Text.Json.Nodes;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+// Provider mutations and reads share automationGate. An OS vault callback can
+// re-enter it on the same thread. Expose the published keys until settings commit.
+internal sealed class ProviderKeyStore(IProviderKeyVault vault)
+{
+    internal IProviderKeyVault Vault => vault;
+    private readonly HashSet<string> editing = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string?> prior = new(StringComparer.OrdinalIgnoreCase);
+
+    private string? Get(string target) => prior.TryGetValue(target, out var old) ? old : vault.Get(target);
+    private static string? Text(JsonObject root, string key) =>
+        root[key] is JsonValue field && field.TryGetValue<string>(out var text) ? text : null;
+
+    internal const string LegacyKeyId = "legacy";
+    private static string CompositeKeyTarget(string provider, string id) => provider + "\u001f" + id;
+
+    private static JsonObject? KeyCatalog(JsonObject root, string name) =>
+        (root["providerKeys"] as JsonObject)?[name] as JsonObject;
+
+    internal string? Active(JsonObject root, string name)
+    {
+        var catalog = KeyCatalog(root, name);
+        if (catalog is null) return Get(name);
+        // A missing legacy mirror must not disable an intact multi-key entry.
+        var id = Text(catalog, "active");
+        return string.IsNullOrWhiteSpace(id) ? null : Get(CompositeKeyTarget(name, id));
+    }
+
+    internal (IReadOnlyList<DesktopProviderKeyEntry> Keys, string? ActiveId) Read(JsonObject root, string name)
+    {
+        var catalog = KeyCatalog(root, name);
+        if (catalog?["keys"] is JsonArray keys)
+        {
+            var entries = new List<DesktopProviderKeyEntry>();
+            foreach (var item in keys.OfType<JsonObject>())
+            {
+                var id = Text(item, "id");
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                entries.Add(new(id, Text(item, "name") ?? "", Get(CompositeKeyTarget(name, id)) ?? ""));
+            }
+            return (entries, Text(catalog, "active"));
+        }
+        var legacy = Get(name);
+        return legacy is { Length: > 0 } ? ([new(LegacyKeyId, "Default", legacy)], LegacyKeyId) : ([], null);
+    }
+
+    private static JsonObject? StageKeys(JsonObject root, string? previous, string? name,
+        IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId, Dictionary<string, string?> changes)
+    {
+        var catalog = previous == null ? null : KeyCatalog(root, previous)?.DeepClone().AsObject();
+        if (previous is not null)
+        {
+            if (catalog?["keys"] is JsonArray old)
+                foreach (var item in old.OfType<JsonObject>())
+                    if (Text(item, "id") is { Length: > 0 } id) changes[CompositeKeyTarget(previous, id)] = null;
+            changes[previous] = null;
+        }
+        if (name is null || keys.Count == 0) return null;
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var array = new JsonArray();
+        foreach (var key in keys)
+        {
+            if (string.IsNullOrWhiteSpace(key.Id) || key.Id.Any(char.IsControl) || !ids.Add(key.Id)
+                || string.IsNullOrWhiteSpace(key.Secret))
+                throw new ArgumentException("Each API key needs a unique ID and a nonempty secret.");
+            changes[CompositeKeyTarget(name, key.Id)] = key.Secret;
+            var original = (catalog?["keys"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(item => Text(item, "id") == key.Id);
+            var metadata = original?.DeepClone().AsObject() ?? new JsonObject();
+            metadata["id"] = key.Id;
+            metadata["name"] = key.Name;
+            array.Add(metadata);
+        }
+        var active = keys.FirstOrDefault(k => k.Id == activeId) ?? keys[0];
+        changes[name] = active.Secret;
+        catalog ??= new JsonObject();
+        catalog["active"] = active.Id;
+        catalog["keys"] = array;
+        return catalog;
+    }
+
+    internal void Commit(DesktopSettingsStore settings, JsonObject before, string? previous, string? name,
+        IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId, Action<JsonObject> publish)
+    {
+        var names = new[] { previous, name }.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        SettingsDeletion.Require(!names.Any(editing.Contains));
+        var changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var catalog = StageKeys(before, previous, name, keys, activeId, changes);
+        SettingsDeletion.Require(!changes.Keys.Any(prior.ContainsKey));
+        var undo = new Stack<string>();
+        editing.UnionWith(names);
+        try
+        {
+            foreach (var target in changes.Keys) prior.Add(target, vault.Get(target));
+            if (name != null && !string.Equals(previous, name, StringComparison.OrdinalIgnoreCase) && Get(name) != null)
+                throw new InvalidOperationException("This name already has saved credentials. Choose a different provider name.");
+            foreach (var (target, value) in changes.OrderBy(pair => pair.Value is null))
+            {
+                if (prior[target] == value) continue;
+                SettingsDeletion.Require(vault.Get(target) == prior[target]);
+                undo.Push(target);
+                Write(target, value);
+            }
+            foreach (var (target, value) in changes) SettingsDeletion.Require(vault.Get(target) == value);
+
+            // Only the selected records participate in the compare and swap.
+            // Reapply model/reference changes to the latest settings document.
+            settings.Update(root =>
+            {
+                foreach (var owner in names)
+                    SettingsDeletion.Require(JsonNode.DeepEquals(KeyCatalog(before, owner), KeyCatalog(root, owner)));
+                publish(root);
+                if (previous != null) (root["providerKeys"] as JsonObject)?.Remove(previous);
+                if (catalog == null) return;
+                if (root["providerKeys"] is not JsonObject store) root["providerKeys"] = store = new JsonObject();
+                store[name!] = catalog;
+            });
+        }
+        catch (Exception failure)
+        {
+            List<Exception> errors = [failure];
+            while (undo.TryPop(out var target))
+            {
+                try
+                {
+                    // A vault write can throw after taking effect. Never undo a
+                    // newer value installed by an independent writer.
+                    if (vault.Get(target) == changes[target]) Write(target, prior[target]);
+                }
+                catch (Exception rollback) { errors.Add(rollback); }
+            }
+            if (errors.Count > 1)
+                throw new InvalidOperationException("Credential rollback failed. Check the provider keys before retrying.",
+                    new AggregateException(errors));
+            throw;
+        }
+        finally
+        {
+            foreach (var target in changes.Keys) prior.Remove(target);
+            editing.ExceptWith(names);
+        }
+    }
+
+    private void Write(string target, string? value)
+    {
+        if (value == null) vault.Delete(target);
+        else vault.Set(target, value);
+    }
+}

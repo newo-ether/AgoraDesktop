@@ -43,7 +43,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public DesktopRuntime(DesktopDataPaths paths, HttpClient? httpClient = null, TimeProvider? clock = null,
         IProviderKeyVault? providerVault = null)
     {
-        vault = providerVault ?? new MemoryProviderKeyVault();
+        providerKeys = new(providerVault ?? new MemoryProviderKeyVault());
         Paths = paths ?? throw new ArgumentNullException(nameof(paths));
         Directory.CreateDirectory(paths.Root);
         Settings = new DesktopSettingsStore(paths);

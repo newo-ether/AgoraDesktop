@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Agora.Execution;
 
 public interface IProviderKeyVault
@@ -10,14 +12,15 @@ public interface IProviderKeyVault
 // Isolated by default. Only the desktop composition root opts into persisted OS credentials.
 internal sealed class MemoryProviderKeyVault : IProviderKeyVault
 {
-    private readonly Dictionary<string, string> entries = new(StringComparer.OrdinalIgnoreCase);
-    public string? Get(string provider) => entries.GetValueOrDefault(provider);
+    // Speech and provider editors share this vault but use different domain locks.
+    private readonly ConcurrentDictionary<string, string> entries = new(StringComparer.OrdinalIgnoreCase);
+    public string? Get(string provider) => entries.TryGetValue(provider, out var value) ? value : null;
     public void Set(string provider, string? key)
     {
         if (string.IsNullOrEmpty(key)) Delete(provider);
         else entries[provider] = key;
     }
-    public void Delete(string provider) => entries.Remove(provider);
+    public void Delete(string provider) => entries.TryRemove(provider, out _);
 }
 
 // Only a vault created by the desktop opts into the operating system's account,

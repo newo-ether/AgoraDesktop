@@ -61,7 +61,7 @@ public sealed partial class DesktopRuntime
             if (source != null)
             {
                 revision = runtime.providerRevisions.GetValueOrDefault(source.Name).Connection;
-                (original, originalActive) = ReadKeys(runtime, root, source.Name);
+                (original, originalActive) = runtime.providerKeys.Read(root, source.Name);
             }
             keys = [.. original];
             ActiveKeyId = originalActive ?? (keys.Count == 1 ? keys[0].Id : null);
@@ -71,32 +71,13 @@ public sealed partial class DesktopRuntime
             Providers(root).FirstOrDefault(p => p.Name == source.Name) is { } current &&
             current with { Models = source.Models } == source;
 
-        internal static (IReadOnlyList<DesktopProviderKeyEntry> Keys, string? ActiveId) ReadKeys(
-            DesktopRuntime runtime, JsonObject root, string name)
-        {
-            var catalog = KeyCatalog(root, name);
-            if (catalog?["keys"] is JsonArray keys)
-            {
-                var entries = new List<DesktopProviderKeyEntry>();
-                foreach (var item in keys.OfType<JsonObject>())
-                {
-                    var id = Text(item, "id");
-                    if (string.IsNullOrWhiteSpace(id)) continue;
-                    entries.Add(new(id, Text(item, "name") ?? "", runtime.vault.Get(CompositeKeyTarget(name, id)) ?? ""));
-                }
-                return (entries, Text(catalog, "active"));
-            }
-            var legacy = runtime.vault.Get(name);
-            return legacy is { Length: > 0 } ? ([new(LegacyKeyId, "Default", legacy)], LegacyKeyId) : ([], null);
-        }
-
         private bool Current(JsonObject root)
         {
             if (closed) return false;
             if (source == null) return true;
             if (runtime.providerRevisions.GetValueOrDefault(source.Name).Connection != revision || !Matches(root, source))
                 return false;
-            var (entries, active) = ReadKeys(runtime, root, source.Name);
+            var (entries, active) = runtime.providerKeys.Read(root, source.Name);
             return active == originalActive && entries.SequenceEqual(original);
         }
 
@@ -177,16 +158,20 @@ public sealed partial class DesktopRuntime
         {
             lock (runtime.automationGate)
             {
-                runtime.CommitWithVault((root, changes) =>
+                var before = runtime.ProviderRoot();
+                var initial = Providers(before);
+                var source = initial.FirstOrDefault(item => item.Name == previous);
+                var revision = previous == null ? 0 : runtime.providerRevisions.GetValueOrDefault(previous).Connection;
+                if (editor != null) SettingsDeletion.Require(editor.Current(before));
+                if (previous != null && source == null) throw new InvalidOperationException("This provider no longer exists.");
+                ValidateProvider(initial, provider, initial.FindIndex(item => item.Name == previous));
+                runtime.providerKeys.Commit(runtime.Settings, before, previous, provider.Name, keys, activeId, root =>
                 {
-                    if (editor != null) SettingsDeletion.Require(editor.Current(root));
+                    SettingsDeletion.Require(editor?.closed != true && (source == null ||
+                        runtime.providerRevisions.GetValueOrDefault(source.Name).Connection == revision && Matches(root, source)));
                     var providers = Providers(root);
                     int index = providers.FindIndex(p => p.Name == previous);
-                    if (previous is not null && index < 0) throw new InvalidOperationException("This provider no longer exists.");
                     ValidateProvider(providers, provider, index);
-                    if (!string.Equals(previous, provider.Name, StringComparison.OrdinalIgnoreCase)
-                        && runtime.vault.Get(provider.Name) is not null)
-                        throw new InvalidOperationException("This name already has saved credentials. Choose a different provider name.");
                     if (index < 0) providers.Add(provider);
                     else providers[index] = provider with
                     {
@@ -195,7 +180,6 @@ public sealed partial class DesktopRuntime
                     };
                     WriteProviders(root, providers, previous, provider.Name);
                     if (previous is not null && previous != provider.Name) MoveReferences(root, previous, provider.Name);
-                    StageKeys(root, previous, provider.Name, keys, activeId, changes);
                 });
                 runtime.ProviderEdited(previous, provider.Name);
             }
