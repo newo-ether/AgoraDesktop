@@ -40,12 +40,14 @@ internal sealed class HtmlPreviewResources : IDisposable
 
     private readonly Dictionary<string, string> _imageFiles = new(StringComparer.Ordinal);
     private readonly string? _mediaRoot;
+    private readonly HtmlImageSet? _images;
     private volatile bool _disposed;
 
     public HtmlPreviewResources(string value, string background, string foreground, HttpMessageHandler? testHandler = null,
         HtmlImageSet? images = null, bool dark = false)
     {
         if (value.Length > MaxSource) throw new InvalidDataException();
+        _images = images;
         _mediaRoot = images?.Root;
         Dictionary<string, string>? allowed = null;
         var tokens = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -153,13 +155,14 @@ internal sealed class HtmlPreviewResources : IDisposable
 
     public async Task<Response?> ImageAsync(string url, CancellationToken token)
     {
-        if (_disposed || Interlocked.Increment(ref _attempts) > 128 || _mediaRoot == null ||
+        if (_disposed || _images is not { Retired: false } || Interlocked.Increment(ref _attempts) > 128 || _mediaRoot == null ||
             !_imageFiles.TryGetValue(url, out var path) || !_permits.Wait(0)) return null;
         try
         {
             return await Task.Run(async () =>
             {
                 token.ThrowIfCancellationRequested();
+                if (_disposed || _images.Retired) return null;
                 using var input = MessageAttachments.OpenOwned(path, _mediaRoot);
                 if (input.Length is <= 0 or > MaxAsset || Interlocked.Add(ref _consumed, (int)input.Length) > MaxTotal) return null;
                 var bytes = new byte[input.Length];
@@ -174,7 +177,7 @@ internal sealed class HtmlPreviewResources : IDisposable
                     _ => null
                 };
                 // The iframe is opaque. No CORS grant for local pixels.
-                return mime == null ? null : new Response(bytes, Headers + "Content-Security-Policy: default-src 'none'\r\nContent-Type: " + mime);
+                return mime == null || _disposed || _images.Retired ? null : new Response(bytes, Headers + "Content-Security-Policy: default-src 'none'\r\nContent-Type: " + mime);
             }, token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

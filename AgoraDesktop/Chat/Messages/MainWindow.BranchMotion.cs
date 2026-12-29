@@ -46,8 +46,9 @@ public partial class MainWindow
         _branchDisplay?.Cancel();
         using var display = _branchDisplay = new CancellationTokenSource();
         bool Current() => !display.IsCancellationRequested && CurrentPage(visual.Conversation, visual.Epoch);
+        _viewport.CancelPaging();
         _branchVisual = visual;
-        _reloadVersion++; // Discard any snapshot taken before this click.
+        InvalidatePendingReload();
         BranchReplacement? change = null;
         try
         {
@@ -72,13 +73,13 @@ public partial class MainWindow
                 if (!Current() || !visual.Committed) return;
                 if (editing && visual.TargetUser is { } user)
                 {
-                    await NextBranchLayoutAsync();
+                    await MessageLayout.NextLayoutAsync();
                     if (!Current()) return;
                     if (_messageRows.TryGetValue(user, out var entered) && _messageScrollMotion is { } actor)
                         scrolling = actor.ScrollBranchAsync(entered.Control);
                 }
                 if (scrolling is not null) await scrolling.WaitAsync(display.Token);
-                await NextBranchLayoutAsync();
+                await MessageLayout.NextLayoutAsync();
             }
             finally
             {
@@ -106,7 +107,7 @@ public partial class MainWindow
                             _presentation.Resume();
                         }
                     }
-                    await NextBranchLayoutAsync();
+                    await MessageLayout.NextLayoutAsync();
                     if (Current()) _messageScrollMotion?.FinishBranch(visual.Committed && !editing);
                 }
             }
@@ -124,12 +125,5 @@ public partial class MainWindow
         {
             if (ReferenceEquals(_branchDisplay, display)) _branchDisplay = null;
         }
-    }
-
-    private static Task NextBranchLayoutAsync()
-    {
-        var completion = new TaskCompletionSource();
-        Dispatcher.UIThread.Post(() => completion.TrySetResult(), DispatcherPriority.Loaded);
-        return completion.Task;
     }
 }

@@ -27,6 +27,7 @@ public partial class MainWindow
         _conversationCover.Changed += () =>
         {
             bool active = ConversationSwitching;
+            if (active) _viewport.CancelPaging();
             MessageScroll.IsEnabled = !active;
             MessageScroll.IsHitTestVisible = !active;
             AutomationProperties.SetAccessibilityView(MessageScroll, active ? AccessibilityView.Raw : AccessibilityView.Default);
@@ -197,13 +198,13 @@ public partial class MainWindow
                 if (!CurrentPage(row.ConversationId, epoch)) return;
                 _messageScrollMotion?.Release();
                 _switchDestination = destination;
-                _pageAnchorRoom.Height = 0;
+                _viewport.BeginSwitch();
                 await _runtime.Branches.SelectAsync(row.ConversationId, anchor, destination, graph.MessageSelections);
                 if (!CurrentPage(row.ConversationId, epoch)) return;
                 await ReloadAsync();
                 if (!CurrentPage(row.ConversationId, epoch)) return;
                 await Task.WhenAll(_markdownBodies.Values.Select(view => view.RenderCompletion));
-                await NextBranchLayoutAsync();
+                await MessageLayout.NextLayoutAsync();
             }, () => CoverTargetSample(destination));
         }
         catch (Exception error)

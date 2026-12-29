@@ -15,7 +15,6 @@ public partial class MainWindow
     private readonly Dictionary<string, (StoredMessage Row, WebMessageEntrance Control)> _messageRows = new();
     private readonly HashSet<string> _knownMessageRows = new(StringComparer.Ordinal);
     private string? _messageEntranceConversation;
-    private bool _loadingConversation;
     private readonly Dictionary<(string Row, int Segment), MarkdownView> _markdownBodies = new();
     private readonly Dictionary<string, StackPanel> _messageActionHosts = new();
     private readonly Dictionary<string, (bool Continuation, bool TurnTail)> _messageRowFlags = new();
@@ -96,7 +95,7 @@ public partial class MainWindow
             var control = new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id };
             var cached = (row, control);
             _messageRows[row.Id] = cached;
-            control.SizeChanged += (_, _) => QueueMessageWindow();
+            control.SizeChanged += (_, _) => _viewport.QueueMessageWindow();
             _messageRowFlags[row.Id] = (continuation, turnTail);
             foreach (var host in control.GetLogicalDescendants().OfType<StackPanel>().Where(element => element.Name == "MessageActionsHost"))
                 UpdateMessageActions(host, row);
@@ -119,15 +118,7 @@ public partial class MainWindow
             return;
         }
         if (ReferenceEquals(_freshMount, state)) _freshMount = null;
-        var rows = state.Rows;
-        if (_messageScrollMotion is { } scroll)
-        {
-            if (_pageAnchorRoom.Parent is null) MessageColumn.Children.Add(_pageAnchorRoom);
-            var anchor = rows.LastOrDefault(row => row.Role == StoredMessageRole.User || row.Id.StartsWith("compact_", StringComparison.Ordinal));
-            scroll.Synchronize(_conversationId, anchor is null ? null : _messageRows[anchor.Id].Control, rows.Length > 0, _loadingConversation,
-                _branchVisual is not null || _messagePages.HasNewer || _changingMessagePage || ConversationSwitching && !_loadingConversation,
-                _messagePages.HasNewer);
-        }
+        _viewport.Synchronize(restoringAnchor: false);
         ApplyContextRollout(_retainedContextIds);
         state.Done.TrySetResult(true);
     }
@@ -172,7 +163,7 @@ public partial class MainWindow
             _markdownBodies.Add(key, view = new MarkdownView
             {
                 AllowHtmlPreview = row.Role == StoredMessageRole.Model,
-                HtmlImages = PreviewImagesFor(row.Id),
+                HtmlImages = _viewport.Images.Bind(System.IO.Path.Combine(_runtime.Paths.Root, "media"), row),
                 HtmlSearchActive = _threadSearch is not null
             });
             view.Rendered += PaintThreadSearch;
@@ -228,8 +219,7 @@ public partial class MainWindow
         var pathRows = _path?.Visible.ToArray() ?? [];
         RefreshCompactDetails(pathRows);
         RefreshSegmentDetails(pathRows);
-        var rows = SelectMessagePage(pathRows);
-        var pageAnchor = BeginPagePresentation(rows);
+        var (rows, pageAnchor) = _viewport.SetPath(pathRows, _graphCosts, _composerSends.IsEntering(_conversationId));
         if (_branchVisual is { TargetRun: { } targetRun, TargetUser: { } targetUser, UserVisual: { } sourceUser })
         {
             var replacement = rows.FirstOrDefault(row => row.Id == targetUser && row.Role == StoredMessageRole.User && row.RunId == targetRun);
@@ -246,22 +236,37 @@ public partial class MainWindow
         }
         UpdateChatTitle();
         RefreshLoopBackdrop();
-        SetMessageWindow(rows);
         RealizeMessageRows(rows, pageAnchor, viewportOnly: false);
     }
 
     private void RealizeMessageRows(StoredMessage[] rows, (string Id, double Offset)? pageAnchor, bool viewportOnly)
     {
-        var indices = WindowIndices(pageAnchor, viewportOnly);
-        if (viewportOnly && _realizedIndices.SequenceEqual(indices)) return;
-        _realizedIndices = indices;
+        var indices = _viewport.UpdateIndices(pageAnchor, viewportOnly);
+        if (indices == null) return;
         var liveIds = indices.Select(i => rows[i].Id).ToHashSet(StringComparer.Ordinal);
+        // Never bind a cached Markdown control to a different branch's row.
+        foreach (var i in indices)
+        {
+            var row = rows[i];
+            // Editing deliberately transfers the outgoing user's visual to a
+            // new ID. Only test reuse when the durable ID itself stayed fixed.
+            if (_messageRows.TryGetValue(row.Id, out var old) && old.Row.Id == row.Id &&
+                (old.Row.ConversationId != row.ConversationId || old.Row.RunId != row.RunId ||
+                 old.Row.ParentId != row.ParentId || old.Row.Role != row.Role))
+                liveIds.Remove(row.Id);
+        }
         foreach (var stale in _messageRows.Keys.Where(id => !liveIds.Contains(id)).ToArray())
         {
-            SaveHorizontalPositions(stale, _messageRows[stale].Control);
+            _viewport.Layout.SaveHorizontalPositions(stale, _messageRows[stale].Control);
             _messageRows.Remove(stale);
         }
-        foreach (var stale in _markdownBodies.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _markdownBodies.Remove(stale);
+        foreach (var stale in _markdownBodies.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray())
+        {
+            var view = _markdownBodies[stale];
+            view.HtmlImages?.Retire();
+            view.Rendered -= PaintThreadSearch;
+            _markdownBodies.Remove(stale);
+        }
         foreach (var stale in _messageActionHosts.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageActionHosts.Remove(stale);
         foreach (var stale in _messageRowFlags.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageRowFlags.Remove(stale);
         foreach (var stale in _retryActivities.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _retryActivities.Remove(stale);
@@ -275,7 +280,7 @@ public partial class MainWindow
             _branchVisual is null && !IsSubmitting(_conversationId);
         bool commandsChanged = _messageCommandsReady != commandsReady;
         _messageCommandsReady = commandsReady;
-        if (!VirtualPage && _branchVisual is null && rows.Length > FreshMountThreshold &&
+        if (!_viewport.Layout.VirtualPage && _branchVisual is null && rows.Length > FreshMountThreshold &&
             rows.All(row => !_messageRows.ContainsKey(row.Id)))
         {
             StartFreshMount(rows, newestUser, generating, sent);
@@ -306,8 +311,8 @@ public partial class MainWindow
                         _branchVisual?.TargetUser is { } target && row.ParentId == target);
                 cached = (row, new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id });
                 _messageRows[row.Id] = cached;
-                cached.Control.SizeChanged += (_, _) => QueueMessageWindow();
-                RestoreHorizontalPositions(row.Id, cached.Control);
+                cached.Control.SizeChanged += (_, _) => _viewport.QueueMessageWindow();
+                _viewport.RestoreHorizontalPositions(row.Id, cached.Control);
                 _messageRowFlags[row.Id] = (continuation, turnTail);
             }
             else
@@ -349,21 +354,15 @@ public partial class MainWindow
                     edit.IsEnabled = MessageCommandsEnabled(row);
             }
         }
-        PresentWindow(indices);
-        if (!viewportOnly && _messageScrollMotion is { } scroll)
-        {
-            var anchor = rows.LastOrDefault(row => row.Role == StoredMessageRole.User || row.Id.StartsWith("compact_", StringComparison.Ordinal));
-            scroll.Synchronize(_conversationId, anchor is null ? null : _messageRows[anchor.Id].Control, rows.Length > 0, _loadingConversation,
-                _branchVisual is not null || _messagePages.HasNewer || _changingMessagePage || pageAnchor is not null || ConversationSwitching && !_loadingConversation,
-                _messagePages.HasNewer);
-        }
+        _viewport.Layout.PresentWindow(indices, _branchVisual?.Outgoing);
+        if (!viewportOnly) _viewport.Synchronize(pageAnchor != null);
         ApplyContextRollout(_retainedContextIds);
         if (viewportOnly)
         {
             if (_threadSearch != null) PaintThreadSearch();
             return;
         }
-        RestorePageAnchor(pageAnchor);
-        QueueMessageWindow();
+        _viewport.RestorePageAnchor(pageAnchor);
+        _viewport.QueueMessageWindow();
     }
 }

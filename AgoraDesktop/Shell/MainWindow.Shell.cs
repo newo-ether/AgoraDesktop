@@ -43,7 +43,6 @@ public partial class MainWindow
         _topBarTransition = new WebTopBarTransition(Chat, TopBar);
         Closed += (_, _) => _topBarTransition.Dispose();
         InitializeScrollPresentation();
-        InitializeMessagePages();
         InitializeConversationCover();
         MessageScroll.ScrollChanged += (_, _) => TrackScrollBottom();
         InteractionHost.LiftChanged += PositionComposerLayers;
@@ -91,17 +90,5 @@ public partial class MainWindow
     private void ResizeConversationSearch()
     {
         DrawerSearchSurface.Width = _conversationSearchExpanded ? Math.Max(56, Drawer.Width - 32) : 56;
-    }
-
-    private void ScrollBottom(object? sender, RoutedEventArgs e) => SeekTailPage();
-    private void UpdateScrollBottom()
-    {
-        if (ScrollBottomButton is null) return;
-        double remaining = MessageScroll.Extent.Height - MessageScroll.Viewport.Height - MessageScroll.Offset.Y;
-        _bottomNear = !_messagePages.HasNewer && remaining <= (_bottomNear ? 96 : 48);
-        SetScrollBottomVisible(!ConversationSwitching && string.IsNullOrWhiteSpace(_threadSearch?.Field.Text) && _graph is not null && _bottomHeading && !_bottomNear &&
-            _messageScrollMotion?.OwnsMotion != true && !(_messageScrollMotion?.Pinned == true && _graph.Runs.Any(run => run.IsLive)));
-        ScrollBottomSlot.Margin = new Thickness(0, 0, 0, ComposerHost.Bounds.Height + InteractionHost.Lift + 8);
-        UpdateMessageMask();
     }
 }

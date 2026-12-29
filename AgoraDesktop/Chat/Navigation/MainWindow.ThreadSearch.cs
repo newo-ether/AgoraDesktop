@@ -24,6 +24,7 @@ public partial class MainWindow
     {
         if (_graph is null || ConversationSwitching || _threadSearch is not null) return;
         var search = new WebConversationSearchBar();
+        _viewport.CancelPaging();
         _threadSearch = search;
         foreach (var markdown in _markdownBodies.Values) markdown.HtmlSearchActive = true;
         _topBarTransition!.Change(true, ReducedMotion, () =>
@@ -43,8 +44,8 @@ public partial class MainWindow
         if (_threadSearch is not { } search) return;
         ++_threadRevision; _threadSearch = null; _threadMatches = []; _threadMatch = -1; _threadSearchSignature = "";
         _messageScrollMotion?.Release();
-        RememberReadingAnchor();
-        QueueMessageWindow();
+        _viewport.RememberReadingAnchor();
+        _viewport.QueueMessageWindow();
         PaintThreadSearch();
         _topBarTransition!.Change(false, ReducedMotion, () =>
         {
@@ -61,7 +62,11 @@ public partial class MainWindow
         string query = search.Field.Text ?? "";
         _threadMatches = []; _threadMatch = -1; search.SetCount(-1, 0, !string.IsNullOrWhiteSpace(query));
         PaintThreadSearch();
-        if (!string.IsNullOrWhiteSpace(query)) _messageScrollMotion?.Release();
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            _viewport.CancelPaging();
+            _messageScrollMotion?.Release();
+        }
         try
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -122,8 +127,7 @@ public partial class MainWindow
     {
         if (_threadMatch < 0 || _threadMatch >= _threadMatches.Count) return;
         var match = _threadMatches[_threadMatch];
-        if (_messagePages.Target(match.MessageId)) RenderGraph();
-        else QueueMessageWindow();
+        _viewport.SeekMatch(match.MessageId);
         _messageScrollMotion?.SeekSearch(() =>
         {
             if (_threadSearch is null || ConversationSwitching) return null;

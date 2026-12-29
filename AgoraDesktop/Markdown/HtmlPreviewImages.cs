@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Agora.Execution;
 using Agora.Storage;
 
@@ -14,20 +15,41 @@ public sealed partial class MarkdownView
     internal HtmlImageSet? HtmlImages { get; init; }
 }
 
-public partial class MainWindow
+// Publish a complete page at once. A preview may be created off the UI thread.
+// An old mount never consults another selection, even when row IDs are reused.
+internal sealed class HtmlPreviewPage
 {
-    private HtmlImageSet PreviewImagesFor(string id) => new(Path.Combine(_runtime.Paths.Root, "media"), () =>
+    private StoredMessage[] rows = [];
+
+    public void Publish(StoredMessage[] page) => Volatile.Write(ref rows, page);
+
+    public HtmlImageSet Bind(string root, StoredMessage target)
     {
-        int index = Array.FindIndex(_windowRows, row => row.Id == id && row.ConversationId == _conversationId);
-        return index < 0 ? [] : _windowRows[..(index + 1)];
-    });
+        string conversation = target.ConversationId, id = target.Id, run = target.RunId;
+        string? parent = target.ParentId;
+        int Find(StoredMessage[] snapshot) =>
+            Array.FindIndex(snapshot, row => row.Id == id && row.ConversationId == conversation &&
+                row.RunId == run && row.ParentId == parent);
+        return new HtmlImageSet(root, () =>
+        {
+            var snapshot = Volatile.Read(ref rows);
+            int index = Find(snapshot);
+            return index < 0 ? [] : snapshot[..(index + 1)];
+        }, () => Find(Volatile.Read(ref rows)) >= 0);
+    }
 }
 
 // Resolve only existing display copies from this branch. Rendering a synced answer
 // must never issue a Shell request or open an arbitrary file named in generated HTML.
-internal sealed class HtmlImageSet(string root, Func<StoredMessage[]> visibleRows)
+internal sealed class HtmlImageSet(string root, Func<StoredMessage[]> visibleRows, Func<bool>? stillMounted = null)
 {
     public string Root { get; } = root;
+    private Func<StoredMessage[]>? current = visibleRows;
+
+    // A detached card may still own an in-flight WebView request. This one-way
+    // revocation is independent of scrolling or remeasuring an attached card.
+    internal bool Retired => Volatile.Read(ref current) == null || stillMounted?.Invoke() == false;
+    internal void Retire() => Interlocked.Exchange(ref current, null);
 
     private static string Text(JsonElement item, string key) => item.ValueKind == JsonValueKind.Object &&
         item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
@@ -42,7 +64,7 @@ internal sealed class HtmlImageSet(string root, Func<StoredMessage[]> visibleRow
         {
             if (path.Length > 0) allowed[Key(LocalShellTools.ServerName, path)] = path;
         }
-        foreach (var row in visibleRows())
+        foreach (var row in Volatile.Read(ref current)?.Invoke() ?? [])
         {
             var payload = row.Payload.Element;
             if (row.Role == StoredMessageRole.User)
@@ -81,7 +103,7 @@ internal sealed class HtmlImageSet(string root, Func<StoredMessage[]> visibleRow
                 catch (JsonException) { }
             }
         }
-        return allowed;
+        return Retired ? [] : allowed;
     }
 
     public static string? Parse(string source)

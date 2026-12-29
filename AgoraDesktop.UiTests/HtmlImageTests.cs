@@ -57,6 +57,30 @@ internal sealed partial class WindowTests
                 "#fff", "#000", images: new HtmlImageSet(root, () => [asFile]));
             Check(Tokens(other).Length == 16 && await other.ImageAsync(urls[0], default) == null,
                 "The image limit applies to As File copies and another card cannot reuse tokens");
+            var page = new HtmlPreviewPage();
+            var answer = new StoredMessage("answer", "c", "u", "r", 1, StoredMessageRole.Model,
+                StoredMessageStatus.Success, 2, payload: JsonObjectPayload.Empty);
+            page.Publish([user, answer]);
+            var original = page.Bind(root, answer);
+            using var mounted = new HtmlPreviewResources(tag, "#fff", "#000", images: original);
+            string granted = Tokens(mounted).Single();
+            page.Publish([user, answer]);
+            Check(await mounted.ImageAsync(granted, default) != null,
+                "remeasuring an attached message preserves its existing image grant");
+            var replaced = new StoredMessage("answer", "c", "other", "r2", 1, StoredMessageRole.Model,
+                StoredMessageStatus.Success, 2, payload: JsonObjectPayload.Empty);
+            page.Publish([user, replaced]);
+            Check(original.Allowed().Count == 0 && await Task.Run(() => mounted.ImageAsync(granted, default)) == null,
+                "reused message ID on another branch has no old preview prefix or URL");
+            original.Retire();
+            page.Publish([user, answer]);
+            var reopened = page.Bind(root, answer);
+            using var fresh = new HtmlPreviewResources(tag, "#fff", "#000", images: reopened);
+            Check(await Task.Run(() => mounted.ImageAsync(granted, default)) == null &&
+                await fresh.ImageAsync(Tokens(fresh).Single(), default) != null,
+                "returning to the same ID cannot revive a retired preview URL");
+            page.Publish([answer, user]);
+            Check(reopened.Allowed().Count == 0, "a later attachment cannot enter an earlier preview");
             resources.Dispose();
             Check(await resources.ImageAsync(urls[0], default) == null, "Closing the card retires its image tokens");
             await CheckPreviewPixelsAsync(images, tag);

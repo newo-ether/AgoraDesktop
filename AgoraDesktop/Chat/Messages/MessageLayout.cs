@@ -12,7 +12,11 @@ using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+// Estimates are scoped to the active page. Realized rows retain exact measurements,
+// text selection and horizontal scroll while they remain inside the overscan band.
+internal sealed class MessageLayout(
+    ScrollViewer scroll, StackPanel column,
+    IReadOnlyDictionary<string, (StoredMessage Row, WebMessageEntrance Control)> mounted)
 {
     // WebMessagePages limits *turns*. One turn can still contain thousands of model
     // and tool rows. Keep only heights and IDs outside the realized viewport.
@@ -27,57 +31,35 @@ public partial class MainWindow
     private int[] _realizedIndices = [];
     private int _lastTurnAnchor;
     private int[] _turnStarts = [];
-    private bool _windowUpdateQueued, _measuresDirty;
-    private double? _readingEnd;
-    private (WebMessageEntrance Row, double Top)? _readingAnchor;
+    private bool _measuresDirty;
+    public StoredMessage[] Rows => _windowRows;
+    public string? Conversation => _windowConversation;
+    public bool VirtualPage => _windowRows.Length > EagerRowLimit;
+    public Border AnchorRoom { get; } = new() { Height = 0, IsHitTestVisible = false };
 
-    private bool VirtualPage => _windowRows.Length > EagerRowLimit;
-
-    private void InitializeMessageWindow()
+    public string? ReadingTurn(bool hasNewer)
     {
-        MessageScroll.ScrollChanged += (_, args) =>
+        if (Rows.Length == 0) return null;
+        int at = 0;
+        foreach (var i in _realizedIndices)
         {
-            if (ReferenceEquals(args.Source, MessageScroll)) QueueMessageWindow();
-        };
-        MessageScroll.SizeChanged += (_, _) => QueueMessageWindow();
-        MessageColumn.LayoutUpdated += (_, _) =>
-        {
-            if (_readingEnd is { } end)
-            {
-                double bottom = MessageScroll.Extent.Height - MessageScroll.Viewport.Height;
-                if (!CanPreserveReadingAnchor || MessageScroll.Offset.Y < Math.Min(end, bottom) - .5)
-                    _readingEnd = null;
-                else if (Math.Abs(bottom - end) > .1)
-                {
-                    _readingEnd = bottom;
-                    MessageScroll.Offset = new Vector(MessageScroll.Offset.X, bottom);
-                }
-            }
-            if (_readingAnchor is not { } anchor) return;
-            double delta = anchor.Row.Bounds.Top - anchor.Top;
-            if (Math.Abs(delta) < .1) return;
-            if (!CanPreserveReadingAnchor || anchor.Row.Parent != MessageColumn)
-            {
-                _readingAnchor = null;
-                return;
-            }
-            _readingAnchor = (anchor.Row, anchor.Row.Bounds.Top);
-            // Reflow and delayed Markdown measurement above the viewport change row
-            // origins. Shift by the difference, preserving simultaneous wheel deltas.
-            SmoothScroll.Rebase(MessageScroll, MessageScroll.Offset.Y + delta);
-            QueueMessageWindow();
-        };
+            if (i >= Rows.Length) break;
+            if (mounted.TryGetValue(Rows[i].Id, out var entry) &&
+                entry.Control.TranslatePoint(default, scroll) is { } p && p.Y <= 112) at = i;
+        }
+        if (!hasNewer && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1)
+            at = Rows.Length - 1;
+        int user = at < _turnStarts.Length ? _turnStarts[at] : -1;
+        return user >= 0 ? Rows[user].Id : null;
     }
 
-    private void SetMessageWindow(StoredMessage[] rows)
+    public void Reset(string conversation, StoredMessage[] rows)
     {
-        _readingAnchor = null;
-        _readingEnd = null;
-        if (_windowConversation != _conversationId)
+        if (_windowConversation != conversation)
         {
             _rowHeights.Clear();
             _horizontalPositions.Clear();
-            _windowConversation = _conversationId;
+            _windowConversation = conversation;
         }
         _windowRows = rows;
         _windowIndices.Clear();
@@ -104,9 +86,9 @@ public partial class MainWindow
 
     private void ReadRowHeights()
     {
-        foreach (var (row, control) in _messageRows.Values)
+        foreach (var (row, control) in mounted.Values)
         {
-            if (control.Parent != MessageColumn || !_windowIndices.ContainsKey(row.Id) ||
+            if (control.Parent != column || !_windowIndices.ContainsKey(row.Id) ||
                 !control.IsArrangeValid || control.Bounds.Height <= 0) continue;
             double height = control.Bounds.Height;
             if (_rowHeights.GetValueOrDefault(row.Id) == height) continue;
@@ -123,36 +105,20 @@ public partial class MainWindow
         }
     }
 
-    private void QueueMessageWindow()
+    public int[]? UpdateIndices((string Id, double Offset)? pageAnchor, bool viewportOnly,
+        ReadingPosition reading, string? railDestination)
     {
-        if (!VirtualPage || _windowUpdateQueued || _windowClosed) return;
-        _windowUpdateQueued = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            _windowUpdateQueued = false;
-            if (_windowClosed || !VirtualPage || _windowConversation != _conversationId ||
-                _branchVisual is not null || _changingMessagePage || _freshMount is not null) return;
-            RealizeMessageRows(_windowRows, null, viewportOnly: true);
-        }, DispatcherPriority.Loaded);
-    }
-
-    private bool CanPreserveReadingAnchor =>
-        !_changingMessagePage && !ConversationSwitching && !_loadingConversation && _branchVisual is null &&
-        _messageScrollMotion is { OwnsMotion: false, Pinned: false } && MessageScroll.Offset.Y > 0;
-
-    private int[] WindowIndices((string Id, double Offset)? pageAnchor, bool viewportOnly)
-    {
-        if (!VirtualPage) return Enumerable.Range(0, _windowRows.Length).ToArray();
+        if (!VirtualPage) return _realizedIndices = Enumerable.Range(0, _windowRows.Length).ToArray();
         ReadRowHeights();
         var chosen = new SortedSet<int>();
         void Include(string? id)
         {
             if (id != null && _windowIndices.TryGetValue(id, out int index)) chosen.Add(index);
         }
-        var height = Math.Max(240, MessageScroll.Viewport.Height);
-        double top = MessageScroll.Offset.Y - MessageColumn.Margin.Top;
+        var height = Math.Max(240, scroll.Viewport.Height);
+        double top = scroll.Offset.Y - column.Margin.Top;
         // On open the scroll actor will seek the tail, not the old conversation's offset.
-        if (!viewportOnly && _loadingConversation && _switchDestination is null)
+        if (!viewportOnly && reading.Loading && reading.Destination is null)
             top = _rowTops[^1] - height;
         else if (pageAnchor is { } retained && _windowIndices.TryGetValue(retained.Id, out int index))
             top = _rowTops[index] - retained.Offset;
@@ -169,13 +135,12 @@ public partial class MainWindow
         if (_lastTurnAnchor >= 0) chosen.Add(_lastTurnAnchor);
         chosen.Add(_windowRows.Length - 1);
         Include(pageAnchor?.Id);
-        Include(_branchVisual?.TargetUser);
-        Include(_switchDestination);
-        Include(_railDestination);
-        if (_switchDestination is { } destination) Include(CoverScrollTargetId(destination));
-        if (_threadMatch >= 0 && _threadMatch < _threadMatches.Count)
-            Include(_threadMatches[_threadMatch].MessageId);
-        foreach (var (row, control) in _messageRows.Values)
+        Include(reading.BranchTarget);
+        Include(reading.Destination);
+        Include(railDestination);
+        Include(reading.CoverAnchor);
+        Include(reading.SearchTarget);
+        foreach (var (row, control) in mounted.Values)
         {
             if (!_windowIndices.TryGetValue(row.Id, out int slot) || chosen.Contains(slot)) continue;
             // Leave a small hysteresis band so delayed markup layout at either
@@ -195,35 +160,12 @@ public partial class MainWindow
                 chosen.Add(_turnStarts[slot]);
         }
 
-        // Keep a visible row near the middle of the readable area still on reflow.
-        // The tail, cover and branch actors already own their own offsets.
-        if (pageAnchor == null) RememberReadingAnchor(preserveEnd: viewportOnly);
-        return chosen.ToArray();
+        var indices = chosen.ToArray();
+        if (viewportOnly && _realizedIndices.SequenceEqual(indices)) return null;
+        return _realizedIndices = indices;
     }
 
-    private void RememberReadingAnchor(bool preserveEnd = true)
-    {
-        _readingAnchor = null;
-        _readingEnd = null;
-        if (VirtualPage && CanPreserveReadingAnchor)
-        {
-            if (MessageScroll.Extent.Height - MessageScroll.Viewport.Height - MessageScroll.Offset.Y <= .5)
-            {
-                // Only viewport recycling can retain the end. Live updates defer to tail-follow.
-                if (preserveEnd) _readingEnd = MessageScroll.Offset.Y;
-                return;
-            }
-            double center = MessageScroll.Offset.Y - MessageColumn.Margin.Top + MessageScroll.Viewport.Height * .4;
-            foreach (var reader in MessageColumn.Children.OfType<WebMessageEntrance>())
-            {
-                if (reader.Bounds.Bottom <= center || reader.Bounds.Top > center) continue;
-                _readingAnchor = (reader, reader.Bounds.Top);
-                break;
-            }
-        }
-    }
-
-    private void SaveHorizontalPositions(string id, WebMessageEntrance row)
+    public void SaveHorizontalPositions(string id, WebMessageEntrance row)
     {
         if (!_windowIndices.ContainsKey(id) || _restoringOffsets.Contains(row)) return;
         var offsets = HorizontalAreas(row).Select(area => area.Offset.X).ToArray();
@@ -235,21 +177,22 @@ public partial class MainWindow
         row.GetVisualDescendants().OfType<ScrollViewer>().Where(area =>
             area.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled);
 
-    private async void RestoreHorizontalPositions(string id, WebMessageEntrance row)
+    public async void RestoreHorizontalPositions(string id, WebMessageEntrance row,
+        IReadOnlyDictionary<(string Row, int Segment), MarkdownView> markdown, CancellationToken closing)
     {
         if (!_horizontalPositions.TryGetValue(id, out var offsets)) return;
         // Only restore to this exact visual and body. A second eviction while
         // parsing must not overwrite the last good sample with an empty viewport.
         var body = row.Child;
-        using var detached = new CancellationTokenSource();
+        using var detached = CancellationTokenSource.CreateLinkedTokenSource(closing);
         void Cancel(object? sender, VisualTreeAttachmentEventArgs args) => detached.Cancel();
         row.DetachedFromVisualTree += Cancel;
         _restoringOffsets.Add(row);
         try
         {
-            await Task.WhenAll(_markdownBodies.Where(pair => pair.Key.Row == id)
+            await Task.WhenAll(markdown.Where(pair => pair.Key.Row == id)
                 .Select(pair => pair.Value.RenderCompletion)).WaitAsync(detached.Token);
-            await NextBranchLayoutAsync().WaitAsync(detached.Token);
+            await NextLayoutAsync().WaitAsync(detached.Token);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception) { return; } // A failed markup render has no viewport to restore.
@@ -258,8 +201,8 @@ public partial class MainWindow
             row.DetachedFromVisualTree -= Cancel;
             _restoringOffsets.Remove(row);
         }
-        if (_windowClosed || detached.IsCancellationRequested || row.Parent != MessageColumn ||
-            row.Child != body || !_messageRows.TryGetValue(id, out var current) || current.Control != row) return;
+        if (closing.IsCancellationRequested || detached.IsCancellationRequested || row.Parent != column ||
+            row.Child != body || !mounted.TryGetValue(id, out var current) || current.Control != row) return;
         int index = 0;
         foreach (var area in HorizontalAreas(row))
         {
@@ -275,10 +218,9 @@ public partial class MainWindow
         public MessageGap() { IsHitTestVisible = false; Name = "VirtualMessageGap"; }
     }
 
-    private void PresentWindow(int[] indices)
+    public void PresentWindow(int[] indices, WebMessageEntrance[]? outgoing)
     {
-        var outgoing = _branchVisual?.Outgoing;
-        var gaps = new Queue<MessageGap>(MessageColumn.Children.OfType<MessageGap>());
+        var gaps = new Queue<MessageGap>(column.Children.OfType<MessageGap>());
         var children = new List<Control>();
         int previousEnd = 0;
         foreach (var index in indices)
@@ -289,17 +231,17 @@ public partial class MainWindow
                 gap.Height = _rowTops[index] - _rowTops[previousEnd];
                 children.Add(gap);
             }
-            children.Add(_messageRows[_windowRows[index].Id].Control);
+            children.Add(mounted[_windowRows[index].Id].Control);
             previousEnd = index + 1;
         }
         if (outgoing != null)
-            children.AddRange(outgoing.Where(row => row.Parent == MessageColumn && !children.Contains(row)));
-        children.Add(_pageAnchorRoom);
+            children.AddRange(outgoing.Where(row => row.Parent == column && !children.Contains(row)));
+        children.Add(AnchorRoom);
 
-        ReconcileChildren(MessageColumn, children);
+        ReconcileChildren(column, children);
     }
 
-    private static void ReconcileChildren(Panel panel, List<Control> children)
+    internal static void ReconcileChildren(Panel panel, List<Control> children)
     {
         // Remove stale visuals before inserting new ones so the retained range stays
         // attached and does not restart fades, lose capture or reset horizontal scroll.
@@ -319,5 +261,12 @@ public partial class MainWindow
                 current.Insert(i, item);
             }
         }
+    }
+
+    public static Task NextLayoutAsync()
+    {
+        var completion = new TaskCompletionSource();
+        Dispatcher.UIThread.Post(() => completion.TrySetResult(), DispatcherPriority.Loaded);
+        return completion.Task;
     }
 }

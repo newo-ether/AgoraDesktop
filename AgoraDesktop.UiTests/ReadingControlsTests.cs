@@ -9,10 +9,10 @@ internal sealed partial class WindowTests
 {
     internal static async Task CheckReadingControlsAsync()
     {
-        Check(MainWindow.AutoScrollSpeed(8) == 0 &&
-            MainWindow.AutoScrollSpeed(90) > MainWindow.AutoScrollSpeed(20) &&
-            MainWindow.AutoScrollSpeed(-90) == -MainWindow.AutoScrollSpeed(90) &&
-            MainWindow.AutoScrollSpeed(10000) == 4400, "Auto-scroll dead zone, acceleration and cap");
+        Check(MessageViewport.AutoScrollSpeed(8) == 0 &&
+            MessageViewport.AutoScrollSpeed(90) > MessageViewport.AutoScrollSpeed(20) &&
+            MessageViewport.AutoScrollSpeed(-90) == -MessageViewport.AutoScrollSpeed(90) &&
+            MessageViewport.AutoScrollSpeed(10000) == 4400, "Auto-scroll dead zone, acceleration and cap");
         var source = new string('a', 479) + "😀" + new string('b', 8200);
         Check(UserDisclosure.Block(source, null).Text.Length == 481 &&
             UserDisclosure.Block(source, new("row", 477, 488)).Start == 477 &&

@@ -46,7 +46,7 @@ public partial class MainWindow
         RenderAssistantBlocks(desired, row, blocks);
         AddGenerationActivity(desired, row, blocks, content);
         if (turnTail) desired.Add(MessageActionHost(row));
-        ReconcileChildren(content, desired);
+        MessageLayout.ReconcileChildren(content, desired);
     }
 
     private List<JsonElement> AssistantBlocks(StoredMessage row)

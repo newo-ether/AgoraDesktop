@@ -21,7 +21,18 @@ public partial class MainWindow
     private ChatPath? _path;
     private long _lastStoreReloadAt;
     private long _reloadVersion;
+    private bool _loadingConversation;
+
+    private void BeginSelection(bool loading)
+    {
+        _viewport.EndSelection();
+        CancelFreshMount();
+        _loadingConversation = loading;
+    }
     private Dictionary<string, int>? _graphCosts;
+
+    // A branch taking the outgoing visuals invalidates any older read in flight.
+    private void InvalidatePendingReload() => _reloadVersion++;
 
     private void OnStoreChanged(string id) => _presentation.Invalidate(id);
 
@@ -410,6 +421,7 @@ public partial class MainWindow
         {
             Release(DetachRuntimeObservers);
             Release(CancelFreshMount);
+            Release(_viewport.Dispose);
             Release(() => _conversationCover?.Cancel());
             Release(CancelBranchDisplay);
             Release(DetachQueue);

@@ -144,6 +144,28 @@ internal sealed partial class WindowTests
         await UntilAsync(() => scroll.IsEffectivelyEnabled && scroll.Offset.Y > 500 && Row("a40")?.Bounds.Height > 0,
             "paged history opens");
         await Task.Delay(350);
+        // Fire both actions in one dispatcher turn. The page read is waiting on
+        // Markdown or layout when the explicit tail seek takes ownership.
+        scroll.Offset = default;
+        await UntilAsync(() => Row("u31")?.Bounds.Height > 0 && scroll.Offset.Y == 0,
+            "oldest row ready for page cancellation");
+        scroll.RaiseEvent(new PointerWheelEventArgs(scroll, new Pointer(121, PointerType.Mouse, true), window,
+            default, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+            KeyModifiers.None, new Vector(0, 1)));
+        var pending = Find<WebMessagePageProgress>("OlderPageProgress");
+        Check(pending.Active, "earlier history page is awaiting layout");
+        Find<Button>("ScrollBottomButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!pending.Active, "explicit tail seek cancels an earlier page before layout");
+        await UntilAsync(() => Row("a40")?.Bounds.Height > 0 &&
+            scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y < 1, "tail seek settles");
+
+        // Interrupt the settling motion as a reader would before returning to the top.
+        scroll.RaiseEvent(new PointerWheelEventArgs(scroll, new Pointer(120, PointerType.Mouse, true), window,
+            default, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+            KeyModifiers.None, new Vector(0, 1)));
+        SmoothScroll.Stop(scroll);
+        scroll.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+
         // Crossing the three-page limit evicts the opposite end in both directions.
         foreach (var (id, older) in new[] { ("u31", true), ("u21", true), ("u11", true), ("a30", false) })
         {

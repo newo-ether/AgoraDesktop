@@ -263,12 +263,11 @@ public partial class MainWindow : Window
 
     private void ApplyConversationSelection(StoredConversation? conversation)
     {
-        CancelFreshMount();
         DismissThreadSearch();
         _switchDestination = null;
         CancelBranchDisplay();
         _messageScrollMotion?.Release();
-        _loadingConversation = conversation is not null;
+        BeginSelection(conversation is not null);
         _conversationId = conversation?.Id ?? Guid.NewGuid().ToString("N");
         ClearVisibleNotification();
         _path = null;
@@ -289,7 +288,6 @@ public partial class MainWindow : Window
         MessageScroll.Offset = default;
         RenderConversations();
         if (ClientSize.Width <= 960) CloseDrawer();
-        if (conversation is null) _loadingConversation = false;
     }
 
     private static WebSearchText Body(string text) => new()

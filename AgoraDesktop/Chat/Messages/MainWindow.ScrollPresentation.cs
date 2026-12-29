@@ -11,6 +11,7 @@ namespace AgoraDesktop;
 public partial class MainWindow
 {
     private WebMessageScroll? _messageScrollMotion;
+    private MessageViewport _viewport = null!;
     private readonly ScaleTransform _bottomScale = new(.6, .6);
     private FrameTimer? _bottomAppearance;
     private FrameTimer? _drawerFade;
@@ -41,7 +42,7 @@ public partial class MainWindow
     {
         _messageScrollMotion = new WebMessageScroll(MessageScroll, MessageColumn,
             () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, UpdateScrollBottom,
-            () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _loadingMessageEdge || _changingMessagePage ||
+            () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _viewport?.Paging == true ||
                 _composerSends.IsStopping(_conversationId) || !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text));
         BottomSurface.Opacity = 0;
         BottomSurface.RenderTransform = _bottomScale;
@@ -62,6 +63,10 @@ public partial class MainWindow
         DrawerScroll.SizeChanged += (_, _) => { UpdateDrawerViewport(); UpdateDrawerFade(); };
         MessageScroll.SizeChanged += (_, _) => UpdateMessageMask();
         Closed += (_, _) => { _bottomAppearance?.Stop(); _drawerFade?.Stop(); };
+        _viewport = new(this, _messageScrollMotion, () => ReducedMotion, CurrentReading, _messageRows, _markdownBodies);
+        _viewport.PageChanged += RenderGraph;
+        _viewport.VisibleRowsChanged += rows => RealizeMessageRows(rows, null, viewportOnly: true);
+        _viewport.ReadFailed += Notice;
     }
 
     private void SetScrollBottomVisible(bool visible)
@@ -142,5 +147,24 @@ public partial class MainWindow
             if (elapsed >= 1) _drawerFade?.Stop();
         });
         _drawerFade.Start();
+    }
+
+    private ReadingPosition CurrentReading() => new(_conversationId, _selectionEpoch, _loadingConversation,
+        ConversationSwitching, _branchVisual != null, _freshMount != null,
+        !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text),
+        _threadMatch >= 0 && _threadMatch < _threadMatches.Count ? _threadMatches[_threadMatch].MessageId : null,
+        _branchVisual?.TargetUser, _switchDestination,
+        _switchDestination is { } destination ? CoverScrollTargetId(destination) : null);
+
+    private void ScrollBottom(object? sender, RoutedEventArgs e) => _viewport.SeekTailPage();
+    private void UpdateScrollBottom()
+    {
+        if (ScrollBottomButton is null) return;
+        double remaining = MessageScroll.Extent.Height - MessageScroll.Viewport.Height - MessageScroll.Offset.Y;
+        _bottomNear = _viewport?.HasNewer != true && remaining <= (_bottomNear ? 96 : 48);
+        SetScrollBottomVisible(!ConversationSwitching && string.IsNullOrWhiteSpace(_threadSearch?.Field.Text) && _graph is not null && _bottomHeading && !_bottomNear &&
+            _messageScrollMotion?.OwnsMotion != true && !(_messageScrollMotion?.Pinned == true && _graph.Runs.Any(run => run.IsLive)));
+        ScrollBottomSlot.Margin = new Thickness(0, 0, 0, ComposerHost.Bounds.Height + InteractionHost.Lift + 8);
+        UpdateMessageMask();
     }
 }
