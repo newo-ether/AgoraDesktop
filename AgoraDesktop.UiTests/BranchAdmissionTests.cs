@@ -62,6 +62,7 @@ internal sealed partial class WindowTests
                 var test = new WindowTests(window, provider);
                 await test.ExerciseBranchAdmissionAsync(runtime);
                 await CheckVisionOwnershipAsync(window);
+                await CheckVoiceCaptureAsync(runtime);
                 var archive = Path.Combine(directory.FullName, "branch.agora");
                 await runtime.ExportArchiveAsync(archive, new(true, false, false));
                 var preview = window.ImportArchiveDialogAsync(archive);

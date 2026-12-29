@@ -58,7 +58,7 @@ internal sealed partial class WindowTests
             Check(view.BarColor == Colors.Blue && view.Levels[6] > .3,
                 "Playback updates tertiary-colored bars from a worker thread");
             VoicePhase Overlap(bool capturing, bool processing = false, bool muted = false) =>
-                MainWindow.ResolveVoicePhase(muted, capturing, processing, playing: true, waiting: true);
+                VoiceCallBar.ResolveVoicePhase(muted, capturing, processing, playing: true, waiting: true);
             view.ShowPhase(Overlap(capturing: true), true);
             await Task.Run(() =>
             {
@@ -70,7 +70,7 @@ internal sealed partial class WindowTests
                 AutomationProperties.GetName(view) == UiText.Get("Listening"),
                 "Barge-in shows primary microphone bars and discards late playback");
             Check(Overlap(true, processing: true) == VoicePhase.Listening &&
-                MainWindow.ResolveVoicePhase(false, true, false, false, true) == VoicePhase.Listening &&
+                VoiceCallBar.ResolveVoicePhase(false, true, false, false, true) == VoicePhase.Listening &&
                 Overlap(false, processing: true) == VoicePhase.Transcribing &&
                 Overlap(false) == VoicePhase.Speaking,
                 "Continued speech overrides transcription and thinking until playback resumes");

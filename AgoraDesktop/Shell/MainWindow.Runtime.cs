@@ -63,7 +63,7 @@ public partial class MainWindow
         _path = path;
         _graphCosts = WebMessagePages.EstimateCosts(path.Visible.Where(row => row.Status is StoredMessageStatus.Transcribing
             or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
-        ObserveVoiceReply(merged);
+        _voiceCall?.Observe(_graph, merged);
         RenderGraph();
         UpdateCommands();
     }
@@ -103,7 +103,7 @@ public partial class MainWindow
                 _graphCosts = costs;
                 if (_graph is { } live && live.Conversation.ModelId != _presentedModel)
                     RefreshChatModel(live.Conversation.ModelId);
-                ObserveVoiceReply();
+                _voiceCall?.Observe(_graph);
                 RenderGraph();
                 return;
             }
@@ -126,7 +126,7 @@ public partial class MainWindow
                 if (loaded.Conversation.ModelId != _presentedModel) RefreshChatModel(loaded.Conversation.ModelId);
             }
             RefreshToolsRow();
-            ObserveVoiceReply();
+            _voiceCall?.Observe(_graph);
             RenderConversations();
             RenderGraph();
             var mount = _freshMountCompletion;
@@ -182,7 +182,7 @@ public partial class MainWindow
             configured: _configuration is not null);
         var send = ResolveSendButton(actions);
         ComposerHost.PresentSend(send, _configuration is not null, _closingRuntime);
-        UpdateVoiceActions(actions.VoiceReady, send);
+        UpdateVoiceActions(actions.VoiceReady);
     }
 
     private async void SendOrStop(object? sender, RoutedEventArgs e)
@@ -254,7 +254,8 @@ public partial class MainWindow
                 return;
             }
             var completion = receipt.Run?.ObserveCompletionAsync();
-            if (spoken != null) _ = FollowVoiceReplyAsync(spoken.Call, receipt);
+            if (spoken != null && _voiceCall == spoken.Call)
+                _ = spoken.Call.FollowReplyAsync(receipt, () => _graph, () => ReloadAsync());
             if (await composer.AfterAdmissionAsync(id) is { } destination && Current())
                 ComposerHost.Mount(destination);
             else if (!_windowClosed && !_closingRuntime && ComposerHost.Session.Owner == draftOwner && ComposerHost.Session.Epoch == composer.Epoch)
@@ -351,10 +352,15 @@ public partial class MainWindow
             Release(CancelBranchDisplay);
             Release(CloseRemoteSettings);
             Release(StopVoiceSession);
+            var audio = _voiceDevices.CloseAsync();
+            Release(CallBar.Dispose);
+            Release(VoiceInput.Dispose);
             Release(UpdateCommands);
             var peerActions = _peerSettingsActions.CloseAsync();
             var archives = _archiveActivity.CloseAsync();
             try { await PendingSettingsWork; }
+            catch (Exception error) { failures.Add(error.GetType().Name); }
+            try { await audio; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
             try { await archives; }
             catch (Exception error) { failures.Add(error.GetType().Name); }

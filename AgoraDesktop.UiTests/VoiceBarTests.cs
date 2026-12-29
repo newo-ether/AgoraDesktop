@@ -11,7 +11,7 @@ internal sealed partial class WindowTests
     private async Task VoiceBarAsync()
     {
         DraftAttachment photo = new("a", "file.png", "stage", "image", "ready");
-        var snapshot = new MainWindow.VoiceSendDraft("owner", "draft", [photo]);
+        var snapshot = new VoiceSendDraft("owner", "draft", [photo]);
         Check(snapshot.Matches("owner", "draft", [photo]) && !snapshot.Matches("owner", "draft!", [photo]) &&
             !snapshot.Matches("owner", "draft", [photo, photo with { Id = "b" }]) &&
             !snapshot.Matches("owner", "draft", [photo with { StagedPath = "other" }]) &&
@@ -34,7 +34,7 @@ internal sealed partial class WindowTests
         var vision = Find<Button>("VoiceCallVision");
         var add = Find<Button>("VoiceCallAttach");
         host.SetCall(true, false, field, strip);
-        window.RenderCallControls(VoicePhase.Thinking);
+        window.CallBar.RenderCallControls(VoicePhase.Thinking);
         await UntilAsync(() => !composer.IsVisible && host.Bounds.Height <= 52, "Composer contracts into the call surface");
         Rect Bounds(Control item) => new(item.TranslatePoint(default, host)!.Value, item.Bounds.Size);
         var center = Bounds(spectrum);
@@ -49,7 +49,7 @@ internal sealed partial class WindowTests
             screenshot.Render(window);
             screenshot.Save(Path.Combine(path, $"voice-{window.Width}.png"), PngBitmapEncoderOptions.Default);
         }
-        window.RenderCallControls(VoicePhase.Muted);
+        window.CallBar.RenderCallControls(VoicePhase.Muted);
         host.SetCall(false, false, field, strip);
         await Task.Delay(60);
         host.SetCall(true, false, field, strip);
@@ -66,7 +66,7 @@ internal sealed partial class WindowTests
         var recorder = history.Recorder!;
         var glyph = Find<WebIcon>("VoiceAttachGlyph");
         var position = glyph.TranslatePoint(default, capsule);
-        window.SetCapsuleTarget(1);
+        window.VoiceInput.SetCapsuleTarget(1);
         try
         {
             await UntilAsync(() => capsule.Progress == 1 && history.IsEffectivelyVisible &&
@@ -96,7 +96,7 @@ internal sealed partial class WindowTests
         finally
         {
             recorder.Reset();
-            window.SetCapsuleTarget(0);
+            window.VoiceInput.SetCapsuleTarget(0);
         }
         await UntilAsync(() => capsule.Progress == 0 && !history.IsEffectivelyVisible, "recording capsule closed");
     }

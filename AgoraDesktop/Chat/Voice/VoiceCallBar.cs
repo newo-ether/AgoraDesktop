@@ -1,28 +1,46 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class VoiceCallBar : IDisposable
 {
+    private readonly Window host;
+    private readonly Func<bool> reducedMotion;
+    private readonly DispatcherTimer meter = new() { Interval = TimeSpan.FromMilliseconds(60) };
+    private readonly VoiceMorphHost morph;
+    private readonly Grid field;
+    private readonly ScrollViewer attachments;
+    private VoiceCall? current;
+    public event EventHandler<RoutedEventArgs>? Attach;
+    public event Action<Button, List<WebMenuItem>>? Menu;
+    public event Action<string>? Notice;
+    public CallAudio.Spectrum Spectrum => _spectrum.Push;
+    private static WebIcon Icon(string path, int size) => new() { Data = StreamGeometry.Parse(path), Width = size, Height = size, Viewport = 24 };
+
     private readonly VoiceSpectrum _spectrum = new() { Name = "VoiceCallSpectrum" };
     private Button _callMute = null!, _callVision = null!, _callAdd = null!, _callEnd = null!;
 
-    private void BuildVoiceCallBar()
+    public VoiceCallBar(Window host, Func<bool> reducedMotion)
     {
+        this.host = host;
+        this.reducedMotion = reducedMotion;
+        morph = host.FindControl<VoiceMorphHost>("VoiceMorph")!;
+        field = host.FindControl<Grid>("ComposerField")!;
+        attachments = host.FindControl<ScrollViewer>("ComposerAttachmentScroll")!;
         Button Action(string name, string title, string path, int size, int duration = 220)
         {
-            var button = MaterialControls.IconButton("VoiceCall" + name, Get(title), ChatIcon(path, size), 48);
+            var button = MaterialControls.IconButton("VoiceCall" + name, Get(title), Icon(path, size), 48);
             button.Width = button.Height = double.NaN;
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.VerticalAlignment = VerticalAlignment.Stretch;
@@ -51,44 +69,47 @@ public partial class MainWindow
         }
 
         _callAdd = Action("Attach", "Attach File", RoundedIcons.Add, 21);
-        _callAdd.Click += ShowAttachmentMenu;
+        _callAdd.Click += (sender, args) => { if (current is { Stopped: false }) Attach?.Invoke(sender, args); };
         _callVision = Action("Vision", "Live vision", WebChatIcons.Video, 21, 240);
         _callVision.Click += (_, _) => ShowVisionOptions();
         _callMute = Action("Mute", "Mute microphone", VoiceIcons.MicOff, 21);
         _callMute.Click += (_, _) =>
         {
-            if (_voiceCall is not { } call) return;
+            if (current is not { Stopped: false } call) return;
             call.SetMuted(!call.Muted);
-            UpdateCommands();
+            PaintCallState(call);
         };
         _callEnd = Action("End", "End voice chat", RoundedIcons.Clear, 22);
         _callEnd.Click += (_, _) =>
         {
-            StopVoiceVision();
-            _voiceCall?.Stop.Cancel();
+            current?.End();
         };
-        VoiceMorph.Initialize(Side(_callAdd, _callVision), Side(_callMute, _callEnd), _spectrum);
-        _voiceMeterClock.Tick += (_, _) =>
+        morph.Initialize(Side(_callAdd, _callVision), Side(_callMute, _callEnd), _spectrum);
+        meter.Tick += (_, _) =>
         {
-            if (_voiceCall is { } call) PaintCallState(call);
+            if (current is { } call) PaintCallState(call);
         };
     }
 
-    private void UpdateVoiceBar(VoiceCall? call)
+    public void Present(VoiceCall? call, bool canAttach)
     {
-        if (call != null && _composerExpanded) SetComposerExpanded(false);
-        VoiceMorph.SetCall(call != null, ReducedMotion, ComposerField, ComposerAttachmentScroll);
+        if (call != current)
+        {
+            current = call;
+            ResetVisionButton();
+        }
+        morph.SetCall(call != null, reducedMotion(), field, attachments);
         if (call == null)
         {
-            _voiceMeterClock.Stop();
+            meter.Stop();
             return;
         }
-        if (!_voiceMeterClock.IsEnabled)
+        if (!meter.IsEnabled)
         {
-            _voiceMeterClock.Start();
+            meter.Start();
             _callEnd.Focus();
         }
-        _callAdd.IsEnabled = AttachButton.IsEnabled;
+        _callAdd.IsEnabled = canAttach;
         PaintCallState(call);
     }
 
@@ -106,60 +127,64 @@ public partial class MainWindow
         bool muted = phase == VoicePhase.Muted;
         void Paint(Button button, string background, string foreground)
         {
-            button.Background = (IBrush)Resources[background]!;
-            button.Foreground = (IBrush)Resources[foreground]!;
+            button.Background = (IBrush)host.Resources[background]!;
+            button.Foreground = (IBrush)host.Resources[foreground]!;
         }
         Paint(_callMute, muted ? "Primary" : "Tonal2", muted ? "OnPrimary" : "Muted");
         Paint(_callAdd, "Tonal2", "Muted");
-        bool ready = _voiceCall?.Vision.Ready == true;
+        bool ready = current?.Vision.Ready == true;
         Paint(_callVision, ready ? "PrimaryContainer" : "Tonal2", ready ? "OnPrimaryContainer" : "Muted");
         Paint(_callEnd, "ErrorContainer", "OnErrorContainer");
         AutomationProperties.SetName(_callMute, Get(muted ? "Unmute microphone" : "Mute microphone"));
-        _spectrum.ShowPhase(phase, ReducedMotion);
-    }
-
-    private void UpdateVoiceSpectrum(ReadOnlySpan<byte> pcm, int sampleRate, bool playback)
-    {
-        if (_voiceCall is { Muted: false })
-            _spectrum.Push(pcm, sampleRate, playback);
+        _spectrum.ShowPhase(phase, reducedMotion());
     }
 
     private void ShowVisionOptions()
     {
+        if (current is not { Stopped: false } call) return;
         var items = new List<WebMenuItem>
         {
-            new("VoiceCamera", Get("Live camera"), WebChatIcons.Video, () => _ = StartVoiceVisionAsync(false)),
-            new("VoiceScreen", Get("Share screen"), IVoiceVision.ShareScreenIcon, () => _ = StartVoiceVisionAsync(true))
+            new("VoiceCamera", Get("Live camera"), WebChatIcons.Video, () => _ = StartVisionAsync(call, false)),
+            new("VoiceScreen", Get("Share screen"), IVoiceVision.ShareScreenIcon, () => _ = StartVisionAsync(call, true))
         };
-        if (_voiceCall?.Vision.Active == true)
-            items.Add(new("VoiceVisionStop", Get("Stop live vision"), VoiceIcons.Stop, StopVoiceVision, Destructive: true));
-        OpenMessageMenu(_callVision, items, above: true);
+        if (call.Vision.Active)
+            items.Add(new("VoiceVisionStop", Get("Stop live vision"), VoiceIcons.Stop, () => StopVision(call), Destructive: true));
+        Menu?.Invoke(_callVision, items);
     }
 
-    private async Task StartVoiceVisionAsync(bool screen)
+    private async Task StartVisionAsync(VoiceCall call, bool screen)
     {
-        if (_voiceCall is not { } call || call.Stop.IsCancellationRequested) return;
-        StopVoiceVision();
+        if (current != call || call.Stopped) return;
+        StopVision(call);
         try
         {
-            if (!await call.Vision.StartAsync(DesktopPlatform.Current.CreateVision(), this, screen,
-                call.Stop.Token, StopVoiceVision) || _voiceCall != call || call.Stop.IsCancellationRequested) return;
-            _callVision.Content = ChatIcon(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video, 21);
+            if (!await call.Vision.StartAsync(DesktopPlatform.Current.CreateVision(), host, screen,
+                call.Token, () => StopVision(call)) || current != call || call.Stopped) return;
+            _callVision.Content = Icon(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video, 21);
             AutomationProperties.SetName(_callVision, Get(screen ? "Sharing screen" : "Live camera"));
             PaintCallState(call);
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { if (_voiceCall == call && !call.Stop.IsCancellationRequested) Notice(Get("Unable to start video. Please try again.")); }
+        catch (Exception) { if (current == call && !call.Stopped) Notice?.Invoke(Get("Unable to start video. Please try again.")); }
     }
 
-    private Task<byte[]?> CaptureVoiceFrameAsync(CancellationToken token) =>
-        _voiceCall?.Vision.SnapshotAsync(token) ?? Task.FromResult<byte[]?>(null);
-
-    private void StopVoiceVision()
+    private void StopVision(VoiceCall call)
     {
-        if (_voiceCall?.Vision.Stop() != true) return;
-        _callVision.Content = ChatIcon(WebChatIcons.Video, 21);
+        if (current != call || !call.Vision.Stop()) return;
+        ResetVisionButton();
+        PaintCallState(call);
+    }
+
+    private void ResetVisionButton()
+    {
+        _callVision.Content = Icon(WebChatIcons.Video, 21);
         AutomationProperties.SetName(_callVision, Get("Live vision"));
-        if (_voiceCall is { } call) PaintCallState(call);
+    }
+
+    public void Dispose()
+    {
+        meter.Stop();
+        current?.End();
+        current = null;
     }
 }

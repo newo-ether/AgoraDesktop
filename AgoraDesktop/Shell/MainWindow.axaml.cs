@@ -57,6 +57,9 @@ public partial class MainWindow : Window
             DisposePeerSync();
             DetachRuntimeObservers();
             StopVoiceSession();
+            _ = _voiceDevices.CloseAsync();
+            CallBar.Dispose();
+            VoiceInput.Dispose();
             _titleStop.Cancel(); _titleStop.Dispose();
         };
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);

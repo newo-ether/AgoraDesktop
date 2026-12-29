@@ -24,11 +24,7 @@ internal static class CallAudio
 
     // Silent until an explicit recording action. Input and output samples are never written to a temp file.
     public static Task CaptureAsync(string device, Func<byte[], bool> onFrame, CancellationToken token, Action? started = null) =>
-        CaptureAsync(device, (frame, _) => onFrame(frame), token, () => 0, started);
-
-    public static Task CaptureAsync(string device, Func<byte[], int, bool> onFrame, CancellationToken token,
-        Func<int> captureEpoch, Action? started = null) =>
-        Local.CaptureAsync(device, onFrame, token, captureEpoch, started);
+        Local.CaptureAsync(device, (frame, _) => onFrame(frame), token, () => 0, started);
 
     public static Task<string> RecognizeAsync(ISpeechService runtime, VoiceProfile profile, byte[] wav, CancellationToken token, string? key = null)
     {
@@ -76,7 +72,7 @@ internal static class CallAudio
 
     // Fetch at most one sentence ahead. A raw PCM response feeds a bounded playout buffer
     // while later packets are still in flight; a WAV retains its declared sample rate.
-    public static async Task SpeakAsync(DesktopRuntime runtime, VoiceProfile profile, string text,
+    public static async Task SpeakAsync(ISpeechService runtime, VoiceProfile profile, string text,
         Task previous, Action playing, Func<bool>? hold, Spectrum? spectrum, CancellationToken token)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
