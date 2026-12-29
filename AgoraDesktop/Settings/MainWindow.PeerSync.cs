@@ -30,6 +30,11 @@ public partial class MainWindow
     private bool _peerRestoring;
     private string? _peerHost;
     private PeerSettingsPresentation? _peerPage;
+    private readonly PeerSettingsActions _peerSettingsActions = new();
+    internal Task PendingPeerSettingsActions => _peerSettingsActions.Pending;
+
+    private Task<string?> ShowPeerLibraryDialogAsync(WebPageDialog dialog, Control focus) =>
+        _peerSettingsActions.ShowAsync(dialog, () => OpenPageDialogAsync(dialog, focus));
 
     private bool IsPeerPage(PeerSettingsPresentation view) =>
         _peerPage == view && !_windowClosed && !_closingRuntime;
@@ -296,7 +301,8 @@ public partial class MainWindow
                         await Activate(true, explicitReview: true);
                     };
                     row.Click += async (_, _) => await Activate(true);
-                    bool Current() => IsPeerPage(view) && row.IsLoaded && pair == _runtime.Store.NewChatSync.Pair;
+                    bool SameTarget() => _peerPage == view && _peer == service && pair == _runtime.Store.NewChatSync.Pair;
+                    bool Current() => !_windowClosed && !_closingRuntime && row.IsLoaded && SameTarget();
                     async Task RefreshStatus()
                     {
                         int request = ++revision;
@@ -319,11 +325,14 @@ public partial class MainWindow
                                 _ => "Storage unavailable"
                             });
                     }
-                    view.ObserveLibrary(row, Current, () => busy ? Task.CompletedTask : RefreshStatus());
+                    view.ObserveLibrary(row, Current, () => busy ? Task.CompletedTask : _peerSettingsActions.RunAsync(RefreshStatus));
                     MaterialControls.BindSwitch(toggle, () => selected, () => Activate(false));
                     rows.Add(category);
 
-                    async Task Activate(bool allowReview, bool explicitReview = false)
+                    Task Activate(bool allowReview, bool explicitReview = false) =>
+                        _peerSettingsActions.RunAsync(() => ActivateCore(allowReview, explicitReview));
+
+                    async Task ActivateCore(bool allowReview, bool explicitReview)
                     {
                         if (!Current() || busy) return;
                         busy = true;
@@ -349,11 +358,12 @@ public partial class MainWindow
                                     .Replace("%2$d", count.ToString()).Replace("%3$d", bytes.ToString())
                                     + "\n\n" + Get("Sync resumes automatically whenever both switches are on.");
                             }
-                            if (Current() && await ConfirmDestructiveActionAsync(label, message, selected ? "Stop Sync" : "Share", "Cancel")
-                                && Current())
-                                await Task.Run(() => libraries.Set(pair, kind, !selected));
+                            bool enable = !selected;
+                            if (Current() && await ConfirmDestructiveActionAsync(label, message, enable ? "Share" : "Stop Sync",
+                                    "Cancel", ShowPeerLibraryDialogAsync) && SameTarget())
+                                await Task.Run(() => libraries.Set(pair, kind, enable));
                         }
-                        catch (Exception) { if (Current()) Notice(Get("Storage unavailable")); }
+                        catch (Exception) when (!_closingRuntime) { if (Current()) Notice(Get("Storage unavailable")); }
                         finally
                         {
                             if (Current()) await RefreshStatus();
@@ -369,8 +379,8 @@ public partial class MainWindow
                         {
                             var dialog = new LibraryReviewDialog(review, kind, label, $"Android · {service.PhoneTag}",
                                 ReducedMotion, stale);
-                            var result = await OpenPageDialogAsync(dialog, dialog);
-                            if (result == null || !Current()) return;
+                            var result = await ShowPeerLibraryDialogAsync(dialog, dialog);
+                            if (result == null || !SameTarget()) return;
                             stale = false;
                             if (result == "save" && dialog.Choice is { } choice)
                             {
@@ -378,6 +388,7 @@ public partial class MainWindow
                                 if (await Task.Run(() => libraries.Resolve(pair, kind, review, choice.Ref, name))) return;
                                 stale = true;
                             }
+                            if (!Current()) return;
                             int index = dialog.RequestedIndex;
                             review = await Task.Run(() => libraries.Review(pair, kind, index));
                         }
@@ -561,17 +572,23 @@ public partial class MainWindow
                 string title = string.IsNullOrWhiteSpace(chat.Title) ? Get("New Chat") : chat.Title;
                 var scope = Scope(chat.Id);
                 bool enabled = Checked(chat.Id);
-                async Task ToggleShare()
+                Task ToggleShare() => _peerSettingsActions.RunAsync(ChangeShare);
+                async Task ChangeShare()
                 {
                     if (!IsPeerPage(view) || pair != _runtime.Store.NewChatSync.Pair ||
                         pair == null || scope != Scope(chat.Id) || enabled != Checked(chat.Id) || !busy.Add(chat.Id)) return;
                     try
                     {
+                        view.RefreshLabels?.Invoke();
                         await service.SetChatSyncAsync(pair, chat.Id, !enabled);
                         await Refresh();
                     }
                     catch (Exception) { if (IsPeerPage(view)) Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
-                    finally { busy.Remove(chat.Id); }
+                    finally
+                    {
+                        busy.Remove(chat.Id);
+                        if (IsPeerPage(view)) view.RefreshLabels?.Invoke();
+                    }
                 }
                 var corners = Page.GroupCorners(index + 1, items.Length + 1);
                 return new WebDrawerEntry($"{chat.Id}:{scope}:{enabled}:{index}:{corners}:{title}", 74, () =>
@@ -591,8 +608,11 @@ public partial class MainWindow
                                 await ShowPeerDetailsAsync(service, chat.Id);
                         };
                     }
+                    // The visible value and the action refer to the same catalog
+                    // revision. A remount during a write inherits its busy state.
                     var action = Page.SwitchAsync(name, title, PeerSubtitle(status), SettingsSymbols.ChatBubbleOutline,
-                            () => Checked(chat.Id), ToggleShare, translate: false, action: details, iconColor: "Muted");
+                            () => enabled, ToggleShare, translate: false, action: details, iconColor: "Muted");
+                    action.IsEnabled = !busy.Contains(chat.Id);
                     action.Tag = chat.Id;
                     UpdatePeerSubtitle(action, status);
                     action.CornerRadius = corners;
@@ -638,7 +658,10 @@ public partial class MainWindow
         {
             foreach (var container in list.Children.OfType<Border>())
                 if (container.Child is Button { Tag: string id } row)
+                {
+                    row.IsEnabled = !busy.Contains(id);
                     UpdatePeerSubtitle(row, Status(id));
+                }
         };
         view.RefreshChats = () => _ = Refresh();
         _ = Refresh();

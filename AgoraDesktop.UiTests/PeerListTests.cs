@@ -43,7 +43,13 @@ internal sealed partial class WindowTests
             desktop.MainWindow = window;
             window.Show();
             try { await verify(new WindowTests(window, provider), runtime); }
-            finally { window.Close(); }
+            finally
+            {
+                // A timed-out assertion must not turn cleanup into a second
+                // failure by deleting a grant file whose writer is still open.
+                try { await window.CloseRuntimeAsync(); }
+                finally { window.Close(); }
+            }
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -166,15 +172,19 @@ internal sealed partial class WindowTests
         double libraryHeight = library.Bounds.Height;
         Click("LibraryRow2");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Library row opens consent");
+        var grants = runtime.InstructionGrants!;
+        string pair = runtime.Store.NewChatSync.Pair!;
+        var consent = window.PendingPeerSettingsActions;
+        Check(!consent.IsCompleted, "Grant action remains pending until a decision and its storage write");
         Click("ConfirmShellDialog");
-        await UntilAsync(() => Find<ToggleButton>("Library2").IsChecked == true &&
-            Find<TextBlock>("LibraryRow2Description").Text == (narrow ? "等待另一台设备确认" : "Waiting for the other device"),
+        await consent.WaitAsync(Limit);
+        Check(grants.Controls(pair)[1] is [byte[] { Length: 32 }, null], "Local consent is durable without counterpart approval");
+        await UntilAsync(() => Lookup<ToggleButton>("Library2")?.IsChecked == true &&
+            Lookup<TextBlock>("LibraryRow2Description")?.Text == (narrow ? "等待另一台设备确认" : "Waiting for the other device"),
             "Library row reports pending consent inline");
         Check(ReferenceEquals(library, Find<Button>("LibraryRow2")) && library.Bounds.Height == libraryHeight &&
             !Find<Button>("ReviewLibrary2").IsVisible, "No second review row or layout shift on consent");
         // Counterpart consent is synthetic. Only this window's temporary store is touched.
-        var grants = runtime.InstructionGrants!;
-        string pair = runtime.Store.NewChatSync.Pair!;
         var controls = grants.Controls(pair);
         object?[][] counterpart = [[], [RandomNumberGenerator.GetBytes(32), controls[1][0]], [], []];
         grants.Agree(pair, 0, controls, counterpart);
@@ -204,12 +214,15 @@ internal sealed partial class WindowTests
             "Review leaves sharing enabled");
         await Snapshot("library-removed");
         Click("ApplyLibrary");
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
         await UntilAsync(() => !Find<Button>("ReviewLibrary2").IsVisible &&
             Find<ToggleButton>("Library2").IsChecked == true, "Review disappears after keeping the copy");
         Check(runtime.Skills.Read("guide.md") == "One paragraph", "Keep restores the removed copy");
         Click("Library2");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Independent library switch opens stop");
         Click("ConfirmShellDialog");
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        Check(grants.Controls(pair)[1].Length == 0, "Stopping removes the persisted grant");
         await UntilAsync(() => Find<ToggleButton>("Library2").IsChecked == false &&
             Find<TextBlock>("LibraryRow2Description").Text == (narrow ? "仅限本机" : "This device only"),
             "Stopping library sync restores the same row");
@@ -218,6 +231,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Find<ToggleButton>("PeerSyncNewChats").IsChecked == true, "Sync New Chats accepts a local preference while paused");
         Check(Find<ToggleButton>("PeerShare0").IsChecked == false, "Enabling the preference never shares older chats");
         Click("PeerShare0");
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
         await UntilAsync(() => Lookup<TextBlock>("PeerShare0Description")?.Text?.Contains(
             narrow ? "设备同步已暂停" : "Device sync paused") == true, "One click enables full sharing without a dialog");
         await Snapshot("device-sync");
@@ -249,10 +263,12 @@ internal sealed partial class WindowTests
         await ReachEnd(120);
         var before = viewport.Offset;
         Click("PeerShare120");
-        await UntilAsync(() => Lookup<ToggleButton>("PeerShare120")?.IsChecked == false &&
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        await UntilAsync(() => Lookup<ToggleButton>("PeerShare120") is { IsChecked: false, IsEffectivelyEnabled: true } &&
             Lookup<Button>("PeerShare120Details") != null, "Switch pauses and keeps details");
         Click("PeerShare120");
-        await UntilAsync(() => Lookup<ToggleButton>("PeerShare120")?.IsChecked == true &&
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        await UntilAsync(() => Lookup<ToggleButton>("PeerShare120") is { IsChecked: true, IsEffectivelyEnabled: true } &&
             Lookup<TextBlock>("PeerShare120Description")?.Text == (narrow ? "设备同步已暂停" : "Device sync paused"),
             "Switch resumes while the device stays paused");
         Check(before == viewport.Offset && filter.Text == "result", "Status change preserves scroll and query");
@@ -291,6 +307,13 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Lookup<TextBox>("PeerFilter") is { IsLoaded: true }, "Reopened sync filter");
         Check(string.IsNullOrEmpty(Find<TextBox>("PeerFilter").Text), "Detached search cannot change the reopened sync page");
         await UntilAsync(() => Lookup<Button>("PeerShare0") is { IsLoaded: true }, "Reopened sync catalog populated");
+        Click("LibraryRow2");
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Consent pending at shutdown");
+        if (!narrow) Click("ConfirmShellDialog");
+        await window.CloseRuntimeAsync().WaitAsync(Limit);
+        Check(window.PendingPeerSettingsActions.IsCompletedSuccessfully &&
+            (narrow ? grants.Controls(pair)[1].Length == 0 : grants.Controls(pair)[1] is [byte[] { Length: 32 }, null]),
+            narrow ? "Exit leaves an unanswered request unapproved" : "Exit persists the confirmed grant before shutdown");
 
         void CheckChatIcon(string name)
         {

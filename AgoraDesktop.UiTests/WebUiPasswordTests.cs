@@ -57,26 +57,37 @@ internal sealed partial class WindowTests
         async Task TypeDigits(TextBox input)
         {
             Check(input.IsFocused, "Password input owns keyboard focus");
+            string expected = "";
             foreach (char digit in "12034567")
             {
-                if (OperatingSystem.IsLinux())
+                expected += digit;
+                var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void Observe(object? sender, TextChangedEventArgs args)
                 {
-                    await LinuxInputAsync("key", "--window", hwnd.ToString(), input == first ? digit.ToString() : "KP_" + digit);
-                    await Task.Delay(25);
-                    continue;
+                    if (input.Text == expected) received.TrySetResult();
                 }
-                int scan = digit == '0' ? 11 : digit - '0' + 1;
-                int key = digit;
-                if (input == second)
+                input.TextChanged += Observe;
+                try
                 {
-                    key = 0x60 + digit - '0';
-                    scan = digit switch { '0' => 82, '1' => 79, '2' => 80, '3' => 81, '4' => 75, '5' => 76, '6' => 77, _ => 71 };
+                    if (OperatingSystem.IsLinux())
+                        await LinuxInputAsync("key", "--window", hwnd.ToString(), input == first ? digit.ToString() : "KP_" + digit);
+                    else
+                    {
+                        int scan = digit == '0' ? 11 : digit - '0' + 1;
+                        int key = digit;
+                        if (input == second)
+                        {
+                            key = 0x60 + digit - '0';
+                            scan = digit switch { '0' => 82, '1' => 79, '2' => 80, '3' => 81, '4' => 75, '5' => 76, '6' => 77, _ => 71 };
+                        }
+                        int data = (scan << 16) | 1;
+                        if (!PostMessage(hwnd, 0x100, (nuint)key, data) ||
+                            !PostMessage(hwnd, 0x101, (nuint)key, data | unchecked((int)0xc0000000)))
+                            throw new InvalidOperationException("Could not send test digit");
+                    }
+                    await received.Task.WaitAsync(Limit);
                 }
-                int data = (scan << 16) | 1;
-                if (!PostMessage(hwnd, 0x100, (nuint)key, data) ||
-                    !PostMessage(hwnd, 0x101, (nuint)key, data | unchecked((int)0xc0000000)))
-                    throw new InvalidOperationException("Could not send test digit");
-                await Task.Delay(25);
+                finally { input.TextChanged -= Observe; }
             }
             Check(input.Text == "12034567", "Masked input accepts digits");
         }
@@ -95,8 +106,7 @@ internal sealed partial class WindowTests
             }
             else if (!PostMessage(hwnd, 0x200, 0, point) || !PostMessage(hwnd, 0x201, 1, point) ||
                 !PostMessage(hwnd, 0x202, 0, point)) throw new InvalidOperationException("Could not click field");
-            await Task.Delay(75);
-            Check(input.IsFocused, "Click focuses the password field");
+            await UntilAsync(() => input.IsFocused, "Click focuses the password field");
         }
         // Click as the dialog enters, before the previous page has necessarily left the hit-test tree.
         await Task.Delay(140);

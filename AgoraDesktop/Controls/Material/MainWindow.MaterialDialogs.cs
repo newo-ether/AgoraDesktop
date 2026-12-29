@@ -59,7 +59,8 @@ public partial class MainWindow
         return await OpenPageDialogAsync(dialog, field is TextBox ? field : dialog) == "save";
     }
 
-    private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string action, string cancelText)
+    private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string action, string cancelText,
+        Func<WebPageDialog, Control, Task<string?>>? present = null)
     {
         var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
         dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
@@ -71,6 +72,6 @@ public partial class MainWindow
         dialog.Footer.Children.Add(cancel);
         dialog.Footer.Children.Add(accept);
         dialog.Section.Children.Add(dialog.Footer);
-        return await OpenPageDialogAsync(dialog, cancel) == "confirm";
+        return await (present ?? OpenPageDialogAsync)(dialog, cancel) == "confirm";
     }
 }

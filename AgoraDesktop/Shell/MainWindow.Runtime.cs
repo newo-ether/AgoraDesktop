@@ -569,7 +569,10 @@ public partial class MainWindow
             Release(CloseRemoteSettings);
             Release(StopVoiceSession);
             Release(UpdateCommands);
+            var peerActions = _peerSettingsActions.CloseAsync();
             try { await _archiveActivity.CloseAsync(); }
+            catch (Exception error) { failures.Add(error.GetType().Name); }
+            try { await peerActions; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
             Release(DisposePeerSync);
             if (_remoteServer != null) await Drain(_remoteServer);
