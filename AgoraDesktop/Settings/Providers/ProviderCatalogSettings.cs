@@ -212,39 +212,31 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         string targetName = source?.Name ?? builtIn?.Name ?? "";
         var account = (source?.IsAccountProvider == true || (source is null && DesktopProviderCatalog.IsAccountProvider(builtIn?.Name)))
             ? sync.Accounts.GetAccount(targetName) : null;
-        IReadOnlyList<DesktopProviderKeyEntry> storedKeys = [];
-        string? activeKeyId = null;
-        if (source is not null && account is null)
+        IProviderConnectionEdit? connection = null;
+        if (account == null)
         {
-            try { (storedKeys, activeKeyId) = catalog.ReadProviderKeyState(source.Name); }
-            catch (System.ComponentModel.Win32Exception) { host.Notice(UiText.Get("Could not open the credential store.")); return; }
+            try { connection = catalog.BeginConnectionEdit(source, builtIn); }
+            catch (Exception)
+            {
+                host.Notice(UiText.Get("Could not open the credential store."));
+                return;
+            }
+            if (connection == null)
+            {
+                host.Notice(UiText.Get("Failed to submit. Please try again."));
+                if (_picker == null) RenderProvidersSettings();
+                return;
+            }
         }
         // Keep the picker and its search/scroll state only for the pending add route.
         var picker = _picker;
         _providerEditor?.Detach();
         var editor = new DesktopProviderEditor(source, builtIn, host, sync,
             () => _ = LeaveProviderEditorAsync(picker),
-            draft => SaveProviderDraft(source, draft), storedKeys, activeKeyId, account);
+            () => { host.ModelsChanged(); host.ReturnToProviders(); }, connection, account);
         _providerEditor = editor;
         _page = editor.Page;
         host.ShowProviderPage(editor.Page, true);
-    }
-
-    private string? SaveProviderDraft(DesktopProviderInfo? source, DesktopProviderDraft draft)
-    {
-        try
-        {
-            catalog.SaveProviderDraft(source?.Name,
-                new DesktopProviderInfo(draft.Name, draft.Protocol, draft.BaseUrl, draft.BuiltIn, []),
-                [.. draft.Keys.Select(key => new DesktopProviderKeyEntry(key.Id, key.Name, key.Key))], draft.ActiveKeyId);
-            host.ModelsChanged();
-            host.ReturnToProviders();
-            return null;
-        }
-        catch (Exception failure)
-        {
-            return failure is InvalidOperationException or ArgumentException ? UiText.Get(failure.Message) : UiText.Detail(UiText.Get("Could not save"), failure.GetType().Name);
-        }
     }
 
     private async Task LeaveProviderEditorAsync(DesktopSettingsPage? picker)

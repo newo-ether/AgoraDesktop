@@ -6,7 +6,11 @@ public sealed partial class DesktopRuntime
 {
     // The same gate protects automation admission and provider mutations. Network I/O
     // never holds it. In-flight generations retain their immutable configuration.
-    private readonly Dictionary<string, long> providerRevisions = new(StringComparer.Ordinal);
+    private readonly record struct ProviderRevision(long Catalog, long Connection)
+    {
+        public ProviderRevision Next(bool connection) => new(Catalog + 1, connection ? Connection + 1 : Connection);
+    }
+    private readonly Dictionary<string, ProviderRevision> providerRevisions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> catalogOwners = new(StringComparer.Ordinal);
     public OpenAiChatConfiguration? ActiveConfiguration { get; private set; }
 
@@ -98,15 +102,15 @@ public sealed partial class DesktopRuntime
         automationProviders[configuration.Model] = configuration;
     }
 
-    private void ProviderEdited(string? previous, string? name)
+    private void ProviderEdited(string? previous, string? name, bool connection = true)
     {
         if (previous is not null && previous != name)
         {
-            providerRevisions[previous] = providerRevisions.GetValueOrDefault(previous) + 1;
+            providerRevisions[previous] = providerRevisions.GetValueOrDefault(previous).Next(connection);
             foreach (var model in catalogOwners.Where(pair => pair.Value == previous).Select(pair => pair.Key).ToArray())
                 catalogOwners[model] = name;
         }
-        if (name is not null) providerRevisions[name] = providerRevisions.GetValueOrDefault(name) + 1;
+        if (name is not null) providerRevisions[name] = providerRevisions.GetValueOrDefault(name).Next(connection);
         RefreshProviderBindings();
     }
 
@@ -147,7 +151,7 @@ public sealed partial class DesktopRuntime
     {
         DesktopProviderInfo provider;
         string? key = null;
-        long revision;
+        ProviderRevision revision;
         AccountBinding? binding = null;
         lock (automationGate)
         {

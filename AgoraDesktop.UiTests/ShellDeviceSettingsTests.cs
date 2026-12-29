@@ -10,8 +10,8 @@ internal sealed partial class WindowTests
 {
     private async Task ShellDevicesAsync(DesktopRuntime runtime)
     {
-        Check(DesktopProviderEditor.MaskKey("") == "" && DesktopProviderEditor.MaskKey("tiny") == "••••••••" &&
-            DesktopProviderEditor.MaskKey("abcd-hidden-wxyz") == "abcd••••••••wxyz",
+        Check(ProviderKeySummary.Mask("") == "" && ProviderKeySummary.Mask("tiny") == "••••••••" &&
+            ProviderKeySummary.Mask("abcd-hidden-wxyz") == "abcd••••••••wxyz",
             "provider preview distinguishes missing, short and masked keys");
         bool wasEnabled = runtime.ShellEnabled;
         runtime.Settings.Update(root => root["shellEnabled"] = true);

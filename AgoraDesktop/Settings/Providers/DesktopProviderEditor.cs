@@ -23,13 +23,6 @@ internal static class ProviderProtocolNames
         (int)protocol >= 0 && (int)protocol < Labels.Length ? Labels[(int)protocol] : Labels[0];
 }
 
-/// <summary>One API key of the editor draft. Save is the single commit point; dialogs only edit this list.</summary>
-internal sealed record DesktopProviderKeyDraft(string Id, string Name, string Key);
-
-/// <summary>The provider editor draft; Save publishes it, nothing before that touches the catalog.</summary>
-internal sealed record DesktopProviderDraft(string Name, ProviderProtocol Protocol, string BaseUrl, bool BuiltIn,
-    IReadOnlyList<DesktopProviderKeyDraft> Keys, string? ActiveKeyId);
-
 // Full-page editor for one provider, mirroring Android's ProviderRemoteEditor: a General group with
 // the custom name, a Connection group with base URL and wire format, and an API Keys group. Every
 // field is an in-memory draft and Save is the single commit point. The model list is managed on the
@@ -48,7 +41,8 @@ internal sealed class DesktopProviderEditor
     private const string SecretEyeIcon = RoundedIcons.Visibility;
     private const string SecretEyeOffIcon = RoundedIcons.VisibilityOff;
 
-    private readonly Func<DesktopProviderDraft, string?> save;
+    private readonly Action saved;
+    private readonly IProviderConnectionEdit? connectionEdit;
     private readonly ISettingsSurface surface;
     private readonly ProviderModelSync sync;
     private readonly bool reduced;
@@ -58,12 +52,9 @@ internal sealed class DesktopProviderEditor
     private readonly string initialName;
     private readonly ProviderProtocol initialProtocol;
     private readonly string initialBaseUrl;
-    private readonly string initialKeys;
     private string name;
     private string baseUrl;
     private ProviderProtocol protocol;
-    private readonly List<DesktopProviderKeyDraft> keys;
-    private string? activeKeyId;
     private readonly ContentControl? keysHost;
     private readonly TextBlock? error;
     private readonly IProviderAccountStatus? account;
@@ -80,13 +71,14 @@ internal sealed class DesktopProviderEditor
 
     public bool IsDirty => account is null && (
         !string.Equals(name, initialName, StringComparison.Ordinal) || protocol != initialProtocol
-        || !string.Equals(baseUrl, initialBaseUrl, StringComparison.Ordinal) || KeySnapshot() != initialKeys);
+        || !string.Equals(baseUrl, initialBaseUrl, StringComparison.Ordinal) || connectionEdit?.KeysChanged == true);
 
     public DesktopProviderEditor(DesktopProviderInfo? source, DesktopProviderOption? builtInOption,
-        ISettingsSurface surface, ProviderModelSync sync, Action back, Func<DesktopProviderDraft, string?> save,
-        IReadOnlyList<DesktopProviderKeyEntry> storedKeys, string? storedActiveKeyId, IProviderAccountStatus? account)
+        ISettingsSurface surface, ProviderModelSync sync, Action back, Action saved,
+        IProviderConnectionEdit? connectionEdit, IProviderAccountStatus? account)
     {
-        this.save = save;
+        this.saved = saved;
+        this.connectionEdit = connectionEdit;
         this.surface = surface;
         this.sync = sync;
         reduced = surface.ReducedMotion;
@@ -97,8 +89,6 @@ internal sealed class DesktopProviderEditor
         name = providerName;
         protocol = source?.Protocol ?? builtInOption?.Protocol ?? ProviderProtocol.OpenAiChat;
         baseUrl = source?.BaseUrl ?? builtInOption?.BaseUrl ?? "";
-        keys = [.. storedKeys.Select(key => new DesktopProviderKeyDraft(key.Id, key.Name, key.Secret))];
-        activeKeyId = storedActiveKeyId ?? (keys.Count == 1 ? keys[0].Id : null);
         // The phone titles the page after the provider; a custom provider follows the draft name,
         // while the create route keeps the fixed "Custom Provider" heading.
         Page = new DesktopSettingsPage(creating ? UiText.Get("Custom Provider") : providerName, back, () => reduced);
@@ -106,7 +96,7 @@ internal sealed class DesktopProviderEditor
 
         if (account is not null)
         {
-            initialName = name; initialProtocol = protocol; initialBaseUrl = baseUrl; initialKeys = "";
+            initialName = name; initialProtocol = protocol; initialBaseUrl = baseUrl;
             accountHost = new StackPanel { Name = "ProviderEditorAccountHost", Spacing = 24 };
             body.Children.Add(accountHost);
             accountState = account.State;
@@ -174,7 +164,7 @@ internal sealed class DesktopProviderEditor
         accept.Click += (_, _) => Commit();
         Page.HeaderActions.Children.Add(accept);
         RenderKeys();
-        initialName = name; initialProtocol = protocol; initialBaseUrl = baseUrl; initialKeys = KeySnapshot();
+        initialName = name; initialProtocol = protocol; initialBaseUrl = baseUrl;
     }
 
     private void UpdateTitle()
@@ -203,16 +193,9 @@ internal sealed class DesktopProviderEditor
         return display.Length > 0 ? display : UiText.Get("Custom Provider");
     }
 
-    // Match the mobile preview without exposing an entire short key or suggesting a missing key exists.
-    internal static string MaskKey(string key) => key.Length switch
-    {
-        0 => "",
-        <= 8 => "••••••••",
-        _ => key[..4] + "••••••••" + key[^4..]
-    };
-
     private void RenderKeys()
     {
+        var keys = connectionEdit!.Keys;
         var rows = new List<Control>();
         if (keys.Count == 0)
         {
@@ -225,16 +208,16 @@ internal sealed class DesktopProviderEditor
         if (keysHost is not null) keysHost.Content = DesktopSettingsPage.Group("API Keys", [.. rows]);
     }
 
-    private Button BuildKeyRow(DesktopProviderKeyDraft key, int index)
+    private Button BuildKeyRow(ProviderKeySummary key, int index)
     {
-        bool active = string.Equals(key.Id, activeKeyId, StringComparison.Ordinal);
+        bool active = string.Equals(key.Id, connectionEdit!.ActiveKeyId, StringComparison.Ordinal);
         var radio = new MaterialRadioButton { Name = "ProviderKeyChoice", IsChecked = active, Width = 24, Height = 24,
             MinWidth = 24, MinHeight = 24, Padding = new Thickness(0), IsHitTestVisible = false, Focusable = false,
             VerticalAlignment = VerticalAlignment.Center };
         var labels = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
         var heading = new TextBlock { Text = key.Name, FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium };
         heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("OnSurface"));
-        var masked = new TextBlock { Text = MaskKey(key.Key), FontSize = 14, LineHeight = 18, Padding = new Thickness(0, 0, 2, 0),
+        var masked = new TextBlock { Text = key.Preview, FontSize = 14, LineHeight = 18, Padding = new Thickness(0, 0, 2, 0),
             TextTrimming = TextTrimming.CharacterEllipsis };
         masked.Bind(TextBlock.ForegroundProperty, masked.GetResourceObservable("Muted"));
         labels.Children.Add(heading); labels.Children.Add(masked);
@@ -252,17 +235,22 @@ internal sealed class DesktopProviderEditor
             VerticalContentAlignment = VerticalAlignment.Center };
         row.Bind(Button.BackgroundProperty, row.GetResourceObservable("Tonal1"));
         AutomationProperties.SetName(row, key.Name);
-        row.Click += (_, _) => { if (!active) { activeKeyId = key.Id; RenderKeys(); } };
+        row.Click += (_, _) => { if (!active && !detached && row.IsLoaded && surface.IsCurrent(Page)) { connectionEdit.Select(key.Id); RenderKeys(); } };
         return row;
     }
 
-    private async Task OpenKeyDialogAsync(DesktopProviderKeyDraft? existing)
+    private async Task OpenKeyDialogAsync(ProviderKeySummary? existing)
     {
+        if (detached || !surface.IsCurrent(Page) || connectionEdit == null) return;
         bool isEdit = existing is not null;
+        string? value;
+        try { value = existing == null ? "" : connectionEdit.ReadForEdit(existing.Id); }
+        catch (Exception) { ShowError(UiText.Get("Could not open the credential store.")); return; }
+        if (value == null) { ShowError(UiText.Get("Failed to submit. Please try again.")); return; }
         var dialog = new WebPageDialog(isEdit ? UiText.Get("Edit API Key") : UiText.Get("Add API Key"), reduced) { PreferredWidth = 560 };
         var nameBox = new MaterialTextField { Name = "ProviderKeyName", Text = existing?.Name ?? "",
             FontSize = 16, Padding = new Thickness(15), MinHeight = 56, VerticalContentAlignment = VerticalAlignment.Center };
-        var keyBox = new MaterialTextField { Name = "ProviderKeySecret", Text = existing?.Key ?? "",
+        var keyBox = new MaterialTextField { Name = "ProviderKeySecret", Text = value, IsUndoEnabled = false,
             FontSize = 16, Padding = new Thickness(15), MinHeight = 56, PasswordChar = '\u2022',
             VerticalContentAlignment = VerticalAlignment.Center };
         var eye = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(SecretEyeIcon) };
@@ -291,25 +279,20 @@ internal sealed class DesktopProviderEditor
         confirm.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(nameBox.Text) || string.IsNullOrWhiteSpace(keyBox.Text)) return;
-            var entry = new DesktopProviderKeyDraft(existing?.Id ?? Guid.NewGuid().ToString("N"),
-                (nameBox.Text ?? "").Trim(), (keyBox.Text ?? "").Trim());
-            if (isEdit)
-            {
-                int position = keys.FindIndex(key => string.Equals(key.Id, entry.Id, StringComparison.Ordinal));
-                if (position >= 0) keys[position] = entry;
-            }
-            else
-            {
-                keys.Add(entry);
-                if (activeKeyId is null) activeKeyId = entry.Id;
-            }
+            if (detached || !surface.IsCurrent(Page) || !confirm.IsLoaded) return;
+            connectionEdit.ChangeKey(existing?.Id, nameBox.Text.Trim(), keyBox.Text.Trim());
             dialog.Dismiss("saved");
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
-        if (!detached && await surface.ShowAsync(dialog, dialog) == "saved" && !detached) RenderKeys();
+        value = null;
+        try
+        {
+            if (await surface.ShowAsync(dialog, dialog) == "saved" && !detached && surface.IsCurrent(Page)) RenderKeys();
+        }
+        finally { keyBox.Text = ""; }
     }
 
-    private async Task ConfirmDeleteKeyAsync(DesktopProviderKeyDraft key)
+    private async Task ConfirmDeleteKeyAsync(ProviderKeySummary key)
     {
         var dialog = new WebPageDialog(UiText.Get("Delete API Key?"), reduced);
         var text = new TextBlock { Text = UiText.Format("Are you sure you want to delete '%1$s'? This cannot be undone.", key.Name),
@@ -322,9 +305,8 @@ internal sealed class DesktopProviderEditor
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>
         {
-            keys.RemoveAll(entry => string.Equals(entry.Id, key.Id, StringComparison.Ordinal));
-            if (string.Equals(key.Id, activeKeyId, StringComparison.Ordinal))
-                activeKeyId = keys.Count > 0 ? keys[0].Id : null;
+            if (detached || !surface.IsCurrent(Page) || !confirm.IsLoaded) return;
+            connectionEdit!.Remove(key.Id);
             dialog.Dismiss("deleted");
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
@@ -339,12 +321,21 @@ internal sealed class DesktopProviderEditor
         string trimmed = name.Trim();
         if (trimmed.Length == 0) { ShowError(UiText.Get("Enter a provider name.")); return; }
         if (!builtIn && baseUrl.Trim().Length == 0) { ShowError(UiText.Get("Base URL is required.")); return; }
-        string? failure = save(new DesktopProviderDraft(trimmed, protocol, baseUrl.Trim(), builtIn, [.. keys], activeKeyId));
-        if (failure is not null) ShowError(failure);
+        try
+        {
+            if (connectionEdit?.TrySave(trimmed, protocol, baseUrl.Trim()) != true)
+            {
+                ShowError(UiText.Get("Failed to submit. Please try again."));
+                return;
+            }
+            saved();
+        }
+        catch (Exception failure)
+        {
+            ShowError(failure is InvalidOperationException or ArgumentException ? UiText.Get(failure.Message)
+                : UiText.Detail(UiText.Get("Could not save"), failure.GetType().Name));
+        }
     }
-
-    private string KeySnapshot() => string.Join('\u001f',
-        keys.Select(key => string.Join('\u001e', key.Id, key.Name, key.Key))) + '\u001d' + (activeKeyId ?? "");
 
     private void ShowError(string message) { if (error is null) return; error.Text = message; error.IsVisible = true; error.BringIntoView(); }
     private void HideError() { if (error is { IsVisible: true }) error.IsVisible = false; }
@@ -360,7 +351,11 @@ internal sealed class DesktopProviderEditor
         if (justSignedIn) StartRefreshDetails();
     }
 
-    public void Detach() => detached = true;
+    public void Detach()
+    {
+        detached = true;
+        connectionEdit?.Dispose();
+    }
 
     private void StartRefreshDetails()
     {

@@ -263,7 +263,7 @@ public sealed partial class DesktopRuntime
                     PruneModels(root, current);
                 }
             });
-            ProviderEdited(provider, provider);
+            ProviderEdited(provider, provider, connection: false);
         }
     }
 }

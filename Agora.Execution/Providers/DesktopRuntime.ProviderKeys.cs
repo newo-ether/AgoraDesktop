@@ -19,23 +19,7 @@ public sealed partial class DesktopRuntime
     // Read-only. A legacy entry is migrated only when the user commits an edit.
     public (IReadOnlyList<DesktopProviderKeyEntry> Keys, string? ActiveId) ReadProviderKeyState(string name)
     {
-        lock (automationGate)
-        {
-            var catalog = KeyCatalog(ProviderRoot(), name);
-            if (catalog?["keys"] is JsonArray keys)
-            {
-                var entries = new List<DesktopProviderKeyEntry>();
-                foreach (var item in keys.OfType<JsonObject>())
-                {
-                    var id = Text(item, "id");
-                    if (string.IsNullOrWhiteSpace(id)) continue;
-                    entries.Add(new(id, Text(item, "name") ?? "", vault.Get(CompositeKeyTarget(name, id)) ?? ""));
-                }
-                return (entries, Text(catalog, "active"));
-            }
-            var legacy = vault.Get(name);
-            return legacy is { Length: > 0 } ? ([new(LegacyKeyId, "Default", legacy)], LegacyKeyId) : ([], null);
-        }
+        lock (automationGate) return ConnectionEdit.ReadKeys(this, ProviderRoot(), name);
     }
 
     public IReadOnlyList<DesktopProviderKeyEntry> ReadProviderKeys(string name) => ReadProviderKeyState(name).Keys;
@@ -69,9 +53,10 @@ public sealed partial class DesktopRuntime
     private static void StageKeys(JsonObject root, string? previous, string? name,
         IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId, Dictionary<string, string?> changes)
     {
+        var catalog = previous == null ? null : KeyCatalog(root, previous);
         if (previous is not null)
         {
-            if (KeyCatalog(root, previous)?["keys"] is JsonArray old)
+            if (catalog?["keys"] is JsonArray old)
                 foreach (var item in old.OfType<JsonObject>())
                     if (Text(item, "id") is { Length: > 0 } id) changes[CompositeKeyTarget(previous, id)] = null;
             changes[previous] = null;
@@ -86,12 +71,19 @@ public sealed partial class DesktopRuntime
                 || string.IsNullOrWhiteSpace(key.Secret))
                 throw new ArgumentException("Each API key needs a unique ID and a nonempty secret.");
             changes[CompositeKeyTarget(name, key.Id)] = key.Secret;
-            array.Add(new JsonObject { ["id"] = key.Id, ["name"] = key.Name });
+            var original = (catalog?["keys"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(item => Text(item, "id") == key.Id);
+            var metadata = original?.DeepClone().AsObject() ?? new JsonObject();
+            metadata["id"] = key.Id;
+            metadata["name"] = key.Name;
+            array.Add(metadata);
         }
         var active = keys.FirstOrDefault(k => k.Id == activeId) ?? keys[0];
         changes[name] = active.Secret;
         if (root["providerKeys"] is not JsonObject store) root["providerKeys"] = store = new JsonObject();
-        store[name] = new JsonObject { ["active"] = active.Id, ["keys"] = array };
+        catalog ??= new JsonObject();
+        catalog["active"] = active.Id;
+        catalog["keys"] = array;
+        store[name] = catalog;
     }
 
     // The settings owner atomically replaces its file. Journal the touched vault targets in

@@ -45,7 +45,7 @@ public sealed partial class DesktopRuntime
                 if (string.IsNullOrWhiteSpace(secret)) return false;
                 preset = chosen;
                 key = secret;
-                providerRevision = runtime.providerRevisions.GetValueOrDefault(name);
+                providerRevision = runtime.providerRevisions.GetValueOrDefault(name).Connection;
                 return true;
             }
         }
@@ -61,7 +61,7 @@ public sealed partial class DesktopRuntime
         private string? Resolve(VoiceProfile profile)
         {
             if (!CanReuse(profile) || preset?.Provider is not { } name ||
-                runtime.providerRevisions.GetValueOrDefault(name) != providerRevision ||
+                runtime.providerRevisions.GetValueOrDefault(name).Connection != providerRevision ||
                 !Trusted(preset, runtime.GetProvider(name)) || runtime.GetProviderKey(name) != key) return null;
             return key;
         }

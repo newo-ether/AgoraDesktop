@@ -107,29 +107,7 @@ public sealed partial class DesktopRuntime
     public void SaveProviderDraft(string? previous, DesktopProviderInfo provider,
         IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId)
     {
-        lock (automationGate)
-        {
-            var providers = ReadProviders().ToList();
-            int index = providers.FindIndex(p => p.Name == previous);
-            if (previous is not null && index < 0) throw new InvalidOperationException("This provider no longer exists.");
-            ValidateProvider(providers, provider, index);
-            if (!string.Equals(previous, provider.Name, StringComparison.OrdinalIgnoreCase)
-                && vault.Get(provider.Name) is not null)
-                throw new InvalidOperationException("This name already has saved credentials. Choose a different provider name.");
-            if (index < 0) providers.Add(provider);
-            else providers[index] = provider with
-            {
-                Models = providers[index].Models,
-                PromptCacheEnabled = providers[index].PromptCacheEnabled
-            };
-            CommitWithVault((root, changes) =>
-            {
-                WriteProviders(root, providers);
-                if (previous is not null && previous != provider.Name) MoveReferences(root, previous, provider.Name);
-                StageKeys(root, previous, provider.Name, keys, activeId, changes);
-            });
-            ProviderEdited(previous, provider.Name);
-        }
+        ConnectionEdit.Save(this, previous, provider, keys, activeId);
     }
 
     public void RenameProvider(string oldName, string newName)
@@ -286,10 +264,22 @@ public sealed partial class DesktopRuntime
         return list;
     }
 
-    private static void WriteProviders(JsonObject root, IReadOnlyList<DesktopProviderInfo> providers)
+    private static void WriteProviders(JsonObject root, IReadOnlyList<DesktopProviderInfo> providers,
+        string? previous = null, string? renamed = null)
     {
+        var known = (root["providers"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(row => Text(row, "name") != null).DistinctBy(row => Text(row, "name"))
+            .ToDictionary(row => Text(row, "name")!, StringComparer.Ordinal);
         var array = new JsonArray();
-        foreach (var provider in providers) array.Add(ToJson(provider));
+        foreach (var provider in providers)
+        {
+            var value = ToJson(provider);
+            var name = renamed == provider.Name && previous != null ? previous : provider.Name;
+            if (known.TryGetValue(name, out var existing))
+                foreach (var (key, field) in existing)
+                    if (!value.ContainsKey(key) && key != "promptCacheEnabled") value[key] = field?.DeepClone();
+            array.Add(value);
+        }
         root["providers"] = array;
     }
 

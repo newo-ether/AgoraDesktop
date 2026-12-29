@@ -74,8 +74,8 @@ public sealed partial class DesktopRuntime
                 if (model is not null) WriteModelDisplay(root, model, alias, showProviderName);
             });
             if (original == model) return;
-            if (original is not null && original.Provider != model?.Provider) ProviderEdited(original.Provider, original.Provider);
-            if (model is not null) ProviderEdited(model.Provider, model.Provider);
+            if (original is not null && original.Provider != model?.Provider) ProviderEdited(original.Provider, original.Provider, connection: false);
+            if (model is not null) ProviderEdited(model.Provider, model.Provider, connection: false);
         }
     }
 

@@ -12,11 +12,8 @@ public interface IProviderCatalogReader
 public interface IProviderCatalogEditor : IProviderCatalogReader
 {
     IReadOnlyList<DesktopProviderOption> ReadBuiltInProviderOptions();
-    (IReadOnlyList<DesktopProviderKeyEntry> Keys, string? ActiveId) ReadProviderKeyState(string name);
-    void SaveProviderDraft(string? previous, DesktopProviderInfo provider,
-        IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId);
+    IProviderConnectionEdit? BeginConnectionEdit(DesktopProviderInfo? source, DesktopProviderOption? builtIn = null);
     void ReorderProviders(IReadOnlyList<string> order);
-    void DeleteProvider(string name);
     SettingsDeletion PrepareDeletion(DesktopProviderInfo expected);
 }
 
