@@ -617,7 +617,40 @@ control and video remains playable. Physical audio output is not qualified in th
 current remote Windows session (waveOutOpen returns2); physical OS input and real
 remote endpoints also remain unqualified.
 
+## Engineering checks
+
+Run `./development/verify-baseline.ps1 -AndroidRoot ../Agora -WindowsUi` from PowerShell with
+.NET 10. The optional sibling parameter compares provider fixtures and embedded WebUI assets.
+Omit the UI switch without a Windows desktop. UI fixtures run actual Avalonia windows with
+private profiles. The package-platform builds and native Linux desktop checks are separate.
+For cross-client changes, run `verify-sync-graph.ps1`, `verify-archives.ps1` and
+`verify-peer-sync.ps1` with the same Android root, sequentially. The peer test uses loopback.
+Inspect skipped tests. Real key stores and external integrations require separate authorization.
+
+`dotnet run --project development/Architecture -c Release` checks project references and
+aggregates C# partial declarations by namespace, containing type and generic arity.
+The report includes fields, public members, methods and declaration spans for types over
+800 lines. It also counts potential writes across partial files, direct runtime subscriptions,
+blocking calls, empty broad catches and window access to Store and Host. These are syntax
+checks. Aliased receivers and indirect calls require review. Confirm both release platforms
+because the syntax scan uses default preprocessor symbols. To lower a limit after an extraction,
+use `-- --propose <separate-path>`, inspect the diff, and commit only reviewed reductions.
+
 ## Desktop Backup Default
+
+Automatic backup and deletion are independent local opt-ins. The count defaults to 3,
+preserves positive existing values, and offers 1, 2, 3, 7, 14, 30 or a positive 32-bit custom
+count. Cancel never writes. Frequency and content are independent. BackupSettingsSection owns
+transient state. DesktopBackupScheduler serializes scheduled and explicit exports and drains on
+exit. Reconfiguration invalidates pending timestamp writes and cleanup from the previous revision.
+
+With deletion enabled, only complete exports recorded by this installation in the current
+directory are eligible for reuse or pruning. Keep the newest N by publication order. Check the
+new and old file metadata again before removing a copy. Missing media or settings, stale ledger
+entries and reparse points prevent unsafe reuse or cleanup. The local receipt contains filename,
+length and write time. It is a guard against accidental replacement, not a content signature.
+Unknown, historical and manual archives remain untouched. A directory change starts fresh.
+An unusable incremental baseline rebuilt completely is eligible. A partial export is not.
 
 On 2026-10-17 the owner selected automatic backup off by default on desktop.
 A missing local preference must resolve to disabled. Do not inherit Android's
