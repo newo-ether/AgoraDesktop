@@ -201,12 +201,30 @@ internal sealed partial class WindowTests
             await CheckPreviewTheme(next, true);
             second.Close();
             await CheckPreviewTheme(await Loaded(), true);
-            window.WindowState = WindowState.Minimized;
-            await Task.Delay(250);
-            Check(!manual.Hosting, "Minimizing the chat releases the browser");
-            window.WindowState = WindowState.Normal;
-            window.Activate();
-            await CheckPreviewTheme(await Loaded(), true);
+            // Keep a second test window available for focus transfer. Minimizing the last
+            // window can hand foreground ownership to an unrelated process on Windows.
+            static async Task ExpectWindowAsync(Func<bool> condition, string label)
+            {
+                long start = Environment.TickCount64;
+                while (!condition() && Environment.TickCount64 - start < 3000) await Task.Delay(20);
+                Check(condition(), label);
+            }
+            var sibling = new Window { Width = 240, Height = 140, ShowInTaskbar = false, ShowActivated = false };
+            sibling.Show();
+            try
+            {
+                window.WindowState = WindowState.Minimized;
+                sibling.Activate();
+                await ExpectWindowAsync(() => window.WindowState == WindowState.Minimized && !window.IsActive &&
+                    !manual.Hosting, "Minimizing the chat releases the browser");
+                window.WindowState = WindowState.Normal;
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.Activate,
+                    Avalonia.Threading.DispatcherPriority.Loaded);
+                await ExpectWindowAsync(() => window.WindowState == WindowState.Normal && window.IsActive,
+                    "Restored preview window receives focus");
+                await CheckPreviewTheme(await Loaded(), true);
+            }
+            finally { sibling.Close(); }
             window.RequestedThemeVariant = ThemeVariant.Light;
             await CheckPreviewTheme(manual, false);
             Action("Source")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
