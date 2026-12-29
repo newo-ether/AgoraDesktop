@@ -64,7 +64,12 @@ public sealed partial class AutomationStore
 
     public void ImportNativeDefinitions(IReadOnlyList<ScheduledAgentTask> tasks, IReadOnlyList<ConversationLoop> loops, bool replace)
     {
-        lock (gate) Commit(ImportedDefinitions(tasks, loops, replace));
+        lock (gate)
+        {
+            var next = ImportedDefinitions(tasks, loops, replace, out var retired);
+            Commit(next);
+            RetireTasksThrough(retired);
+        }
     }
 
     internal void ImportNativeSnapshot(SqliteConversationStore destination, string stagingPath, bool replace,
@@ -74,15 +79,24 @@ public sealed partial class AutomationStore
         lock (gate)
         {
             if (Data.Loops.Any(loop => loop.Active)) throw new InvalidOperationException("Stop active Loops before importing conversations.");
-            var next = ImportedDefinitions(tasks, loops, replace);
+            var next = ImportedDefinitions(tasks, loops, replace, out var retired);
             destination.ImportNativeSnapshot(stagingPath, replace, token, JsonSerializer.Serialize(next));
+            RetireTasksThrough(retired);
         }
     }
 
-    private Document ImportedDefinitions(IReadOnlyList<ScheduledAgentTask> tasks, IReadOnlyList<ConversationLoop> loops, bool replace)
+    private Document ImportedDefinitions(IReadOnlyList<ScheduledAgentTask> tasks, IReadOnlyList<ConversationLoop> loops,
+        bool replace, out long retired)
     {
         var current = Data;
-        var importedTasks = tasks.Select(task => task with { Enabled = false, NextFireAt = null }).ToArray();
+        var floor = retiredTaskRevision;
+        if (replace)
+            foreach (var previous in current.Tasks) floor = Math.Max(floor, previous.Revision);
+        retired = floor;
+        var importedTasks = tasks.Select(task => task with
+        {
+            Enabled = false, NextFireAt = null, Revision = Math.Max(task.Revision, checked(floor + 1))
+        }).ToArray();
         var importedLoops = loops.Select(loop => loop with { Active = false, NextFireAt = null }).ToArray();
         return current with
         {

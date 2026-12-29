@@ -295,6 +295,88 @@ public sealed class AutomationTests
         Assert.Empty(store.Tasks);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecreatingAnIdenticalTaskInvalidatesAnOpenEditorAndAnOldClaim(bool replaceArchive)
+    {
+        var store = new AutomationStore(DesktopRuntimeTests.Paths().Root);
+        var first = store.SaveTaskEdit(null, new("t", "Name", "prompt", "", null, "", "", "UTC"), Epoch);
+        if (replaceArchive) store.ImportNativeDefinitions([first], [], replace: true);
+        else
+        {
+            store.DeleteTask(first.Id);
+            store.SaveTaskEdit(null, first, Epoch);
+        }
+        Assert.Throws<InvalidOperationException>(() => store.SaveTaskEdit(first, first with { Prompt = "stale" }, Epoch));
+        Assert.False(store.ClaimTask(first, "old", Epoch, manual: true));
+        Assert.Equal(0, store.StartLoop("unrelated", 60, 2, null, Epoch).Revision);
+        Assert.Empty(store.History);
+        Assert.Equal("prompt", Assert.Single(store.Tasks).Prompt);
+    }
+
+    [Fact]
+    public async Task DoubleRunCannotStealTheScheduledOccurrenceOrDropTheActiveClaim()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            await release.Task.WaitAsync(token);
+            await LoopbackProviderServer.WriteAsync(stream, Answer, token);
+        });
+        var clock = new Clock(Epoch);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), clock: clock);
+        runtime.RegisterAutomationProvider(new(server.Endpoint, "model"));
+        var task = runtime.Automation.SaveTaskEdit(null,
+            new("t", "Timer", "scheduled", "* * * * *", null, "model", "", "UTC", true), Epoch);
+        try
+        {
+            Assert.NotNull(await runtime.RunTaskNowAsync(task));
+            await server.NextRequestAsync(Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Null(await runtime.RunTaskNowAsync(task));
+            Assert.Throws<InvalidOperationException>(() => runtime.Automation.DeleteTask(task));
+            clock.Now = Epoch.AddMinutes(1);
+            await runtime.TickAutomationAsync();
+            Assert.Equal(task, Assert.Single(runtime.Automation.Tasks));
+            Assert.Equal("claimed", Assert.Single(runtime.Automation.History).Status);
+        }
+        finally { release.TrySetResult(); }
+        await UntilAsync(() => runtime.Automation.History.Single().Status == "completed");
+        await UntilAsync(async () =>
+        {
+            await runtime.TickAutomationAsync();
+            return runtime.Automation.History.Count == 2;
+        });
+        await UntilAsync(() => runtime.Automation.History.All(h => h.Status == "completed"));
+        Assert.Equal(Epoch.AddMinutes(2), Assert.Single(runtime.Automation.Tasks).NextFireAt);
+        Assert.Equal(2, server.RequestCount);
+    }
+
+    [Fact]
+    public async Task StaleRunAndDeleteActionsCannotTargetAnotherTaskRevisionOrItsHistory()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var store = runtime.Automation;
+        var original = store.SaveTaskEdit(null, new("t", "Name", "prompt", "", null, "model", "", "UTC"), Epoch);
+        var edited = store.SaveTaskEdit(original, original with { Prompt = "edited" }, Epoch);
+        Assert.Null(await runtime.RunTaskNowAsync(original));
+        Assert.Throws<InvalidOperationException>(() => store.DeleteTask(original));
+        Assert.Empty(store.History);
+        store.DeleteTask(edited);
+        var replacement = store.SaveTaskEdit(null, original, Epoch);
+        Assert.Null(await runtime.RunTaskNowAsync(original));
+        Assert.True(store.ClaimTask(replacement, "present", Epoch, manual: true));
+        Assert.Throws<InvalidOperationException>(() => store.DeleteTask(replacement));
+        store.Finish("task", replacement.Id, "present", "completed", null, null, Epoch);
+        Assert.Throws<InvalidOperationException>(() => store.DeleteTask(original));
+        Assert.Equal(replacement, Assert.Single(store.Tasks));
+        Assert.Equal("present", Assert.Single(store.History).ConversationId);
+        store.DeleteTask(replacement);
+        Assert.Empty(store.Tasks);
+        Assert.Empty(store.History);
+    }
+
     [Fact]
     public async Task UnreadableDefaultModelDoesNotLeaveTaskRunning()
     {

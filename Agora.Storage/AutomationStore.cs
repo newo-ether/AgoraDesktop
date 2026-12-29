@@ -22,6 +22,14 @@ public sealed partial class AutomationStore
     private readonly string path;
     private readonly SqliteConversationStore? storage;
     private Document document;
+    // A live editor or queued menu can outlast deletion or archive replacement.
+    // One counter suffices for this store's lifetime. Nothing is exported.
+    private long retiredTaskRevision = -1;
+
+    // Called with gate held after deletion or archive replacement commits.
+    private void RetireTasksThrough(long revision) =>
+        retiredTaskRevision = Math.Max(retiredTaskRevision, revision);
+
     private Document Data => storage is null ? document : DecodeDocument(storage.ReadAutomationState()
         ?? throw new InvalidDataException("Automation state is missing."));
 
@@ -119,7 +127,7 @@ public sealed partial class AutomationStore
             var previous = data.Tasks.SingleOrDefault(item => item.Id == value.Id);
             if (editing && previous != expected)
                 throw new InvalidOperationException("This task has changed or was deleted. Reopen Tasks before saving.");
-            var saved = value with { Revision = checked((previous?.Revision ?? -1) + 1), NextFireAt = value.Enabled ? next : null };
+            var saved = value with { Revision = checked((previous?.Revision ?? retiredTaskRevision) + 1), NextFireAt = value.Enabled ? next : null };
             Commit(data with { Tasks = previous is null ? [.. data.Tasks, saved] :
                 data.Tasks.Select(item => item.Id == value.Id ? saved : item).ToArray() });
             return saved;
@@ -145,11 +153,18 @@ public sealed partial class AutomationStore
         }
     }
 
-    public void DeleteTask(string id)
+    public void DeleteTask(string id) => DeleteTask(id, null);
+
+    public void DeleteTask(ScheduledAgentTask expected) => DeleteTask(expected.Id, expected);
+
+    private void DeleteTask(string id, ScheduledAgentTask? expected)
     {
         lock (gate)
         {
             var data = Data;
+            var task = data.Tasks.SingleOrDefault(value => value.Id == id);
+            if (expected != null && task != expected)
+                throw new InvalidOperationException("This task has changed or was deleted. Reopen Tasks before deleting.");
             if (data.History.Any(item => item.Kind == "task" && item.SourceId == id && item.Status == "claimed"))
                 throw new InvalidOperationException("This task is running.");
             var ids = data.History.Where(item => item.Kind == "task" && item.SourceId == id)
@@ -167,6 +182,7 @@ public sealed partial class AutomationStore
             };
             if (storage == null || ids.Count == 0) Commit(next);
             else storage.DeleteTaskHistory(id, ids, JsonSerializer.Serialize(next));
+            if (task != null) RetireTasksThrough(task.Revision);
         }
     }
     public ConversationLoop StartLoop(string conversation, int seconds, int maximum, string? prompt, DateTimeOffset now)

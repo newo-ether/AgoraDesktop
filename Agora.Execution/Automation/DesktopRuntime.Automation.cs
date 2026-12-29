@@ -161,9 +161,13 @@ public sealed partial class DesktopRuntime
         }
     }
 
-    public async Task<string?> RunTaskNowAsync(string taskId)
+    public async Task<string?> RunTaskNowAsync(string taskId) =>
+        await RunTaskNowAsync(Automation.Tasks.Single(value => value.Id == taskId)).ConfigureAwait(false);
+
+    // ClaimTask compares this exact definition under the automation write lock.
+    // Never re-resolve a menu action or a just-saved edit by ID.
+    public async Task<string?> RunTaskNowAsync(ScheduledAgentTask task)
     {
-        var task = Automation.Tasks.Single(value => value.Id == taskId);
         string? conversation = null;
         await LaunchAutomationAsync("task:" + task.Id, async () =>
         {
