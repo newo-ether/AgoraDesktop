@@ -384,8 +384,13 @@ public static partial class ModelThinkingCapabilities
             return Qwen38Effort;
         if (model.StartsWith("glm-5.3", StringComparison.Ordinal) || model.StartsWith("zhipu/glm-5.3", StringComparison.Ordinal))
             return new(CanDisableThinking: false, SupportedEfforts: ["low", "high", "max"], SupportsThinkingBudget: false);
-        if (model.StartsWith("deepseek-v4", StringComparison.Ordinal) || model.StartsWith("kimi/kimi-k3", StringComparison.Ordinal) ||
-            model == "kimi-k3")
+        // DashScope ignores thinking_budget on V4.1 Flash and Kimi K3.
+        string bare = model[(model.LastIndexOf('/') + 1)..];
+        if (bare.StartsWith("kimi-k3", StringComparison.Ordinal) ||
+            bare.StartsWith("deepseek-v4.1-flash", StringComparison.Ordinal) ||
+            bare.StartsWith("deepseek-v4-1-flash", StringComparison.Ordinal))
+            return DeepSeek;
+        if (model.StartsWith("deepseek-v4", StringComparison.Ordinal))
             return DeepSeek with { SupportsThinkingBudget = true, MaxBudgetTokens = 32768 };
         if (QwenThinkingOnlyModels.Contains(model) || model.StartsWith("qwq-plus-", StringComparison.Ordinal))
             return QwenHybrid with { CanDisableThinking = false };

@@ -9,6 +9,19 @@ namespace Agora.Runtime.Tests;
 
 public sealed class ThinkingSettingsTests
 {
+    [Theory]
+    [InlineData("kimi/kimi-k3")]
+    [InlineData("Kimi-K3.1-Pro")]
+    [InlineData("deepseek-v4.1-flash")]
+    [InlineData("deepseek-v4-1-flash-261017")]
+    public void DashScopeEffortDoesNotImplyBudget(string id)
+    {
+        var capability = ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.Qwen, id);
+        Assert.False(capability.SupportsThinkingBudget);
+        Assert.Equal(new[] { "low", "high", "max" }, capability.SupportedEfforts);
+        Assert.True(ModelThinkingCapabilities.ForModel(ThinkingProviderFamily.Qwen, "qwen-plus").SupportsThinkingBudget);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
