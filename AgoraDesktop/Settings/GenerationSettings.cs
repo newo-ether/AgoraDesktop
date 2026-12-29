@@ -6,33 +6,35 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Agora.Execution;
+using static AgoraDesktop.SettingsIcons;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class GenerationSettings(IGenerationSettings settings, DesktopSettingsStore preferences,
+    IToolSettingsHost surface, DesktopSettingsPage page)
 {
-    private const string GenerationSettingsIcon = RoundedIcons.Tune;
-
     private bool ApplyGenerationDefault(string field, double? value, bool rerender)
     {
+        if (!surface.IsCurrent(page)) return false;
         try
         {
-            _runtime.ConfigureGenerationDefault(field, value);
-            if (rerender) RenderGenerationSettings();
-            RefreshContextUsage();
+            settings.ConfigureGenerationDefault(field, value);
+            if (rerender) Render();
+            surface.ToolsChanged();
             return true;
         }
-        catch (Exception error) { Notice(error.Message); RenderGenerationSettings(); return false; }
+        catch (Exception error) { surface.Notice(error.Message); Render(); return false; }
     }
 
-    private void RenderGenerationSettings()
+    public void Render()
     {
-        if (_settingsPage is null || _settingsDestination != "generation") return;
-        var values = _runtime.ReadGenerationDefaults();
-        var body = _settingsPage.Body; body.Children.Clear();
-        AddGenerationControls(body);
+        if (!surface.IsCurrent(page)) return;
+        var values = settings.ReadGenerationDefaults();
+        var body = page.Body; body.Children.Clear();
+        new ThinkingControls(settings, preferences, surface, page).Render(body, Render);
         AddAttachmentDefaults(body);
-        AddImageQuality(body);
+        new ImageQualitySettings(preferences, surface, page).Render(body, Render);
         string[] fields = ["temperature", "maxTokens", "topP", "frequencyPenalty", "presencePenalty"];
         string[] titles = ["Temperature", "Max Output Tokens", "Top P", "Frequency Penalty", "Presence Penalty"];
         string[] descriptions = ["Controls randomness (0.0 = deterministic, 2.0 = creative)", "Maximum tokens in response", "Nucleus sampling threshold (0.0-1.0)",
@@ -52,7 +54,7 @@ public partial class MainWindow
             double Actual(double value) => presets is null ? value : presets[(int)Math.Round(value)];
             bool Specified(double value) => saved is not null || Math.Abs(value - midpoint) > .0001;
             rows[index] = new DesktopSettingsSlider("SettingsGeneration_" + field, titles[index], descriptions[index], GenerationSettingsIcon,
-                minimum, maximum, position, presets is not null, ReducedMotion,
+                minimum, maximum, position, presets is not null, surface.ReducedMotion,
                 value => Actual(value).ToString(presets is null ? "F2" : "0", CultureInfo.InvariantCulture),
                 value =>
                 {
@@ -66,11 +68,11 @@ public partial class MainWindow
     {
         // Material Icons Rounded, PictureAsPdf (same 24-unit viewport as Compose).
         const string pdf = "M20 2L8 2c-1.1 0 -2 0.9 -2 2v12c0 1.1 0.9 2 2 2h12c1.1 0 2 -0.9 2 -2L22 4c0 -1.1 -0.9 -2 -2 -2ZM11.5 9.5c0 0.83 -0.67 1.5 -1.5 1.5L9 11v1.25c0 0.41 -0.34 0.75 -0.75 0.75s-0.75 -0.34 -0.75 -0.75L7.5 8c0 -0.55 0.45 -1 1 -1L10 7c0.83 0 1.5 0.67 1.5 1.5v1ZM16.5 11.5c0 0.83 -0.67 1.5 -1.5 1.5h-2c-0.28 0 -0.5 -0.22 -0.5 -0.5v-5c0 -0.28 0.22 -0.5 0.5 -0.5h2c0.83 0 1.5 0.67 1.5 1.5v3ZM20.5 7.75c0 0.41 -0.34 0.75 -0.75 0.75L19 8.5v1h0.75c0.41 0 0.75 0.34 0.75 0.75s-0.34 0.75 -0.75 0.75L19 11v1.25c0 0.41 -0.34 0.75 -0.75 0.75s-0.75 -0.34 -0.75 -0.75L17.5 8c0 -0.55 0.45 -1 1 -1h1.25c0.41 0 0.75 0.34 0.75 0.75ZM9 9.5h1v-1L9 8.5v1ZM3 6c-0.55 0 -1 0.45 -1 1v13c0 1.1 0.9 2 2 2h13c0.55 0 1 -0.45 1 -1s-0.45 -1 -1 -1L5 20c-0.55 0 -1 -0.45 -1 -1L4 7c0 -0.55 -0.45 -1 -1 -1ZM14 11.5h1v-3h-1v3Z";
-        bool available = _runtime.ShellEnabled && _runtime.LocalShellEnabled;
+        bool available = settings.ShellEnabled && settings.LocalShellEnabled;
         Button Delivery(string type, string title, string icon, string embed)
         {
             string name = "AttachmentDelivery_" + type;
-            bool linked = available && _runtime.AttachmentAsFile(type);
+            bool linked = available && settings.AttachmentAsFile(type);
             var label = new TextBlock
             {
                 Name = name + "Value", Text = UiText.Get(linked ? "As File" : embed),
@@ -78,15 +80,16 @@ public partial class MainWindow
                 MaxWidth = 150, TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(available ? "Primary" : "Muted"));
+            label.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable(available ? "Primary" : "Muted"));
             void Save(bool value)
             {
-                try { _runtime.ConfigureAttachmentAsFile(type, value); }
-                catch (Exception error) { Notice(error.Message); }
-                RenderGenerationSettings();
+                if (!surface.IsCurrent(page) || !label.IsLoaded) return;
+                try { settings.ConfigureAttachmentAsFile(type, value); }
+                catch (Exception error) { surface.Notice(error.Message); }
+                Render();
             }
             Button selector = null!;
-            selector = DesktopSettingsPage.Row(name, UiText.Get(title), "", icon, () => OpenMessageMenu(selector,
+            selector = DesktopSettingsPage.Row(name, UiText.Get(title), "", icon, () => surface.ShowMenu(selector,
             [
                 new WebMenuItem(name + "File", UiText.Get("As File"), "", () => Save(true), Selected: linked),
                 new WebMenuItem(name + "Embed", UiText.Get(embed), "", () => Save(false), Selected: !linked)

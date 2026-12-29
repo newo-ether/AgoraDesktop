@@ -42,10 +42,29 @@ internal sealed partial class WindowTests
         await Open("TranscriptionAdd");
         Find<CheckBox>("ImageModelChoice").IsChecked = true;
         Click("ImageModelChoice");
+        runtime.Settings.Update(root => root["imageTranscriptionEnabledModels"] = new JsonArray("Other:既有"));
         Click("AddImageModels");
         await Closed();
         Check(Lookup<Button>("TranscriptionTarget") != null && Lookup<Button>("TranscriptionAdd") == null,
             "confirmed target cannot be added twice");
+        Check(Options()["imageTranscriptionEnabledModels"]!.AsArray().Select(value => value!.GetValue<string>())
+            .ToHashSet().SetEquals(["OpenAI:" + Model, "Other:既有"]), "Adding a target preserves models selected while the dialog was open");
+        Click("TranscriptionPrompt");
+        await UntilAsync(() => Lookup<TextBox>("TranscriptionPromptInput") is { IsLoaded: true }, "Transcription instructions editable");
+        var prompt = Find<TextBox>("TranscriptionPromptInput");
+        prompt.Text = "识别图片 · نص";
+        var attributes = File.GetAttributes(runtime.Paths.Settings);
+        try
+        {
+            File.SetAttributes(runtime.Paths.Settings, attributes | FileAttributes.ReadOnly);
+            Click("SaveTranscriptionPromptInput");
+            Check(prompt.IsLoaded && prompt.Text == "识别图片 · نص" && Options()["imageTranscriptionPrompt"] == null,
+                "A failed prompt save retains the same editable multilingual draft");
+        }
+        finally { File.SetAttributes(runtime.Paths.Settings, attributes); }
+        Click("SaveTranscriptionPromptInput");
+        await UntilAsync(() => !prompt.IsLoaded && Options()["imageTranscriptionPrompt"]?.GetValue<string>() == "识别图片 · نص",
+            "The same prompt editor saves successfully after write access returns");
         Click("SettingimageTranscriptionEnabled");
         runtime.SetFetchedModels("OpenAI", [Model, "recraft/recraft-v4.1-flash-v2:free"]);
         Click("SettingsNavimagegen");
@@ -70,7 +89,13 @@ internal sealed partial class WindowTests
         Click("CancelImageModel");
         await Closed();
         Check(Options()["imageGenModel"] == null, "cancel does not select a generator");
+        width.Text = "2048";
         Click("SettingimageGenEnabled");
+        await UntilAsync(() => !width.IsLoaded && Options()["imageGenSize"]?.GetValue<string>() == "2048x1024",
+            "Disabling generation flushes the pending size edit");
+        width.Text = "obsolete";
+        ((ISettingsSurface)window).Writes.FlushEdits();
+        Check(Options()["imageGenSize"]?.GetValue<string>() == "2048x1024", "Detached size fields cannot schedule another write");
         runtime.SetFetchedModels("OpenAI", [Model]);
     }
 }

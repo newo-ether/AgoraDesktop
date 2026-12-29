@@ -11,17 +11,31 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
+using Agora.Storage;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class SettingsModelPicker(IModelLabels settings, DesktopSettingsStore preferences,
+    ISettingsSurface surface, DesktopSettingsPage page)
 {
-    private bool _showAllImageModels;
+    private static readonly string[] ImageModelTerms = [
+        "dall-e", "dalle", "gpt-image", "imagen", "image-generation", "imagegeneration", "nano-banana", "flash-image",
+        "pro-image", "stable-diffusion", "stablediffusion", "stable-image", "stable-cascade", "sdxl", "sd3", "sd-turbo",
+        "sd1.5", "sd-1", "sd-2", "sd2.", "flux", "kontext", "midjourney", "niji", "seedream", "seededit", "dreamina",
+        "jimeng", "wanx", "wanxiang", "qwen-image", "ernie-vilg", "irag", "hunyuan-image", "hunyuan-dit", "hunyuandit",
+        "cogview", "h3-image", "kolors", "ideogram", "recraft", "playground-v", "playgroundai", "photon", "firefly",
+        "titan-image", "nova-canvas", "kandinsky", "pixart", "wuerstchen", "deepfloyd", "janus", "hidream", "auraflow",
+        "omnigen", "lumina", "step1x", "step-1x", "sana-", "dreamshaper", "juggernaut", "epicrealism", "realistic-vision",
+        "pony", "animagine", "illustrious", "noobai"
+    ];
 
-    private Button ImageModelRow(string name, string? selected, string placeholder, Action click,
+    public bool ShowAll { get; set; }
+
+    public Button Row(string name, string? selected, string placeholder, Action click,
         Control? trailing = null, string? placeholderDescription = null, DesktopModelNames? names = null)
     {
-        names ??= _runtime.ReadModelNames();
+        names ??= settings.ReadModelNames();
         var parsed = DesktopModelReference.TryParse(selected ?? "", out var model);
         var provider = parsed ? names.ProviderName(model.Provider) : "";
         var row = DesktopSettingsPage.Row(name, parsed ? names.Alias(model) : UiText.Get(placeholder),
@@ -33,8 +47,8 @@ public partial class MainWindow
         var labels = (StackPanel)grid.Children[1];
         if (!parsed)
         {
-            grid.Children[0].Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("EmptyIconInk"));
-            labels.Children[0].Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+            grid.Children[0].Bind(WebIcon.ForegroundProperty, page.GetResourceObservable("EmptyIconInk"));
+            labels.Children[0].Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
         }
         var description = (TextBlock)labels.Children[1];
         if (parsed) { description.FontSize = 11; description.LineHeight = 16; description.LetterSpacing = .4; }
@@ -42,19 +56,19 @@ public partial class MainWindow
         return row;
     }
 
-    private Task SelectImageModelAsync(string title, IEnumerable<DesktopModelReference> models, string? selected,
+    public Task SelectAsync(string title, IEnumerable<DesktopModelReference> models, string? selected,
         Action<string> save, bool imagesOnly = false, string? emptyChoice = null) =>
-        OpenImageModelDialogAsync(title, models, selected, save, null, imagesOnly, emptyChoice);
+        OpenAsync(title, models, selected, save, null, imagesOnly, emptyChoice);
 
-    private Task AddImageModelsAsync(string title, IEnumerable<DesktopModelReference> models, Action<string[]> save) =>
-        OpenImageModelDialogAsync(title, models, null, null, save, false, null);
+    public Task AddAsync(string title, IEnumerable<DesktopModelReference> models, Action<string[]> save) =>
+        OpenAsync(title, models, null, null, save, false, null);
 
-    private async Task OpenImageModelDialogAsync(string title, IEnumerable<DesktopModelReference> models, string? selected,
+    private async Task OpenAsync(string title, IEnumerable<DesktopModelReference> models, string? selected,
         Action<string>? choose, Action<string[]>? add, bool imagesOnly, string? emptyChoice)
     {
-        if (_pageDialog is not null) return;
-        var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);
-        var names = _runtime.ReadModelNames();
+        if (surface.DialogOpen || !surface.IsCurrent(page)) return;
+        var dialog = new WebPageDialog(UiText.Get(title), surface.ReducedMotion);
+        var names = settings.ReadModelNames();
         var all = models.DistinctBy(model => model.Prefixed).ToArray();
         if (imagesOnly || add is not null) all = all.OrderBy(m => m.Prefixed, StringComparer.Ordinal).ToArray();
         var pending = new HashSet<string>(StringComparer.Ordinal);
@@ -74,13 +88,19 @@ public partial class MainWindow
             if (add is null)
             {
                 choice = new MaterialRadioButton { GroupName = "ImageModelOptions", IsChecked = active };
-                choice.Click += (_, _) => { picked = id; dialog.Dismiss("selected"); };
+                choice.Click += (_, _) =>
+                {
+                    if (!choice.IsAttachedToVisualTree() || !dialog.Section.IsHitTestVisible) return;
+                    picked = id;
+                    dialog.Dismiss("selected");
+                };
             }
             else
             {
                 choice = new MaterialCheckBox { IsChecked = pending.Contains(id) };
                 choice.Click += (_, _) =>
                 {
+                    if (!choice.IsAttachedToVisualTree() || !dialog.Section.IsHitTestVisible) return;
                     if (choice.IsChecked == true) pending.Add(id);
                     else pending.Remove(id);
                 };
@@ -105,39 +125,40 @@ public partial class MainWindow
         var viewport = new ScrollViewer { Content = options, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (imagesOnly)
         {
-            var manual = (ImageOptions()["customModels"] as JsonArray ?? []).OfType<JsonValue>()
+            var manual = (JsonNode.Parse(preferences.Read().Json)!["customModels"] as JsonArray ?? []).OfType<JsonValue>()
                 .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
             var likely = all.Where(model => manual.Contains(model.Prefixed) ||
                 ImageModelTerms.Any(term => model.Prefixed.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
             if (likely.Length > 0)
             {
                 var showAll = new MaterialCheckBox { Name = "ImageShowAll", Content = new TextBlock { Text = UiText.Get("Show All Models"), FontSize = 13, LineHeight = 19, LetterSpacing = .25 },
-                    IsChecked = _showAllImageModels, MinHeight = 48,
+                    IsChecked = ShowAll, MinHeight = 48,
                     HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 0) };
                 showAll.Click += (_, _) =>
                 {
-                    _showAllImageModels = showAll.IsChecked == true;
-                    options.ItemsSource = _showAllImageModels ? all : likely;
+                    if (!showAll.IsAttachedToVisualTree() || !surface.IsCurrent(page)) return;
+                    ShowAll = showAll.IsChecked == true;
+                    options.ItemsSource = ShowAll ? all : likely;
                     viewport.Offset = default;
                 };
                 dialog.Section.Children.Add(showAll);
-                options.ItemsSource = _showAllImageModels ? all : likely;
+                options.ItemsSource = ShowAll ? all : likely;
             }
             else if (all.Length == 0)
             {
                 var hint = new TextBlock { Text = UiText.Get("Add models above to enable image transcription"),
                     FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
-                hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
+                hint.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
                 dialog.Section.Children.Add(hint);
             }
         }
         options.ItemsSource ??= all;
         if (emptyChoice is not null) dialog.Section.Children.Add(Choice(null));
         int extras = dialog.Section.Children.Count - 1;
-        void Resize() => viewport.MaxHeight = Math.Max(80, ClientSize.Height - 216 - extras * 72);
+        void Resize() => viewport.MaxHeight = Math.Max(80, surface.ClientHeight - 216 - extras * 72);
         Resize();
         EventHandler<SizeChangedEventArgs> resized = (_, _) => Resize();
-        SizeChanged += resized;
+        dialog.SizeChanged += resized;
         dialog.Section.Children.Add(viewport);
         var cancel = MaterialControls.DialogAction("Cancel", "CancelImageModel");
         cancel.Click += (_, _) => dialog.Dismiss();
@@ -149,11 +170,10 @@ public partial class MainWindow
             dialog.Footer.Children.Add(accept);
         }
         dialog.Section.Children.Add(dialog.Footer);
-        var page = _settingsPage;
         string? result;
-        try { result = await OpenPageDialogAsync(dialog, dialog); }
-        finally { SizeChanged -= resized; }
-        if (!ReferenceEquals(_settingsPage, page)) return;
+        try { result = await surface.ShowAsync(dialog, dialog); }
+        finally { dialog.SizeChanged -= resized; }
+        if (!surface.IsCurrent(page)) return;
         if (result == "selected" && picked is not null) choose?.Invoke(picked);
         if (result == "add") add?.Invoke(pending.ToArray());
     }

@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static AgoraDesktop.SettingsIcons;
 
 namespace AgoraDesktop;
 
@@ -117,11 +118,11 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             "Create and manage system instructions"),
         new("generation", "Generation", "Responses", GenerationSettingsIcon, () => NavigateSettings("generation"),
             "LLM parameters"),
-        new("context", "Context", "Responses", ContextSettingsIcon, () => NavigateSettings("context"),
+        new("context", "Context", "Responses", RoundedIcons.Memory, () => NavigateSettings("context"),
             "Context management"),
         new("titlegen", "Title Generation", "Responses", RoundedIcons.Edit, () => NavigateSettings("titlegen"),
             "Auto-generate conversation titles"),
-        new("notifications", "Notifications", "Responses", NotificationIcon, () => NavigateSettings("notifications"),
+        new("notifications", "Notifications", "Responses", RoundedIcons.Notifications, () => NavigateSettings("notifications"),
             "Local chats and tasks"),
         new("transcription", "Image Transcription", "Multimodal", ImageSearchPath, () => NavigateSettings("transcription"),
             "Use a vision model to describe images for non-vision models"),
@@ -233,13 +234,13 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
         if (destination == "provider") _providers.Open(_settingsPage);
         else if (destination == "models") _models.Open(_settingsPage);
-        else if (destination == "transcription") RenderTranscriptionSettings();
+        else if (destination == "transcription") new ImageSettings(_runtime, _runtime.Settings, this, _settingsPage).RenderTranscription();
         else if (destination == "websearch") new WebSearchSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
-        else if (destination == "imagegen") RenderImageGenerationSettings();
-        else if (destination == "plan") RenderPlanSettings(_settingsPage);
-        else if (destination == "subagent") RenderSubagentSettings(_settingsPage);
+        else if (destination == "imagegen") new ImageSettings(_runtime, _runtime.Settings, this, _settingsPage).RenderGeneration();
+        else if (destination == "plan") new AgentSettings(_runtime, _runtime.Settings, this, RefreshToolsRow).RenderPlan(_settingsPage);
+        else if (destination == "subagent") new AgentSettings(_runtime, _runtime.Settings, this, RefreshToolsRow).RenderSubagents(_settingsPage);
         else if (destination == "shell") (_shellSettings ??= new(_runtime, this)).Open(_settingsPage);
-        else if (destination == "titlegen") RenderTitleSettings();
+        else if (destination == "titlegen") new TitleSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
         else if (destination == "automation") RenderAutomationSettings();
         else if (destination == "notifications") RenderNotifications();
         else if (destination == "tasks") RenderTasks();
@@ -249,8 +250,8 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else if (destination == "about") new AboutSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
         else if (destination == "interaction") new InteractionSettings(_runtime.Settings, this, _settingsPage, _runtime.QuestionTimeoutMinutes).Render();
         else if (destination == "prompts") new PromptSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
-        else if (destination == "context") RenderContextSettings();
-        else if (destination == "generation") RenderGenerationSettings();
+        else if (destination == "context") new ContextSettings(_runtime, this, _settingsPage).Render();
+        else if (destination == "generation") new GenerationSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
         else if (destination is "memory" or "skills")
         {
             bool skills = destination == "skills";

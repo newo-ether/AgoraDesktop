@@ -1,6 +1,7 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
@@ -25,7 +26,7 @@ internal sealed class SettingsTextSave
 
     public void Schedule(Action save)
     {
-        if (!owner.IsLoaded || !surface.IsCurrent(page)) return;
+        if (!owner.IsAttachedToVisualTree() || !surface.IsCurrent(page)) return;
         timer.Stop();
         if (pending == null) surface.Writes.Track(this);
         pending = save;

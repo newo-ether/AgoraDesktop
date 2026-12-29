@@ -9,6 +9,8 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using static AgoraDesktop.SettingsIcons;
+using static AgoraDesktop.ThinkingControls;
 
 namespace AgoraDesktop;
 

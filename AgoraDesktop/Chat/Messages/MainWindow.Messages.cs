@@ -152,8 +152,6 @@ public partial class MainWindow
         return option.Appearance;
     }
 
-    private static string TitleWords(string value) => string.Join(" ", value.Replace('_', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries)
-        .Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
     private static string StringValue(JsonElement value, string name, string fallback = "") =>
         value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() ?? fallback : fallback;
     private static SelectableTextBlock AnswerText(string text) => new() { Text = text, Classes = { "body", "answerBody" } };
