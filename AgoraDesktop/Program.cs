@@ -16,30 +16,11 @@ internal static class Program
             Environment.ExitCode = result;
             return;
         }
-        if (!AcquireInstance(instance)) return;
-        try
+        if (!DesktopInstance.Start(instance, DesktopPlatform.Current.RestoreExisting, () => Run(args)))
         {
-            // Also recognize a running build that predates the mutex.
-            if (!DesktopPlatform.Current.RestoreExisting()) Run(args);
+            Console.Error.WriteLine("The running desktop could not be activated.");
+            Environment.ExitCode = 1;
         }
-        finally { instance.ReleaseMutex(); }
-    }
-
-    private static bool AcquireInstance(Mutex instance)
-    {
-        try
-        {
-            // The winner may still be creating its tray window. During shutdown
-            // it can instead release the mutex and let this process take over.
-            if (instance.WaitOne(0)) return true;
-            for (int i = 0; i < 40; i++)
-            {
-                if (DesktopPlatform.Current.RestoreExisting()) return false;
-                if (instance.WaitOne(50)) return true;
-            }
-            return false;
-        }
-        catch (AbandonedMutexException) { return true; }
     }
 
     private static void Run(string[] args)

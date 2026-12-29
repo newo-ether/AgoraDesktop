@@ -3,35 +3,38 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 
 namespace AgoraDesktop;
 
 internal sealed class DesktopLifetime : IDisposable
 {
     private readonly MainWindow window;
-    private readonly IClassicDesktopStyleApplicationLifetime application;
     private readonly IDisposable tray;
     private TrayMenuWindow? menu;
-    private bool exiting;
-    private Task? exit;
+    private readonly DesktopExit exit;
     private bool disposed;
 
     public DesktopLifetime(MainWindow window, IClassicDesktopStyleApplicationLifetime application)
     {
         this.window = window;
-        this.application = application;
+        exit = new DesktopExit(DrainAsync, () =>
+        {
+            application.Shutdown();
+            Dispose();
+        }, message => System.Diagnostics.Trace.TraceError("Desktop lifetime " + message));
         application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         tray = DesktopPlatform.Current.CreateTray(new TrayActions(
-            Restore, NewChat, OpenSettings, () => _ = ExitAsync(), ShowMenu));
+            Activate, NewChat, OpenSettings, () => _ = ExitAsync(), ShowMenu));
         window.Closing += (_, e) =>
         {
-            if (exiting) return;
+            if (exit.CanClose) return;
             e.Cancel = true;
             window.Hide();
         };
         application.ShutdownRequested += (_, e) =>
         {
-            if (exiting) return;
+            if (exit.CanClose) return;
             e.Cancel = true;
             _ = ExitAsync();
         };
@@ -40,7 +43,8 @@ internal sealed class DesktopLifetime : IDisposable
 
     private void ShowMenu(PixelPoint cursor)
     {
-        if (exit is not null || disposed) return;
+        if (disposed) return;
+        if (exit.Started) { exit.RetryShutdownIfNeeded(); return; }
         if (menu is not null)
         {
             menu.Dismiss();
@@ -53,16 +57,26 @@ internal sealed class DesktopLifetime : IDisposable
         menu.ShowNear(cursor);
     }
 
+    private ActivationResult Activate()
+    {
+        if (disposed) return ActivationResult.Exiting;
+        var reply = exit.Activate(Restore);
+        return disposed ? ActivationResult.Exiting : reply;
+    }
+
     private void Restore() => RestoreAnd(null);
 
     private void RestoreAnd(Action? command)
     {
-        if (exit is not null || disposed) return;
+        if (exit.Started || disposed) return;
         menu?.Dismiss();
+        if (exit.Started || disposed) return;
         window.Show();
+        if (exit.Started || disposed) return;
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        if (exit.Started || disposed) return;
         window.Activate();
-        if (exit is null && !disposed) command?.Invoke();
+        if (!exit.Started && !disposed) command?.Invoke();
     }
 
     private void NewChat() => RestoreAnd(() => window.StartNewChat());
@@ -70,36 +84,22 @@ internal sealed class DesktopLifetime : IDisposable
 
     public Task ExitAsync()
     {
-        // Tray callbacks run on the UI thread and may reenter through window events.
-        if (exit is not null) return exit;
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        exit = completion.Task;
-        _ = ExitCoreAsync(completion);
-        return exit;
+        if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.InvokeAsync(ExitAsync);
+        return exit.RequestAsync();
     }
 
-    private async Task ExitCoreAsync(TaskCompletionSource completion)
+    private Task DrainAsync()
     {
-        try
-        {
-            menu?.Dismiss();
-            await window.CloseRuntimeAsync();
-            exiting = true;
-            Dispose();
-            application.Shutdown();
-            completion.TrySetResult();
-        }
-        catch (Exception error)
-        {
-            completion.TrySetException(error);
-        }
+        // Stop accepting remote commands before dismissing any re-entrant UI.
+        try { return window.CloseRuntimeAsync(); }
+        finally { exit.Try("dismiss", () => menu?.Dismiss()); }
     }
 
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
-        tray.Dispose();
-        menu?.Close();
+        exit.Try("tray", tray.Dispose);
+        exit.Try("menu", () => menu?.Close());
     }
 }

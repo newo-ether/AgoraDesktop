@@ -47,8 +47,8 @@ internal sealed partial class LinuxDesktopPlatform : DesktopPlatform
     }
     internal override void SetCaption(Window window, Color surface) { } // Bound to the shared palette.
 
-    internal override bool RestoreExisting() => LinuxTrayIconHost.TryRestore();
+    internal override ActivationResult RestoreExisting() => LinuxTrayIconHost.TryRestore();
     internal override IDisposable CreateTray(TrayActions actions) =>
-        new LinuxTrayIconHost(actions.Restore, actions.NewChat, actions.Settings, actions.Quit);
+        new LinuxTrayIconHost(actions.Activate, actions.NewChat, actions.Settings, actions.Quit);
     internal override IDesktopNotifications Notifications(Func<string, bool> inCall) => new LinuxNotifications(inCall);
 }

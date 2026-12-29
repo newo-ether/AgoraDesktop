@@ -20,6 +20,13 @@ public sealed class TestApplication : Application
     [STAThread]
     public static int Main()
     {
+        // This group does not start Avalonia, a host, or a production activation channel.
+        bool instanceOnly = Environment.GetCommandLineArgs().Contains("--instance-lifetime");
+        if (instanceOnly || Environment.GetCommandLineArgs().Length == 1)
+        {
+            InstanceLifetimeTests.RunAsync().GetAwaiter().GetResult();
+            if (instanceOnly) return 0;
+        }
         if (!Environment.UserInteractive || (OperatingSystem.IsLinux() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))))
         {
             Console.Error.WriteLine("This test requires a desktop session.");

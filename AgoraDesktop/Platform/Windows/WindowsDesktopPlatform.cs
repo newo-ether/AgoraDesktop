@@ -74,11 +74,10 @@ internal sealed partial class WindowsDesktopPlatform : DesktopPlatform
 
     internal override void AttachFrame(Window window) => WindowsFrame.Attach(window);
     internal override void SetCaption(Window window, Color surface) => WindowsFrame.ApplyCaption(window, surface);
-    internal override bool RestoreExisting() => TrayIconHost.TryRestoreExisting();
+    internal override ActivationResult RestoreExisting() => TrayIconHost.TryRestoreExisting();
     internal override IDisposable CreateTray(TrayActions actions)
     {
-        var icon = new TrayIconHost();
-        icon.LeftButton += actions.Restore;
+        var icon = new TrayIconHost(actions.Activate);
         icon.RightButton += actions.ContextMenu;
         return icon;
     }

@@ -17,6 +17,8 @@ internal sealed class TrayIconHost : IDisposable
     private const string WindowClassName = "AgoraDesktopTray";
     private const string WindowTitle = "AgoraTray";
     private const int TrayMessage = 0x8000 + 1;
+    private const int ActivateMessage = 0x8000 + 2;
+    private const uint AbortIfHungOrExited = 0x0002 | 0x0020;
     private const int WmLeftButtonUp = 0x0202;
     private const int WmRightButtonUp = 0x0205;
     private const int WmContextMenu = 0x007B;
@@ -34,18 +36,31 @@ internal sealed class TrayIconHost : IDisposable
     private bool _added;
     private bool _disposed;
 
-    public event Action? LeftButton;
+    private readonly Func<ActivationResult> activate;
     public event Action<PixelPoint>? RightButton;
 
-    // The tray's message window survives Hide() and minimization. Reuse its
-    // left-click route so activation always runs on the original UI thread.
-    public static bool TryRestoreExisting()
+    // The tray window is owned by the UI thread. Only fall back to posting a click
+    // for a successful call returning DefWindowProc's zero (an old build).
+    internal static ActivationResult TryRestoreExisting()
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        if (!OperatingSystem.IsWindows()) return ActivationResult.Absent;
         var handle = FindWindowW(WindowClassName, WindowTitle);
-        if (handle == 0 || GetWindowThreadProcessId(handle, out var pid) == 0) return false;
+        if (handle == 0 || GetWindowThreadProcessId(handle, out var pid) == 0) return ActivationResult.Absent;
         AllowSetForegroundWindow(pid);
-        return PostMessageW(handle, TrayMessage, 1, WmLeftButtonUp);
+        bool sent = SendMessageTimeoutW(handle, ActivateMessage, 0, 0, AbortIfHungOrExited, 5000, out var reply) != 0;
+        return InterpretReply(sent, reply, () => PostMessageW(handle, TrayMessage, 1, WmLeftButtonUp));
+    }
+
+    internal static ActivationResult InterpretReply(bool sent, nuint reply, Func<bool> legacyClick)
+    {
+        if (!sent) return ActivationResult.Interrupted;
+        return reply switch
+        {
+            (nuint)ActivationResult.Restored => ActivationResult.Restored,
+            (nuint)ActivationResult.Exiting => ActivationResult.Exiting,
+            0 when legacyClick() => ActivationResult.Restored,
+            _ => ActivationResult.Failed,
+        };
     }
 
     [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -56,10 +71,14 @@ internal sealed class TrayIconHost : IDisposable
     private static extern bool AllowSetForegroundWindow(uint pid);
     [DllImport("user32")]
     private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
+    [DllImport("user32", ExactSpelling = true)]
+    private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, nint lParam,
+        uint flags, uint milliseconds, out nuint result);
 
-    public TrayIconHost()
+    internal TrayIconHost(Func<ActivationResult> activate)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The tray host uses the Windows shell.");
+        this.activate = activate;
         _proc = WindowProc;
         var instance = GetModuleHandle(null);
         var windowClass = new WindowClass
@@ -97,11 +116,12 @@ internal sealed class TrayIconHost : IDisposable
 
     private IntPtr WindowProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam)
     {
+        if (message == ActivateMessage) return (nint)(_disposed ? ActivationResult.Exiting : activate());
         if (message == TrayMessage)
         {
             switch ((int)(lParam.ToInt64() & 0xFFFF))
             {
-                case WmLeftButtonUp: LeftButton?.Invoke(); return IntPtr.Zero;
+                case WmLeftButtonUp: activate(); return IntPtr.Zero;
                 case WmRightButtonUp:
                 case WmContextMenu:
                     var position = GetMessagePos();

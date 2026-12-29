@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.IO.Pipes;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -14,13 +13,14 @@ namespace AgoraDesktop;
 internal sealed class LinuxTrayIconHost : IDisposable
 {
     private readonly TrayIcon icon;
-    private readonly CancellationTokenSource stopping = new();
-    private readonly Task listener;
-    private static readonly string Endpoint = Path.Combine(
-        Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? Path.GetTempPath(),
-        "agora-show-" + Environment.UserName);
+    private readonly LinuxActivationPipe? listener;
+    private readonly LinuxActivationPipe? legacy;
+    private static readonly string RuntimeDirectory = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? Path.GetTempPath();
+    private static readonly string Endpoint = Path.Combine(RuntimeDirectory, "agora-open-" + Environment.UserName);
+    private static readonly string LegacyEndpoint = Path.Combine(RuntimeDirectory, "agora-show-" + Environment.UserName);
+    private bool disposed;
 
-    internal LinuxTrayIconHost(Action restore, Action newChat, Action settings, Action quit)
+    internal LinuxTrayIconHost(Func<ActivationResult> activate, Action newChat, Action settings, Action quit)
     {
         var menu = new NativeMenu();
         void Add(string label, Action invoke)
@@ -29,54 +29,50 @@ internal sealed class LinuxTrayIconHost : IDisposable
             item.Click += (_, _) => invoke();
             menu.Items.Add(item);
         }
-        Add("Open Agora", restore);
+        Add("Open Agora", () => activate());
         Add("New Chat", newChat);
         Add("Settings", settings);
         menu.Items.Add(new NativeMenuItemSeparator());
         Add("Exit", quit);
         using var png = AssetLoader.Open(new Uri("avares://AgoraDesktop/Assets/agora.png"));
         icon = new TrayIcon { Icon = new WindowIcon(png), ToolTipText = "Agora", Menu = menu, IsVisible = true };
-        icon.Clicked += (_, _) => restore();
-        listener = ListenAsync(restore, stopping.Token);
-    }
+        icon.Clicked += (_, _) => activate();
 
-    private static async Task ListenAsync(Action restore, CancellationToken token)
-    {
+        async Task<ActivationResult> RestoreAsync(CancellationToken token) =>
+            await Dispatcher.UIThread.InvokeAsync(activate, DispatcherPriority.Normal, token);
         try
         {
-            using var server = new NamedPipeServerStream(Endpoint, PipeDirection.In, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            while (!token.IsCancellationRequested)
-            {
-                await server.WaitForConnectionAsync(token).ConfigureAwait(false);
-                server.Disconnect();
-                if (!token.IsCancellationRequested) Dispatcher.UIThread.Post(restore);
-            }
+            listener = new LinuxActivationPipe(Endpoint, false, RestoreAsync);
+            legacy = new LinuxActivationPipe(LegacyEndpoint, true, RestoreAsync);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            System.Diagnostics.Trace.WriteLine("Desktop activation unavailable.");
+            System.Diagnostics.Trace.TraceError("Desktop activation unavailable: " + e.GetType().Name);
         }
     }
 
-    internal static bool TryRestore()
+    internal static ActivationResult TryRestore()
     {
-        if (!File.Exists(Endpoint)) return false;
-        try
+        bool legacy = File.Exists(LegacyEndpoint);
+        if (File.Exists(Endpoint))
         {
-            using var signal = new NamedPipeClientStream(".", Endpoint, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            signal.Connect(60);
-            return true;
+            var reply = LinuxActivationPipe.Request(Endpoint, false);
+            if (reply != ActivationResult.Absent) return reply;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or TimeoutException) { return false; }
+        // A stale socket left after a crash can coexist with a running old build.
+        if (legacy) return LinuxActivationPipe.Request(LegacyEndpoint, true);
+        return ActivationResult.Absent;
     }
 
     public void Dispose()
     {
-        if (stopping.IsCancellationRequested) return;
-        icon.Dispose();
-        stopping.Cancel();
-        _ = listener.ContinueWith(_ => stopping.Dispose(), TaskScheduler.Default);
+        if (disposed) return;
+        disposed = true;
+        try { legacy?.Dispose(); }
+        finally
+        {
+            try { listener?.Dispose(); }
+            finally { icon.Dispose(); }
+        }
     }
 }
