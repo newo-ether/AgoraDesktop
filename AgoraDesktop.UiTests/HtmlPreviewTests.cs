@@ -257,7 +257,9 @@ internal sealed partial class WindowTests
             }
             finally { sibling.Close(); }
             window.RequestedThemeVariant = ThemeVariant.Light;
-            await CheckPreviewTheme(manual, false);
+            // Closing the secondary top-level and replacing the theme can retire the HWND.
+            // Wait for the owning window and its replacement document before sampling colors.
+            await CheckPreviewTheme(await Loaded(), false);
             Action("Source")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Canvas() == null && !manual.Hosting, "Source releases the active browser");
             await Render(start + "\n~~~", true);
@@ -290,15 +292,25 @@ internal sealed partial class WindowTests
             """;
         var start = Environment.TickCount64;
         string actual = "inactive";
+        var restoredFocus = false;
         do
         {
             await Task.Delay(60);
+            if (!restoredFocus && !canvas.Hosting &&
+                TopLevel.GetTopLevel(canvas) is Window { IsActive: false, WindowState: WindowState.Normal } owner)
+            {
+                // A theme change recreates the native host after this loop can already have started.
+                restoredFocus = true;
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(owner.Activate,
+                    Avalonia.Threading.DispatcherPriority.Loaded);
+            }
             if (!canvas.Live || !canvas.Ready) continue;
             actual = await canvas.EvaluateFixtureAsync(script);
             if (actual == $"\"rgb(16, 33, 50)|rgb(240, 225, 210)|{(dark ? "true" : "false")}|after\"") break;
         } while (canvas.Failure == null && Environment.TickCount64 - start < 8500);
         Check(actual == $"\"rgb(16, 33, 50)|rgb(240, 225, 210)|{(dark ? "true" : "false")}|after\"",
-            $"Preview paints using the owner palette and dark={dark} ({actual}, {canvas.Failure})");
+            $"Preview paints using the owner palette and dark={dark} ({actual}, {canvas.Failure}, " +
+            $"active={(TopLevel.GetTopLevel(canvas) as Window)?.IsActive}, hosted={canvas.Hosting}, ready={canvas.Ready})");
     }
 
     private static async Task CheckPreviewAssetsAsync()
