@@ -54,12 +54,28 @@ internal sealed partial class WindowTests
         Click("ProxyEnabled");
         await UntilAsync(() => !password.IsLoaded, "Disabled proxy disposes its credential fields");
         Click("ProxyEnabled");
-        await UntilAsync(() => Lookup<TextBox>("ProxyPassword") is { IsLoaded: true, Text: "fixture-b" }, "Proxy credentials restored for the matching endpoint");
+        await UntilAsync(() => Lookup<TextBox>("ProxyPassword") is { IsLoaded: true, Text: "", PlaceholderText: "••••••••" },
+            "Proxy credential is restored as a placeholder for the matching endpoint");
+        var reopened = Find<TextBox>("ProxyPassword");
+        Click("ProxyPasswordVisibility");
+        Check(reopened.PasswordChar == '\0' && reopened.Text == "fixture-b", "Explicit reveal reads the matching endpoint's password");
+        var newHost = Find<TextBox>("ProxyHost");
+        newHost.Text = "proxy.invalid";
+        Check(reopened.PasswordChar == '\u2022' && reopened.Text == "", "A different account always starts hidden");
+        Click("ProxyPasswordVisibility");
+        Check(reopened.Text == "fixture-a", "Explicit reveal reloads only the newly selected password");
+        newHost.Text = "other.invalid";
         password.Text = "obsolete";
         host.Text = "obsolete.invalid";
         var saved = runtime.ReadProxySettings();
         Check(saved.Host == "other.invalid" && runtime.ReadProxyPassword(saved) == "fixture-b",
             "Detached proxy fields cannot change a re-enabled endpoint or password");
+        runtime.ConfigureProxy(saved with { Bypass = "changed.invalid" });
+        newHost.Text = "stale.invalid";
+        await UntilAsync(() => !newHost.IsLoaded && Lookup<TextBox>("ProxyHost") is { IsLoaded: true, Text: "other.invalid" },
+            "A conflicting address edit rolls back the fields to the active configuration");
+        Check(runtime.ReadProxySettings().Bypass == "changed.invalid" && !reopened.IsLoaded,
+            "A stale proxy form cannot revert a concurrently updated bypass rule");
         Check(runtime.WebSearchBaseUrl == "https://new.invalid/搜索" && runtime.WebSearchEnabled && runtime.AccessPastConversations == before,
             "Detached search fields and switches cannot overwrite subsequent preferences");
         runtime.ConfigureProxy(original);

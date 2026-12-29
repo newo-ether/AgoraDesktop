@@ -3,6 +3,7 @@ using System.Linq;
 using Agora.Execution;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using static AgoraDesktop.MaterialFields;
@@ -15,7 +16,8 @@ internal sealed class ProxySettings(IProxySettings settings, ISettingsSurface su
 {
     public void Render()
     {
-        var current = settings.ReadProxySettings();
+        var stored = settings.ReadProxySettings();
+        var current = stored;
         string[] types = ["http", "https", "socks5"];
         if (!types.Contains(current.Type)) current = current with { Type = "http" };
         bool Apply(DesktopProxySettings next)
@@ -24,17 +26,27 @@ internal sealed class ProxySettings(IProxySettings settings, ISettingsSurface su
             if (next == current) return true;
             try
             {
-                settings.ConfigureProxy(next);
-                current = next;
+                if (!settings.TryConfigureProxy(stored, next))
+                    throw new InvalidOperationException(Get("Failed to submit. Please try again."));
+                current = stored = next;
                 return true;
             }
-            catch (Exception error) { surface.Notice(error.Message); return false; }
+            catch (Exception error)
+            {
+                surface.Notice(error.Message);
+                // Never retain an unsaved address next to a usable password
+                // editor still bound to the previous endpoint.
+                page.Body.Children.Clear();
+                Render();
+                return false;
+            }
         }
         Action? refresh = null;
-        var enabled = Page.Switch("ProxyEnabled", "Enable Proxy", "Route all app network traffic through the proxy",
+        ToggleButton? enabled = null;
+        enabled = Page.Switch("ProxyEnabled", "Enable Proxy", "Route all app network traffic through the proxy",
             ProxyIcons.Lan, () => current.Enabled, () =>
             {
-                if (Apply(current with { Enabled = !current.Enabled })) refresh?.Invoke();
+                if (enabled?.IsLoaded == true && Apply(current with { Enabled = !current.Enabled })) refresh?.Invoke();
             });
         enabled.MinHeight = 80;
         enabled.VerticalContentAlignment = VerticalAlignment.Center;
@@ -53,25 +65,9 @@ internal sealed class ProxySettings(IProxySettings settings, ISettingsSurface su
             var port = Input("ProxyPort", current.Port, "7890");
             var username = Input("ProxyUsername", current.Username);
             var password = Input("ProxyPassword");
-            password.IsUndoEnabled = false;
-            bool refreshing = false;
-            void ReloadPassword()
-            {
-                refreshing = true;
-                try
-                {
-                    password.Text = settings.ReadProxyPassword(current);
-                }
-                catch (Exception error) { password.Text = ""; surface.Notice(error.Message); }
-                finally { refreshing = false; }
-            }
+            var credential = new CredentialField(password, surface, page);
+            void ReloadPassword() => credential.Bind(() => settings.OpenProxyPassword(current));
             ReloadPassword();
-            password.TextChanging += (_, _) =>
-            {
-                if (refreshing || !current.Enabled || !password.IsLoaded || !surface.IsCurrent(page)) return;
-                try { settings.SaveProxyPassword(current, password.Text ?? ""); }
-                catch (Exception error) { surface.Notice(error.Message); }
-            };
 
             DesktopPillTabs? tabs = null;
             tabs = new DesktopPillTabs(["HTTP", "HTTPS", "SOCKS5"], "ProxyType", surface.ReducedMotion, index =>
@@ -100,9 +96,9 @@ internal sealed class ProxySettings(IProxySettings settings, ISettingsSurface su
             }
             void EndpointChanged()
             {
-                if (!current.Enabled || refreshing || !host.IsLoaded || !surface.IsCurrent(page)) return;
+                if (!current.Enabled || !host.IsLoaded || !surface.IsCurrent(page)) return;
                 string digits = new((port.Text ?? "").Where(char.IsAsciiDigit).ToArray());
-                if (digits != port.Text) port.Text = digits;
+                if (digits != port.Text) { port.Text = digits; return; }
                 var next = current with { Host = host.Text ?? "", Port = digits, Username = username.Text ?? "" };
                 if (next != current && Apply(next)) ReloadPassword();
             }

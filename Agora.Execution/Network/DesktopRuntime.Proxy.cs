@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Agora.Execution;
 
@@ -11,6 +12,29 @@ public sealed record DesktopProxySettings(bool Enabled = false, string Type = "h
     // A settings import or an edit of the endpoint must never forward the previous proxy's password.
     internal string CredentialId => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         JsonSerializer.Serialize(new[] { Type, Host.Trim().ToLowerInvariant(), Port.Trim(), Username }))));
+
+    internal static DesktopProxySettings Read(JsonElement root)
+    {
+        var defaults = new DesktopProxySettings();
+        string Read(string key, string fallback) =>
+            root.TryGetProperty(key, out var node) && node.ValueKind == JsonValueKind.String ? node.GetString()! : fallback;
+        return new(
+            root.TryGetProperty("proxyEnabled", out var enabled) && enabled.ValueKind == JsonValueKind.True,
+            Read("proxyType", defaults.Type).ToLowerInvariant(),
+            Read("proxyHost", defaults.Host), Read("proxyPort", defaults.Port),
+            Read("proxyUsername", defaults.Username), Read("proxyBypass", defaults.Bypass));
+    }
+
+    internal void Write(JsonObject root)
+    {
+        if (Type is not ("http" or "https" or "socks5")) throw new ArgumentException("Invalid proxy type.");
+        root["proxyEnabled"] = Enabled;
+        root["proxyType"] = Type;
+        root["proxyHost"] = Host;
+        root["proxyPort"] = Port;
+        root["proxyUsername"] = Username;
+        root["proxyBypass"] = Bypass;
+    }
 
     internal bool IsBypassed(string host)
     {
@@ -52,46 +76,42 @@ public sealed record DesktopProxySettings(bool Enabled = false, string Type = "h
 
 public sealed partial class DesktopRuntime
 {
-    private readonly object proxyGate = new();
-    private IProviderKeyVault? proxyVault;
-    private IProviderKeyVault ProxyVault => proxyVault ??= ScopedVault("AgoraDesktop.NetworkProxy.");
+    private CredentialVault? proxyVault;
+    private CredentialVault ProxyVault => LazyInitializer.EnsureInitialized(ref proxyVault,
+        () => new CredentialVault(ScopedVault("AgoraDesktop.NetworkProxy.")));
 
-    public DesktopProxySettings ReadProxySettings()
-    {
-        var root = Settings.Read().Element;
-        var defaults = new DesktopProxySettings();
-        string Read(string key, string fallback) =>
-            root.TryGetProperty(key, out var node) && node.ValueKind == JsonValueKind.String ? node.GetString()! : fallback;
-        return new(
-            root.TryGetProperty("proxyEnabled", out var enabled) && enabled.ValueKind == JsonValueKind.True,
-            Read("proxyType", defaults.Type).ToLowerInvariant(),
-            Read("proxyHost", defaults.Host), Read("proxyPort", defaults.Port),
-            Read("proxyUsername", defaults.Username), Read("proxyBypass", defaults.Bypass));
-    }
+    public DesktopProxySettings ReadProxySettings() => DesktopProxySettings.Read(Settings.Read().Element);
 
-    public void ConfigureProxy(DesktopProxySettings proxy)
+    public void ConfigureProxy(DesktopProxySettings proxy) => Settings.Update(proxy.Write);
+
+    bool IProxySettings.TryConfigureProxy(DesktopProxySettings expected, DesktopProxySettings next)
     {
-        if (proxy.Type is not ("http" or "https" or "socks5")) throw new ArgumentException("Invalid proxy type.");
-        Settings.Update(root =>
+        try
         {
-            root["proxyEnabled"] = proxy.Enabled;
-            root["proxyType"] = proxy.Type;
-            root["proxyHost"] = proxy.Host;
-            root["proxyPort"] = proxy.Port;
-            root["proxyUsername"] = proxy.Username;
-            root["proxyBypass"] = proxy.Bypass;
-        });
+            Settings.Update(root =>
+            {
+                if (DesktopProxySettings.Read(JsonSerializer.SerializeToElement(root)) != expected)
+                    throw new ProxyChanged();
+                next.Write(root);
+            });
+            return true;
+        }
+        catch (ProxyChanged) { return false; }
     }
 
-    public string ReadProxyPassword(DesktopProxySettings proxy)
+    private sealed class ProxyChanged : Exception { }
+
+    ICredentialEdit? IProxySettings.OpenProxyPassword(DesktopProxySettings endpoint)
     {
-        lock (proxyGate) return ProxyVault.Get(proxy.CredentialId) ?? "";
+        var revision = Settings.ProxyCredentialVersion;
+        if (!endpoint.Enabled || ReadProxySettings() is not { Enabled: true } selected ||
+            selected.CredentialId != endpoint.CredentialId) return null;
+        return ProxyVault.Open(endpoint.CredentialId, () => revision == Settings.ProxyCredentialVersion);
     }
 
-    public void SaveProxyPassword(DesktopProxySettings proxy, string password)
-    {
-        lock (proxyGate) ProxyVault.Set(proxy.CredentialId, password);
-    }
+    public string ReadProxyPassword(DesktopProxySettings proxy) => ProxyVault.Read(proxy.CredentialId);
+
+    public void SaveProxyPassword(DesktopProxySettings proxy, string password) => ProxyVault.Save(proxy.CredentialId, password);
 
     private ProxyRoute? ReadProxyRoute(Uri destination)
     {

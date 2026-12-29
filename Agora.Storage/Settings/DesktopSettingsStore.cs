@@ -37,6 +37,11 @@ public sealed class DesktopSettingsStore
     private readonly DesktopDataPaths paths;
     private readonly object gate = new();
     private (DateTime WriteTime, long Length, JsonObjectPayload Payload)? cached;
+    private long proxyCredentialVersion, webCredentialVersion;
+    // Vault operations check these without taking the settings lock. Edits to
+    // unrelated preferences must not interrupt an in-progress password entry.
+    public long ProxyCredentialVersion => Volatile.Read(ref proxyCredentialVersion);
+    public long WebCredentialVersion => Volatile.Read(ref webCredentialVersion);
     public DesktopSettingsStore(DesktopDataPaths paths) => this.paths = paths ?? throw new ArgumentNullException(nameof(paths));
 
     public WebSearchPreferences WebSearch => new(this);
@@ -70,7 +75,8 @@ public sealed class DesktopSettingsStore
     {
         lock (gate)
         {
-            var root = JsonNode.Parse(ReadCore().Json)!.AsObject();
+            var before = ReadCore();
+            var root = JsonNode.Parse(before.Json)!.AsObject();
             var executionBefore = new[] { "shellEnabled", "automationToolsEnabled" }
                 .ToDictionary(key => key, key => root[key]?.DeepClone(), StringComparer.Ordinal);
             if (!edit(root)) return null;
@@ -83,6 +89,15 @@ public sealed class DesktopSettingsStore
             }
             if (root["version"]?.GetValue<int>() != 1) throw new InvalidDataException("Unsupported settings version.");
             var result = new JsonObjectPayload(root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            bool Changed(string key)
+            {
+                var had = before.Element.TryGetProperty(key, out var previous);
+                var has = result.Element.TryGetProperty(key, out var current);
+                return had != has || had && !JsonElement.DeepEquals(previous, current);
+            }
+            var proxyChanged = Changed("proxyEnabled") || Changed("proxyType") || Changed("proxyHost")
+                || Changed("proxyPort") || Changed("proxyUsername");
+            var webChanged = Changed("webSearchEnabled") || Changed("webSearchProvider");
             Directory.CreateDirectory(paths.Root);
             // POSIX rename can overwrite a read-only target. Respect the same
             // user intent on every platform before publishing a replacement.
@@ -97,6 +112,8 @@ public sealed class DesktopSettingsStore
                     file.Flush(flushToDisk: true);
                 }
                 File.Move(temporary, paths.Settings, overwrite: true);
+                if (proxyChanged) Interlocked.Increment(ref proxyCredentialVersion);
+                if (webChanged) Interlocked.Increment(ref webCredentialVersion);
                 // An atomic replacement may have the same length and filesystem
                 // tick as the old file. Never return a pre-publication snapshot.
                 cached = null;
@@ -112,6 +129,12 @@ public sealed class DesktopSettingsStore
         var info = new FileInfo(paths.Settings);
         if (cached is { } hit && hit.Length == info.Length && hit.WriteTime == info.LastWriteTimeUtc) return hit.Payload;
         var payload = new JsonObjectPayload(File.ReadAllText(paths.Settings));
+        if (cached != null)
+        {
+            // A replacement observed outside Edit has no known change set.
+            Interlocked.Increment(ref proxyCredentialVersion);
+            Interlocked.Increment(ref webCredentialVersion);
+        }
         if (!payload.Element.TryGetProperty("version", out var version) || !version.TryGetInt32(out var number) || number != 1)
             throw new InvalidDataException("Unsupported settings version; existing settings were not replaced.");
         cached = (info.LastWriteTimeUtc, info.Length, payload);

@@ -55,16 +55,19 @@ internal static class MaterialFields
         eye.VerticalAlignment = VerticalAlignment.Center;
         input.PasswordChar = '\u2022';
         input.MinHeight = 0; input.MaxHeight = 54; input.Padding = new Thickness(15, 0, 4, 0);
-        bool visible = false;
-        void Reveal(bool value)
+        input.PropertyChanged += (_, change) =>
         {
-            visible = value;
-            input.PasswordChar = value ? '\0' : '\u2022';
+            if (change.Property != TextBox.PasswordCharProperty) return;
+            bool value = input.PasswordChar == '\0';
             icon.Data = StreamGeometry.Parse(value ? RoundedIcons.VisibilityOff : RoundedIcons.Visibility);
             AutomationProperties.SetName(eye, Get(value ? "Hide Value" : "Show Value"));
-        }
-        eye.Click += (_, e) => { e.Handled = true; Reveal(!visible); };
-        input.DetachedFromVisualTree += (_, _) => Reveal(false);
+        };
+        eye.Click += (_, e) =>
+        {
+            e.Handled = true;
+            input.PasswordChar = input.PasswordChar == '\0' ? '\u2022' : '\0';
+        };
+        input.DetachedFromVisualTree += (_, _) => input.PasswordChar = '\u2022';
         Grid.SetColumn(eye, 1);
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,48"), MinHeight = 56, Children = { input, eye } };
         var field = new WebOutlinedField(caption, layout, floating: caption.Length > 0) { Margin = default };

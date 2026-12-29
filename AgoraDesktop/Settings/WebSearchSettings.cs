@@ -126,17 +126,10 @@ internal sealed class WebSearchSettings(IWebSearchSettings settings, WebSearchPr
             "tavily" => ("Tavily API Key", "API key from tavily.com"),
             _ => ("Exa API Key (optional)", "Optional. Leave blank to use Exa's keyless public endpoint.")
         };
-        string key;
-        try { key = settings.ReadWebKey(provider); }
-        catch (Exception e) { surface.Notice(e.Message); key = ""; }
-        var field = WebSearchInput("WebSearchApiKey", key, Get(hint));
+        var field = WebSearchInput("WebSearchApiKey", "", Get(hint));
         AutomationProperties.SetName(field, Get(label));
-        field.TextChanging += (_, _) =>
-        {
-            if (!surface.IsCurrent(page) || !field.IsLoaded || settings.WebSearchProvider != provider) return;
-            try { settings.SaveWebKey(provider, field.Text ?? ""); }
-            catch (Exception e) { surface.Notice(e.Message); }
-        };
+        var credential = new CredentialField(field, surface, page);
+        credential.Bind(() => settings.OpenWebKey(provider));
         return Fields.Row("WebSearchCredential", RoundedIcons.Key, label, Fields.Outlined(field, secret: true));
     }
 

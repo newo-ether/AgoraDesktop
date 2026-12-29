@@ -26,20 +26,27 @@ public sealed partial class DesktopRuntime
             ? item.GetString() ?? "" : "";
 
     // Keep a separate credential namespace even if a user-defined model provider happens to be called "exa".
-    private readonly object webVaultGate = new();
-    private IProviderKeyVault? webVault;
-    private IProviderKeyVault WebVault => webVault ??= ScopedVault("AgoraDesktop.WebSearch.");
+    private CredentialVault? webVault;
+    private CredentialVault WebVault => LazyInitializer.EnsureInitialized(ref webVault,
+        () => new CredentialVault(ScopedVault("AgoraDesktop.WebSearch."), trim: true));
+
+    ICredentialEdit? IWebSearchSettings.OpenWebKey(string provider)
+    {
+        var revision = Settings.WebCredentialVersion;
+        if (provider is "duckduckgo" or "searxng" || !WebSearchEnabled || WebSearchProvider != provider) return null;
+        return WebVault.Open(provider, () => revision == Settings.WebCredentialVersion);
+    }
 
     public string ReadWebKey(string provider)
     {
         if (!WebProviders.Contains(provider) || provider is "duckduckgo" or "searxng") return "";
-        lock (webVaultGate) return WebVault.Get(provider) ?? "";
+        return WebVault.Read(provider);
     }
 
     public void SaveWebKey(string provider, string secret)
     {
         if (!WebProviders.Contains(provider) || provider is "duckduckgo" or "searxng") throw new ArgumentException("Invalid search provider.");
-        lock (webVaultGate) WebVault.Set(provider, secret.Trim());
+        WebVault.Save(provider, secret);
     }
 
     private IEnumerable<AgentTool> WebTools(string id)
