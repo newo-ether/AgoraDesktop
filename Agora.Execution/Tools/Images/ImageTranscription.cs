@@ -23,7 +23,7 @@ public sealed partial class DesktopRuntime
         int batchSize = Math.Clamp(root["imageTranscriptionBatchSize"]?.GetValue<int>() ?? 3, 1, 10);
         DesktopModelReference.TryParse(model ?? "", out var id);
         OpenAiChatConfiguration? selected;
-        lock (automationGate) selected = id.Provider.Length == 0 ? null : Resolve(root, id, qualified: true);
+        lock (automationGate) selected = id.Provider.Length == 0 ? null : Catalog(root).Resolve(id, qualified: true);
         config.Transcription = context => new ImageTranscription(context, () =>
         {
             lock (automationGate)
@@ -33,7 +33,7 @@ public sealed partial class DesktopRuntime
                     current["imageTranscriptionEnabledModels"] is JsonArray enabled &&
                     enabled.Any(m => m?.GetValue<string>() == config.Model) &&
                     model == Text(current, "imageTranscriptionModel") &&
-                    selected is not null && Resolve(current, id, qualified: true) is { } live &&
+                    selected is not null && Catalog(current).Resolve(id, qualified: true) is { } live &&
                     selected.Endpoint == live.Endpoint && selected.Protocol == live.Protocol &&
                     selected.BearerToken == live.BearerToken &&
                     (selected.AccountTransport is null) == (live.AccountTransport is null)) return selected;

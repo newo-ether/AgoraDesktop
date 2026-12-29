@@ -17,7 +17,7 @@ internal sealed class TaskDialogs(ISettingsSurface surface, MaterialPickers pick
 {
     internal sealed record TaskOption(string Id, string Label, string? Description = null);
 
-    internal async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string selected)
+    internal async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string? selected)
     {
         var dialog = new WebPageDialog(Get(title), surface.ReducedMotion);
         var list = new StackPanel();

@@ -9,6 +9,7 @@ public sealed partial class DesktopRuntime
 
     private IEnumerable<AgentTool> AutomationTools(string conversation, OpenAiChatConfiguration configuration)
     {
+        var providers = Automation.TaskProviders;
         AgentTool Tool(string name, string description, string schema, Func<JsonElement, Task<object>> execute) =>
             new(name, description, new JsonObjectPayload(schema), async (args, token) =>
             {
@@ -24,9 +25,12 @@ public sealed partial class DesktopRuntime
                 var task = new ScheduledAgentTask(Guid.NewGuid().ToString("N"), args.GetProperty("name").GetString()!,
                     args.GetProperty("prompt").GetString()!, args.GetProperty("cron").GetString()!, null, model,
                     args.TryGetProperty("system_prompt", out var prompt) ? prompt.GetString() ?? "" : "", TimeZoneInfo.Local.Id, true);
+                var selection = providers.Select(model);
+                if (Automation.TaskProviders.Resolve(selection) == null)
+                    throw new InvalidOperationException("The selected provider is no longer available.");
                 RegisterAutomationProvider(configuration);
-                Automation.SaveTask(task, automationClock.GetUtcNow());
-                return Task.FromResult<object>(Automation.Tasks.Single(value => value.Id == task.Id));
+                var saved = Automation.SaveTaskEdit(null, task, automationClock.GetUtcNow(), selection);
+                return Task.FromResult<object>(saved);
             });
         yield return Tool("task_list", "List task definitions, enabled state and next occurrence.",
             """{"type":"object","properties":{},"additionalProperties":false}""",

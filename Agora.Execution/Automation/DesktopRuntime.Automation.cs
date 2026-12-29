@@ -29,7 +29,6 @@ public sealed partial class DesktopRuntime
 
     public AutomationStore Automation { get; private set; } = null!;
     private readonly object automationGate = new();
-    private readonly Dictionary<string, OpenAiChatConfiguration> automationProviders = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task> automationRuns = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource automationStop = new();
     private Task automationPump = Task.CompletedTask;
@@ -82,7 +81,7 @@ public sealed partial class DesktopRuntime
     private void InitializeAutomation(TimeProvider? clock)
     {
         automationClock = clock ?? TimeProvider.System;
-        Automation = new AutomationStore(Paths.Root, Store);
+        Automation = new AutomationStore(Paths.Root, Store, () => new TaskProviderMap(ProviderRoot()));
         legacyTasks = new Lazy<HashSet<string>>(Store.LegacyTaskChats);
         Automation.ReconcileStartup(automationClock.GetUtcNow());
         automationPump = Task.Run(async () =>
@@ -102,8 +101,7 @@ public sealed partial class DesktopRuntime
     public void RegisterAutomationProvider(OpenAiChatConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        lock (automationGate)
-            if (!catalogOwners.ContainsKey(configuration.Model)) automationProviders[configuration.Model] = configuration;
+        lock (automationGate) bindings.Register(configuration);
     }
 
     public event Action<string>? LoopChanged;
@@ -187,13 +185,14 @@ public sealed partial class DesktopRuntime
             OpenAiChatConfiguration? configuration;
             lock (automationGate)
             {
-                string model = task.Model;
+                string? model = task.Model;
                 if (model.Length == 0)
                 {
                     var root = ProviderRoot();
                     model = Text(root, "activeProvider") + ":" + Text(root, "activeModel");
                 }
-                automationProviders.TryGetValue(model, out configuration);
+                else if (model.Contains(':')) model = Automation.TaskProviders.Resolve(task.Selection);
+                configuration = model == null ? null : bindings.ForAutomation(model);
             }
             if (configuration is null)
             {
@@ -226,7 +225,7 @@ public sealed partial class DesktopRuntime
             var graph = Store.ReadSnapshot(loop.ConversationId);
             if (graph is null) { StopLoop(loop.ConversationId); return null; }
             OpenAiChatConfiguration? configuration;
-            lock (automationGate) automationProviders.TryGetValue(graph.Conversation.ModelId ?? "", out configuration);
+            lock (automationGate) configuration = bindings.ForAutomation(graph.Conversation.ModelId ?? "");
             if (configuration is null) return null;
             var claimed = Automation.ClaimLoop(loop, now);
             if (claimed is null) return null;

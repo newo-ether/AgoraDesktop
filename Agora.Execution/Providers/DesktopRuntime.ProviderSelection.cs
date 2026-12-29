@@ -11,20 +11,15 @@ public sealed partial class DesktopRuntime
         public ProviderRevision Next(bool connection) => new(Catalog + 1, connection ? Connection + 1 : Connection);
     }
     private readonly Dictionary<string, ProviderRevision> providerRevisions = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string?> catalogOwners = new(StringComparer.Ordinal);
-    public OpenAiChatConfiguration? ActiveConfiguration { get; private set; }
-
-    private static HashSet<string> ModelIds(JsonObject root, DesktopProviderInfo provider)
+    private readonly ProviderBindings bindings = new();
+    public OpenAiChatConfiguration? ActiveConfiguration
     {
-        var ids = provider.Models.ToHashSet(StringComparer.Ordinal);
-        if ((root["fetchedModels"] as JsonObject)?[provider.Name] is JsonArray fetched)
-            foreach (var model in fetched.OfType<JsonValue>()) ids.Add(model.GetValue<string>());
-        return ids;
+        get { lock (automationGate) return bindings.Active; }
     }
 
     private static void PruneModels(JsonObject root, DesktopProviderInfo provider)
     {
-        var models = ModelIds(root, provider);
+        var models = ProviderCatalogSnapshot.ModelIds(root, provider);
         if (root["enabledModels"] is JsonArray enabled)
             for (int i = enabled.Count - 1; i >= 0; i--)
                 if (enabled[i] is JsonValue item && DesktopModelReference.TryParse(item.GetValue<string>(), out var reference)
@@ -44,59 +39,22 @@ public sealed partial class DesktopRuntime
         root["enabledModels"] is JsonArray entries &&
         entries.OfType<JsonValue>().Any(item => item.GetValue<string>() == reference.Prefixed);
 
-    private OpenAiChatConfiguration? Resolve(JsonObject root, DesktopModelReference reference, bool qualified = false)
-    {
-        var provider = Providers(root).FirstOrDefault(p => p.Name == reference.Provider);
-        if (provider is null || !Enabled(root, reference) || !ModelIds(root, provider).Contains(reference.Model)) return null;
-        if (provider.IsAccountProvider)
-        {
-            var binding = BindAccount(provider.Name);
-            if (binding is null) return null;
-            bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
-            var (baseUrl, protocol) = DesktopProviderCatalog.AccountTarget(provider);
-            var accountEndpoint = DesktopProviderCatalog.BuildEndpoint(baseUrl, reference.Model, protocol);
-            return new(accountEndpoint, qualified ? reference.Prefixed : reference.Model, bearerToken: null, protocol: protocol, apiModel: reference.Model)
-            {
-                CatalogProvider = reference.Provider,
-                AccountTransport = new AccountTransportOptions(
-                    accountEndpoint,
-                    binding.ResolveHeadersAsync,
-                    binding.ReauthorizeAsync,
-                    IsChatGptAccount: isChatGpt,
-                    RetryRateLimit: !isChatGpt,
-                    IsOpenCodeAccount: provider.Name == OpenCodeAccount.ProviderDisplayName)
-            };
-        }
-        var key = ActiveKey(root, provider.Name);
-        if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(provider.BaseUrl)) return null;
-        var endpoint = DesktopProviderCatalog.BuildEndpoint(provider.BaseUrl, reference.Model, provider.Protocol);
-        return new(endpoint, qualified ? reference.Prefixed : reference.Model, key, protocol: provider.Protocol, apiModel: reference.Model)
-        {
-            CatalogProvider = reference.Provider,
-            PromptCache = DesktopProviderCatalog.PromptCacheFor(provider.Name, provider.BuiltIn, provider.PromptCacheEnabled)
-        };
-    }
+    private ProviderCatalogSnapshot Catalog(JsonObject root) =>
+        new(root, Providers(root), name => ActiveKey(root, name), BindAccount);
 
     public void SelectProviderModel(DesktopModelReference reference)
     {
         lock (automationGate)
         {
-            var configuration = Resolve(ProviderRoot(), reference)
+            var configuration = Catalog(ProviderRoot()).Resolve(reference)
                 ?? throw new InvalidOperationException("Configure the provider and enable this model first.");
             Settings.Update(root =>
             {
                 root["activeProvider"] = reference.Provider;
                 root["activeModel"] = reference.Model;
             });
-            Activate(reference.Provider, configuration);
+            bindings.Activate(reference.Provider, configuration);
         }
-    }
-
-    private void Activate(string provider, OpenAiChatConfiguration configuration)
-    {
-        ActiveConfiguration = configuration;
-        catalogOwners[configuration.Model] = provider;
-        automationProviders[configuration.Model] = configuration;
     }
 
     private void ProviderEdited(string? previous, string? name, bool connection = true)
@@ -104,8 +62,7 @@ public sealed partial class DesktopRuntime
         if (previous is not null && previous != name)
         {
             providerRevisions[previous] = providerRevisions.GetValueOrDefault(previous).Next(connection);
-            foreach (var model in catalogOwners.Where(pair => pair.Value == previous).Select(pair => pair.Key).ToArray())
-                catalogOwners[model] = name;
+            bindings.Move(previous, name);
         }
         if (name is not null) providerRevisions[name] = providerRevisions.GetValueOrDefault(name).Next(connection);
         RefreshProviderBindings();
@@ -115,31 +72,17 @@ public sealed partial class DesktopRuntime
     {
         lock (automationGate)
         {
-            ActiveConfiguration = null;
-            foreach (var model in catalogOwners.Keys) automationProviders.Remove(model);
-            var root = ProviderRoot();
-            OpenAiChatConfiguration? TryResolve(string provider, string model)
+            try
             {
-                try
-                {
-                    if (qualifiedModels.TryGetValue(model, out var apiModel))
-                        return Resolve(root, new(provider, apiModel), qualified: true);
-                    return Resolve(root, new(provider, model));
-                }
-                catch (Exception error) when (error is ArgumentException or InvalidOperationException
-                    or System.ComponentModel.Win32Exception or FormatException) { return null; }
+                var root = ProviderRoot();
+                bindings.Refresh(Catalog(root), Text(root, "activeProvider"), Text(root, "activeModel"));
             }
-            // Keep other explicitly selected models available to scheduled tasks, but
-            // never allow a late tool callback to re-register a revoked configuration.
-            foreach (var (model, owner) in catalogOwners.ToArray())
+            catch
             {
-                if (owner is not null && TryResolve(owner, model) is { } configuration)
-                    automationProviders[model] = configuration;
-                else catalogOwners[model] = null;
+                // A damaged settings document cannot authorize another catalog request.
+                bindings.RevokeCatalog();
+                throw;
             }
-            if (Text(root, "activeProvider") is { } name && Text(root, "activeModel") is { } active
-                && TryResolve(name, active) is { } selected)
-                Activate(name, selected);
         }
     }
 

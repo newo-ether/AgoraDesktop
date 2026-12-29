@@ -55,14 +55,15 @@ public sealed partial class DesktopRuntime
     {
         lock (automationGate)
         {
-            var root = ProviderRoot();
-            var catalog = ReadChatModels(null, true);
+            var snapshot = Catalog(ProviderRoot());
+            var catalog = snapshot.Chats(null, true);
+            if (catalog.Configuration is { } selected) bindings.Track(catalog.Selected!.Reference.Provider, selected);
             var defaults = ReadThinkingOptions();
             var composerDefaults = ComposerDefaults();
             var settings = Settings.Read().Element;
             return new { models = catalog.Choices.Select(m =>
             {
-                var config = Resolve(root, m.Reference, qualified: true);
+                var config = snapshot.Resolve(m.Reference, qualified: true);
                 var controls = FiloModelOptions.Read(config, defaults);
                 return new
                 {
@@ -90,7 +91,7 @@ public sealed partial class DesktopRuntime
         {
             lock (automationGate)
             {
-                var config = Resolve(ProviderRoot(), model, qualified: true) ?? throw new InvalidOperationException();
+                var config = Catalog(ProviderRoot()).Resolve(model, qualified: true) ?? throw new InvalidOperationException();
                 bool selecting = command.TryGetProperty("model", out _);
                 if (command.TryGetProperty("composer", out _) && selecting)
                     throw new InvalidOperationException("Select the model before changing conversation controls.");

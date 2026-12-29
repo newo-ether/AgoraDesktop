@@ -101,7 +101,7 @@ public sealed partial class DesktopRuntime
 
     // Capture one login for the entire request, including retries and model-list commit.
     // Account implementations check the same identity inside their token rotation gates.
-    private sealed class AccountBinding(DesktopRuntime runtime, IAccountSession account, AccountLogin login, long connection)
+    internal sealed class AccountBinding(DesktopRuntime runtime, IAccountSession account, AccountLogin login, long connection)
     {
         public bool Current
         {

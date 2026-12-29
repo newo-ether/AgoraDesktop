@@ -31,7 +31,12 @@ internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
         var prompts = workspace.ReadSystemPrompts();
         string? active = workspace.ActivePromptId;
         string global = TaskString("Global Default (%1$s)", prompts.FirstOrDefault(p => p.Id == active)?.Title ?? Get("No system prompt"));
-        string ModelLabel() => draft.Model.Length == 0 ? Get("App Default") : workspace.ReadModelNames().Label(draft.Model);
+        string ModelLabel()
+        {
+            if (draft.Selection.Model.Length == 0) return Get("App Default");
+            return workspace.Automation.TaskProviders.Resolve(draft.Selection) is { } model
+                ? workspace.ReadModelNames().Label(model) : Get("Select an available model");
+        }
         string SystemLabel() => prompts.FirstOrDefault(p => p.Id == draft.PromptId)?.Title ?? (draft.LegacyPrompt.Length > 0 ? draft.LegacyPrompt : global);
         string PromptLabel() => draft.Prompt.Length == 0 ? Get("What should this task do each run?") : draft.Prompt;
         Action? goBack = null;
@@ -98,10 +103,12 @@ internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
         });
         var modelRow = EditRow("TaskModel", "Model", RoundedIcons.Layers, ModelLabel, async () =>
         {
+            var providers = workspace.Automation.TaskProviders;
             var names = workspace.ReadModelNames();
             var choices = workspace.ReadEnabledModels().Select(m => new TaskDialogs.TaskOption(m.Prefixed, names.Alias(m), names.ProviderName(m.Provider)))
                 .Prepend(new("", Get("App Default")));
-            if (await dialogs.TaskOptionsAsync("Model", choices, draft.Model) is { } model && Current()) draft.Model = model;
+            if (await dialogs.TaskOptionsAsync("Model", choices, providers.Resolve(draft.Selection)) is { } model && Current())
+                draft.Selection = providers.Select(model);
         });
         var systemRow = EditRow("TaskSystemPrompt", "System Prompt", RoundedIcons.Psychology, SystemLabel, async () =>
         {
@@ -164,7 +171,7 @@ internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
             Refresh();
             try
             {
-                if (start || draft.Schedule.Enabled) ResolveTaskModel(workspace, draft.Model);
+                if (start || draft.Schedule.Enabled) ResolveTaskModel(workspace, draft.Selection);
                 var saved = draft.Save(workspace.Automation, name.Text);
                 if (!Current()) return;
                 if (!start) surface.ReturnToCategory("tasks");

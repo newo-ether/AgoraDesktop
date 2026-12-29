@@ -1,11 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Agora.Runtime;
 
 namespace Agora.Storage;
 
 public sealed record ScheduledAgentTask(string Id, string Name, string Prompt, string Cron, DateTimeOffset? RunAt,
     string Model, string SystemPrompt, string TimeZone, bool Enabled = false, DateTimeOffset? NextFireAt = null, long Revision = 0, string? NativePayload = null,
-    string? SystemPromptId = null);
+    string? SystemPromptId = null)
+{
+    [JsonIgnore] internal string? ProviderIdentity { get; init; }
+    [JsonIgnore] public TaskModelSelection Selection => new(Model, ProviderIdentity);
+}
 public sealed record ConversationLoop(string ConversationId, int IntervalSeconds, int MaxCycles, string Prompt,
     bool Active, DateTimeOffset? NextFireAt, int CycleCount = 0, long Revision = 0);
 public sealed record AutomationHistory(string Id, string Kind, string SourceId, string ConversationId, DateTimeOffset StartedAt,
@@ -17,10 +22,30 @@ public sealed record AutomationFailure(string Key, string Code, DateTimeOffset A
 public sealed partial class AutomationStore
 {
     private sealed record Document(int Version, ScheduledAgentTask[] Tasks, ConversationLoop[] Loops, AutomationHistory[] History,
-        AutomationFailure[]? Failures = null);
+        AutomationFailure[]? Failures = null)
+    {
+        // Only the local automation document carries bindings. Tool results and
+        // portable task rows keep their original modelId format.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string>? TaskProviders
+        {
+            get => Tasks.Any(t => t.ProviderIdentity != null)
+                ? Tasks.Where(t => t.ProviderIdentity != null).ToDictionary(t => t.Id, t => t.ProviderIdentity!)
+                : null;
+            init
+            {
+                if (value == null) return;
+                for (int i = 0; i < Tasks.Length; ++i)
+                    if (value.TryGetValue(Tasks[i].Id, out var provider))
+                        Tasks[i] = Tasks[i] with { ProviderIdentity = provider };
+            }
+        }
+    }
     private readonly object gate = new();
     private readonly string path;
     private readonly SqliteConversationStore? storage;
+    private readonly Func<TaskProviderMap>? providerMap;
+    public TaskProviderMap TaskProviders => providerMap?.Invoke() ?? new(new());
     private Document document;
     // A live editor or queued menu can outlast deletion or archive replacement.
     // One counter suffices for this store's lifetime. Nothing is exported.
@@ -33,8 +58,9 @@ public sealed partial class AutomationStore
     private Document Data => storage is null ? document : DecodeDocument(storage.ReadAutomationState()
         ?? throw new InvalidDataException("Automation state is missing."));
 
-    public AutomationStore(string root, SqliteConversationStore? storage = null)
+    public AutomationStore(string root, SqliteConversationStore? storage = null, Func<TaskProviderMap>? providerMap = null)
     {
+        this.providerMap = providerMap;
         path = Path.Combine(root, "automation.json");
         this.storage = storage;
         string? saved = storage?.ReadAutomationState();
@@ -106,10 +132,11 @@ public sealed partial class AutomationStore
     public void SaveTask(ScheduledAgentTask value, DateTimeOffset now) => SaveTaskCore(value, now, null, false);
 
     // Compare inside the same lock as the write. A task can be changed or deleted while its editor is open.
-    public ScheduledAgentTask SaveTaskEdit(ScheduledAgentTask? expected, ScheduledAgentTask value, DateTimeOffset now) =>
-        SaveTaskCore(value, now, expected, true);
+    public ScheduledAgentTask SaveTaskEdit(ScheduledAgentTask? expected, ScheduledAgentTask value, DateTimeOffset now,
+        TaskModelSelection? selection = null) => SaveTaskCore(value, now, expected, true, selection);
 
-    private ScheduledAgentTask SaveTaskCore(ScheduledAgentTask value, DateTimeOffset now, ScheduledAgentTask? expected, bool editing)
+    private ScheduledAgentTask SaveTaskCore(ScheduledAgentTask value, DateTimeOffset now, ScheduledAgentTask? expected, bool editing,
+        TaskModelSelection? selection = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value.Id); ArgumentException.ThrowIfNullOrWhiteSpace(value.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(value.Prompt);
@@ -121,13 +148,22 @@ public sealed partial class AutomationStore
         if (value.RunAt is not null && !string.IsNullOrWhiteSpace(value.Cron)) throw new ArgumentException("A one-shot cannot also have a recurring schedule.");
         var next = value.RunAt ?? (string.IsNullOrWhiteSpace(value.Cron) ? null : CronExpression.Parse(value.Cron).Next(now, zone));
         if (value.Enabled && (next is null || next <= now)) throw new ArgumentException("Enabled task must have a future occurrence.");
+        if (selection is { } chosen && chosen.Model != value.Model) throw new ArgumentException("The selected model has changed.");
+        // Read the settings snapshot before taking the automation write lock.
+        var candidate = selection ?? TaskProviders.Select(value.Model);
         lock (gate)
         {
             var data = Data;
             var previous = data.Tasks.SingleOrDefault(item => item.Id == value.Id);
             if (editing && previous != expected)
                 throw new InvalidOperationException("This task has changed or was deleted. Reopen Tasks before saving.");
-            var saved = value with { Revision = checked((previous?.Revision ?? retiredTaskRevision) + 1), NextFireAt = value.Enabled ? next : null };
+            var saved = value with
+            {
+                Revision = checked((previous?.Revision ?? retiredTaskRevision) + 1),
+                NextFireAt = value.Enabled ? next : null,
+                ProviderIdentity = selection == null && previous?.Model == value.Model
+                    ? previous.ProviderIdentity : candidate.ProviderIdentity
+            };
             Commit(data with { Tasks = previous is null ? [.. data.Tasks, saved] :
                 data.Tasks.Select(item => item.Id == value.Id ? saved : item).ToArray() });
             return saved;

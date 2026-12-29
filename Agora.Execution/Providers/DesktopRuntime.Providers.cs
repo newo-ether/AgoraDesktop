@@ -66,13 +66,13 @@ public sealed partial class DesktopRuntime
             if (provider.IsAccountProvider && GetAccount(provider.Name) is { } account)
             {
                 var state = account.State;
-                return state.SignedIn ? new(ProviderState.SignedIn, state.Account) : new(ProviderState.NotSignedIn);
+                return state.SignedIn && account.SignedIn ? new(ProviderState.SignedIn, state.Account) : new(ProviderState.NotSignedIn);
             }
-            if (provider.IsUrlConfigured)
-                return provider.BaseUrl.Trim() is { Length: > 0 } url ? new(ProviderState.Address, url) : new(ProviderState.NotConfigured);
+            if (string.IsNullOrWhiteSpace(provider.BaseUrl)) return new(ProviderState.NotConfigured);
+            if (provider.IsUrlConfigured) return new(ProviderState.Address, provider.BaseUrl.Trim());
             return GetProviderKey(provider.Name) is { Length: > 0 } ? new(ProviderState.ApiKey) : new(ProviderState.NotConfigured);
         }
-        catch (System.ComponentModel.Win32Exception) { return new(ProviderState.CredentialsUnavailable); }
+        catch (Exception error) when (ProviderCatalogSnapshot.Unavailable(error)) { return new(ProviderState.CredentialsUnavailable); }
     }
 
     public void SaveProvider(DesktopProviderInfo provider)
@@ -82,6 +82,7 @@ public sealed partial class DesktopRuntime
             var providers = ReadProviders().ToList();
             int index = providers.FindIndex(p => p.Name == provider.Name);
             ValidateProvider(providers, provider, index);
+            var connection = index < 0 || providers[index] with { Models = provider.Models } != provider;
             if (index < 0) providers.Add(provider);
             else providers[index] = provider with { PromptCacheEnabled = providers[index].PromptCacheEnabled };
             Settings.Update(root =>
@@ -89,7 +90,7 @@ public sealed partial class DesktopRuntime
                 WriteProviders(root, providers);
                 PruneModels(root, provider);
             });
-            ProviderEdited(provider.Name, provider.Name);
+            ProviderEdited(provider.Name, provider.Name, connection);
         }
     }
 
@@ -168,6 +169,7 @@ public sealed partial class DesktopRuntime
 
     private static void MoveReferences(JsonObject root, string oldName, string? name)
     {
+        TaskProviderMap.Move(root, oldName, name);
         if (Text(root, "activeProvider") == oldName)
         {
             if (name is null) ClearSelection(root);

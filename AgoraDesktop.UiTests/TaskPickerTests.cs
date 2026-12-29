@@ -41,7 +41,7 @@ internal sealed partial class WindowTests
                 test.CheckTaskDraft(runtime.Automation);
                 await test.TaskDateAsync();
                 await test.TaskTimeAsync(reduced);
-                await test.TaskEditorAsync(runtime.Automation);
+                await test.TaskEditorAsync(runtime);
             }
             finally { host.Close(); }
         }
@@ -87,8 +87,9 @@ internal sealed partial class WindowTests
             "A rejected edit keeps its unsaved draft and the latest persisted task");
     }
 
-    private async Task TaskEditorAsync(AutomationStore store)
+    private async Task TaskEditorAsync(DesktopRuntime runtime)
     {
+        var store = runtime.Automation;
         if (!Find<Border>("Drawer").IsHitTestVisible) Click("DrawerToggle");
         await UntilAsync(() => Find<Button>("DrawerTasks").IsEffectivelyVisible, "tasks drawer action");
         Click("DrawerTasks");
@@ -134,6 +135,41 @@ internal sealed partial class WindowTests
         Click("ConfirmTaskAction");
         await UntilAsync(Listed, "discard returns to tasks");
         Check(store.Tasks.Single() == saved, "discard leaves the saved task unchanged");
+
+        var selected = new DesktopModelReference("Task Provider", "test");
+        void Add(string host)
+        {
+            runtime.SaveProvider(new(selected.Provider, Agora.Providers.ProviderProtocol.OpenAiChat,
+                "https://" + host + "/v1", false, [selected.Model]));
+            runtime.SetEnabledModels([selected]);
+        }
+        Add("original.example");
+        async Task PickModel(Action? beforeChoice = null)
+        {
+            Click("SettingsTask");
+            await UntilAsync(Editing, "reopen the task to pick a model");
+            Click("TaskModel");
+            await UntilAsync(() => Lookup<Button>("TaskChoice1") is { IsLoaded: true }, "model picker has one explicit provider");
+            Check(Find<Button>("TaskChoice1").Tag as string == selected.Prefixed, "the model choice retains its qualified ID");
+            beforeChoice?.Invoke();
+            Click("TaskChoice1");
+            await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "model picker closes");
+            Click("SettingsEditorSave");
+            await UntilAsync(Listed, "save model selection");
+        }
+        await PickModel(() =>
+        {
+            runtime.DeleteProvider(selected.Provider);
+            Add("replacement.example");
+        });
+        var previous = store.Tasks.Single();
+        Check(previous.Model == selected.Prefixed && store.TaskProviders.Resolve(previous.Selection) == null,
+            "an already open picker does not authorize the replacement provider");
+        await PickModel();
+        var rebound = store.Tasks.Single();
+        Check(previous.Model == rebound.Model && previous.Selection != rebound.Selection &&
+            store.TaskProviders.Resolve(rebound.Selection) == selected.Prefixed,
+            "explicit reselection of the same model ID binds only the new provider");
     }
 
     private async Task TaskDateAsync()

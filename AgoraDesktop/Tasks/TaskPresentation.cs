@@ -42,9 +42,9 @@ internal static class TaskPresentation
     internal static string AutomationFailureLabel(AutomationFailure failure) =>
         $"{Get("Failed")} · {TaskDate(failure.At)} · {failure.Code}";
 
-    internal static void ResolveTaskModel(ITaskWorkspace workspace, string model)
+    internal static void ResolveTaskModel(ITaskWorkspace workspace, TaskModelSelection selection)
     {
-        if (!workspace.CanRunTask(model))
+        if (workspace.Automation.TaskProviders.Resolve(selection) is not { } model || !workspace.CanRunTask(model))
             throw new InvalidOperationException(Get("Select an available model"));
     }
 }

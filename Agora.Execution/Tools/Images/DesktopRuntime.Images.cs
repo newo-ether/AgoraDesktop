@@ -12,7 +12,7 @@ public sealed partial class DesktopRuntime
     {
         var root = ProviderRoot();
         return Providers(root).Where(SupportsImageGeneration)
-            .SelectMany(p => ModelIds(root, p).Order(StringComparer.OrdinalIgnoreCase).Select(m => new DesktopModelReference(p.Name, m)))
+            .SelectMany(p => ProviderCatalogSnapshot.ModelIds(root, p).Order(StringComparer.OrdinalIgnoreCase).Select(m => new DesktopModelReference(p.Name, m)))
             .ToArray();
     }
 
@@ -21,7 +21,7 @@ public sealed partial class DesktopRuntime
         if (settings["imageGenEnabled"]?.GetValue<bool>() != true ||
             !DesktopModelReference.TryParse(Text(settings, "imageGenModel") ?? "", out var reference)) return null;
         var provider = Providers(settings).FirstOrDefault(p => p.Name == reference.Provider);
-        if (provider is null || !SupportsImageGeneration(provider) || !ModelIds(settings, provider).Contains(reference.Model) ||
+        if (provider is null || !SupportsImageGeneration(provider) || !ProviderCatalogSnapshot.ModelIds(settings, provider).Contains(reference.Model) ||
             !ProviderStatus(provider).Configured) return null;
         var size = Text(settings, "imageGenSize");
         return new(provider.Name, provider.BaseUrl, reference.Model, provider.Protocol == ProviderProtocol.Gemini,

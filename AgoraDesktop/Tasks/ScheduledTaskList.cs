@@ -133,7 +133,7 @@ internal sealed class ScheduledTaskList(ITaskWorkspace workspace, ITaskHost surf
                 try
                 {
                     if (value && task.RunAt is null && task.Cron.Length == 0) throw new InvalidOperationException(Get("Pick a schedule first."));
-                    if (value) ResolveTaskModel(workspace, task.Model);
+                    if (value) ResolveTaskModel(workspace, task.Selection);
                     workspace.Automation.SaveTaskEdit(task, task with { Enabled = value }, DateTimeOffset.UtcNow);
                     if (Current(render)) Render();
                     return Task.FromResult(value);
@@ -169,7 +169,7 @@ internal sealed class ScheduledTaskList(ITaskWorkspace workspace, ITaskHost surf
         acting = true;
         try
         {
-            ResolveTaskModel(workspace, task.Model);
+            ResolveTaskModel(workspace, task.Selection);
             var started = await workspace.RunTaskNowAsync(task);
             if (!Current(render)) return;
             if (started is null) surface.Notice(Get("Running…"));
