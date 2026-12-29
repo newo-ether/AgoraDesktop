@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 // manual fetches and shutdown barrier are all owned by the UI thread.
 internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderModelSync source) : IDisposable
 {
-    private readonly Dictionary<string, bool> signedIn = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, object> signedIn = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource stop = new();
     private int active;
     private TaskCompletionSource? idle;
@@ -20,14 +20,14 @@ internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderMod
     public IProviderAccounts Accounts => accounts;
     public bool Stopped => closing != null;
     public Task Pending => closing?.Task ?? idle?.Task ?? Task.CompletedTask;
-    public event Action<string, OAuthAccountState>? AccountChanged;
+    public event Action<string, OAuthAccountState, bool>? AccountChanged;
     public event Action? ModelsSynced;
 
     public void Start()
     {
         if (Stopped || subscribed) return;
         foreach (var name in new[] { ChatGptAccount.ProviderDisplayName, DeepSeekAccount.ProviderDisplayName, OpenCodeAccount.ProviderDisplayName })
-            signedIn[name] = accounts.GetAccount(name)?.SignedIn == true;
+            if (accounts.GetAccount(name)?.SignedIn == true) signedIn[name] = new();
         accounts.AccountStateChanged += OnAccountStateChanged;
         subscribed = true;
     }
@@ -36,18 +36,29 @@ internal sealed class ProviderModelSync(IProviderAccounts accounts, IProviderMod
         Dispatcher.UIThread.Post(() =>
         {
             if (Stopped) return;
-            bool before = signedIn.GetValueOrDefault(name);
-            signedIn[name] = state.SignedIn;
-            AccountChanged?.Invoke(name, state);
-            if (!before && state.SignedIn && !Stopped) _ = SyncAccountAsync(name);
+            // A queued sign-out still ends the old login even if the UI has
+            // already received a newer state. Never render an obsolete frame.
+            if (!state.SignedIn) signedIn.Remove(name);
+            if (accounts.GetAccount(name) is not { } account || !ReferenceEquals(account.State, state)) return;
+            object? login = null;
+            if (state.SignedIn && !signedIn.ContainsKey(name)) signedIn[name] = login = new();
+            AccountChanged?.Invoke(name, state, login != null);
+            if (login != null && !Stopped && signedIn.GetValueOrDefault(name) == login &&
+                account.SignedIn && ReferenceEquals(accounts.GetAccount(name), account))
+                _ = SyncAccountAsync(name, login);
         });
 
-    private async Task SyncAccountAsync(string name)
+    private async Task SyncAccountAsync(string name, object login)
     {
         try
         {
-            await FetchAsync(name);
-            if (!Stopped) Dispatcher.UIThread.Post(() => { if (!Stopped) ModelsSynced?.Invoke(); });
+            var result = await FetchAsync(name);
+            if (Stopped || result.Models == null) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!Stopped && signedIn.GetValueOrDefault(name) == login && accounts.GetAccount(name)?.SignedIn == true)
+                    ModelsSynced?.Invoke();
+            });
         }
         catch (OperationCanceledException) when (Stopped) { }
         catch (Exception failure)

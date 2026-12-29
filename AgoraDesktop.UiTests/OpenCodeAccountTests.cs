@@ -1,5 +1,6 @@
 using Agora.Execution;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop.UiTests;
@@ -22,14 +23,24 @@ internal sealed partial class WindowTests
         await UntilAsync(() => HasLabel("Sign in with an OpenCode Go subscription."), "Go account guidance");
         Click("ProviderAccountSignIn");
         await UntilAsync(() => HasLabel("Enter code TEST-1234"), "Go browser code displayed");
+        var previousCancel = Find<Button>("ProviderAccountCancel");
         Click("ProviderAccountCancel");
         await UntilAsync(() => HasLabel("Not signed in"), "Cancel returns to sign-in");
         Click("ProviderAccountSignIn");
         await UntilAsync(() => HasLabel("Enter code TEST-1234"), "Can retry a cancelled grant");
+        previousCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(account.State.Busy && !previousCancel.IsLoaded, "A retired cancel action cannot cancel the replacement grant");
         grant.SetResult();
         await UntilAsync(() => HasLabel("OpenCode Go") && provider.GoCatalogRequests == 1, "Go sign-in fetches the catalog");
+        var previousExit = Find<Button>("ProviderAccountSignOut");
         Click("ProviderAccountSignOut");
         await UntilAsync(() => HasLabel("Not signed in") && !account.State.SignedIn, "Go sign-out clears the account");
+        Click("ProviderAccountSignIn");
+        await UntilAsync(() => HasLabel("OpenCode Go") && provider.GoCatalogRequests == 2, "Signing in again fetches the current catalog once");
+        previousExit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(account.State.SignedIn && !previousExit.IsLoaded, "An old sign-out button cannot revoke a later login");
+        Click("ProviderAccountSignOut");
+        await UntilAsync(() => HasLabel("Not signed in") && !account.SignedIn, "An explicit sign-out still clears the new login");
     }
 
     private sealed class DeviceGrant : HttpMessageHandler

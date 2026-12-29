@@ -8,8 +8,8 @@ internal sealed partial class WindowTests
     private sealed class AccountDetailsFixture : IProviderAccountStatus
     {
         public string ProviderName => "fixture";
-        public bool SignedIn => true;
-        public OAuthAccountState State { get; } = new(true);
+        public bool SignedIn => State.SignedIn;
+        public OAuthAccountState State { get; set; } = new(true);
         public IReadOnlyList<AccountDetailKind> DetailKinds => [];
         public CancellationToken Stop { get; private set; }
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -25,8 +25,13 @@ internal sealed partial class WindowTests
     {
         public event Action<string, OAuthAccountState>? AccountStateChanged;
         public bool Listening => AccountStateChanged != null;
-        public void Send(bool signedIn) => AccountStateChanged?.Invoke("fixture", new(signedIn));
-        public IProviderAccountStatus? GetAccount(string providerName) => null;
+        private readonly AccountDetailsFixture account = new() { State = new(false) };
+        public void Send(bool signedIn, string? label = null)
+        {
+            if (account.SignedIn != signedIn || account.State.Account != label) account.State = new(signedIn, label);
+            AccountStateChanged?.Invoke("fixture", account.State);
+        }
+        public IProviderAccountStatus? GetAccount(string providerName) => providerName == "fixture" ? account : null;
         public void StartAccountSignIn(string providerName) => throw new NotSupportedException();
         public void StartAccountSignOut(string providerName) => throw new NotSupportedException();
         public void CancelAccountAction(string providerName) => throw new NotSupportedException();
@@ -45,7 +50,8 @@ internal sealed partial class WindowTests
         var fixture = new ModelSyncFixture();
         using var owner = new ProviderModelSync(fixture, fixture);
         int events = 0, renders = 0;
-        owner.AccountChanged += (_, _) => events++;
+        int signIns = 0;
+        owner.AccountChanged += (_, _, entering) => { events++; if (entering) signIns++; };
         owner.ModelsSynced += () => renders++;
         owner.Start();
         owner.Start();
@@ -58,8 +64,10 @@ internal sealed partial class WindowTests
         Check(renders == 1, "Successful account sync refreshes the active model page once");
 
         fixture.Send(false);
-        fixture.Send(true);
+        fixture.Send(true, "replacement");
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Check(events == 3 && signIns == 2 && fixture.Requests.Count == 2,
+            "A queued sign-out retires the previous login without rendering stale account details");
         var manual = owner.FetchAsync("manual");
         var account = new AccountDetailsFixture();
         var details = owner.RefreshDetailsAsync(account);
@@ -82,7 +90,29 @@ internal sealed partial class WindowTests
         account.Release.SetResult();
         await Task.WhenAll(pending, drain, details).WaitAsync(Limit);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-        Check(events == 4 && renders == 1 && owner.Pending.IsCompletedSuccessfully,
+        Check(events == 3 && renders == 1 && owner.Pending.IsCompletedSuccessfully,
             "Queued account events and late successes cannot render after exit");
+
+        var queued = new ModelSyncFixture();
+        using var next = new ProviderModelSync(queued, queued);
+        var labels = new List<string?>();
+        int completed = 0;
+        next.AccountChanged += (_, state, _) => labels.Add(state.Account);
+        next.ModelsSynced += () => completed++;
+        next.Start();
+        queued.Send(true, "first");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        queued.Send(false);
+        queued.Send(true, "intermediate");
+        queued.Send(false);
+        queued.Send(true, "latest");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Check(labels.SequenceEqual(["first", "latest"]) && queued.Requests.Count == 2,
+            "A superseded login neither renders nor starts a catalog request");
+        queued.Requests[0].Gate.SetResult(new(["obsolete"], null));
+        queued.Requests[1].Gate.SetResult(new(["current"], null));
+        await next.Pending.WaitAsync(Limit);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Check(completed == 1, "Only the latest sign-in can publish its delayed catalog refresh");
     }
 }

@@ -15,10 +15,18 @@ using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
+internal interface IProviderEditor
+{
+    DesktopSettingsPage Page { get; }
+    string ProviderName { get; }
+    bool IsDirty { get; }
+    void Detach();
+}
+
 internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, ProviderModelSync sync,
     IProviderSettingsHost host, string deleteIcon)
 {
-    private DesktopProviderEditor? _providerEditor;
+    private IProviderEditor? _providerEditor;
     private DesktopSettingsPage? _page;
     private DesktopSettingsPage? _picker;
 
@@ -35,10 +43,10 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         _page = _picker = null;
     }
 
-    public void AccountChanged(string name, OAuthAccountState state)
+    public void AccountChanged(string name, OAuthAccountState state, bool signedIn)
     {
-        if (_providerEditor is { } editor && editor.ProviderName == name)
-            editor.UpdateAccountState(state);
+        if (_providerEditor is ProviderAccountEditor editor && editor.ProviderName == name)
+            editor.UpdateAccountState(state, signedIn);
         if (_providerEditor == null && _picker == null) RenderProvidersSettings();
         host.ModelsChanged();
     }
@@ -212,9 +220,18 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         string targetName = source?.Name ?? builtIn?.Name ?? "";
         var account = (source?.IsAccountProvider == true || (source is null && DesktopProviderCatalog.IsAccountProvider(builtIn?.Name)))
             ? sync.Accounts.GetAccount(targetName) : null;
-        IProviderConnectionEdit? connection = null;
-        if (account == null)
+        var picker = _picker;
+        void Back() => _ = LeaveProviderEditorAsync(picker);
+        IProviderEditor editor;
+        if (account != null)
         {
+            var current = catalog.GetProvider(targetName);
+            if (source == null ? current != null : current?.IsAccountProvider != true) return;
+            editor = new ProviderAccountEditor(account, host, sync, Back);
+        }
+        else
+        {
+            IProviderConnectionEdit? connection;
             try { connection = catalog.BeginConnectionEdit(source, builtIn); }
             catch (Exception)
             {
@@ -227,13 +244,9 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
                 if (_picker == null) RenderProvidersSettings();
                 return;
             }
+            editor = new DesktopProviderEditor(source, builtIn, host, Back,
+                () => { host.ModelsChanged(); host.ReturnToProviders(); }, connection);
         }
-        // Keep the picker and its search/scroll state only for the pending add route.
-        var picker = _picker;
-        _providerEditor?.Detach();
-        var editor = new DesktopProviderEditor(source, builtIn, host, sync,
-            () => _ = LeaveProviderEditorAsync(picker),
-            () => { host.ModelsChanged(); host.ReturnToProviders(); }, connection, account);
         _providerEditor = editor;
         _page = editor.Page;
         host.ShowProviderPage(editor.Page, true);

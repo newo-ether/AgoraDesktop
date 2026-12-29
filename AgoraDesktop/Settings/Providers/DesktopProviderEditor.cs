@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Agora.Execution;
@@ -11,7 +10,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 
 namespace AgoraDesktop;
 
@@ -27,7 +25,7 @@ internal static class ProviderProtocolNames
 // the custom name, a Connection group with base URL and wire format, and an API Keys group. Every
 // field is an in-memory draft and Save is the single commit point. The model list is managed on the
 // Models page, like the phone.
-internal sealed class DesktopProviderEditor
+internal sealed class DesktopProviderEditor : IProviderEditor
 {
     public DesktopSettingsPage Page { get; }
     public string ProviderName => providerName;
@@ -42,9 +40,8 @@ internal sealed class DesktopProviderEditor
     private const string SecretEyeOffIcon = RoundedIcons.VisibilityOff;
 
     private readonly Action saved;
-    private readonly IProviderConnectionEdit? connectionEdit;
+    private readonly IProviderConnectionEdit connectionEdit;
     private readonly ISettingsSurface surface;
-    private readonly ProviderModelSync sync;
     private readonly bool reduced;
     private readonly bool creating;
     private readonly bool builtIn;
@@ -55,34 +52,21 @@ internal sealed class DesktopProviderEditor
     private string name;
     private string baseUrl;
     private ProviderProtocol protocol;
-    private readonly ContentControl? keysHost;
-    private readonly TextBlock? error;
-    private readonly IProviderAccountStatus? account;
-    private readonly StackPanel? accountHost;
-    private OAuthAccountState? accountState;
-    private bool detailsRefreshing;
+    private readonly ContentControl keysHost;
+    private readonly TextBlock error;
     private bool detached;
-    private TextBlock? accountTitle;
-    private TextBlock? accountSupporting;
-    private bool? accountSupportingError;
-    private ContentControl? accountTrailing;
-    private StackPanel? accountInfo;
-    private readonly Dictionary<AccountDetailKind, MaterialLoadingValue> accountValues = new();
 
-    public bool IsDirty => account is null && (
+    public bool IsDirty =>
         !string.Equals(name, initialName, StringComparison.Ordinal) || protocol != initialProtocol
-        || !string.Equals(baseUrl, initialBaseUrl, StringComparison.Ordinal) || connectionEdit?.KeysChanged == true);
+        || !string.Equals(baseUrl, initialBaseUrl, StringComparison.Ordinal) || connectionEdit.KeysChanged;
 
     public DesktopProviderEditor(DesktopProviderInfo? source, DesktopProviderOption? builtInOption,
-        ISettingsSurface surface, ProviderModelSync sync, Action back, Action saved,
-        IProviderConnectionEdit? connectionEdit, IProviderAccountStatus? account)
+        ISettingsSurface surface, Action back, Action saved, IProviderConnectionEdit connectionEdit)
     {
         this.saved = saved;
         this.connectionEdit = connectionEdit;
         this.surface = surface;
-        this.sync = sync;
         reduced = surface.ReducedMotion;
-        this.account = account;
         builtIn = source?.BuiltIn ?? builtInOption is not null;
         creating = source is null && builtInOption is null;
         providerName = source?.Name ?? builtInOption?.Name ?? "";
@@ -93,17 +77,6 @@ internal sealed class DesktopProviderEditor
         // while the create route keeps the fixed "Custom Provider" heading.
         Page = new DesktopSettingsPage(creating ? UiText.Get("Custom Provider") : providerName, back, () => reduced);
         var body = Page.Body;
-
-        if (account is not null)
-        {
-            initialName = name; initialProtocol = protocol; initialBaseUrl = baseUrl;
-            accountHost = new StackPanel { Name = "ProviderEditorAccountHost", Spacing = 24 };
-            body.Children.Add(accountHost);
-            accountState = account.State;
-            RenderAccount();
-            if (accountState.SignedIn) StartRefreshDetails();
-            return;
-        }
 
         // General (custom only): the provider name, an McpLabeledField caption above an outlined field.
         if (!builtIn)
@@ -195,7 +168,7 @@ internal sealed class DesktopProviderEditor
 
     private void RenderKeys()
     {
-        var keys = connectionEdit!.Keys;
+        var keys = connectionEdit.Keys;
         var rows = new List<Control>();
         if (keys.Count == 0)
         {
@@ -205,12 +178,12 @@ internal sealed class DesktopProviderEditor
         }
         for (int index = 0; index < keys.Count; index++) rows.Add(BuildKeyRow(keys[index], index));
         rows.Add(DesktopSettingsPage.Add("ProviderEditorAddKey", UiText.Get("Add New Key"), () => _ = OpenKeyDialogAsync(null)));
-        if (keysHost is not null) keysHost.Content = DesktopSettingsPage.Group("API Keys", [.. rows]);
+        keysHost.Content = DesktopSettingsPage.Group("API Keys", [.. rows]);
     }
 
     private Button BuildKeyRow(ProviderKeySummary key, int index)
     {
-        bool active = string.Equals(key.Id, connectionEdit!.ActiveKeyId, StringComparison.Ordinal);
+        bool active = string.Equals(key.Id, connectionEdit.ActiveKeyId, StringComparison.Ordinal);
         var radio = new MaterialRadioButton { Name = "ProviderKeyChoice", IsChecked = active, Width = 24, Height = 24,
             MinWidth = 24, MinHeight = 24, Padding = new Thickness(0), IsHitTestVisible = false, Focusable = false,
             VerticalAlignment = VerticalAlignment.Center };
@@ -223,7 +196,7 @@ internal sealed class DesktopProviderEditor
         labels.Children.Add(heading); labels.Children.Add(masked);
         var more = SettingsControls.More(UiText.Get("Key options"));
         more.VerticalAlignment = VerticalAlignment.Center;
-        more.Click += (_, e) => { e.Handled = true; if (!detached) surface.ShowMenu(more,
+        more.Click += (_, e) => { e.Handled = true; if (!detached && more.IsLoaded && surface.IsCurrent(Page)) surface.ShowMenu(more,
             [new("ProviderEditorKeyEdit" + index, UiText.Get("Edit"), EditIcon, () => _ = OpenKeyDialogAsync(key)),
              new("ProviderEditorKeyDelete" + index, UiText.Get("Delete"), DeleteIcon, () => _ = ConfirmDeleteKeyAsync(key), Destructive: true)]); };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,Auto") };
@@ -241,7 +214,7 @@ internal sealed class DesktopProviderEditor
 
     private async Task OpenKeyDialogAsync(ProviderKeySummary? existing)
     {
-        if (detached || !surface.IsCurrent(Page) || connectionEdit == null) return;
+        if (detached || !surface.IsCurrent(Page)) return;
         bool isEdit = existing is not null;
         string? value;
         try { value = existing == null ? "" : connectionEdit.ReadForEdit(existing.Id); }
@@ -306,7 +279,7 @@ internal sealed class DesktopProviderEditor
         confirm.Click += (_, _) =>
         {
             if (detached || !surface.IsCurrent(Page) || !confirm.IsLoaded) return;
-            connectionEdit!.Remove(key.Id);
+            connectionEdit.Remove(key.Id);
             dialog.Dismiss("deleted");
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
@@ -323,7 +296,7 @@ internal sealed class DesktopProviderEditor
         if (!builtIn && baseUrl.Trim().Length == 0) { ShowError(UiText.Get("Base URL is required.")); return; }
         try
         {
-            if (connectionEdit?.TrySave(trimmed, protocol, baseUrl.Trim()) != true)
+            if (connectionEdit.TrySave(trimmed, protocol, baseUrl.Trim()) != true)
             {
                 ShowError(UiText.Get("Failed to submit. Please try again."));
                 return;
@@ -337,281 +310,12 @@ internal sealed class DesktopProviderEditor
         }
     }
 
-    private void ShowError(string message) { if (error is null) return; error.Text = message; error.IsVisible = true; error.BringIntoView(); }
+    private void ShowError(string message) { error.Text = message; error.IsVisible = true; error.BringIntoView(); }
     private void HideError() { if (error is { IsVisible: true }) error.IsVisible = false; }
-
-    // ---------------------------------------------------------------- account mode (ProviderAccountSettings.kt)
-
-    public void UpdateAccountState(OAuthAccountState state)
-    {
-        if (detached || account is null) return;
-        bool justSignedIn = !(accountState?.SignedIn ?? false) && state.SignedIn;
-        accountState = state;
-        RenderAccount();
-        if (justSignedIn) StartRefreshDetails();
-    }
 
     public void Detach()
     {
         detached = true;
-        connectionEdit?.Dispose();
-    }
-
-    private void StartRefreshDetails()
-    {
-        if (detached || account is null || detailsRefreshing) return;
-        detailsRefreshing = true;
-        RenderAccount();
-        _ = RefreshDetailsAsync();
-    }
-
-    private async Task RefreshDetailsAsync()
-    {
-        try
-        {
-            if (account is not null) await sync.RefreshDetailsAsync(account).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (sync.Stopped) { }
-        catch (Exception failure)
-        {
-            System.Diagnostics.Trace.TraceWarning("Account details refresh failed ({0}).", failure.GetType().Name);
-        }
-        finally
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (detached || sync.Stopped || account is null) return;
-                detailsRefreshing = false;
-                accountState = account.State;
-                RenderAccount();
-            });
-        }
-    }
-
-    // Account rows stay mounted while the state changes so each figure can cross-fade with
-    // the loading capsule; only their contents are swapped in place.
-    private void RenderAccount()
-    {
-        if (account is null || accountHost is null) return;
-        if (accountTitle is null) BuildAccount();
-        var state = accountState ?? account.State;
-        accountTitle!.Text = state.Busy
-            ? UiText.Get("Waiting for the browser…")
-            : state.SignedIn
-                ? state.Account ?? UiText.Get("Signed in")
-                : UiText.Get("Not signed in");
-        accountSupporting!.Text = state switch
-        {
-            { Error: { } errorText } => UiText.Get(errorText),
-            { DeviceCode: { } code } => string.Format(CultureInfo.CurrentCulture, UiText.Get("Enter code {0}"), code),
-            { SignedIn: true } => UiText.Get("Signed in"),
-            _ when account.ProviderName == OpenCodeAccount.ProviderDisplayName => UiText.Get("Sign in with an OpenCode Go subscription."),
-            _ => UiText.Get("Sign in with your account in the browser. No API key needed.")
-        };
-        bool error = state.Error is not null;
-        if (accountSupportingError != error)
-        {
-            accountSupportingError = error;
-            accountSupporting.Bind(TextBlock.ForegroundProperty, accountSupporting.GetResourceObservable(error ? "Error" : "Muted"));
-        }
-
-        Control trailing;
-        if (state.Busy)
-        {
-            var spinner = new WebCircularProgress(18, 2, reduced) { VerticalAlignment = VerticalAlignment.Center };
-            spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
-            trailing = BuildAccountActionButton("ProviderAccountCancel", UiText.Get("Cancel"), spinner, () => { if (!detached && surface.IsCurrent(Page)) sync.Accounts.CancelAccountAction(providerName); });
-        }
-        else if (state.SignedIn)
-        {
-            var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Logout), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign out"), icon, () => { if (!detached && surface.IsCurrent(Page)) sync.Accounts.StartAccountSignOut(providerName); });
-        }
-        else
-        {
-            var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Login), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => { if (!detached && surface.IsCurrent(Page)) sync.Accounts.StartAccountSignIn(providerName); });
-        }
-        accountTrailing!.Content = trailing;
-
-        bool showInfo = state.SignedIn && account.DetailKinds.Count > 0;
-        if (accountInfo is not null) accountInfo.IsVisible = showInfo;
-        if (!showInfo) return;
-        foreach (var kind in account.DetailKinds)
-        {
-            string? value = state.Details.FirstOrDefault(d => d.Kind == kind)?.Value;
-            // ProviderAccountSettings: StatsLoadingValue(loading = detailsRefreshing && value == null).
-            bool loading = value is null && detailsRefreshing;
-            string displayValue = value ?? (kind != AccountDetailKind.Plan
-                ? "—"
-                : state.PlanAccessGranted
-                    ? UiText.Get("Access granted · Tier not shared")
-                    : UiText.Get("Unknown"));
-            accountValues[kind].Update(displayValue, loading);
-        }
-    }
-
-    private void BuildAccount()
-    {
-        if (account is null || accountHost is null) return;
-        var leading = new WebIcon
-        {
-            Width = 24,
-            Height = 24,
-            Data = StreamGeometry.Parse(RoundedIcons.AccountCircle),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
-
-        accountTitle = new TextBlock
-        {
-            Name = "ProviderAccountTitle",
-            FontSize = 16,
-            LineHeight = 20,
-            LetterSpacing = .5,
-            FontWeight = FontWeight.Medium,
-            TextWrapping = TextWrapping.Wrap
-        };
-        accountTitle.Bind(TextBlock.ForegroundProperty, accountTitle.GetResourceObservable("OnSurface"));
-
-        accountSupporting = new TextBlock
-        {
-            Name = "ProviderAccountSupporting",
-            FontSize = 13,
-            LineHeight = 17,
-            LetterSpacing = .25,
-            FontWeight = FontWeight.Normal,
-            TextWrapping = TextWrapping.Wrap
-        };
-
-        var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        labels.Children.Add(accountTitle);
-        labels.Children.Add(accountSupporting);
-
-        accountTrailing = new ContentControl { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,Auto") };
-        grid.Children.Add(leading);
-        Grid.SetColumn(labels, 2);
-        grid.Children.Add(labels);
-        Grid.SetColumn(accountTrailing, 3);
-        grid.Children.Add(accountTrailing);
-
-        var accountRow = new Border
-        {
-            Name = "ProviderAccountRow",
-            Padding = new Thickness(16),
-            Child = grid
-        };
-        accountRow.Bind(Border.BackgroundProperty, accountRow.GetResourceObservable("Tonal1"));
-        accountHost.Children.Add(DesktopSettingsPage.Group("Account", accountRow));
-
-        if (account.DetailKinds.Count == 0) return;
-        var detailRows = new List<Control>(account.DetailKinds.Count);
-        foreach (var kind in account.DetailKinds)
-        {
-            string detailLabel = kind switch
-            {
-                AccountDetailKind.Plan => UiText.Get("Plan"),
-                AccountDetailKind.Balance => UiText.Get("Topped-up balance"),
-                AccountDetailKind.BonusBalance => UiText.Get("Granted balance"),
-                _ => ""
-            };
-            string detailIcon = kind switch
-            {
-                AccountDetailKind.Plan => RoundedIcons.WorkspacePremium,
-                AccountDetailKind.Balance => RoundedIcons.AccountBalanceWallet,
-                AccountDetailKind.BonusBalance => RoundedIcons.CardGiftcard,
-                _ => RoundedIcons.AccountCircle
-            };
-
-            var icon = new WebIcon
-            {
-                Width = 24,
-                Height = 24,
-                Data = StreamGeometry.Parse(detailIcon),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
-
-            var detailLabels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-            var valueText = new TextBlock
-            {
-                Name = "ProviderAccountDetailValue" + kind,
-                FontSize = 16,
-                LineHeight = 20,
-                LetterSpacing = .5,
-                FontWeight = FontWeight.Medium,
-                TextWrapping = TextWrapping.Wrap
-            };
-            valueText.Bind(TextBlock.ForegroundProperty, valueText.GetResourceObservable("OnSurface"));
-            var value = new MaterialLoadingValue(valueText, 88, 20, loading: false, reduced, "ProviderAccountDetailPlaceholder" + kind);
-            accountValues[kind] = value;
-            var labelText = new TextBlock
-            {
-                Text = detailLabel,
-                FontSize = 13,
-                LineHeight = 17,
-                LetterSpacing = .25,
-                FontWeight = FontWeight.Normal,
-                TextWrapping = TextWrapping.Wrap
-            };
-            labelText.Bind(TextBlock.ForegroundProperty, labelText.GetResourceObservable("Muted"));
-            detailLabels.Children.Add(value);
-            detailLabels.Children.Add(labelText);
-
-            var detailGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*") };
-            detailGrid.Children.Add(icon);
-            Grid.SetColumn(detailLabels, 2);
-            detailGrid.Children.Add(detailLabels);
-
-            var row = new Border
-            {
-                Name = "ProviderAccountDetail" + kind,
-                Padding = new Thickness(16),
-                Child = detailGrid
-            };
-            row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
-            detailRows.Add(row);
-        }
-        accountInfo = DesktopSettingsPage.Group("Account info", [.. detailRows]);
-        accountInfo.IsVisible = false;
-        accountHost.Children.Add(accountInfo);
-    }
-
-    private Button BuildAccountActionButton(string name, string label, Control leading, Action click)
-    {
-        var content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        content.Children.Add(leading);
-        content.Children.Add(new TextBlock
-        {
-            Text = label,
-            FontSize = 14,
-            LineHeight = 20,
-            LetterSpacing = .1,
-            FontWeight = FontWeight.Medium,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        var button = new MaterialButton
-        {
-            Name = name,
-            Classes = { "textAction" },
-            CornerRadius = new CornerRadius(20),
-            VerticalAlignment = VerticalAlignment.Center,
-            Content = content
-        };
-        AutomationProperties.SetName(button, label);
-        button.Click += (_, _) =>
-        {
-            if (!button.IsLoaded || accountTrailing?.Content != button || account == null ||
-                !ReferenceEquals(sync.Accounts.GetAccount(providerName), account) || !ReferenceEquals(accountState, account.State)) return;
-            click();
-        };
-        return button;
+        connectionEdit.Dispose();
     }
 }
