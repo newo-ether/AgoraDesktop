@@ -9,7 +9,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using static AgoraDesktop.SettingsIcons;
 
 namespace AgoraDesktop;
 
@@ -61,21 +60,20 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     private readonly SettingsWrites _settingsWrites = new();
     private VoiceFillerAudio FillerAudio => _fillerAudio ??= new(_runtime.Paths.Root, _settingsWrites);
     private Task PendingSettingsWork => Task.WhenAll(_providerSession.Pending, _settingsWrites.CloseAsync());
-    private void StopToolSettings() => _shellSettings?.Close();
+    private void StopSettings()
+    {
+        _settingsNavigation?.Close();
+        _shellSettings?.Close();
+    }
     private string _settingsDestination = "";
     private IInputElement? _settingsFocusReturn;
     private InstructionSettings? _instructions;
     private bool InstructionBusy => _instructions?.Busy == true;
-    private const string DocumentIcon = RoundedIcons.Description;
-    private const string SkillIcon = RoundedIcons.Extension;
     private const string ContentIcon = RoundedIcons.Storage;
     private const string ImportIcon = RoundedIcons.Download;
     private const string ExportIcon = RoundedIcons.Upload;
 
     private DesktopSettingsShell? _settingsShell;
-
-    private const string ProviderIcon = RoundedIcons.Api;
-    private const string ModelIcon = RoundedIcons.Layers;
 
     internal void ShowSettings() => OpenSection(false);
 
@@ -87,10 +85,10 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     private void OpenSection(bool tasks, string? initial = null, bool preserveFocus = false)
     {
-        if (_settingsNavigation is not null || _pageDialog is not null || _attachmentViewer is not null || _moreMenu is not null) return;
+        if (_closingRuntime || _windowClosed || _settingsNavigation is not null || _pageDialog is not null || _attachmentViewer is not null || _moreMenu is not null) return;
         StopVoiceSession();
         if (!preserveFocus) _settingsFocusReturn = FocusManager?.GetFocusedElement();
-        _settingsShell = new DesktopSettingsShell(() => ReducedMotion, CloseSettings, tasks ? [] : SettingsCategories(),
+        _settingsShell = new DesktopSettingsShell(() => ReducedMotion, CloseSettings, NavigateSettings, tasks,
             ClientSize.Width, SettingsLayoutChanged) { ZIndex = 15 };
         _settingsNavigation = _settingsShell.Navigation;
         Grid.SetRow(_settingsShell, 1);
@@ -107,68 +105,6 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else ShowSettingsOverview();
         FadeSettingsShell(_settingsShell, 0, 1);
     }
-
-    private System.Collections.Generic.IReadOnlyList<DesktopSettingsCategory> SettingsCategories() =>
-    [
-        new("provider", "Providers", "Services", ProviderIcon, () => NavigateSettings("provider"),
-            "API keys, base URL, and provider selection"),
-        new("models", "Models", "Services", ModelIcon, () => NavigateSettings("models"),
-            "Enable, disable, and configure AI models"),
-        new("prompts", "System Prompts", "Responses", PromptGeometry, () => NavigateSettings("prompts"),
-            "Create and manage system instructions"),
-        new("generation", "Generation", "Responses", GenerationSettingsIcon, () => NavigateSettings("generation"),
-            "LLM parameters"),
-        new("context", "Context", "Responses", RoundedIcons.Memory, () => NavigateSettings("context"),
-            "Context management"),
-        new("titlegen", "Title Generation", "Responses", RoundedIcons.Edit, () => NavigateSettings("titlegen"),
-            "Auto-generate conversation titles"),
-        new("notifications", "Notifications", "Responses", RoundedIcons.Notifications, () => NavigateSettings("notifications"),
-            "Local chats and tasks"),
-        new("transcription", "Image Transcription", "Multimodal", ImageSearchPath, () => NavigateSettings("transcription"),
-            "Use a vision model to describe images for non-vision models"),
-        new("imagegen", "Image Generation", "Multimodal", AddPhotoAlternateIcon, () => NavigateSettings("imagegen"),
-            "Generate images from a text prompt"),
-        new("voice", "Voice", "Multimodal", SettingsSymbols.Voice, () => NavigateSettings("voice"),
-            "Speech input and read aloud"),
-        new("websearch", "Web Search", "Tools", RoundedIcons.Language, () => NavigateSettings("websearch"),
-            "Configure web search tool for all providers"),
-        new("search", "Conversation Search", "Tools", RoundedIcons.Search, () => NavigateSettings("search"),
-            "Access to conversation history and search method"),
-        new("shell", "Shell", "Tools", RoundedIcons.Terminal, () => NavigateSettings("shell"),
-            "Remote shell command execution"),
-        new("mcp", "MCP", "Tools", WebChatIcons.Mcp, () => NavigateSettings("mcp"),
-            "Connect external tool servers"),
-        new("automation", "Automation", "Tools", RoundedIcons.Repeat, () => NavigateSettings("automation"),
-            "Tasks, loops, and scheduling precision"),
-        new("plan", "Plan", "Tools", PlanChecklistPath, () => NavigateSettings("plan"),
-            "Manage the conversation goal and checklist"),
-        new("subagent", "Subagents", "Tools", AgentTree, () => NavigateSettings("subagent"),
-            "Delegate work to isolated conversations"),
-        new("interaction", "Interaction", "Tools", RoundedIcons.QuestionAnswer, () => NavigateSettings("interaction"),
-            "Questions the assistant asks you"),
-        new("proxy", "Proxy", "Network", ProxyIcons.Lan, () => NavigateSettings("proxy"),
-            "Route network traffic through an HTTP or SOCKS proxy"),
-        new("webui", "WebUI", "Network", SettingsSymbols.Web, () => NavigateSettings("webui"),
-            "Control Agora from a browser"),
-        new("remote", "Remote", "Devices", ShellDeviceIcons.Devices, () => NavigateSettings("remote"),
-            "Manage Filo and connect to desktop sessions"),
-        new("sync", "Device Sync", "Devices", SettingsSymbols.SyncDesktop, () => NavigateSettings("sync"),
-            "Share selected chats between your devices"),
-        new("memory", "Memory", "Memory & Data", DocumentIcon, () => NavigateSettings("memory"),
-            "Active memory and saved files"),
-        new("skills", "Skills", "Memory & Data", SkillIcon, () => NavigateSettings("skills"),
-            "Saved instruction files available to the model"),
-        new("data", "Data Control", "Memory & Data", ContentIcon, () => NavigateSettings("data"),
-            "Export or import your data"),
-        new("usage", "Usage", "Memory & Data", SettingsSymbols.BarChart, () => NavigateSettings("usage"),
-            "Token and request activity"),
-        new("appearance", "Appearance", "Appearance & Language", RoundedIcons.Palette, () => NavigateSettings("appearance"),
-            "Theme, color scheme, and dynamic color"),
-        new("language", "Language", "Appearance & Language", RoundedIcons.Translate, () => NavigateSettings("language"),
-            "Change the app display language"),
-        new("about", "About", "About", RoundedIcons.Info, () => NavigateSettings("about"),
-            "App info, links, and rate the app")
-    ];
 
     private void ShowSettingsOverview()
     {
@@ -203,7 +139,11 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             _settingsPage.TwoPane = wide;
         }
         // Hiding the pane or its back button can drop focus during layout.
-        Dispatcher.UIThread.Post(RestoreSettingsFocus, DispatcherPriority.Loaded);
+        var shell = _settingsShell;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_settingsShell == shell && !shell.Navigation.IsClosing) RestoreSettingsFocus();
+        }, DispatcherPriority.Loaded);
     }
 
     private void RestoreSettingsFocus()
@@ -228,8 +168,8 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         _instructions = null;
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
-        string heading = destination == "tasks" ? "Tasks" : SettingsCategories().First(item => item.Key == destination).Title;
-        _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion,
+        var category = destination == "tasks" ? null : DesktopSettingsCategory.Get(destination);
+        _settingsPage = new DesktopSettingsPage(UiText.Get(category?.Title ?? "Tasks"), BackFromSettingsCategory, () => ReducedMotion,
             contentWidth: _settingsShell?.ContentWidth ?? 840)
             { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
         if (destination == "provider") _providerSession.Catalog.Open(_settingsPage);
@@ -268,13 +208,9 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else if (destination == "remote")
             (_remoteSettings ??= new RemoteSettings(RemoteServiceManager ?? new FiloManager(_runtime), this)).Open(_settingsPage);
         else if (destination == "usage") new UsageSettings(_runtime.Usage, _runtime.ReadModelNames, this).Render(_settingsPage);
-        else RenderDataSettings();
-        Documentation.Attach(_settingsPage, destination switch
-        {
-            "models" or "generation" or "context" or "transcription" or "automation" or "skills" or "appearance" or "memory" => destination,
-            "data" => "import-export", "titlegen" => "title-generation", "imagegen" => "image-generation",
-            "websearch" => "web-search", "proxy" or "search" => destination, _ => null
-        });
+        else if (destination == "data") RenderDataSettings();
+        else throw new ArgumentOutOfRangeException(nameof(destination));
+        Documentation.Attach(_settingsPage, category?.Documentation);
         _settingsNavigation.Navigate(_settingsPage, RestoreSettingsFocus);
     }
 

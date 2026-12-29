@@ -21,17 +21,17 @@ public sealed class DesktopSettingsShell : Grid
     private readonly Border pane;
     private readonly Dictionary<string, Button> items = new();
     private readonly Func<bool> reduced;
+    private readonly Action<string> navigate;
     private string selected = "";
     internal double ContentWidth => selected == "remote" ? 1000 : 840;
 
-    public DesktopSettingsShell(Func<bool> reduced, Action close, IReadOnlyList<DesktopSettingsCategory> categories,
+    internal DesktopSettingsShell(Func<bool> reduced, Action close, Action<string> navigate, bool tasks,
         double width, Action<bool> layoutChanged)
     {
         this.reduced = reduced;
-        categories = categories.Select(item => item with
-        {
-            Title = UiText.Get(item.Title), Description = UiText.Get(item.Description), Group = UiText.Get(item.Group)
-        }).ToArray();
+        this.navigate = navigate;
+        DesktopSettingsCategory[] categories = tasks ? [] :
+            DesktopSettingsCategory.All.Select(item => item.Localize()).ToArray();
         ColumnDefinitions = new ColumnDefinitions("400,*");
         Name = "SettingsShell";
         this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
@@ -55,15 +55,18 @@ public sealed class DesktopSettingsShell : Grid
         foreach (var group in categories.GroupBy(category => category.Group))
         {
             var rows = group.Select(category => DesktopSettingsPage.Row("SettingsHome" + category.Key,
-                category.Title, category.Description, category.Icon, category.Select));
+                category.Title, category.Description, category.Icon, () =>
+                {
+                    if (!IsWide && Navigation.IsCurrent(Overview)) navigate(category.Key);
+                }));
             Overview.Body.Children.Add(DesktopSettingsPage.Group(group.Key, rows.ToArray()));
         }
 
-        SetLayout(categories.Count > 0 && width >= 840);
-        if (categories.Count == 0) return;
+        SetLayout(!tasks && width >= 840);
+        if (tasks) return;
         SizeChanged += (_, e) =>
         {
-            if (e.NewSize.Width <= 0 || (e.NewSize.Width >= 840) == IsWide) return;
+            if (Navigation.IsClosing || e.NewSize.Width <= 0 || (e.NewSize.Width >= 840) == IsWide) return;
             SetLayout(e.NewSize.Width >= 840);
             layoutChanged(IsWide);
         };
@@ -90,7 +93,10 @@ public sealed class DesktopSettingsShell : Grid
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(16, 12, 20, 12)
         };
-        BackButton = MaterialControls.BackButton("SettingsNavBack", close);
+        BackButton = MaterialControls.BackButton("SettingsNavBack", () =>
+        {
+            if (IsWide && !Navigation.IsClosing) close();
+        });
         header.Children.Add(BackButton);
         var title = new TextBlock { Text = UiText.Get("Settings"), FontSize = 24, LineHeight = 32, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
         title.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
@@ -160,7 +166,10 @@ public sealed class DesktopSettingsShell : Grid
             Classes = { "settingsNav" }
         };
         AutomationProperties.SetName(button, category.Title);
-        button.Click += (_, _) => category.Select();
+        button.Click += (_, _) =>
+        {
+            if (IsWide && !Navigation.IsClosing) navigate(category.Key);
+        };
         items[category.Key] = button;
         Transitions Fade(AvaloniaProperty property) => reduced() ? new Transitions() :
             new Transitions { new BrushTransition { Property = property, Duration = TimeSpan.FromMilliseconds(250),
@@ -183,7 +192,7 @@ public sealed class DesktopSettingsShell : Grid
             current.Classes.Add("selected");
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (IsWide && selected == key) current.BringIntoView();
+                if (IsWide && !Navigation.IsClosing && selected == key) current.BringIntoView();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
         }
     }
@@ -194,5 +203,3 @@ public sealed class DesktopSettingsShell : Grid
         else BackButton.Focus();
     }
 }
-
-public sealed record DesktopSettingsCategory(string Key, string Title, string Group, string Icon, Action Select, string Description = "");

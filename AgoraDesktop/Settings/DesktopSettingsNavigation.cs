@@ -15,6 +15,7 @@ public sealed class DesktopSettingsNavigation : Panel
     private Action? completed;
     public bool IsTransitioning => fade.IsRunning;
     internal bool IsClosing { get; private set; }
+    internal bool IsCurrent(DesktopSettingsPage page) => ReferenceEquals(target, page);
 
     public DesktopSettingsNavigation()
     {

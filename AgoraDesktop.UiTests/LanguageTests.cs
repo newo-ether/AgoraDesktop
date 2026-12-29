@@ -4,6 +4,7 @@ using Agora.Providers;
 using Agora.Storage;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop.UiTests;
@@ -105,10 +106,19 @@ internal sealed partial class WindowTests
         string nav = narrow ? "SettingsHome" : "SettingsNav";
         bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
         await UntilAsync(() => Ready() && Lookup<Button>(nav + "language") is { IsEffectivelyVisible: true }, "language entry");
+        var previousShell = Find<DesktopSettingsShell>("SettingsShell");
+        var previousProvider = Find<Button>(nav + "provider");
+        var previousBack = Find<Button>("SettingsBack");
         Click(nav + "language");
         string choice = "LanguageChoice_" + code;
+        previousBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (narrow) previousProvider.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!previousShell.Navigation.IsClosing && previousShell.Navigation.Children.OfType<DesktopSettingsPage>()
+            .Any(page => page.ScrollKey == "language" && ((ISettingsSurface)window).IsCurrent(page)),
+            "Back and overview clicks from the fading page cannot close or replace the language page");
         await UntilAsync(() => Ready() && Lookup<RadioButton>(choice) is { IsLoaded: true }, "language choices");
         var option = Find<RadioButton>(choice);
+        var oldPageBack = Find<Button>("SettingsBack");
         var stale = Find<RadioButton>("LanguageChoice_en");
         option.BringIntoView();
         Click(choice);
@@ -116,9 +126,15 @@ internal sealed partial class WindowTests
             !ReferenceEquals(option, current), "selected language shown after the settings page rebuilds");
         Check(runtime.Settings.Read().Element.GetProperty("appLanguage").GetString() == code &&
             UiText.Get("Providers") == providers, $"Changing to {code} applies immediately");
-        stale.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        stale.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(runtime.Settings.Read().Element.GetProperty("appLanguage").GetString() == code && UiText.Selection == code,
             "A detached language choice cannot replace the new locale or rebuild the current settings page");
+        var currentPage = Find<RadioButton>(choice).GetVisualAncestors().OfType<DesktopSettingsPage>().Single();
+        oldPageBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        previousProvider.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        previousShell.BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!previousShell.IsLoaded && ((ISettingsSurface)window).IsCurrent(currentPage),
+            "Rebuilding for a new language retires the prior page, navigation rows and shell close action");
         await Snapshot("languages-" + code);
         if (narrow) Click("SettingsBack");
         await UntilAsync(() => Ready() && Lookup<Button>(nav + "provider") is { IsEffectivelyVisible: true }, "providers entry");

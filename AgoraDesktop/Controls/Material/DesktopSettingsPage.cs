@@ -43,7 +43,12 @@ public sealed class DesktopSettingsPage : Grid
         titleLayer.Children.Add(Heading);
         Children.Add(titleLayer);
         var actions = new Grid { MaxWidth = contentWidth, HorizontalAlignment = HorizontalAlignment.Stretch, Height = 64, VerticalAlignment = VerticalAlignment.Top };
-        Back = MaterialControls.BackButton("SettingsBack", back);
+        Back = MaterialControls.BackButton("SettingsBack", () =>
+        {
+            // Escape also uses this button in wide mode, where it is hidden.
+            // An outgoing page stays mounted during the fade but no longer owns Back.
+            if (Parent is DesktopSettingsNavigation navigation && navigation.IsCurrent(this)) back();
+        });
         Back.Margin = new Thickness(16, 12, 0, 12);
         Back.HorizontalAlignment = HorizontalAlignment.Left;
         actions.Children.Add(Back); actions.Children.Add(HeaderActions); Children.Add(actions);

@@ -53,7 +53,7 @@ public partial class MainWindow
         UpdateChatTitle();
         UpdateLoopCountdown();
         RefreshChatModel(_presentedModel);
-        _settingsNavigation?.Cancel();
+        _settingsNavigation?.Close();
         UnmountSettings(_settingsShell);
         OpenSection(false, "language", preserveFocus: true);
         var current = _settingsPage;

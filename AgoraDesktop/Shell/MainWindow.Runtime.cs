@@ -325,7 +325,7 @@ public partial class MainWindow
         _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
         _runtime.Questions.Changed -= ShellInteractionChanged;
         _providerSession.Dispose();
-        StopToolSettings();
+        StopSettings();
     }
 
     private async Task DrainRuntimeAsync(TaskCompletionSource completion)
