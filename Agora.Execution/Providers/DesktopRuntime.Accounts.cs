@@ -4,8 +4,7 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
-    private readonly object accountGate = new();
-    private readonly Dictionary<string, (CancellationTokenSource Stop, Task Running)> accountActions = new(StringComparer.Ordinal);
+    private readonly AccountActions accountActions = new();
     private ChatGptAccount chatGptAccount = null!;
     private DeepSeekAccount deepSeekAccount = null!;
     private OpenCodeAccount openCodeAccount = null!;
@@ -47,12 +46,10 @@ public sealed partial class DesktopRuntime
     {
         account.StateChanged += state =>
         {
-            if (Volatile.Read(ref exiting) == 0)
-            {
-                try { RefreshProviderBindings(); }
-                catch (Exception) { }
-            }
-            AccountStateChanged?.Invoke(account.ProviderName, state);
+            if (Volatile.Read(ref exiting) != 0 || !ReferenceEquals(account, GetAccount(account.ProviderName))) return;
+            try { RefreshProviderBindings(); }
+            catch (Exception error) { AccountActions.Report("binding refresh", error); }
+            if (Volatile.Read(ref exiting) == 0) AccountStateChanged?.Invoke(account.ProviderName, state);
         };
     }
 
@@ -82,92 +79,19 @@ public sealed partial class DesktopRuntime
     public void StartAccountSignIn(string providerName)
     {
         var account = GetAccount(providerName);
-        if (account is null) return;
+        if (account is null || Volatile.Read(ref exiting) != 0) return;
         EnsureBuiltInProviderListed(providerName);
-        LaunchAccountAction(providerName, token => account.SignInAsync(token));
+        _ = accountActions.Start(providerName, account.SignInAsync);
     }
 
     public void StartAccountSignOut(string providerName)
     {
         var account = GetAccount(providerName);
-        if (account is null) return;
-        LaunchAccountAction(providerName, token => account.SignOutAsync(token));
+        if (account is null || Volatile.Read(ref exiting) != 0) return;
+        _ = accountActions.Start(providerName, account.SignOutAsync);
     }
 
-    public void CancelAccountAction(string providerName)
-    {
-        CancellationTokenSource? previous;
-        lock (accountGate)
-        {
-            if (!accountActions.Remove(providerName, out var entry)) return;
-            previous = entry.Stop;
-        }
-        try { previous.Cancel(); }
-        catch (ObjectDisposedException) { }
-    }
-
-    private void LaunchAccountAction(string providerName, Func<CancellationToken, Task> action)
-    {
-        var next = new CancellationTokenSource();
-        CancellationTokenSource? previous = null;
-        Task? previousTask = null;
-        lock (accountGate)
-        {
-            if (accountActions.TryGetValue(providerName, out var existing))
-            {
-                previous = existing.Stop;
-                previousTask = existing.Running;
-            }
-            Task running = RunAsync();
-            accountActions[providerName] = (next, running);
-        }
-        try { previous?.Cancel(); }
-        catch (ObjectDisposedException) { }
-
-        async Task RunAsync()
-        {
-            try
-            {
-                if (previousTask is not null)
-                {
-                    try { await previousTask.ConfigureAwait(false); }
-                    catch (Exception) { }
-                }
-                await action(next.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception) { }
-            finally
-            {
-                lock (accountGate)
-                {
-                    if (accountActions.TryGetValue(providerName, out var current) && ReferenceEquals(current.Stop, next))
-                        accountActions.Remove(providerName);
-                }
-                next.Dispose();
-            }
-        }
-    }
-
-    private async Task StopAccountsAsync()
-    {
-        (CancellationTokenSource Stop, Task Running)[] pending;
-        lock (accountGate)
-        {
-            pending = [.. accountActions.Values];
-            accountActions.Clear();
-        }
-        foreach (var (stop, _) in pending)
-        {
-            try { stop.Cancel(); }
-            catch (ObjectDisposedException) { }
-        }
-        foreach (var (_, running) in pending)
-        {
-            try { await running.ConfigureAwait(false); }
-            catch (Exception) { }
-        }
-    }
+    public void CancelAccountAction(string providerName) => accountActions.Cancel(providerName);
 
     private async Task<IReadOnlyDictionary<string, string>> ResolveAccountHeadersAsync(string providerName, CancellationToken cancellationToken)
     {

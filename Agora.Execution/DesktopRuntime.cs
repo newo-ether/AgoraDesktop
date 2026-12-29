@@ -228,40 +228,48 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        lock (disposalGate) return new ValueTask(disposal ??= CloseAsync());
+        TaskCompletionSource completion;
+        lock (disposalGate)
+        {
+            if (disposal is not null) return new(disposal);
+            completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            disposal = completion.Task;
+            Interlocked.Exchange(ref exiting, 1);
+        }
+        _ = CloseAsync(completion);
+        return new(completion.Task);
     }
+
     private int exiting;
-    private async Task CloseAsync()
+
+    private async Task CloseAsync(TaskCompletionSource completion)
     {
-        Interlocked.Exchange(ref exiting, 1);
-        try
+        // Drain in dependency order, even when one service cannot flush its last write.
+        List<Exception> failures = [];
+        async Task Drain(Func<Task> close)
         {
-            await StopWebUiAsync().ConfigureAwait(false);
-            await MarkdownMedia.DisposeAsync().ConfigureAwait(false);
-            await StopAccountsAsync().ConfigureAwait(false);
-            await StopBackupAsync().ConfigureAwait(false);
-            await StopComposerImportsAsync().ConfigureAwait(false);
-            await StopAutomationPumpAsync().ConfigureAwait(false);
-            try { await Host.DisposeAsync().ConfigureAwait(false); }
-            finally
-            {
-                try { await AwaitAutomationAsync().ConfigureAwait(false); }
-                finally
-                {
-                    try { await ShellJobs.DisposeAsync().ConfigureAwait(false); }
-                    finally { await Mcp.DisposeAsync().ConfigureAwait(false); }
-                }
-            }
+            try { await close().ConfigureAwait(false); }
+            catch (Exception failure) { failures.Add(failure); }
         }
-        finally
-        {
-            try { await DraftWriter.CloseAsync().ConfigureAwait(false); }
-            finally
-            {
-                await Usage.DisposeAsync().ConfigureAwait(false);
-                if (ownsHttp) http.Dispose();
-                Store.Dispose();
-            }
-        }
+
+        var accounts = accountActions.CloseAsync();
+        await Drain(StopWebUiAsync).ConfigureAwait(false);
+        await Drain(async () => await MarkdownMedia.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        await Drain(() => accounts).ConfigureAwait(false);
+        await Drain(StopBackupAsync).ConfigureAwait(false);
+        await Drain(StopComposerImportsAsync).ConfigureAwait(false);
+        await Drain(StopAutomationPumpAsync).ConfigureAwait(false);
+        await Drain(async () => await Host.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        await Drain(AwaitAutomationAsync).ConfigureAwait(false);
+        await Drain(async () => await ShellJobs.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        await Drain(async () => await Mcp.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        await Drain(DraftWriter.CloseAsync).ConfigureAwait(false);
+        await Drain(async () => await Usage.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        try { if (ownsHttp) http.Dispose(); }
+        catch (Exception error) { failures.Add(error); }
+        try { Store.Dispose(); }
+        catch (Exception error) { failures.Add(error); }
+        if (failures.Count == 0) completion.TrySetResult();
+        else completion.TrySetException(failures);
     }
 }
