@@ -28,13 +28,13 @@ public partial class MainWindow
 
     private async Task RunBranchReplacementAsync(StoredMessage source, string? edited, OpenAiChatConfiguration configuration)
     {
-        if (_windowClosed || _closingRuntime || _graph is not { } graph || !MessageCommandsEnabled(source)) return;
-        var path = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToList();
-        int sourceIndex = path.FindIndex(row => row == source);
+        if (_windowClosed || _closingRuntime || _path is not { } displayed || !MessageCommandsEnabled(source)) return;
+        var path = displayed.Visible.ToArray();
+        int sourceIndex = Array.FindIndex(path, row => row == source);
         if (sourceIndex < 0) return;
         bool editing = edited != null;
         // A regeneration can replace several assistant/tool rows in one turn.
-        int anchor = editing || sourceIndex == 0 ? -1 : path.FindLastIndex(sourceIndex - 1, row =>
+        int anchor = editing || sourceIndex == 0 ? -1 : Array.FindLastIndex(path, sourceIndex - 1, row =>
             row.Role == StoredMessageRole.User);
         string? target = anchor >= 0 ? path[anchor].Id : null;
         int outgoingIndex = editing ? sourceIndex + 1 : anchor >= 0 ? anchor + 1 : sourceIndex;
@@ -60,7 +60,7 @@ public partial class MainWindow
                     ? scroll.ScrollBranchAsync(targetRow.Control) : null;
                 await visual.FadeAsync(this, false, ReducedMotion, display.Token);
                 if (!Current()) return;
-                change = await Task.Run(() => _runtime.ReplaceBranchAsync(graph, source, edited, configuration));
+                change = await Task.Run(() => _runtime.Branches.ReplaceAsync(displayed.Graph, source, edited, configuration));
                 if (!Current()) return;
                 if (change is null) { Notice(UiText.Get("This conversation is busy.")); return; }
                 await change.WaitForAdmissionAsync(display.Token);
@@ -103,7 +103,7 @@ public partial class MainWindow
                             visual.Release();
                             UpdateCommands();
                             ReconcileMessageRows();
-                            ResumeBranchReloads();
+                            _presentation.Resume();
                         }
                     }
                     await NextBranchLayoutAsync();

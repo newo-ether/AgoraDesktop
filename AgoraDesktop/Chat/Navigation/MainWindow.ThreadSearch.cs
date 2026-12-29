@@ -56,7 +56,7 @@ public partial class MainWindow
 
     private async void QueueThreadSearch()
     {
-        if (_threadSearch is not { } search || _graph is not { } graph) return;
+        if (_threadSearch is not { } search || _path is not { } path) return;
         long revision = ++_threadRevision;
         string query = search.Field.Text ?? "";
         _threadMatches = []; _threadMatch = -1; search.SetCount(-1, 0, !string.IsNullOrWhiteSpace(query));
@@ -65,10 +65,10 @@ public partial class MainWindow
         try
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var matches = await Task.Run(() => ConversationSearchIndex.Find(graph, query));
-            if (_threadSearch != search || revision != _threadRevision || graph.Conversation.Id != _conversationId) return;
+            var matches = await Task.Run(() => ConversationSearchIndex.Find(path.Selected, query));
+            if (_threadSearch != search || revision != _threadRevision || path.Graph.Conversation.Id != _conversationId) return;
             _threadMatches = matches;
-            _threadSearchSignature = SearchSignature(graph);
+            _threadSearchSignature = SearchSignature(path);
             if (matches.Count == 0) { search.SetCount(-1, 0); return; }
             int nearest = NearestThreadMatch();
             _threadMatch = nearest; search.SetCount(nearest, matches.Count); PaintThreadSearch();
@@ -81,14 +81,14 @@ public partial class MainWindow
         }
     }
 
-    private static string SearchSignature(DurableGraphSnapshot graph) => string.Join("\n", Agora.Execution.DesktopRuntime.SelectedMessages(graph)
+    private static string SearchSignature(Agora.Execution.ChatPath path) => string.Join("\n", path.Selected
         .Select(row => row.Id + ":" + (row.Role == StoredMessageRole.Model ? ConversationSearchIndex.AnswerSource(row) : StringValue(row.Payload.Element, "text"))));
 
     private void RefreshThreadSearch()
     {
         if (_threadSearch is null) return;
         PaintThreadSearch();
-        if (_graph is { } graph && SearchSignature(graph) != _threadSearchSignature) QueueThreadSearch();
+        if (_path is { } path && SearchSignature(path) != _threadSearchSignature) QueueThreadSearch();
     }
 
     private int NearestThreadMatch()
@@ -100,11 +100,11 @@ public partial class MainWindow
             .OrderBy(value => Math.Abs(value.Bounds!.Value.Center.Y - center)).FirstOrDefault((null, -1));
         if (visible.Index >= 0) return visible.Index;
         // Logical distance remains meaningful across unloaded gaps and page boundaries.
-        if (_graph is null) return 0;
+        if (_path is null) return 0;
         var nearest = MessageColumn.Children.OfType<WebMessageEntrance>()
             .MinBy(row => Math.Abs((row.TranslatePoint(default, MessageScroll)?.Y ?? 0) + row.Bounds.Height / 2 - center));
         if (nearest?.Tag is not string id) return 0;
-        var indices = Agora.Execution.DesktopRuntime.SelectedMessages(_graph)
+        var indices = _path.Selected
             .Select((row, index) => (row.Id, index)).ToDictionary(pair => pair.Id, pair => pair.index);
         int anchor = indices.GetValueOrDefault(id);
         return _threadMatches.Select((match, index) => (Index: index, Distance: Math.Abs(indices.GetValueOrDefault(match.MessageId) - anchor)))

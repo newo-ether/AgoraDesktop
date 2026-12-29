@@ -7,6 +7,12 @@ namespace AgoraDesktop;
 // Long client lists and smaller windows keep their title and actions in reach.
 internal sealed class FiloSettingsDialog : WebPageDialog
 {
+    internal static TextBlock Description(string message) => new()
+    {
+        Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20,
+        Margin = new Thickness(0, 0, 0, 8)
+    };
+
     internal FiloSettingsDialog(string title, bool reduced, double width) : base(title, reduced)
     {
         PreferredWidth = width;

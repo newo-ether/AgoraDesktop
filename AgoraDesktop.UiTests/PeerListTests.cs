@@ -299,6 +299,13 @@ internal sealed partial class WindowTests
             "Empty trash removes its section without a deleted placeholder while offline");
         Check(provider.Requests == 0, "Sync list made no model requests");
         await WebUiPasswordAsync(narrow);
+        var detachedPassword = Find<Button>("WebUiPassword");
+        var detachedHttps = Find<Button>("WebUiHttps");
+        var https = runtime.WebUi.Https;
+        library.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        Check(Lookup<Button>("ConfirmShellDialog") == null && grants.Controls(pair)[1].Length == 0,
+            "Old library row cannot reopen consent after leaving sync");
         filter.Text = "detached filter";
         await UntilAsync(() => !Find<DesktopSettingsNavigation>("SettingsNavigation").IsTransitioning, "WebUI page settled");
         if (narrow) Click("SettingsBack");
@@ -307,6 +314,11 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Lookup<TextBox>("PeerFilter") is { IsLoaded: true }, "Reopened sync filter");
         Check(string.IsNullOrEmpty(Find<TextBox>("PeerFilter").Text), "Detached search cannot change the reopened sync page");
         await UntilAsync(() => Lookup<Button>("PeerShare0") is { IsLoaded: true }, "Reopened sync catalog populated");
+        await UntilAsync(() => !detachedPassword.IsLoaded && !detachedHttps.IsLoaded, "Old WebUI controls unloaded");
+        detachedPassword.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        detachedHttps.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Lookup<WebPageDialog>("PageDialogLayer") == null && runtime.WebUi.Https == https,
+            "Unloaded WebUI controls cannot open dialogs or change HTTPS from sync");
         Click("LibraryRow2");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Consent pending at shutdown");
         if (!narrow) Click("ConfirmShellDialog");

@@ -19,8 +19,8 @@ public partial class MainWindow
 
         StoredMessage[] Branch()
         {
-            if (_graph == null || _conversationId != conversation) return [];
-            var path = DesktopRuntime.SelectedMessages(_graph).ToArray();
+            if (_path == null || _conversationId != conversation) return [];
+            var path = _path.Selected.ToArray();
             int index = Array.FindIndex(path, item => item.Id == messageId);
             return index < 0 ? [] : path[..(index + 1)];
         }

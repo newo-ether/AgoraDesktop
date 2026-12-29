@@ -17,7 +17,6 @@ namespace AgoraDesktop;
 public partial class MainWindow
 {
     private readonly Dictionary<string, Border> _conversationHeadings = new();
-    private IReadOnlySet<string> _generatingConversations = new HashSet<string>();
 
     private static bool IsPinned(StoredConversation conversation) => conversation.Payload.Element.TryGetProperty("isPinned", out var pinned) &&
         pinned.ValueKind == System.Text.Json.JsonValueKind.True;
@@ -34,8 +33,8 @@ public partial class MainWindow
         }
         _drawerHistoryStop?.Cancel();
         _drawerHistoryStop = null;
-        var pinned = _conversations.Where(IsPinned).ToArray();
-        var ordinary = _conversations.Where(value => !IsPinned(value)).ToArray();
+        var pinned = _catalog.Chats.Where(IsPinned).ToArray();
+        var ordinary = _catalog.Chats.Where(value => !IsPinned(value)).ToArray();
         void Heading(string title)
         {
             if (!_conversationHeadings.TryGetValue(title, out var heading))
@@ -57,8 +56,8 @@ public partial class MainWindow
             {
                 string id = item.Id;
                 var row = new WebConversationRow(id,
-                    () => { if (_conversations.FirstOrDefault(value => value.Id == id) is { } current) SelectConversation(current); },
-                    anchor => { if (_conversations.FirstOrDefault(value => value.Id == id) is { } current) OpenConversationMenu(current, anchor); },
+                    () => { if (_catalog.Find(id) is { } current) SelectConversation(current); },
+                    anchor => { if (_catalog.Find(id) is { } current) OpenConversationMenu(current, anchor); },
                     ReducedMotion);
                 return row;
             }));
@@ -73,10 +72,9 @@ public partial class MainWindow
     {
         ConversationList.SetViewport(Math.Max(0, DrawerScroll.Offset.Y - ConversationList.Bounds.Y), DrawerScroll.Viewport.Height);
         foreach (var row in ConversationList.Children.OfType<WebConversationRow>())
-            if (_conversations.FirstOrDefault(value => value.Id == (string?)row.Tag) is { } conversation)
+            if (_catalog.Find(row.Tag as string) is { } conversation)
                 row.Update(conversation.Title, conversation.Id == (_agentParent ?? _conversationId),
-                    _generatingConversations.Contains(conversation.Id) || _agentChats.Any(child =>
-                        SqliteConversationStore.AgentParent(child) == conversation.Id && _generatingConversations.Contains(child.Id)), conversation.HasUnreadGeneration,
+                    _catalog.FamilyActive(conversation.Id), conversation.HasUnreadGeneration,
                     _runtime.ShellConfirmation.Pending?.ConversationId == conversation.Id ? UiText.Get("Approval") :
                     _runtime.Questions.Requests.Any(q => q.ConversationId == conversation.Id) ? UiText.Get("Ask User") : null);
         UpdateDrawerSyncLabels();
@@ -86,7 +84,7 @@ public partial class MainWindow
     private void NavigateDrawer(object? sender, KeyEventArgs e)
     {
         if (!string.IsNullOrWhiteSpace(ConversationSearch.Text) || e.Key is not (Key.Home or Key.End or Key.Up or Key.Down)) return;
-        var rows = _conversations.Where(IsPinned).Concat(_conversations.Where(value => !IsPinned(value))).ToArray();
+        var rows = _catalog.Chats.Where(IsPinned).Concat(_catalog.Chats.Where(value => !IsPinned(value))).ToArray();
         var focused = e.Source as WebConversationRow ?? (e.Source as Visual)?.GetVisualAncestors().OfType<WebConversationRow>().FirstOrDefault();
         int current = Array.FindIndex(rows, row => row.Id == (string?)focused?.Tag);
         int target = e.Key == Key.Home ? 0 : e.Key == Key.End ? rows.Length - 1 : current + (e.Key == Key.Up ? -1 : 1);
@@ -126,7 +124,7 @@ public partial class MainWindow
                 async () => await GenerateDrawerTitleAsync(conversation.Id), enabled),
             .. SyncMenuEntries(conversation, enabled, drawer: true),
             new("RenameConversation", UiText.Get("Rename"), EditGeometry, async () => await RenameConversationAsync(conversation), enabled),
-            new("DeleteConversation", ChatDeleteLabel(conversation.Id), DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_generatingConversations.Contains(conversation.Id), true)
+            new("DeleteConversation", ChatDeleteLabel(conversation.Id), DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_catalog.Generating.Contains(conversation.Id), true)
         ]);
     }
 

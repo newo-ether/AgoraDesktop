@@ -143,10 +143,8 @@ public partial class MainWindow
 
     private string? CoverLastUserId()
     {
-        if (_graph is not { } graph) return null;
-        return DesktopRuntime.SelectedMessages(graph)
-            .LastOrDefault(row => row.Role == StoredMessageRole.User &&
-                DesktopRuntime.IsVisibleMessage(row) && !row.Id.StartsWith("compact_", StringComparison.Ordinal))?.Id;
+        return _path?.Visible.LastOrDefault(row => row.Role == StoredMessageRole.User &&
+            !row.Id.StartsWith("compact_", StringComparison.Ordinal))?.Id;
     }
 
     // Mirrors the visible-items part of Compose's layout signature: the rows intersecting the
@@ -187,9 +185,10 @@ public partial class MainWindow
         catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not open conversation"), error.GetType().Name)); }
     }
 
-    private async Task SwitchBranchAsync(StoredMessage row, StoredMessage anchor, string destination, DurableGraphSnapshot graph)
+    private async Task SwitchBranchAsync(StoredMessage row, StoredMessage anchor, string destination)
     {
-        if (!MessageMutationAllowed(row)) return;
+        if (!MessageMutationAllowed(row) || _path is not { } path || path.ActionAnchor(row) != anchor) return;
+        var graph = path.Graph;
         var epoch = _selectionEpoch;
         try
         {
@@ -199,7 +198,7 @@ public partial class MainWindow
                 _messageScrollMotion?.Release();
                 _switchDestination = destination;
                 _pageAnchorRoom.Height = 0;
-                await _runtime.SelectBranchAsync(row.ConversationId, anchor, destination, graph.MessageSelections);
+                await _runtime.Branches.SelectAsync(row.ConversationId, anchor, destination, graph.MessageSelections);
                 if (!CurrentPage(row.ConversationId, epoch)) return;
                 await ReloadAsync();
                 if (!CurrentPage(row.ConversationId, epoch)) return;

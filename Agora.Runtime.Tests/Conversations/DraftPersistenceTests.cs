@@ -77,7 +77,7 @@ public sealed class DraftPersistenceTests
         if (branch)
         {
             var graph = runtime.Store.ReadSnapshot(chat.Id)!;
-            Assert.True(await runtime.DeleteBranchAsync(chat.Id, graph.Messages.Single(m => m.ParentId is null), graph.MessageSelections, Token));
+            Assert.True(await runtime.Branches.DeleteAsync(chat.Id, graph.Messages.Single(m => m.ParentId is null), graph.MessageSelections, Token));
         }
         else await runtime.DeleteConversationTreeAsync(chat);
         Assert.Empty(automation.History);

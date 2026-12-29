@@ -3,6 +3,50 @@ using Microsoft.Data.Sqlite;
 
 namespace Agora.Storage;
 
+// A confirmation is bound to the graph shown when the dialog opened. A revoked and
+// subsequently re-granted share has a different root even on the same device pair.
+public sealed record BranchRemovalConfirmation(DurableGraphSnapshot Displayed, string? Pair, string? Root)
+{
+    internal void VerifyTransaction(SqliteTransaction transaction, string id,
+        IReadOnlyList<StoredMessage> messages, IReadOnlyList<StoredRun> runs)
+    {
+        Verify(id, messages, runs);
+        using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT pair,root FROM sync_roots WHERE conversation_id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        using var reader = command.ExecuteReader();
+        if (reader.Read() ? reader.GetString(0) != Pair || reader.GetString(1) != Root
+            : Pair != null || Root != null)
+            throw new SyncScopeChangedException();
+    }
+
+    public void Verify(string id, IReadOnlyList<StoredMessage> messages, IReadOnlyList<StoredRun> runs)
+    {
+        if (id != Displayed.Conversation.Id || !Displayed.Messages.SequenceEqual(messages) ||
+            !Displayed.Runs.SequenceEqual(runs))
+            throw new InvalidOperationException("The conversation changed during deletion.");
+    }
+}
+
+public static class MessageSubtree
+{
+    // Deletion admission and the write transaction must use the same definition
+    // of a descendant, including protocol and hidden siblings.
+    public static HashSet<string> Members(IReadOnlyList<StoredMessage> messages, string root)
+    {
+        if (!messages.Any(m => m.Id == root)) return [];
+        var children = messages.ToLookup(row => row.ParentId);
+        var result = new HashSet<string>(StringComparer.Ordinal) { root };
+        var pending = new Queue<string>();
+        pending.Enqueue(root);
+        while (pending.TryDequeue(out var parent))
+            foreach (var row in children[parent])
+                if (result.Add(row.Id)) pending.Enqueue(row.Id);
+        return result;
+    }
+}
+
 public sealed partial class SqliteConversationStore
 {
     public bool SelectMessageBranch(string conversationId, StoredMessage expected, string childId,
@@ -11,12 +55,11 @@ public sealed partial class SqliteConversationStore
         lock (gate)
         {
             using var transaction = connection.BeginTransaction();
-            var messages = ReadMessages(transaction, conversationId);
             var runs = ReadRuns(transaction, conversationId);
-            if (runs.Any(run => run.IsLive) || messages.SingleOrDefault(row => row.Id == expected.Id) != expected ||
+            if (runs.Any(run => run.IsLive) || ReadMessage(transaction, conversationId, expected.Id) != expected ||
                 !SelectionsEqual(ReadSelections(transaction, "message_selections", conversationId), expectedSelections))
                 throw new InvalidOperationException("Branch target changed or the conversation is busy.");
-            var child = messages.SingleOrDefault(row => row.Id == childId);
+            var child = ReadMessage(transaction, conversationId, childId);
             if (child is null || child.ParentId != expected.ParentId || child.Role != expected.Role ||
                 expected.ConversationId != conversationId ||
                 child.Id.StartsWith("tool_", StringComparison.Ordinal) || expected.Id.StartsWith("tool_", StringComparison.Ordinal) ||
@@ -33,7 +76,7 @@ public sealed partial class SqliteConversationStore
     }
 
     public bool DeleteMessageBranch(string conversationId, StoredMessage expected,
-        IReadOnlyList<BranchSelection> expectedSelections, long at)
+        IReadOnlyList<BranchSelection> expectedSelections, long at, BranchRemovalConfirmation? confirmation = null)
     {
         if (expected.ConversationId != conversationId)
             throw new InvalidOperationException("Deletion target belongs to another conversation.");
@@ -44,16 +87,12 @@ public sealed partial class SqliteConversationStore
             using var transaction = connection.BeginTransaction();
             var messages = ReadMessages(transaction, conversationId);
             var runs = ReadRuns(transaction, conversationId);
+            confirmation?.VerifyTransaction(transaction, conversationId, messages, runs);
             if (messages.All(row => row.Id != expected.Id)) return false;
             if (expected.ConversationId != conversationId || messages.Single(row => row.Id == expected.Id) != expected ||
                 runs.Any(run => run.IsLive) || !SelectionsEqual(ReadSelections(transaction, "message_selections", conversationId), expectedSelections))
                 throw new InvalidOperationException("Deletion target changed or the conversation is busy.");
-            var removed = new HashSet<string>(StringComparer.Ordinal) { expected.Id };
-            var children = messages.ToLookup(row => row.ParentId);
-            var pending = new Queue<string>(); pending.Enqueue(expected.Id);
-            while (pending.TryDequeue(out var parent))
-                foreach (var child in children[parent])
-                    if (removed.Add(child.Id)) pending.Enqueue(child.Id);
+            var removed = MessageSubtree.Members(messages, expected.Id);
             if (ReadConversation(transaction, conversationId) == null)
                 throw new InvalidOperationException("Conversation is no longer visible.");
             bool shared = RecordBranchRemoval(transaction, conversationId, removed, removed.Count == messages.Count);

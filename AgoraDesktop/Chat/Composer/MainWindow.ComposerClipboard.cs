@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Agora.Execution;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -37,7 +38,7 @@ public partial class MainWindow
             if (e.DragEffects == DragDropEffects.None || !dropping) return;
 
             // Consume the platform transfer before the first await. A file may also advertise a bitmap.
-            string owner = _draftOwner;
+            string owner = _composer.Owner;
             if (files)
             {
                 var paths = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>()
@@ -64,17 +65,19 @@ public partial class MainWindow
     private void ComposerPasting(object? sender, RoutedEventArgs e)
     {
         if (_windowClosed || ComposerLocked || Clipboard is null) return;
-        string owner = _draftOwner;
-        _ = PasteComposerImagesAsync(owner, Clipboard);
+        _ = PasteComposerImagesAsync(_composer, Clipboard);
     }
 
-    private async Task PasteComposerImagesAsync(string owner, IClipboard clipboard)
+    private async Task PasteComposerImagesAsync(ComposerSession composer, IClipboard clipboard)
     {
+        bool Current() => composer.Current && !_windowClosed && !_closingRuntime && !ComposerLocked;
+        string owner = composer.Owner;
         try
         {
             using var data = await clipboard.TryGetDataAsync();
-            if (data is null || _windowClosed) return;
+            if (data is null || !Current()) return;
             var files = await data.TryGetFilesAsync();
+            if (!Current()) return;
             var paths = files?.OfType<IStorageFile>().Select(file => file.TryGetLocalPath()).Where(path => path is not null &&
                 Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp").ToArray();
             if (paths is { Length: > 0 })
@@ -82,14 +85,15 @@ public partial class MainWindow
                 await _runtime.AddComposerImagesAsync(owner, paths!); return;
             }
             var bitmaps = await data.TryGetValuesAsync(DataFormat.Bitmap);
-            if (bitmaps is null || _windowClosed) return;
+            if (bitmaps is null) return;
             foreach (var bitmap in bitmaps)
             {
+                if (!Current()) return;
                 using var bytes = new MemoryStream();
                 bitmap.Save(bytes, PngBitmapEncoderOptions.Default); bytes.Position = 0;
                 await _runtime.AddComposerImageAsync(owner, "Clipboard.png", bytes);
             }
         }
-        catch (Exception error) { if (!_windowClosed) Notice(UiText.Detail(UiText.Get("Could not paste image"), error.GetType().Name)); }
+        catch (Exception error) { if (Current()) Notice(UiText.Detail(UiText.Get("Could not paste image"), error.GetType().Name)); }
     }
 }

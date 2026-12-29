@@ -19,7 +19,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
     internal const string Model = "GPT 6.3 Astra";
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
-    public static async Task RunAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
+    public static async Task RunAsync(IClassicDesktopStyleApplicationLifetime desktop, int width, bool settingsOnly = false)
     {
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-UiTest-");
         try
@@ -54,6 +54,12 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 var tests = new WindowTests(window, provider);
                 await tests.CrashPreviewAsync(reporter);
                 await tests.UntilAsync(() => tests.Find<Control>("Welcome").IsVisible, "Welcome is visible");
+                if (settingsOnly)
+                {
+                    await tests.SettingsWorkflowsAsync(runtime);
+                    Check(provider.Requests == 0, "Settings workflows never send a generation");
+                    return;
+                }
                 if (!narrow)
                 {
                     await tests.IdleSpinnersAsync();
@@ -71,19 +77,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 if (narrow) runtime.Settings.Update(root => root["toolCallDisplayMode"] = "timeline");
                 await tests.ToolAsync(narrow);
                 await tests.ImageToolAsync(narrow);
-                if (!narrow)
-                {
-                    runtime.Settings.Update(root => root["localShellEnabled"] = true);
-                    await tests.AttachmentDefaultsAsync(runtime);
-                    await tests.ModelInputStabilityAsync();
-                    await tests.ImageSettingsAsync(runtime);
-                    await tests.ShellDevicesAsync(runtime);
-                    await runtime.SetMcpToolsEnabledAsync(true);
-                    await tests.McpTransportAsync();
-                    await runtime.SetMcpToolsEnabledAsync(false);
-                    await tests.OpenCodeAsync(runtime);
-                    await tests.AboutAsync();
-                }
+                if (!narrow) await tests.SettingsWorkflowsAsync(runtime);
                 Check(provider.Requests == 4, "only the expected model requests were made");
                 if (!narrow)
                 {
@@ -489,6 +483,22 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         finally { probe.Close(); }
     }
 
+    private async Task SettingsWorkflowsAsync(DesktopRuntime runtime)
+    {
+        runtime.Settings.Update(root => root["localShellEnabled"] = true);
+        await AttachmentDefaultsAsync(runtime);
+        await ModelInputStabilityAsync();
+        await ImageSettingsAsync(runtime);
+        await VoiceSettingsAsync(runtime);
+        await StorageSettingsAsync();
+        await ShellDevicesAsync(runtime);
+        await runtime.SetMcpToolsEnabledAsync(true);
+        await McpTransportAsync(runtime);
+        await runtime.SetMcpToolsEnabledAsync(false);
+        await OpenCodeAsync(runtime);
+        await AboutAsync();
+    }
+
     private async Task AttachmentDefaultsAsync(DesktopRuntime runtime)
     {
         Click("SettingsButton");
@@ -509,10 +519,11 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         Check(runtime.AttachmentAsFile("image"), "file delivery preference restored");
     }
 
-    private async Task McpTransportAsync()
+    private async Task McpTransportAsync(DesktopRuntime runtime)
     {
         Click("SettingsNavmcp");
         await UntilAsync(() => Lookup<Button>("SettingsAddMcp") is { IsEffectivelyVisible: true }, "MCP navigation");
+        var obsoleteSwitch = Find<Button>("SettingsMcpEnabled");
         Click("SettingsAddMcp");
         await UntilAsync(() => Lookup<Button>("McpTransportStdio") is { IsEffectivelyVisible: true }, "MCP editor");
         var tabs = Find<Button>("McpTransportStdio").GetVisualAncestors().OfType<DesktopPillTabs>().First();
@@ -527,6 +538,25 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             !Find<TextBox>("McpCommand").IsEffectivelyEnabled, "return to HTTP animates without detaching");
         Click("SettingsBack");
         await UntilAsync(() => Lookup<Button>("SettingsAddMcp") is { IsEffectivelyVisible: true }, "exit unsaved MCP editor");
+        await UntilAsync(() => detached && !obsoleteSwitch.IsLoaded, "Previous MCP controls unloaded");
+        obsoleteSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(runtime.McpToolsEnabled, "Leaving and returning to MCP disables the old switch");
+        Click("SettingsAddMcp");
+        await UntilAsync(() => Lookup<TextBox>("McpName") is { IsLoaded: true } &&
+            !Find<DesktopSettingsNavigation>("SettingsNavigation").IsTransitioning, "Second MCP draft opened");
+        var name = Find<TextBox>("McpName");
+        name.Text = "Uncommitted server";
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("CancelMcpDiscard") is { IsLoaded: true }, "Unsaved MCP changes guarded");
+        Click("CancelMcpDiscard");
+        await UntilAsync(() => Lookup<Button>("CancelMcpDiscard") == null, "Keep editing MCP");
+        Check(name.IsLoaded && name.Text == "Uncommitted server", "Cancel retains the same MCP draft");
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("ConfirmMcpDiscard") is { IsLoaded: true }, "MCP discard reopened");
+        Click("ConfirmMcpDiscard");
+        await UntilAsync(() => !name.IsLoaded && Lookup<Button>("SettingsAddMcp") is { IsLoaded: true },
+            "MCP discard returns to the list");
+        Check(runtime.McpConfigurations.Count == 0, "Discard never saves an MCP server");
     }
 
     private async Task ModelInputStabilityAsync()

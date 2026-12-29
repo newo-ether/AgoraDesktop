@@ -9,11 +9,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Page = AgoraDesktop.DesktopSettingsPage;
+using static AgoraDesktop.PeerSettingsLabels;
 using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+public partial class MainWindow : IPeerConversationActions
 {
     private const string TrashAction = "Move to Trash";
     private const string TrashInfo = "This chat will move to Trash on both devices for 30 days. Offline devices will update when they reconnect.\n\n%1$s";
@@ -26,76 +27,30 @@ public partial class MainWindow
     private string SharedBranchWarning() =>
         Get("This change will sync to both devices.\n\n%1$s").Replace("%1$s", AffectedDevices);
 
-    private static string PeerTitle(SyncItem item) =>
-        string.IsNullOrWhiteSpace(item.Title) ? Get("New Chat") : item.Title;
+    Task IPeerConversationActions.ShowDetailsAsync(PeerSyncService service, string id) =>
+        ShowPeerDetailsAsync(service, id);
 
-    private static string ManagedSummary(SyncItem item, PeerSyncService service)
-    {
-        if (item.Recovery) return item.Preview ?? Get("Save a Local Copy");
-        if (item.Evicted) return Get("Reopen on This Device");
-        string? detail = item.ClockHold ? Get("Automatic deletion paused. Check device clocks.")
-            : item.Deleted > 0 ? Get("Kept until %1$s").Replace("%1$s",
-                DateTimeOffset.FromUnixTimeMilliseconds(item.Deleted).AddDays(30).ToLocalTime().ToString("g", CultureInfo.CurrentCulture))
-            : item.OtherTitle;
-        return string.Join(" · ", new[] { service.LifecyclePending(item.Root) ? Get("Pending") : null, detail }
-            .Where(s => !string.IsNullOrWhiteSpace(s)));
-    }
+    Task IPeerConversationActions.ShowManagedItemAsync(PeerSyncService service, string pair, SyncItem item) =>
+        ShowManagedItemAsync(service, pair, item);
 
-    private void RenderManagedGroups(StackPanel panel, PeerSyncService service, string pair, IReadOnlyList<SyncItem> items,
+    async Task IPeerConversationActions.EmptyTrashAsync(PeerSyncService service, string pair, SyncItem[] snapshot,
         PeerSettingsPresentation view)
     {
-        bool Current() => IsPeerPage(view) && _peer == service && _runtime.Store.NewChatSync.Pair == pair;
-        panel.Children.Clear();
-        Add("Recovered Changes", RoundedIcons.History, x => x.Recovery);
-        Add("Conflicting Titles", RoundedIcons.Edit, x => x.OtherTitle != null && !x.Evicted && x.Deleted == 0);
-        Add("Removed from This Device", SettingsSymbols.ChatBubbleOutline, x => x.Evicted && x.Deleted == 0);
-        Add("Shared Trash", RoundedIcons.Delete, x => !x.Purged && !x.Recovery && x.Deleted > 0 && x.Id.Length > 0);
-        panel.IsVisible = panel.Children.Count != 0;
-
-        void Add(string section, string icon, Func<SyncItem, bool> matches)
+        bool Current() => view.Current && service == _peer && view.HasPair(pair);
+        string warning = Get("Permanently delete these chats on both devices? Offline devices will update when they reconnect.");
+        if (!await ConfirmDestructiveActionAsync("Delete Permanently?",
+                Get("Shared Trash") + " · " + snapshot.Length + "\n\n" + warning + "\n\n" + AffectedDevices,
+                "Empty Trash", "Cancel") || !Current()) return;
+        try
         {
-            var snapshot = items.Where(matches).OrderByDescending(x => x.Deleted).ToArray();
-            if (snapshot.Length == 0) return;
-            var rows = snapshot.Select(item =>
-            {
-                var row = Page.Row("PeerManaged" + item.Id, PeerTitle(item),
-                    ManagedSummary(item, service), icon,
-                    async () => { if (Current()) await ShowManagedItemAsync(service, pair, item); }, iconColor: "Muted");
-                row.IsHitTestVisible = row.Focusable = item.Id.Length > 0 && !item.Purged;
-                return row;
-            }).ToArray();
-            var group = Page.Group(section, rows);
-            if (section == "Shared Trash")
-            {
-                var header = (TextBlock)group.Children[0];
-                group.Children.RemoveAt(0);
-                header.Text += " · " + snapshot.Length;
-                header.TextWrapping = TextWrapping.Wrap;
-                var empty = MaterialControls.DialogAction("Empty Trash", "PeerEmptyTrash");
-                empty.Bind(ForegroundProperty, empty.GetResourceObservable("Error"));
-                DockPanel.SetDock(empty, Dock.Right);
-                group.Children.Insert(0, new DockPanel { Children = { empty, header } });
-                empty.Click += async (_, _) =>
-                {
-                    if (!Current()) return;
-                    string warning = Get("Permanently delete these chats on both devices? Offline devices will update when they reconnect.");
-                    if (!await ConfirmDestructiveActionAsync("Delete Permanently?",
-                            Get("Shared Trash") + " · " + snapshot.Length + "\n\n" + warning + "\n\n" + AffectedDevices,
-                            "Empty Trash", "Cancel") || !Current()) return;
-                    try
-                    {
-                        await service.EmptyTrashAsync(pair, snapshot);
-                        await ReloadAsync();
-                    }
-                    catch (Exception)
-                    {
-                        if (!Current()) return;
-                        Notice(Get("Storage unavailable"));
-                        view.RefreshChats?.Invoke();
-                    }
-                };
-            }
-            panel.Children.Add(group);
+            await service.EmptyTrashAsync(pair, snapshot);
+            await ReloadAsync();
+        }
+        catch (Exception)
+        {
+            if (!Current()) return;
+            Notice(Get("Storage unavailable"));
+            view.RefreshChats?.Invoke();
         }
     }
 

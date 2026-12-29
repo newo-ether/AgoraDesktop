@@ -19,7 +19,6 @@ public partial class MainWindow
     private const string CompletedPath = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10s10-4.48 10-10S17.52 2 12 2M9.29 16.29L5.7 12.7a.996.996 0 1 1 1.41-1.41L10 14.17l6.88-6.88a.996.996 0 1 1 1.41 1.41l-7.59 7.59a.996.996 0 0 1-1.41 0";
     private const string ProgressPath = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z";
     private const string PendingPath = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z";
-    private StoredConversation[] _agentChats = [];
     private string? _taskSource;
     private string? _agentParent;
     private Control? _menuVisual;
@@ -27,10 +26,10 @@ public partial class MainWindow
     {
         if (InteractionHost == null) return;
         var owner = _conversationId;
-        var header = _graph?.Conversation ?? _agentChats.FirstOrDefault(c => c.Id == owner)
-            ?? _conversations.FirstOrDefault(c => c.Id == owner);
+        var header = _graph?.Conversation ?? _catalog.Agents.FirstOrDefault(c => c.Id == owner)
+            ?? _catalog.Find(owner);
         _agentParent = SqliteConversationStore.AgentParent(header);
-        _taskSource = header == null || _conversations.Any(c => c.Id == owner) ? null : _runtime.TaskSource(header);
+        _taskSource = header == null || _catalog.Find(owner) != null ? null : _runtime.TaskSource(header);
         bool back = _agentParent != null || _taskSource != null;
         _menuVisual ??= DrawerToggle.Content as Control;
         if (back && ReferenceEquals(DrawerToggle.Content, _menuVisual))
@@ -53,7 +52,7 @@ public partial class MainWindow
             var status = StatusText(plan.Goal.Status);
             items.Add(new("goal:" + owner, status, () => MakePlanButton(true, status)));
         }
-        var agents = DesktopRuntime.AgentSummaries(family, _agentChats, _generatingConversations);
+        var agents = DesktopRuntime.AgentSummaries(family, _catalog.Agents, _catalog.Generating);
         if (agents.Length > 0)
         {
             if (_runtime.GroupSubagents) AddAgent("group:" + family, agents);
@@ -98,12 +97,12 @@ public partial class MainWindow
 
     private void OpenAgent(string id)
     {
-        if (_agentChats.FirstOrDefault(c => c.Id == id) is { } child) SelectConversation(child);
+        if (_catalog.Agents.FirstOrDefault(c => c.Id == id) is { } child) SelectConversation(child);
     }
 
     private void ShowAgentChoices(string family)
     {
-        var agents = DesktopRuntime.AgentSummaries(family, _agentChats, _generatingConversations);
+        var agents = DesktopRuntime.AgentSummaries(family, _catalog.Agents, _catalog.Generating);
         BeginDetails(UiText.Get("%1$d Subagents").Replace("%1$d", agents.Length.ToString()));
         foreach (var agent in agents)
         {

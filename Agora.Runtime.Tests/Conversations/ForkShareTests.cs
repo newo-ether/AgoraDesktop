@@ -17,9 +17,9 @@ public sealed class ForkShareTests
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
         await (await runtime.SendAsync("c", "original", config, token:Token))!.Completion.WaitAsync(Token);
         var first = runtime.Store.ReadSnapshot("c")!;
-        await (await runtime.RegenerateAsync("c", DesktopRuntime.SelectedMessages(first).Last(), config, Token))!.Completion.WaitAsync(Token);
+        await (await runtime.Branches.RegenerateAsync("c", DesktopRuntime.SelectedMessages(first).Last(), config, Token))!.Completion.WaitAsync(Token);
         var source = runtime.Store.ReadSnapshot("c")!;
-        var fork = await runtime.ForkConversationAsync("c", token:Token);
+        var fork = await runtime.Branches.ForkAsync("c", token:Token);
         var graph = runtime.Store.ReadSnapshot(fork.Id)!;
         Assert.Equal(source.Conversation.Title, fork.Title);
         Assert.False(fork.HasUnreadGeneration);
@@ -46,7 +46,7 @@ public sealed class ForkShareTests
         var config = new OpenAiChatConfiguration(server.Endpoint, "model");
         await (await runtime.SendAsync("c", "question", config, token:Token))!.Completion.WaitAsync(Token);
         var original = runtime.Store.ReadSnapshot("c")!;
-        var fork = await runtime.ForkConversationAsync("c", token:Token);
+        var fork = await runtime.Branches.ForkAsync("c", token:Token);
         var graph = runtime.Store.ReadSnapshot(fork.Id)!;
         Assert.Equal(original.Messages.Count, graph.Messages.Count);
         Assert.Contains(graph.Messages, row => row.Role==StoredMessageRole.User&&row.Payload.Json.Contains("toolResult"));
@@ -72,7 +72,7 @@ public sealed class ForkShareTests
         var run=await runtime.SendAsync("c","busy",new OpenAiChatConfiguration(server.Endpoint,"model"),token:Token);
         // Request receipt precedes the response writes. Stopping there races the fixture on Linux.
         await streaming.Task.WaitAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(()=>runtime.ForkConversationAsync("c",token:Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>runtime.Branches.ForkAsync("c",token:Token));
         Assert.Throws<InvalidOperationException>(()=>runtime.ShareConversation("c"));
         Assert.Single(runtime.Store.ReadConversations());
         await runtime.Host.OpenConversation("c").StopAsync(Token);

@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using static AgoraDesktop.PeerSettingsLabels;
 using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
@@ -19,31 +20,30 @@ public partial class MainWindow
 
     private IEnumerable<WebMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled, bool drawer = false)
     {
-        var policy = _runtime.Store.NewChatSync;
+        var policy = _composer.Policy;
         if (chat == null)
         {
-            if (_draftOwner != "new-chat") yield break;
-            string choice = policy.Choice(_composerDraft);
+            if (_composer.Owner != "new-chat") yield break;
+            string choice = policy.Choice(_composer.Draft);
             if (policy.Pair == null && choice.Length == 0) yield break;
             bool sharing = choice.Length != 0;
             yield return new("NewChatSync", Get(policy.Allows(choice) ? "Sync Chat" : "On this device"), SettingsSymbols.SyncDesktop,
                 () =>
                 {
-                    if (_draftOwner != "new-chat" || ComposerLocked) return;
+                    if (_composer.Owner != "new-chat" || ComposerLocked) return;
                     try
                     {
                         // Read the draft live: a kept-open menu can be clicked
                         // again, and the snapshot above would replay the first choice.
-                        _composerDraft = _runtime.Store.ChooseNewChatSync(_draftOwner,
-                            policy.Choice(_composerDraft).Length != 0 ? "" : policy.DraftKey!);
+                        _composer.ChooseSync(policy.Choice(_composer.Draft).Length != 0 ? "" : policy.DraftKey!);
                     }
                     catch (SyncScopeChangedException) { Notice(Get(ReviewNewChat)); }
                     catch (Exception) { Notice(Get("Storage unavailable")); }
                 }, enabled && (sharing || policy.Enabled),
-                ReadChecked: () => _draftOwner == "new-chat" &&
-                    policy.Choice(_composerDraft).Length != 0 && policy.Allows(policy.Choice(_composerDraft)),
+                ReadChecked: () => _composer.Owner == "new-chat" &&
+                    policy.Choice(_composer.Draft).Length != 0 && policy.Allows(policy.Choice(_composer.Draft)),
                 KeepOpen: true,
-                SupportingText: _ => !policy.Allows(policy.Choice(_composerDraft)) ? Get("Sync blocked")
+                SupportingText: _ => !policy.Allows(policy.Choice(_composer.Draft)) ? Get("Sync blocked")
                     : policy.Enabled ? policy.Device! : Get("Paused"));
             yield break;
         }
@@ -53,7 +53,7 @@ public partial class MainWindow
         bool busy = false;
         async Task ChangeAsync()
         {
-            if (busy || _peer != peer || _runtime.Store.NewChatSync.Pair != policy.Pair) return;
+            if (busy || _peer != peer || _composer.Policy.Pair != policy.Pair) return;
             busy = true;
             try
             {
@@ -100,17 +100,17 @@ public partial class MainWindow
 
     private async Task ShowPeerDetailsAsync(PeerSyncService service, string id)
     {
-        if (_pageDialog != null || service != _peer || _runtime.Store.NewChatSync.Pair is not { } pair) return;
+        if (_pageDialog != null || service != _peer || _composer.Policy.Pair is not { } pair) return;
         SyncItem item;
         try { item = (await service.ManagedChatsAsync(pair)).Single(x => x.Id == id); }
         catch (Exception) { Notice(Get("Storage unavailable")); return; }
         if (_pageDialog != null || service != _peer || item.Deleted > 0 || item.Evicted ||
-            _runtime.Store.NewChatSync.Pair != pair || service.Details(id) == null) return;
+            _composer.Policy.Pair != pair || service.Details(id) == null) return;
         var dialog = PeerSheet(PeerTitle(item));
         var device = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
             Margin = new Thickness(0, 0, 16, 0) };
         device.Children.Add(SettingsControls.Glyph(VoiceIcons.PhoneAndroid, 18));
-        device.Children.Add(new TextBlock { Text = _runtime.Store.NewChatSync.Device, FontSize = 14,
+        device.Children.Add(new TextBlock { Text = _composer.Policy.Device, FontSize = 14,
             FontWeight = FontWeight.Medium, LineHeight = 20 });
         var status = new TextBlock { Name = "PeerDelivery", FontSize = 14, LineHeight = 20,
             FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
@@ -135,7 +135,7 @@ public partial class MainWindow
         void Refresh()
         {
             var state = service.Details(id);
-            if (state == null || service != _peer || _runtime.Store.NewChatSync.Pair != pair)
+            if (state == null || service != _peer || _composer.Policy.Pair != pair)
             {
                 dialog.Dismiss();
                 return;
@@ -150,7 +150,7 @@ public partial class MainWindow
             if (state.LastSynced is { } time)
                 lines.Add(Get("Last confirmed: %1$s").Replace("%1$s", time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
             if (state.Files is > 0 && state.Bytes is long bytes)
-                lines.Add(Get("Attachments") + $" · {state.Files} · {StorageBytes(bytes)}");
+                lines.Add(Get("Attachments") + $" · {state.Files} · {StorageSettings.StorageBytes(bytes)}");
             if (label == "Sync blocked")
                 lines.Add(Get("Could not update sharing. Check that the chat has finished and all files are available."));
             description.Text = string.Join("\n", lines);

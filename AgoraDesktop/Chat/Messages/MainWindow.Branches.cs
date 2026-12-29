@@ -22,7 +22,7 @@ public partial class MainWindow
 
     private Control? MessageActions(StoredMessage row)
     {
-        if (_graph is not { } graph || DesktopRuntime.MessageActionAnchor(graph, row) is not { } anchor) return null;
+        if (_path?.ActionAnchor(row) is not { } anchor) return null;
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2,
             Margin = new Thickness(0, row.Role == StoredMessageRole.User ? 4 : 12, 0, 0),
             HorizontalAlignment = row.Role == StoredMessageRole.User ? HorizontalAlignment.Right : HorizontalAlignment.Left };
@@ -63,17 +63,17 @@ public partial class MainWindow
                 {
                     new WebMenuItem("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
                     new WebMenuItem("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
-                        async () => await DeleteMessageAsync(row, anchor, graph), MessageMutationAllowed(row), true)
+                        async () => await DeleteMessageAsync(row, anchor), MessageMutationAllowed(row), true)
                 });
             };
             actions.Children.Add(more);
         }
-        var siblings = DesktopRuntime.MessageBranches(graph, anchor);
+        var siblings = _path.Siblings(anchor);
         int index = siblings.ToList().FindIndex(value => value.Id == anchor.Id);
         if (siblings.Count > 1 && index >= 0)
         {
             var selector = new WebBranchSelector(row.Id, index, siblings.Count, MessageMutationAllowed(row),
-                destination => SwitchBranchAsync(row, anchor, siblings[destination].Id, graph));
+                destination => SwitchBranchAsync(row, anchor, siblings[destination].Id));
             if (row.Role == StoredMessageRole.Model) selector.Margin = new Thickness(8, 0, 0, 0);
             actions.Children.Add(selector);
         }
@@ -104,13 +104,24 @@ public partial class MainWindow
             : StringValue(row.Payload.Element, "text")); }
         catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not copy text"), error.GetType().Name)); }
     }
-    private async Task DeleteMessageAsync(StoredMessage row, StoredMessage anchor, DurableGraphSnapshot graph)
+    private async Task DeleteMessageAsync(StoredMessage row, StoredMessage anchor)
     {
-        if (!MessageMutationAllowed(row)) return;
+        if (!MessageMutationAllowed(row) || _path is not { } path) return;
+        if (row.Role == StoredMessageRole.User ? anchor != row || !path.Visible.Contains(row) : path.ActionAnchor(row) != anchor) return;
+        var graph = path.Graph;
         long epoch = _selectionEpoch;
         bool Current() => CurrentPage(row.ConversationId, epoch);
-        bool warnsConversation = DesktopRuntime.SelectedMessages(graph).FirstOrDefault()?.Id == row.Id;
-        var scope = IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null;
+        bool warnsConversation = path.Selected.FirstOrDefault()?.Id == row.Id;
+        BranchRemovalConfirmation confirmation;
+        try { confirmation = await _presentation.ConfirmRemovalAsync(graph, IsSharedChat(row.ConversationId)); }
+        catch (Exception error)
+        {
+            if (Current()) Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
+            return;
+        }
+        if (!Current() || _pageDialog != null) return;
+        var scope = confirmation.Pair;
+        bool SameScope() => scope == (IsSharedChat(row.ConversationId) ? _composer.Policy.Pair : null);
         var dialog = new WebPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
         var body = new TextBlock { Text = scope != null ? SharedBranchWarning() : warnsConversation
             ? UiText.Get("Deleting this message will remove the entire conversation. This action cannot be undone.")
@@ -138,21 +149,21 @@ public partial class MainWindow
             bool removedConversation = false;
             try
             {
-                if (scope != (IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null))
+                if (!SameScope())
                     throw new InvalidOperationException();
                 // Compose delete: beginTreeMutation covers the chat before the transaction, the
                 // dialog closes once the projection is committed, and the cover reveals only
                 // after the scroll target settles.
                 await CoverConversationMutationAsync(async () =>
                 {
-                    if (!Current() || scope != (IsSharedChat(row.ConversationId) ? _runtime.Store.NewChatSync.Pair : null))
+                    if (!Current() || !SameScope())
                         throw new InvalidOperationException();
-                    await _runtime.DeleteBranchAsync(row.ConversationId, anchor, graph.MessageSelections);
+                    await _runtime.Branches.DeleteAsync(row.ConversationId, anchor, graph.MessageSelections, confirmation: confirmation);
                     dialog.CanDismiss = true; dialog.Dismiss();
                     if (!Current()) return;
                     await ReloadAsync();
-                    if (Current() && _graph is { } remaining)
-                        settlementTarget = DeleteSettlementTarget(graph, anchor, remaining);
+                    if (Current() && _path is { } remaining)
+                        settlementTarget = remaining.DeleteSettlementTarget(graph, anchor);
                     else removedConversation = true;
                 }, () => removedConversation ? CoverLayoutSample() : CoverTargetSample(settlementTarget));
             }
@@ -169,40 +180,6 @@ public partial class MainWindow
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
         await OpenPageDialogAsync(dialog, cancel);
     }
-    private static bool IsRealUserRow(StoredMessage row) =>
-        row.Role == StoredMessageRole.User && DesktopRuntime.IsVisibleMessage(row) &&
-        !row.Id.StartsWith("compact_", StringComparison.Ordinal);
-
-    // Compose deleteSettlementTargetMessageId: deleting one USER edit branch stays at that
-    // level when a sibling survives; everything else falls back to the nearest real USER
-    // ancestor, then to the first real USER on the remaining selected path.
-    private static string? DeleteSettlementTarget(
-        DurableGraphSnapshot before, StoredMessage deletedRoot, DurableGraphSnapshot after)
-    {
-        var remainingPath = DesktopRuntime.SelectedMessages(after).Where(DesktopRuntime.IsVisibleMessage).ToArray();
-        if (IsRealUserRow(deletedRoot) &&
-            remainingPath.FirstOrDefault(row => IsRealUserRow(row) && row.ParentId == deletedRoot.ParentId) is { } sibling)
-            return sibling.Id;
-        string? ancestor = NearestRealUserAncestor(before, deletedRoot.Id);
-        if (ancestor is not null && remainingPath.Any(row => row.Id == ancestor)) return ancestor;
-        return remainingPath.FirstOrDefault(IsRealUserRow)?.Id;
-    }
-
-    private static string? NearestRealUserAncestor(DurableGraphSnapshot graph, string messageId)
-    {
-        var byId = new Dictionary<string, StoredMessage>(StringComparer.Ordinal);
-        foreach (var row in graph.Messages) byId[row.Id] = row;
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        string? parentId = byId.TryGetValue(messageId, out var self) ? self.ParentId : null;
-        while (parentId is not null && visited.Add(parentId))
-        {
-            if (!byId.TryGetValue(parentId, out var parent)) return null;
-            if (IsRealUserRow(parent)) return parent.Id;
-            parentId = parent.ParentId;
-        }
-        return null;
-    }
-
     private static Button MessageButton(string name, string label, string geometry, int size = 32, int iconSize = 18)
     {
         var button = MaterialControls.IconButton(name, label, ChatIcon(geometry, iconSize), size);

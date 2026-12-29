@@ -30,8 +30,22 @@ public partial class MainWindow
     {
         if (_queue?.ConversationId == _conversationId) return;
         _queue?.Dispose();
-        _queue = new ComposerQueueWatch(_runtime.Host.OpenConversation(_conversationId), ShowQueue,
-            () => Notice(UiText.Get("Queue paused. Press Send to retry.")));
+        _queue = new ComposerQueueWatch(_runtime, _conversationId, owner =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+            {
+                try
+                {
+                    var change = await owner.ReadAsync();
+                    if (change == null || _windowClosed || _closingRuntime || _queue != owner) return;
+                    if (change.Paused) Notice(UiText.Get("Queue paused. Press Send to retry."));
+                    if (change.Items is { } items) ShowQueue(owner, items);
+                }
+                catch (Exception error)
+                {
+                    if (!_windowClosed && !_closingRuntime && _queue == owner)
+                        Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
+                }
+            }));
     }
 
     private void ShowQueue(ComposerQueueWatch owner, QueuedMessage[] items)

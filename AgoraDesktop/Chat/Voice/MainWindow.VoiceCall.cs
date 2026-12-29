@@ -102,17 +102,17 @@ public partial class MainWindow
 
     private VoiceDraft? SnapshotVoiceDraft() =>
         string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && !HasQueuedMessages
-            ? new(_draftOwner, _draftEpoch, _composerDraft.Attachments.Select(a => a.Id).ToArray(),
-                _draftOwner == "new-chat" ? _runtime.Store.NewChatSync.Choice(_composerDraft) : "", _presentedModel)
+            ? new(_composer.Owner, _composer.Epoch, _composer.Draft.Attachments.Select(a => a.Id).ToArray(),
+                _composer.Owner == "new-chat" ? _composer.Policy.Choice(_composer.Draft) : "", _presentedModel)
             : null;
 
     private bool VoiceDraftMatches(VoiceCall call, VoiceDraft draft, CancellationToken token) =>
         !token.IsCancellationRequested && _voiceCall == call && !call.Muted && !_windowClosed && !_closingRuntime &&
-        _draftOwner == draft.Owner && _draftEpoch == draft.Epoch && _presentedModel == draft.Model &&
+        _composer.Owner == draft.Owner && _composer.Epoch == draft.Epoch && _presentedModel == draft.Model &&
         !ConversationSwitching && !_selectingModel && !_loadingConversation && _configuration != null &&
         !HasQueuedMessages && string.IsNullOrWhiteSpace(DraftInput.Text) &&
-        (_draftOwner != "new-chat" || _runtime.Store.NewChatSync.Choice(_composerDraft) == draft.Pair) &&
-        draft.Attachments.SequenceEqual(_composerDraft.Attachments.Select(a => a.Id));
+        (_composer.Owner != "new-chat" || _composer.Policy.Choice(_composer.Draft) == draft.Pair) &&
+        draft.Attachments.SequenceEqual(_composer.Draft.Attachments.Select(a => a.Id));
 
     private bool VoiceDraftMatches(SpokenSubmission spoken, FrozenComposerInput frozen) =>
         VoiceDraftMatches(spoken.Call, spoken.Draft, spoken.Token) && string.IsNullOrWhiteSpace(frozen.Text) &&
@@ -130,7 +130,8 @@ public partial class MainWindow
             if (intent == VoiceInterruption.Stop) return;
             if (_graph?.Runs.FirstOrDefault(r => r.IsLive) is { } live)
             {
-                await _runtime.Host.OpenConversation(_conversationId).StopExpectedAsync(live.Id);
+                AttachQueue();
+                await _queue!.StopAsync(live.Id);
                 if (!VoiceDraftMatches(call, draft, token)) return;
                 await ReloadAsync();
             }
@@ -181,9 +182,9 @@ public partial class MainWindow
             var audio = VoiceAudio.Chime();
             if (call.Preferences.ThinkingSound == "SENTENCE")
             {
-                var lines = FillerLines(call.Preferences, call.Input);
-                var line = lines[_nextFiller++ % lines.Length];
-                var path = VoiceFillerPath(call.Output, line);
+                var lines = VoiceFillerAudio.Lines(call.Preferences, call.Input);
+                var line = FillerAudio.Next(lines);
+                var path = FillerAudio.PathFor(call.Output, line);
                 if (File.Exists(path)) audio = await File.ReadAllBytesAsync(path, token);
                 else if (!call.Output.Cloud)
                     audio = await CallAudio.SynthesizeAsync(_runtime, call.Output, line, token);

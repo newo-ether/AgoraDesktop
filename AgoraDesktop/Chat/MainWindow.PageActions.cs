@@ -54,7 +54,7 @@ public partial class MainWindow
             ((WebCircularProgress)fork.Content).Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
             try
             {
-                created = await _runtime.ForkConversationAsync(source, messageId);
+                created = await _runtime.Branches.ForkAsync(source, messageId);
                 dialog.CanDismiss = true; dialog.Dismiss("forked");
             }
             catch (Exception error)

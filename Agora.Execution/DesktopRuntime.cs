@@ -12,6 +12,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public DesktopSettingsStore Settings { get; }
     public SqliteConversationStore Store { get; }
     public RuntimeHost Host { get; }
+    public BranchCommands Branches { get; }
     public ComposerTextWriter DraftWriter { get; }
     public McpRegistry Mcp { get; }
     public LocalShellJobs ShellJobs { get; }
@@ -61,6 +62,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         InitializeConchSettings();
         generation = new OpenAiChatGeneration(Store, MeteredClient());
         generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
+        Branches = new BranchCommands(this);
         // Nothing in this process owns a run yet, so every durable live row belongs to a
         // process that is gone. Settle them before automation or the UI can read them.
         RecoverOrphanedRuns();
@@ -106,6 +108,9 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         }
         return Store.ReadSnapshot(conversationId);
     }
+
+    internal PreparedGuidance PrepareBranchInput(DirectSendRequest request, OpenAiChatConfiguration configuration) =>
+        generation.Prepare(request, ResolveInstructions(configuration, request.ConversationId), Tools(request.ConversationId, configuration));
 
     public Task<ExecutionRun?> SendAsync(string conversationId, string text, OpenAiChatConfiguration configuration,
         string? parentMessageId = null, CancellationToken token = default)

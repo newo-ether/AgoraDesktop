@@ -19,29 +19,35 @@ public partial class MainWindow
     {
         if (_configuration is null) return;
         var id = _conversationId;
+        var epoch = _selectionEpoch;
         var options = await CompactDialogAsync(_configuration);
-        if (options is not null) await RunCompactAsync(id, options);
+        if (options is not null && CurrentPage(id, epoch)) await RunCompactAsync(id, options);
     }
 
     private async Task RunCompactAsync(string id, CompactOptions options, string? replace = null)
     {
+        var epoch = _selectionEpoch;
+        bool Current() => CurrentPage(id, epoch);
+        if (!Current()) return;
         try
         {
             var run = await Task.Run(() => _runtime.CompactAsync(id, options.Configuration, options.Retain, options.Prompt,
                 options.Preserve, replaceMessageId: replace));
             if (run is null)
             {
-                var hasHistory = await Task.Run(() => _runtime.Store.ReadSnapshot(id)?.Messages.Count > 0);
+                if (!Current()) return;
+                var hasHistory = _graph?.Messages.Count > 0;
                 Notice(UiText.Get(hasHistory ? "Wait for the current generation to finish" : "Open a conversation first"));
                 return;
             }
-            await ReloadAsync();
+            if (Current()) await ReloadAsync();
             var result = await run.Completion;
+            if (!Current()) return;
             if (!result.Persisted) Notice(UiText.Get("Compact could not be saved. Recovery is required."));
             await ReloadAsync();
         }
-        catch (CompactCapacityException error) { Notice(error.Message); }
-        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Compact failed"), error.GetType().Name)); }
+        catch (CompactCapacityException error) { if (Current()) Notice(error.Message); }
+        catch (Exception error) { if (Current()) Notice(UiText.Detail(UiText.Get("Compact failed"), error.GetType().Name)); }
     }
 
     private async Task RecompactAsync(StoredMessage row)

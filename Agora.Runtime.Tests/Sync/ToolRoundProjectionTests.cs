@@ -34,7 +34,7 @@ public sealed class ToolRoundProjectionTests
         var graph = Graph(answer, Row("tool_a", "answer", [Call("a")]), Row("result_a", "tool_a", []),
             Row("tool_b", "result_a", [Call("b")]), Row("result_b", "tool_b", []));
         Assert.Same(answer, Assert.Single(DesktopRuntime.SelectedMessages(graph), DesktopRuntime.IsVisibleMessage));
-        Assert.Same(answer, DesktopRuntime.MessageActionAnchor(graph, answer));
+        Assert.Same(answer, ChatPath.MessageActionAnchor(graph, answer));
         var display = DesktopRuntime.ResolveDisplayMessage(graph, answer);
         var parts = display.Payload.Element.GetProperty("segments");
         Assert.Equal(5, parts.GetArrayLength());
@@ -273,7 +273,7 @@ public sealed class ToolRoundProjectionTests
         var sourceToolIds = source.Messages.Where(m => m.Id.StartsWith("tool_", StringComparison.Ordinal))
             .Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
 
-        var forkedConversation = await sourceRuntime.ForkConversationAsync("c", token: token);
+        var forkedConversation = await sourceRuntime.Branches.ForkAsync("c", token: token);
         var forked = sourceRuntime.Store.ReadSnapshot(forkedConversation.Id)!;
         var forkedSelected = DesktopRuntime.SelectedMessages(forked);
         Assert.Equal(2, forkedSelected.Count);

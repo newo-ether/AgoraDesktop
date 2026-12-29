@@ -15,14 +15,14 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private string _draftOwner = "new-chat";
+    private ComposerSession _composer = null!;
     private string? _attachmentOwner;
     private bool _loadingDraft;
     private readonly Dictionary<string, WebComposerAttachmentTile> _attachmentTiles = new(StringComparer.Ordinal);
-    private ComposerDraft _composerDraft = ComposerDraft.Empty;
     private readonly ComposerSubmissions _composerSends = new();
     private bool IsSubmitting(string id) => _branchVisual?.Conversation == id || _composerSends.IsSubmitting(id);
-    private bool ComposerLocked => _composerSends.Pending(_draftOwner) != null || IsSubmitting(_conversationId);
+    private bool ComposerBusy => _composerSends.Pending(_composer.Owner) != null || IsSubmitting(_conversationId);
+    private bool ComposerLocked => _composer == null || !_composer.Current || ComposerBusy;
 
     private void InitializeComposerAttachments()
     {
@@ -31,28 +31,40 @@ public partial class MainWindow
         InitializeAttachmentDrop();
         _runtime.ComposerDraftChanged += OnComposerDraftChanged;
     }
-    private void OnComposerDraftChanged(string owner) => Dispatcher.UIThread.Post(() =>
+    private void OnComposerDraftChanged(string owner) => Dispatcher.UIThread.Post(async () =>
     {
-        if (_windowClosed || _closingRuntime || owner != _draftOwner) return;
-        RenderComposerAttachments(); UpdateCommands(); TryOpenMediaEditor();
+        if (_windowClosed || _closingRuntime || owner != _composer?.Owner) return;
+        var session = _composer;
+        try
+        {
+            if (!await session.RefreshAsync() || _windowClosed || _closingRuntime || session != _composer) return;
+            RenderComposerAttachments(); UpdateCommands(); TryOpenMediaEditor();
+        }
+        catch (Exception error)
+        {
+            if (!_windowClosed && !_closingRuntime && session == _composer)
+                Notice(UiText.Detail(UiText.Get("Storage unavailable"), error.GetType().Name));
+        }
     });
     private void DraftSaveFailed(string owner, Exception error) => Dispatcher.UIThread.Post(() =>
     {
-        if (!_windowClosed && !_closingRuntime && owner == _draftOwner)
+        if (!_windowClosed && !_closingRuntime && owner == _composer?.Owner)
             Notice(UiText.Detail(UiText.Get("Draft save failed"), error.GetType().Name));
     });
 
     private void RestoreComposerDraft(string owner)
     {
-        _draftOwner = owner; _loadingDraft = true;
+        _composer?.Detach();
+        var next = _composer = new ComposerSession(_runtime, owner);
+        try { next.Open(); }
+        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Storage unavailable"), error.GetType().Name)); }
+        _loadingDraft = true;
         try
         {
-            _draftEpoch = _runtime.Store.CaptureDraftEpoch(owner);
-            var text = _runtime.DraftWriter.PendingText(owner, _draftEpoch) ?? _runtime.ReadComposerDraft(owner).Text;
-            if (DraftInput.Text != text) DraftInput.Text = text;
+            if (DraftInput.Text != next.Draft.Text) DraftInput.Text = next.Draft.Text;
         }
         finally { _loadingDraft = false; }
-        _runtime.OpenComposerDraft(owner); RenderComposerAttachments();
+        RenderComposerAttachments();
         Dispatcher.UIThread.Post(TryOpenMediaEditor, DispatcherPriority.Background);
     }
     private const string AttachGeometry = WebChatIcons.AttachFile;
@@ -67,25 +79,26 @@ public partial class MainWindow
     }
     private async Task PickComposerImagesAsync(bool ordinaryFile = false, bool video = false)
     {
-        string owner = _draftOwner; long epoch = _selectionEpoch;
+        var composer = _composer;
+        string owner = composer.Owner;
+        bool Current() => composer.Current && !_windowClosed && !_closingRuntime && !ComposerLocked;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = video ? UiText.Get("Videos") : ordinaryFile ? UiText.Get("Files") : UiText.Get("Photos"), AllowMultiple = true,
                 FileTypeFilter = video ? [new FilePickerFileType(UiText.Get("Videos")) { Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi", "*.3gp"] }] : ordinaryFile ? null : [new FilePickerFileType(UiText.Get("Photos")) { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }] });
-            if (epoch != _selectionEpoch || owner != _draftOwner) return;
+            if (!Current()) return;
             var sources = files.Select(file => file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select local files.")));
             if (ordinaryFile || video) await _runtime.AddComposerFilesAsync(owner, sources);
             else await _runtime.AddComposerImagesAsync(owner, sources);
         }
-        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name)); }
+        catch (Exception error) { if (Current()) Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name)); }
     }
     private void RenderComposerAttachments()
     {
-        if (_windowClosed) return;
-        var draft = _runtime.ReadComposerDraft(_draftOwner);
-        _composerDraft = _runtime.DraftWriter.WithPendingText(_draftOwner, _draftEpoch, draft);
+        if (_windowClosed || _composer == null) return;
+        var draft = _composer.Draft;
         ComposerAttachmentScroll.IsVisible = draft.Attachments.Count > 0;
-        string owner = _draftOwner;
+        string owner = _composer.Owner;
         if (_attachmentOwner != owner)
         {
             ComposerAttachmentStrip.Children.Clear(); _attachmentTiles.Clear(); _attachmentOwner = owner;
@@ -115,7 +128,8 @@ public partial class MainWindow
 
     private async Task PreviewComposerAttachmentAsync(string owner, string id)
     {
-        var draft = _runtime.ReadComposerDraft(owner);
+        if (owner != _composer.Owner) return;
+        var draft = _composer.Draft;
         if (draft.Attachments.Any(value => value.Id == id && value.State == "selecting")) { TryOpenMediaEditor(); return; }
         var file = draft.Attachments.SingleOrDefault(value => value.Id == id && value.Type == "file" && value.State == "ready");
         if (file?.Text is { } text) { await OpenAttachmentViewerAsync([new("", file.FileName, "file", false, text)], 0, ""); return; }

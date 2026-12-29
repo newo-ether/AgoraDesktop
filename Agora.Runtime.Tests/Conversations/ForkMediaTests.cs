@@ -30,7 +30,7 @@ public sealed class ForkMediaTests
                 new { type = "tool", toolImages = new[] { new { path = image } } } }) });
         await using var runtime = new DesktopRuntime(paths);
         var original = runtime.Store.ReadSnapshot("c")!;
-        var fork = await runtime.ForkConversationAsync("c", token: Token);
+        var fork = await runtime.Branches.ForkAsync("c", token: Token);
         var graph = runtime.Store.ReadSnapshot(fork.Id)!;
         var user = graph.Messages.Single(row => row.Role == StoredMessageRole.User).Payload.Element;
         var images = user.GetProperty("images").EnumerateArray().Select(value => value.GetString()!).ToArray();
@@ -60,12 +60,12 @@ public sealed class ForkMediaTests
         await using var runtime = new DesktopRuntime(paths);
         using (var raw = SqliteStorageSchemaTests.Open(paths.Database))
             SqliteStorageSchemaTests.Sql(raw, "CREATE TRIGGER fork_fail BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'injected fork failure'); END");
-        await Assert.ThrowsAsync<SqliteException>(() => runtime.ForkConversationAsync("c", token: Token));
+        await Assert.ThrowsAsync<SqliteException>(() => runtime.Branches.ForkAsync("c", token: Token));
         Assert.Single(runtime.Store.ReadConversations()); Assert.Equal(2, runtime.Store.ReadSnapshot("c")!.Messages.Count);
         Assert.Empty(Directory.EnumerateDirectories(media, "fork-*"));
         Assert.Equal("preserved", await File.ReadAllTextAsync(image, Token));
         using (var raw = SqliteStorageSchemaTests.Open(paths.Database)) SqliteStorageSchemaTests.Sql(raw, "DROP TRIGGER fork_fail");
-        var fork = await runtime.ForkConversationAsync("c", token: Token);
+        var fork = await runtime.Branches.ForkAsync("c", token: Token);
         Assert.NotNull(runtime.Store.ReadSnapshot(fork.Id)); Assert.Single(Directory.EnumerateDirectories(media, "fork-*"));
     }
 
@@ -78,7 +78,7 @@ public sealed class ForkMediaTests
         SetPayload(paths.Database,"u",new { text = "question", images = new[] { image } });
         SetPayload(paths.Database,"m",new { text = "answer", attachmentMeta = "not json" });
         await using var runtime = new DesktopRuntime(paths);
-        await Assert.ThrowsAnyAsync<JsonException>(() => runtime.ForkConversationAsync("c",token:Token));
+        await Assert.ThrowsAnyAsync<JsonException>(() => runtime.Branches.ForkAsync("c",token:Token));
         Assert.Single(runtime.Store.ReadConversations()); Assert.Empty(Directory.EnumerateDirectories(media,"fork-*"));
         Assert.Equal("preserved",await File.ReadAllTextAsync(image,Token));
     }

@@ -133,9 +133,11 @@ public sealed partial class DesktopRuntime
         }
     }
 
-    public void OpenComposerDraft(string owner)
+    public ComposerDraft OpenComposerDraft(string owner)
     {
-        foreach (var item in ReadComposerDraft(owner).Attachments.Where(item=>item.State=="processing" && (item.Type is "file" or "pdf" or "video" || imagePreparer is not null))) StartDraftImage(owner,item);
+        var draft = ReadComposerDraft(owner);
+        foreach (var item in draft.Attachments.Where(item=>item.State=="processing" && (item.Type is "file" or "pdf" or "video" || imagePreparer is not null))) StartDraftImage(owner,item);
+        return draft;
     }
     public void RetryComposerImage(string owner,string id)
     {

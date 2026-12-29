@@ -14,6 +14,7 @@ internal sealed class PeerSettingsActions
     private Exception? exitFailure;
 
     public Task Pending => idle?.Task ?? Task.CompletedTask;
+    public bool Closing => closing;
 
     public async Task RunAsync(Func<Task> action)
     {

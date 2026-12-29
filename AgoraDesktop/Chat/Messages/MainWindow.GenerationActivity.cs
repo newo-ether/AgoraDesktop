@@ -28,7 +28,7 @@ public partial class MainWindow
         var presentation = MessagePresentation.Content(presented, live, mode,
             StringValue(display, "thinkingSegmentDisplayMode"), ToolStrings.Get(language, "failed_to_generate"));
         string? retryText = MessagePresentation.RetryText(row, language);
-        bool stopping = _stoppingChats.Contains(_conversationId);
+        bool stopping = _composerSends.IsStopping(_conversationId);
         var inline = MessagePresentation.InlineActivityPresentation(presentation, stopping, retryText);
         string? terminal = presentation.InlineTerminalText(row, live, ToolStrings.Get(language, "generation_stopped"));
         bool precededByCard = presentation.TerminalImmediatelyFollowsCard(presentation.AnswerBodyText ?? "");

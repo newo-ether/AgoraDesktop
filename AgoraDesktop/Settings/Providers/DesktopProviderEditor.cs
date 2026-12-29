@@ -49,8 +49,8 @@ internal sealed class DesktopProviderEditor
     private const string SecretEyeOffIcon = RoundedIcons.VisibilityOff;
 
     private readonly Func<DesktopProviderDraft, string?> save;
-    private readonly Action<Button, WebMenuItem[]> menu;
-    private readonly Func<WebPageDialog, Control?, Task<string?>> openDialog;
+    private readonly ISettingsSurface surface;
+    private readonly IProviderAccounts accounts;
     private readonly bool reduced;
     private readonly bool creating;
     private readonly bool builtIn;
@@ -67,9 +67,6 @@ internal sealed class DesktopProviderEditor
     private readonly ContentControl? keysHost;
     private readonly TextBlock? error;
     private readonly IOAuthAccount? account;
-    private readonly Action? signIn;
-    private readonly Action? signOut;
-    private readonly Action? cancelAccount;
     private readonly StackPanel? accountHost;
     private OAuthAccountState? accountState;
     private bool detailsRefreshing;
@@ -85,14 +82,15 @@ internal sealed class DesktopProviderEditor
         !string.Equals(name, initialName, StringComparison.Ordinal) || protocol != initialProtocol
         || !string.Equals(baseUrl, initialBaseUrl, StringComparison.Ordinal) || KeySnapshot() != initialKeys);
 
-    public DesktopProviderEditor(DesktopProviderInfo? source, DesktopProviderOption? builtInOption, bool reduced,
-        Action back, Func<DesktopProviderDraft, string?> save, Action<Button, WebMenuItem[]> menu,
-        Func<WebPageDialog, Control?, Task<string?>> openDialog,
-        IReadOnlyList<DesktopProviderKeyEntry> storedKeys, string? storedActiveKeyId,
-        IOAuthAccount? account = null, Action? signIn = null, Action? signOut = null, Action? cancelAccount = null)
+    public DesktopProviderEditor(DesktopProviderInfo? source, DesktopProviderOption? builtInOption,
+        ISettingsSurface surface, IProviderAccounts accounts, Action back, Func<DesktopProviderDraft, string?> save,
+        IReadOnlyList<DesktopProviderKeyEntry> storedKeys, string? storedActiveKeyId, IOAuthAccount? account)
     {
-        this.save = save; this.menu = menu; this.openDialog = openDialog; this.reduced = reduced;
-        this.account = account; this.signIn = signIn; this.signOut = signOut; this.cancelAccount = cancelAccount;
+        this.save = save;
+        this.surface = surface;
+        this.accounts = accounts;
+        reduced = surface.ReducedMotion;
+        this.account = account;
         builtIn = source?.BuiltIn ?? builtInOption is not null;
         creating = source is null && builtInOption is null;
         providerName = source?.Name ?? builtInOption?.Name ?? "";
@@ -238,7 +236,7 @@ internal sealed class DesktopProviderEditor
         labels.Children.Add(heading); labels.Children.Add(masked);
         var more = SettingsControls.More(UiText.Get("Key options"));
         more.VerticalAlignment = VerticalAlignment.Center;
-        more.Click += (_, e) => { e.Handled = true; menu(more,
+        more.Click += (_, e) => { e.Handled = true; if (!detached) surface.ShowMenu(more,
             [new("ProviderEditorKeyEdit" + index, UiText.Get("Edit"), EditIcon, () => _ = OpenKeyDialogAsync(key)),
              new("ProviderEditorKeyDelete" + index, UiText.Get("Delete"), DeleteIcon, () => _ = ConfirmDeleteKeyAsync(key), Destructive: true)]); };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*,Auto") };
@@ -304,7 +302,7 @@ internal sealed class DesktopProviderEditor
             dialog.Dismiss("saved");
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
-        if (await openDialog(dialog, dialog) == "saved") RenderKeys();
+        if (!detached && await surface.ShowAsync(dialog, dialog) == "saved" && !detached) RenderKeys();
     }
 
     private async Task ConfirmDeleteKeyAsync(DesktopProviderKeyDraft key)
@@ -326,13 +324,14 @@ internal sealed class DesktopProviderEditor
             dialog.Dismiss("deleted");
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
-        if (await openDialog(dialog, cancel) == "deleted") RenderKeys();
+        if (!detached && await surface.ShowAsync(dialog, cancel) == "deleted" && !detached) RenderKeys();
     }
 
     // ---------------------------------------------------------------- commit
 
     private void Commit()
     {
+        if (detached || !surface.IsCurrent(Page)) return;
         string trimmed = name.Trim();
         if (trimmed.Length == 0) { ShowError(UiText.Get("Enter a provider name.")); return; }
         if (!builtIn && baseUrl.Trim().Length == 0) { ShowError(UiText.Get("Base URL is required.")); return; }
@@ -418,17 +417,17 @@ internal sealed class DesktopProviderEditor
         {
             var spinner = new WebCircularProgress(18, 2, reduced) { VerticalAlignment = VerticalAlignment.Center };
             spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
-            trailing = BuildAccountActionButton("ProviderAccountCancel", UiText.Get("Cancel"), spinner, () => cancelAccount?.Invoke());
+            trailing = BuildAccountActionButton("ProviderAccountCancel", UiText.Get("Cancel"), spinner, () => { if (!detached && surface.IsCurrent(Page)) accounts.CancelAccountAction(providerName); });
         }
         else if (state.SignedIn)
         {
             var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Logout), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign out"), icon, () => signOut?.Invoke());
+            trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign out"), icon, () => { if (!detached && surface.IsCurrent(Page)) accounts.StartAccountSignOut(providerName); });
         }
         else
         {
             var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Login), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => signIn?.Invoke());
+            trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => { if (!detached && surface.IsCurrent(Page)) accounts.StartAccountSignIn(providerName); });
         }
         accountTrailing!.Content = trailing;
 

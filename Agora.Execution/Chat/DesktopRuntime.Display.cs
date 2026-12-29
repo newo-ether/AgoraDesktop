@@ -44,25 +44,13 @@ public sealed partial class DesktopRuntime
             new JsonObjectPayload(payload.ToJsonString())) : row;
     }
 
-    private static bool HasRoundReferences(StoredMessage row) =>
+    internal static bool HasRoundReferences(StoredMessage row) =>
         row.Role == StoredMessageRole.Model && !ProtocolRow(row) &&
         row.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array &&
         segments.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object &&
             s.TryGetProperty("toolRoundId", out var id) && id.ValueKind == JsonValueKind.String);
 
-    private static JsonObjectPayload RemapRoundReferences(StoredMessage row, IReadOnlyDictionary<string, string> ids)
-    {
-        if (!row.Payload.Element.TryGetProperty("segments", out var segments) || segments.ValueKind != JsonValueKind.Array ||
-            !segments.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object &&
-                s.TryGetProperty("toolRoundId", out var id) && id.ValueKind == JsonValueKind.String))
-            return row.Payload;
-        var payload = JsonNode.Parse(row.Payload.Json)!.AsObject();
-        foreach (var item in payload["segments"]!.AsArray().OfType<JsonObject>())
-        {
-            if (item["toolRoundId"]?.ToString() is not { } source) continue;
-            if (ids.TryGetValue(source, out string? target)) item["toolRoundId"] = target;
-            else item.Remove("toolRoundId");
-        }
-        return new JsonObjectPayload(payload.ToJsonString());
-    }
+    private static bool ProtocolRow(StoredMessage row) => row.Id.StartsWith("tool_", StringComparison.Ordinal) ||
+        row.Id.StartsWith("result_", StringComparison.Ordinal) || row.Role == StoredMessageRole.User &&
+        row.Payload.Element.TryGetProperty("segments", out var segments) && segments.EnumerateArray().Any(segment => segment.TryGetProperty("toolResult", out _));
 }

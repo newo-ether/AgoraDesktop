@@ -397,7 +397,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         if (type == "fork")
         {
             if (target == null && Text(command, "messageId") != null) throw new InvalidOperationException();
-            var chat = await runtime.ForkConversationAsync(Target, target?.Id, token);
+            var chat = await runtime.Branches.ForkAsync(Target, target?.Id, token);
             await SettleAsync(command, true);
             await OpenAsync(chat.Id);
             return;
@@ -406,8 +406,8 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         if (type is "edit" or "regenerate")
         {
             var run = type == "edit"
-                ? await runtime.EditMessageAsync(Target, target, Text(command, "text")!, models.Configuration!, token)
-                : await runtime.RegenerateAsync(Target, target, models.Configuration!, token);
+                ? await runtime.Branches.EditAsync(Target, target, Text(command, "text")!, models.Configuration!, token)
+                : await runtime.Branches.RegenerateAsync(Target, target, models.Configuration!, token);
             await ExecutionRun.RequireAdmissionAsync(run, token);
             return;
         }
@@ -416,21 +416,21 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             await SettleAsync(command, await runtime.DeleteCompactAsync(Target, target.Id, token));
             return;
         }
-        var anchor = DesktopRuntime.MessageActionAnchor(graph, target) ?? throw new InvalidOperationException();
+        var anchor = ChatPath.MessageActionAnchor(graph, target) ?? throw new InvalidOperationException();
         bool success;
         if (type == "delete")
             success = await AuthorizeBranchDeleteAsync(command, target.Id) &&
-                await runtime.DeleteBranchAsync(Target, anchor, graph.MessageSelections, token);
+                await runtime.Branches.DeleteAsync(Target, anchor, graph.MessageSelections, token);
         else
         {
-            var branches = DesktopRuntime.MessageBranches(graph, anchor);
+            var branches = ChatPath.MessageBranches(graph, anchor);
             int index = checked((int)Number(command, "branchIndex"));
             int direction = checked((int)Number(command, "direction"));
             success = Text(command, "branchAnchorMessageId") == anchor.Id && Text(command, "branchAnchorParentId") == anchor.ParentId &&
                 Number(command, "totalBranches") == branches.Count && direction is 1 or -1 &&
                 index >= 0 && index < branches.Count && branches[index].Id == anchor.Id &&
                 index + direction >= 0 && index + direction < branches.Count &&
-                await runtime.SelectBranchAsync(Target, anchor, branches[index + direction].Id, graph.MessageSelections, token);
+                await runtime.Branches.SelectAsync(Target, anchor, branches[index + direction].Id, graph.MessageSelections, token);
         }
         await SettleAsync(command, success);
     }

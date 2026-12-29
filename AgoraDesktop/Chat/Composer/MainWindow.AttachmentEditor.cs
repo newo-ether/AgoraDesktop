@@ -22,13 +22,25 @@ public partial class MainWindow
     private async void TryOpenMediaEditor()
     {
         if (_windowClosed || _mediaEditorActive || _pageDialog is not null || _attachmentViewer is not null || ComposerLocked) return;
-        var item = _runtime.ReadComposerDraft(_draftOwner).Attachments.FirstOrDefault(value => value.State == "selecting");
+        var item = _composer.Draft.Attachments.FirstOrDefault(value => value.State == "selecting");
         if (item is null) return;
-        string owner = _draftOwner;
+        var composer = _composer;
         _mediaEditorActive = true;
-        try { await EditComposerMediaAsync(owner, item); }
-        catch (Exception error) { Notice(UiText.Detail(UiText.Get("Could not edit attachment"), error.GetType().Name)); }
-        finally { _mediaEditorActive = false; if (!_windowClosed) Dispatcher.UIThread.Post(TryOpenMediaEditor, DispatcherPriority.Background); }
+        try { await EditComposerMediaAsync(composer.Owner, item); }
+        catch (Exception error)
+        {
+            if (composer.Current && !_windowClosed && !_closingRuntime)
+                Notice(UiText.Detail(UiText.Get("Could not edit attachment"), error.GetType().Name));
+        }
+        finally
+        {
+            _mediaEditorActive = false;
+            // A queued refresh can still show the just-applied selection. Wait for
+            // its owner notification instead of immediately reopening that dialog.
+            if (!_windowClosed && !_closingRuntime && (composer != _composer ||
+                !composer.Draft.Attachments.Any(a => a.Id == item.Id && a.State == "selecting")))
+                Dispatcher.UIThread.Post(TryOpenMediaEditor, DispatcherPriority.Background);
+        }
     }
 
     private async Task EditComposerMediaAsync(string owner, DraftAttachment item)

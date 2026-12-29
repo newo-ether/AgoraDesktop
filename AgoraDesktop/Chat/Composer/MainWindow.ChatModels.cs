@@ -13,6 +13,14 @@ public partial class MainWindow
     private string? _newChatModel, _presentedModel;
     private bool _selectingModel;
 
+    private void ProviderModelsChanged(string? previous, string? current)
+    {
+        if (previous != null && _newChatModel == previous) _newChatModel = current;
+        RefreshChatModel(_graph?.Conversation.ModelId ?? _newChatModel);
+        RefreshContextUsage();
+        UpdateCommands();
+    }
+
     private void RefreshChatModel(string? id)
     {
         _presentedModel = id;

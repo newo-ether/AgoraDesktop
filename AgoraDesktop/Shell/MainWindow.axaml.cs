@@ -16,9 +16,8 @@ namespace AgoraDesktop;
 public partial class MainWindow : Window
 {
     private readonly DesktopRuntime _runtime;
-    private long _draftEpoch;
-    private IReadOnlyList<StoredConversation> _conversations = Array.Empty<StoredConversation>();
-    private DurableGraphSnapshot? _graph;
+    private readonly ChatPresentation _presentation;
+    private DurableGraphSnapshot? _graph => _path?.Graph;
     private string _conversationId = Guid.NewGuid().ToString("N");
     private bool _drawerOpen = true;
     private long _selectionEpoch;
@@ -42,7 +41,6 @@ public partial class MainWindow : Window
     public MainWindow(DesktopRuntime runtime)
     {
         _runtime = runtime;
-        _draftEpoch = runtime.Store.CaptureDraftEpoch(_draftOwner);
         runtime.DraftWriter.Failed += DraftSaveFailed;
         runtime.InitializeDefaultSystemPrompt();
         UiText.Initialize(runtime);
@@ -62,9 +60,6 @@ public partial class MainWindow : Window
             StopVoiceSession();
             DetachQueue();
             _titleStop.Cancel(); _titleStop.Dispose();
-            _modelSyncStop.Cancel();
-            _modelSyncStop.Dispose();
-            _providerEditor?.Detach();
         };
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
         ConversationSearch.TextChanging += (_, _) =>
@@ -90,19 +85,15 @@ public partial class MainWindow : Window
         {
             if (!_loadingDraft && !_windowClosed && !_closingRuntime)
             {
-                _runtime.DraftWriter.Queue(_draftOwner, DraftInput.Text ?? "", _draftEpoch);
-                if (_draftOwner == "new-chat")
-                    _composerDraft = _runtime.DraftWriter.WithPendingText(_draftOwner, _draftEpoch, _composerDraft);
+                _composer?.Edit(DraftInput.Text ?? "");
             }
             UpdateCommands();
         };
         SizeChanged += (_, _) => UpdateDrawer();
         KeyDown += HandleKey;
-        _runtime.Store.Changed += OnStoreChanged;
-        _runtime.StreamingCheckpoint += OnStreamingCheckpoint;
-        _runtime.Host.ReplyFinished += OnReplyFinished;
+        _presentation = new(runtime, () => Dispatcher.UIThread.Post(DrainStoreChanges),
+            () => Dispatcher.UIThread.Post(DrainStreamingCheckpoints), OnReplyFinished);
         Activated += (_, _) => ClearVisibleNotification();
-        _runtime.AgentActivityChanged += OnStoreChanged;
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
         InitializeAccountSubscription();
@@ -145,7 +136,7 @@ public partial class MainWindow : Window
 
     private void OpenSettings(object? sender, RoutedEventArgs e) => ShowSettings();
 
-    private void ToggleDrawer(object? sender, RoutedEventArgs e)
+    private async void ToggleDrawer(object? sender, RoutedEventArgs e)
     {
         if (_taskSource != null)
         {
@@ -155,11 +146,21 @@ public partial class MainWindow : Window
             if (task != null) EditTask(task);
             return;
         }
-        if (_agentParent != null && (_conversations.FirstOrDefault(c => c.Id == _agentParent) ??
-            _runtime.Store.ReadChatHeader(_agentParent)) is { } parent)
+        if (_agentParent is { } parentId)
         {
-            SelectConversation(parent);
-            return;
+            var id = _conversationId;
+            var epoch = _selectionEpoch;
+            try
+            {
+                var parent = _catalog.Find(parentId) ?? await _presentation.FindParentAsync(parentId);
+                if (!CurrentPage(id, epoch) || parentId != _agentParent) return;
+                if (parent != null) { SelectConversation(parent); return; }
+            }
+            catch (Exception)
+            {
+                if (CurrentPage(id, epoch)) Notice(UiText.Get("Storage unavailable"));
+                return;
+            }
         }
         _drawerOpen = !_drawerOpen;
         if (ClientSize.Width > 960)
@@ -245,7 +246,7 @@ public partial class MainWindow : Window
         if (conversation is not null)
         {
             if (conversation.Id == _pendingConversationId) return;
-            if (conversation.Id == _conversationId && (_graph is not null || _loadingConversation || ConversationSwitching))
+            if (conversation.Id == _conversationId && (_graph is not null && _composer.Current || _loadingConversation || ConversationSwitching))
             {
                 // Re-selecting the visible chat before another selection mounts keeps its draft and scroll.
                 if (_pendingConversationId is not null) _conversationCover?.Cancel();
@@ -268,10 +269,11 @@ public partial class MainWindow : Window
         _loadingConversation = conversation is not null;
         _conversationId = conversation?.Id ?? Guid.NewGuid().ToString("N");
         ClearVisibleNotification();
-        _graph = null;
+        _path = null;
         _graphCosts = null;
         _selectionEpoch++;
-        ResumeBranchReloads();
+        _presentation.Select(_conversationId);
+        _presentation.Resume();
         StopVoiceSession();
         _moreMenu?.Close();
         _newChatModel = null;

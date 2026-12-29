@@ -25,9 +25,9 @@ public sealed partial class DesktopRuntime
     }
 
     public Task DeleteConversationTreeAsync(StoredConversation expected) =>
-        DeleteTreeAsync(expected, () => Store.DeleteConversation(expected, localOnly: true));
+        DeleteTreeAsync(expected, null);
 
-    private async Task DeleteTreeAsync(StoredConversation expected, Func<bool> commit)
+    internal async Task DeleteTreeAsync(StoredConversation expected, BranchDeletion? branch)
     {
         var parent = Host.OpenConversation(expected.Id);
         await parent.ReserveGraphMaintenanceAsync().ConfigureAwait(false);
@@ -37,6 +37,9 @@ public sealed partial class DesktopRuntime
         {
             if (Store.ReadChatHeader(expected.Id) != expected || SqliteConversationStore.AgentParent(expected) != null)
                 throw new InvalidOperationException("The conversation changed. Refresh before deleting.");
+            if (branch != null && branch.Target.ConversationId != expected.Id)
+                throw new InvalidOperationException("Deletion target belongs to another conversation.");
+            branch?.CheckScope(Store);
             var children = Store.ReadAgents(expected.Id);
             var pending = new List<Task>();
             foreach (var child in children)
@@ -49,7 +52,9 @@ public sealed partial class DesktopRuntime
             foreach (var id in children.Select(c => c.Id).Append(expected.Id))
                 if (Automation.Loops.Any(l => l.ConversationId == id && l.Active)) StopLoop(id);
             await Task.WhenAll(pending).ConfigureAwait(false);
-            deleted = await Task.Run(commit).ConfigureAwait(false);
+            deleted = await Task.Run(() => branch == null
+                ? Store.DeleteConversation(expected, localOnly: true)
+                : branch.Commit(Store)).ConfigureAwait(false);
             if (!deleted) throw new InvalidOperationException("Conversation already deleted.");
         }
         finally

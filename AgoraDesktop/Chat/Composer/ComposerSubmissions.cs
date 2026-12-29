@@ -12,6 +12,11 @@ internal sealed class ComposerSubmissions
 {
     private readonly Dictionary<string, Submission> pending = new(StringComparer.Ordinal);
     private readonly HashSet<Submission> entering = [];
+    private readonly HashSet<string> stopping = new(StringComparer.Ordinal);
+
+    public bool IsStopping(string id) => stopping.Contains(id);
+    public bool BeginStop(string id) => stopping.Add(id);
+    public void EndStop(string id) => stopping.Remove(id);
 
     public bool IsSubmitting(string conversation) => pending.Values.Any(item => item.Conversation == conversation);
     public bool IsEntering(string conversation) => entering.Any(item => item.Conversation == conversation);

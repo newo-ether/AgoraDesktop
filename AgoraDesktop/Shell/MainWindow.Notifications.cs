@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Agora.Runtime;
+using Agora.Execution;
 using Agora.Storage;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -21,17 +22,16 @@ public partial class MainWindow
         if (!_windowClosed && ReadingChat(_conversationId)) _notifications?.Clear(_conversationId);
     }
 
-    private void OnReplyFinished(string id, bool first, RunStatus status, bool automation)
+    private void OnReplyFinished(ChatReply reply)
     {
-        bool inCallAtCompletion = _runtime.IsVoiceCall(id);
         Dispatcher.UIThread.Post(async () =>
         {
             if (_windowClosed || _closingRuntime) return;
             try
             {
-                var chat = await Task.Run(() => _runtime.Store.ReadChatHeader(id));
-                if (_windowClosed || _closingRuntime || chat == null || SqliteConversationStore.AgentParent(chat) != null) return;
-                bool task = automation || _runtime.TaskSource(chat) != null;
+                var (id, first, status, _, inCallAtCompletion) = reply;
+                var classification = await _presentation.ClassifyReplyAsync(reply);
+                if (_windowClosed || _closingRuntime || classification is not { } task) return;
                 bool completed = status == RunStatus.Completed;
                 if (first && completed && _runtime.AutoGenerateTitle)
                     _ = GenerateDrawerTitleAsync(id, automatic: true);

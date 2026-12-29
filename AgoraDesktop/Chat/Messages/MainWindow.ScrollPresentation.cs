@@ -42,7 +42,7 @@ public partial class MainWindow
         _messageScrollMotion = new WebMessageScroll(MessageScroll, MessageColumn,
             () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, UpdateScrollBottom,
             () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _loadingMessageEdge || _changingMessagePage ||
-                _stoppingChats.Contains(_conversationId) || !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text));
+                _composerSends.IsStopping(_conversationId) || !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text));
         BottomSurface.Opacity = 0;
         BottomSurface.RenderTransform = _bottomScale;
         BottomSurface.RenderTransformOrigin = RelativePoint.Center;

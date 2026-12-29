@@ -12,8 +12,6 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private string _managementParent = "";
-
     private async Task PickSettingsModelAsync(string title, string? selected, bool current, Action<string?> apply)
     {
         var dialog = new WebPageDialog(UiText.Get(title), ReducedMotion);

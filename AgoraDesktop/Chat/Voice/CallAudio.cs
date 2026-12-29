@@ -30,13 +30,13 @@ internal static class CallAudio
         Func<int> captureEpoch, Action? started = null) =>
         Local.CaptureAsync(device, onFrame, token, captureEpoch, started);
 
-    public static Task<string> RecognizeAsync(DesktopRuntime runtime, VoiceProfile profile, byte[] wav, CancellationToken token, string? key = null)
+    public static Task<string> RecognizeAsync(ISpeechService runtime, VoiceProfile profile, byte[] wav, CancellationToken token, string? key = null)
     {
         if (profile.Cloud) return runtime.TranscribeSpeechAsync(profile, wav, token, key);
         return Local.RecognizeAsync(profile, wav, token);
     }
 
-    public static async Task<byte[]> SynthesizeAsync(DesktopRuntime runtime, VoiceProfile profile, string text,
+    public static async Task<byte[]> SynthesizeAsync(ISpeechService runtime, VoiceProfile profile, string text,
         CancellationToken token, string? key = null)
     {
         if (!profile.Cloud) return await Local.SynthesizeAsync(profile, text, token).ConfigureAwait(false);

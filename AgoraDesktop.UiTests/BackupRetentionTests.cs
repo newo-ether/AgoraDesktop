@@ -11,6 +11,7 @@ internal sealed partial class WindowTests
 {
     public static async Task CheckBackupRetentionAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
+        if (width == 1280) await CheckArchiveActivityAsync();
         var directory = Directory.CreateTempSubdirectory("Agora-BackupRetention-");
         try
         {

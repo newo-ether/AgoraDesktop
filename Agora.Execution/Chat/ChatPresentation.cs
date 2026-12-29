@@ -1,0 +1,238 @@
+using Agora.Runtime;
+using Agora.Storage;
+
+namespace Agora.Execution;
+
+// Preserve creation order for agent panels and recency order for the ordinary drawer.
+// Both are projections of the same catalog, published together with the activity set.
+public sealed class ChatCatalog
+{
+    public static ChatCatalog Empty { get; } = new([], new HashSet<string>());
+    public IReadOnlyList<StoredConversation> Chats { get; }
+    public IReadOnlyList<StoredConversation> Agents { get; }
+    public IReadOnlySet<string> Generating { get; }
+    private readonly Dictionary<string, StoredConversation> byId;
+    private readonly HashSet<string> activeFamilies;
+
+    internal ChatCatalog(IReadOnlyList<StoredConversation> catalog, IReadOnlySet<string> generating)
+    {
+        var ordinary = new List<StoredConversation>();
+        var agents = new List<StoredConversation>();
+        activeFamilies = new(generating, StringComparer.Ordinal);
+        byId = new(StringComparer.Ordinal);
+        foreach (var chat in catalog)
+        {
+            if (SqliteConversationStore.AgentParent(chat) is { } parent)
+            {
+                agents.Add(chat);
+                if (generating.Contains(chat.Id)) activeFamilies.Add(parent);
+            }
+            else { ordinary.Add(chat); byId.Add(chat.Id, chat); }
+        }
+        Chats = ordinary.OrderByDescending(c => c.LastUpdated).ThenBy(c => c.Id, StringComparer.Ordinal).ToArray();
+        Agents = agents;
+        Generating = generating;
+    }
+
+    public StoredConversation? Find(string? id) => id == null ? null : byId.GetValueOrDefault(id);
+    public bool FamilyActive(string id) => activeFamilies.Contains(id);
+}
+
+public sealed record ChatFrame(ChatPath? Path, ChatCatalog? Catalog, BranchReplacement.Target? Target)
+{
+    public DurableGraphSnapshot? Graph => Path?.Graph;
+}
+public sealed record ChatReply(string ConversationId, bool First, RunStatus Status, bool Automation, bool InCall);
+
+// One subscription per window. Worker notifications never take the dispatcher lock,
+// wait on SQL, or invoke observers under the gate. A branch can temporarily defer
+// reads without losing notifications that arrive after its snapshot starts.
+public sealed class ChatPresentation : IDisposable
+{
+    private readonly DesktopRuntime runtime;
+    private readonly Action scheduleRead;
+    private readonly Action schedulePatch;
+    private readonly Action<ChatReply> reply;
+    private readonly object gate = new();
+    private readonly HashSet<string> dirty = new(StringComparer.Ordinal);
+    private bool reading;
+    private int foregroundReads;
+    private bool disposed;
+    private string? selected;
+    private long selection;
+    private StreamingCheckpointUpdate? pending;
+
+    public ChatPresentation(DesktopRuntime runtime, Action scheduleRead, Action schedulePatch, Action<ChatReply> reply)
+    {
+        this.runtime = runtime;
+        this.scheduleRead = scheduleRead;
+        this.schedulePatch = schedulePatch;
+        this.reply = reply;
+        runtime.Store.Changed += Invalidate;
+        runtime.AgentActivityChanged += Invalidate;
+        runtime.StreamingCheckpoint += Checkpoint;
+        runtime.Host.ReplyFinished += Finished;
+    }
+
+    public void Select(string id)
+    {
+        lock (gate)
+        {
+            selection++;
+            selected = id;
+            pending = null;
+        }
+    }
+
+    public void Invalidate(string id)
+    {
+        lock (gate)
+        {
+            if (disposed || !dirty.Add(id) || reading || foregroundReads != 0) return;
+            reading = true;
+        }
+        scheduleRead();
+    }
+
+    public bool TakeChanges(string current, out bool onlyCurrent)
+    {
+        lock (gate)
+        {
+            onlyCurrent = dirty.Count == 1 && dirty.Contains(current);
+            if (disposed || foregroundReads != 0 || dirty.Count == 0) return false;
+            dirty.Clear();
+            return true;
+        }
+    }
+
+    // Reschedule atomically with releasing the current reader. An event received
+    // during the read always gets a subsequent pass, even after a failed read.
+    public void EndRead(bool deferred)
+    {
+        lock (gate)
+        {
+            reading = false;
+            if (disposed || deferred || foregroundReads != 0 || dirty.Count == 0) return;
+            reading = true;
+        }
+        scheduleRead();
+    }
+
+    public void Resume()
+    {
+        lock (gate)
+        {
+            if (disposed || reading || foregroundReads != 0 || dirty.Count == 0) return;
+            reading = true;
+        }
+        scheduleRead();
+    }
+
+    // Keep recovery, first layout and read acknowledgement in one publication.
+    // Streaming deltas may continue patching, but a background read cannot preempt it.
+    public IDisposable HoldRefresh()
+    {
+        lock (gate) foregroundReads++;
+        return new Hold(this);
+    }
+
+    private sealed class Hold(ChatPresentation owner) : IDisposable
+    {
+        private int released;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref released, 1) != 0) return;
+            lock (owner.gate) owner.foregroundReads--;
+            owner.Resume();
+        }
+    }
+
+    internal void Checkpoint(StreamingCheckpointUpdate update)
+    {
+        lock (gate)
+        {
+            if (disposed || selected != update.ConversationId) return;
+            var previous = pending;
+            pending = update;
+            if (previous != null) return;
+        }
+        schedulePatch();
+    }
+
+    public StreamingCheckpointUpdate? TakePatch()
+    {
+        lock (gate)
+        {
+            var patch = pending;
+            pending = null;
+            return patch;
+        }
+    }
+
+    private void Finished(string id, bool first, RunStatus status, bool automation)
+    {
+        lock (gate) { if (disposed) return; }
+        reply(new(id, first, status, automation, runtime.IsVoiceCall(id)));
+    }
+
+    public async Task<ChatFrame> ReadAsync(string id, bool recover = false, bool liveOnly = false,
+        BranchReplacement? replacement = null)
+    {
+        // An explicit full reload covers changes already announced. Never consume
+        // another invalidation in the background after the display read was taken.
+        if (!liveOnly) lock (gate) dirty.Clear();
+        return await Task.Run(async () =>
+        {
+            var graph = recover ? await runtime.OpenAsync(id).ConfigureAwait(false) : runtime.Store.ReadSnapshot(id);
+            var path = graph == null ? null : new ChatPath(graph);
+            if (liveOnly && !recover && replacement == null && graph?.Runs.Any(run => run.IsLive) == true)
+                return new ChatFrame(path, null, null);
+            var catalog = new ChatCatalog(runtime.ReadChatCatalog(creationOrder: true), runtime.ReadGeneratingConversations());
+            return new ChatFrame(path, catalog, replacement?.Resolve(graph));
+        }).ConfigureAwait(false);
+    }
+
+    public async Task<BranchRemovalConfirmation> ConfirmRemovalAsync(DurableGraphSnapshot displayed, bool shared)
+    {
+        if (!shared) return new(displayed, null, null);
+        var pair = runtime.Store.NewChatSync.Pair ?? throw new SyncScopeChangedException();
+        var root = await Task.Run(() => runtime.Store.ActiveSyncRoot(pair, displayed.Conversation.Id)).ConfigureAwait(false);
+        return new(displayed, pair, root ?? throw new SyncScopeChangedException());
+    }
+
+    public Task<StoredConversation?> FindParentAsync(string id) => Task.Run(() => runtime.Store.ReadChatHeader(id));
+
+    public Task<bool?> ClassifyReplyAsync(ChatReply response) => Task.Run<bool?>(() =>
+    {
+        var chat = runtime.Store.ReadChatHeader(response.ConversationId);
+        return chat == null || SqliteConversationStore.AgentParent(chat) != null
+            ? null : response.Automation || runtime.TaskSource(chat) != null;
+    });
+
+    public Task MarkReadAsync(StoredConversation presented)
+    {
+        long requested;
+        lock (gate) requested = selection;
+        return Task.Run(() =>
+        {
+            lock (gate) { if (disposed || selection != requested || selected != presented.Id) return; }
+            // MarkGenerationRead rechecks the exact durable data clock inside its transaction.
+            runtime.Store.MarkGenerationRead(presented);
+        });
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            dirty.Clear();
+            pending = null;
+        }
+        runtime.Store.Changed -= Invalidate;
+        runtime.AgentActivityChanged -= Invalidate;
+        runtime.StreamingCheckpoint -= Checkpoint;
+        runtime.Host.ReplyFinished -= Finished;
+    }
+}

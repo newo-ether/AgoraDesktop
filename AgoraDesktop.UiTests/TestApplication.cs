@@ -153,6 +153,12 @@ public sealed class TestApplication : Application
                     }
                 }
                 bool remoteOnly = Environment.GetCommandLineArgs().Contains("--remote-settings");
+                if (Environment.GetCommandLineArgs().Contains("--settings-workflows"))
+                {
+                    await WindowTests.RunAsync(desktop, 1280, settingsOnly: true);
+                    desktop.Shutdown(0);
+                    return;
+                }
                 bool alertsOnly = Environment.GetCommandLineArgs().Contains("--notifications");
                 if (Environment.GetCommandLineArgs().Contains("--settings-sizes"))
                 {

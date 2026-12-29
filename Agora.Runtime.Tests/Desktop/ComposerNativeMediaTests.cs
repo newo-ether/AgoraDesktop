@@ -112,7 +112,7 @@ public sealed class ComposerNativeMediaTests
             await using var server = CompletionServer();
             var receipt = await source.SendComposerInputAsync(source.FreezeComposerInput("video"), "video-chat", new(server.Endpoint, "model"), Token);
             Assert.Equal(RunStatus.Completed, (await receipt.Run!.Completion.WaitAsync(Token)).Status);
-            forkId = (await source.ForkConversationAsync("video-chat", token: Token)).Id;
+            forkId = (await source.Branches.ForkAsync("video-chat", token: Token)).Id;
             await source.ExportConversationsAsync(archivePath, Token);
         }
         using (var pool = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = sourcePaths.Database }.ToString()))

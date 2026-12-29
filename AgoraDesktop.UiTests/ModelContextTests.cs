@@ -17,6 +17,7 @@ internal sealed partial class WindowTests
 
     public static async Task CheckModelContextAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
+        if (width == 1280) await CheckProviderSyncAsync();
         var directory = Directory.CreateTempSubdirectory("Agora-ModelContext-");
         try
         {

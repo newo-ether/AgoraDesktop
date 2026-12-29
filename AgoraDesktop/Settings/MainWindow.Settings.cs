@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
+using Agora.Execution.FiloManagement;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -9,14 +12,57 @@ using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiveHost, IPromptSettingsHost
 {
+    bool ISettingsSurface.IsCurrent(DesktopSettingsPage page) =>
+        !_closingRuntime && !_windowClosed && _settingsPage == page;
+    bool ISettingsSurface.ReducedMotion => ReducedMotion;
+    bool ISettingsSurface.DialogOpen => _pageDialog != null;
+    bool ISettingsSurface.MenuOpen => _moreMenu != null;
+    double ISettingsSurface.ClientHeight => ClientSize.Height;
+    Task<string?> ISettingsSurface.ShowAsync(WebPageDialog dialog, Control? focus) => OpenPageDialogAsync(dialog, focus);
+    Task<bool> ISettingsSurface.ConfirmAsync(string title, string message, string action,
+        Func<WebPageDialog, Control, Task<string?>>? present, string cancel) =>
+        ConfirmDestructiveActionAsync(title, message, action, cancel, present);
+    void ISettingsSurface.Notice(string text) => Notice(text);
+    Action? ISettingsSurface.ShowMenu(Control anchor, IEnumerable<WebMenuItem> items, Action? onClosed)
+    {
+        if (_moreMenu != null) return null;
+        OpenMessageMenu(anchor, items, onClosed: onClosed);
+        var opened = _moreMenu;
+        if (opened == null) return null;
+        return () => { if (ReferenceEquals(_moreMenu, opened)) opened.Close(); };
+    }
+
+    internal IFiloManager? RemoteServiceManager { get; init; }
+    private RemoteSettings? _remoteSettings;
+    private void CloseRemoteSettings() => _remoteSettings?.Close();
+
+    private async Task RestoreWebUiAsync()
+    {
+        try { await _runtime.WebUi.RestoreAsync(); }
+        catch (Exception error)
+        {
+            // WebUI initialization must not prevent the local window opening.
+            System.Diagnostics.Trace.TraceWarning("WebUI restore failed ({0}).", error.GetType().Name);
+        }
+    }
+
     private DesktopSettingsNavigation? _settingsNavigation;
     private DesktopSettingsPage? _settingsPage;
+    private string _managementParent = "";
+    private McpSettings? _mcpSettings;
+    private ShellSettings? _shellSettings;
+    private VoiceSettings? _voiceSettings;
+    private VoiceFillerAudio? _fillerAudio;
+    private readonly SettingsWrites _settingsWrites = new();
+    private VoiceFillerAudio FillerAudio => _fillerAudio ??= new(_runtime.Paths.Root, _settingsWrites);
+    private Task PendingSettingsWork => Task.WhenAll(_providerSync.Pending, _settingsWrites.CloseAsync());
+    private void StopToolSettings() => _shellSettings?.Close();
     private string _settingsDestination = "";
     private IInputElement? _settingsFocusReturn;
-    private bool _instructionOperation;
-    private long _instructionLoadEpoch;
+    private InstructionSettings? _instructions;
+    private bool InstructionBusy => _instructions?.Busy == true;
     private const string DocumentIcon = RoundedIcons.Description;
     private const string SkillIcon = RoundedIcons.Extension;
     private const string ContentIcon = RoundedIcons.Storage;
@@ -123,9 +169,11 @@ public partial class MainWindow
 
     private void ShowSettingsOverview()
     {
-        if (_settingsShell is null || _archiveActivity.Busy || _instructionOperation) return;
+        if (_settingsShell is null || _archiveActivity.Busy || InstructionBusy) return;
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
+        DetachProviderPages();
+        _instructions = null;
         _settingsDestination = "overview";
         _settingsPage = _settingsShell.Overview;
         _settingsShell.Navigation.Navigate(_settingsPage);
@@ -164,46 +212,55 @@ public partial class MainWindow
 
     private void NavigateSettings(string destination)
     {
-        if (_settingsNavigation is null || _archiveActivity.Busy || _instructionOperation || destination == _settingsDestination) return;
-        if (GuardVoiceNavigation(() => NavigateSettings(destination)) || GuardMcpNavigation(() => NavigateSettings(destination)) || GuardShellNavigation(() => NavigateSettings(destination))) return;
+        if (_settingsNavigation is null || _archiveActivity.Busy || InstructionBusy || destination == _settingsDestination) return;
+        if (GuardSettingsNavigation(() => NavigateSettings(destination))) return;
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
         if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
         CloseRemoteSettings();
-        _providerEditor?.Detach();
-        _providerEditor = null;
+        DetachProviderPages();
+        _instructions = null;
         _settingsDestination = destination;
         _settingsShell?.Select(destination);
         string heading = destination == "tasks" ? "Tasks" : SettingsCategories().First(item => item.Key == destination).Title;
         _settingsPage = new DesktopSettingsPage(UiText.Get(heading), BackFromSettingsCategory, () => ReducedMotion,
             contentWidth: _settingsShell?.ContentWidth ?? 840)
             { TwoPane = _settingsShell?.IsWide == true, ScrollKey = destination };
-        if (destination is "provider" or "models") RenderProviderSettings();
+        if (destination == "provider") _providers.Open(_settingsPage);
+        else if (destination == "models") _models.Open(_settingsPage);
         else if (destination == "transcription") RenderTranscriptionSettings();
         else if (destination == "websearch") RenderWebSearch(_settingsPage);
         else if (destination == "imagegen") RenderImageGenerationSettings();
         else if (destination == "plan") RenderPlanSettings(_settingsPage);
         else if (destination == "subagent") RenderSubagentSettings(_settingsPage);
-        else if (destination == "shell") RenderShellAccess();
+        else if (destination == "shell") (_shellSettings ??= new(_runtime, this)).Open(_settingsPage);
         else if (destination == "titlegen") RenderTitleSettings();
         else if (destination == "automation") RenderAutomationSettings();
         else if (destination == "notifications") RenderNotifications();
         else if (destination == "tasks") RenderTasks();
-        else if (destination == "mcp") OpenMcpSettings(_settingsPage, !returningToMcp);
+        else if (destination == "mcp") (_mcpSettings ??= new(_runtime, _runtime.Mcp, this)).Open(_settingsPage, !returningToMcp);
         else if (destination == "appearance") RenderAppearanceSettings();
         else if (destination == "language") RenderLanguageSettings(_settingsPage);
         else if (destination == "about") RenderAboutSettings(_settingsPage);
         else if (destination == "interaction") RenderInteractionSettings(_settingsPage);
-        else if (destination == "prompts") RenderPromptSettings();
+        else if (destination == "prompts") new PromptSettings(_runtime, _runtime.Settings, this, _settingsPage).Render();
         else if (destination == "context") RenderContextSettings();
         else if (destination == "generation") RenderGenerationSettings();
-        else if (destination is "memory" or "skills") _ = RenderInstructionSettingsAsync(destination == "skills");
-        else if (destination == "voice") RenderVoiceSettings(_settingsPage);
+        else if (destination is "memory" or "skills")
+        {
+            bool skills = destination == "skills";
+            _instructions = new(_settingsPage, skills, skills ? _runtime.Skills : _runtime.Memories,
+                _runtime.ActiveMemory, _runtime.Settings, this, _settingsWrites);
+            _ = _instructions.OpenAsync();
+        }
+        else if (destination == "voice")
+            (_voiceSettings ??= new(_runtime, _runtime, _runtime.Settings, this, FillerAudio)).Open(_settingsPage);
         else if (destination == "search") RenderConversationSearchSettings(_settingsPage);
         else if (destination == "proxy") RenderProxySettings(_settingsPage);
-        else if (destination == "webui") RenderWebUiSettings(_settingsPage);
+        else if (destination == "webui") new WebUiSettings(_runtime.WebUi, this).Render(_settingsPage);
         else if (destination == "sync") RenderPeerSync(_settingsPage);
-        else if (destination == "remote") OpenRemoteSettings(_settingsPage);
-        else if (destination == "usage") RenderUsageSettings(_settingsPage);
+        else if (destination == "remote")
+            (_remoteSettings ??= new RemoteSettings(RemoteServiceManager ?? new FiloManager(_runtime), this)).Open(_settingsPage);
+        else if (destination == "usage") new UsageSettings(_runtime.Usage, _runtime.ReadModelNames, this).Render(_settingsPage);
         else RenderDataSettings();
         AddDocumentation(_settingsPage, destination switch
         {
@@ -214,17 +271,74 @@ public partial class MainWindow
         _settingsNavigation.Navigate(_settingsPage, RestoreSettingsFocus);
     }
 
+    private bool GuardSettingsNavigation(Action leave) => _voiceSettings?.GuardNavigation(leave) == true
+        || _mcpSettings?.GuardNavigation(leave) == true || _shellSettings?.GuardNavigation(leave) == true;
+
+    DesktopSettingsPage IVoiceSettingsHost.VoiceSection(string key, string title, Action back)
+    {
+        _settingsDestination = "voice-" + key;
+        _settingsPage = new DesktopSettingsPage(UiText.Get(title), back, () => ReducedMotion) { ScrollKey = _settingsDestination };
+        _settingsNavigation!.Navigate(_settingsPage, RestoreSettingsFocus);
+        return _settingsPage;
+    }
+
+    void IVoiceSettingsHost.VoiceOverview()
+    {
+        if (_settingsNavigation == null || _closingRuntime || _windowClosed) return;
+        _settingsDestination = "voice";
+        _settingsPage = new DesktopSettingsPage(UiText.Get("Voice"), BackFromSettingsCategory, () => ReducedMotion)
+            { TwoPane = _settingsShell?.IsWide == true, ScrollKey = "voice" };
+        _voiceSettings!.Open(_settingsPage);
+        _settingsNavigation.Navigate(_settingsPage, RestoreSettingsFocus);
+    }
+
+    void IVoiceSettingsHost.VoiceChanged()
+    {
+        if (!_closingRuntime && !_windowClosed) RefreshVoiceControls();
+    }
+
+    void IToolSettingsHost.ShowEditor(DesktopSettingsPage page, string category, bool document)
+    {
+        if (_settingsNavigation == null || _windowClosed || _closingRuntime) return;
+        _managementParent = category;
+        _settingsDestination = "management-editor";
+        _settingsPage = page;
+        if (document) AddDocumentation(page, category);
+        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
+    }
+
+    void IPromptSettingsHost.ShowPromptEditor(DesktopSettingsPage page)
+    {
+        if (_settingsNavigation == null || _closingRuntime || _windowClosed) return;
+        _settingsDestination = "prompt-editor";
+        _settingsPage = page;
+        AddDocumentation(page, "system-prompts");
+        _settingsNavigation.Navigate(page);
+    }
+
+    void IPromptSettingsHost.ReturnToPrompts() => NavigateSettings("prompts");
+    void IPromptSettingsHost.InstructionsChanged()
+    {
+        if (!_closingRuntime && !_windowClosed) RefreshContextUsage();
+    }
+
+    void IToolSettingsHost.ReturnToCategory(string category) => NavigateSettings(category);
+    void IToolSettingsHost.ToolsChanged()
+    {
+        if (!_windowClosed && !_closingRuntime) RefreshContextUsage();
+    }
+
     private void CloseSettings()
     {
         var navigation = _settingsNavigation;
         var shell = _settingsShell;
-        if (navigation is null || shell is null || _archiveActivity.Busy || _instructionOperation) return;
-        if (GuardVoiceNavigation(CloseSettings) || GuardMcpNavigation(CloseSettings) || GuardShellNavigation(CloseSettings)) return;
+        if (navigation is null || shell is null || _archiveActivity.Busy || InstructionBusy) return;
+        if (GuardSettingsNavigation(CloseSettings)) return;
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
         navigation.Cancel();
-        _providerEditor?.Detach();
-        _providerEditor = null;
+        DetachProviderPages();
+        _instructions = null;
         FadeSettingsShell(shell, 1, 0, () =>
         {
             if (!ReferenceEquals(_settingsNavigation, navigation)) return;
@@ -258,31 +372,58 @@ public partial class MainWindow
         timer.Start();
     }
 
-    private void RenderProviderSettings()
+    void IProviderSettingsHost.ShowProviderPage(DesktopSettingsPage page, bool editing, bool restoreFocus)
     {
-        if (_settingsDestination == "models") RenderModelsSettings();
-        else RenderProvidersSettings();
+        if (_settingsNavigation == null || _windowClosed || _closingRuntime) return;
+        _settingsDestination = editing ? "provider-editor" : "provider-add";
+        _settingsPage = page;
+        if (editing) AddDocumentation(page, "provider");
+        _settingsNavigation.Navigate(page, restoreFocus ? RestoreSettingsFocus : null);
     }
 
-    private static string SafeName(string value) => new(value.Where(char.IsLetterOrDigit).ToArray());
+    void IProviderSettingsHost.ReturnToProviders() => NavigateSettings("provider");
+
+    private readonly ArchiveActivity _archiveActivity = new();
+    private ArchiveTransfer? _archives;
+    private ArchiveTransfer Archives => _archives ??= new(_runtime, _archiveActivity, this, _runtime.Paths.Root, StorageProvider);
+    internal Task ImportArchiveDialogAsync(string path) => Archives.ImportArchiveDialogAsync(path);
+
+    bool IArchiveHost.Closing => _windowClosed || _closingRuntime;
+    async Task IArchiveHost.ImportedAsync(bool resetSelection, bool applyAppearance)
+    {
+        if (resetSelection) SelectConversation(null);
+        if (applyAppearance) ApplyAppearance();
+        await ReloadAsync();
+    }
+
+    void IArchiveHost.ShowStorage(DesktopSettingsPage page)
+    {
+        _settingsDestination = "storage";
+        _settingsPage = page;
+        _settingsNavigation!.Navigate(page, RestoreSettingsFocus);
+    }
+
+    void IArchiveHost.ReturnToData() => NavigateSettings("data");
+    Task IArchiveHost.DeleteAsync(Agora.Storage.StoredConversation chat) => DeleteChatAndDraftsAsync(chat);
+    Task IArchiveHost.ReloadAsync() => ReloadAsync();
 
     private void RenderDataSettings()
     {
         if (_settingsPage is null || _settingsDestination != "data") return;
         string? focused = (FocusManager?.GetFocusedElement() as Control)?.Name;
-        var body = _settingsPage.Body;
+        var page = _settingsPage;
+        var body = page.Body;
         body.Children.Clear();
         body.Children.Add(DesktopSettingsPage.Group("Data Control",
-            DesktopSettingsPage.Row("SettingsImport", UiText.Get("Import Data"), UiText.Get("Restore from a previous .agora export file."), ImportIcon, async () => await ImportArchivePickerAsync()),
-            DesktopSettingsPage.Row("SettingsExport", UiText.Get("Export Data"), UiText.Get("Save conversations, memories, prompts, and settings to a file."), ExportIcon, async () => await ExportArchivePickerAsync()),
+            DesktopSettingsPage.Row("SettingsImport", UiText.Get("Import Data"), UiText.Get("Restore from a previous .agora export file."), ImportIcon, async () => await Archives.ImportArchivePickerAsync(page)),
+            DesktopSettingsPage.Row("SettingsExport", UiText.Get("Export Data"), UiText.Get("Save conversations, memories, prompts, and settings to a file."), ExportIcon, async () => await Archives.ExportArchivePickerAsync(page)),
             DesktopSettingsPage.Row("SettingsStorage", UiText.Get("Storage"), UiText.Get("See what uses space and clean up conversations"),
-                ContentIcon, OpenStorageSettings)));
+                ContentIcon, () => OpenStorageSettings(page))));
         body.Children.Add(DesktopSettingsPage.Group("Third-Party Import",
             DesktopSettingsPage.Row("SettingsImportChatGPT", UiText.Get("Import from ChatGPT"), UiText.Get("Import conversations from a ChatGPT export .zip file."),
-                ImportIcon, async () => await PickExternalHistoryAsync(false)),
+                ImportIcon, async () => await Archives.PickExternalHistoryAsync(page, false)),
             DesktopSettingsPage.Row("SettingsImportClaude", UiText.Get("Import from Claude"), UiText.Get("Import conversations from a Claude export .zip file."),
-                ImportIcon, async () => await PickExternalHistoryAsync(true))));
-        var page = _settingsPage;
+                ImportIcon, async () => await Archives.PickExternalHistoryAsync(page, true))));
         body.Children.Add(new BackupSettingsSection(_runtime.ReadBackupOptions, _runtime.ConfigureBackup,
             _archiveActivity, () => !_windowClosed && !_closingRuntime && _settingsPage == page &&
                 _settingsDestination == "data" && _pageDialog == null,

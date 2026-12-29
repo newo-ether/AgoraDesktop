@@ -53,7 +53,7 @@ public partial class MainWindow
     private bool _voiceChatEntry;
     private bool? _voiceStopQuiet;
     private IDisposable? _stopQuietInk, _stopLiveInk;
-    private CancellationTokenSource? _voiceCapture, _voiceRead, _voiceTest;
+    private CancellationTokenSource? _voiceCapture, _voiceRead;
     private string? _voiceReadingId;
     private bool _voiceTranscribing, _voiceSendPending, _voiceInputStarting, _voiceReadingLoading;
     private volatile bool _voiceFinishRequested;
@@ -352,7 +352,7 @@ public partial class MainWindow
             if (!_voiceTranscribing && !_voiceFinishRequested)
             {
                 // The click authorizes only the draft and ordered selection visible at that moment.
-                _voiceSendDraft = new(_draftOwner, DraftInput.Text ?? "", _composerDraft.Attachments.Select(item => item.Id).ToArray(), _presentedModel);
+                _voiceSendDraft = new(_composer.Owner, DraftInput.Text ?? "", _composer.Draft.Attachments.Select(item => item.Id).ToArray(), _presentedModel);
                 _voiceFinishRequested = _voiceSendPending = true;
             }
             return true;
@@ -369,7 +369,7 @@ public partial class MainWindow
         _voiceCall?.Stop.Cancel();
         _voiceCapture?.Cancel();
         _voiceRead?.Cancel();
-        _voiceTest?.Cancel();
+        _voiceSettings?.StopPreview();
         _voiceMeterClock.Stop();
         _voiceRecorder.Reset();
         _runtime.SetVoiceCall(null);
@@ -427,7 +427,7 @@ public partial class MainWindow
             if (at > 0 && Latin(value[at - 1]) && Latin(transcript[0])) transcript = " " + transcript;
             string updated = value[..at] + transcript + value[end..];
             if (_voiceSendDraft is { } clicked && clicked.Model == _presentedModel &&
-                clicked.Matches(_draftOwner, value, _composerDraft.Attachments))
+                clicked.Matches(_composer.Owner, value, _composer.Draft.Attachments))
                 authorized = clicked with { Text = updated };
             DraftInput.Text = updated;
             DraftInput.CaretIndex = at + transcript.Length;

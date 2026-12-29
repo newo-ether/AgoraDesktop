@@ -30,12 +30,11 @@ public partial class MainWindow
             if (stop.IsCancellationRequested || _windowClosed || ConversationSearch.Text?.Trim() != query) return;
             var entries = new List<WebDrawerEntry>();
             var grouped = hits.GroupBy(hit => hit.ConversationId).ToDictionary(group => group.Key, group => group.Take(2).ToArray());
-            var catalog = _conversations.ToDictionary(item => item.Id);
             foreach (string id in grouped.Keys)
-                if (catalog.TryGetValue(id, out var item)) Add(item, grouped[id]);
+                if (_catalog.Find(id) is { } item) Add(item, grouped[id]);
             // Keep the desktop's ability to find a conversation by title even if the title
             // does not appear in a message.
-            foreach (var item in _conversations)
+            foreach (var item in _catalog.Chats)
                 if (!grouped.ContainsKey(item.Id) && item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) Add(item, []);
             ConversationList.SetRows(entries);
             UpdateDrawerViewport();
@@ -101,7 +100,7 @@ public partial class MainWindow
             CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 2) };
         row.Click += (_, _) =>
         {
-            if (ConversationSearch.Text?.Trim() != query || _conversations.FirstOrDefault(c => c.Id == item.Id) is not { } current) return;
+            if (ConversationSearch.Text?.Trim() != query || _catalog.Find(item.Id) is not { } current) return;
             SelectConversation(current);
             if (ClientSize.Width <= 960) CloseDrawer();
         };

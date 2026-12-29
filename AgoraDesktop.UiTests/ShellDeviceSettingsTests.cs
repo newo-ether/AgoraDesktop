@@ -43,9 +43,34 @@ internal sealed partial class WindowTests
             Lookup<Control>("SettingsDevice") == null, "the disabled SSH row goes straight to its own editor");
         Check(!runtime.SshConfigurations.Single().Enabled && Lookup<Button>("EditShellDevice") == null,
             "direct edit neither enables the device nor opens a popup");
+        var oldName = Find<TextBox>("DeviceName");
+        var oldSave = Find<Button>("SettingsEditorSave");
         Click("SettingsBack");
         await UntilAsync(() => Lookup<Button>("SettingsDevice") is { IsEffectivelyVisible: true, Bounds.Height: > 0 } &&
             Lookup<Control>("DeviceName") == null, "leaving the editor restores device controls");
+        oldName.Text = "Obsolete editor";
+        oldSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ssh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(runtime.SshConfigurations.Single() is { Name: "Remote", Enabled: false },
+            "Obsolete device editor and switch cannot change the restored device list");
+        Click("SettingsAddDevice");
+        await UntilAsync(() => Lookup<Button>("ConchGuideEntry") is { IsLoaded: true }, "New device help available");
+        var draft = Find<TextBox>("DeviceName");
+        draft.Text = "Uncommitted fixture";
+        Click("ConchGuideEntry");
+        await UntilAsync(() => Lookup<Button>("ConchIntroduction") is { IsLoaded: true } && !draft.IsLoaded,
+            "Device help temporarily replaces the editor");
+        Click("SettingsBack");
+        await UntilAsync(() => draft.IsLoaded && Lookup<Button>("ConchIntroduction") == null,
+            "Device editor resumes after help");
+        Check(draft.Text == "Uncommitted fixture", "Device guide preserves the current unsaved draft");
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Unsaved device requires consent");
+        Click("ConfirmShellDialog");
+        await UntilAsync(() => Lookup<Button>("SettingsDevice") is { IsLoaded: true } && !draft.IsLoaded,
+            "Discard returns to the device list");
+        Check(runtime.ConchConfigurations.Count == 1 && runtime.SshConfigurations.Count == 1,
+            "Discarding the new device keeps existing entries unchanged");
         Click("ShellDeviceOptions");
         await UntilAsync(() => Lookup<Button>("EditShellDevice") is { IsEffectivelyVisible: true },
             "device menu remains live after toggling");

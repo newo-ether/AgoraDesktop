@@ -17,180 +17,50 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private const int StoreReloadIntervalMs = 50;
-    private readonly HashSet<string> _dirtyConversations = new(StringComparer.Ordinal);
-    private readonly object _dirtyGate = new();
-    private int _reloadQueued;
-    private int _reloadArmed;
+    private ChatCatalog _catalog = ChatCatalog.Empty;
+    private ChatPath? _path;
     private long _lastStoreReloadAt;
     private long _reloadVersion;
-    private bool _drainingStoreChanges;
     private Dictionary<string, int>? _graphCosts;
 
-    private void OnStoreChanged(string conversationId)
-    {
-        if (_windowClosed || _closingRuntime) return;
-        lock (_dirtyGate) _dirtyConversations.Add(conversationId);
-        System.Threading.Interlocked.Exchange(ref _reloadQueued, 1);
-        if (System.Threading.Interlocked.Exchange(ref _reloadArmed, 1) != 0) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            System.Threading.Interlocked.Exchange(ref _reloadArmed, 0);
-            ScheduleStoreReload();
-        });
-    }
+    private void OnStoreChanged(string id) => _presentation.Invalidate(id);
 
-    // Stream checkpoints arrive many times per second. Collapse them onto a shared
-    // display cadence instead of reading the database once per token.
-    private void ScheduleStoreReload()
+    // The subscription coalesces concurrent invalidations. Delay on the UI cadence
+    // before taking this batch so none can be lost during an in-flight read.
+    private async void DrainStoreChanges()
     {
-        if (_windowClosed || _drainingStoreChanges) return;
-        long now = Environment.TickCount64;
-        long elapsed = now - _lastStoreReloadAt;
-        if (elapsed < 0 || elapsed >= StoreReloadIntervalMs)
-        {
-            _lastStoreReloadAt = now;
-            DrainStoreChanges();
-            return;
-        }
-        if (System.Threading.Interlocked.Exchange(ref _reloadArmed, 1) != 0) return;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(StoreReloadIntervalMs - elapsed) };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            System.Threading.Interlocked.Exchange(ref _reloadArmed, 0);
-            if (_windowClosed) return;
-            _lastStoreReloadAt = Environment.TickCount64;
-            DrainStoreChanges();
-        };
-        timer.Start();
-    }
-
-    // Keep at most one read in flight for streaming checkpoints. A new delta
-    // requests a follow-up read without invalidating every snapshot in flight.
-    private void DrainStoreChanges()
-    {
-        if (_windowClosed || _closingRuntime || _drainingStoreChanges || _branchVisual != null) return;
-        if (System.Threading.Interlocked.Exchange(ref _reloadQueued, 0) == 0) return;
-        string[] dirty;
-        lock (_dirtyGate)
-        {
-            dirty = _dirtyConversations.ToArray();
-            _dirtyConversations.Clear();
-        }
-        _ = ReloadStoreChangesAsync(dirty);
-    }
-
-    private async Task ReloadStoreChangesAsync(string[] dirty)
-    {
-        _drainingStoreChanges = true;
         try
         {
-            bool live = _graph?.Runs.Any(run => run.IsLive) == true;
-            bool currentOnly = dirty.Length > 0 && dirty.All(id => id == _conversationId);
-            if (live && currentOnly && !_loadingConversation)
-            {
-                bool stillLive = await ReloadGraphOnlyAsync(_conversationId);
-                if (!stillLive) await ReloadAsync();
-            }
-            else await ReloadAsync();
+            long elapsed = Environment.TickCount64 - _lastStoreReloadAt;
+            if (elapsed is >= 0 and < 50) await Task.Delay(50 - (int)elapsed);
+            if (_windowClosed || _closingRuntime || _branchVisual != null ||
+                !_presentation.TakeChanges(_conversationId, out bool onlyCurrent)) return;
+            _lastStoreReloadAt = Environment.TickCount64;
+            await ReloadAsync(liveOnly: onlyCurrent && !_loadingConversation && _graph?.Runs.Any(r => r.IsLive) == true);
         }
-        finally { _drainingStoreChanges = false; }
-        if (!_windowClosed && System.Threading.Volatile.Read(ref _reloadQueued) != 0)
-            ScheduleStoreReload();
-    }
-
-    // In-flight snapshots arrive from the worker at the display cadence. They patch
-    // the in-memory graph directly so the visible stream never waits on a database read.
-    private StreamingCheckpointUpdate? _pendingStreaming;
-    private int _streamingPosted;
-
-    private void OnStreamingCheckpoint(StreamingCheckpointUpdate update)
-    {
-        if (_windowClosed || _closingRuntime) return;
-        if (!string.Equals(update.ConversationId, System.Threading.Volatile.Read(ref _conversationId), StringComparison.Ordinal)) return;
-        System.Threading.Volatile.Write(ref _pendingStreaming, update);
-        if (System.Threading.Interlocked.Exchange(ref _streamingPosted, 1) != 0) return;
-        Dispatcher.UIThread.Post(DrainStreamingCheckpoints);
+        finally { _presentation.EndRead(_windowClosed || _closingRuntime || _branchVisual != null); }
     }
 
     private void DrainStreamingCheckpoints()
     {
-        System.Threading.Interlocked.Exchange(ref _streamingPosted, 0);
-        while (!_windowClosed && !_closingRuntime && System.Threading.Interlocked.Exchange(ref _pendingStreaming, null) is { } update)
-        {
+        if (!_windowClosed && !_closingRuntime && _presentation.TakePatch() is { } update)
             ApplyStreamingCheckpoint(update);
-        }
     }
 
     private void ApplyStreamingCheckpoint(StreamingCheckpointUpdate update)
     {
         if (_windowClosed || _loadingConversation) return;
-        if (!string.Equals(update.ConversationId, _conversationId, StringComparison.Ordinal)) return;
-        if (_graph is not { } graph) return;
-        int index = -1;
-        for (int i = 0; i < graph.Messages.Count; i++)
-            if (string.Equals(graph.Messages[i].Id, update.MessageId, StringComparison.Ordinal)) { index = i; break; }
-        if (index < 0) return;
-        if (update.ApplyTo(graph.Messages[index]) is not { } merged) return;
-        var messages = graph.Messages.ToArray();
-        messages[index] = merged;
-        _graph = new DurableGraphSnapshot(graph.Conversation, graph.Runs, messages,
-            graph.MessageSelections, graph.RunSelections);
-        _graphCosts = WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(_graph)
-            .Where(DesktopRuntime.IsVisibleMessage).Where(row => row.Status is StoredMessageStatus.Transcribing
-                or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
-        ObserveVoiceReply(messages[index]);
+        if (_path?.Patch(update, out var merged) is not { } path) return;
+        _path = path;
+        _graphCosts = WebMessagePages.EstimateCosts(path.Visible.Where(row => row.Status is StoredMessageStatus.Transcribing
+            or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
+        ObserveVoiceReply(merged);
         RenderGraph();
         UpdateCommands();
     }
 
-    // A streaming checkpoint only changes the live model row of the displayed
-    // conversation. Skip the conversation list read and drawer rebuild until settlement.
-    private async Task<bool> ReloadGraphOnlyAsync(string id)
-    {
-        var epoch = _selectionEpoch;
-        var version = ++_reloadVersion;
-        try
-        {
-            var state = await Task.Run(() =>
-            {
-                var graph = _runtime.Store.ReadSnapshot(id);
-                Dictionary<string, int>? costs = null;
-                if (graph is not null)
-                    costs = WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(graph)
-                        .Where(DesktopRuntime.IsVisibleMessage).Where(row => row.Status is StoredMessageStatus.Transcribing
-                            or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
-                return (Graph: graph, Costs: costs);
-            });
-            if (!CurrentPage(id, epoch) || version != _reloadVersion) return true;
-            var previousPayload = _graph?.Conversation.Payload;
-            _graph = state.Graph;
-            if (previousPayload != _graph?.Conversation.Payload) RefreshToolsRow();
-            _graphCosts = state.Costs;
-            if (_graph is { } loaded && loaded.Conversation.ModelId != _presentedModel)
-                RefreshChatModel(loaded.Conversation.ModelId);
-            _loadingConversation = false;
-            ObserveVoiceReply();
-            RenderGraph();
-            UpdateCommands();
-            return _graph?.Runs.Any(run => run.IsLive) == true;
-        }
-        catch (Exception error)
-        {
-            if (CurrentPage(id, epoch) && version == _reloadVersion)
-                Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name));
-            return true;
-        }
-    }
-
-    private void ResumeBranchReloads()
-    {
-        if (!_windowClosed && !_closingRuntime && System.Threading.Volatile.Read(ref _reloadQueued) != 0)
-            ScheduleStoreReload();
-    }
-
-    private async Task ReloadAsync(bool recover = false, BranchVisual? branch = null, BranchReplacement? replacement = null)
+    private async Task ReloadAsync(bool recover = false, BranchVisual? branch = null,
+        BranchReplacement? replacement = null, bool liveOnly = false)
     {
         if (_windowClosed || _closingRuntime) return;
         if (branch == null && _branchVisual != null)
@@ -202,49 +72,41 @@ public partial class MainWindow
         var id = _conversationId;
         var epoch = _selectionEpoch;
         var version = ++_reloadVersion;
-        if (branch != null)
-        {
-            // This read also refreshes the catalog. Changes arriving during the
-            // read remain queued and are drained after the transition.
-            lock (_dirtyGate)
-            {
-                _dirtyConversations.Remove(id);
-                if (_dirtyConversations.Count == 0) System.Threading.Interlocked.Exchange(ref _reloadQueued, 0);
-            }
-        }
+        using var refresh = _presentation.HoldRefresh();
         try
         {
-            var data = await Task.Run(async () =>
-            {
-                var conversations = _runtime.ReadChatCatalog(creationOrder: true);
-                var generating = _runtime.ReadGeneratingConversations();
-                var graph = recover ? await _runtime.OpenAsync(id) : _runtime.Store.ReadSnapshot(id);
-                // Paging estimates token costs across the history. Do it next to
-                // the store read instead of blocking the UI thread on switch.
-                var costs = recover && graph is not null
-                    ? WebMessagePages.EstimateCosts(DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage))
-                    : null;
-                return (Conversations: conversations, Generating: generating, Graph: graph, Costs: costs,
-                    Target: replacement?.Resolve(graph));
-            });
+            var data = await _presentation.ReadAsync(id, recover, liveOnly, replacement);
+            var costs = data.Path is { } path && (recover || data.Catalog == null)
+                ? await Task.Run(() => WebMessagePages.EstimateCosts(path.Visible.Where(row => recover || row.Status is StoredMessageStatus.Transcribing
+                        or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling)))
+                : null;
             if (!CurrentPage(id, epoch) || version != _reloadVersion || !ReferenceEquals(branch, _branchVisual)) return;
             if (branch != null)
             {
                 if (data.Target == null) { OnStoreChanged(id); return; }
                 branch.Commit(replacement!, data.Target);
             }
-            _agentChats = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) != null).ToArray();
-            _conversations = data.Conversations.Where(c => SqliteConversationStore.AgentParent(c) == null)
-                .OrderByDescending(c => c.LastUpdated).ThenBy(c => c.Id, StringComparer.Ordinal).ToArray();
-            _generatingConversations = data.Generating;
+            if (data.Catalog == null)
+            {
+                var previousPayload = _graph?.Conversation.Payload;
+                _path = data.Path;
+                if (previousPayload != _graph?.Conversation.Payload) RefreshToolsRow();
+                _graphCosts = costs;
+                if (_graph is { } live && live.Conversation.ModelId != _presentedModel)
+                    RefreshChatModel(live.Conversation.ModelId);
+                ObserveVoiceReply();
+                RenderGraph();
+                return;
+            }
+            _catalog = data.Catalog;
             if (data.Graph == null && _graph?.Conversation.Id == id && _agentParent == null)
             {
                 SelectConversation(null);
                 return;
             }
-            _graph = data.Graph;
-            _graphCosts = data.Costs;
-            if (_graph == null && _agentParent != null && _conversations.FirstOrDefault(c => c.Id == _agentParent) is { } parent)
+            _path = data.Path;
+            _graphCosts = costs;
+            if (_graph == null && _agentParent != null && _catalog.Find(_agentParent) is { } parent)
             {
                 SelectConversation(parent);
                 Notice(UiText.Get("This subagent was deleted by its parent conversation."));
@@ -264,7 +126,7 @@ public partial class MainWindow
             _loadingConversation = false;
             UpdateCommands();
             if (data.Graph?.Conversation is { HasUnreadGeneration: true } seen && seen.Id == _conversationId)
-                await Task.Run(() => _runtime.Store.MarkGenerationRead(seen));
+                await _presentation.MarkReadAsync(seen);
         }
         catch (Exception error)
         {
@@ -293,28 +155,28 @@ public partial class MainWindow
         UpdateScrollBottom();
     }
 
-    private readonly HashSet<string> _stoppingChats = new();
-    private bool EmptyComposer => string.IsNullOrWhiteSpace(DraftInput.Text) && _composerDraft.Attachments.Count == 0;
+    private bool EmptyComposer => string.IsNullOrWhiteSpace(DraftInput.Text) && _composer.Draft.Attachments.Count == 0;
     private bool ShouldStop => EmptyComposer && _graph?.Runs.Any(r => r.IsLive) == true;
 
     private void UpdateCommands()
     {
-        if (_windowClosed || SendButton is null) return;
+        if (_windowClosed || SendButton is null || _composer == null) return;
         bool stop = ShouldStop;
-        bool waiting = _composerSends.Pending(_draftOwner)?.Waiting == true;
-        bool submitting = ComposerLocked || _stoppingChats.Contains(_conversationId) || _selectingModel;
+        bool waiting = _composerSends.Pending(_composer.Owner)?.Waiting == true;
+        bool submitting = ComposerBusy || _composerSends.IsStopping(_conversationId) || _selectingModel;
         bool ready = !_closingRuntime && !ConversationSwitching && _branchVisual is null && !_loadingConversation;
-        bool valid = !_composerDraft.Attachments.Any(item => item.State is not ("processing" or "ready"));
+        bool editable = ready && _composer.Current;
+        bool valid = editable && !_composer.Draft.Attachments.Any(item => item.State is not ("processing" or "ready"));
         bool enabled = ready && (waiting || !submitting && (stop || valid && _configuration is not null &&
             (!EmptyComposer || HasQueuedMessages)));
-        ModelButton.IsEnabled = ready && !submitting;
+        ModelButton.IsEnabled = editable && !submitting;
         // Admission owns a frozen revision. Let the user prepare the next draft while it settles.
-        DraftInput.IsReadOnly = !ready;
+        DraftInput.IsReadOnly = !editable;
         AttachButton.IsEnabled = ready && !ComposerLocked;
-        var send = ResolveSendButton(submitting, waiting, stop, enabled, ready && !submitting && !waiting);
+        var send = ResolveSendButton(submitting, waiting, stop, enabled, editable && !submitting && !waiting);
         SendButton.IsEnabled = !_closingRuntime && send.Actionable;
         UpdateComposerVisuals(submitting, waiting, stop, send);
-        UpdateVoiceActions(ready && !submitting && !waiting, send);
+        UpdateVoiceActions(editable && !submitting && !waiting, send);
     }
 
     private (bool Busy, bool Waiting, bool Stop, bool ValidModel, SendButtonState Send)? _composerState;
@@ -392,7 +254,7 @@ public partial class MainWindow
     private async Task SubmitComposerAsync(SpokenSubmission? spoken = null, VoiceSendDraft? dictation = null)
     {
         if (_closingRuntime || _windowClosed || spoken?.Token.IsCancellationRequested == true) return;
-        if (_composerSends.Pending(_draftOwner) is { } pending)
+        if (_composerSends.Pending(_composer.Owner) is { } pending)
         {
             if (spoken == null && dictation == null && pending.Waiting) pending.Cancel();
             return;
@@ -403,28 +265,28 @@ public partial class MainWindow
         bool Current() => CurrentPage(id, epoch);
         if (spoken == null && EmptyComposer)
         {
-            if (dictation != null || !_stoppingChats.Add(id)) return;
+            if (dictation != null || !_composerSends.BeginStop(id)) return;
             var target = _graph?.Runs.FirstOrDefault(run => run.IsLive);
             if (target != null) _messageScrollMotion?.Release();
             UpdateCommands();
             try
             {
-                var session = _runtime.Host.OpenConversation(id);
-                if (target != null) await session.StopExpectedAsync(target.Id);
-                else if (HasQueuedMessages) await session.RetryGuidanceAsync();
+                AttachQueue();
+                if (target != null) await _queue!.StopAsync(target.Id);
+                else await _queue!.RetryAsync();
                 if (Current()) await ReloadAsync();
             }
             catch (Exception error)
             {
                 if (Current()) Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
             }
-            finally { _stoppingChats.Remove(id); UpdateCommands(); }
+            finally { _composerSends.EndStop(id); UpdateCommands(); }
             return;
         }
-        if (_configuration is not { } configuration) return;
+        if (!_composer.Current || _configuration is not { } configuration) return;
         AttachQueue();
-        string draftOwner = _draftOwner;
-        long draftEpoch = _draftEpoch;
+        var composer = _composer;
+        string draftOwner = composer.Owner;
         var submission = _composerSends.Begin(draftOwner, id);
         var token = submission.Token;
         var revoke = spoken?.Token.Register(submission.Cancel);
@@ -432,28 +294,22 @@ public partial class MainWindow
         try
         {
             UpdateCommands();
-            var frozen = await _runtime.DraftWriter.FreezeAsync(draftOwner, draftEpoch);
+            var frozen = await composer.FreezeAsync();
             freezing = false;
-            if (!Current() || draftOwner != _draftOwner || draftEpoch != _draftEpoch ||
+            if (!Current() || !composer.Current ||
                 spoken != null && !VoiceDraftMatches(spoken, frozen) ||
                 dictation != null && (dictation.Model != _presentedModel ||
                     !dictation.Matches(frozen.Owner, frozen.Text, frozen.Attachments))) return;
             submission.WaitForImports();
             UpdateCommands();
             RenderComposerAttachments();
-            if (spoken is not null && draftOwner == "new-chat" && frozen.SyncPair is null && spoken.Draft.Pair.Length > 0)
-            {
-                _runtime.ChooseNewChatSync(draftOwner, spoken.Draft.Pair);
-                frozen = frozen with { SyncPair = spoken.Draft.Pair };
-            }
-
-            var receipt = await _runtime.SendComposerInputAsync(frozen, id, configuration, token, () =>
+            var receipt = await composer.SubmitAsync(frozen, id, configuration, token, () =>
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!submission.Committing() || _windowClosed || _closingRuntime || _draftOwner != draftOwner) return;
+                    if (!submission.Committing() || _windowClosed || _closingRuntime || _composer.Owner != draftOwner) return;
                     UpdateCommands();
                     RenderComposerAttachments();
-                }), spoken?.Input);
+                }), spoken?.Input, spoken?.Draft.Pair);
             if (receipt.Run is null && !receipt.Queued)
             {
                 if (Current()) Notice(UiText.Get("This conversation is busy."));
@@ -461,20 +317,12 @@ public partial class MainWindow
             }
             var completion = receipt.Run?.ObserveCompletionAsync();
             if (spoken != null) _ = FollowVoiceReplyAsync(spoken.Call, receipt);
-            // Edits typed during admission belong to the next draft. Flush them
-            // before a successful first send transfers its owner to the new chat.
-            while (Current() && _draftOwner == frozen.Owner && frozen.Owner == "new-chat" &&
-                _runtime.DraftWriter.PendingText(frozen.Owner, draftEpoch) is not null)
-                await _runtime.DraftWriter.FreezeAsync(frozen.Owner, draftEpoch);
-            if (!_closingRuntime && !_windowClosed && _draftOwner == frozen.Owner && _draftEpoch == draftEpoch)
-            {
-                if (frozen.Owner == "new-chat" && Current())
-                {
-                    _runtime.MoveComposerDraft(frozen.Owner, id);
-                    _draftOwner = id;
-                }
-                RestoreComposerDraft(_draftOwner);
-            }
+            if (await composer.AfterAdmissionAsync(id) is { } destination && Current())
+                RestoreComposerDraft(destination);
+            else if (!_windowClosed && !_closingRuntime && _composer.Owner == draftOwner && _composer.Epoch == composer.Epoch)
+                // A re-opened editor sees its own durable text plus pending edits.
+                // The old submission must never transfer that editor into its chat.
+                RestoreComposerDraft(draftOwner);
             submission.ReleaseDraft();
             if (Current()) await ReloadAsync();
             if (completion == null || receipt.Queued || !Current()) return;
@@ -494,7 +342,7 @@ public partial class MainWindow
             if (!_windowClosed && !_closingRuntime)
             {
                 UpdateCommands();
-                if (_draftOwner == draftOwner || Current()) RenderComposerAttachments();
+                if (_composer.Owner == draftOwner || Current()) RenderComposerAttachments();
             }
         }
     }
@@ -535,14 +383,13 @@ public partial class MainWindow
 
     private void DetachRuntimeObservers()
     {
+        _composer?.Detach();
         _runtime.DraftWriter.Failed -= DraftSaveFailed;
-        _runtime.Store.Changed -= OnStoreChanged;
-        _runtime.StreamingCheckpoint -= OnStreamingCheckpoint;
-        _runtime.Host.ReplyFinished -= OnReplyFinished;
-        _runtime.AgentActivityChanged -= OnStoreChanged;
+        _presentation.Dispose();
         _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
         _runtime.Questions.Changed -= ShellInteractionChanged;
-        _runtime.AccountStateChanged -= OnAccountStateChanged;
+        StopProviderAccounts();
+        StopToolSettings();
         _runtime.ComposerDraftChanged -= OnComposerDraftChanged;
     }
 
@@ -570,7 +417,10 @@ public partial class MainWindow
             Release(StopVoiceSession);
             Release(UpdateCommands);
             var peerActions = _peerSettingsActions.CloseAsync();
-            try { await _archiveActivity.CloseAsync(); }
+            var archives = _archiveActivity.CloseAsync();
+            try { await PendingSettingsWork; }
+            catch (Exception error) { failures.Add(error.GetType().Name); }
+            try { await archives; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
             try { await peerActions; }
             catch (Exception error) { failures.Add(error.GetType().Name); }

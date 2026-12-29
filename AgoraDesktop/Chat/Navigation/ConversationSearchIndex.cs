@@ -13,11 +13,14 @@ public static class ConversationSearchIndex
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().Build();
 
-    public static IReadOnlyList<WebSearchMatch> Find(DurableGraphSnapshot graph, string query)
+    public static IReadOnlyList<WebSearchMatch> Find(DurableGraphSnapshot graph, string query) =>
+        Find(DesktopRuntime.SelectedMessages(graph), query);
+
+    internal static IReadOnlyList<WebSearchMatch> Find(IReadOnlyList<StoredMessage> selected, string query)
     {
         if (string.IsNullOrWhiteSpace(query)) return [];
         var result = new List<WebSearchMatch>();
-        foreach (var row in DesktopRuntime.SelectedMessages(graph))
+        foreach (var row in selected)
         {
             if (row.Role is not (StoredMessageRole.User or StoredMessageRole.Model) ||
                 row.Id.StartsWith("compact_", StringComparison.Ordinal) || row.Id.StartsWith("tool_", StringComparison.Ordinal) ||

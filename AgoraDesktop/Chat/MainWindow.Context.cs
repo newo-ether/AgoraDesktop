@@ -72,7 +72,7 @@ public partial class MainWindow
 
     private void UpdateChatTitle()
     {
-        var conversation = _graph?.Conversation ?? _conversations.FirstOrDefault(value => value.Id == _conversationId);
+        var conversation = _graph?.Conversation ?? _catalog.Find(_conversationId);
         var usage = _contextConversation == _conversationId ? _contextUsage : null;
         string title = conversation?.Title?.Trim() ?? "";
         string? subtitle = title.Length > 0 && usage is { EstimatedTokens: > 0 } ? UiText.ContextLabel(usage) : null;

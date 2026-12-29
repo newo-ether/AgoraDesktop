@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using static AgoraDesktop.ProviderUi;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+namespace AgoraDesktop;
+
+internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, IProviderAccounts accounts,
+    IProviderSettingsHost host, string deleteIcon)
+{
+    private DesktopProviderEditor? _providerEditor;
+    private DesktopSettingsPage? _page;
+    private DesktopSettingsPage? _picker;
+
+    public void Open(DesktopSettingsPage page)
+    {
+        _page = page;
+        RenderProvidersSettings();
+    }
+
+    public void Detach()
+    {
+        _providerEditor?.Detach();
+        _providerEditor = null;
+        _page = _picker = null;
+    }
+
+    public void AccountChanged(string name, OAuthAccountState state)
+    {
+        if (_providerEditor is { } editor && editor.ProviderName == name)
+            editor.UpdateAccountState(state);
+        if (_providerEditor == null && _picker == null) RenderProvidersSettings();
+        host.ModelsChanged();
+    }
+
+    private const string ProviderMoveUpIcon = RoundedIcons.ArrowUpward;
+    private const string ProviderMoveDownIcon = RoundedIcons.ArrowDownward;
+
+    // ---------------------------------------------------------------- providers page
+
+    private void RenderProvidersSettings()
+    {
+        if (_page is not { } page || !host.IsCurrent(page)) return;
+        var body = page.Body;
+        body.Children.Clear();
+        var providers = catalog.ReadProviders();
+        var rows = new List<Control>();
+        if (providers.Count == 0)
+            rows.Add(DesktopSettingsPage.Empty("SettingsProviderEmpty", UiText.Get("No Providers yet"), "", RoundedIcons.Api));
+        var reorder = new ProviderReorder(page.Viewport, () => host.ReducedMotion, order =>
+        {
+            if (host.IsCurrent(page)) catalog.ReorderProviders(order);
+        }, host.Notice);
+        foreach (var provider in providers)
+            rows.Add(BuildProviderRow(page, provider, reorder, providers.Count));
+        rows.Add(DesktopSettingsPage.Add("SettingsAddProvider", UiText.Get("Add Provider"), () => OpenProviderAddPage(page)));
+        // Unlike the phone this page carries no Local Models group: the desktop has no local runner.
+        body.Children.Add(DesktopSettingsPage.Group("Providers", rows.ToArray()));
+    }
+
+    private Button BuildProviderRow(DesktopSettingsPage page, DesktopProviderInfo provider, ProviderReorder reorder, int count)
+    {
+        var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+        if (!provider.BuiltIn)
+        {
+            var badgeText = new TextBlock { Text = ProviderProtocolNames.Label(provider.Protocol),
+                FontSize = 11, LineHeight = 15, LetterSpacing = .5, FontWeight = FontWeight.Medium };
+            var badge = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 1), VerticalAlignment = VerticalAlignment.Center, Child = badgeText };
+            badge.Bind(Border.BackgroundProperty, badge.GetResourceObservable("PrimaryContainer"));
+            badgeText.Bind(TextBlock.ForegroundProperty, badgeText.GetResourceObservable("OnPrimaryContainer"));
+            trailing.Children.Add(badge);
+        }
+        // Reserve the same 24 dp slot as Compose while keeping a 40 dp desktop hit area.
+        var handle = MaterialControls.IconButton("ProviderHandle" + SafeName(provider.Name),
+            UiText.Get("Provider options"), SettingsControls.Glyph(RoundedIcons.DragHandle), 40);
+        handle.Margin = new Thickness(-8, 0);
+        trailing.Children.Add(handle);
+
+        var status = catalog.ProviderStatus(provider);
+        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, UiText.ProviderSummary(status),
+            provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(page, provider), trailing, compactLabels: false);
+        reorder.Attach(provider.Name, row, handle, index => OpenProviderMenu(page, provider, index, count, handle));
+        if (!status.Configured)
+        {
+            var icon = (WebIcon)((Grid)row.Content!).Children[0];
+            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("EmptyIconInk"));
+        }
+        row.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(row).Properties.IsRightButtonPressed) { OpenProviderMenu(page, provider, reorder.IndexOf(row), count, row); e.Handled = true; }
+        }, RoutingStrategies.Bubble);
+        return row;
+    }
+
+    private void OpenProviderMenu(DesktopSettingsPage page, DesktopProviderInfo provider, int index, int count, Control anchor)
+    {
+        if (!anchor.IsLoaded || host.MenuOpen || host.DialogOpen) return;
+        var entries = new List<WebMenuItem>
+        {
+            new("ProviderEdit", UiText.Get("Edit"), RoundedIcons.Edit, () => OpenProviderEditor(page, provider)),
+            new("ProviderMoveUp", UiText.Get("Move up"), ProviderMoveUpIcon, () => MoveProvider(provider, -1), index > 0),
+            new("ProviderMoveDown", UiText.Get("Move down"), ProviderMoveDownIcon, () => MoveProvider(provider, 1), index < count - 1)
+        };
+        if (provider.BuiltIn)
+            entries.Add(new("ProviderRemove", UiText.Get("Remove"), deleteIcon, () => _ = DeleteProviderAsync(provider), Destructive: true));
+        else
+            entries.Add(new("ProviderDelete", UiText.Get("Delete"), deleteIcon, () => _ = DeleteProviderAsync(provider), Destructive: true));
+        host.ShowMenu(anchor, entries);
+    }
+
+    private void MoveProvider(DesktopProviderInfo provider, int delta)
+    {
+        if (_page == null || !host.IsCurrent(_page) || _picker != null || _providerEditor != null) return;
+        var names = catalog.ReadProviders().Select(entry => entry.Name).ToList();
+        int index = names.FindIndex(name => string.Equals(name, provider.Name, StringComparison.Ordinal));
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= names.Count || index == target) return;
+        names.RemoveAt(index);
+        names.Insert(target, provider.Name);
+        catalog.ReorderProviders(names);
+        RenderProvidersSettings();
+    }
+
+    // ---------------------------------------------------------------- add-provider picker (full page, ProviderAddPage.kt)
+
+    private void OpenProviderAddPage(DesktopSettingsPage from)
+    {
+        if (_page is not { } origin || !host.IsCurrent(origin) || host.DialogOpen) return;
+        if (from != origin) return;
+        var page = new DesktopSettingsPage(UiText.Get("Add Provider"), () => host.ReturnToProviders(), () => host.ReducedMotion) { ScrollKey = "provider-add" };
+        var existing = catalog.ReadProviders().Select(provider => provider.Name).ToHashSet(StringComparer.Ordinal);
+        string query = "";
+        TextBox? searchInput = null;
+        void Rebuild()
+        {
+            page.Body.Children.Clear();
+            var searchCard = new MaterialSearchField("SettingsAddSearch", query, UiText.Get("Search Providers"));
+            var input = searchCard.Input;
+            searchInput = input;
+            input.TextChanged += (_, _) =>
+            {
+                if (_page != page || input != searchInput || !host.IsCurrent(page)) return;
+                string text = input.Text ?? "";
+                if (string.Equals(text, query, StringComparison.Ordinal)) return;
+                query = text;
+                Rebuild();
+                FocusEnd(searchInput);
+            };
+            page.Body.Children.Add(searchCard);
+            page.Body.Children.Add(DesktopSettingsPage.Group("Custom Providers",
+                DesktopSettingsPage.Row("SettingsAddCustomProvider", UiText.Get("Custom Provider"),
+                    UiText.Get("OpenAI, Anthropic or Google compatible endpoint"), SettingsControls.AddIcon,
+                    () => OpenProviderEditor(page), compactLabels: false)));
+            var builtInRows = new List<Control>();
+            foreach (var option in catalog.ReadBuiltInProviderOptions())
+            {
+                if (query.Length > 0 && !option.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+                bool added = existing.Contains(option.Name);
+                var summary = added
+                    ? UiText.Get("Added")
+                    : accounts.GetAccount(option.Name) is { } account
+                        ? account.State.SignedIn ? account.State.Account ?? UiText.Get("Signed in") : UiText.Get("Not signed in")
+                        : catalog.GetProvider(option.Name) is { } listed
+                            ? UiText.ProviderSummary(catalog.ProviderStatus(listed))
+                            : UiText.Get("Not configured");
+                var row = DesktopSettingsPage.Row("SettingsAddBuiltIn" + SafeName(option.Name), option.Name, summary, ProviderIcons.For(option.Name),
+                    () => OpenProviderEditor(page, builtIn: option), compactLabels: false);
+                if (added)
+                {
+                    row.IsHitTestVisible = false; row.Focusable = false;
+                    var grid = (Grid)row.Content!;
+                    var icon = (WebIcon)grid.Children[0];
+                    icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("EmptyIconInk"));
+                    var labels = (StackPanel)grid.Children[1];
+                    labels.Children[0].Bind(TextBlock.ForegroundProperty, labels.Children[0].GetResourceObservable("Muted"));
+                    labels.Children[1].Bind(TextBlock.ForegroundProperty, labels.Children[1].GetResourceObservable("PlaceholderInk"));
+                }
+                builtInRows.Add(row);
+            }
+            // The phone's no-match row is a single plain line without a leading icon, at least 64dp tall.
+            if (builtInRows.Count == 0)
+            {
+                var heading = new TextBlock { Text = UiText.Get("No matching Providers"), FontSize = 16, LineHeight = 24, FontWeight = FontWeight.Medium };
+                heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("Muted"));
+                var noMatch = new MaterialButton { Name = "SettingsAddNoMatch", Content = heading, Padding = new Thickness(16, 12, 16, 12),
+                    MinHeight = 64, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                    VerticalContentAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Focusable = false };
+                noMatch.Bind(Button.BackgroundProperty, noMatch.GetResourceObservable("Tonal1"));
+                builtInRows.Add(noMatch);
+            }
+            page.Body.Children.Add(DesktopSettingsPage.Group("Built-in Providers", builtInRows.ToArray()));
+        }
+        Rebuild();
+        _page = _picker = page;
+        host.ShowProviderPage(page, false);
+    }
+
+    private void OpenProviderEditor(DesktopSettingsPage from, DesktopProviderInfo? source = null, DesktopProviderOption? builtIn = null)
+    {
+        if (_page is not { } origin || !host.IsCurrent(origin) || host.DialogOpen) return;
+        if (from != origin || _providerEditor != null) return;
+        string targetName = source?.Name ?? builtIn?.Name ?? "";
+        var account = (source?.IsAccountProvider == true || (source is null && DesktopProviderCatalog.IsAccountProvider(builtIn?.Name)))
+            ? accounts.GetAccount(targetName) : null;
+        IReadOnlyList<DesktopProviderKeyEntry> storedKeys = [];
+        string? activeKeyId = null;
+        if (source is not null && account is null)
+        {
+            try { (storedKeys, activeKeyId) = catalog.ReadProviderKeyState(source.Name); }
+            catch (System.ComponentModel.Win32Exception) { host.Notice(UiText.Get("Could not open the credential store.")); return; }
+        }
+        // Keep the picker and its search/scroll state only for the pending add route.
+        var picker = _picker;
+        _providerEditor?.Detach();
+        var editor = new DesktopProviderEditor(source, builtIn, host, accounts,
+            () => _ = LeaveProviderEditorAsync(picker),
+            draft => SaveProviderDraft(source, draft), storedKeys, activeKeyId, account);
+        _providerEditor = editor;
+        _page = editor.Page;
+        host.ShowProviderPage(editor.Page, true);
+    }
+
+    private string? SaveProviderDraft(DesktopProviderInfo? source, DesktopProviderDraft draft)
+    {
+        try
+        {
+            catalog.SaveProviderDraft(source?.Name,
+                new DesktopProviderInfo(draft.Name, draft.Protocol, draft.BaseUrl, draft.BuiltIn, []),
+                [.. draft.Keys.Select(key => new DesktopProviderKeyEntry(key.Id, key.Name, key.Key))], draft.ActiveKeyId);
+            host.ModelsChanged();
+            host.ReturnToProviders();
+            return null;
+        }
+        catch (Exception failure)
+        {
+            return failure is InvalidOperationException or ArgumentException ? UiText.Get(failure.Message) : UiText.Detail(UiText.Get("Could not save"), failure.GetType().Name);
+        }
+    }
+
+    private async Task LeaveProviderEditorAsync(DesktopSettingsPage? picker)
+    {
+        var editor = _providerEditor;
+        if (editor is null || host.DialogOpen || host.MenuOpen) return;
+        if (editor.IsDirty)
+        {
+            var dialog = new WebPageDialog(UiText.Get("Discard Changes?"), host.ReducedMotion);
+            dialog.Section.Children.Add(new TextBlock { Text = UiText.Get("Your changes have not been saved."), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
+            var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDiscard"); var discard = MaterialControls.DialogAction("Discard", "ConfirmProviderDiscard");
+            discard.Bind(Button.ForegroundProperty, discard.GetResourceObservable("Error"));
+            cancel.Click += (_, _) => dialog.Dismiss(); discard.Click += (_, _) => dialog.Dismiss("discard");
+            dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(discard); dialog.Section.Children.Add(dialog.Footer);
+            if (await host.ShowAsync(dialog, cancel) != "discard") return;
+        }
+        if (_providerEditor != editor || !host.IsCurrent(editor.Page)) return;
+        editor.Detach();
+        _providerEditor = null;
+        if (picker is null || (editor.ProviderName.Length > 0 && catalog.GetProvider(editor.ProviderName) is not null))
+        {
+            host.ReturnToProviders();
+            return;
+        }
+        _page = picker;
+        host.ShowProviderPage(picker, false, restoreFocus: true);
+    }
+
+    private async Task DeleteProviderAsync(DesktopProviderInfo provider)
+    {
+        if (_page == null || !host.IsCurrent(_page) || host.DialogOpen) return;
+        bool builtIn = provider.BuiltIn;
+        var dialog = new WebPageDialog(builtIn ? UiText.Get("Remove Provider?") : UiText.Get("Delete Provider?"), host.ReducedMotion);
+        string warning = provider.IsAccountProvider
+            ? UiText.Format("Remove '%1$s'? Its models stop working until you add it again. This cannot be undone.", provider.Name)
+            : UiText.Format("Remove '%1$s'? Its stored API key is deleted and its models stop working. This cannot be undone.", provider.Name);
+        var text = new TextBlock { Text = warning,
+            FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+        text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDelete");
+        var confirm = MaterialControls.DialogAction(builtIn ? "Remove" : "Delete", "ConfirmProviderDelete");
+        confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
+        cancel.Click += (_, _) => dialog.Dismiss();
+        confirm.Click += (_, _) =>
+        {
+            try { catalog.DeleteProvider(provider.Name); host.ModelsChanged(); dialog.Dismiss("deleted"); }
+            catch (Exception failure) { text.Text = failure.Message; }
+        };
+        dialog.Section.Children.Add(text);
+        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
+        if (await host.ShowAsync(dialog, cancel) == "deleted") RenderProvidersSettings();
+    }
+}

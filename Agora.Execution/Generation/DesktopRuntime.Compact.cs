@@ -98,7 +98,7 @@ public sealed partial class DesktopRuntime
         return result;
     }
 
-    private static bool IsNormalMessage(StoredMessage message) => !message.Id.StartsWith("compact_", StringComparison.Ordinal) &&
+    internal static bool IsNormalMessage(StoredMessage message) => !message.Id.StartsWith("compact_", StringComparison.Ordinal) &&
         (!message.Payload.Element.TryGetProperty("segments", out var segments) || segments.EnumerateArray().All(segment =>
             !segment.TryGetProperty("type", out var type) || type.GetString() != "tool"));
     private static string MessageText(StoredMessage message) => message.Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";

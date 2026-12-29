@@ -153,7 +153,7 @@ public partial class MainWindow
             // Error is still a settled generation boundary: Android shows the same assistant
             // actions on it and renders GenerationErrorBar above them.
             var tail = MessagePresentation.StreamingTail(row, live,
-                _stoppingChats.Contains(_conversationId), UiText.Language);
+                _composerSends.IsStopping(_conversationId), UiText.Language);
             ((WebAssistantActions)host.Children[0]).Update(live ? null : AnswerActions(row), !live,
                 tail.Visible, ReducedMotion);
         }
@@ -225,10 +225,10 @@ public partial class MainWindow
             _knownMessageRows.Clear();
             _expandedUserMessages.Clear();
         }
-        var pathRows = _graph is null ? [] : DesktopRuntime.SelectedMessages(_graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
+        var pathRows = _path?.Visible.ToArray() ?? [];
         RefreshCompactDetails(pathRows);
         RefreshSegmentDetails(pathRows);
-        var rows = SelectMessagePage(pathRows).ToArray();
+        var rows = SelectMessagePage(pathRows);
         var pageAnchor = BeginPagePresentation(rows);
         if (_branchVisual is { TargetRun: { } targetRun, TargetUser: { } targetUser, UserVisual: { } sourceUser })
         {

@@ -25,53 +25,6 @@ public partial class MainWindow
         }, fullSize);
     }
 
-    private void RenderShellAccess()
-    {
-        if (_settingsDestination != "shell" || _settingsPage is null) return;
-        DesktopSettingsReveal? details = null;
-        DesktopSettingsReveal? approval = null;
-        Button? main = null;
-        void Show(bool enabled)
-        {
-            main!.CornerRadius = enabled ? new CornerRadius(24, 24, 5, 5) : new CornerRadius(24);
-            approval!.SetExpanded(enabled);
-            details!.SetExpanded(enabled);
-        }
-        Button Row(string key, string label, string description, Func<bool> read, string icon)
-        {
-            var row = DesktopSettingsPage.Switch("Setting" + key, label, description, icon, read, () =>
-            {
-                try
-                {
-                    bool next = !read();
-                    _runtime.Settings.Update(root => root[key] = next);
-                    if (key == "shellEnabled") Show(next);
-                    RefreshContextUsage();
-                }
-                catch (Exception error) { Notice(error.Message); }
-            });
-            row.MinHeight = 80;
-            row.VerticalContentAlignment = VerticalAlignment.Center;
-            return row;
-        }
-        var page = _settingsPage;
-        page.Body.Children.Clear();
-        main = Row("shellEnabled", "Enable Shell Tools", "Allow the model to execute shell commands via remote servers", () => _runtime.ShellEnabled, RoundedIcons.Terminal);
-        var confirm = Row("shellConfirmEnabled", "Confirm Shell Actions",
-            "Ask before the assistant runs commands or writes files, including on this computer", () => _runtime.ShellConfirmEnabled, ShellDeviceIcons.Shield);
-        confirm.CornerRadius = new CornerRadius(5, 5, 24, 24);
-        approval = new DesktopSettingsReveal(confirm, _runtime.ShellEnabled, ReducedMotion);
-        page.Body.Children.Add(DesktopSettingsPage.Group("Shell", main, approval));
-        var local = Row("localShellEnabled", "Enable Local Shell", ExecutionPlatform.Current.LocalShellHint,
-            () => _runtime.LocalShellEnabled, RoundedIcons.Terminal);
-        var section = new StackPanel { Spacing = page.Body.Spacing };
-        section.Children.Add(DesktopSettingsPage.Group("Local Shell", local));
-        RenderDevices(section);
-        details = new DesktopSettingsReveal(section, _runtime.ShellEnabled, ReducedMotion);
-        page.Body.Children.Add(details);
-        Show(_runtime.ShellEnabled);
-    }
-
     private void ShowTools(object? sender, RoutedEventArgs e)
     {
         string id = _conversationId;

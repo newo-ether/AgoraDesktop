@@ -42,9 +42,7 @@ public partial class MainWindow
             () => ShowSelectableText(StringValue(row.Payload.Element, "text")),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
         new("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
-        new("DeleteMessage", UiText.Get("Delete"), DeleteGeometry, async () =>
-        {
-            if (_graph is { } graph) await DeleteMessageAsync(row, row, graph);
-        }, MessageMutationAllowed(row), true)
+        new("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
+            async () => await DeleteMessageAsync(row, row), MessageMutationAllowed(row), true)
     ];
 }

@@ -17,6 +17,7 @@ internal sealed partial class WindowTests
         private static readonly string Second = new('b', 40);
         public TaskCompletionSource Initial { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? Refresh;
+        public TaskCompletionSource? ApplyGate;
         public int Reads;
         public bool FailReads;
         public int Commands;
@@ -44,6 +45,7 @@ internal sealed partial class WindowTests
         public async Task<FiloStatus> ApplyAsync(FiloPlan plan, IReadOnlyList<string> clients)
         {
             Commands++;
+            if (ApplyGate is { } gate) await gate.Task;
             await Task.Yield();
             return Status = new(plan.Action switch
             {
@@ -136,7 +138,38 @@ internal sealed partial class WindowTests
         await ButtonAsync("FiloInstall");
         Check(service.Commands == 0, "cancelled install never invokes installer");
         await Next("FiloInstall");
-        await Next("ApplyFilo");
+        if (narrow) await Next("ApplyFilo");
+        else
+        {
+            var gate = service.ApplyGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int reads = service.Reads;
+            try
+            {
+                await NextApplyWhileNavigating();
+                Check(service.Reads == reads && service.Commands == 1,
+                    "Reopened page waits for the confirmed installation before rediscovery");
+            }
+            finally { gate.TrySetResult(); }
+            await UntilAsync(() => service.Status.State == FiloState.Running, "Confirmed install finished");
+            await UntilAsync(() => service.Reads > reads, "Reopened page reads service after install");
+            await UntilAsync(() => Lookup<WebCircularProgress>("FiloProgress") == null, "Reopened page discovery finished");
+            await ButtonAsync("FiloConfigure");
+            Check(service.Reads == reads + 1 && service.Commands == 1,
+                "Navigation preserves the install and rediscovers the finished service once");
+
+            async Task NextApplyWhileNavigating()
+            {
+                await ButtonAsync("ApplyFilo");
+                Click("ApplyFilo");
+                await UntilAsync(() => service.Commands == 1 && Lookup<WebPageDialog>("PageDialogLayer") == null,
+                    "Install accepted before navigation");
+                await Next("SettingsNavusage");
+                await UntilAsync(() => Lookup<Border>("FiloStatus") == null, "Remote page unmounted");
+                await Next("SettingsNavremote");
+                await UntilAsync(() => Lookup<WebCircularProgress>("FiloProgress") is { IsLoaded: true },
+                    "Reopened Remote page displays discovery progress");
+            }
+        }
         await ButtonAsync("FiloConfigure");
         await Snapshot("remote-running");
         void CheckAgentCount(int count)

@@ -41,10 +41,10 @@ internal sealed partial class WindowTests
         var today = new DateOnly(2026, 12, 20);
         var days = Enumerable.Range(0, 90).Select(i => new UsageDay(today.AddDays(i - 89), (i % 9 + 1) * 250, 1)).ToArray();
         var stats = UsageStats.Calculate([], today, 90) with { Activity = days.ToDictionary(day => day.Date) };
-        var heatmap = MainWindow.UsageHeatmap(stats, today, today, true, false, _ => { });
-        var chart = MainWindow.UsageBars(days, false);
-        var shortChart = MainWindow.UsageBars(days[^30..], true);
-        var summary = new MainWindow.StorageSummary(false);
+        var heatmap = UsageCharts.UsageHeatmap(stats, today, today, true, false, _ => { });
+        var chart = UsageCharts.UsageBars(days, false);
+        var shortChart = UsageCharts.UsageBars(days[^30..], true);
+        var summary = new StorageSettings.StorageSummary(false);
         var root = new StackPanel { Margin = new Thickness(20), Spacing = 12,
             Children = { heatmap, chart, shortChart, summary } };
         var host = new Window { Content = root, Width = 480, Height = 800, ShowInTaskbar = false };
@@ -118,7 +118,7 @@ internal sealed partial class WindowTests
             await WaitFor(() => Math.Abs(summary.Children[1].Opacity - .45) < .01);
             Check(total.IsVisible && values.All(v => v.IsLoading) && Math.Abs(summary.Children[1].Opacity - .45) < .01,
                 "Storage refresh preserves and dims the previous distribution");
-            var reduced = new MainWindow.StorageSummary(true);
+            var reduced = new StorageSettings.StorageSummary(true);
             var block = reduced.GetLogicalDescendants().OfType<Border>().Single(b => b.Name == "StorageTotalPlaceholder");
             Check(block.Child == null, "Reduced motion has a solid capsule");
             reduced.Refresh(false, [1, 2, 3, 4, 5]);

@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Agora.Storage;
 using Avalonia.Controls;
 
 namespace AgoraDesktop;
@@ -10,6 +11,18 @@ namespace AgoraDesktop;
 internal sealed class PeerSettingsPresentation : IDisposable
 {
     private readonly CancellationTokenSource lifetime = new();
+    private readonly DesktopSettingsPage page;
+    private readonly Func<NewChatPolicy> readPolicy;
+    public ISettingsSurface Surface { get; }
+    public PeerSettingsActions Actions { get; }
+    public bool Current => !lifetime.IsCancellationRequested && Surface.IsCurrent(page);
+    public string? Pair => readPolicy().Pair;
+
+    // Once accepted, a grant may finish during shutdown. Never apply it to a
+    // replacement page or a different pairing, even with the same category.
+    public bool HasPair(string? pair) => !lifetime.IsCancellationRequested && Pair == pair;
+    public Task<string?> ShowLibraryDialogAsync(WebPageDialog dialog, Control focus) =>
+        Actions.ShowAsync(dialog, () => Surface.ShowAsync(dialog, focus));
     public string Filter { get; set; }
     public string? SharedOnlyPair { get; set; }
     public (bool Paired, bool Enabled, string? Invitation, string? Comparison)? Stage { get; set; }
@@ -17,8 +30,13 @@ internal sealed class PeerSettingsPresentation : IDisposable
     public Action? RefreshChats { get; set; }
     public Action? RefreshLabels { get; set; }
 
-    public PeerSettingsPresentation(PeerSettingsPresentation? previous)
+    public PeerSettingsPresentation(PeerSettingsPresentation? previous, DesktopSettingsPage page,
+        ISettingsSurface surface, PeerSettingsActions actions, Func<NewChatPolicy> readPolicy)
     {
+        this.page = page;
+        this.readPolicy = readPolicy;
+        Surface = surface;
+        Actions = actions;
         Filter = previous?.Filter ?? "";
         SharedOnlyPair = previous?.SharedOnlyPair;
     }

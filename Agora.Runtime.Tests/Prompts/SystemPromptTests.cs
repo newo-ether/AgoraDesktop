@@ -27,7 +27,7 @@ public sealed class SystemPromptTests
             await (await runtime.SendAsync("c", "question", config, token: Token))!.Completion.WaitAsync(Token);
             Assert.Contains("selected instruction", (await server.NextRequestAsync(Token)).Body);
             Assert.Equal("a", runtime.ReadConversationSystemPromptId("c"));
-            var fork = await runtime.ForkConversationAsync("c", token: Token); forkId = fork.Id;
+            var fork = await runtime.Branches.ForkAsync("c", token: Token); forkId = fork.Id;
             Assert.Equal("a", runtime.ReadConversationSystemPromptId(forkId));
             await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.SetConversationSystemPromptAsync("c", "missing", Token));
             Assert.Equal("a", runtime.ReadConversationSystemPromptId("c"));
