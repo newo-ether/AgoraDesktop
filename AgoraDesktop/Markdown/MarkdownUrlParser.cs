@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Markdig.Helpers;
 using Markdig.Parsers;
 using Markdig.Syntax;
@@ -10,6 +11,19 @@ namespace AgoraDesktop;
 // rewrite the source: selection, streaming and citation spans use its offsets.
 internal sealed class MarkdownUrlParser : InlineParser
 {
+    internal static Uri? SafeLink(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) ||
+            !Uri.TryCreate(value, UriKind.Absolute, out var uri)) return null;
+        return uri.Scheme switch
+        {
+            "https" or "http" when uri.Host.Length > 0 && uri.UserInfo.Length == 0 => uri,
+            "mailto" when uri.Host.Length > 0 && uri.UserInfo.Length > 0 &&
+                !value.Contains("%0a", StringComparison.OrdinalIgnoreCase) && !value.Contains("%0d", StringComparison.OrdinalIgnoreCase) => uri,
+            _ => null
+        };
+    }
+
     public MarkdownUrlParser() => OpeningCharacters = ['h', 'H', 'w', 'W', 'm', 'M'];
 
     public override bool Match(InlineProcessor processor, ref StringSlice slice)
@@ -47,7 +61,7 @@ internal sealed class MarkdownUrlParser : InlineParser
         if (www && (length <= 4 || !candidate[4..length].Contains('.'))) return false;
         string label = text.Substring(start, length);
         string url = www ? "http://" + label : label;
-        if (MarkdownView.SafeLink(url) == null) return false;
+        if (SafeLink(url) == null) return false;
 
         var span = new SourceSpan(processor.GetSourcePosition(start, out int line, out int column),
             processor.GetSourcePosition(start + length - 1));

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -8,8 +7,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Markdig;
-using Markdig.Renderers;
 using Markdig.Syntax;
 
 namespace AgoraDesktop;
@@ -17,18 +14,10 @@ namespace AgoraDesktop;
 // One presenter owns answer, Thought and Compact Markdown through streaming and settlement.
 public sealed partial class MarkdownView : StackPanel
 {
-    private static readonly MarkdownPipeline Pipeline = CreatePipeline(false);
-    private static readonly MarkdownPipeline DollarPipeline = CreatePipeline(true);
+    private readonly MarkdownDocumentParser _parser = new();
     private const int BulkPublishCharacters = 24000;
     private const int BulkChunkCharacters = 12000;
     private const int BulkChunkBlocks = 32;
-    private static MarkdownPipeline CreatePipeline(bool dollar)
-    {
-        var builder = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().UseEmphasisExtras().UseTaskLists();
-        builder.InlineParsers.Add(new MarkdownUrlParser());
-        builder.Extensions.Add(new MarkdownMathExtension(dollar));
-        return builder.Build();
-    }
     private readonly bool _thought;
     private string _source = "";
     private bool _streaming;
@@ -39,7 +28,7 @@ public sealed partial class MarkdownView : StackPanel
     {
         if (_inlineDollar == enabled) return;
         _inlineDollar = enabled; _blocks.Clear(); _revision++;
-        _horizontal.Invalidate();
+        HorizontalGestures.Invalidate();
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
     internal void SetDisplayOptions(Agora.Execution.DesktopAppearanceOptions options)
@@ -50,13 +39,15 @@ public sealed partial class MarkdownView : StackPanel
         _codeSize = options.CodeBlockFontSizeSp;
         _inlineDollar = options.ParseInlineDollarMath;
         _blocks.Clear(); _revision++;
-        _horizontal.Invalidate();
+        HorizontalGestures.Invalidate();
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
     private bool _parsing;
     private long _revision;
     private readonly List<(string Signature, Control Control, int Tail)> _blocks = new();
-    private readonly List<SelectableTextBlock> _text = new();
+    private readonly MarkdownStreamFade _fade;
+    internal MarkdownHorizontalGestures HorizontalGestures { get; }
+    internal MarkdownSelection Selection { get; }
     public string Source => _source;
     public bool IsStreaming => _streaming;
     public event Action? Rendered;
@@ -65,24 +56,16 @@ public sealed partial class MarkdownView : StackPanel
     public MarkdownView(bool thought = false)
     {
         _thought = thought;
-        _fadeClock = new FrameTimer(this, PaintStream);
-        DetachedFromVisualTree += (_, _) =>
-        {
-            _horizontal.Detach();
-            _fadeClock.Stop();
-            LayoutUpdated -= FirstPaint;
-            DetachSelection();
-        };
+        _fade = new MarkdownStreamFade(this);
+        Selection = new MarkdownSelection(this);
+        HorizontalGestures = new MarkdownHorizontalGestures(this);
         AttachedToVisualTree += (_, _) =>
         {
-            if (_fading.Count > 0) _fadeClock.Start();
-            AttachSelection();
-            if ((TopLevel.GetTopLevel(this) as MainWindow) is { } window)
+            if (TopLevel.GetTopLevel(this) is MainWindow window)
                 SetDisplayOptions(window.MarkdownOptions);
         };
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         Classes.Add(thought ? "thoughtMarkdown" : "answerMarkdown");
-        InitializeSelection();
     }
 
     public void Update(string source, bool streaming = false)
@@ -91,39 +74,33 @@ public sealed partial class MarkdownView : StackPanel
         Dispatcher.UIThread.VerifyAccess();
         bool changed = _source != source || _citationsChanged ||
             _withholdWrapper && _streaming && !streaming && StreamingPrefix(source) != source;
-        if (!source.StartsWith(_source, StringComparison.Ordinal))
-        {
-            _births = [];
-            _lastParseAt = 0;
-        }
+        bool append = source.StartsWith(_source, StringComparison.Ordinal);
+        if (!append) _lastParseAt = 0;
         _citationsChanged = false;
         _source = source;
         _streaming = streaming;
-        foreach (var text in _text) text.IsHitTestVisible = !streaming;
+        Selection.UpdateHitTesting();
         if (!changed)
         {
-            if (!streaming && !_parsing) RefreshHtmlCards();
-            // Settlement may arrive before the final streaming parse publishes.
-            // Existing masks keep their own timestamps for the rest of the fade.
-            if (!streaming && !_parsing) _births = [];
+            // Settlement can race the final parse. Keep pending births until publication.
+            if (!streaming && !_parsing)
+            {
+                RefreshHtmlCards();
+                _fade.Settle();
+            }
             return;
         }
-        _pendingStream = streaming;
+        _fade.SourceChanged(streaming, append);
         _revision++;
-        _horizontal.Invalidate();
+        HorizontalGestures.Invalidate();
         if (!_parsing) RenderCompletion = ParseLatestAsync();
     }
 
     // A long answer keeps every earlier block unchanged; re-parsing it for every
     // delta only burns background CPU, so the tail follows a length-scaled cadence.
     private static int StreamingParseIntervalMs(int length) => length >= 48000 ? 300 : length >= 24000 ? 200 : length >= 8192 ? 120 : 0;
-    private readonly Dictionary<(int Start, int End), string> _signatureCache = new();
-    private string _signatureSource = "";
-    private int _signatureCitations = -1;
-    private bool _signatureWrap = true;
-    private bool _signatureDollar;
     private long _lastParseAt;
-    private (string? Label, string? Url, string? Title)[] _definitions = [];
+    private LinkReferenceDefinition[] _publishedDefinitions = [];
 
     private async Task ParseLatestAsync()
     {
@@ -137,18 +114,7 @@ public sealed partial class MarkdownView : StackPanel
                 bool wrapCode = _wrapCode;
                 int codeSize = _codeSize, citationRevision = _citationRevision;
                 var media = Media;
-                var pipeline = _inlineDollar ? DollarPipeline : Pipeline;
-                // Only append-only growth with identical render options can reuse a
-                // previous block signature; anything else re-renders from scratch.
-                bool reusable = source.StartsWith(_signatureSource, StringComparison.Ordinal) &&
-                    _signatureCitations == _citationRevision && _signatureWrap == wrapCode && _signatureDollar == _inlineDollar;
-                if (!reusable) _signatureCache.Clear();
-                _signatureSource = source;
-                _signatureCitations = _citationRevision;
-                _signatureWrap = wrapCode;
-                _signatureDollar = _inlineDollar;
-                var signatures = _signatureCache;
-                bool reuseSignatures = reusable;
+                bool inlineDollar = _inlineDollar;
                 int interval = _streaming ? StreamingParseIntervalMs(source.Length) : 0;
                 if (interval > 0 && _lastParseAt != 0)
                 {
@@ -160,45 +126,18 @@ public sealed partial class MarkdownView : StackPanel
                     }
                 }
                 _lastParseAt = Environment.TickCount64;
-                LinkReferenceDefinition[] metadata = [];
-                var parsed = await Task.Run(() =>
-                {
-                    var document = Markdown.Parse(source, pipeline);
-                    metadata = document.OfType<LinkReferenceDefinitionGroup>()
-                        .SelectMany(group => group.OfType<LinkReferenceDefinition>()).OrderBy(d => d.Span.Start).ToArray();
-                    var definitions = metadata.Select(d => (d.Label, d.Url, d.Title)).ToArray();
-                    // A later definition can turn plain text in an unchanged earlier
-                    // span into a link. Recompute signatures, not unaffected controls.
-                    if (!definitions.SequenceEqual(_definitions)) signatures.Clear();
-                    _definitions = definitions;
-                    return document.Where(block => !MetadataOnly(block, metadata)).Select(block =>
-                    {
-                        // Markdig reports just the opening marker for an unfinished fence.
-                        // Its body participates in both layout and identity as the stream grows.
-                        bool openFence = block is FencedCodeBlock { ClosingFencedCharCount: 0 };
-                        if (openFence && block == document[document.Count - 1])
-                            block.Span = new SourceSpan(block.Span.Start, source.Length - 1);
-                        var key = (block.Span.Start, block.Span.End);
-                        if (!openFence && reuseSignatures && signatures.TryGetValue(key, out var cached)) return (Block: block, Signature: cached);
-                        using var writer = new StringWriter();
-                        var renderer = new HtmlRenderer(writer);
-                        pipeline.Setup(renderer);
-                        renderer.Render(block);
-                        var signature = $"{block.Span.Start}:{block.Span.End}:{Slice(source, block.Span.Start, block.Span.End)}:{writer}";
-                        if (!openFence) signatures[key] = signature;
-                        return (Block: block, Signature: signature);
-                    }).ToArray();
-                });
+                var (parsed, metadata) = await Task.Run(() =>
+                    _parser.Parse(source, inlineDollar, wrapCode, citationRevision));
                 // Publish valid prefixes during a fast stream. A branch change,
                 // correction or rendering option change always supersedes them.
                 if (revision != _revision && (!_streaming || !_source.StartsWith(source, StringComparison.Ordinal)
                     || wrapCode != _wrapCode || codeSize != _codeSize || citationRevision != _citationRevision
-                    || !ReferenceEquals(media, Media) || pipeline != (_inlineDollar ? DollarPipeline : Pipeline))) continue;
-                if (_horizontal.Active)
+                    || !ReferenceEquals(media, Media) || inlineDollar != _inlineDollar)) continue;
+                if (HorizontalGestures.Active)
                 {
                     if (revision != _revision) continue;
-                    await _horizontal.WaitAsync();
-                    if (revision != _revision || _horizontal.Active) continue;
+                    await HorizontalGestures.WaitAsync();
+                    if (revision != _revision || HorizontalGestures.Active) continue;
                 }
                 if (!await PublishAsync(parsed, source, revision, metadata)) continue;
                 if (revision == _revision) return;
@@ -273,11 +212,8 @@ public sealed partial class MarkdownView : StackPanel
         ApplyPublishedRange(next, applied, next.Count);
         for (int index = Children.Count - 1; index >= next.Count; index--) Children.RemoveAt(index);
         _blocks.Clear(); _blocks.AddRange(next);
-        ClearSelection();
-        _text.Clear();
-        CollectText(this);
-        foreach (var text in _text) text.IsHitTestVisible = !_streaming;
-        UpdateStream(source);
+        var blocks = Selection.Rebuild();
+        _fade.Publish(source, blocks);
         RefreshHtmlCards();
         Rendered?.Invoke();
         return true;
@@ -294,18 +230,29 @@ public sealed partial class MarkdownView : StackPanel
         }
     }
 
-    private static int CountBreaks(string text, int start, int end)
+    private static int VisibleBreaks(string source, int start, int end, LinkReferenceDefinition[] metadata, bool outer)
     {
+        // Keep the original source and indices for copy/search. Only the separators
+        // between visible blocks should contribute height around hidden definitions.
+        if (metadata.Length > 0 && end > start)
+        {
+            int lo = 0, hi = metadata.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (metadata[mid].Span.Start < start) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo < metadata.Length && metadata[lo].Span.Start < end)
+            {
+                if (outer) return 0;
+                end = metadata[lo].Span.Start;
+            }
+        }
         int count = 0;
-        for (int i = start; i < Math.Min(end, text.Length); i++)
-            if (text[i] == '\n' || text[i] == '\r' && (i + 1 == text.Length || text[i + 1] != '\n')) count++;
+        for (int i = start; i < Math.Min(end, source.Length); i++)
+            if (source[i] == '\n' || source[i] == '\r' && (i + 1 == source.Length || source[i + 1] != '\n')) count++;
         return count;
-    }
-
-    private void CollectText(Control control)
-    {
-        if (control is SelectableTextBlock text) _text.Add(text);
-        foreach (var child in Avalonia.LogicalTree.LogicalExtensions.GetLogicalChildren(control).OfType<Control>()) CollectText(child);
     }
 
     private Control BlockControl(Block block, string source)
@@ -317,7 +264,7 @@ public sealed partial class MarkdownView : StackPanel
                 {
                     // A delta ending just after a line-leading "=" or "-" inside
                     // unfinished display math is not a Markdown heading.
-                    string raw = Slice(source, heading.Span.Start, heading.Span.End);
+                    string raw = MarkdownDocumentParser.Slice(source, heading.Span.Start, heading.Span.End);
                     if (HasOpenDisplayMath(raw))
                         return PlainText(raw.Replace('\r', ' ').Replace('\n', ' '), heading.Span.Start);
                 }
@@ -349,7 +296,7 @@ public sealed partial class MarkdownView : StackPanel
             case Markdig.Extensions.Tables.Table table: return TableControl(table, source);
             case HtmlBlock html: return PlainText(html.Lines.ToString(), html.Span.Start);
             case ContainerBlock container: return ContainerControl(container, source);
-            default: return PlainText(Slice(source, block.Span.Start, block.Span.End), block.Span.Start);
+            default: return PlainText(MarkdownDocumentParser.Slice(source, block.Span.Start, block.Span.End), block.Span.Start);
         }
     }
 
@@ -357,7 +304,7 @@ public sealed partial class MarkdownView : StackPanel
     {
         var panel = new StackPanel { Spacing = _thought ? 5 : 8 };
         foreach (var child in container)
-            if (!MetadataOnly(child, _publishedDefinitions)) panel.Children.Add(BlockControl(child, source));
+            if (!MarkdownDocumentParser.MetadataOnly(child, _publishedDefinitions)) panel.Children.Add(BlockControl(child, source));
         return panel;
     }
 
@@ -368,7 +315,4 @@ public sealed partial class MarkdownView : StackPanel
         if (sourceStart >= 0) body.SetSourcePositions(Enumerable.Range(sourceStart, text.Length).ToArray());
         return body;
     }
-
-    private static string Slice(string source, int start, int end) => start >= 0 && end >= start && start < source.Length
-        ? source.Substring(start, Math.Min(end + 1, source.Length) - start) : "";
 }

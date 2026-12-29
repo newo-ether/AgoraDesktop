@@ -53,7 +53,7 @@ internal sealed class MarkdownVideoCard : Decorator
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
         };
         AutomationProperties.SetName(button, name);
-        var web = MarkdownView.SafeLink(link);
+        var web = MarkdownUrlParser.SafeLink(link);
         bool Current(CancellationToken token) => !token.IsCancellationRequested && ReferenceEquals(owner.Media, media);
 
         button.AttachedToVisualTree += async (_, _) =>

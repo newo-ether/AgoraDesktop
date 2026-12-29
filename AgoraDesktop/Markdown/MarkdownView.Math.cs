@@ -140,7 +140,7 @@ public sealed partial class MarkdownView
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         HorizontalEdgeFade.Attach(viewport);
-        TrackHorizontalInteraction(viewport);
+        HorizontalGestures.Track(viewport);
         return viewport;
     }
 }

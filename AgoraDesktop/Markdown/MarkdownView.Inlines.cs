@@ -105,7 +105,7 @@ public sealed partial class MarkdownView
                     target.Add(autoRun); position += auto.Url.Length; break;
                 case TaskList task: AppendRun(target, task.Checked ? "[x] " : "[ ] ", ref position); break;
                 case ContainerInline nested: AddInlines(nested, target, source, links, ref position); break;
-                default: AppendRun(target, Slice(source, item.Span.Start, item.Span.End), ref position); break;
+                default: AppendRun(target, MarkdownDocumentParser.Slice(source, item.Span.Start, item.Span.End), ref position); break;
             }
         }
     }

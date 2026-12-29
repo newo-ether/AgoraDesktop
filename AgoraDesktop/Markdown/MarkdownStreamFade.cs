@@ -5,7 +5,7 @@ using Avalonia.Controls;
 
 namespace AgoraDesktop;
 
-public sealed partial class MarkdownView
+internal sealed class MarkdownStreamFade
 {
     // A source position acquires a timestamp only when a glyph is actually
     // published. A raw Markdown prefix also includes invisible syntax.
@@ -14,11 +14,37 @@ public sealed partial class MarkdownView
     private readonly Dictionary<WebSearchText, StreamingTextFade> _fading = new();
     private readonly FrameTimer _fadeClock;
 
-    private void UpdateStream(string source)
+    private readonly MarkdownView _owner;
+
+    internal MarkdownStreamFade(MarkdownView owner)
     {
-        bool publish = _streaming || _pendingStream;
+        _owner = owner;
+        _fadeClock = new FrameTimer(owner, PaintStream);
+        owner.DetachedFromVisualTree += (_, _) =>
+        {
+            _fadeClock.Stop();
+            owner.LayoutUpdated -= FirstPaint;
+        };
+        owner.AttachedToVisualTree += (_, _) =>
+        {
+            if (_fading.Count > 0) _fadeClock.Start();
+        };
+    }
+
+    internal void SourceChanged(bool streaming, bool append)
+    {
+        if (!append) _births = [];
+        _pendingStream = streaming;
+    }
+
+    // Retained masks finish on their original timestamps after settlement.
+    internal void Settle() => _births = [];
+
+    internal void Publish(string source, IReadOnlyList<SelectableTextBlock> blocks)
+    {
+        bool publish = _owner.IsStreaming || _pendingStream;
         _pendingStream = false;
-        if ((TopLevel.GetTopLevel(this) as MainWindow)?.FeedbackReducedMotion == true)
+        if ((TopLevel.GetTopLevel(_owner) as MainWindow)?.FeedbackReducedMotion == true)
         {
             _births = [];
             publish = false;
@@ -28,7 +54,7 @@ public sealed partial class MarkdownView
 
         long now = Stopwatch.GetTimestamp();
         var expired = new HashSet<WebSearchText>(_fading.Keys);
-        foreach (var block in _text)
+        foreach (var block in blocks)
         {
             if (block is not WebSearchText text || _births.Length == 0) continue;
             var map = text.SourcePositions;
@@ -50,22 +76,22 @@ public sealed partial class MarkdownView
                 fade.Add(i, 1, born);
             }
         }
-        if (!_streaming) _births = [];
+        if (!_owner.IsStreaming) _births = [];
         foreach (var text in expired)
         {
             text.OpacityMask = null;
             _fading.Remove(text);
         }
-        LayoutUpdated -= FirstPaint;
-        if (_fading.Count == 0 || TopLevel.GetTopLevel(this) == null) { _fadeClock.Stop(); return; }
+        _owner.LayoutUpdated -= FirstPaint;
+        if (_fading.Count == 0 || TopLevel.GetTopLevel(_owner) == null) { _fadeClock.Stop(); return; }
         // Preserve retained masks until the new line metrics are ready.
-        LayoutUpdated += FirstPaint;
+        _owner.LayoutUpdated += FirstPaint;
         _fadeClock.Start();
     }
 
     private void FirstPaint(object? sender, EventArgs args)
     {
-        LayoutUpdated -= FirstPaint;
+        _owner.LayoutUpdated -= FirstPaint;
         PaintStream();
     }
 

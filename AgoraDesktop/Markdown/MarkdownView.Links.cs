@@ -22,26 +22,13 @@ public sealed partial class MarkdownView
         @"(?:shell://[^\s/]+/|[a-z]:[/\\]|/(?:home/agora|mnt/shared|storage/emulated/0|storage/self/primary|sdcard)/)[^\s<>\[\](){}""'，。；！？、【】（）]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    internal static Uri? SafeLink(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) ||
-            !Uri.TryCreate(value, UriKind.Absolute, out var uri)) return null;
-        return uri.Scheme switch
-        {
-            "https" or "http" when uri.Host.Length > 0 && uri.UserInfo.Length == 0 => uri,
-            "mailto" when uri.Host.Length > 0 && uri.UserInfo.Length > 0 &&
-                !value.Contains("%0a", StringComparison.OrdinalIgnoreCase) && !value.Contains("%0d", StringComparison.OrdinalIgnoreCase) => uri,
-            _ => null
-        };
-    }
-
     private void AddLink(List<MarkdownLink> links, TextElement label, int start, int end, string? target)
     {
         if (end <= start || string.IsNullOrWhiteSpace(target)) return;
         if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             target = target[..MarkdownUrlParser.TrimmedLength(target)];
-        var external = SafeLink(target);
+        var external = MarkdownUrlParser.SafeLink(target);
         if (external == null && (Media == null || BarePaths.Match(target) is not { Success: true, Index: 0 })) return;
         // Replacing an inline's foreground on press invalidates TextLayout before
         // a quick release can hit-test the same glyph. Animate its brush instead.
@@ -160,7 +147,7 @@ public sealed partial class MarkdownView
             var down = press;
             Cancel();
             if (down is not { } start || e.Pointer != start.Pointer || e.InitialPressMouseButton != MouseButton.Left ||
-                _selCross || text.SelectionStart != text.SelectionEnd) return;
+                Selection.Crossing || text.SelectionStart != text.SelectionEnd) return;
             var point = e.GetPosition(text);
             // A caret move can invalidate TextLayout between a fast press and
             // release. The originally pressed glyph is still a valid hit.

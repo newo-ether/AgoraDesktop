@@ -9,6 +9,10 @@ internal sealed partial class WindowTests
 {
     public static async Task CheckMarkdownParityAsync()
     {
+        var (peak, reused, matches, reset) = await Task.Run(CheckGrowingMarkdown);
+        Check(peak == 2 && reset == 1, "Only current Markdown blocks remain cached across appends and replacement");
+        Check(reused && matches, "The stable prefix is reused and every streamed signature matches cold parsing");
+
         long born = Stopwatch.GetTimestamp();
         foreach (var (ms, expected) in new[] { (0, 0d), (125, .25), (250, .5), (500, 1d) })
             Check(Math.Abs(StreamingTextFade.Progress(born, born + Stopwatch.Frequency * ms / 1000) - expected) < .00001,
@@ -33,7 +37,7 @@ internal sealed partial class WindowTests
             var math = await Read(inline + "\n\n$$x+y$$\n\nlast");
             Check(math.Length == 3 && math[0].SelectedSourceText() == inline, "Inline formula copy retains original delimiters");
             foreach (var (start, end) in new[] { (0, 2), (2, 0) })
-                Check(MarkdownView.SelectedSource(math, start, end) == inline + "\n$$x+y$$\nlast",
+                Check(MarkdownSelection.SelectedSource(math, start, end) == inline + "\n$$x+y$$\nlast",
                     "Forward and reverse cross-block selection restore display and inline math");
             math[0].SelectionStart = 6;
             math[0].SelectionEnd = 7;
@@ -66,6 +70,19 @@ internal sealed partial class WindowTests
             Check(renders == 1 && last[^1].SelectedSourceText() == "latest" && scroll.IsLoaded && scroll.Offset.X == 60,
                 "Only the newest snapshot publishes after horizontal scrolling");
 
+            view.Update(wide + "\n\nlatest", true);
+            scroll.Offset = new Vector(90, 0);
+            host.UpdateLayout();
+            Check(view.HorizontalGestures.Active, "The streaming viewport has an active horizontal gesture");
+            view.Update(wide + "\n\nqueued", true);
+            host.Content = null;
+            Check(!view.HorizontalGestures.Active, "Detaching releases the gesture without waiting for idle");
+            await view.RenderCompletion.WaitAsync(TimeSpan.FromSeconds(5));
+            host.Content = view;
+            var resumed = await Read(wide + "\n\nqueued");
+            Check(resumed[^1].SelectedSourceText() == "queued" && resumed[^1].IsHitTestVisible,
+                "Detached publication completes and settlement restores text selection");
+
             const string partial = "Answer ([pending";
             string ordinary = (await Read(partial)).Single().SelectedSourceText();
             view.SetCitations([], 0, _ => { }, withholdWrapper: true);
@@ -84,5 +101,25 @@ internal sealed partial class WindowTests
                 "replacement on another branch", "detached parsing cannot overwrite a replacement after reattachment");
         }
         finally { host.Close(); }
+    }
+
+    private static (int Peak, bool Reused, bool Matches, int Reset) CheckGrowingMarkdown()
+    {
+        var parser = new MarkdownDocumentParser();
+        int peak = 0;
+        string? prefix = null;
+        bool reused = true, matches = true;
+        for (int length = 1; length <= 256; ++length)
+        {
+            var source = "fixed\n\n" + new string('a', length);
+            var snapshot = parser.Parse(source, false, true, 0);
+            var cold = new MarkdownDocumentParser().Parse(source, false, true, 0);
+            peak = Math.Max(peak, parser.CachedBlockCount);
+            prefix ??= snapshot.Blocks[0].Signature;
+            reused &= ReferenceEquals(snapshot.Blocks[0].Signature, prefix);
+            matches &= snapshot.Blocks.Select(b => b.Signature).SequenceEqual(cold.Blocks.Select(b => b.Signature));
+        }
+        parser.Parse("fixed\n\n~~~cs\nopen", false, true, 0);
+        return (peak, reused, matches, parser.CachedBlockCount);
     }
 }

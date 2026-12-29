@@ -68,7 +68,7 @@ public sealed partial class MarkdownView
         body.TextWrapping = _wrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap;
         var scroll = new ScrollViewer { Content = body, Padding = new Thickness(8),
             HorizontalScrollBarVisibility = _wrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        if (!_wrapCode) TrackHorizontalInteraction(scroll);
+        if (!_wrapCode) HorizontalGestures.Track(scroll);
         if (AllowHtmlPreview && language is "HTML" or "HTML-PREVIEW" &&
             code is FencedCodeBlock { ClosingFencedCharCount: > 0 } complete &&
             complete.ClosingFencedCharCount >= complete.OpeningFencedCharCount)
@@ -89,7 +89,7 @@ public sealed partial class MarkdownView
         int number = int.TryParse(list.OrderedStart, NumberStyles.None, CultureInfo.InvariantCulture, out var start) ? start : 1;
         foreach (var item in list.OfType<ListItemBlock>())
         {
-            if (MetadataOnly(item, _publishedDefinitions)) continue;
+            if (MarkdownDocumentParser.MetadataOnly(item, _publishedDefinitions)) continue;
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 4) };
             var marker = PlainText(list.IsOrdered ? (number++).ToString(CultureInfo.InvariantCulture) + ". " : "\u2022 ");
             if (!list.IsOrdered) marker.Margin = new Thickness(0, 0, 0, 4);
@@ -121,7 +121,7 @@ public sealed partial class MarkdownView
         }
         var viewport = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        TrackHorizontalInteraction(viewport);
+        HorizontalGestures.Track(viewport);
         var border = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = viewport };
         border.Bind(BackgroundProperty, this.GetResourceObservable("TableSurface"));
         return border;

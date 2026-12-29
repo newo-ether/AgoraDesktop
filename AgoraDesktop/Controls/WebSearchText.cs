@@ -49,7 +49,7 @@ public sealed class WebSearchText : SelectableTextBlock
     {
         CopyingToClipboard += async (_, args) =>
         {
-            if (this.FindAncestorOfType<MarkdownView>() is { } markdown && markdown.TryCopyCrossSelection())
+            if (this.FindAncestorOfType<MarkdownView>() is { } markdown && markdown.Selection.TryCopyCrossSelection())
             {
                 args.Handled = true;
                 return;

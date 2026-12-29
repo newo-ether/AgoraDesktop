@@ -35,6 +35,7 @@ public sealed partial class MarkdownView
         if (Media is { } current && current.Start == binding.Start && current.ReducedMotion == binding.ReducedMotion &&
             current.SameDocument(binding)) return;
         Media = binding;
+        _fade.Settle();
         _blocks.Clear();
         _citationsChanged = true;
     }
