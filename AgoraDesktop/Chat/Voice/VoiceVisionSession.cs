@@ -14,7 +14,7 @@ internal sealed class VoiceVisionSession
     {
         public readonly IVoiceVision Source = source;
         public readonly CancellationTokenSource Stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-        public required Action Ended;
+        public Action Ended = null!;
         public bool Ready;
     }
 
@@ -26,14 +26,15 @@ internal sealed class VoiceVisionSession
         CancellationToken lifetime, Action ended)
     {
         Stop();
-        void Ended() => Dispatcher.UIThread.Post(() =>
+        var capture = current = new Capture(source, lifetime);
+        capture.Ended = () => Dispatcher.UIThread.Post(() =>
         {
-            if (current?.Source == source) ended();
+            if (current == capture && !lifetime.IsCancellationRequested) ended();
         });
-        var capture = current = new Capture(source, lifetime) { Ended = Ended };
         source.Ended += capture.Ended;
         try
         {
+            if (lifetime.IsCancellationRequested) return false;
             await source.StartAsync(owner, screen, capture.Stop.Token);
             if (current != capture || lifetime.IsCancellationRequested) return false;
             capture.Ready = true;

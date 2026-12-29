@@ -262,5 +262,14 @@ internal sealed partial class WindowTests
         second.Frame.SetResult([1]);
         Check(await frame.WaitAsync(Limit) == null && !vision.Stop() && second.Disposals == 1,
             "an in-flight video frame is discarded after stop and the source is released once");
+
+        var reused = new DelayedVision();
+        reused.Started.SetResult();
+        Check(await vision.StartAsync(reused, window, false, default, Stop), "reusable video source initially active");
+        reused.End();
+        Check(await vision.StartAsync(reused, window, true, default, Stop), "same video adapter starts a new capture");
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+        Check(vision.Ready && reused.Disposals == 1, "posted end from the previous capture cannot stop a reopened adapter");
+        Check(vision.Stop() && reused.Disposals == 2, "each capture releases its own subscription exactly once");
     }
 }

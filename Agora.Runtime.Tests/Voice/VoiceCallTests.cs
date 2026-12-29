@@ -12,6 +12,55 @@ public sealed class VoiceCallTests
     private static readonly byte[] Jpeg = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x02, 0xff, 0xd9];
 
     [Fact]
+    public async Task ClosedCollectorRejectsLateAudioAndCannotBeRearmedByMute()
+    {
+        var calls = 0;
+        var notices = 0;
+        var turns = new VoiceTurnCollector((_, _) =>
+        {
+            calls++;
+            return Task.FromResult("late");
+        }, (_, _, _) => notices++, () => notices++, Token);
+        turns.Begin(false);
+        turns.Dispose();
+        Assert.False(turns.Active);
+        await turns.EndAsync([1]);
+        turns.Reset();
+        turns.Begin(false);
+        await turns.EndAsync([2]);
+        turns.Dispose();
+        Assert.False(turns.Active);
+        Assert.False(turns.Processing);
+        Assert.Equal(0, calls);
+        Assert.Equal(0, notices);
+    }
+
+    [Fact]
+    public async Task ClosingRevokesTheBatchBeforeRecognizerCancellationReenters()
+    {
+        var recognition = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        VoiceTurnCollector? collector = null;
+        collector = new VoiceTurnCollector((_, ct) =>
+        {
+            calls++;
+            ct.Register(() =>
+            {
+                collector!.Begin(true);
+                recognition.TrySetResult("late");
+            });
+            return recognition.Task;
+        }, (_, _, _) => Assert.Fail("Submitted after close"), () => Assert.Fail("Late failure notice"), Token);
+        collector.Begin(false);
+        var processing = collector.EndAsync([1]);
+        collector.Dispose();
+        await processing.WaitAsync(Token);
+        Assert.Equal(1, calls);
+        Assert.False(collector.Active);
+        Assert.False(collector.Processing);
+    }
+
+    [Fact]
     public async Task MutingRevokesEvenAnUncooperativeRecognizerAndDropsQueuedAudio()
     {
         var old = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);

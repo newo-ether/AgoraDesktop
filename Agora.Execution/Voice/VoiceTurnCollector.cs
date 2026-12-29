@@ -12,23 +12,27 @@ public sealed class VoiceTurnCollector(
         public readonly CancellationTokenSource Stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         public readonly Queue<byte[]> Clips = new();
         public readonly List<string> Words = [];
-        public bool Capturing, Interrupted, Working, Failed;
+        public bool Capturing, Interrupted, Failed;
+        public volatile bool Working;
     }
 
-    private Batch current = new(lifetime);
-    public bool Processing => current.Working;
-    public bool Active => current.Capturing || current.Working || current.Words.Count != 0;
+    // Capture and playback workers may read Processing. Only the UI owner
+    // changes batches or consumes the collected transcript.
+    private volatile Batch? current = new(lifetime);
+    public bool Processing => current is { Working: true } && !lifetime.IsCancellationRequested;
+    public bool Active => current is { } batch && !lifetime.IsCancellationRequested &&
+        (batch.Capturing || batch.Working || batch.Words.Count != 0);
 
     public void Begin(bool interrupted)
     {
-        current.Capturing = true;
-        current.Interrupted |= interrupted;
+        if (current is not { } batch || lifetime.IsCancellationRequested) return;
+        batch.Capturing = true;
+        batch.Interrupted |= interrupted;
     }
 
     public Task EndAsync(byte[]? clip)
     {
-        var batch = current;
-        if (!batch.Capturing || lifetime.IsCancellationRequested) return Task.CompletedTask;
+        if (current is not { Capturing: true } batch || lifetime.IsCancellationRequested) return Task.CompletedTask;
         batch.Capturing = false;
         if (clip != null)
         {
@@ -77,15 +81,23 @@ public sealed class VoiceTurnCollector(
     // Revoke ownership before cancellation. A recognizer can finish synchronously from Cancel().
     public void Reset()
     {
-        var old = current;
+        if (current is not { } old || lifetime.IsCancellationRequested) return;
         current = new(lifetime);
-        old.Stop.Cancel();
-        old.Stop.Dispose();
+        Retire(old);
     }
 
     public void Dispose()
     {
-        current.Stop.Cancel();
-        current.Stop.Dispose();
+        if (current is not { } old) return;
+        current = null;
+        Retire(old);
+    }
+
+    private static void Retire(Batch batch)
+    {
+        batch.Clips.Clear();
+        batch.Words.Clear();
+        try { batch.Stop.Cancel(); }
+        finally { batch.Stop.Dispose(); }
     }
 }
