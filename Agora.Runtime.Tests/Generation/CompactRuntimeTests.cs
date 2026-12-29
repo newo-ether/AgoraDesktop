@@ -65,11 +65,11 @@ public sealed class CompactRuntimeTests
     public void StreamingStripsOnlySummaryWrappersAndDefersRetentionUntilSuccess()
     {
         const string partial = "  <context_summary>\r\n    code  \r\n</context_s";
-        Assert.Equal("    code  ", DesktopRuntime.CompactText(partial, false, "tail"));
-        Assert.Equal("", DesktopRuntime.CompactText("<context_s", false, "tail"));
-        Assert.Equal("  plain  ", DesktopRuntime.CompactText("  plain  ", false, "tail"));
-        Assert.Equal("code\n\n--- Recent messages (verbatim) ---\n\ntail", DesktopRuntime.CompactText(partial + "ummary>  ", true, "tail"));
-        Assert.Equal("", DesktopRuntime.CompactText("<context_summary></context_summary>", true, "tail"));
+        Assert.Equal("    code  ", CompactHistory.CompactText(partial, false, "tail"));
+        Assert.Equal("", CompactHistory.CompactText("<context_s", false, "tail"));
+        Assert.Equal("  plain  ", CompactHistory.CompactText("  plain  ", false, "tail"));
+        Assert.Equal("code\n\n--- Recent messages (verbatim) ---\n\ntail", CompactHistory.CompactText(partial + "ummary>  ", true, "tail"));
+        Assert.Equal("", CompactHistory.CompactText("<context_summary></context_summary>", true, "tail"));
     }
 
     [Fact]
@@ -79,8 +79,8 @@ public sealed class CompactRuntimeTests
             StoredMessageRole.Model, StoredMessageStatus.Success, 1, payload: new JsonObjectPayload(json));
         var calls = Row("tool_1", """{"segments":[{"type":"tool","toolName":"one","toolArgs":"{}"},{"type":"tool","toolName":" ","toolArgs":"args"}],"images":["private1","private2"]}""");
         Assert.Equal("[Assistant tool request: one]\n{}\n\n[Assistant tool request: unknown]\nargs\n[Attached images: 2]",
-            DesktopRuntime.RetainedMessage(calls));
-        Assert.Equal("[Tool result]\nlegacy", DesktopRuntime.RetainedMessage(Row("result_1", """{"text":"legacy"}""")));
+            CompactHistory.RetainedMessage(calls));
+        Assert.Equal("[Tool result]\nlegacy", CompactHistory.RetainedMessage(Row("result_1", """{"text":"legacy"}""")));
     }
 
     [Theory]

@@ -10,7 +10,7 @@ public sealed partial class DesktopRuntime
         if (!CompactEnabledByDefaultOrSetting) return null;
         var graph = Store.ReadSnapshot(conversationId);
         if (graph is null) return null;
-        var selected = boundaryMessageId is null ? SelectedMessages(graph) : Ancestors(graph, boundaryMessageId);
+        var selected = boundaryMessageId is null ? SelectedMessages(graph) : ChatPath.Ancestors(graph, boundaryMessageId);
         if (selected.Count == 0) return null;
         var settings = Settings.Read().Element;
         int threshold = SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100);

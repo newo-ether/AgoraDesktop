@@ -61,6 +61,27 @@ public sealed class ChatPath
             throw new InvalidOperationException("The conversation changed.");
     }
 
+    internal static List<StoredMessage> Ancestors(DurableGraphSnapshot graph, string id)
+    {
+        var rows = graph.Messages.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var result = new List<StoredMessage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? next = id;
+        while (next is not null)
+        {
+            if (!seen.Add(next) || !rows.TryGetValue(next, out var row)) throw new InvalidDataException("Context ancestry is invalid.");
+            result.Add(row);
+            next = row.ParentId;
+        }
+        result.Reverse();
+        return result;
+    }
+
+    internal static bool IsNormalMessage(StoredMessage message) => !message.Id.StartsWith("compact_", StringComparison.Ordinal) &&
+        (!message.Payload.Element.TryGetProperty("segments", out var segments) || segments.EnumerateArray().All(segment =>
+            !segment.TryGetProperty("type", out var type) || type.GetString() != "tool"));
+    internal static string MessageText(StoredMessage message) => message.Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";
+
     public IReadOnlyList<StoredMessage> Siblings(StoredMessage target) =>
         OrderBranches(siblings.Value[(target.ParentId, target.Role)]);
 

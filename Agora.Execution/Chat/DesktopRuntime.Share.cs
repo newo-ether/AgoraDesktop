@@ -45,7 +45,7 @@ public sealed partial class DesktopRuntime
         {
             if (ProtocolRow(row)) continue;
             var payload = row.Payload.Element;
-            string text = MessageText(row).Trim();
+            string text = ChatPath.MessageText(row).Trim();
             if (row.Role == StoredMessageRole.User)
             {
                 string? summary = AttachmentSummary(payload);
