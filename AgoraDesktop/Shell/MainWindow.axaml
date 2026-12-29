@@ -240,13 +240,13 @@
         </Border>
       </Grid>
     </Border>
-    <Grid x:Name="DetailLayer" IsVisible="False" ZIndex="10">
-      <Border x:Name="DetailBackdrop" Background="#00000000" PointerPressed="DismissDetails" />
+    <local:ChatDetailSheet x:Name="DetailLayer" IsVisible="False" ZIndex="10">
+      <Border x:Name="DetailBackdrop" Background="#00000000" />
       <Border x:Name="DetailSurface" MaxWidth="640" HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
               CornerRadius="28,28,0,0" Background="{DynamicResource SurfaceContainer}" ClipToBounds="True"
               BoxShadow="0 2 3 0 #4D000000, 0 6 10 4 #26000000">
         <Grid x:Name="DetailLayout" RowDefinitions="28,57,*">
-          <local:MaterialButton x:Name="DetailHandle" HorizontalAlignment="Stretch" Click="ToggleDetails">
+          <local:MaterialButton x:Name="DetailHandle" HorizontalAlignment="Stretch">
             <Border x:Name="DetailHandleMark" Width="36" Height="5" CornerRadius="3" Background="{DynamicResource HandleInk}" />
           </local:MaterialButton>
           <Border x:Name="DetailRule" Grid.Row="1" Margin="24,0" Height="1" VerticalAlignment="Bottom"
@@ -260,7 +260,7 @@
             <TextBlock x:Name="DetailStats" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                        FontSize="12" LineHeight="16" Margin="64,0,12,0" TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource Muted}" IsVisible="False" />
-            <local:MaterialButton x:Name="CloseDetails" Grid.Column="2" Classes="icon" Width="44" Height="44" Click="CloseDetailsClick">
+            <local:MaterialButton x:Name="CloseDetails" Grid.Column="2" Classes="icon" Width="44" Height="44">
               <local:WebIcon Width="24" Height="24" Viewport="24" Data="M18.3 5.71 C17.91 5.32 17.28 5.32 16.89 5.71 L12 10.59 L7.11 5.7 C6.72 5.31 6.09 5.31 5.7 5.7 C5.31 6.09 5.31 6.72 5.7 7.11 L10.59 12 L5.7 16.89 C5.31 17.28 5.31 17.91 5.7 18.3 C6.09 18.69 6.72 18.69 7.11 18.3 L12 13.41 L16.89 18.3 C17.28 18.69 17.91 18.69 18.3 18.3 C18.69 17.91 18.69 17.28 18.3 16.89 L13.41 12 L18.3 7.11 C18.68 6.73 18.68 6.09 18.3 5.71 z" />
             </local:MaterialButton>
           </Grid>
@@ -269,6 +269,6 @@
           </ScrollViewer>
         </Grid>
       </Border>
-    </Grid>
+    </local:ChatDetailSheet>
   </Grid>
 </Window>

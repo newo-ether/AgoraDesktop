@@ -79,7 +79,9 @@ public partial class MainWindow : Window
         InitializeWelcome();
         _chatFrameTransition = new WebChatFrameTransition(ChatBody, Welcome, MessageScroll, () => ReducedMotion);
         Closed += (_, _) => _chatFrameTransition.Dispose();
-        InitializeDetails();
+        DetailLayer.Initialize(this, DraftInput, () => ReducedMotion);
+        DetailLayer.Opening += UpdateOverlayInput;
+        DetailLayer.Dismissed += UpdateDrawer;
         RestoreActiveProvider();
         DraftInput.TextChanging += (_, _) =>
         {
@@ -196,7 +198,7 @@ public partial class MainWindow : Window
         }
         if (e.Key == Key.Escape && DetailLayer.IsVisible)
         {
-            if (!BackDetails()) HideDetails(); e.Handled = true; return;
+            if (!BackDetails()) DetailLayer.HideDetails(); e.Handled = true; return;
         }
         if (e.Key == Key.Escape && _threadSearch is not null && !Scrim.IsVisible) { DismissThreadSearch(); e.Handled = true; return; }
         if (e.Key == Key.Escape && _conversationSearchExpanded && _drawerOpen)
@@ -232,7 +234,7 @@ public partial class MainWindow : Window
         Scrim.IsVisible = _drawerOpen && !wide;
         Chat.Margin = new Thickness(_drawerOpen && wide ? drawerWidth : 0, 0, 0, 0);
         UpdateOverlayInput();
-        ResizeDetails();
+        DetailLayer.ResizeDetails();
         ResizeConversationSearch();
         UpdateScrollBottom();
     }

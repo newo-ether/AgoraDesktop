@@ -103,11 +103,16 @@ public partial class MainWindow
     private void ShowAgentChoices(string family)
     {
         var agents = DesktopRuntime.AgentSummaries(family, _catalog.Agents, _catalog.Generating);
-        BeginDetails(UiText.Get("%1$d Subagents").Replace("%1$d", agents.Length.ToString()));
+        var visit = DetailLayer.Open(UiText.Get("%1$d Subagents").Replace("%1$d", agents.Length.ToString()));
         foreach (var agent in agents)
         {
             var row = DesktopSettingsPage.Row("AgentChoice", agent.Title, StatusText(agent.Status), null,
-                () => { HideDetails(); OpenAgent(agent.Id); }, AgentIcon(agent.Status), tonal: false);
+                () =>
+                {
+                    if (!visit.IsCurrent) return;
+                    DetailLayer.HideDetails();
+                    OpenAgent(agent.Id);
+                }, AgentIcon(agent.Status), tonal: false);
             row.CornerRadius = new CornerRadius(24);
             if (agent.Id == _conversationId) row.Bind(BackgroundProperty, this.GetResourceObservable("Selection"));
             DetailContent.Children.Add(row);
@@ -126,28 +131,30 @@ public partial class MainWindow
         parts.Children.Add(meta);
         return new WebToolCapsule(goal ? "GoalCapsule" : "TodoCapsule", title + ", " + progress, false, glyph, parts, () =>
         {
-            BeginDetails(title);
-            _planSheet = (_conversationId, goal, null);
+            DetailLayer.Open(title, new PlanSheet(_conversationId, goal));
             RefreshPlanDetails(DesktopRuntime.ReadPlan(_graph?.Conversation));
         });
     }
 
-    private (string Owner, bool Goal, ConversationPlan? Displayed)? _planSheet;
+    private sealed record PlanSheet(string Owner, bool Goal)
+    {
+        public ConversationPlan? Displayed { get; set; }
+    }
 
     private static string TodoProgress(ConversationPlan plan) =>
         $"{plan.Todos.Count(t => t.Status == "completed")} / {plan.Todos.Length}";
 
     private void RefreshPlanDetails(ConversationPlan plan)
     {
-        if (_planSheet is not { } sheet || !DetailLayer.IsVisible || _detailClosing) return;
+        if (DetailLayer.ActiveContent is not PlanSheet sheet) return;
         if (sheet.Owner != _conversationId || (sheet.Goal ? plan.Goal == null : plan.Todos.Length == 0))
         {
-            HideDetails();
+            DetailLayer.HideDetails();
             return;
         }
         // A plan can change content or active step without changing its count.
         if (sheet.Displayed is { } old && (sheet.Goal ? old.Goal == plan.Goal : old.Todos.SequenceEqual(plan.Todos))) return;
-        _planSheet = (sheet.Owner, sheet.Goal, plan);
+        sheet.Displayed = plan;
         DetailStats.Text = sheet.Goal ? StatusText(plan.Goal!.Status) : TodoProgress(plan);
         DetailStats.IsVisible = true;
         DetailContent.Children.Clear();

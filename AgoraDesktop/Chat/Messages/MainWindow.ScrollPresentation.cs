@@ -48,7 +48,6 @@ public partial class MainWindow
         BottomSurface.RenderTransformOrigin = RelativePoint.Center;
         SmoothScroll.Attach(MessageScroll, () => ReducedMotion);
         SmoothScroll.Attach(DrawerScroll, () => ReducedMotion);
-        SmoothScroll.Attach(DetailScroll, () => ReducedMotion);
         // Preserve native horizontal wheel and touchpad handling in the attachment strip.
         var messageBar = WebOverlayScrollBar.Attach(MessageScroll, () => ReducedMotion);
         messageBar.AddHandler(PointerPressedEvent, (_, e) =>
@@ -59,7 +58,6 @@ public partial class MainWindow
         messageBar.AddHandler(PointerReleasedEvent, (_, _) => _messageScrollMotion.ScrollbarHeld(false), RoutingStrategies.Tunnel, true);
         messageBar.PointerCaptureLost += (_, _) => _messageScrollMotion.ScrollbarHeld(false);
         WebOverlayScrollBar.Attach(DrawerScroll, () => ReducedMotion);
-        WebOverlayScrollBar.Attach(DetailScroll, () => ReducedMotion);
         DrawerScroll.ScrollChanged += (_, _) => { UpdateDrawerViewport(); UpdateDrawerFade(); };
         DrawerScroll.SizeChanged += (_, _) => { UpdateDrawerViewport(); UpdateDrawerFade(); };
         MessageScroll.SizeChanged += (_, _) => UpdateMessageMask();

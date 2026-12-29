@@ -45,4 +45,12 @@ public partial class MainWindow
         new("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
             async () => await DeleteMessageAsync(row, row), MessageMutationAllowed(row), true)
     ];
+
+    private void ShowSelectableText(string text)
+    {
+        DetailLayer.Open(UiText.Get("Select Text"));
+        var body = Body(text);
+        body.FontSize = 14;
+        DetailContent.Children.Add(body);
+    }
 }

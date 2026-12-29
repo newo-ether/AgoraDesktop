@@ -25,27 +25,23 @@ public partial class MainWindow
             or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
     }
 
-    private SegmentSheet? _segmentSheet;
-    private MaterialPageFade? _detailPageFade;
-
     private void ShowGroupDetails(StoredMessage row, JsonElement selected, int index)
     {
         var sheet = new SegmentSheet(row, AssistantBlocks(row).Where(IsInfoSegment).ToArray(), "") { Selected = index };
-        BeginDetails(ToolCards.Title(selected, UiText.Language, sheet.Items, index));
-        _segmentSheet = sheet;
+        DetailLayer.Open(ToolCards.Title(selected, UiText.Language, sheet.Items, index), sheet);
         RenderSegmentDetails(selected, sheet.Live);
     }
 
     internal void RefreshSegmentDetails(StoredMessage[] path)
     {
-        if (_segmentSheet is not { } sheet || !DetailLayer.IsVisible || _detailClosing) return;
+        if (DetailLayer.ActiveContent is not SegmentSheet sheet) return;
         var current = path.FirstOrDefault(item => item.Id == sheet.Row.Id);
         if (current == sheet.Row) return;
-        if (current == null || current.RunId != sheet.Row.RunId) { HideDetails(); return; }
+        if (current == null || current.RunId != sheet.Row.RunId) { DetailLayer.HideDetails(); return; }
 
         var blocks = AssistantBlocks(current);
         var items = sheet.Grouped ? ToolCards.SheetGroup(blocks, sheet.Start) : blocks.Where(IsInfoSegment).ToArray();
-        if (items.Length == 0) { HideDetails(); return; }
+        if (items.Length == 0) { DetailLayer.HideDetails(); return; }
         var previous = sheet.Items;
         bool wasLive = sheet.Live;
         sheet.Row = current;
@@ -62,7 +58,7 @@ public partial class MainWindow
             StringValue(previous[index], "streamKey") is { Length: > 0 } key && StringValue(items[index], "streamKey") != key ||
             StringValue(previous[index], "toolCallId") is { Length: > 0 } id && StringValue(items[index], "toolCallId") != id)
         {
-            if (!BackDetails()) HideDetails();
+            if (!BackDetails()) DetailLayer.HideDetails();
             return;
         }
         if (wasLive == sheet.Live && JsonElement.DeepEquals(items[index], previous[index])) return;
@@ -74,15 +70,14 @@ public partial class MainWindow
 
     private void ShowGroupList(string title, StoredMessage row, JsonElement[] segments, int start)
     {
-        BeginDetails(title);
         var sheet = new SegmentSheet(row, segments, title, start, grouped: true);
-        _segmentSheet = sheet;
+        DetailLayer.Open(title, sheet);
         RenderDetailList(sheet, false);
     }
 
     private bool BackDetails()
     {
-        if (_segmentSheet is not { } sheet || !DetailBack.IsVisible || _detailClosing) return false;
+        if (DetailLayer.ActiveContent is not SegmentSheet sheet || !DetailBack.IsVisible) return false;
         RenderDetailList(sheet, true);
         return true;
     }
@@ -91,7 +86,7 @@ public partial class MainWindow
     {
         sheet.Selected = null;
         DetailBack.IsVisible = false;
-        BeginDetailPageChange(animate);
+        DetailLayer.ChangePage(animate);
         DetailScroll.Margin = new Thickness(20, 8, 20, 24);
         UpdateDetailList(sheet);
         DetailScroll.Offset = default;
@@ -100,7 +95,7 @@ public partial class MainWindow
             // The previous page can have a smaller extent. Restore only after the list is measured.
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (_segmentSheet == sheet && !_detailClosing && sheet.Selected == null)
+                if (DetailLayer.ActiveContent == sheet && sheet.Selected == null)
                     DetailScroll.Offset = sheet.ListOffset;
             }, Avalonia.Threading.DispatcherPriority.Loaded);
         }
@@ -109,12 +104,12 @@ public partial class MainWindow
 
     private void OpenDetailItem(SegmentSheet sheet, int index)
     {
-        if (_segmentSheet != sheet || sheet.Selected != null || _detailClosing || index >= sheet.Items.Length) return;
+        if (DetailLayer.ActiveContent != sheet || sheet.Selected != null || index >= sheet.Items.Length) return;
         sheet.Selected = index;
         sheet.ListOffset = DetailScroll.Offset;
         DetailBack.IsVisible = true;
         DetailTitle.Text = ToolCards.Title(sheet.Items[index], UiText.Language, sheet.Items, index);
-        BeginDetailPageChange(true);
+        DetailLayer.ChangePage(true);
         DetailScroll.Margin = new Thickness(24, 4, 24, 32);
         DetailScroll.Offset = default;
         RenderSegmentDetails(sheet.Items[index], sheet.Live);
@@ -148,26 +143,24 @@ public partial class MainWindow
         }
     }
 
-    private void BeginDetailPageChange(bool animate)
+    private void RenderSegmentDetails(JsonElement segment, bool streaming)
     {
-        _detailPageFade?.Finish();
-        if (!animate || ReducedMotion || DetailContent.Children.Count == 0)
+        bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";
+        if (!tool)
         {
-            DetailContent.Children.Clear();
+            if (DetailContent.Children.Count == 0)
+            {
+                var markdown = new MarkdownView(true);
+                if (DetailLayer.ActiveContent is SegmentSheet { Selected: int selected } sheet)
+                    BindMarkdownMedia(markdown, sheet.Row, "segment:" + (sheet.Start + selected), 0);
+                DetailContent.Children.Add(markdown);
+            }
+            ((MarkdownView)DetailContent.Children[0]).Update(StringValue(segment, "content"), streaming);
             return;
         }
-
-        // Keep the outgoing viewport at its own scroll position while the next page starts at the top.
-        var previous = new StackPanel { Spacing = DetailContent.Spacing, Width = DetailContent.Bounds.Width };
-        var rows = DetailContent.Children.ToArray();
-        DetailContent.Children.Clear();
-        previous.Children.AddRange(rows);
-        var layer = new Canvas { ClipToBounds = true, Margin = DetailScroll.Margin, Children = { previous } };
-        Canvas.SetTop(previous, -DetailScroll.Offset.Y);
-        var host = (Grid)DetailScroll.Parent!;
-        Grid.SetRow(layer, Grid.GetRow(DetailScroll));
-        host.Children.Insert(host.Children.IndexOf(DetailScroll), layer);
-        _detailPageFade ??= new MaterialPageFade(this);
-        _detailPageFade.Start(layer, DetailContent, () => host.Children.Remove(layer));
+        if (DetailContent.Children.Count == 0)
+            DetailContent.Children.Add(new ToolDetailPanel(this) { Name = "ToolDetailPanel" });
+        var panel = (ToolDetailPanel)DetailContent.Children[0];
+        panel.Update(segment, Agora.Execution.ToolDetails.Project(segment, UiText.Language));
     }
 }

@@ -13,7 +13,6 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private CitationRecord? _pendingCitation;
 
     private Control? AnswerActions(StoredMessage row)
     {
@@ -91,7 +90,7 @@ public partial class MainWindow
     private void ShowSources(CitationRecord[] sources)
     {
         string sourcesLabel = ToolStrings.Get(UiText.Language, "citation_sources");
-        BeginDetails($"{sources.Length} {sourcesLabel}");
+        var visit = DetailLayer.Open($"{sources.Length} {sourcesLabel}");
         int index = 0;
         foreach (var source in sources)
         {
@@ -125,7 +124,7 @@ public partial class MainWindow
             };
             AutomationProperties.SetName(button,
                 ToolStrings.Get(UiText.Language, "citation_source_accessibility", index, source.Title));
-            button.Click += (_, _) => { _pendingCitation = source; HideDetails(); };
+            button.Click += (_, _) => visit.Dismiss(() => OpenCitation(source));
             FadeSource(badge);
             FadeSource(button);
             DetailContent.Children.Add(button);

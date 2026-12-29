@@ -85,6 +85,7 @@ internal sealed partial class WindowTests
                     await test.SwitchContextAsync(runtime, model);
                     await test.CheckBudgetPanelAsync(budget);
                 }
+                await test.CheckRepeatedSheetAsync();
                 Check(provider.Requests == 0, "model settings and context previews do not send a generation");
             }
             finally { host.Close(); }
@@ -189,6 +190,24 @@ internal sealed partial class WindowTests
             "advanced parameters displayed");
         Check(Find<TextBlock>("AdvancedValue_contextWindow").Text == label &&
             Find<Button>("AdvancedReset_contextWindow").IsVisible == overridden, "chat override state for " + label);
+    }
+
+    private async Task CheckRepeatedSheetAsync()
+    {
+        var layer = Find<ChatDetailSheet>("DetailLayer");
+        var old = layer.Open("Thinking", settings: true);
+        var model = new object();
+        var current = layer.Open("Thinking", model, settings: true);
+        int calls = 0;
+        old.Expand();
+        old.Dismiss(() => calls++);
+        Check(!old.IsCurrent && current.IsCurrent && layer.ActiveContent == model && calls == 0,
+            "same-title sheet rejects a late action from the previous opening");
+        current.Dismiss(() => calls++);
+        current.Dismiss(() => calls++);
+        await UntilAsync(() => !layer.IsVisible, "detail close completed");
+        Check(calls == 1 && !current.IsCurrent && layer.ActiveContent == null,
+            "repeated dismiss completes once and releases its content");
     }
 
     private async Task CheckBudgetPanelAsync(bool supported)

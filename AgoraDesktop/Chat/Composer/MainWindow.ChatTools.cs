@@ -88,18 +88,14 @@ public partial class MainWindow
         if (_conversationId != id || _configuration is not { } config) return;
         string title = tier ? UiText.Get("Service Tier") : UiText.Get("Thinking");
         string icon = tier ? ServiceTierSettingsIcon : ThinkingSettingsIcon;
-        BeginDetails(title, settings: true);
+        var visit = DetailLayer.Open(title, settings: true);
         DetailScroll.Margin = default;
         DetailContent.Margin = new Thickness(16, 16, 16, 40);
         bool advanced = !tier && config.DisplayThinking(_runtime.ReadChatThinking(id)).BudgetEnabled;
-        void ExpandForOptions()
-        {
-            _detailsExpanded = true;
-            AnimateDetails(.94);
-        }
+        bool Current() => id == _conversationId && visit.IsCurrent;
         void Draw(bool animateBudget = false)
         {
-            if (id != _conversationId || !DetailLayer.IsVisible || _detailClosing || !_composerSettingsSheet) return;
+            if (!Current()) return;
             DetailContent.Children.Clear();
             var selected = _runtime.ReadChatThinking(id);
             var controls = config.ControlsFor(selected);
@@ -120,9 +116,10 @@ public partial class MainWindow
                 labels.Children.Add(text);
                 var toggle = SwitchControl(key, label, value, async next =>
                 {
+                    if (!Current()) return;
                     await _runtime.SetChatSwitchAsync(id, key, next);
-                    if (id != _conversationId || !DetailLayer.IsVisible || _detailClosing || !_composerSettingsSheet || DetailTitle.Text != title) return;
-                    if (next && key == "thinkingBudgetEnabled") { advanced = true; ExpandForOptions(); }
+                    if (!Current()) return;
+                    if (next && key == "thinkingBudgetEnabled") { advanced = true; visit.Expand(); }
                     Draw(key == "thinkingBudgetEnabled");
                 }, fullSize: true);
                 toggle.IsEnabled = editable;
@@ -139,8 +136,13 @@ public partial class MainWindow
                     v => key == "thinkingBudgetTokens" ? UiText.Format("%1$d tokens", values[(int)Math.Round(v)]) : ThinkingOptionLabel(values[(int)Math.Round(v)]),
                     async v =>
                     {
-                        try { await _runtime.SetChatLevelAsync(id, key, values[(int)Math.Round(v)]); RefreshContextUsage(); }
-                        catch (Exception error) { Notice(error.Message); }
+                        if (!Current()) return;
+                        try
+                        {
+                            await _runtime.SetChatLevelAsync(id, key, values[(int)Math.Round(v)]);
+                            if (id == _conversationId) RefreshContextUsage();
+                        }
+                        catch (Exception error) { if (Current()) Notice(error.Message); }
                     }, composer: true);
                 slider.IsEnabled = available; slider.Opacity = available ? 1 : .38;
                 slider.Margin = new Thickness(0, 32, 0, key == "thinkingBudgetTokens" ? 0 : 8);
@@ -184,24 +186,25 @@ public partial class MainWindow
             button.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));
             button.Click += (_, _) =>
             {
+                if (!Current()) return;
                 advanced = !advanced;
                 extra.IsEnabled = advanced && enabled && supportsBudget;
                 caption.Text = advanced ? UiText.Get("Hide advanced") : UiText.Get("Advanced");
                 arrow.Data = StreamGeometry.Parse(advanced ? ChevronUpIcon : ChevronDownIcon);
-                if (advanced) ExpandForOptions();
+                if (advanced) visit.Expand();
                 reveal.SetExpanded(advanced);
             };
             DetailContent.Children.Add(button);
             DetailContent.Children.Add(reveal);
         }
-        if (advanced) ExpandForOptions();
+        if (advanced) visit.Expand();
         Draw();
     }
 
     private void ShowSessionTools(string id)
     {
         if (_conversationId != id || _configuration is not { } config) return;
-        BeginDetails(UiText.Get("Tools"));
+        var visit = DetailLayer.Open(UiText.Get("Tools"));
         DetailScroll.Margin = new Thickness(0);
         DetailContent.Margin = new Thickness(12, 4, 12, 24);
         DetailStats.FontWeight = FontWeight.Medium;
@@ -257,7 +260,9 @@ public partial class MainWindow
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
             var toggle = SwitchControl("Group_" + group.Id, group.Label, group.Enabled, async enabled =>
             {
+                if (!visit.IsCurrent || id != _conversationId) return;
                 await _runtime.SetChatToolGroupAsync(id, group.Id, enabled);
+                if (!visit.IsCurrent || id != _conversationId) return;
                 if (enabled) on.Add(group.Id); else on.Remove(group.Id);
                 Count();
             }, fullSize: true);

@@ -404,15 +404,15 @@ public partial class MainWindow
 
     private void ShowCompactDetails(StoredMessage row)
     {
-        BeginDetails(UiText.Get("Context Compact"));
+        DetailLayer.Open(UiText.Get("Context Compact"));
         DetailContent.Children.Add(new CompactDetails(row, ReducedMotion));
     }
 
     private void RefreshCompactDetails(StoredMessage[] path)
     {
-        if (!DetailLayer.IsVisible || _detailClosing || DetailContent.Children.FirstOrDefault() is not CompactDetails details)
+        if (!DetailLayer.IsOpen || DetailContent.Children.FirstOrDefault() is not CompactDetails details)
             return;
         if (path.FirstOrDefault(row => row.Id == details.MessageId) is { } current) details.Update(current);
-        else HideDetails();
+        else DetailLayer.HideDetails();
     }
 }
