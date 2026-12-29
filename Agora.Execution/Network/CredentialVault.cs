@@ -9,14 +9,17 @@ public interface ICredentialEdit : IDisposable
     bool TrySave(string value);
 }
 
-internal sealed class CredentialVault(IProviderKeyVault vault, bool trim = false)
+internal sealed class CredentialVault(bool system, string prefix, bool trim = false)
 {
     private readonly object gate = new();
+    private IProviderKeyVault? vault;
+    private IProviderKeyVault Vault => vault ??= system
+        ? ExecutionPlatform.Current.CreateVault(prefix) : new MemoryProviderKeyVault();
     private readonly Dictionary<string, long> versions = new(StringComparer.Ordinal);
 
     public string Read(string key)
     {
-        lock (gate) return vault.Get(key) ?? "";
+        lock (gate) return Vault.Get(key) ?? "";
     }
 
     public string Save(string key, string value)
@@ -24,7 +27,7 @@ internal sealed class CredentialVault(IProviderKeyVault vault, bool trim = false
         lock (gate)
         {
             if (trim) value = value.Trim();
-            vault.Set(key, value);
+            Vault.Set(key, value);
             versions[key] = versions.GetValueOrDefault(key) + 1;
             return value;
         }

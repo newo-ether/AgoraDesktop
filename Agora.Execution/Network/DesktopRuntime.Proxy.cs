@@ -76,60 +76,17 @@ public sealed record DesktopProxySettings(bool Enabled = false, string Type = "h
 
 public sealed partial class DesktopRuntime
 {
-    private CredentialVault? proxyVault;
-    private CredentialVault ProxyVault => LazyInitializer.EnsureInitialized(ref proxyVault,
-        () => new CredentialVault(ScopedVault("AgoraDesktop.NetworkProxy.")));
+    private ProxyConfiguration? proxyConfiguration;
+    public ProxyConfiguration NetworkProxy => LazyInitializer.EnsureInitialized(ref proxyConfiguration,
+        () => new ProxyConfiguration(Settings, vault is ISystemProviderKeyVault));
 
-    public DesktopProxySettings ReadProxySettings() => DesktopProxySettings.Read(Settings.Read().Element);
-
-    public void ConfigureProxy(DesktopProxySettings proxy) => Settings.Update(proxy.Write);
-
-    bool IProxySettings.TryConfigureProxy(DesktopProxySettings expected, DesktopProxySettings next)
-    {
-        try
-        {
-            Settings.Update(root =>
-            {
-                if (DesktopProxySettings.Read(JsonSerializer.SerializeToElement(root)) != expected)
-                    throw new ProxyChanged();
-                next.Write(root);
-            });
-            return true;
-        }
-        catch (ProxyChanged) { return false; }
-    }
-
-    private sealed class ProxyChanged : Exception { }
-
-    ICredentialEdit? IProxySettings.OpenProxyPassword(DesktopProxySettings endpoint)
-    {
-        var revision = Settings.ProxyCredentialVersion;
-        if (!endpoint.Enabled || ReadProxySettings() is not { Enabled: true } selected ||
-            selected.CredentialId != endpoint.CredentialId) return null;
-        return ProxyVault.Open(endpoint.CredentialId, () => revision == Settings.ProxyCredentialVersion);
-    }
-
-    public string ReadProxyPassword(DesktopProxySettings proxy) => ProxyVault.Read(proxy.CredentialId);
-
-    public void SaveProxyPassword(DesktopProxySettings proxy, string password) => ProxyVault.Save(proxy.CredentialId, password);
-
-    private ProxyRoute? ReadProxyRoute(Uri destination)
-    {
-        var config = ReadProxySettings();
-        string host = config.Host.Trim();
-        if (!config.Enabled || host.Length == 0 || !int.TryParse(config.Port, out int port) ||
-            port is < 1 or > 65535 || config.IsBypassed(destination.IdnHost)) return null;
-        if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
-            throw new HttpRequestException("Invalid proxy host.");
-        // As in Android's ProxySettingsSynchronizer, HTTPS denotes an HTTP CONNECT proxy.
-        string scheme = config.Type == "socks5" ? "socks5" : "http";
-        var address = new UriBuilder(scheme, host, port).Uri;
-        return string.IsNullOrWhiteSpace(config.Username) ? new ProxyRoute(address, "", "")
-            : new ProxyRoute(address, config.Username, ReadProxyPassword(config));
-    }
+    public DesktopProxySettings ReadProxySettings() => NetworkProxy.ReadProxySettings();
+    public void ConfigureProxy(DesktopProxySettings proxy) => NetworkProxy.ConfigureProxy(proxy);
+    public string ReadProxyPassword(DesktopProxySettings proxy) => NetworkProxy.ReadProxyPassword(proxy);
+    public void SaveProxyPassword(DesktopProxySettings proxy, string password) => NetworkProxy.SaveProxyPassword(proxy, password);
 
     internal HttpClient CreateNetworkClient(bool web = false, bool publicOnly = false) =>
-        new(new ProxyHttpHandler(ReadProxyRoute, web, publicOnly)) { Timeout = Timeout.InfiniteTimeSpan };
+        new(new ProxyHttpHandler(NetworkProxy.Route, web, publicOnly)) { Timeout = Timeout.InfiniteTimeSpan };
 
     public async Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, CancellationToken cancellationToken = default)
     {

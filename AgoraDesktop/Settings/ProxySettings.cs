@@ -12,7 +12,7 @@ using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
 
-internal sealed class ProxySettings(IProxySettings settings, ISettingsSurface surface, Page page)
+internal sealed class ProxySettings(ProxyConfiguration settings, ISettingsSurface surface, Page page)
 {
     public void Render()
     {

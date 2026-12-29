@@ -33,6 +33,4 @@ internal interface IRecordProtection
 public sealed partial class DesktopRuntime
 {
     internal IRecordProtection LocalProtection => ExecutionPlatform.Current.Protection(vault is ISystemProviderKeyVault);
-    private IProviderKeyVault ScopedVault(string prefix) => vault is ISystemProviderKeyVault
-        ? ExecutionPlatform.Current.CreateVault(prefix) : new MemoryProviderKeyVault();
 }

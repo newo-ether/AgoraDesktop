@@ -6,48 +6,18 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
-    public static IReadOnlyList<string> WebProviders { get; } =
-        Array.AsReadOnly(new[] { "duckduckgo", "brave", "kagi", "serper", "tavily", "exa", "searxng" });
-
-    public static string WebProviderName(string provider) => provider switch
-    {
-        "duckduckgo" => "DuckDuckGo", "brave" => "Brave", "kagi" => "Kagi",
-        "serper" => "Serper", "tavily" => "Tavily", "searxng" => "SearXNG", _ => "Exa"
-    };
-
+    public static IReadOnlyList<string> WebProviders => WebSearchConfiguration.WebProviders;
+    public static string WebProviderName(string provider) => WebSearchConfiguration.WebProviderName(provider);
     public bool WebSearchEnabled => ReadSwitch("webSearchEnabled", true);
     public int WebSearchLimit => SettingInt(Settings.Read().Element, "webSearchNumResults", 5, 1, 10);
-    public string WebSearchProvider => WebProviders.FirstOrDefault(provider =>
-        provider.Equals(WebOption("webSearchProvider"), StringComparison.OrdinalIgnoreCase)) ?? "exa";
-    public string WebSearchBaseUrl => WebOption("webSearchBaseUrl").Trim();
+    private WebSearchConfiguration? searchConfiguration;
+    public WebSearchConfiguration SearchConfiguration => LazyInitializer.EnsureInitialized(ref searchConfiguration,
+        () => new WebSearchConfiguration(Settings, vault is ISystemProviderKeyVault));
 
-    private string WebOption(string key) =>
-        Settings.Read().Element.TryGetProperty(key, out var item) && item.ValueKind == JsonValueKind.String
-            ? item.GetString() ?? "" : "";
-
-    // Keep a separate credential namespace even if a user-defined model provider happens to be called "exa".
-    private CredentialVault? webVault;
-    private CredentialVault WebVault => LazyInitializer.EnsureInitialized(ref webVault,
-        () => new CredentialVault(ScopedVault("AgoraDesktop.WebSearch."), trim: true));
-
-    ICredentialEdit? IWebSearchSettings.OpenWebKey(string provider)
-    {
-        var revision = Settings.WebCredentialVersion;
-        if (provider is "duckduckgo" or "searxng" || !WebSearchEnabled || WebSearchProvider != provider) return null;
-        return WebVault.Open(provider, () => revision == Settings.WebCredentialVersion);
-    }
-
-    public string ReadWebKey(string provider)
-    {
-        if (!WebProviders.Contains(provider) || provider is "duckduckgo" or "searxng") return "";
-        return WebVault.Read(provider);
-    }
-
-    public void SaveWebKey(string provider, string secret)
-    {
-        if (!WebProviders.Contains(provider) || provider is "duckduckgo" or "searxng") throw new ArgumentException("Invalid search provider.");
-        WebVault.Save(provider, secret);
-    }
+    public string WebSearchProvider => SearchConfiguration.WebSearchProvider;
+    public string WebSearchBaseUrl => SearchConfiguration.WebSearchBaseUrl;
+    public string ReadWebKey(string provider) => SearchConfiguration.ReadWebKey(provider);
+    public void SaveWebKey(string provider, string secret) => SearchConfiguration.SaveWebKey(provider, secret);
 
     private IEnumerable<AgentTool> WebTools(string id)
     {

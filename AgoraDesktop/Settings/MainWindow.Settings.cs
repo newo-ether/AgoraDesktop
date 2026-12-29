@@ -235,7 +235,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         if (destination == "provider") _providerSession.Catalog.Open(_settingsPage);
         else if (destination == "models") _providerSession.Models.Open(_settingsPage);
         else if (destination == "transcription") new ImageSettings(_runtime, _runtime.Settings.Images, this, _settingsPage).RenderTranscription();
-        else if (destination == "websearch") new WebSearchSettings(_runtime, _runtime.Settings.WebSearch, this, _settingsPage).Render();
+        else if (destination == "websearch") new WebSearchSettings(_runtime.SearchConfiguration, this, _settingsPage).Render();
         else if (destination == "imagegen") new ImageSettings(_runtime, _runtime.Settings.Images, this, _settingsPage).RenderGeneration();
         else if (destination == "plan") new AgentSettings(_runtime, _runtime.Settings.Agents, this, RefreshToolsRow).RenderPlan(_settingsPage);
         else if (destination == "subagent") new AgentSettings(_runtime, _runtime.Settings.Agents, this, RefreshToolsRow).RenderSubagents(_settingsPage);
@@ -262,7 +262,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else if (destination == "voice")
             (_voiceSettings ??= new(_runtime, _runtime, _runtime.Settings.Voice, this, FillerAudio)).Open(_settingsPage);
         else if (destination == "search") new ConversationSearchSettings(_runtime.Settings.ConversationSearch, this, _settingsPage).Render();
-        else if (destination == "proxy") new ProxySettings(_runtime, this, _settingsPage).Render();
+        else if (destination == "proxy") new ProxySettings(_runtime.NetworkProxy, this, _settingsPage).Render();
         else if (destination == "webui") new WebUiSettings(_runtime.WebUi, this).Render(_settingsPage);
         else if (destination == "sync") RenderPeerSync(_settingsPage);
         else if (destination == "remote")

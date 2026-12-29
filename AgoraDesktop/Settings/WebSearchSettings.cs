@@ -15,8 +15,10 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class WebSearchSettings(IWebSearchSettings settings, WebSearchPreferences preferences, IToolSettingsHost surface, Page page)
+internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSettingsHost surface, Page page)
 {
+    private readonly WebSearchPreferences preferences = settings.Preferences;
+
     public void Render()
     {
         page.Body.Children.Clear();
@@ -34,7 +36,7 @@ internal sealed class WebSearchSettings(IWebSearchSettings settings, WebSearchPr
             enabled.CornerRadius = new CornerRadius(24);
             if (!preferences.Enabled.Enabled) return;
             var provider = settings.WebSearchProvider;
-            var selector = Page.Row("WebSearchProvider", Get("Search Provider"), Get(DesktopRuntime.WebProviderName(provider)),
+            var selector = Page.Row("WebSearchProvider", Get("Search Provider"), Get(WebSearchConfiguration.WebProviderName(provider)),
                 RoundedIcons.Api, async () => await ChooseWebProviderAsync(provider));
             enabled.CornerRadius = new CornerRadius(24, 24, 5, 5);
             selector.Margin = new Thickness(0, 2, 0, 0);
@@ -139,7 +141,7 @@ internal sealed class WebSearchSettings(IWebSearchSettings settings, WebSearchPr
         if (!surface.IsCurrent(page) || current != settings.WebSearchProvider) return;
         var dialog = new WebPageDialog(Get("Select Search Provider"), surface.ReducedMotion) { PreferredWidth = 560 };
         var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (var provider in DesktopRuntime.WebProviders)
+        foreach (var provider in WebSearchConfiguration.WebProviders)
         {
             string description = provider switch
             {
@@ -151,7 +153,7 @@ internal sealed class WebSearchSettings(IWebSearchSettings settings, WebSearchPr
                 "searxng" => "Self-hosted metasearch engine. Best used with your own instance.",
                 _ => "Neural search with page highlights. Works without a key through Exa's public MCP endpoint."
             };
-            var title = new TextBlock { Text = Get(DesktopRuntime.WebProviderName(provider)), FontSize = 16, LineHeight = 23, LetterSpacing = .5,
+            var title = new TextBlock { Text = Get(WebSearchConfiguration.WebProviderName(provider)), FontSize = 16, LineHeight = 23, LetterSpacing = .5,
                 FontWeight = provider == current ? FontWeight.Bold : FontWeight.Normal };
             var summary = new TextBlock { Text = Get(description), FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
             summary.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));

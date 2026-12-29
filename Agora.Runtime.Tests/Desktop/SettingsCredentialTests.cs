@@ -9,7 +9,7 @@ public sealed class SettingsCredentialTests
     public async Task WebKeyEditsCannotReadAnotherProviderOrOverwriteReplacedCredentials()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        IWebSearchSettings settings = runtime;
+        var settings = runtime.SearchConfiguration;
         runtime.SaveWebKey("brave", "brave-fixture");
         runtime.SaveWebKey("exa", "exa-fixture");
         Assert.Null(settings.OpenWebKey("brave"));
@@ -44,7 +44,7 @@ public sealed class SettingsCredentialTests
     public async Task ProxyEditsRequireTheDisplayedConfigurationAndTheSelectedEndpoint()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        IProxySettings ui = runtime;
+        var ui = runtime.NetworkProxy;
         var off = ui.ReadProxySettings();
         var first = off with { Enabled = true, Username = "first" };
         var second = first with { Username = "second" };
@@ -73,7 +73,7 @@ public sealed class SettingsCredentialTests
     public async Task ConcurrentPasswordEditorsCanOnlyCommitOneInitialChange()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
-        IProxySettings ui = runtime;
+        var ui = runtime.NetworkProxy;
         var proxy = new DesktopProxySettings(true, Username: "test");
         runtime.ConfigureProxy(proxy);
         using var first = ui.OpenProxyPassword(proxy)!;
