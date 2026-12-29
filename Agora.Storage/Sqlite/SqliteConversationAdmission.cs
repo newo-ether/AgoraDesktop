@@ -61,14 +61,14 @@ public sealed partial class SqliteConversationStore
             if (expectedSelections is not null &&
                 !SelectionsEqual(ReadSelections(transaction, "message_selections", run.ConversationId), expectedSelections))
                 throw new InvalidOperationException("Branch selection changed before admission.");
-            var graph = ReadAdmissionAncestors(transaction, run.ConversationId, messages);
+            var edges = ReadAdmissionEdges(transaction, run.ConversationId, messages);
             foreach (var message in messages)
             {
-                if (!graph.TryAdd(message.Id, message)) throw new InvalidOperationException("Message identity is used.");
+                if (!edges.TryAdd(message.Id, new(message.ParentId, message.Status))) throw new InvalidOperationException("Message identity is used.");
                 if (ScalarLong(transaction, "SELECT count(*) FROM messages WHERE id=$id", ("$id", message.Id)) != 0)
                     throw new InvalidOperationException("Message identity belongs to another graph.");
             }
-            foreach (var message in messages) ValidateParentChain(message, graph);
+            foreach (var message in messages) ValidateParentChain(message, edges, static edge => edge.ParentId);
             foreach (var selection in messageSelections)
                 if (!messages.Any(m => m.Id == selection.ChildId && m.ParentId == selection.ParentId))
                     throw new ArgumentException("Admission selections must identify a newly inserted exact edge.");
@@ -78,8 +78,9 @@ public sealed partial class SqliteConversationStore
                 if (input.Payload.Element.TryGetProperty("subagentReceipts", out var receipts))
                     AckAgentResults(transaction, run.ConversationId, receipts, at);
             InsertRun(transaction, run);
+            var planRows = messages.ToDictionary(row => row.Id, StringComparer.Ordinal);
             foreach (var message in messages)
-                InsertMessage(transaction, WithInputPlan(conversation, message, graph));
+                InsertMessage(transaction, WithInputPlan(transaction, conversation, message, edges, planRows));
             foreach (var selection in messageSelections) WriteSelection(transaction, "message_selections", run.ConversationId, selection);
             WriteSelection(transaction, "run_selections", run.ConversationId, new BranchSelection(run.ParentRunId, run.Id));
             Execute(transaction, """
@@ -109,16 +110,18 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    private readonly record struct AdmissionEdge(string? ParentId, StoredMessageStatus Status);
+
     // Only ancestors of new rows can affect chain validation and input plan deltas.
     // UNION bounds corrupt cycles. ValidateParentChain still rejects them as well
     // as missing edges, including edges between rows of this admission.
-    private Dictionary<string, StoredMessage> ReadAdmissionAncestors(SqliteTransaction transaction,
+    private Dictionary<string, AdmissionEdge> ReadAdmissionEdges(SqliteTransaction transaction,
         string conversationId, IReadOnlyList<StoredMessage> messages)
     {
         var incoming = messages.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         var parents = messages.Select(row => row.ParentId).OfType<string>().Where(id => !incoming.Contains(id))
             .Distinct(StringComparer.Ordinal).ToArray();
-        var graph = new Dictionary<string, StoredMessage>(StringComparer.Ordinal);
+        var graph = new Dictionary<string, AdmissionEdge>(StringComparer.Ordinal);
         if (parents.Length == 0) return graph;
         using var command = Command(transaction, """
             WITH RECURSIVE ancestors(id) AS (
@@ -127,15 +130,12 @@ public sealed partial class SqliteConversationStore
                 SELECT m.parent_id FROM ancestors a JOIN messages m ON m.id=a.id
                 WHERE m.conversation_id=$c AND m.parent_id IS NOT NULL
             )
-            SELECT id,conversation_id,parent_id,run_id,run_sequence,role,status,timestamp,model_name,consumed_at_pass,payload
+            SELECT id,parent_id,status
             FROM messages WHERE conversation_id=$c AND id IN (SELECT id FROM ancestors)
             """, ("$c", conversationId), ("$parents", System.Text.Json.JsonSerializer.Serialize(parents)));
         using var reader = command.ExecuteReader();
         while (reader.Read())
-        {
-            var row = ReadMessageRow(reader);
-            graph.Add(row.Id, row);
-        }
+            graph.Add(reader.GetString(0), new(Text(reader, 1), (StoredMessageStatus)reader.GetInt32(2)));
         return graph;
     }
 
@@ -174,7 +174,11 @@ public sealed partial class SqliteConversationStore
         left.OrderBy(s => s.ParentId, StringComparer.Ordinal).ThenBy(s => s.ChildId, StringComparer.Ordinal)
             .SequenceEqual(right.OrderBy(s => s.ParentId, StringComparer.Ordinal).ThenBy(s => s.ChildId, StringComparer.Ordinal));
 
-    private static void ValidateParentChain(StoredMessage message, IReadOnlyDictionary<string, StoredMessage> graph)
+    private static void ValidateParentChain(StoredMessage message, IReadOnlyDictionary<string, StoredMessage> graph) =>
+        ValidateParentChain(message, graph, static row => row.ParentId);
+
+    private static void ValidateParentChain<T>(StoredMessage message, IReadOnlyDictionary<string, T> graph,
+        Func<T, string?> parentOf)
     {
         var visited = new HashSet<string>(StringComparer.Ordinal) { message.Id };
         var parent = message.ParentId;
@@ -182,7 +186,7 @@ public sealed partial class SqliteConversationStore
         {
             if (!visited.Add(parent) || !graph.TryGetValue(parent, out var ancestor))
                 throw new InvalidOperationException("Message parent chain is missing or cyclic.");
-            parent = ancestor.ParentId;
+            parent = parentOf(ancestor);
         }
     }
 }

@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -7,24 +8,34 @@ public sealed partial class SqliteConversationStore
 {
     // Admission already holds the write transaction and has validated the parent chain.
     // Only this new user row may receive a delta. Never amend previously replayed rows.
-    private static StoredMessage WithInputPlan(StoredConversation owner, StoredMessage input,
-        IReadOnlyDictionary<string, StoredMessage> graph)
+    private StoredMessage WithInputPlan(SqliteTransaction transaction, StoredConversation owner, StoredMessage input,
+        IReadOnlyDictionary<string, AdmissionEdge> edges, Dictionary<string, StoredMessage> rows)
     {
         if (input.Role != StoredMessageRole.User || input.ParentId == null || ProtocolResult(input) ||
             input.Id.StartsWith("result_", StringComparison.Ordinal) ||
             input.Payload.Element.TryGetProperty("planSnapshotJson", out _)) return input;
-        var path = new Stack<StoredMessage>();
+        var path = new Stack<string>();
         for (string? id = input.ParentId; id != null; )
         {
-            var prior = graph[id];
-            path.Push(prior);
+            var prior = edges[id];
+            path.Push(id);
             if (id.StartsWith("compact_", StringComparison.Ordinal) && prior.Status == StoredMessageStatus.Success) break;
             id = prior.ParentId;
             if (id == null) return input;
         }
-        JsonNode? todos = new JsonArray(), goal = null;
-        foreach (var row in path)
+        // Normal histories without compaction never need to deserialize earlier messages.
+        // Read the compacted suffix in one batch and retain admission-local predecessors.
+        var missing = path.Where(id => !rows.ContainsKey(id)).ToArray();
+        if (missing.Length != 0)
         {
+            using var command = Command(transaction, MessageSelect + " AND id IN (SELECT value FROM json_each($ids))",
+                ("$c", input.ConversationId), ("$ids", JsonSerializer.Serialize(missing)));
+            foreach (var prior in ReadMessageRows(command)) rows.Add(prior.Id, prior);
+        }
+        JsonNode? todos = new JsonArray(), goal = null;
+        foreach (var id in path)
+        {
+            var row = rows[id];
             var body = row.Payload.Element;
             if (PlanField(body, "planSnapshotJson") is { } raw && JsonNode.Parse(raw) is JsonObject snapshot)
             {
