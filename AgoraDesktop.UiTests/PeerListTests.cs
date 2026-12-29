@@ -18,6 +18,7 @@ internal sealed partial class WindowTests
     {
         if (width == 1280)
             await RunPeerWindowAsync(desktop, width, (test, runtime) => test.ToggleExistingChatAsync(runtime));
+        await RunPeerWindowAsync(desktop, width, (test, runtime) => test.ForgetPeerOnExitAsync(width == 480, runtime));
         await RunPeerWindowAsync(desktop, width, (test, runtime) => test.VerifyPeerListAsync(width == 480, runtime));
     }
 
@@ -78,6 +79,34 @@ internal sealed partial class WindowTests
                 "Same open menu changes Sync Chat to " + enabled);
             Check(toggle.IsAttachedToVisualTree() && peer.Shared()[id] == root, "Switch retains the original grant");
         }
+        await peer.UnshareAsync(id);
+        ClickMenuItem(menu, "ConversationSync");
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        await UntilAsync(() => toggle.IsChecked == false, "Menu reflects the retired grant");
+        Check(!peer.Shared().ContainsKey(id), "An obsolete menu action cannot grant a stopped chat again");
+        ClickMenuItem(menu, "ConversationSync");
+        await UntilAsync(() => toggle.IsChecked == true && peer.Shared().TryGetValue(id, out var next) && next != root,
+            "An explicit new share creates a fresh grant");
+    }
+
+    private async Task ForgetPeerOnExitAsync(bool narrow, DesktopRuntime runtime)
+    {
+        var path = Path.Combine(runtime.Paths.Root, "peer-sync", "device.v1");
+        await UntilAsync(() => runtime.BrowserSync?.Paired == true, "Test device is paired");
+        Click("SettingsButton");
+        var nav = narrow ? "SettingsHomesync" : "SettingsNavsync";
+        await UntilAsync(() => Lookup<Button>(nav) is { IsEffectivelyVisible: true }, "Device Sync navigation");
+        Click(nav);
+        await UntilAsync(() => Lookup<Button>("PeerForget") is { IsLoaded: true }, "Forget Device available");
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        Click("PeerForget");
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Forget requires confirmation");
+        var pending = window.PendingPeerSettingsActions;
+        Check(!pending.IsCompleted, "Forget is tracked until the decision and write settle");
+        if (!narrow) Click("ConfirmShellDialog");
+        await window.CloseRuntimeAsync().WaitAsync(Limit);
+        Check(pending.IsCompletedSuccessfully && File.Exists(path) == narrow && runtime.BrowserSync == null,
+            narrow ? "Exit keeps a pairing with an unanswered prompt" : "Exit persists a confirmed forget before closing sync");
     }
 
     // No listener, model requests or real key material. Seed this test's new, private database only.
@@ -227,6 +256,15 @@ internal sealed partial class WindowTests
             Find<TextBlock>("LibraryRow2Description").Text == (narrow ? "仅限本机" : "This device only"),
             "Stopping library sync restores the same row");
         Check(Find<ToggleButton>("PeerSyncNewChats").IsChecked == false, "Sync New Chats starts off on an existing device");
+        var peer = runtime.BrowserSync!;
+        await peer.SetSyncNewChatsAsync(true);
+        Click("PeerSyncNewChats");
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        Check(peer.SyncNewChats && Find<ToggleButton>("PeerSyncNewChats").IsChecked == true,
+            "A stale preference switch never reverses the newer saved choice");
+        Click("PeerSyncNewChats");
+        await window.PendingPeerSettingsActions.WaitAsync(Limit);
+        Check(!peer.SyncNewChats, "An explicit click after refresh can disable the preference");
         Click("PeerSyncNewChats");
         await UntilAsync(() => Find<ToggleButton>("PeerSyncNewChats").IsChecked == true, "Sync New Chats accepts a local preference while paused");
         Check(Find<ToggleButton>("PeerShare0").IsChecked == false, "Enabling the preference never shares older chats");
@@ -280,6 +318,7 @@ internal sealed partial class WindowTests
             "Pause and local copy are separate from deletion");
         Click("PeerActionTrash");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Trash requires confirmation");
+        Check(!window.PendingPeerSettingsActions.IsCompleted, "Trash confirmation participates in exit drain");
         Check(Find<Control>("PageDialogLayer").GetVisualDescendants().OfType<TextBlock>()
             .Any(t => t.Text?.Contains("Android · ") == true && t.Text.Contains(Environment.MachineName)),
             "Deletion identifies both devices");
@@ -294,7 +333,10 @@ internal sealed partial class WindowTests
         Check(Find<Button>("PeerManagedtest-0").IsVisible, "Cancelled purge leaves the chat recoverable");
         Click("PeerEmptyTrash");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Confirm clearing both devices");
+        var empty = window.PendingPeerSettingsActions;
+        Check(!empty.IsCompleted, "Empty Trash participates in exit drain");
         Click("ConfirmShellDialog");
+        await empty.WaitAsync(Limit);
         await UntilAsync(() => Lookup<Button>("PeerEmptyTrash") == null && Lookup<Button>("PeerManagedtest-0") == null,
             "Empty trash removes its section without a deleted placeholder while offline");
         Check(provider.Requests == 0, "Sync list made no model requests");

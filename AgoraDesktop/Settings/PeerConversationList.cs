@@ -65,7 +65,6 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
         DockPanel.SetDock(filter, Dock.Right);
         group.Children.Insert(0, new DockPanel { Children = { filter, heading } });
         bool atEnd = false;
-        bool Checked(string id) => service.Details(id)?.ChatEnabled == true;
         PeerScope Scope(string id) => shared.Contains(id) ? PeerScope.Full : PeerScope.Local;
         string Status(string id) => shared.Contains(id) ? PeerStateLabel(service.Details(id)) : "On this device";
         async Task Refresh()
@@ -103,19 +102,23 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
             {
                 string title = string.IsNullOrWhiteSpace(chat.Title) ? Get("New Chat") : chat.Title;
                 var scope = Scope(chat.Id);
-                bool enabled = Checked(chat.Id);
-                Task ToggleShare() => view.Actions.RunAsync(ChangeShare);
+                var displayed = service.ChatChoice(chat.Id);
+                bool enabled = displayed.Enabled;
                 async Task ChangeShare()
                 {
                     if (!view.Current || !view.HasPair(pair) ||
-                        pair == null || scope != Scope(chat.Id) || enabled != Checked(chat.Id) || !busy.Add(chat.Id)) return;
+                        pair == null || scope != Scope(chat.Id) || !busy.Add(chat.Id)) return;
                     try
                     {
                         view.RefreshLabels?.Invoke();
-                        await service.SetChatSyncAsync(pair, chat.Id, !enabled);
+                        await service.ChangeChatAsync(pair, displayed);
                         await Refresh();
                     }
-                    catch (Exception) { if (view.Current) view.Surface.Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
+                    catch (SyncScopeChangedException) { if (view.Current) await Refresh(); }
+                    catch (Exception) when (!view.Actions.Closing)
+                    {
+                        if (view.Current) view.Surface.Notice(Get("Could not update sharing. Check that the chat has finished and all files are available."));
+                    }
                     finally
                     {
                         busy.Remove(chat.Id);
@@ -123,7 +126,7 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
                     }
                 }
                 var corners = Page.GroupCorners(index + 1, items.Length + 1);
-                return new WebDrawerEntry($"{chat.Id}:{scope}:{enabled}:{index}:{corners}:{title}", 74, () =>
+                return new WebDrawerEntry($"{chat.Id}:{scope}:{enabled}:{displayed.Revision}:{index}:{corners}:{title}", 74, () =>
                 {
                     string name = "PeerShare" + index;
                     string status = Status(chat.Id);
@@ -136,13 +139,15 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
                         details.Click += async (_, e) =>
                         {
                             e.Handled = true;
-                            if (view.Current && view.HasPair(pair))
+                            if (details.IsLoaded && view.Current && view.HasPair(pair) && service.ChatChoice(chat.Id) == displayed)
                                 await actions.ShowDetailsAsync(service, chat.Id);
                         };
                     }
                     // The visible value and the action refer to the same catalog
                     // revision. A remount during a write inherits its busy state.
-                    var action = Page.SwitchAsync(name, title, PeerSubtitle(status), SettingsSymbols.ChatBubbleOutline,
+                    ToggleButton? action = null;
+                    Task ToggleShare() => action is { IsLoaded: true } ? view.Actions.RunAsync(ChangeShare) : Task.CompletedTask;
+                    action = Page.SwitchAsync(name, title, PeerSubtitle(status), SettingsSymbols.ChatBubbleOutline,
                             () => enabled, ToggleShare, translate: false, action: details, iconColor: "Muted");
                     action.IsEnabled = !busy.Contains(chat.Id);
                     action.Tag = chat.Id;
@@ -175,7 +180,7 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
             double height = page.Viewport.Viewport.Height;
             list.SetViewport(Math.Max(0, top - page.Body.Margin.Top - group.Bounds.Y - list.Bounds.Y), height);
             bool bottom = top > 0 && top + height >= page.Viewport.Extent.Height - 1;
-            if (!atEnd && bottom) _ = Refresh();
+            if (!atEnd && bottom) view.RefreshChats?.Invoke();
             atEnd = bottom;
         }
         page.Viewport.ScrollChanged += ViewportChanged;
@@ -195,8 +200,8 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
                     UpdatePeerSubtitle(row, Status(id));
                 }
         };
-        view.RefreshChats = () => _ = Refresh();
-        _ = Refresh();
+        view.RefreshChats = () => _ = view.Actions.RunAsync(Refresh);
+        view.RefreshChats();
     }
 
     private void RenderManagedGroups(StackPanel panel, string pair, IReadOnlyList<SyncItem> items)
@@ -215,9 +220,10 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
             if (snapshot.Length == 0) return;
             var rows = snapshot.Select(item =>
             {
-                var row = Page.Row("PeerManaged" + item.Id, PeerTitle(item),
+                Button? row = null;
+                row = Page.Row("PeerManaged" + item.Id, PeerTitle(item),
                     ManagedSummary(item, service), icon,
-                    async () => { if (Current()) await actions.ShowManagedItemAsync(service, pair, item); }, iconColor: "Muted");
+                    async () => { if (row is { IsLoaded: true } && Current()) await actions.ShowManagedItemAsync(service, pair, item); }, iconColor: "Muted");
                 row.IsHitTestVisible = row.Focusable = item.Id.Length > 0 && !item.Purged;
                 return row;
             }).ToArray();
@@ -234,7 +240,7 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
                 group.Children.Insert(0, new DockPanel { Children = { empty, header } });
                 empty.Click += async (_, _) =>
                 {
-                    if (!Current()) return;
+                    if (!empty.IsLoaded || !Current()) return;
                     await actions.EmptyTrashAsync(service, pair, snapshot, view);
                 };
             }

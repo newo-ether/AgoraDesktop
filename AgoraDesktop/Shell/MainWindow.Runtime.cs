@@ -356,7 +356,7 @@ public partial class MainWindow
             Release(CallBar.Dispose);
             Release(VoiceInput.Dispose);
             Release(UpdateCommands);
-            var peerActions = _peerSettingsActions.CloseAsync();
+            var peerActions = Peers.CloseAsync();
             var archives = _archiveActivity.CloseAsync();
             try { await PendingSettingsWork; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
@@ -366,7 +366,6 @@ public partial class MainWindow
             catch (Exception error) { failures.Add(error.GetType().Name); }
             try { await peerActions; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
-            Release(DisposePeerSync);
             if (_remoteServer != null) await Drain(_remoteServer);
             await Drain(_runtime);
             if (failures.Count > 0 && !_windowClosed)

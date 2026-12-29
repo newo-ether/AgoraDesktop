@@ -88,6 +88,7 @@ internal sealed class PeerLibrarySettings(PeerSettingsPresentation view, Library
             if (!Current() || busy) return;
             busy = true;
             bool reviewing = explicitReview || allowReview && pending;
+            bool displayed = selected;
             try
             {
                 await RefreshStatus();
@@ -100,6 +101,7 @@ internal sealed class PeerLibrarySettings(PeerSettingsPresentation view, Library
                     else view.Surface.Notice(Get("No pending conflicts"));
                     return;
                 }
+                if (displayed != selected) return;
                 string message = Get("Stop syncing this category? Both devices keep their copies.");
                 if (!selected)
                 {
@@ -111,7 +113,7 @@ internal sealed class PeerLibrarySettings(PeerSettingsPresentation view, Library
                 }
                 bool enable = !selected;
                 if (Current() && await view.Surface.ConfirmAsync(label, message, enable ? "Share" : "Stop Sync",
-                        view.ShowLibraryDialogAsync) && SameTarget())
+                        view.ShowDialogAsync) && SameTarget())
                     await Task.Run(() => libraries.Set(pair, kind, enable));
             }
             catch (Exception) when (!view.Actions.Closing) { if (Current()) view.Surface.Notice(Get("Storage unavailable")); }
@@ -130,7 +132,7 @@ internal sealed class PeerLibrarySettings(PeerSettingsPresentation view, Library
             {
                 var dialog = new LibraryReviewDialog(review, kind, label, $"Android · {phoneTag}",
                     view.Surface.ReducedMotion, stale);
-                var result = await view.ShowLibraryDialogAsync(dialog, dialog);
+                var result = await view.ShowDialogAsync(dialog, dialog);
                 if (result == null || !SameTarget()) return;
                 stale = false;
                 if (result == "save" && dialog.Choice is { } choice)

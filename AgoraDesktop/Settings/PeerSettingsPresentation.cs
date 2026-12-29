@@ -15,13 +15,13 @@ internal sealed class PeerSettingsPresentation : IDisposable
     private readonly Func<NewChatPolicy> readPolicy;
     public ISettingsSurface Surface { get; }
     public PeerSettingsActions Actions { get; }
-    public bool Current => !lifetime.IsCancellationRequested && Surface.IsCurrent(page);
+    public bool Current => !Actions.Closing && !lifetime.IsCancellationRequested && Surface.IsCurrent(page);
     public string? Pair => readPolicy().Pair;
 
     // Once accepted, a grant may finish during shutdown. Never apply it to a
     // replacement page or a different pairing, even with the same category.
     public bool HasPair(string? pair) => !lifetime.IsCancellationRequested && Pair == pair;
-    public Task<string?> ShowLibraryDialogAsync(WebPageDialog dialog, Control focus) =>
+    public Task<string?> ShowDialogAsync(WebPageDialog dialog, Control focus) =>
         Actions.ShowAsync(dialog, () => Surface.ShowAsync(dialog, focus));
     public string Filter { get; set; }
     public string? SharedOnlyPair { get; set; }

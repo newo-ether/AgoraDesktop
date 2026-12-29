@@ -21,58 +21,66 @@ public partial class MainWindow : IPeerConversationActions
     private const string PurgeInfo = "This permanently deletes the shared chat on both devices. This cannot be undone.\n\n%1$s";
     private const string RemoveInfo = "Remove this chat and its subagents from this device only. Unsynced changes will be lost.";
 
-    private bool IsSharedChat(string? id) => id != null && _peer?.ChatStatus(id).Length > 0;
+    private bool IsSharedChat(string? id) => id != null && Peers.Service?.ChatStatus(id).Length > 0;
     private string ChatDeleteLabel(string? id) => IsSharedChat(id) ? Get(TrashAction) : "Delete";
-    private string AffectedDevices => Environment.MachineName + " · " + _runtime.Store.NewChatSync.Device;
+    private string AffectedDevices => Environment.MachineName + " · " + Peers.Policy.Device;
     private string SharedBranchWarning() =>
         Get("This change will sync to both devices.\n\n%1$s").Replace("%1$s", AffectedDevices);
+
+    private Task<string?> ShowPeerDialogAsync(WebPageDialog dialog, Control focus) =>
+        Peers.Actions.ShowAsync(dialog, () => OpenPageDialogAsync(dialog, focus));
 
     Task IPeerConversationActions.ShowDetailsAsync(PeerSyncService service, string id) =>
         ShowPeerDetailsAsync(service, id);
 
     Task IPeerConversationActions.ShowManagedItemAsync(PeerSyncService service, string pair, SyncItem item) =>
-        ShowManagedItemAsync(service, pair, item);
+        Peers.Actions.RunAsync(() => ShowManagedItemAsync(service, pair, item));
 
-    async Task IPeerConversationActions.EmptyTrashAsync(PeerSyncService service, string pair, SyncItem[] snapshot,
-        PeerSettingsPresentation view)
+    Task IPeerConversationActions.EmptyTrashAsync(PeerSyncService service, string pair, SyncItem[] snapshot,
+        PeerSettingsPresentation view) => Peers.Actions.RunAsync(async () =>
     {
-        bool Current() => view.Current && service == _peer && view.HasPair(pair);
+        bool Current() => view.Current && service == Peers.Service && view.HasPair(pair);
         string warning = Get("Permanently delete these chats on both devices? Offline devices will update when they reconnect.");
-        if (!await ConfirmDestructiveActionAsync("Delete Permanently?",
+        if (!Current() || !await ConfirmDestructiveActionAsync("Delete Permanently?",
                 Get("Shared Trash") + " · " + snapshot.Length + "\n\n" + warning + "\n\n" + AffectedDevices,
-                "Empty Trash", "Cancel") || !Current()) return;
+                "Empty Trash", "Cancel", ShowPeerDialogAsync)) return;
         try
         {
             await service.EmptyTrashAsync(pair, snapshot);
-            await ReloadAsync();
+            if (!Peers.Actions.Closing) await ReloadAsync();
         }
-        catch (Exception)
+        catch (Exception) when (!Peers.Actions.Closing)
         {
             if (!Current()) return;
             Notice(Get("Storage unavailable"));
             view.RefreshChats?.Invoke();
         }
-    }
+    });
 
     private async Task<bool> TryTrashSharedChatAsync(string id)
     {
         if (!IsSharedChat(id)) return false;
-        if (_peer is not { } peer || _runtime.Store.NewChatSync.Pair is not { } pair) return true;
-        try
+        if (Peers.Service is not { } peer || Peers.Policy.Pair is not { } pair) return true;
+        var displayed = peer.ChatChoice(id);
+        await Peers.Actions.RunAsync(async () =>
         {
-            var item = (await peer.ManagedChatsAsync(pair)).Single(x => x.Id == id && x.Deleted == 0);
-            await ManagePeerChatAsync(peer, pair, item, PeerAction.Trash);
-        }
-        catch (Exception) { Notice(Get("Storage unavailable")); }
+            try
+            {
+                var item = (await peer.ManagedChatsAsync(pair)).Single(x => x.Id == id && x.Deleted == 0);
+                if (!Peers.Actions.Closing && peer.ChatChoice(id) == displayed && item.Root == displayed.Root)
+                    await ManagePeerChatAsync(peer, pair, item, PeerAction.Trash);
+            }
+            catch (Exception) when (!Peers.Actions.Closing) { Notice(Get("Storage unavailable")); }
+        });
         return true;
     }
 
     private async Task ShowManagedItemAsync(PeerSyncService service, string pair, SyncItem item)
     {
-        if (_pageDialog != null || service != _peer || item.Purged || item.Id.Length == 0) return;
+        if (_pageDialog != null || service != Peers.Service || item.Purged || item.Id.Length == 0) return;
         if (!item.Evicted && !item.Recovery && item.Deleted == 0)
         {
-            await ShowPeerDetailsAsync(service, item.Id);
+            await ShowDetailsCoreAsync(service, item.Id);
             return;
         }
         var dialog = PeerSheet(PeerTitle(item));
@@ -85,7 +93,7 @@ public partial class MainWindow : IPeerConversationActions
         close.Click += (_, _) => dialog.Dismiss();
         dialog.Footer.Children.Add(close);
         dialog.Section.Children.Add(dialog.Footer);
-        if (Enum.TryParse<PeerAction>(await OpenPageDialogAsync(dialog, close), out var action))
+        if (Enum.TryParse<PeerAction>(await ShowPeerDialogAsync(dialog, close), out var action))
             await ManagePeerChatAsync(service, pair, item, action);
     }
 
@@ -128,7 +136,7 @@ public partial class MainWindow : IPeerConversationActions
 
     private async Task ManagePeerChatAsync(PeerSyncService service, string pair, SyncItem item, PeerAction action)
     {
-        if (service != _peer || pair != _runtime.Store.NewChatSync.Pair) return;
+        if (service != Peers.Service || pair != Peers.Policy.Pair) return;
         var confirmation = action switch
         {
             PeerAction.Trash => ("Move to Shared Trash?", TrashInfo, TrashAction),
@@ -137,17 +145,18 @@ public partial class MainWindow : IPeerConversationActions
             _ => default
         };
         if (confirmation.Item1 != null && !await ConfirmDestructiveActionAsync(confirmation.Item1,
-            PeerTitle(item) + "\n\n" + Get(confirmation.Item2).Replace("%1$s", AffectedDevices), confirmation.Item3, "Cancel"))
+            PeerTitle(item) + "\n\n" + Get(confirmation.Item2).Replace("%1$s", AffectedDevices), confirmation.Item3, "Cancel", ShowPeerDialogAsync))
             return;
         try
         {
             if (IsSubmitting(item.Id)) throw new InvalidOperationException();
             await service.ManageAsync(pair, item, action);
+            if (Peers.Actions.Closing) return;
             if ((action is PeerAction.Trash or PeerAction.Remove) && (_agentParent ?? _conversationId) == item.Id)
                 SelectConversation(null);
             await ReloadAsync();
         }
-        catch (Exception)
+        catch (Exception) when (!Peers.Actions.Closing)
         {
             Notice(Get(action == PeerAction.Remove ? RemoveInfo :
                 "Could not update sharing. Check that the chat has finished and all files are available."));

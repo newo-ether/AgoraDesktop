@@ -31,7 +31,8 @@ public partial class MainWindow
             yield return new("NewChatSync", Get(policy.Allows(choice) ? "Sync Chat" : "On this device"), SettingsSymbols.SyncDesktop,
                 () =>
                 {
-                    if (!editor.Current || ComposerLocked) return;
+                    if (!editor.Current || ComposerLocked || Peers.Actions.Closing ||
+                        !ReferenceEquals(policy, editor.Policy)) return;
                     try
                     {
                         // Read the draft live: a kept-open menu can be clicked
@@ -48,31 +49,33 @@ public partial class MainWindow
                     : policy.Enabled ? policy.Device! : Get("Paused"));
             yield break;
         }
-        if (policy.Pair == null || _peer is not { } peer || SqliteConversationStore.AgentParent(chat) != null || _runtime.TaskSource(chat) != null) yield break;
-        bool shared = peer.ChatStatus(chat.Id).Length > 0;
-        bool Checked() => peer.Details(chat.Id)?.ChatEnabled == true;
+        if (policy.Pair == null || Peers.Service is not { } peer || SqliteConversationStore.AgentParent(chat) != null || _runtime.TaskSource(chat) != null) yield break;
+        var displayed = peer.ChatChoice(chat.Id);
+        bool shared = displayed.Root != null;
         bool busy = false;
-        async Task ChangeAsync()
+        Task ChangeAsync() => Peers.Actions.RunAsync(async () =>
         {
-            if (busy || _peer != peer || ComposerHost.Session.Policy.Pair != policy.Pair) return;
+            if (busy || Peers.Service != peer || !drawer && !editor.Current ||
+                ComposerHost.Session.Policy.Pair != policy.Pair) return;
             busy = true;
             try
             {
-                if (drawer)
-                {
-                    if ((peer.Details(chat.Id) != null) != shared) return;
-                    if (shared) await peer.UnshareAsync(chat.Id);
-                    else await peer.ShareAsync(chat.Id);
-                }
-                else await peer.SetChatSyncAsync(policy.Pair, chat.Id, !Checked());
-                UpdateDrawerSyncLabels();
+                await peer.ChangeChatAsync(policy.Pair, displayed, drawer);
+                if (!Peers.Actions.Closing) UpdateDrawerSyncLabels();
             }
-            catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
-            finally { busy = false; }
-        }
+            catch (Exception) when (!Peers.Actions.Closing)
+            {
+                Notice(Get("Could not update sharing. Check that the chat has finished and all files are available."));
+            }
+            finally
+            {
+                displayed = peer.ChatChoice(chat.Id);
+                busy = false;
+            }
+        });
         yield return new("ConversationSync", Get(drawer && shared ? "Stop Sync" : "Sync Chat"),
             drawer && shared ? "M2.8 1.4 1.4 2.8 5 6.4A8 8 0 0 0 4 12H1l4 4 4-4H6q0-2 .5-4L16 17.5Q14 19 12 18v2q3 0 5.5-1.1l3.7 3.7 1.4-1.4zM12 4v2a6 6 0 0 1 6 6h-3l4 4 4-4h-3a8 8 0 0 0-8-8Z" : SettingsSymbols.SyncDesktop,
-            () => _ = ChangeAsync(), enabled, ReadChecked: drawer ? null : Checked,
+            () => _ = ChangeAsync(), enabled, ReadChecked: drawer ? null : () => displayed.Enabled,
             SupportingText: drawer ? null : _ => policy.Device!,
             KeepOpen: !drawer, ExecuteAsync: drawer ? null : ChangeAsync);
         if (drawer && shared)
@@ -99,13 +102,16 @@ public partial class MainWindow
         return card;
     }
 
-    private async Task ShowPeerDetailsAsync(PeerSyncService service, string id)
+    private Task ShowPeerDetailsAsync(PeerSyncService service, string id) =>
+        Peers.Actions.RunAsync(() => ShowDetailsCoreAsync(service, id));
+
+    private async Task ShowDetailsCoreAsync(PeerSyncService service, string id)
     {
-        if (_pageDialog != null || service != _peer || ComposerHost.Session.Policy.Pair is not { } pair) return;
+        if (Peers.Actions.Closing || _pageDialog != null || service != Peers.Service || ComposerHost.Session.Policy.Pair is not { } pair) return;
         SyncItem item;
         try { item = (await service.ManagedChatsAsync(pair)).Single(x => x.Id == id); }
-        catch (Exception) { Notice(Get("Storage unavailable")); return; }
-        if (_pageDialog != null || service != _peer || item.Deleted > 0 || item.Evicted ||
+        catch (Exception) { if (!Peers.Actions.Closing) Notice(Get("Storage unavailable")); return; }
+        if (Peers.Actions.Closing || _pageDialog != null || service != Peers.Service || item.Deleted > 0 || item.Evicted ||
             ComposerHost.Session.Policy.Pair != pair || service.Details(id) == null) return;
         var dialog = PeerSheet(PeerTitle(item));
         var device = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
@@ -128,7 +134,11 @@ public partial class MainWindow
         var retry = MaterialControls.DialogAction(Get("Retry"), "RetryPeerChat");
         var done = MaterialControls.DialogAction(Get("Close"), "ClosePeerDetails");
         done.Click += (_, _) => dialog.Dismiss();
-        retry.Click += (_, _) => service.Retry(id);
+        retry.Click += (_, _) =>
+        {
+            if (_pageDialog == dialog && !Peers.Actions.Closing && service == Peers.Service &&
+                service.ChatChoice(id).Root == item.Root) service.Retry(id);
+        };
         AddPeerActions(dialog, item);
         dialog.Footer.Children.Add(retry);
         dialog.Footer.Children.Add(done);
@@ -136,7 +146,7 @@ public partial class MainWindow
         void Refresh()
         {
             var state = service.Details(id);
-            if (state == null || service != _peer || ComposerHost.Session.Policy.Pair != pair)
+            if (state == null || service != Peers.Service || service.ChatChoice(id).Root != item.Root || ComposerHost.Session.Policy.Pair != pair)
             {
                 dialog.Dismiss();
                 return;
@@ -162,7 +172,7 @@ public partial class MainWindow
         try
         {
             Refresh();
-            if (Enum.TryParse<PeerAction>(await OpenPageDialogAsync(dialog, done), out var action))
+            if (Enum.TryParse<PeerAction>(await ShowPeerDialogAsync(dialog, done), out var action))
                 await ManagePeerChatAsync(service, pair, item, action);
         }
         finally { service.Changed -= Changed; }

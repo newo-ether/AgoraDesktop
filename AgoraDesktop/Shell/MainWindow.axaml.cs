@@ -54,7 +54,7 @@ public partial class MainWindow : Window
             CancelBranchDisplay();
             _notifications?.Close();
             CloseRemoteSettings();
-            DisposePeerSync();
+            _ = Peers.CloseAsync();
             DetachRuntimeObservers();
             StopVoiceSession();
             _ = _voiceDevices.CloseAsync();
@@ -103,7 +103,8 @@ public partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             await ReloadAsync();
-            await RestorePeerSyncAsync();
+            await Peers.RestoreAsync();
+            if (_windowClosed || _closingRuntime) return;
             _ = RestoreWebUiAsync();
             CrashReports.Note("Window.opened");
             await new FeedbackDialogs(_runtime, this).RunStartupDialogsAsync(_runtime.Paths.Root);
