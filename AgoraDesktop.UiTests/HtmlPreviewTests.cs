@@ -224,38 +224,46 @@ internal sealed partial class WindowTests
                 while (!condition() && Environment.TickCount64 - start < 3000) await Task.Delay(20);
                 Check(condition(), label);
             }
-            var sibling = new Window { Width = 240, Height = 140, ShowInTaskbar = false, ShowActivated = false };
-            sibling.Show();
+            var sibling = new Window { Width = 240, Height = 140, ShowInTaskbar = false };
             try
             {
                 // A reload can race deactivation while the replacement browser is starting.
                 // The old page must stay retired and the new document needs an active owner.
                 await manual.EvaluateFixtureAsync("window.beforeDeactivate = 42");
                 manual.Reload();
-                sibling.Activate();
+                // An owned dialog transfers focus and returns it on close. Activate() on a
+                // non-activating sibling can be ignored by the window manager.
+                Check(manual.Hosting && !manual.Ready, "Replacement browser is starting before the focus transfer");
+                var transfer = sibling.ShowDialog(window);
                 await ExpectWindowAsync(() => sibling.IsActive && !window.IsActive && !manual.Hosting,
                     "Focus transfer retires the in-flight browser");
                 manual.Reload();
                 window.UpdateLayout();
                 Check(!manual.Hosting && !manual.Ready, "Reload while inactive waits for activation");
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.Activate,
-                    Avalonia.Threading.DispatcherPriority.Loaded);
+                sibling.Close();
+                await transfer;
                 await ExpectWindowAsync(() => window.IsActive, "Reload regains its active owner");
                 manual = await Loaded();
                 Check(await manual.EvaluateFixtureAsync("typeof window.beforeDeactivate") == "\"undefined\"",
                     "Reactivate shows a fresh document after an interrupted reload");
                 window.WindowState = WindowState.Minimized;
-                sibling.Activate();
-                await ExpectWindowAsync(() => window.WindowState == WindowState.Minimized && !window.IsActive &&
-                    !manual.Hosting, "Minimizing the chat releases the browser");
+                await ExpectWindowAsync(() => window.WindowState == WindowState.Minimized && !manual.Hosting,
+                    "Minimizing the chat releases the browser");
+                sibling = new Window { Width = 240, Height = 140, ShowInTaskbar = false };
+                var restore = sibling.ShowDialog(window);
+                await ExpectWindowAsync(() => sibling.IsActive && !window.IsActive && !manual.Hosting,
+                    "Minimized preview remains retired when the other window activates");
                 window.WindowState = WindowState.Normal;
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.Activate,
-                    Avalonia.Threading.DispatcherPriority.Loaded);
+                sibling.Close();
+                await restore;
                 await ExpectWindowAsync(() => window.WindowState == WindowState.Normal && window.IsActive,
                     "Restored preview window receives focus");
                 await CheckPreviewTheme(await Loaded(), true);
             }
-            finally { sibling.Close(); }
+            finally
+            {
+                if (sibling.IsVisible) sibling.Close();
+            }
             window.RequestedThemeVariant = ThemeVariant.Light;
             // Closing the secondary top-level and replacing the theme can retire the HWND.
             // Wait for the owning window and its replacement document before sampling colors.
