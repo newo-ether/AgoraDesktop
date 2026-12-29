@@ -175,7 +175,8 @@ internal sealed partial class PeerProtocol
         if (missing.Length > 0)
         {
             // History is already durable. The peer can resume interrupted file transfers independently.
-            var received = await FetchFiles(history with { Blobs = missing }, edit);
+            var received = await FetchFiles(history with { Blobs = missing }, edit,
+                allowed: () => canReceiveFull?.Invoke(history.Root) == true);
             try
             {
                 var ready = received.Blobs!.ToDictionary(b => b.Hash);
@@ -190,7 +191,7 @@ internal sealed partial class PeerProtocol
         return true;
     }
 
-    private async Task<SyncChat> FetchFiles(SyncChat chat, byte[] edit, bool answers = false)
+    private async Task<SyncChat> FetchFiles(SyncChat chat, byte[] edit, bool answers = false, Func<bool>? allowed = null)
     {
         if (chat.Blobs is not { Count: > 0 }) return chat;
         if (!answers) progress?.Invoke(chat.Root, "Transferring attachments");
@@ -203,6 +204,7 @@ internal sealed partial class PeerProtocol
         foreach (var blob in chat.Blobs)
         {
             token.ThrowIfCancellationRequested();
+            if (allowed?.Invoke() == false) throw new OperationCanceledException("Sync grant retired.");
             string path = Path.Combine(directory, blob.Hash + ".part");
             if (File.Exists(path)) Check(!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint));
             using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -229,6 +231,7 @@ internal sealed partial class PeerProtocol
                     Expect(part[2], index);
                     var bytes = Bytes(part[3], Size(blob.Size, file.Position));
                     Expect(Hash(bytes), hashes[index]);
+                    if (allowed?.Invoke() == false) throw new OperationCanceledException("Sync grant retired.");
                     await file.WriteAsync(bytes, token);
                 }
                 file.Position = 0;

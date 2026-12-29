@@ -32,6 +32,7 @@ public sealed partial class PeerSyncService
             store.EmptySyncTrash(pair, items);
             foreach (var item in items)
             {
+                Answers?.Revoke(item.Root);
                 delivery.Invalidate(item.Root);
                 lifePending.Add(item.Root);
             }
@@ -75,12 +76,14 @@ public sealed partial class PeerSyncService
             }
             if (action is not (PeerAction.Copy or PeerAction.Recover))
             {
+                if (action is PeerAction.Pause or PeerAction.Remove or PeerAction.Trash or PeerAction.Purge)
+                    Answers?.Revoke(item.Root);
                 delivery.Invalidate(item.Root);
                 lifePending.Add(item.Root);
-                MarkDirty(id);
+                grants.MarkDirty(id);
                 if (Status == "Synced") Status = "Some chats pending";
             }
-            RefreshGrants(pair);
+            grants.Refresh(pair);
         }
         HistoryChanged?.Invoke();
         NotifyChanged();
@@ -105,7 +108,7 @@ public sealed partial class PeerSyncService
             lock (gate)
             {
                 token.ThrowIfCancellationRequested();
-                chatStates.Values.FirstOrDefault(x => x.Root == root)?.Dirty();
+                grants.Active.Values.FirstOrDefault(x => x.Root == root)?.Dirty();
                 delivery.Invalidate(root);
             }
         });

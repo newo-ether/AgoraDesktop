@@ -8,16 +8,17 @@ using static Agora.Execution.Sync.Wire;
 namespace Agora.Execution.Sync;
 
 /// <summary>Explicit two-device conversation synchronization. No access to generation or tool execution.</summary>
-public sealed partial class PeerSyncService : IDisposable
+public sealed partial class PeerSyncService : IDisposable, IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly SqliteConversationStore store;
     private readonly string path;
     private readonly IRecordProtection protection;
-    private PeerProfile? profile;
-    private CancellationTokenSource? worker;
+    private volatile PeerProfile? profile;
+    private readonly PeerListener listener = new();
+    private readonly PeerGrantCatalog grants;
     private TaskCompletionSource<bool>? decision;
-    private bool disposed;
+    private volatile bool disposed;
     private const int Port = 39453;
     public string Status { get; private set; } = "Off";
     public string? Invitation { get; private set; }
@@ -29,7 +30,7 @@ public sealed partial class PeerSyncService : IDisposable
         ? Convert.ToHexString(PeerIdentity.Device(ArrayOf(Decode(keys), 3)), 0, 4) : null;
     public bool Paired => profile?.Roster != null;
     public bool IdentityUnavailable { get; private set; }
-    public bool Enabled => worker != null || profile?.Enabled == true;
+    public bool Enabled => listener.Running || profile?.Enabled == true;
     public event Action? Changed;
     internal event Action<Exception>? ExchangeFailed;
     public event Action? HistoryChanged;
@@ -44,6 +45,7 @@ public sealed partial class PeerSyncService : IDisposable
         if (runtime != null)
             Answers = runtime.MarkdownMedia.Transfers = new(store, runtime.Paths.Root, () =>
                 !disposed && Enabled && profile?.Roster is { } roster ? Hex(Hash(roster)) : null);
+        grants = new PeerGrantCatalog(store, Answers);
         string libraryPath = Path.Combine(directory, "libraries");
         if (runtime != null) Libraries = runtime.InstructionGrants = new(libraryPath, new LibraryNative(runtime, libraryPath));
         if (!File.Exists(path))
@@ -77,7 +79,7 @@ public sealed partial class PeerSyncService : IDisposable
         InstallNewChatPolicy();
         store.IncludeSharedHistory(pair);
         lifePending = store.ReadSyncStates(pair).Keys.ToHashSet();
-        RefreshGrants(pair);
+        grants.Refresh(pair);
         NotifyChanged();
         store.Changed += OnHistoryWritten;
     }
@@ -113,7 +115,12 @@ public sealed partial class PeerSyncService : IDisposable
     public Task SetChatSyncAsync(string pair, string id, bool enabled) =>
         UpdateShare(id, enabled, pair);
 
-    private Task UpdateShare(string id, bool share, string? switchPair = null)
+    public Task ChangeChatAsync(string pair, PeerChatChoice displayed, bool drawer = false) =>
+        UpdateShare(displayed.Id, drawer ? displayed.Root == null : !displayed.Enabled,
+            drawer ? null : pair, pair, displayed);
+
+    private Task UpdateShare(string id, bool share, string? switchPair = null,
+        string? displayedPair = null, PeerChatChoice? displayed = null)
     {
         var requested = profile?.Roster ?? throw new InvalidOperationException();
         return Task.Run(() =>
@@ -123,7 +130,11 @@ public sealed partial class PeerSyncService : IDisposable
                 Check(!disposed && profile?.Roster == requested);
                 string pair = Hex(Hash(requested));
                 Check(switchPair == null || switchPair == pair);
-                if (switchPair != null && store.ActiveSyncRoot(pair, id) is { } root)
+                var previous = store.ActiveSyncRoot(pair, id);
+                if (displayed is { } choice &&
+                    (pair != displayedPair || choice.Root != previous || choice != grants.CurrentChoice(id)))
+                    throw new SyncScopeChangedException();
+                if (switchPair != null && previous is { } root)
                 {
                     store.SetSyncPaused(pair, id, !share);
                     delivery.Invalidate(root);
@@ -132,8 +143,9 @@ public sealed partial class PeerSyncService : IDisposable
                 else if (share) store.ShareSync(pair, id, full: true);
                 else if (switchPair != null) return;
                 else store.UnshareSync(pair, id);
-                RefreshGrants(pair);
-                if (share) MarkDirty(id);
+                if (!share && previous != null) Answers?.Revoke(previous);
+                grants.Refresh(pair);
+                if (share) grants.MarkDirty(id);
                 if (Status == "Synced") Status = "Some chats pending";
             }
             NotifyChanged();
@@ -142,11 +154,13 @@ public sealed partial class PeerSyncService : IDisposable
 
     public Task InviteAsync(string address) => Start(address);
     public Task ResumeAsync() => Start(null);
-    private Task Start(string? address)
+    public Task ResumeAsync(NewChatPolicy displayed) => Start(null, displayed);
+    private Task Start(string? address, NewChatPolicy? displayed = null)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            if (displayed != null && !ReferenceEquals(store.NewChatSync, displayed)) throw new SyncScopeChangedException();
             Check(!IdentityUnavailable);
             if (!ExecutionPlatform.Current.SupportsPeerTls)
             {
@@ -156,7 +170,7 @@ public sealed partial class PeerSyncService : IDisposable
             }
             if (address is null)
             {
-                if (profile is null || worker != null) return Task.CompletedTask;
+                if (profile is null || listener.Running) return Task.CompletedTask;
                 if (!profile.Enabled) Save(profile with { Enabled = true });
             }
             else
@@ -166,11 +180,9 @@ public sealed partial class PeerSyncService : IDisposable
                     ip.GetAddressBytes()[0] is > 0 and < 224 && ip.ToString() == address);
                 CancelLocked();
             }
-            worker = new CancellationTokenSource();
-            var token = worker.Token;
             var current = profile;
             Status = "Connecting";
-            _ = Task.Run(() => Listen(address ?? current!.Address, current, token));
+            listener.Start(token => Listen(address ?? current!.Address, current, token));
         }
         NotifyChanged();
         return Task.CompletedTask;
@@ -189,7 +201,7 @@ public sealed partial class PeerSyncService : IDisposable
             if (token.IsCancellationRequested || (status == Status && status != "Connection failed")) return;
             Status = status;
             if (status is "Connection failed" or "Waiting for phone")
-                foreach (var item in chatStates.Values) item.Dirty();
+                foreach (var item in grants.Active.Values) item.Dirty();
         }
         NotifyChanged();
     }
@@ -258,7 +270,7 @@ public sealed partial class PeerSyncService : IDisposable
             {
                 if (token.IsCancellationRequested) return;
                 if (profile == null) CancelLocked();
-                else foreach (var item in chatStates.Values) item.Dirty();
+                else foreach (var item in grants.Active.Values) item.Dirty();
                 Status = profile == null ? failed : "Connection failed";
             }
             NotifyChanged();
@@ -344,13 +356,13 @@ public sealed partial class PeerSyncService : IDisposable
         lock (gate)
         {
             token.ThrowIfCancellationRequested();
-            RefreshGrants(pair);
+            grants.Refresh(pair);
             outgoing = exchange.Pending();
             if (outgoing.Length > 0)
             {
                 var stamps = store.ReadConversations().ToDictionary(c => c.Id, c => c.DataChangedAt);
                 var candidates = outgoing.ToHashSet();
-                foreach (var (id, grant) in chatStates)
+                foreach (var (id, grant) in grants.Active)
                     if (candidates.Contains(grant.Root)) grant.ExportedAt = stamps.GetValueOrDefault(id);
             }
         }
@@ -373,19 +385,22 @@ public sealed partial class PeerSyncService : IDisposable
     private void CancelLocked()
     {
         delivery = new();
-        foreach (var item in chatStates.Values) item.Dirty();
-        worker?.Cancel();
-        worker?.Dispose();
-        worker = null;
+        foreach (var item in grants.Active.Values) item.Dirty();
+        listener.Stop();
+        Answers?.Revoke();
         decision?.TrySetCanceled();
         decision = null;
         Invitation = Comparison = Recovery = null;
     }
 
-    public void Stop()
+    public void Stop() => Stop(null);
+
+    public void Stop(NewChatPolicy? displayed)
     {
         lock (gate)
         {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (displayed != null && !ReferenceEquals(store.NewChatSync, displayed)) throw new SyncScopeChangedException();
             if (profile is { Enabled: true })
                 Save(profile with { Enabled = false, DraftGeneration = checked(profile.DraftGeneration + 1) });
             CancelLocked();
@@ -418,7 +433,7 @@ public sealed partial class PeerSyncService : IDisposable
             IdentityUnavailable = false;
             profile = null;
             InstallNewChatPolicy();
-            chatStates.Clear();
+            grants.Clear();
             lifePending.Clear();
             Status = "Off";
         }
@@ -426,14 +441,21 @@ public sealed partial class PeerSyncService : IDisposable
         NotifyChanged();
     }
 
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        lock (gate) return new ValueTask(listener.Pending);
+    }
+
     public void Dispose()
     {
         lock (gate)
         {
+            if (disposed) return;
             store.Changed -= OnHistoryWritten;
             disposed = true;
-            InstallNewChatPolicy();
             CancelLocked();
+            InstallNewChatPolicy();
         }
     }
 }

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,10 +17,37 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
     {
         Picture => 20 << 20, Poster => 2 << 20, Video => 128 << 20, _ => throw Bad()
     };
-    internal sealed record Pending(Binding Owner, int Kind, string Slot,
-        TaskCompletionSource<string?> Done);
-    private readonly ConcurrentDictionary<string, Pending> requests = new();
-    internal Pending[] Page() => requests.Values.OrderByDescending(p => p.Kind).Take(8).ToArray();
+    internal sealed record Pending(Binding Owner, int Kind, string Slot, TaskCompletionSource<string?> Done)
+    {
+        internal int Viewers;
+        internal volatile bool Retired;
+    }
+
+    private readonly object gate = new();
+    private readonly Dictionary<(Binding Owner, string Slot), Pending> requests = [];
+    private long revision;
+
+    internal Pending[] Page()
+    {
+        lock (gate) return requests.Values.OrderByDescending(p => p.Kind).Take(8).ToArray();
+    }
+
+    // A pause may be followed immediately by a resume of the same grant.
+    // Late bytes still belong to the retired request, not its replacement.
+    internal void Revoke(string? grant = null)
+    {
+        lock (gate)
+        {
+            revision++;
+            foreach (var entry in requests.Values.Where(p => grant == null || grant == p.Owner.Root).ToArray())
+            {
+                entry.Retired = true;
+                requests.Remove((entry.Owner, entry.Slot));
+                entry.Done.TrySetResult(null);
+            }
+        }
+    }
+
     private readonly string root = Path.Combine(home, "markdown-media");
     private static string Digest(string value) => Hex(Hash(Encoding.UTF8.GetBytes(value)));
     internal static string Slot(int kind, int index, string link) =>
@@ -72,13 +98,37 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
         var slot = Slot(kind, index, link);
         string? prior = Read(message, slot, kind, true);
         if (prior != null || cachedOnly) return prior;
+        token.ThrowIfCancellationRequested();
+        Pending work;
+        long observed;
+        lock (gate) observed = revision;
         if (active() is not { } pair || store.AnswerMediaBinding(pair, message, userVideo: userVideo) is not { } binding ||
-            (!binding.Imported && !fallback) || (fallback && kind == Picture && binding.Imported) || requests.Count >= 64) return null;
-        string key = message + ":" + slot;
-        var work = requests.GetOrAdd(key, _ => new(binding, kind, slot, new(TaskCreationOptions.RunContinuationsAsynchronously)));
+            (!binding.Imported && !fallback) || (fallback && kind == Picture && binding.Imported)) return null;
+        lock (gate)
+        {
+            if (observed != revision) return null;
+            var key = (binding, slot);
+            if (!requests.TryGetValue(key, out work!))
+            {
+                if (requests.Count >= 64) return null;
+                work = new(binding, kind, slot, new(TaskCreationOptions.RunContinuationsAsynchronously));
+                requests.Add(key, work);
+            }
+            work.Viewers++;
+        }
         try { return await work.Done.Task.WaitAsync(TimeSpan.FromSeconds(kind == Video ? 180 : 24), token); }
         catch (TimeoutException) { return null; }
-        finally { requests.TryRemove(new KeyValuePair<string, Pending>(key, work)); }
+        finally
+        {
+            lock (gate)
+            {
+                if (--work.Viewers == 0 && !work.Retired)
+                {
+                    work.Retired = true;
+                    requests.Remove((work.Owner, work.Slot));
+                }
+            }
+        }
     }
 
     internal bool Allowed(string pair, Binding owner) => active() == pair &&
@@ -108,8 +158,12 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
             if (!Safe(path) || new FileInfo(path).Length != size) continue;
             using var stream = File.OpenRead(path);
             if (Hex(SHA256.HashData(stream)) != digest) continue;
-            Save(item.Owner.Local, item.Slot, item.Kind, path, true);
-            return path;
+            lock (gate)
+            {
+                if (item.Retired) return null;
+                Save(item.Owner.Local, item.Slot, item.Kind, path, true);
+                return path;
+            }
         }
         var attachment = store.RecentMedia(item.Owner.Root, digest);
         if (attachment == null || !SqliteConversationStore.IsManagedAttachment(attachment, Path.Combine(home, "media")))
@@ -121,6 +175,7 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
 
     internal string? Accept(Pending work, SyncBlob file, bool copy = false)
     {
+        if (work.Retired) return null;
         Directory.CreateDirectory(root);
         string suffix;
         if (work.Kind == Video) suffix = ".mp4";
@@ -138,9 +193,18 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
             if (suffix.Length == 0) return null;
         }
         var target = Path.Combine(root, "received-" + file.Hash + suffix);
-        if (copy) File.Copy(file.Path, target, true);
-        else File.Move(file.Path, target, true);
-        Save(work.Owner.Local, work.Slot, work.Kind, target, true);
-        return target;
+        var staged = copy ? target + "." + Guid.NewGuid().ToString("N") : file.Path;
+        try
+        {
+            if (copy) File.Copy(file.Path, staged);
+            lock (gate)
+            {
+                if (work.Retired) return null;
+                File.Move(staged, target, true);
+                Save(work.Owner.Local, work.Slot, work.Kind, target, true);
+                return target;
+            }
+        }
+        finally { if (copy) File.Delete(staged); }
     }
 }

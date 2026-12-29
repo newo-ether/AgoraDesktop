@@ -41,7 +41,7 @@ internal sealed partial class PeerProtocol
             string? result = null;
             try
             {
-                if (!files.Allowed(pair, owner)) continue;
+                if (item.Retired || !files.Allowed(pair, owner)) continue;
                 object[] request = [30, Convert.FromHexString(owner.Root), Convert.FromHexString(owner.Wire),
                     item.Kind, Convert.FromHexString(item.Slot)];
                 await Send(request);
@@ -55,16 +55,18 @@ internal sealed partial class PeerProtocol
                 var digest = Bytes(content[2]);
                 Expect(content, new object[] { 31, Hash(Pack(request)), digest, length });
                 var edit = Hash(Pack(signed));
-                if (files.Allowed(pair, owner)) result = files.Reuse(item, Hex(digest), length);
+                bool Allowed() => !item.Retired && !token.IsCancellationRequested && files.Allowed(pair, owner);
+                if (!Allowed()) { await Send(32, edit); continue; }
+                result = files.Reuse(item, Hex(digest), length);
                 if (result != null)
                 {
                     await Send(32, edit);
                     continue;
                 }
                 var tree = new SyncChat(owner.Root, "", [], [], true, [new(Hex(digest), length, "")]);
-                var file = (await FetchFiles(tree, edit, true)).Blobs!.Single();
+                var file = (await FetchFiles(tree, edit, true, Allowed)).Blobs!.Single();
                 await Send(32, edit);
-                if (files.Allowed(pair, owner)) result = files.Accept(item, file);
+                if (Allowed()) result = files.Accept(item, file);
                 else File.Delete(file.Path);
             }
             finally { item.Done.TrySetResult(result); }
