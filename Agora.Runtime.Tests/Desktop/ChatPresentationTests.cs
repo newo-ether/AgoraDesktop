@@ -275,6 +275,49 @@ public sealed class ChatPresentationTests
     }
 
     [Fact]
+    public async Task RetiredMediaDialogCannotEditReopenedDraftOrRemoveConfirmedPages()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var selecting = new DraftAttachment("file", "doc.pdf", "doc", null, "selecting",
+            Type: "pdf", Previews: ["first", "second"], PageCount: 2);
+        var before = runtime.Store.UpdateComposerDraft("new-chat", d => d with { Text = "keep", Attachments = [selecting] });
+        var original = new ComposerSession(runtime, "new-chat");
+        original.Open();
+        original.Detach();
+        var current = new ComposerSession(runtime, "new-chat");
+        current.Open();
+        original.Remove(selecting);
+        Assert.False(original.SelectPdf(selecting, [1]));
+        Assert.Equal(before.Revision, runtime.ReadComposerDraft(current.Owner).Revision);
+        Assert.True(current.SelectPdf(selecting, [1]));
+        current.Remove(selecting);
+        Assert.False(current.SelectPdf(selecting, [0]));
+        var after = runtime.ReadComposerDraft(current.Owner);
+        Assert.Equal("keep", after.Text);
+        Assert.Equal(before.Revision + 1, after.Revision);
+        var ready = Assert.Single(after.Attachments);
+        Assert.Equal("second", ready.Path);
+        current.Remove(ready);
+        Assert.Empty(runtime.ReadComposerDraft(current.Owner).Attachments);
+    }
+
+    [Fact]
+    public async Task ActiveMediaDialogCancelsOnlyItsOwnAttachment()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var selecting = new DraftAttachment("old", "doc.pdf", "file", null, "selecting", Type: "pdf");
+        runtime.Store.UpdateComposerDraft("new-chat", d => d with { Attachments = [selecting] });
+        var editor = new ComposerSession(runtime, "new-chat");
+        editor.Open();
+        var other = new DraftAttachment("other", "other.txt", "new", "new", "ready", Type: "file");
+        runtime.Store.UpdateComposerDraft("new-chat", d => d with { Text = "later", Attachments = [selecting, other] });
+        editor.Remove(selecting);
+        var current = runtime.ReadComposerDraft(editor.Owner);
+        Assert.Equal("later", current.Text);
+        Assert.Equal(other, Assert.Single(current.Attachments));
+    }
+
+    [Fact]
     public async Task CancelledOrDetachedEditorCannotStartANewSubmission()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());

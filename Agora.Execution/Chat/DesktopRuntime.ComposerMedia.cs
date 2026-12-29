@@ -2,42 +2,103 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
+// Every edit, including a continuation after video inspection, rechecks its
+// original draft generation and attachment identity inside the store write gate.
+internal sealed record ComposerAttachmentTarget(string Owner, long Epoch, string Id,
+    ComposerSession? Editor = null, DraftAttachment? Expected = null)
+{
+    internal ComposerDraft? Apply(SqliteConversationStore store, Func<DraftAttachment, DraftAttachment?> edit,
+        CancellationToken token = default)
+    {
+        bool changed = false;
+        var result = store.TryUpdateComposerDraft(Owner, Epoch, draft =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (Editor is { Current: false }) return draft;
+            var items = draft.Attachments;
+            int index = 0;
+            while (index < items.Count && items[index].Id != Id) index++;
+            if (index == items.Count) return draft;
+            var item = items[index];
+            if (Expected is { } expected && (expected.StagedPath != item.StagedPath ||
+                expected.Type != item.Type || expected.State != item.State ||
+                expected.FrameCount != item.FrameCount || expected.IntervalMs != item.IntervalMs)) return draft;
+            var replacement = edit(item);
+            if (ReferenceEquals(replacement, item)) return draft;
+            var updated = items.ToList();
+            if (replacement == null) updated.RemoveAt(index);
+            else updated[index] = replacement;
+            changed = true;
+            return draft with { Attachments = updated };
+        });
+        return changed ? result : null;
+    }
+}
+
 public sealed partial class DesktopRuntime
 {
-    public void SelectComposerPdfPages(string owner, string id, IReadOnlyList<int> pages)
+    private ComposerAttachmentTarget AttachmentTarget(string owner, string id) =>
+        new(owner, Store.CaptureDraftEpoch(owner), id);
+
+    public void RetryComposerImage(string owner, string id) => RetryComposerImage(AttachmentTarget(owner, id));
+    public void RemoveComposerImage(string owner, string id) => RemoveComposerImage(AttachmentTarget(owner, id));
+
+    internal void RetryComposerImage(ComposerAttachmentTarget target)
+    {
+        var draft = target.Apply(Store, item => item.State == "failed"
+            ? item with { State = "processing", Error = null } : item);
+        if (draft == null) return;
+        NotifyDraft(target.Owner);
+        StartDraftImage(target.Owner, draft.Attachments.Single(item => item.Id == target.Id), target.Epoch);
+    }
+
+    internal void RemoveComposerImage(ComposerAttachmentTarget target)
+    {
+        if (target.Apply(Store, _ => null) != null) NotifyDraft(target.Owner);
+    }
+
+    public void SelectComposerPdfPages(string owner, string id, IReadOnlyList<int> pages) =>
+        SelectComposerPdfPages(AttachmentTarget(owner, id), pages);
+
+    internal bool SelectComposerPdfPages(ComposerAttachmentTarget target, IReadOnlyList<int> pages)
     {
         if (pages.Count == 0 || pages.Distinct().Count() != pages.Count) throw new ArgumentException("Choose distinct PDF pages.");
-        Store.UpdateComposerDraft(owner, current => current with { Attachments = current.Attachments.Select(item =>
+        var draft = target.Apply(Store, item =>
         {
-            if (item.Id != id) return item;
             if (item.Type != "pdf" || item.State != "selecting" || item.Previews is not { } previews ||
                 item.PageCount != previews.Count || pages.Any(page => page < 0 || page >= previews.Count))
                 throw new InvalidOperationException("PDF selection is not ready.");
             var selected = pages.Order().ToArray();
             return item with { State = "ready", SelectedPages = selected, Artifacts = selected.Select(page => previews[page]).ToArray(), Path = previews[selected[0]] };
-        }).ToArray() });
-        NotifyDraft(owner);
+        });
+        if (draft == null) return false;
+        NotifyDraft(target.Owner);
+        return true;
     }
 
-    public async Task SelectComposerVideoFramesAsync(string owner, string id, int frameCount, long intervalMs, CancellationToken token = default)
+    public Task SelectComposerVideoFramesAsync(string owner, string id, int frameCount, long intervalMs, CancellationToken token = default) =>
+        SelectComposerVideoFramesAsync(AttachmentTarget(owner, id), frameCount, intervalMs, token);
+
+    internal async Task<bool> SelectComposerVideoFramesAsync(ComposerAttachmentTarget target,
+        int frameCount, long intervalMs, CancellationToken token = default)
     {
         if (frameCount < 2 || intervalMs < 0) throw new ArgumentOutOfRangeException(nameof(frameCount));
         Task? inspection;
-        lock (draftImportsGate) draftImports.TryGetValue(id, out inspection);
+        lock (draftImportsGate) draftImports.TryGetValue(target.Id, out inspection);
         if (inspection is not null) await inspection.WaitAsync(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         lock (draftImportsGate)
         {
-            var draft = Store.UpdateComposerDraft(owner, current => current with { Attachments = current.Attachments.Select(item =>
+            var draft = target.Apply(Store, item =>
             {
-                if (item.Id != id) return item;
                 if (item.Type != "video" || item.State != "selecting" || item.DurationMs is not > 0)
                     throw new InvalidOperationException("Video selection is not ready.");
                 return item with { State = "processing", Error = null, FrameCount = frameCount, IntervalMs = intervalMs };
-            }).ToArray() });
-            var selected = draft.Attachments.SingleOrDefault(item => item.Id == id);
-            if (selected is not null) StartDraftImage(owner, selected);
+            }, token);
+            if (draft == null) return false;
+            StartDraftImage(target.Owner, draft.Attachments.Single(item => item.Id == target.Id), target.Epoch);
         }
-        NotifyDraft(owner);
+        NotifyDraft(target.Owner);
+        return true;
     }
 }

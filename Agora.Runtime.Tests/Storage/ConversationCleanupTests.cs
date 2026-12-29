@@ -186,6 +186,59 @@ public sealed class ConversationCleanupTests
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(runtime.Paths.Root, "media", "drafts"), "*", SearchOption.AllDirectories));
     }
 
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("retry")]
+    [InlineData("pdf")]
+    [InlineData("video")]
+    public async Task StaleMediaActionsCannotRecreateADeletedDraft(string operation)
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var chat = await Import(runtime);
+        await runtime.DeleteConversationTreeAsync(chat);
+        int updates = 0;
+        runtime.ComposerDraftChanged += owner => { if (owner == chat.Id) updates++; };
+        switch (operation)
+        {
+            case "remove": runtime.RemoveComposerImage(chat.Id, "gone"); break;
+            case "retry": runtime.RetryComposerImage(chat.Id, "gone"); break;
+            case "pdf": runtime.SelectComposerPdfPages(chat.Id, "gone", [0]); break;
+            case "video": await runtime.SelectComposerVideoFramesAsync(chat.Id, "gone", 2, 1000, Token); break;
+        }
+        Assert.Equal(ComposerDraft.Empty, runtime.ReadComposerDraft(chat.Id));
+        Assert.Equal(0, updates);
+    }
+
+    [Fact]
+    public async Task LatePreparationCannotReplaceAnAttachmentWithReusedIdsAfterReimport()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var chat = await Import(runtime);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.ConfigureImagePreparer(async (source, directory, token) =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(token);
+            throw new InvalidDataException("old preparation");
+        });
+        using var image = new MemoryStream([1, 2, 3]);
+        await runtime.AddComposerImageAsync(chat.Id, "test.png", image, Token);
+        await entered.Task.WaitAsync(Token);
+        var old = Assert.Single(runtime.ReadComposerDraft(chat.Id).Attachments);
+        await runtime.DeleteConversationTreeAsync(chat);
+        Assert.Equal(chat.Id, (await Import(runtime)).Id);
+        var replacement = old with { FileName = "replacement.png", StagedPath = "replacement", State = "ready" };
+        var before = runtime.Store.UpdateComposerDraft(chat.Id, draft => draft with { Attachments = [replacement] });
+        runtime.ComposerDraftChanged += owner => { if (owner == chat.Id) completed.TrySetResult(); };
+        release.SetResult();
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var current = runtime.ReadComposerDraft(chat.Id);
+        Assert.Equal(before.Revision, current.Revision);
+        Assert.Equal(replacement, Assert.Single(current.Attachments));
+    }
+
     [Fact]
     public async Task FailedDeleteLeavesMediaAndDraftEpochIntact()
     {

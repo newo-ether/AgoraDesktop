@@ -26,7 +26,7 @@ public partial class MainWindow
         if (item is null) return;
         var composer = _composer;
         _mediaEditorActive = true;
-        try { await EditComposerMediaAsync(composer.Owner, item); }
+        try { await EditComposerMediaAsync(composer, item); }
         catch (Exception error)
         {
             if (composer.Current && !_windowClosed && !_closingRuntime)
@@ -43,7 +43,7 @@ public partial class MainWindow
         }
     }
 
-    private async Task EditComposerMediaAsync(string owner, DraftAttachment item)
+    private async Task EditComposerMediaAsync(ComposerSession editor, DraftAttachment item)
     {
         if (_pageDialog is not null) return;
         bool pdf = item.Type == "pdf";
@@ -167,15 +167,19 @@ public partial class MainWindow
             applying = true; dialog.CanDismiss = false;
             try
             {
-                if (pdf) _runtime.SelectComposerPdfPages(owner, item.Id, selected.Order().ToArray());
-                else await _runtime.SelectComposerVideoFramesAsync(owner, item.Id, frames, intervalMs);
-                dialog.CanDismiss = true; dialog.Dismiss("apply");
+                bool applied = pdf
+                    ? editor.SelectPdf(item, selected.Order().ToArray())
+                    : await editor.SelectVideoAsync(item, frames, intervalMs);
+                dialog.CanDismiss = true;
+                dialog.Dismiss(applied ? "apply" : "stale");
             }
             catch (Exception failure) { error.Text = failure.Message; error.IsVisible = true; }
             finally { applying = false; dialog.CanDismiss = true; }
         };
         dialog.Section.Children.Add(body); dialog.Section.Children.Add(error);
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(apply); dialog.Section.Children.Add(dialog.Footer);
-        if (await OpenPageDialogAsync(dialog, dialog) != "apply") _runtime.RemoveComposerImage(owner, item.Id);
+        var outcome = await OpenPageDialogAsync(dialog, dialog);
+        if (outcome is not ("apply" or "stale") && !_windowClosed && !_closingRuntime && editor.Current)
+            editor.Remove(item);
     }
 }

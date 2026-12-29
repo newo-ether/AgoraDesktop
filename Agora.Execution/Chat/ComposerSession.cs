@@ -8,7 +8,7 @@ public sealed class ComposerSession
 {
     private readonly DesktopRuntime runtime;
     private long request;
-    private bool detached;
+    private volatile bool detached;
     public string Owner { get; }
     public long Epoch { get; }
     public ComposerDraft Draft { get; private set; } = ComposerDraft.Empty;
@@ -34,6 +34,15 @@ public sealed class ComposerSession
     }
 
     public void Detach() => detached = true;
+
+    private ComposerAttachmentTarget Target(DraftAttachment item) => new(Owner, Epoch, item.Id, this, item);
+
+    public void Retry(DraftAttachment item) => runtime.RetryComposerImage(Target(item));
+    public void Remove(DraftAttachment item) => runtime.RemoveComposerImage(Target(item));
+    public bool SelectPdf(DraftAttachment item, IReadOnlyList<int> pages) =>
+        runtime.SelectComposerPdfPages(Target(item), pages);
+    public Task<bool> SelectVideoAsync(DraftAttachment item, int frames, long intervalMs, CancellationToken token = default) =>
+        runtime.SelectComposerVideoFramesAsync(Target(item), frames, intervalMs, token);
 
     public void Edit(string text)
     {

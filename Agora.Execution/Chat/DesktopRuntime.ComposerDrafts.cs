@@ -91,28 +91,23 @@ public sealed partial class DesktopRuntime
         // A committed draft owns the source even if a notification or the
         // preparation scheduler fails. Its next open can restart preparation.
         NotifyDraft(owner);
-        if (!asFile) StartDraftImage(owner, item);
+        if (!asFile) StartDraftImage(owner, item, epoch.Value);
         return id;
     }
 
-    private void StartDraftImage(string owner, DraftAttachment item)
+    private void StartDraftImage(string owner, DraftAttachment item, long epoch)
     {
         lock (draftImportsGate)
         {
             if (draftImports.ContainsKey(item.Id)) return;
-            void Publish(Func<ComposerDraft, ComposerDraft> update) =>
-                Store.UpdateComposerDraft(owner, draft => draft.Attachments.Any(value => value.Id == item.Id)
-                    ? update(draft) : draft);
+            var target = new ComposerAttachmentTarget(owner, epoch, item.Id, Expected: item);
             Store.BeginDraftPreparation(item.StagedPath);
             draftImports[item.Id] = Task.Run(async () =>
             {
                 try
                 {
                     var prepared = await PrepareDraftSourceAsync(item, draftImportsStop.Token).ConfigureAwait(false);
-                    Publish(current => current with
-                    {
-                        Attachments = current.Attachments.Select(value => value.Id == item.Id ? prepared : value).ToArray()
-                    });
+                    target.Apply(Store, _ => prepared);
                 }
                 catch (OperationCanceledException) when (draftImportsStop.IsCancellationRequested)
                 {
@@ -120,8 +115,7 @@ public sealed partial class DesktopRuntime
                 }
                 catch (Exception error)
                 {
-                    Publish(current=>current with { Attachments=current.Attachments.Select(value=>value.Id==item.Id
-                        ? value with { Path=null,State="failed",Error=error.GetType().Name } : value).ToArray() });
+                    target.Apply(Store, current => current with { Path = null, State = "failed", Error = error.GetType().Name });
                 }
                 finally
                 {
@@ -135,20 +129,10 @@ public sealed partial class DesktopRuntime
 
     public ComposerDraft OpenComposerDraft(string owner)
     {
+        long epoch = Store.CaptureDraftEpoch(owner);
         var draft = ReadComposerDraft(owner);
-        foreach (var item in draft.Attachments.Where(item=>item.State=="processing" && (item.Type is "file" or "pdf" or "video" || imagePreparer is not null))) StartDraftImage(owner,item);
+        foreach (var item in draft.Attachments.Where(item=>item.State=="processing" && (item.Type is "file" or "pdf" or "video" || imagePreparer is not null))) StartDraftImage(owner, item, epoch);
         return draft;
-    }
-    public void RetryComposerImage(string owner,string id)
-    {
-        var draft = Store.UpdateComposerDraft(owner,current=>current with { Attachments=current.Attachments.Select(item=>item.Id==id
-            ? item with { State="processing",Error=null } : item).ToArray() });
-        NotifyDraft(owner); var item = draft.Attachments.SingleOrDefault(item=>item.Id==id);
-        if (item is not null) StartDraftImage(owner,item);
-    }
-    public void RemoveComposerImage(string owner,string id)
-    {
-        Store.UpdateComposerDraft(owner,current=>current with { Attachments=current.Attachments.Where(item=>item.Id!=id).ToArray() }); NotifyDraft(owner);
     }
     public FrozenComposerInput FreezeComposerInput(string owner)
     {
@@ -165,7 +149,8 @@ public sealed partial class DesktopRuntime
             if (imagePreparer is null && linked.Any(item => item.Type == "image"))
                 throw new InvalidOperationException("Image import is not configured.");
             var ids = linked.Select(item => item.Id).ToHashSet();
-            var fallback = Store.UpdateComposerDraft(frozen.Owner, draft =>
+            long epoch = Store.CaptureDraftEpoch(frozen.Owner);
+            var fallback = Store.TryUpdateComposerDraft(frozen.Owner, epoch, draft =>
             {
                 foreach (var item in draft.Attachments.Where(item => ids.Contains(item.Id)))
                     if (!SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(Paths.Root, "media")))
@@ -175,10 +160,10 @@ public sealed partial class DesktopRuntime
                     Attachments = draft.Attachments.Select(item => ids.Contains(item.Id) && item.AsFile
                         ? item with { AsFile = false, Path = null, State = "processing" } : item).ToArray()
                 };
-            });
+            }) ?? throw new InvalidOperationException("Composer owner changed.");
             NotifyDraft(frozen.Owner);
             foreach (var item in fallback.Attachments.Where(item => ids.Contains(item.Id) && item.State == "processing"))
-                StartDraftImage(frozen.Owner, item);
+                StartDraftImage(frozen.Owner, item, epoch);
         }
         if (frozen.Attachments.Any(item => item.State == "selecting")) throw new InvalidOperationException("Finish media selection before Send.");
         Task[] imports; lock(draftImportsGate) imports=frozen.Attachments.Where(item=>draftImports.ContainsKey(item.Id)).Select(item=>draftImports[item.Id]).ToArray();
