@@ -34,13 +34,13 @@ internal sealed partial class FiloSession
         return sample;
     }
 
-    private object[] Statuses(IEnumerable<StoredConversation> chats, CancellationToken token = default)
+    private object[] Statuses(IEnumerable<RemoteSessionHead> sessions, CancellationToken token)
     {
         var running = runtime.ReadGeneratingConversations();
-        return chats.Select(chat =>
+        return sessions.Select(session =>
         {
             token.ThrowIfCancellationRequested();
-            var (active, completed) = runtime.Store.ReadRunHeads(chat.Id);
+            var (chat, active, completed) = session;
             var prompt = PendingPrompt(chat.Id, active);
             return (object)new
             {
@@ -53,29 +53,29 @@ internal sealed partial class FiloSession
 
     // Deferred requests may belong to older conversations or an agent outside the first
     // catalog page. Enumerate in-memory owners first. Idle monitoring does no database work.
-    private object[] PendingInteractions()
+    private object[] PendingInteractions(CancellationToken token)
     {
         var owners = runtime.Questions.Requests.Where(r => !r.Delivering)
             .Select(r => r.ConversationId).ToHashSet(StringComparer.Ordinal);
         if (runtime.ShellConfirmation.Pending is { } shell) owners.Add(shell.ConversationId);
         if (owners.Count == 0) return [];
         var result = new List<object>();
-        foreach (var chat in runtime.ReadChatCatalog().Where(row => owners.Contains(row.Id)))
+        foreach (var (chat, active, _) in runtime.ReadRemoteSessions(token, ids: owners))
         {
-            var (active, _) = runtime.Store.ReadRunHeads(chat.Id);
+            token.ThrowIfCancellationRequested();
             if (PendingPrompt(chat.Id, active) is { } prompt)
                 result.Add(new { chat.Id, requestId = prompt.Id, approval = prompt.Shell != null });
         }
         return result.ToArray();
     }
 
-    private object QueryStatuses(JsonElement command)
+    private object QueryStatuses(JsonElement command, CancellationToken token)
     {
         var ids = command.GetProperty("ids").EnumerateArray().Select(i => i.GetString()).ToArray();
         if (ids.Length is < 1 or > 12 || ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct().Count() != ids.Length)
             throw new InvalidOperationException();
-        var rows = runtime.ReadChatCatalog().Where(c => ids.Contains(c.Id));
-        return new { statuses = Statuses(rows) };
+        var rows = runtime.ReadRemoteSessions(token, ids: ids.Select(id => id!).ToHashSet(StringComparer.Ordinal));
+        return new { statuses = Statuses(rows, token) };
     }
 
     private object[] Agents(string id) =>

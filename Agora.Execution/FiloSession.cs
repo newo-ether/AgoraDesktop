@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
@@ -34,11 +35,11 @@ internal sealed partial class FiloSession : IDisposable
 
     // Exact labels from AgoraDesktop/Assets/strings.json. A saved placeholder
     // can predate a language change, so recognize every supported translation.
-    private static readonly HashSet<string> NewChatTitles = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly FrozenSet<string> NewChatTitles = new[]
     {
         "New Chat", "新对话", "新對話", "Nuevo chat", "Nouvelle discussion", "Neuer Chat",
         "Новый чат", "Nova conversa", "新しいチャット", "새 채팅", "Nowa rozmowa", "محادثة جديدة", "Trò chuyện mới"
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private static object Row(StoredConversation row) => new
     {
@@ -105,20 +106,20 @@ internal sealed partial class FiloSession : IDisposable
         if (op == "info")
         {
             if (command.TryGetProperty("includeInteractions", out var include) && include.ValueKind == JsonValueKind.True)
-                return new { version = 1, statuses = PendingInteractions() };
+                return new { version = 1, statuses = PendingInteractions(token) };
             return new { version = 1 };
         }
         if (op == "models") return runtime.FiloModels();
-        if (op == "statuses") return QueryStatuses(command);
+        if (op == "statuses") return QueryStatuses(command, token);
         if (op == "list")
         {
             // Only Remote browsing hides drafts. Direct lookups, creation and the local catalog retain them.
             const int pageSize = 50;
-            var rows = runtime.ReadRemoteCatalog(pageSize + 1, new(cursor, NewChatTitles, token));
+            var rows = runtime.ReadRemoteSessions(token, new(pageSize + 1, cursor, NewChatTitles));
             var batch = rows.Take(pageSize).ToArray();
             token.ThrowIfCancellationRequested();
-            return new { sessions = batch.Select(Row), statuses = Statuses(batch, token),
-                nextCursor = rows.Count > pageSize ? rows[pageSize].Id : null };
+            return new { sessions = batch.Select(head => Row(head.Conversation)), statuses = Statuses(batch, token),
+                nextCursor = rows.Count > pageSize ? rows[pageSize].Conversation.Id : null };
         }
         string id = Text(command, "id") ?? "";
         DurableGraphSnapshot Existing()

@@ -4,26 +4,6 @@ namespace Agora.Storage;
 
 public sealed partial class SqliteConversationStore
 {
-    // Status refreshes must not materialize transcripts or tool results.
-    public (string? Active, string? Completed) ReadRunHeads(string conversationId)
-    {
-        lock (gate)
-        {
-            using var transaction = connection.BeginTransaction(deferred: true);
-            using var command = Command(transaction,
-                "SELECT id,active_slot FROM runs WHERE conversation_id=$c ORDER BY active_slot DESC,started_at DESC,id DESC LIMIT 2",
-                ("$c", conversationId));
-            using var reader = command.ExecuteReader();
-            string? active = null;
-            while (reader.Read())
-            {
-                if (reader.IsDBNull(1)) return (active, reader.GetString(0));
-                active = reader.GetString(0);
-            }
-            return (active, null);
-        }
-    }
-
     public IReadOnlySet<string> ReadGeneratingConversations()
     {
         lock (gate)

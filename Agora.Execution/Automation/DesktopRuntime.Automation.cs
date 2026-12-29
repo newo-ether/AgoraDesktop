@@ -22,10 +22,11 @@ public sealed partial class DesktopRuntime
 
     private IEnumerable<string> TaskChats() => Automation.History.Where(h => h.Kind == "task").Select(h => h.ConversationId);
 
-    internal IReadOnlyList<StoredConversation> ReadRemoteCatalog(int count, RemoteCatalogFilter filter)
+    internal IReadOnlyList<RemoteSessionHead> ReadRemoteSessions(CancellationToken token,
+        RemoteCatalogFilter? page = null, IReadOnlySet<string>? ids = null)
     {
         var excluded = TaskChats().Concat(legacyTasks.Value).ToHashSet();
-        return Store.ReadConversations(false, page: new ChatCatalogPage(count, excluded) { Remote = filter });
+        return Store.ReadRemoteSessions(excluded, token, page, ids);
     }
 
     public IReadOnlyList<StoredConversation> ReadChatCatalog(bool creationOrder = false, bool requireContent = false,

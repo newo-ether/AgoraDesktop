@@ -151,7 +151,7 @@ public sealed class FiloSessionTests
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         Assert.Throws<OperationCanceledException>(() =>
-            runtime.ReadRemoteCatalog(51, new(null, new HashSet<string>(), cancelled.Token)));
+            runtime.ReadRemoteSessions(cancelled.Token, new(51, null, new HashSet<string>())));
 
         using (var raw = SqliteStorageSchemaTests.Open(runtime.Paths.Database))
             SqliteStorageSchemaTests.Sql(raw, "UPDATE conversations SET title='New Chat'");
