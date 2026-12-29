@@ -145,15 +145,20 @@ public sealed partial class ConversationRuntime
                     !remote.Existing && (state is not RunState.Idle || guidance.Count != 0))
                     throw new InvalidOperationException();
             }
-            blockAutomaticGuidance = false;
             // A fresh chat has no context to compact. Admit its first turn directly
             // so the caller can await durable acceptance before switching owners.
-            if (state is RunState.Idle && guidance.Count == 0 &&
-                (prepare is null || requiresExistingHistory && store.ReadChatHeader(ConversationId) is null))
+            bool direct = state is RunState.Idle && guidance.Count == 0 &&
+                (prepare is null || requiresExistingHistory && store.ReadChatHeader(ConversationId) is null);
+            if (remote != null) token.ThrowIfCancellationRequested();
+            blockAutomaticGuidance = false;
+            if (direct)
             {
                 var (request, worker) = build(input, draft);
                 ValidateGuidanceRequest(request);
-                return new SendReceipt(StartSend(request, worker, token), false);
+                // A remote installation owns admission through the mailbox wait.
+                // Once admitted, the desktop owns the turn across disconnects.
+                if (remote != null) token.ThrowIfCancellationRequested();
+                return new SendReceipt(StartSend(request, worker, remote == null ? token : CancellationToken.None), false);
             }
             bool preparing = state is RunState.Idle && guidance.Count == 0 && prepare is not null;
             if (!preparing)

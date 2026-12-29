@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Pipes;
 using System.Security.Cryptography;
@@ -138,10 +139,8 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                     catch (Exception) { continue; }
                     await using (content)
                     {
-                        if (!StillEnabled()) continue;
                         timeout.CancelAfter(TimeSpan.FromSeconds(90));
-                        await WriteReplyAsync(stream, JsonSerializer.SerializeToUtf8Bytes(new { size = content.Length }), ct);
-                        await content.CopyToAsync(stream, ct);
+                        await WriteAttachmentAsync(content, stream, StillEnabled, ct);
                     }
                     continue;
                 }
@@ -162,6 +161,31 @@ public sealed class FiloRemoteServer : IAsyncDisposable
             catch (UnauthorizedAccessException) { if (!token.IsCancellationRequested) await Task.Delay(250); }
             catch (JsonException) { }
         }
+    }
+
+    internal static async Task WriteAttachmentAsync(Stream content, Stream stream, Func<bool> stillEnabled, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!stillEnabled()) return;
+        long size = content.Length;
+        await WriteReplyAsync(stream, JsonSerializer.SerializeToUtf8Bytes(new { size }), token);
+        // The installation can change while a slow client reads the previous
+        // block. End the pipe without sending the next block on revocation.
+        const int blockSize = 256 * 1024;
+        var buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(size, blockSize));
+        try
+        {
+            while (size > 0)
+            {
+                var block = buffer.AsMemory(0, (int)Math.Min(size, blockSize));
+                await content.ReadExactlyAsync(block, token);
+                token.ThrowIfCancellationRequested();
+                if (!stillEnabled()) return;
+                await stream.WriteAsync(block, token);
+                size -= block.Length;
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     private static async Task WriteReplyAsync(Stream stream, byte[] data, CancellationToken token)

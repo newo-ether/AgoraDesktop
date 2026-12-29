@@ -208,7 +208,7 @@ internal sealed partial class FiloSession : IDisposable
             if (graph?.Messages.Any(m => m.Role == StoredMessageRole.User &&
                 Text(m.Payload.Element, "filoClientId") == client) == true) throw new InvalidOperationException();
             var patchForDraft = graph == null ? runtime.FiloControlPatch(id, config, command, draft: true) : null;
-            var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft, files);
+            var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft, files, stillEnabled);
             if (receipt.Queued) return new { clientId = client, kind = "submitted_observed", state = "submitted",
                 messageId = receipt.QueueId, turnId = "" };
             return new { clientId = client, turnId = receipt.Run!.Identity.RunId, session = Row(Existing().Conversation) };
@@ -220,7 +220,8 @@ internal sealed partial class FiloSession : IDisposable
 public sealed partial class DesktopRuntime
 {
     internal async Task<SendReceipt> SendRemoteAsync(string id, string text, string client,
-        OpenAiChatConfiguration config, bool existing, CancellationToken token, FiloControlChanges? initial = null, FiloUploads? files = null)
+        OpenAiChatConfiguration config, bool existing, CancellationToken token, FiloControlChanges? initial = null,
+        FiloUploads? files = null, Func<bool>? stillEnabled = null)
     {
         if (files == null) ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var staged = new List<string>();
@@ -232,8 +233,10 @@ public sealed partial class DesktopRuntime
             {
                 var input = await RemoteInputAsync(id, config, files, text, staged, token);
                 token.ThrowIfCancellationRequested();
-                // Once admitted the desktop owns this run, even across a remote disconnect.
-                var receipt = await SendChatInputAsync(id, input, config, null, CancellationToken.None, remote: new(client, existing));
+                // Recheck the installation after potentially slow media preparation.
+                // The mailbox only needs the lifetime token, never a filesystem lookup.
+                if (stillEnabled != null && !stillEnabled()) throw new UnauthorizedAccessException();
+                var receipt = await SendChatInputAsync(id, input, config, null, token, remote: new(client, existing));
                 if (receipt.Queued)
                 {
                     if (!existing || string.IsNullOrEmpty(receipt.QueueId)) throw new InvalidOperationException();

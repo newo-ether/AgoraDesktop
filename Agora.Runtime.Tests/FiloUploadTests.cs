@@ -70,6 +70,144 @@ public sealed class FiloUploadTests
     }
 
     [Fact]
+    public async Task RemovingIntegrationDuringPreparationRejectsBeforeRemoteOwnershipTransfers()
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(15));
+        var token = limit.Token;
+        await using var server = new LoopbackProviderServer(LoopbackProviderServer.WaitForDisconnectAsync);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.SaveProvider(new("Relay", ProviderProtocol.OpenAiChat, server.Endpoint.GetLeftPart(UriPartial.Authority), false, ["a"]));
+        runtime.SetEnabledModels([new("Relay", "a")]);
+        runtime.ConfigureAttachmentAsFile("image", false);
+        string uploads = Path.Combine(runtime.Paths.Root, "uploads");
+        var id = Commit(uploads, "x.png", "x");
+        using var session = new FiloSession(runtime, uploads);
+        var command = JsonSerializer.SerializeToElement(new
+            { op = "create-files", clientId = "x", text = "x", model = "Relay:a", uploadIds = new[] { id } });
+        bool enabled = true;
+        string? staged = null;
+        runtime.ConfigureImagePreparer((source, _, _) =>
+        {
+            staged = source;
+            Volatile.Write(ref enabled, false);
+            return Task.FromResult(new PreparedDraftImage(source, "x.png", 1, 1));
+        });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            session.DispatchAsync(command, token, () => Volatile.Read(ref enabled)));
+        Assert.NotNull(staged);
+        Assert.False(File.Exists(staged));
+        Assert.True(File.Exists(Path.Combine(uploads, id + "-x.png")));
+        Assert.Empty(runtime.ReadChatCatalog());
+        Assert.Equal(0, server.RequestCount);
+        Assert.Equal(0, runtime.TotalMessagesSent());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetiredInstallationCannotAdmitAWaitingRemoteInput(bool busy)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(15));
+        var token = limit.Token;
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new LoopbackProviderServer(async (stream, cancellation) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, cancellation);
+            await finish.Task.WaitAsync(cancellation);
+            await LoopbackProviderServer.WriteAsync(stream,
+                "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", cancellation);
+        });
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var model = new OpenAiChatConfiguration(server.Endpoint, "a");
+        var mailbox = runtime.Host.OpenConversation("x");
+        ExecutionRun? first = null;
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            if (busy)
+            {
+                using var session = CancellationTokenSource.CreateLinkedTokenSource(token);
+                first = (await runtime.SendRemoteAsync("x", "x1", "a", model, false, session.Token)).Run!;
+                await session.CancelAsync();
+                await server.NextRequestAsync(token);
+                Assert.False(first.Completion.IsCompleted);
+            }
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var barrier = mailbox.InvokeAsync(() =>
+            {
+                entered.SetResult();
+                release.Wait(token);
+                return true;
+            }, token);
+            await entered.Task.WaitAsync(token);
+            Task<SendReceipt> stale;
+            using (var installation = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                stale = runtime.SendRemoteAsync("x", "x2", "b", model, busy, installation.Token);
+                Assert.False(stale.IsCompleted);
+                await installation.CancelAsync();
+            }
+            release.Set();
+            await barrier.WaitAsync(token);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stale);
+            Assert.Empty(await mailbox.ReadQueueAsync());
+            Assert.Equal(busy ? 1 : 0, runtime.TotalMessagesSent());
+            Assert.Equal(busy, runtime.Store.ReadChatHeader("x") != null);
+            if (busy)
+            {
+                // Retirement after the queue receipt cannot revoke accepted input.
+                using var later = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var accepted = await runtime.SendRemoteAsync("x", "x2", "b", model, true, later.Token);
+                await later.CancelAsync();
+                Assert.Equal(accepted.QueueId, Assert.Single(await mailbox.ReadQueueAsync()).Id);
+                Assert.True(await mailbox.RemoveQueuedAsync(accepted.QueueId!));
+            }
+        }
+        finally
+        {
+            release.Set();
+            finish.TrySetResult();
+            foreach (var item in await mailbox.ReadQueueAsync()) await mailbox.RemoveQueuedAsync(item.Id);
+            if (first != null) await first.Completion.WaitAsync(token);
+        }
+    }
+
+    [Theory]
+    [InlineData("denied")]
+    [InlineData("header")]
+    [InlineData("part")]
+    [InlineData("complete")]
+    public async Task DownloadOnlyTransfersBlocksAuthorizedAtWriteTime(string until)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var bytes = new byte[2 * 1024 * 1024 + 1];
+        Array.Fill<byte>(bytes, 42);
+        using var input = new MemoryStream(bytes, writable: false);
+        using var output = new MemoryStream();
+        var header = JsonSerializer.SerializeToUtf8Bytes(new { size = input.Length });
+        int offset = sizeof(int) + header.Length;
+        bool Enabled() => until switch
+        {
+            "denied" => false,
+            "header" => output.Length < offset,
+            "part" => output.Length <= offset,
+            _ => true
+        };
+        await FiloRemoteServer.WriteAttachmentAsync(input, output, Enabled, token);
+        var frame = output.ToArray();
+        if (until == "denied") { Assert.Empty(frame); return; }
+        Assert.Equal(header.Length, System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(frame));
+        Assert.Equal(header, frame[sizeof(int)..offset]);
+        int written = frame.Length - offset;
+        if (until == "header") Assert.Equal(0, written);
+        else if (until == "part") Assert.InRange(written, 1, bytes.Length - 1);
+        else Assert.Equal(bytes.Length, written);
+        Assert.True(bytes.AsSpan(0, written).SequenceEqual(frame.AsSpan(offset)));
+    }
+
+    [Fact]
     public async Task OnlyCompleteUniqueUploadsFromTheSelectedUserAreAdmitted()
     {
         var token = TestContext.Current.CancellationToken;
