@@ -64,6 +64,17 @@ public sealed class TestApplication : Application
         {
             try
             {
+                bool modelContextOnly = Environment.GetCommandLineArgs().Contains("--model-context");
+                if (modelContextOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await WindowTests.CheckModelContextAsync(desktop, 1280);
+                    await WindowTests.CheckModelContextAsync(desktop, 480);
+                    if (modelContextOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 bool pickersOnly = Environment.GetCommandLineArgs().Contains("--task-pickers");
                 if (pickersOnly || Environment.GetCommandLineArgs().Length == 1)
                 {
