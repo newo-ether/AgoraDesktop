@@ -10,6 +10,21 @@ internal sealed class ArchiveActivity
     private TaskCompletionSource? active;
     private WebPageDialog? dialog;
     private bool closing;
+    private Picker? picker;
+
+    public bool Busy => picker != null || active != null;
+
+    // A picker blocks a second picker and settings navigation. Unlike archive
+    // work, an unanswered native dialog must not delay process shutdown.
+    public IDisposable? TryPick() => closing || Busy ? null : picker = new Picker(this);
+
+    private sealed class Picker(ArchiveActivity owner) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (owner.picker == this) owner.picker = null;
+        }
+    }
 
     public async Task RunAsync(Func<Task> work)
     {

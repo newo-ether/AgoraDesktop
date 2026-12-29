@@ -3,6 +3,7 @@ using Agora.Storage;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 
 namespace AgoraDesktop.UiTests;
 
@@ -83,6 +84,23 @@ internal sealed partial class WindowTests
             "disabling deletion preserves the limit and all other backup options");
         Click("SettingsBackupDeleteOld");
         await Count(2);
+        var stale = Find<ToggleButton>("SettingsBackupDeleteOld");
+        var retained = runtime.ReadBackupOptions();
+        Click("SettingsBackupContent");
+        await UntilAsync(() => Lookup<CheckBox>("BackupCategory3") is { IsLoaded: true }, "category editor available");
+        for (int i = 0; i < 4; i++) Find<CheckBox>("BackupCategory" + i).IsChecked = false;
+        Check(!Find<Button>("AcceptBackupContent").IsEnabled, "at least one backup category is required");
+        Click("CancelBackupContent");
+        await UntilAsync(() => Lookup<Button>("CancelBackupContent") == null, "category picker closes");
+        Check(runtime.ReadBackupOptions() == retained, "cancelling category edits retains the previous choices");
+        Click("SettingsBackupContent");
+        await UntilAsync(() => Lookup<CheckBox>("BackupCategory3") is { IsLoaded: true }, "category editor reopens");
+        Find<CheckBox>("BackupCategory3").IsChecked = false;
+        Click("AcceptBackupContent");
+        await UntilAsync(() => runtime.ReadBackupOptions().Categories is { Settings: false }, "category edit saved");
+        stale.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(runtime.ReadBackupOptions() == (retained with { Categories = new(true, true, true, false) }),
+            "a detached switch cannot change the new backup section");
 
         Task Count(int expected) => UntilAsync(() =>
             Lookup<Button>("SettingsBackupCount") is { IsLoaded: true } &&

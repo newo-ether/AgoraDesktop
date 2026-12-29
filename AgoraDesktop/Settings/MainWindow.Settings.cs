@@ -1,15 +1,9 @@
 using System;
 using System.Linq;
-using System.Threading.Tasks;
-using Agora.Execution;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -21,16 +15,10 @@ public partial class MainWindow
     private DesktopSettingsPage? _settingsPage;
     private string _settingsDestination = "";
     private IInputElement? _settingsFocusReturn;
-    private bool _backupPicking;
-    private TextBlock? _backupError;
-    private string? _backupUiError;
     private bool _instructionOperation;
     private long _instructionLoadEpoch;
     private const string DocumentIcon = RoundedIcons.Description;
     private const string SkillIcon = RoundedIcons.Extension;
-    private const string BackupIcon = RoundedIcons.Schedule;
-    private const string BackupPeriodIcon = RoundedIcons.Timer;
-    private const string FolderIcon = RoundedIcons.Folder;
     private const string ContentIcon = RoundedIcons.Storage;
     private const string ImportIcon = RoundedIcons.Download;
     private const string ExportIcon = RoundedIcons.Upload;
@@ -135,7 +123,7 @@ public partial class MainWindow
 
     private void ShowSettingsOverview()
     {
-        if (_settingsShell is null || _backupPicking || _instructionOperation) return;
+        if (_settingsShell is null || _archiveActivity.Busy || _instructionOperation) return;
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
         _settingsDestination = "overview";
@@ -176,7 +164,7 @@ public partial class MainWindow
 
     private void NavigateSettings(string destination)
     {
-        if (_settingsNavigation is null || _backupPicking || _instructionOperation || destination == _settingsDestination) return;
+        if (_settingsNavigation is null || _archiveActivity.Busy || _instructionOperation || destination == _settingsDestination) return;
         if (GuardVoiceNavigation(() => NavigateSettings(destination)) || GuardMcpNavigation(() => NavigateSettings(destination)) || GuardShellNavigation(() => NavigateSettings(destination))) return;
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
         if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
@@ -230,7 +218,7 @@ public partial class MainWindow
     {
         var navigation = _settingsNavigation;
         var shell = _settingsShell;
-        if (navigation is null || shell is null || _backupPicking || _instructionOperation) return;
+        if (navigation is null || shell is null || _archiveActivity.Busy || _instructionOperation) return;
         if (GuardVoiceNavigation(CloseSettings) || GuardMcpNavigation(CloseSettings) || GuardShellNavigation(CloseSettings)) return;
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
@@ -294,136 +282,11 @@ public partial class MainWindow
                 ImportIcon, async () => await PickExternalHistoryAsync(false)),
             DesktopSettingsPage.Row("SettingsImportClaude", UiText.Get("Import from Claude"), UiText.Get("Import conversations from a Claude export .zip file."),
                 ImportIcon, async () => await PickExternalHistoryAsync(true))));
-        var options = _runtime.ReadBackupOptions();
-        var enabled = DesktopSettingsPage.SwitchAsync("SettingsBackupEnabled", "Auto Backup",
-            "Automatically export data on a schedule", BackupIcon, () => _runtime.ReadBackupOptions().Enabled, ToggleBackupAsync);
-        var rows = new System.Collections.Generic.List<Button> { enabled };
-        if (options.Enabled)
-        {
-            Button? period = null;
-            period = DesktopSettingsPage.Row("SettingsBackupPeriod", UiText.Get("Backup Frequency"), BackupPeriodLabel(options.PeriodHours), BackupPeriodIcon, () =>
-                OpenMessageMenu(period!, new[] { 24, 72, 120, 168, 720 }.Select(hours => new WebMenuItem("BackupPeriod" + hours,
-                    BackupPeriodLabel(hours), "", () => ApplyBackup(_runtime.ReadBackupOptions() with { PeriodHours = hours }),
-                    Selected: hours == options.PeriodHours))));
-            rows.Add(period);
-            var selection = options.Categories ?? new(true, true, true, true);
-            string[] names = [UiText.Get("Conversations"), UiText.Get("Memories and Skills"), UiText.Get("System Prompts"), UiText.Get("Settings")];
-            bool[] flags = [selection.Conversations, selection.Memories, selection.SystemPrompts, selection.Settings];
-            rows.Add(DesktopSettingsPage.Row("SettingsBackupContent", UiText.Get("Backup Content"), flags.All(value => value) ? UiText.Get("Choose what to back up")
-                : string.Join(", ", names.Where((_, i) => flags[i]).Select(UiText.Get)), RoundedIcons.Topic, async () => await BackupCategoriesAsync()));
-            rows.Add(DesktopSettingsPage.Row("SettingsBackupDirectory", UiText.Get("Backup Location"), options.Directory ?? UiText.Get("Select a folder"), FolderIcon,
-                async () => await ChooseBackupFolderAsync(false)));
-            rows.Add(DesktopSettingsPage.Switch("SettingsBackupDeleteOld", "Delete Old Backups",
-                "Keep the newest automatic backups. Delete extra copies after a complete backup.", RoundedIcons.Delete,
-                () => _runtime.ReadBackupOptions().DeleteOldBackups, () =>
-                {
-                    var current = _runtime.ReadBackupOptions();
-                    if (current.Enabled && current.DeleteOldBackups == options.DeleteOldBackups)
-                        ApplyBackup(current with { DeleteOldBackups = !current.DeleteOldBackups });
-                }));
-            if (options.DeleteOldBackups) rows.Add(BackupCountRow(options.MaxCount));
-        }
-        body.Children.Add(DesktopSettingsPage.Group("Auto Backup", rows.ToArray()));
-        _backupError = new TextBlock { Name = "SettingsBackupError", FontSize = 14, LineHeight = 20, Text = _backupUiError, IsVisible = _backupUiError is not null, TextWrapping = TextWrapping.Wrap };
-        _backupError.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Error"));
-        body.Children.Add(_backupError);
-        if (focused is not null) _settingsPage.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == focused)?.Focus();
-    }
-
-    private static string BackupPeriodLabel(int hours) => UiText.Get(hours switch
-    { 24 => "1 day", 72 => "3 days", 120 => "5 days", 168 => "1 week", 720 => "1 month", _ => UiText.Format("%1$d hours", hours) });
-
-    private Button BackupCountRow(int count)
-    {
         var page = _settingsPage;
-        Button? row = null;
-        bool Current() => !_closingRuntime && !_windowClosed && _settingsPage == page && row is { IsLoaded: true };
-        void Save(int value)
-        {
-            if (!Current() || value == count) return;
-            var options = _runtime.ReadBackupOptions();
-            if (options.Enabled && options.DeleteOldBackups && options.MaxCount == count)
-                ApplyBackup(options with { MaxCount = value });
-        }
-        async Task Custom()
-        {
-            if (!Current()) return;
-            var dialog = new BackupRetentionDialog(count, ReducedMotion);
-            if (await OpenPageDialogAsync(dialog, dialog.Input) == "save" && dialog.ConfirmedCount is { } value)
-                Save(value);
-        }
-        row = DesktopSettingsPage.Row("SettingsBackupCount", UiText.Get("Maximum Backups to Keep"),
-            count.ToString(System.Globalization.CultureInfo.InvariantCulture), RoundedIcons.History,
-            () => OpenMessageMenu(row!, BackupRetentionDialog.Choices(count, Save, Custom)));
-        return row;
-    }
-
-    private void ApplyBackup(DesktopBackupOptions options)
-    {
-        try { _runtime.ConfigureBackup(options); _backupUiError = null; RenderDataSettings(); }
-        catch (Exception error) { BackupFailure(error); }
-    }
-
-    private void BackupFailure(Exception error)
-    {
-        _backupUiError = error.Message;
-        if (_backupError is null) return;
-        _backupError.Text = _backupUiError; _backupError.IsVisible = true;
-    }
-
-    private async Task ToggleBackupAsync()
-    {
-        if (_backupPicking) return;
-        var options = _runtime.ReadBackupOptions();
-        if (!options.Enabled && options.Directory is null) await ChooseBackupFolderAsync(true);
-        else ApplyBackup(options with { Enabled = !options.Enabled });
-    }
-
-    private async Task ChooseBackupFolderAsync(bool enable)
-    {
-        if (!CanPickArchive || _settingsPage is null) return;
-        _backupPicking = true;
-        try
-        {
-            _backupUiError = null;
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = UiText.Get("Backup Location"), AllowMultiple = false });
-            if (folders.Count == 0) return;
-            using var folder = folders[0];
-            if (_closingRuntime || _windowClosed) return;
-            string directory = folder.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select a local backup directory."));
-            ApplyBackup(_runtime.ReadBackupOptions() with { Directory = directory, Enabled = enable || _runtime.ReadBackupOptions().Enabled });
-        }
-        catch (Exception error) { BackupFailure(error); }
-        finally
-        {
-            _backupPicking = false;
-            if (!_closingRuntime && !_windowClosed)
-            {
-                RenderDataSettings();
-                _settingsPage?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == "SettingsBackupEnabled")?.Focus();
-            }
-        }
-    }
-
-    private async Task BackupCategoriesAsync()
-    {
-        if (_pageDialog is not null) return;
-        var original = _runtime.ReadBackupOptions().Categories ?? new(true, true, true, true);
-        var dialog = new WebPageDialog(UiText.Get("Choose Backup Content"), ReducedMotion);
-        string[] names = [UiText.Get("Conversations"), UiText.Get("Memories and Skills"), UiText.Get("System Prompts"), UiText.Get("Settings")];
-        bool[] values = [original.Conversations, original.Memories, original.SystemPrompts, original.Settings];
-        var choices = names.Select((name, index) => new MaterialCheckBox { Name = "BackupCategory" + index, Content = name, IsChecked = values[index], HorizontalAlignment = HorizontalAlignment.Stretch }).ToArray();
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelBackupContent");
-        var accept = MaterialControls.DialogAction("OK", "AcceptBackupContent");
-        foreach (var choice in choices)
-        {
-            dialog.Section.Children.Add(choice);
-            choice.IsCheckedChanged += (_, _) => accept.IsEnabled = choices.Any(item => item.IsChecked == true);
-        }
-        cancel.Click += (_, _) => dialog.Dismiss();
-        accept.Click += (_, _) => dialog.Dismiss("apply");
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(accept); dialog.Section.Children.Add(dialog.Footer);
-        if (await OpenPageDialogAsync(dialog, dialog) == "apply")
-            ApplyBackup(_runtime.ReadBackupOptions() with { Categories = new(choices[0].IsChecked == true, choices[1].IsChecked == true, choices[2].IsChecked == true, choices[3].IsChecked == true) });
+        body.Children.Add(new BackupSettingsSection(_runtime.ReadBackupOptions, _runtime.ConfigureBackup,
+            _archiveActivity, () => !_windowClosed && !_closingRuntime && _settingsPage == page &&
+                _settingsDestination == "data" && _pageDialog == null,
+            (anchor, entries) => OpenMessageMenu(anchor, entries), OpenPageDialogAsync, ReducedMotion));
+        if (focused is not null) page.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == focused)?.Focus();
     }
 }

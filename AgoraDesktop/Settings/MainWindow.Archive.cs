@@ -17,7 +17,7 @@ public partial class MainWindow
 {
     private readonly ArchiveActivity _archiveActivity = new();
 
-    private bool CanPickArchive => !_windowClosed && !_closingRuntime && !_backupPicking &&
+    private bool CanPickArchive => !_windowClosed && !_closingRuntime &&
         _settingsDestination == "data" && _pageDialog == null;
 
     private Task<string?> ShowArchiveDialogAsync(WebPageDialog dialog, Control focus) =>
@@ -25,8 +25,8 @@ public partial class MainWindow
 
     private async Task ImportArchivePickerAsync()
     {
-        if (!CanPickArchive) return;
-        _backupPicking = true;
+        using var picker = CanPickArchive ? _archiveActivity.TryPick() : null;
+        if (picker == null) return;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -38,7 +38,6 @@ public partial class MainWindow
             await ImportArchiveDialogAsync(path);
         }
         catch (Exception error) { Notice(UiText.Detail(UiText.Get("Import failed"), error.Message)); }
-        finally { _backupPicking = false; }
     }
 
     internal Task ImportArchiveDialogAsync(string path) =>
@@ -120,8 +119,8 @@ public partial class MainWindow
 
     private async Task ExportArchivePickerAsync()
     {
-        if (!CanPickArchive) return;
-        _backupPicking = true;
+        using var picker = CanPickArchive ? _archiveActivity.TryPick() : null;
+        if (picker == null) return;
         try
         {
             var selection = await ExportArchiveCategoriesAsync();
@@ -141,7 +140,6 @@ public partial class MainWindow
             });
         }
         catch (Exception error) { Notice(UiText.Detail(UiText.Get("Export failed"), error.Message)); }
-        finally { _backupPicking = false; }
     }
 
     private async Task<NativeExportSelection?> ExportArchiveCategoriesAsync()

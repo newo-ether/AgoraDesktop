@@ -22,8 +22,8 @@ public partial class MainWindow
 {
     private async Task PickExternalHistoryAsync(bool claude)
     {
-        if (!CanPickArchive) return;
-        _backupPicking = true;
+        using var picker = CanPickArchive ? _archiveActivity.TryPick() : null;
+        if (picker == null) return;
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -38,7 +38,6 @@ public partial class MainWindow
             await _archiveActivity.RunAsync(() => ImportExternalHistoryAsync(path, claude));
         }
         catch (Exception error) { Notice(Get("Import failed") + " · " + Get(error.Message)); }
-        finally { _backupPicking = false; }
     }
 
     private async Task ImportExternalHistoryAsync(string path, bool claude)
@@ -179,7 +178,7 @@ public partial class MainWindow
 
     private async void OpenStorageSettings()
     {
-        if (_settingsNavigation == null || _backupPicking || _settingsDestination != "data") return;
+        if (_settingsNavigation == null || _archiveActivity.Busy || _settingsDestination != "data") return;
         var selected = new HashSet<string>();
         bool bySize = true;
         var remove = MaterialControls.IconButton("DeleteSelectedChats", Get("Delete"), SettingsControls.Glyph(RoundedIcons.Delete), 48);
@@ -262,11 +261,10 @@ public partial class MainWindow
         remove.Click += async (_, _) =>
         {
             var pending = rows.Where(r => selected.Contains(r.Chat.Id)).ToArray();
-            if (pending.Length == 0 || _backupPicking) return;
+            if (pending.Length == 0 || _archiveActivity.Busy) return;
             if (!await ConfirmDestructiveActionAsync(Get("Delete %1$d Conversations?").Replace("%1$d", pending.Length.ToString()),
                 Get("This permanently deletes the selected conversations and their subagents."), "Delete", "Cancel") ||
                 !ReferenceEquals(page, _settingsPage)) return;
-            _backupPicking = true;
             try
             {
                 await _archiveActivity.RunAsync(() => ArchiveProgressAsync(Get("Deleting…"), async () =>
@@ -281,7 +279,6 @@ public partial class MainWindow
             catch (Exception error) { Notice(error.Message); }
             finally
             {
-                _backupPicking = false;
                 try { if (!_closingRuntime && !_windowClosed) { await ReloadAsync(); await Load(); } }
                 catch (Exception error) { Notice(error.Message); }
             }
