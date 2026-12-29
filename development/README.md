@@ -92,6 +92,15 @@ together only while idle. Draft choices take effect on the first request and are
 stored only with the admitted conversation. Publish context parts and the Compact
 reserve policy from one native estimate, including while reusing a running sample.
 
+The Filo session list filters before taking each 50-row page and building its
+status list. Omit blank titles, titles equal to the session ID and exact New
+Chat labels in every desktop language. Ignore extra whitespace and casing
+when comparing labels. Keep meaningful titles such as “New Chat design”.
+Show a named session with a visible message, including attachment-only input,
+or an active run that has advanced its checkpoint or pass. Hidden tool
+protocol rows alone do not qualify. Keep original titles, local history,
+direct page and status requests, and subagent navigation intact.
+
 Idle subagent message actions use the selected child graph and mailbox. A parent's
 automatic delivery acknowledgement must preserve issued action revisions. Changes to
 the selected path, content or settings invalidate them. Return the selected native
@@ -667,6 +676,9 @@ this does not remove the optional backup feature from the overall runtime scope.
 
 ## Desktop Settings Reference Exception
 
+See [Settings, account and tool ownership](desktop-settings.md) for editor lifetimes,
+concurrent saves, provider identity, credential handling and focused regression suites.
+
 On 2026-10-17 the owner approved a Settings-only exception to the WebUI reference
 rule: port the existing `settings-ui-ux.md` contract and Android Settings page
 structure. Chat continues to use WebUI components and CSS as its sole UI authority.
@@ -741,15 +753,16 @@ covers fractions, powers, pmatrix, dark-theme foreground, narrow scrolling, sour
 copy, following-prose search and streaming continuity; it does not qualify every
 LaTeX command, oversized-formula performance or exact font equivalence.
 
-`DesktopProviderCatalog` projects portable Provider/model metadata into read-only
+`DesktopProviderCatalog` projects portable provider and model metadata into read-only
 connection suggestions. It does not discover models, read credentials, make network
-requests or activate imported execution. The connection editor starts in Manual;
-explicit imported selection clears credential drafts and original-session key
-reuse. Unavailable/unsupported entries fail closed at Save. Durable model identity
-stays distinct from `ApiModel`, which owns the request's wire model and family
-selection. Saving a connection persists metadata only; session keys remain private
-to the current process. Loopback and actual-window tests qualify this separation,
-not real Provider/MCP/Conch endpoint behavior.
+requests or activate imported execution. A new custom connection starts with a
+blank draft. A built-in starts with its catalog defaults. Keep an imported selection
+independent of the prior connection's credentials and reject unavailable presets.
+Durable model identity stays distinct from `ApiModel`, which owns the request's
+wire model and family selection. The settings file stores key names and identifiers.
+The provider editor saves secrets through the configured vault. The desktop composition root
+selects the platform vault, while an isolated runtime defaults to an in-memory vault.
+Loopback and actual-window tests exercise this separation with synthetic credentials.
 
 ## Approved Stdio MCP Transport
 
