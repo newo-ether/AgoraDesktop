@@ -5,11 +5,18 @@ public interface IVoiceProfiles
     VoicePreferences ReadVoice(bool output);
     VoiceCallPreferences ReadVoiceCall();
     void SelectVoice(bool output, string id);
-    void DeleteVoice(bool output, string id);
     SettingsDeletion PrepareDeletion(bool output, VoiceProfile expected);
     bool HasVoiceKey(bool output, VoiceProfile profile);
-    string? GetProviderKey(string name);
-    void SaveVoice(bool output, VoiceProfile profile, string? credential);
+    IVoiceEdit BeginEdit(bool output, VoiceProfile original, bool create);
+}
+
+// Provider keys never leave execution. Only previews and saves of the
+// original voice in the requested direction may use a selected preset.
+public interface IVoiceEdit : ISpeechService, IDisposable
+{
+    bool SelectSavedKey(string presetId);
+    bool CanReuse(VoiceProfile profile);
+    bool TrySave(VoiceProfile profile, string? credential, bool reuse);
 }
 
 public interface ISpeechService

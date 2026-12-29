@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json.Nodes;
+using Agora.Storage;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -20,7 +20,7 @@ using static AgoraDesktop.VoiceFields;
 namespace AgoraDesktop;
 
 internal sealed class VoiceCallSettings(IVoiceProfiles profiles, ISpeechService speech, IVoiceSettingsHost surface,
-    VoiceFillerAudio filler, Action<Page, string, JsonNode, Action?> save)
+    VoiceFillerAudio filler, VoiceControlPreferences preferences)
 {
     private CancellationTokenSource? active;
     public void Stop() => active?.Cancel();
@@ -44,28 +44,37 @@ internal sealed class VoiceCallSettings(IVoiceProfiles profiles, ISpeechService 
             }
             if (missing.Count != 0) page.Body.Children.Add(Page.Group("Required", missing.ToArray()));
             var settings = profiles.ReadVoiceCall();
-            Button Dropdown(string key, string label, string summary, string icon, string selected, params (string, string)[] values) =>
-                VoiceDropdown(surface, page, key, label, summary, icon, selected, values, value => save(page, key, value, Render));
+            void Save(Action write, bool redraw)
+            {
+                if (!surface.IsCurrent(page)) return;
+                try { write(); surface.VoiceChanged(); }
+                catch (Exception error) { surface.Notice(error.Message); redraw = true; }
+                if (redraw) Render();
+            }
+            Button Dropdown(string key, SettingValue<string> field, string label, string summary, string icon,
+                string selected, params (string, string)[] values) =>
+                VoiceDropdown(surface, page, key, label, summary, icon, selected, values,
+                    value => Save(() => field.Save(selected, value), true));
+            int delay = settings.DelayMs;
             var rows = new List<Control>
             {
-                Page.Switch("VoiceInterrupt", "Interrupt by Speaking", "Talk over the assistant to stop it reading aloud. The reply keeps generating until you send",
-                    VoiceIcons.WavingHand, () => profiles.ReadVoiceCall().BargeIn,
-                    () => { if (surface.IsCurrent(page)) save(page, "voiceCallBargeInEnabled", !profiles.ReadVoiceCall().BargeIn, null); }),
-                Dropdown("voiceCallBargeInSensitivity", "Interruption Sensitivity", "Higher reacts to quieter speech but may pick up speaker echo",
+                SettingsChanges.Switch("VoiceInterrupt", "Interrupt by Speaking", "Talk over the assistant to stop it reading aloud. The reply keeps generating until you send",
+                    VoiceIcons.WavingHand, preferences.BargeIn, surface, page, surface.VoiceChanged),
+                Dropdown("voiceCallBargeInSensitivity", preferences.Sensitivity, "Interruption Sensitivity", "Higher reacts to quieter speech but may pick up speaker echo",
                     VoiceIcons.Hearing, settings.Sensitivity, ("LOW", "Low"), ("MEDIUM", "Medium"), ("HIGH", "High")),
-                Dropdown("voiceCallEndOfTurnDelay", "Pause Before Reply", "How long you can pause before your turn ends. Applies to the next call",
+                Dropdown("voiceCallEndOfTurnDelay", preferences.EndOfTurn, "Pause Before Reply", "How long you can pause before your turn ends. Applies to the next call",
                     RoundedIcons.Timer, settings.EndOfTurn, ("FAST", "Short"), ("BALANCED", "Standard"), ("PATIENT", "Long")),
-                Dropdown("voiceCallThinkingSound", "Waiting Sound", "What plays while the reply is being prepared",
+                Dropdown("voiceCallThinkingSound", preferences.ThinkingSound, "Waiting Sound", "What plays while the reply is being prepared",
                     VoiceIcons.MusicNote, settings.ThinkingSound, ("OFF", "Silent"), ("CHIME", "Soft tone"), ("SENTENCE", "Short spoken line"))
             };
             if (settings.ThinkingSound != "OFF")
                 rows.Add(new DesktopSettingsSlider("VoiceWaitMs", "Wait Before It Plays", "Applies to both the soft tone and the spoken line",
                     RoundedIcons.Timer, 2, 20, settings.DelayMs / 100d, true, surface.ReducedMotion,
                     n => Get("%1$d ms").Replace("%1$d", ((int)Math.Round(n) * 100).ToString()),
-                    value => save(page, "voiceCallThinkingSoundDelayMs", (int)Math.Round(value) * 100, null)));
+                    value => Save(() => preferences.DelayMs.Save(ref delay, (int)Math.Round(value) * 100), false)));
             if (settings.ThinkingSound == "SENTENCE")
             {
-                rows.Add(Dropdown("voiceCallThinkingSoundLanguage", "Spoken Line Language",
+                rows.Add(Dropdown("voiceCallThinkingSoundLanguage", preferences.Language, "Spoken Line Language",
                     "Language of the short spoken line. A language without lines plays the English ones", RoundedIcons.Language,
                     settings.Language, ("AUTO", "Follow System"), ("CHINESE", "简体中文"), ("ENGLISH", "English")));
                 if (tts.Active is { Cloud: true } profile)

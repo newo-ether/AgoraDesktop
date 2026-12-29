@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
@@ -18,13 +17,13 @@ namespace AgoraDesktop;
 internal sealed class VoiceSettings
 {
     private readonly IVoiceProfiles profiles;
-    private readonly DesktopSettingsStore preferences;
+    private readonly VoiceControlPreferences preferences;
     private readonly IVoiceSettingsHost surface;
     private readonly VoicePreview preview;
     private readonly VoiceEditor editor;
     private readonly VoiceCallSettings calls;
 
-    public VoiceSettings(IVoiceProfiles profiles, ISpeechService speech, DesktopSettingsStore preferences,
+    public VoiceSettings(IVoiceProfiles profiles, ISpeechService speech, VoiceControlPreferences preferences,
         IVoiceSettingsHost surface, VoiceFillerAudio filler)
     {
         this.profiles = profiles;
@@ -32,7 +31,7 @@ internal sealed class VoiceSettings
         this.surface = surface;
         preview = new(profiles, speech, surface);
         editor = new(profiles, surface, preview);
-        calls = new(profiles, speech, surface, filler, SaveVoiceSetting);
+        calls = new(profiles, speech, surface, filler, preferences);
     }
 
     public bool GuardNavigation(Action leave) => editor.GuardNavigation(leave);
@@ -68,30 +67,16 @@ internal sealed class VoiceSettings
                 SettingsSymbols.Voice, ready, () => OpenVoiceCallSettings())));
     }
 
-    private void SaveVoiceSetting(Page page, string key, JsonNode value, Action? redraw = null)
-    {
-        try
-        {
-            if (!surface.IsCurrent(page)) return;
-            preferences.Update(root => root[key] = value);
-            surface.VoiceChanged();
-            redraw?.Invoke();
-        }
-        catch (Exception error) { surface.Notice(error.Message); }
-    }
-
     private void OpenVoiceEngines(bool output, bool fromCall = false)
     {
         var page = surface.VoiceSection(output ? "tts" : "stt", VoiceTitle(output), () =>
         {
             if (fromCall) OpenVoiceCallSettings(); else surface.VoiceOverview();
         });
-        string key = output ? "textToSpeechEnabled" : "speechRecognitionEnabled";
         string label = output ? "Read Aloud" : "Voice Input";
         string subtitle = output ? "Show a speaker button below assistant messages" : "Show a microphone button next to Send";
-        var enable = Page.Switch("VoiceEnable", label, subtitle, output ? VoiceIcons.VolumeUp : VoiceIcons.Mic,
-            () => profiles.ReadVoice(output).Enabled,
-            () => { if (surface.IsCurrent(page)) SaveVoiceSetting(page, key, !profiles.ReadVoice(output).Enabled); });
+        var enable = SettingsChanges.Switch("VoiceEnable", label, subtitle, output ? VoiceIcons.VolumeUp : VoiceIcons.Mic,
+            output ? preferences.Synthesis : preferences.Recognition, surface, page, surface.VoiceChanged);
         void Redraw()
         {
             if (!surface.IsCurrent(page)) return;
@@ -102,7 +87,13 @@ internal sealed class VoiceSettings
                 common.Add(VoiceDropdown(surface, page, "VoiceInputDevice", "Microphone Input",
                     "Choose whether voice input uses the built-in microphone or a connected headset", VoiceIcons.HeadsetMic, settings.InputDevice,
                     [("auto", "System Default"), ("builtin", "Built-in Microphone"), ("headset", "Headset Microphone")],
-                    value => SaveVoiceSetting(page, "speechRecognitionInputDevice", value, Redraw)));
+                    value =>
+                    {
+                        if (!surface.IsCurrent(page)) return;
+                        try { preferences.InputDevice.Save(settings.InputDevice, value); surface.VoiceChanged(); }
+                        catch (Exception error) { surface.Notice(error.Message); }
+                        Redraw();
+                    }));
             common.Add(preview.Row(page, output, () => settings.Active, () => null));
             page.Body.Children.Add(Page.Group(VoiceTitle(output), common.ToArray()));
             var rows = new List<Control>();

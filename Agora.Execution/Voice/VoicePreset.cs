@@ -1,12 +1,12 @@
 using System.Linq;
 
-namespace AgoraDesktop;
+namespace Agora.Execution;
 
 // Matches SpeechCloudPresets.kt and TtsCloudPresets.kt. New endpoints never inherit a saved key.
-internal sealed record VoicePreset(string Id, string Label, string Protocol, string Url, string? Provider,
+public sealed record VoicePreset(string Id, string Label, string Protocol, string Url, string? Provider,
     string[] Models, (string Id, string Label)[] Voices, string? DefaultName)
 {
-    public static VoicePreset[] Options(bool output) => output ? Synthesis : Recognition;
+    public static IReadOnlyList<VoicePreset> Options(bool output) => Array.AsReadOnly(output ? Synthesis : Recognition);
     public static VoicePreset Lookup(bool output, string id) => Options(output).FirstOrDefault(p => p.Id == id) ?? Options(output)[^1];
 
     private static readonly VoicePreset[] Recognition =

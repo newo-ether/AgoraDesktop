@@ -48,6 +48,7 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
         save.Name = "VoiceSave";
         page.HeaderActions.Children.Add(save);
 
+        var edit = profiles.BeginEdit(output, original, create);
         var draft = original;
         var preset = VoicePreset.Lookup(output, draft.PresetId);
         string? oldSecret = null;
@@ -55,19 +56,18 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
         try { knownKey = !create && profiles.HasVoiceKey(output, original); }
         catch { knownKey = false; }
         bool SameServer() => draft.BaseUrl.TrimEnd('/') == original.BaseUrl.TrimEnd('/') && draft.Protocol == original.Protocol;
-        string? SavedKey()
+        bool SavedKey()
         {
-            if (preset.Provider == null || !original.Cloud) return null;
-            try { return profiles.GetProviderKey(preset.Provider); }
-            catch { return null; }
+            try { return original.Cloud && edit.SelectSavedKey(preset.Id); }
+            catch { return false; }
         }
-        string? saved = SavedKey();
-        bool useSaved = create && !string.IsNullOrWhiteSpace(saved);
+        bool saved = SavedKey();
+        bool useSaved = create && saved;
         bool initialSaved = useSaved;
-        string? EffectiveKey() => !useSaved ? oldSecret : draft.BaseUrl.TrimEnd('/') == preset.Url ? saved : null;
+        string? EffectiveKey() => useSaved ? null : oldSecret;
         bool CanSave() => !draft.Cloud || (Uri.TryCreate(draft.BaseUrl, UriKind.Absolute, out var url)
             && url.Scheme is "http" or "https" && url.UserInfo == "" && url.Query == "" && url.Fragment == ""
-            && draft.Model.Trim().Length != 0 && (preset.Id == "custom" || !string.IsNullOrWhiteSpace(EffectiveKey())
+            && draft.Model.Trim().Length != 0 && (preset.Id == "custom" || useSaved && edit.CanReuse(draft) || !string.IsNullOrWhiteSpace(EffectiveKey())
                 || (knownKey && SameServer() && EffectiveKey() is null && !useSaved)));
         VoiceProfile Build()
         {
@@ -83,14 +83,19 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
         {
             if (ReferenceEquals(_voiceEditorChanged, changed)) _voiceEditorChanged = null;
             if (active == page) active = null;
-            oldSecret = saved = null;
+            oldSecret = null;
+            edit.Dispose();
         };
         save.Click += (_, _) =>
         {
             if (!surface.IsCurrent(page) || active != page || !CanSave()) return;
             try
             {
-                profiles.SaveVoice(output, Build(), EffectiveKey());
+                if (!edit.TrySave(Build(), EffectiveKey(), useSaved))
+                {
+                    surface.Notice(Get("Failed to submit. Please try again."));
+                    return;
+                }
                 _voiceEditorChanged = null;
                 surface.VoiceChanged();
                 back();
@@ -158,12 +163,12 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
                                 Model = preset.Models.FirstOrDefault() ?? "", Voice = preset.Voices.FirstOrDefault().Id ?? "" };
                             oldSecret = null;
                             saved = SavedKey();
-                            useSaved = !string.IsNullOrWhiteSpace(saved);
+                            useSaved = saved;
                             Render();
                         }),
                     Field("VoiceEndpoint", "Base URL", RoundedIcons.Link, draft.BaseUrl, value => draft = draft with { BaseUrl = value.Trim() })
                 };
-                if (!string.IsNullOrEmpty(saved))
+                if (saved)
                     connection.Add(Page.Switch("VoiceReuseKey", Get("Use saved %1$s key").Replace("%1$s", preset.Provider),
                         "Reuse the key from your Provider settings", RoundedIcons.Key, () => useSaved,
                         () => { useSaved = !useSaved; Render(); }));
@@ -209,7 +214,7 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
                     VoiceIcons.WifiOff, () => draft.PreferOffline, () => draft = draft with { PreferOffline = !draft.PreferOffline }));
             rows.Add(Field("VoiceLabel", "Name", RoundedIcons.Label, draft.Name, value => draft = draft with { Name = value },
                 draft.Cloud ? preset.DefaultName ?? draft.Model : Get(output ? "System Synthesizer" : "System Recognizer")));
-            test = preview.Row(page, output, Build, EffectiveKey);
+            test = preview.Row(page, output, Build, EffectiveKey, () => useSaved ? edit : null);
             rows.Add(test);
             page.Body.Children.Add(Page.Group(output ? "Playback" : "Recognition", rows.ToArray()));
             Validate();

@@ -7,7 +7,7 @@ namespace Agora.Execution;
 // Ordinary storage failures still propagate to the editor or the exit drain.
 public sealed class SettingsDeletion
 {
-    private sealed class Changed : Exception { }
+    internal sealed class Changed : Exception { }
     private readonly Func<Task> commit;
 
     internal SettingsDeletion(Func<Task> commit) => this.commit = commit;
@@ -32,6 +32,7 @@ internal sealed class SettingsRevisionGate<TKey> where TKey : notnull
 
     public void Saved(TKey key) => revisions[key] = new();
     public void Removed(TKey key) => revisions.Remove(key);
+    public object? Revision(TKey key) => revisions.GetValueOrDefault(key);
 
     public SettingsDeletion Prepare(TKey key, Func<Task> commit)
     {

@@ -260,7 +260,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             _ = _instructions.OpenAsync();
         }
         else if (destination == "voice")
-            (_voiceSettings ??= new(_runtime, _runtime, _runtime.Settings, this, FillerAudio)).Open(_settingsPage);
+            (_voiceSettings ??= new(_runtime, _runtime, _runtime.Settings.Voice, this, FillerAudio)).Open(_settingsPage);
         else if (destination == "search") new ConversationSearchSettings(_runtime.Settings.ConversationSearch, this, _settingsPage).Render();
         else if (destination == "proxy") new ProxySettings(_runtime, this, _settingsPage).Render();
         else if (destination == "webui") new WebUiSettings(_runtime.WebUi, this).Render(_settingsPage);

@@ -14,6 +14,13 @@ public sealed record VoiceProfile(string Id, string Name, string Type, string Pr
     public bool Cloud => Type == "CLOUD";
     public string PrimaryLanguage => Language.Split('-', '_')[0].ToLowerInvariant();
     public int MaxSeconds => Protocol == "deepseek" ? 120 : 300;
+    internal void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Name) || Type is not ("SYSTEM" or "CLOUD"))
+            throw new ArgumentException("Invalid voice profile.");
+        if (Cloud) VoiceTransport.Validate(this);
+    }
+
     internal string Target(bool output)
     {
         var scope = JsonSerializer.Serialize(new[] { Id, Type, Protocol, BaseUrl.Trim().TrimEnd('/') });
@@ -116,9 +123,7 @@ public sealed partial class DesktopRuntime
 
     public void SaveVoice(bool output, VoiceProfile profile, string? credential)
     {
-        if (string.IsNullOrWhiteSpace(profile.Id) || string.IsNullOrWhiteSpace(profile.Name) || profile.Type is not ("SYSTEM" or "CLOUD"))
-            throw new ArgumentException("Invalid voice profile.");
-        if (profile.Cloud) VoiceTransport.Validate(profile);
+        profile.Validate();
         ChangeVoice(output, profile.Id, profile, credential?.Trim());
     }
 
@@ -131,12 +136,14 @@ public sealed partial class DesktopRuntime
             return Task.CompletedTask;
         });
 
-    private void ChangeVoice(bool output, string id, VoiceProfile? profile, string? credential, VoiceProfile? expected = null)
+    private void ChangeVoice(bool output, string id, VoiceProfile? profile, string? credential, VoiceProfile? expected = null,
+        bool create = false)
     {
         lock (voiceGate)
         {
             var old = ReadVoice(output).Profiles.FirstOrDefault(p => p.Id == id);
             if (expected != null) SettingsDeletion.Require(old == expected);
+            if (create) SettingsDeletion.Require(old == null);
             var previous = old?.Cloud == true ? old.Target(output) : null;
             var next = profile?.Cloud == true ? profile.Target(output) : null;
             var before = new Dictionary<string, string?>();
@@ -155,11 +162,22 @@ public sealed partial class DesktopRuntime
                     var items = settings.Profiles.ToList();
                     int i = items.FindIndex(p => p.Id == id);
                     if (expected != null) SettingsDeletion.Require(i >= 0 && items[i] == expected);
+                    if (create) SettingsDeletion.Require(i < 0);
                     if (profile is null) { if (i >= 0) items.RemoveAt(i); }
                     else if (i >= 0) items[i] = profile;
                     else items.Add(profile);
                     var prefix = VoicePrefix(output);
-                    root[prefix + "Configs"] = new JsonArray(items.Select(p => (JsonNode?)p.ToJson(output)).ToArray());
+                    var configs = root[prefix + "Configs"] as JsonArray ?? [];
+                    var existing = configs.OfType<JsonObject>().FirstOrDefault(item => VoiceProfile.From(item)?.Id == id);
+                    if (profile == null)
+                    {
+                        foreach (var item in configs.OfType<JsonObject>().Where(item => VoiceProfile.From(item)?.Id == id).ToArray())
+                            configs.Remove(item);
+                    }
+                    else if (existing == null) configs.Add(profile.ToJson(output));
+                    else
+                        foreach (var (field, value) in profile.ToJson(output)) existing[field] = value?.DeepClone();
+                    if (root[prefix + "Configs"] != configs) root[prefix + "Configs"] = configs;
                     if (items.All(p => p.Id != settings.ActiveId))
                         root[prefix + "ActiveId"] = profile?.Id ?? items.FirstOrDefault()?.Id ?? "";
                 });

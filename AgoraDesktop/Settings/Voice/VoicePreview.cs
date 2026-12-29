@@ -17,7 +17,8 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
     private CancellationTokenSource? active;
     public void Stop() => active?.Cancel();
 
-    public Button Row(DesktopSettingsPage page, bool output, Func<VoiceProfile?> read, Func<string?> key)
+    public Button Row(DesktopSettingsPage page, bool output, Func<VoiceProfile?> read, Func<string?> key,
+        Func<ISpeechService?>? reuse = null)
     {
         string title = Get(output ? "Test Text to Speech" : "Test Speech to Text");
         string subtitle = Get(output ? "Play a short sample with the selected voice" : "Record a short clip to verify transcription");
@@ -47,6 +48,7 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
             }
             if (read() is not { } profile) return;
             var previewKey = key();
+            var session = reuse?.Invoke() ?? speech;
             active?.Cancel();
             using var source = current = active = new CancellationTokenSource();
             var token = source.Token;
@@ -63,7 +65,7 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
                         "en" => "Hello from Agora. Your text-to-speech voice is ready to read replies aloud.",
                         _ => Get("Hello from Agora. Your text-to-speech voice is ready to read replies aloud.")
                     };
-                    var audio = await CallAudio.SynthesizeAsync(speech, profile, sample, token, previewKey);
+                    var audio = await CallAudio.SynthesizeAsync(session, profile, sample, token, previewKey);
                     token.ThrowIfCancellationRequested();
                     heading.Text = Get("Playing sample");
                     await CallAudio.PlayAsync(audio, token);
@@ -85,7 +87,7 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
                     timer.Stop(); finish = null;
                     heading.Text = Get("Transcribing…");
                     summary.Text = Get("Processing captured audio");
-                    var result = await CallAudio.RecognizeAsync(speech, profile, VoiceAudio.Wave(pcm.ToArray()), token, previewKey);
+                    var result = await CallAudio.RecognizeAsync(session, profile, VoiceAudio.Wave(pcm.ToArray()), token, previewKey);
                     token.ThrowIfCancellationRequested();
                     summary.Text = result.Length == 0 ? Get("No speech recognized") : Get("Result: %1$s").Replace("%1$s", result);
                 }

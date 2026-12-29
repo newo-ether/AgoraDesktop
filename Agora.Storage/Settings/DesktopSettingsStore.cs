@@ -45,6 +45,7 @@ public sealed class DesktopSettingsStore
     public DesktopSettingsStore(DesktopDataPaths paths) => this.paths = paths ?? throw new ArgumentNullException(nameof(paths));
 
     public WebSearchPreferences WebSearch => new(this);
+    public VoiceControlPreferences Voice => new(this);
     public ConversationSearchPreferences ConversationSearch => new(this);
     public ImagePreferences Images => new(this);
     public SettingToggle ReplayReasoning => new(this, "replayReasoningInHistory", false);
