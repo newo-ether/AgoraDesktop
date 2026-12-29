@@ -10,6 +10,7 @@ namespace AgoraDesktop;
 internal interface ISettingsSurface
 {
     bool IsCurrent(DesktopSettingsPage page);
+    SettingsWrites Writes { get; }
     bool ReducedMotion { get; }
     bool DialogOpen { get; }
     bool MenuOpen { get; }

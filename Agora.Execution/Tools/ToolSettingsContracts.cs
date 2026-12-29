@@ -7,6 +7,7 @@ public interface IMcpSettings
     Task SetMcpToolsEnabledAsync(bool enabled);
     Task SaveMcpAsync(McpServerConfiguration configuration, CancellationToken token = default);
     Task RemoveMcpAsync(string id, CancellationToken token = default);
+    SettingsDeletion PrepareDeletion(McpServerConfiguration expected);
     Task RefreshMcpServerAsync(string id, CancellationToken token = default);
     Task RefreshMcpAsync(CancellationToken token = default);
 }
@@ -32,6 +33,8 @@ public interface IShellDevices
         string? passphrase = null, bool replaceProtocol = false);
     void RemoveConch(string id);
     void RemoveSsh(string id);
+    SettingsDeletion PrepareDeletion(ConchServerConfiguration expected);
+    SettingsDeletion PrepareDeletion(SshServerConfiguration expected);
 }
 
 public enum ShellPreference { Tools, Confirmation, Local }

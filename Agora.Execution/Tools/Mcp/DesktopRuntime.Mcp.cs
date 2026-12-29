@@ -4,7 +4,7 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
-    private readonly object mcpSettingsGate = new();
+    private readonly SettingsRevisionGate<string> mcpSettingsGate = new();
     private readonly Dictionary<string, McpServerConfiguration> mcpConfigurations = new(StringComparer.Ordinal);
     public IReadOnlyList<McpServerConfiguration> McpConfigurations
     { get { lock (mcpSettingsGate) return mcpConfigurations.Values.OrderBy(value => value.Name).ToArray(); } }
@@ -51,10 +51,20 @@ public sealed partial class DesktopRuntime
             var updated = new Dictionary<string, McpServerConfiguration>(mcpConfigurations, StringComparer.Ordinal) { [configuration.Id] = configuration };
             PersistMcp(updated.Values, configuration.Enabled);
             mcpConfigurations[configuration.Id] = configuration;
+            mcpSettingsGate.Saved(configuration.Id);
             // Legacy callers explicitly enabling a server predate the global switch.
             return Mcp.ConfigureAsync(McpToolsEnabled ? configuration : configuration.WithEnabled(false), token);
         }
     }
+
+    SettingsDeletion IMcpSettings.PrepareDeletion(McpServerConfiguration expected) =>
+        mcpSettingsGate.PrepareServer(expected.Id, Settings, "mcpServers", expected.Id,
+            () => mcpConfigurations.GetValueOrDefault(expected.Id) == expected,
+            () =>
+            {
+                mcpConfigurations.Remove(expected.Id);
+                return Mcp.ConfigureAsync(expected.WithEnabled(false));
+            });
 
     public Task RemoveMcpAsync(string id, CancellationToken token = default)
     {
@@ -64,6 +74,7 @@ public sealed partial class DesktopRuntime
             if (!mcpConfigurations.TryGetValue(id, out var removed)) return Task.CompletedTask;
             PersistMcp(mcpConfigurations.Values.Where(value => value.Id != id));
             mcpConfigurations.Remove(id);
+            mcpSettingsGate.Removed(id);
             return Mcp.ConfigureAsync(removed.WithEnabled(false), token);
         }
     }

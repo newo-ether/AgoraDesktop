@@ -9,7 +9,7 @@ public sealed record ConchServerConfiguration(string Id, string Name, Uri Endpoi
 
 public sealed partial class DesktopRuntime
 {
-    private readonly object conchGate = new();
+    private readonly SettingsRevisionGate<(bool Ssh, string Id)> conchGate = new();
     private readonly Dictionary<string, (ConchServerConfiguration Configuration, ConchClient? Client)> conchServers = new(StringComparer.Ordinal);
     public IReadOnlyList<ConchServerConfiguration> ConchConfigurations
     { get { lock (conchGate) return conchServers.Values.Select(value => value.Configuration).OrderBy(value => value.Name).ToArray(); } }
@@ -45,14 +45,22 @@ public sealed partial class DesktopRuntime
             PersistConch(updated, replaceProtocol ? configuration.Id : null);
             if (replaceProtocol) sshServers.Remove(configuration.Id);
             conchServers[configuration.Id] = (configuration, client);
+            if (replaceProtocol) conchGate.Removed((true, configuration.Id));
+            conchGate.Saved((false, configuration.Id));
         }
     }
+    SettingsDeletion IShellDevices.PrepareDeletion(ConchServerConfiguration expected) =>
+        conchGate.PrepareServer((false, expected.Id), Settings, "conchServers", expected.Id,
+            () => conchServers.GetValueOrDefault(expected.Id).Configuration == expected,
+            () => { conchServers.Remove(expected.Id); return Task.CompletedTask; });
+
     public void RemoveConch(string id)
     {
         lock (conchGate)
         {
             PersistConch(conchServers.Values.Select(value => value.Configuration).Where(value => value.Id != id));
             conchServers.Remove(id);
+            conchGate.Removed((false, id));
         }
     }
     private void ValidateConch(ConchServerConfiguration configuration)

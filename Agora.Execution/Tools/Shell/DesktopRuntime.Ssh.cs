@@ -72,6 +72,8 @@ public sealed partial class DesktopRuntime
                 replaceProtocol ? server.Id : null);
             if (replaceProtocol) conchServers.Remove(server.Id);
             sshServers[server.Id] = session;
+            if (replaceProtocol) conchGate.Removed((false, server.Id));
+            conchGate.Saved((true, server.Id));
         }
     }
 
@@ -83,12 +85,18 @@ public sealed partial class DesktopRuntime
                 root["conchServers"] = SerializeConch(conchServers.Values.Select(x => x.Configuration).Where(x => x.Id != replacedConch));
         });
 
+    SettingsDeletion IShellDevices.PrepareDeletion(SshServerConfiguration expected) =>
+        conchGate.PrepareServer((true, expected.Id), Settings, "sshServers", expected.Id,
+            () => sshServers.GetValueOrDefault(expected.Id)?.Settings == expected,
+            () => { sshServers.Remove(expected.Id); return Task.CompletedTask; });
+
     public void RemoveSsh(string id)
     {
         lock (conchGate)
         {
             PersistSsh(sshServers.Values.Select(t => t.Settings).Where(t => t.Id != id));
             sshServers.Remove(id);
+            conchGate.Removed((true, id));
         }
     }
 

@@ -170,9 +170,14 @@ internal sealed class McpSettings(IMcpSettings settings, IMcpStatus registry, IT
     private async Task DeleteMcpAsync(Page page, McpServerConfiguration server)
     {
         if (!surface.IsCurrent(page)) return;
-        if (!await SettingsConfirmation.ShowAsync(surface, Get("Delete MCP Server?"), Get("Delete %1$s and remove its tools?").Replace("%1$s", server.Name),
-            "Cancel", "Delete") || !surface.IsCurrent(page)) return;
-        try { await settings.RemoveMcpAsync(server.Id); }
-        catch (Exception e) { surface.Notice(e.Message); }
+        try
+        {
+            var deletion = settings.PrepareDeletion(server);
+            await surface.Writes.DeleteAsync(surface, page, present =>
+                SettingsConfirmation.ShowAsync(surface, Get("Delete MCP Server?"),
+                    Get("Delete %1$s and remove its tools?").Replace("%1$s", server.Name), "Cancel", "Delete", present),
+                deletion.TryCommitAsync);
+        }
+        catch (Exception e) { if (surface.IsCurrent(page)) surface.Notice(e.Message); }
     }
 }

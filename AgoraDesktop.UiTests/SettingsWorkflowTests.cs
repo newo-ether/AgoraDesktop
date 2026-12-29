@@ -1,6 +1,7 @@
 using Agora.Execution;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 
 namespace AgoraDesktop.UiTests;
 
@@ -38,7 +39,65 @@ internal sealed partial class WindowTests
         Check(result.Enabled == old.Enabled && result.Profiles.Length == old.Profiles.Length + 1 &&
             result.Profiles.Last() is { Name: "Fixture · 语音", Cloud: false },
             "Detached voice controls cannot rewrite the saved profile or activate recording");
-        runtime.DeleteVoice(false, result.Profiles.Last().Id);
+        var added = result.Profiles.Last();
+        var page = Find<Button>("AddVoice").GetVisualAncestors().OfType<DesktopSettingsPage>().First();
+        await CheckDeletionShutdownAsync(page);
+        var options = page.GetVisualDescendants().OfType<Button>()
+            .Single(row => row.Name == "VoiceProfile" && Equals(row.Tag, added.Id))
+            .GetVisualDescendants().OfType<Button>().Single(button => button.Name == "VoiceProfileOptions");
+        options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(() => Lookup<Button>("DeleteVoice") is { IsEffectivelyVisible: true }, "Voice deletion available");
+        Click("DeleteVoice");
+        await UntilAsync(() => Lookup<Button>("ConfirmMcpDelete") is { IsLoaded: true }, "Voice deletion awaits consent");
+        var settled = ((ISettingsSurface)window).Writes.Pending;
+        Check(!settled.IsCompleted, "Voice confirmation holds an exit barrier");
+        runtime.DeleteVoice(false, added.Id);
+        runtime.SaveVoice(false, added, null);
+        Click("ConfirmMcpDelete");
+        await settled.WaitAsync(Limit);
+        await UntilAsync(() => Lookup<Button>("ConfirmMcpDelete") == null, "Stale voice confirmation closes");
+        Check(runtime.ReadVoice(false).Profiles.Contains(added), "Recreated voice profile survives an older confirmation");
+        runtime.DeleteVoice(false, added.Id);
+    }
+
+    private async Task CheckDeletionShutdownAsync(DesktopSettingsPage page)
+    {
+        ISettingsSurface surface = window;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int writes = 0;
+        Task<bool> Commit()
+        {
+            writes++;
+            entered.TrySetResult();
+            return release.Task;
+        }
+        foreach (bool cancel in new[] { false, true })
+        {
+            var owner = new SettingsWrites();
+            var pending = owner.DeleteAsync(surface, page, present =>
+                SettingsConfirmation.ShowAsync(surface, "Delete", "Fixture", "Cancel", "Delete", present), Commit);
+            await UntilAsync(() => Lookup<Button>("CancelMcpDelete") is { IsLoaded: true }, "Pending deletion dialog mounted");
+            if (cancel) Click("CancelMcpDelete");
+            await owner.CloseAsync().WaitAsync(Limit);
+            Check(!await pending && writes == 0 && !surface.DialogOpen,
+                cancel ? "Cancelled deletion never writes on exit" : "Unanswered deletion never writes or stalls exit");
+        }
+
+        var accepting = new SettingsWrites();
+        Task<bool> Start() => accepting.DeleteAsync(surface, page,
+            present => surface.ConfirmAsync("Delete Shell Device?", "Fixture", "Delete", present), Commit);
+        var accepted = Start();
+        await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Device confirmation mounted");
+        Click("ConfirmShellDialog");
+        var first = accepting.CloseAsync();
+        var second = accepting.CloseAsync();
+        await entered.Task.WaitAsync(Limit);
+        Check(!first.IsCompleted && !second.IsCompleted && !accepted.IsCompleted && !await Start() && writes == 1,
+            "Both exits await one accepted write and reject new dialogs");
+        release.SetResult(true);
+        await Task.WhenAll(accepted, first, second).WaitAsync(Limit);
+        Check(await accepted && writes == 1 && !surface.DialogOpen, "One successful deletion releases both exit requests");
     }
 
     private async Task StorageSettingsAsync()

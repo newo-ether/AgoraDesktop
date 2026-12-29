@@ -90,7 +90,7 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
             var current = device;
             rows.Add(DeviceRow("Conch", device.Name, device.Description, device.Enabled,
                 activate => EditDevice(current, enableOnSave: activate),
-                () => devices.ConchConfigurations.Contains(current), () => devices.RemoveConch(current.Id),
+                () => devices.ConchConfigurations.Contains(current), () => devices.PrepareDeletion(current),
                 on =>
                 {
                     if (on && !devices.HasConchSession(current.Id)) return false;
@@ -105,7 +105,7 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
             var current = device;
             rows.Add(DeviceRow("SSH", device.Name, device.Description, device.Enabled,
                 activate => EditDevice(null, current, activate),
-                () => devices.SshConfigurations.Contains(current), () => devices.RemoveSsh(current.Id),
+                () => devices.SshConfigurations.Contains(current), () => devices.PrepareDeletion(current),
                 on =>
                 {
                     if (on && (!devices.HasSshSession(current.Id) || string.IsNullOrEmpty(current.HostKey))) return false;
@@ -128,7 +128,7 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
         bool Current() => surface.IsCurrent(page) && devices.ShellEnabled;
 
         Control DeviceRow(string protocol, string name, string description, bool enabled,
-            Action<bool> edit, Func<bool> exists, Action remove, Func<bool, bool> save)
+            Action<bool> edit, Func<bool> exists, Func<SettingsDeletion> prepare, Func<bool, bool> save)
         {
             var more = MaterialControls.IconButton("ShellDeviceOptions", UiText.Get("Options"),
                 SettingsControls.Glyph(RoundedIcons.MoreVert), 48);
@@ -141,16 +141,17 @@ internal sealed class ShellSettings(IShellSettings devices, IToolSettingsHost su
                     {
                         if (!Current() || !exists()) return;
                         string message = UiText.Get("Are you sure you want to delete \"%1$s\"?").Replace("%1$s", name);
-                        if (!await surface.ConfirmAsync("Delete Shell Device?", message, "Delete") ||
-                            !Current() || !exists()) return;
                         try
                         {
-                            remove();
+                            var deletion = prepare();
+                            if (!await surface.Writes.DeleteAsync(surface, page,
+                                present => surface.ConfirmAsync("Delete Shell Device?", message, "Delete", present),
+                                deletion.TryCommitAsync) || !Current()) return;
                             section.Children.RemoveAt(section.Children.Count - 1);
                             RenderDevices(page, section);
                             surface.ToolsChanged();
                         }
-                        catch (Exception error) { surface.Notice(error.Message); }
+                        catch (Exception error) { if (Current()) surface.Notice(error.Message); }
                     }, Destructive: true)
                 ]);
             }

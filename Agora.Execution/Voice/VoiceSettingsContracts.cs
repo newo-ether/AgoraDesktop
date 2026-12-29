@@ -6,6 +6,7 @@ public interface IVoiceProfiles
     VoiceCallPreferences ReadVoiceCall();
     void SelectVoice(bool output, string id);
     void DeleteVoice(bool output, string id);
+    SettingsDeletion PrepareDeletion(bool output, VoiceProfile expected);
     bool HasVoiceKey(bool output, VoiceProfile profile);
     string? GetProviderKey(string name);
     void SaveVoice(bool output, VoiceProfile profile, string? credential);

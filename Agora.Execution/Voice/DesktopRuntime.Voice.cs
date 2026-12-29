@@ -61,7 +61,7 @@ public sealed record VoiceCallPreferences(bool BargeIn, string Sensitivity, stri
 
 public sealed partial class DesktopRuntime
 {
-    private readonly object voiceGate = new();
+    private readonly SettingsRevisionGate<(bool Output, string Id)> voiceGate = new();
     private volatile Tuple<string, string?>? voiceCall;
 
     public bool IsVoiceCall(string conversationId) => voiceCall?.Item1 == conversationId;
@@ -124,11 +124,19 @@ public sealed partial class DesktopRuntime
 
     public void DeleteVoice(bool output, string id) => ChangeVoice(output, id, null, null);
 
-    private void ChangeVoice(bool output, string id, VoiceProfile? profile, string? credential)
+    SettingsDeletion IVoiceProfiles.PrepareDeletion(bool output, VoiceProfile expected) =>
+        voiceGate.Prepare((output, expected.Id), () =>
+        {
+            ChangeVoice(output, expected.Id, null, null, expected);
+            return Task.CompletedTask;
+        });
+
+    private void ChangeVoice(bool output, string id, VoiceProfile? profile, string? credential, VoiceProfile? expected = null)
     {
         lock (voiceGate)
         {
             var old = ReadVoice(output).Profiles.FirstOrDefault(p => p.Id == id);
+            if (expected != null) SettingsDeletion.Require(old == expected);
             var previous = old?.Cloud == true ? old.Target(output) : null;
             var next = profile?.Cloud == true ? profile.Target(output) : null;
             var before = new Dictionary<string, string?>();
@@ -146,6 +154,7 @@ public sealed partial class DesktopRuntime
                     var settings = VoiceState(root, output);
                     var items = settings.Profiles.ToList();
                     int i = items.FindIndex(p => p.Id == id);
+                    if (expected != null) SettingsDeletion.Require(i >= 0 && items[i] == expected);
                     if (profile is null) { if (i >= 0) items.RemoveAt(i); }
                     else if (i >= 0) items[i] = profile;
                     else items.Add(profile);
@@ -154,6 +163,8 @@ public sealed partial class DesktopRuntime
                     if (items.All(p => p.Id != settings.ActiveId))
                         root[prefix + "ActiveId"] = profile?.Id ?? items.FirstOrDefault()?.Id ?? "";
                 });
+                if (profile == null) voiceGate.Removed((output, id));
+                else voiceGate.Saved((output, id));
             }
             catch
             {

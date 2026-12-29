@@ -17,6 +17,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     bool ISettingsSurface.IsCurrent(DesktopSettingsPage page) =>
         !_closingRuntime && !_windowClosed && _settingsPage == page;
     bool ISettingsSurface.ReducedMotion => ReducedMotion;
+    SettingsWrites ISettingsSurface.Writes => _settingsWrites;
     bool ISettingsSurface.DialogOpen => _pageDialog != null;
     bool ISettingsSurface.MenuOpen => _moreMenu != null;
     double ISettingsSurface.ClientHeight => ClientSize.Height;

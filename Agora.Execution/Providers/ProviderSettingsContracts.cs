@@ -17,6 +17,7 @@ public interface IProviderCatalogEditor : IProviderCatalogReader
         IReadOnlyList<DesktopProviderKeyEntry> keys, string? activeId);
     void ReorderProviders(IReadOnlyList<string> order);
     void DeleteProvider(string name);
+    SettingsDeletion PrepareDeletion(DesktopProviderInfo expected);
 }
 
 public interface IProviderAccounts

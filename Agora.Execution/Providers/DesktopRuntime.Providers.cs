@@ -142,16 +142,44 @@ public sealed partial class DesktopRuntime
         }
     }
 
-    public void DeleteProvider(string name)
+    SettingsDeletion IProviderCatalogEditor.PrepareDeletion(DesktopProviderInfo expected)
     {
-        if (DesktopProviderCatalog.IsAccountProvider(name))
+        lock (automationGate)
+        {
+            string name = expected.Name;
+            expected = expected with { Models = expected.Models.ToArray() };
+            var revision = providerRevisions.GetValueOrDefault(name);
+            var account = GetAccount(name) as IAccountSession;
+            var login = account?.Login;
+            bool Current() => providerRevisions.GetValueOrDefault(name) == revision &&
+                ReferenceEquals(GetAccount(name), account) && account?.Login == login;
+            return new(() =>
+            {
+                DeleteProvider(name, expected, Current);
+                return Task.CompletedTask;
+            });
+        }
+    }
+
+    public void DeleteProvider(string name) => DeleteProvider(name, null, null);
+
+    private void DeleteProvider(string name, DesktopProviderInfo? expected, Func<bool>? current)
+    {
+        if (expected == null && DesktopProviderCatalog.IsAccountProvider(name))
             CancelAccountAction(name);
         lock (automationGate)
         {
-            var providers = ReadProviders().ToList();
-            if (providers.RemoveAll(p => p.Name == name) == 0) return;
+            if (expected == null && GetProvider(name) == null) return;
             CommitWithVault((root, changes) =>
             {
+                var providers = Providers(root);
+                if (expected != null)
+                {
+                    SettingsDeletion.Require(current!() && providers.FirstOrDefault(p => p.Name == name) is { } item &&
+                        item with { Models = expected.Models } == expected && item.Models.SequenceEqual(expected.Models));
+                    if (expected.IsAccountProvider) CancelAccountAction(name);
+                }
+                providers.RemoveAll(p => p.Name == name);
                 WriteProviders(root, providers);
                 MoveReferences(root, name, null);
                 StageKeys(root, name, null, [], null, changes);

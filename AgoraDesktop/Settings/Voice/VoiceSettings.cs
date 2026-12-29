@@ -130,10 +130,18 @@ internal sealed class VoiceSettings
                         new("EditVoice", Get("Edit"), RoundedIcons.Edit, () => { if (surface.IsCurrent(page)) editor.Open(output, profile, false, () => OpenVoiceEngines(output, fromCall)); }),
                         new("DeleteVoice", Get("Delete"), RoundedIcons.Delete, async () =>
                         {
-                            if (!surface.IsCurrent(page) || !await SettingsConfirmation.ShowAsync(surface, Get(output ? "Delete Synthesizer" : "Delete Recognizer"),
-                                Get("Delete \"%1$s\"?").Replace("%1$s", profile.Name), "Cancel", "Delete") || !surface.IsCurrent(page)) return;
-                            try { profiles.DeleteVoice(output, profile.Id); Redraw(); surface.VoiceChanged(); }
-                            catch (Exception error) { surface.Notice(error.Message); }
+                            if (!surface.IsCurrent(page)) return;
+                            try
+                            {
+                                var deletion = profiles.PrepareDeletion(output, profile);
+                                if (!await surface.Writes.DeleteAsync(surface, page, present =>
+                                    SettingsConfirmation.ShowAsync(surface, Get(output ? "Delete Synthesizer" : "Delete Recognizer"),
+                                        Get("Delete \"%1$s\"?").Replace("%1$s", profile.Name), "Cancel", "Delete", present),
+                                    deletion.TryCommitAsync) || !surface.IsCurrent(page)) return;
+                                Redraw();
+                                surface.VoiceChanged();
+                            }
+                            catch (Exception error) { if (surface.IsCurrent(page)) surface.Notice(error.Message); }
                         }, Destructive: true)]);
                 };
                 var row = Page.Row("VoiceProfile", profile.Name, description, null, () =>

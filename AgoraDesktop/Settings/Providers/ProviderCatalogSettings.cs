@@ -275,7 +275,8 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, IP
 
     private async Task DeleteProviderAsync(DesktopProviderInfo provider)
     {
-        if (_page == null || !host.IsCurrent(_page) || host.DialogOpen) return;
+        if (_page is not { } page || !host.IsCurrent(page) || host.DialogOpen) return;
+        var deletion = catalog.PrepareDeletion(provider);
         bool builtIn = provider.BuiltIn;
         var dialog = new WebPageDialog(builtIn ? UiText.Get("Remove Provider?") : UiText.Get("Delete Provider?"), host.ReducedMotion);
         string warning = provider.IsAccountProvider
@@ -288,13 +289,28 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, IP
         var confirm = MaterialControls.DialogAction(builtIn ? "Remove" : "Delete", "ConfirmProviderDelete");
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
-        confirm.Click += (_, _) =>
+        confirm.Click += async (_, _) =>
         {
-            try { catalog.DeleteProvider(provider.Name); host.ModelsChanged(); dialog.Dismiss("deleted"); }
-            catch (Exception failure) { text.Text = failure.Message; }
+            if (!confirm.IsEnabled || !confirm.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
+            confirm.IsEnabled = false;
+            try
+            {
+                bool deleted = false;
+                await host.Writes.RunAsync(async () => { deleted = await deletion.TryCommitAsync(); });
+                if (!host.IsCurrent(page)) return;
+                if (!deleted) { text.Text = UiText.Get("Failed to submit. Please try again."); return; }
+                host.ModelsChanged();
+                dialog.Dismiss("deleted");
+            }
+            catch (Exception failure)
+            {
+                if (!host.IsCurrent(page)) return;
+                text.Text = failure.Message;
+                confirm.IsEnabled = true;
+            }
         };
         dialog.Section.Children.Add(text);
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
-        if (await host.ShowAsync(dialog, cancel) == "deleted") RenderProvidersSettings();
+        if (await host.ShowAsync(dialog, cancel) == "deleted" && host.IsCurrent(page)) RenderProvidersSettings();
     }
 }
