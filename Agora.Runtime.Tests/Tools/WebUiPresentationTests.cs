@@ -176,6 +176,68 @@ public sealed class WebUiPresentationTests
         Assert.Equal("Here it is.", blocks[1].GetProperty("text").GetProperty("markdown").GetString());
     }
 
+    [Theory]
+    [InlineData(StoredMessageStatus.Success, "payload")]
+    [InlineData(StoredMessageStatus.Thinking, "streaming_patch")]
+    public void EqualRecordHashDoesNotSuppressAChangedMessage(StoredMessageStatus status, string expected)
+    {
+        var feed = new BrowserMessageFeed();
+        feed.Watch(JsonSerializer.SerializeToElement(new[] { "m" }));
+        var run = new StoredRun("run", "chat", null, RunStatus.Active, 0, 1, 1);
+        StoredMessage RowAt(long timestamp) =>
+            new("m", "chat", null, "run", 0, StoredMessageRole.Model, status, timestamp);
+        IEnumerable<object> Send(StoredMessage row)
+        {
+            var path = new BrowserMessagePath(new(new("chat", "Fixture", null, 1, 1), [run], [row], [], []));
+            return feed.Frames(path, 1, (message, _) => new { id = message.Id, timestamp = message.Timestamp });
+        }
+        const long initial = 1_770_000_000_000;
+        var original = RowAt(initial);
+        // Int64.GetHashCode combines the high and low halves. Both records
+        // are valid, but the browser must see the second timestamp.
+        var changed = RowAt(initial ^ 0x0000000100000001L);
+        Assert.NotEqual(original, changed);
+        Assert.Equal(original.GetHashCode(), changed.GetHashCode());
+        Assert.Single(Send(original));
+        Assert.Empty(Send(original));
+        using (var failed = Send(changed).GetEnumerator()) Assert.True(failed.MoveNext());
+        var next = JsonSerializer.SerializeToElement(Assert.Single(Send(changed)));
+        Assert.Equal(expected, next.GetProperty("type").GetString());
+        Assert.Contains(changed.Timestamp.ToString(System.Globalization.CultureInfo.InvariantCulture), next.GetRawText());
+        Assert.Empty(Send(RowAt(changed.Timestamp)));
+    }
+
+    [Fact]
+    public void WatchedHistoryDoesNotRetainTheTranscriptOrResendItAfterCollection()
+    {
+        var feed = new BrowserMessageFeed();
+        feed.Watch(JsonSerializer.SerializeToElement(new[] { "m" }));
+        var run = new StoredRun("run", "chat", null, RunStatus.Completed, 0, 1, 1,
+            endedAt: 1, endReason: RunEndReason.ModelCompleted);
+        StoredMessage Message(char value) => Row("m", JsonSerializer.Serialize(new { text = new string(value, 100_000) }));
+        IEnumerable<object> Send(StoredMessage row)
+        {
+            var path = new BrowserMessagePath(new(new("chat", "Fixture", null, 1, 1), [run], [row], [], []));
+            return feed.Frames(path, 1, (message, _) => new { id = message.Id, payload = message.Payload.Json });
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        WeakReference Publish(char value)
+        {
+            var input = Message(value);
+            Assert.Single(Send(input));
+            return new WeakReference(input.Payload.Json);
+        }
+
+        foreach (char value in "ab")
+        {
+            var original = Publish(value);
+            GC.Collect();
+            Assert.False(original.IsAlive);
+            Assert.Empty(Send(Message(value)));
+        }
+    }
+
     [Fact]
     public void PatchBaseAdvancesOnlyAfterSuccessfulDeliveryAndClearsAtTheTerminalFrame()
     {

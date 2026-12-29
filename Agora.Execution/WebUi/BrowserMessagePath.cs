@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -51,7 +52,47 @@ internal sealed class BrowserMessagePath(DurableGraphSnapshot graph)
 // Advance the cache only when the caller has sent the yielded frame.
 internal sealed class BrowserMessageFeed
 {
-    private readonly Dictionary<string, (int Hash, StoredMessageStatus State, StoredMessage? Compact)> lastPayloads = [];
+    // Keep delivered metadata exact. Hash the immutable JSON directly, so
+    // ordinary watched rows need neither a retained payload nor a second copy.
+    private readonly record struct Version(string ConversationId, string? ParentId, string RunId, long Sequence,
+        int? ConsumedAtPass, StoredMessageRole Role, StoredMessageStatus Status, long Timestamp,
+        string? ModelName, (ulong, ulong, ulong, ulong) Payload)
+    {
+        internal static Version Of(StoredMessage row)
+        {
+            Span<ulong> digest = stackalloc ulong[4];
+            SHA256.HashData(MemoryMarshal.AsBytes(row.Payload.Json.AsSpan()), MemoryMarshal.AsBytes(digest));
+            return new(row.ConversationId, row.ParentId, row.RunId, row.RunSequence, row.ConsumedAtPass,
+                row.Role, row.Status, row.Timestamp, row.ModelName, (digest[0], digest[1], digest[2], digest[3]));
+        }
+    }
+
+    // While a graph is still live, use exact value equality and avoid hashing
+    // unchanged payloads. A collected graph must not trigger a duplicate frame.
+    private sealed class Publication(StoredMessage initial, StoredMessage? initialSummary)
+    {
+        private readonly WeakReference<StoredMessage> displayed = new(initial);
+        private Version version = Version.Of(initial);
+        private StoredMessage? compact = initialSummary;
+
+        internal bool Matches(StoredMessage row, StoredMessage? summary)
+        {
+            if (compact != summary) return false;
+            if (displayed.TryGetTarget(out var previous)) return previous == row;
+            if (version != Version.Of(row)) return false;
+            displayed.SetTarget(row);
+            return true;
+        }
+
+        internal void Record(StoredMessage row, StoredMessage? summary)
+        {
+            version = Version.Of(row);
+            displayed.SetTarget(row);
+            compact = summary;
+        }
+    }
+
+    private readonly Dictionary<string, Publication> lastPayloads = [];
     private HashSet<string> watched = [];
     private string? lastStream;
     private JsonObject? sentFrame;
@@ -87,9 +128,8 @@ internal sealed class BrowserMessageFeed
             if (live) streaming = row.Id;
             if (!live && !watched.Contains(row.Id) && row.Id != lastStream) continue;
             var display = DesktopRuntime.ResolveDisplayMessage(page.Graph, row);
-            var fingerprint = (display.GetHashCode(), row.Status,
-                Compact: row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row : null);
-            if (lastPayloads.TryGetValue(row.Id, out var prior) && prior == fingerprint) continue;
+            var summary = row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row : null;
+            if (lastPayloads.TryGetValue(row.Id, out var prior) && prior.Matches(display, summary)) continue;
             bool delivered = true;
             if (live)
             {
@@ -104,8 +144,9 @@ internal sealed class BrowserMessageFeed
                 sentFrame = frame;
             }
             else yield return new { type = "payload", conversationId, seq, message = message(display, false) };
-            if (delivered && fingerprint.Compact != null) deliveredSummaries[row.Id] = SummaryVersion(row);
-            lastPayloads[row.Id] = fingerprint;
+            if (delivered && summary != null) deliveredSummaries[row.Id] = SummaryVersion(row);
+            if (prior == null) lastPayloads[row.Id] = new Publication(display, summary);
+            else prior.Record(display, summary);
         }
         if (lastStream != null && streaming == null)
         {
