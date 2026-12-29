@@ -8,7 +8,7 @@ internal sealed record ComposerAttachmentTarget(string Owner, long Epoch, string
     ComposerSession? Editor = null, DraftAttachment? Expected = null)
 {
     internal ComposerDraft? Apply(SqliteConversationStore store, Func<DraftAttachment, DraftAttachment?> edit,
-        CancellationToken token = default)
+        CancellationToken token = default, bool removing = false)
     {
         bool changed = false;
         var result = store.TryUpdateComposerDraft(Owner, Epoch, draft =>
@@ -20,9 +20,11 @@ internal sealed record ComposerAttachmentTarget(string Owner, long Epoch, string
             while (index < items.Count && items[index].Id != Id) index++;
             if (index == items.Count) return draft;
             var item = items[index];
-            if (Expected is { } expected && (expected.StagedPath != item.StagedPath ||
-                expected.Type != item.Type || expected.State != item.State ||
-                expected.FrameCount != item.FrameCount || expected.IntervalMs != item.IntervalMs)) return draft;
+            // A remove click on an importing tile remains valid while its
+            // result is waiting to render. Selection dialogs stay exact.
+            if (Expected != null && !(removing
+                ? Expected.AcceptsPreparation(item, allowFailure: true)
+                : Expected.SameVersion(item))) return draft;
             var replacement = edit(item);
             if (ReferenceEquals(replacement, item)) return draft;
             var updated = items.ToList();
@@ -55,7 +57,7 @@ public sealed partial class DesktopRuntime
 
     internal void RemoveComposerImage(ComposerAttachmentTarget target)
     {
-        if (target.Apply(Store, _ => null) != null) NotifyDraft(target.Owner);
+        if (target.Apply(Store, _ => null, removing: true) != null) NotifyDraft(target.Owner);
     }
 
     public void SelectComposerPdfPages(string owner, string id, IReadOnlyList<int> pages) =>

@@ -145,17 +145,17 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
                 ?? throw new InvalidOperationException("Select an available model to send this message.");
         }
 
-        PreparedGuidance Build(JsonObjectPayload batch)
+        PreparedGuidance Build(JsonObjectPayload batch, DraftConsumption? direct)
         {
             var config = Current();
-            var request = BuildRequest(id, batch, config, null, consumption);
+            var request = BuildRequest(id, batch, config, null, direct);
             if (remote != null && remote.Existing != (request.NewConversation == null)) throw new InvalidOperationException();
             return generation.Prepare(request, ResolveInstructions(config, id), Tools(id, config));
         }
 
         var receipt = await Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
-            requiresExistingHistory: true, voice: voice, remote: remote).ConfigureAwait(false);
+            requiresExistingHistory: true, voice: voice, remote: remote, draft: consumption).ConfigureAwait(false);
         // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
         // user input increments the sent-message counter that gates the rating prompt.
         if (receipt.Run is not null || receipt.Queued) IncrementMessagesSent();

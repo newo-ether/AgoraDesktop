@@ -301,6 +301,25 @@ public sealed class ChatPresentationTests
         Assert.Empty(runtime.ReadComposerDraft(current.Owner).Attachments);
     }
 
+    [Theory]
+    [InlineData("ready", "stage", true)]
+    [InlineData("failed", "stage", true)]
+    [InlineData("ready", "replacement", false)]
+    public async Task RemoveFromProcessingTileHonorsCompletedPreparationBeforeRefresh(string state, string source, bool removed)
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var pending = new DraftAttachment("image", "image.png", "stage", null, "processing");
+        runtime.Store.UpdateComposerDraft("new-chat", draft => draft with { Attachments = [pending] });
+        var editor = new ComposerSession(runtime, "new-chat");
+        editor.Open();
+        var prepared = pending with { State = state, StagedPath = source, Path = state == "ready" ? "image" : null };
+        runtime.Store.UpdateComposerDraft(editor.Owner, draft => draft with { Attachments = [prepared] });
+        editor.Remove(Assert.Single(editor.Draft.Attachments));
+        var current = runtime.ReadComposerDraft(editor.Owner);
+        if (removed) Assert.Empty(current.Attachments);
+        else Assert.Equal(prepared, Assert.Single(current.Attachments));
+    }
+
     [Fact]
     public async Task ActiveMediaDialogCancelsOnlyItsOwnAttachment()
     {

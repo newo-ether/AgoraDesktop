@@ -6,14 +6,69 @@ namespace Agora.Storage;
 public sealed record DraftAttachment(string Id, string FileName, string StagedPath, string? Path, string State, string? Error = null,
     string Type = "image", string? Text = null, IReadOnlyList<string>? Artifacts = null, IReadOnlyList<string>? Previews = null,
     int? PageCount = null, long? DurationMs = null, IReadOnlyList<int>? SelectedPages = null, int? FrameCount = null, long? IntervalMs = null,
-    bool AsFile = false);
+    bool AsFile = false)
+{
+    // SQLite deserializes fresh lists on each read. Compare the projections by
+    // value as well as the staged source and all user-controlled selections.
+    public bool SameVersion(DraftAttachment other) =>
+        this == other with { Artifacts = Artifacts, Previews = Previews, SelectedPages = SelectedPages } &&
+        SameValues(Artifacts, other.Artifacts) && SameValues(Previews, other.Previews) &&
+        SameValues(SelectedPages, other.SelectedPages);
+
+    private static bool SameValues<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b) =>
+        a == null ? b == null : b != null && a.SequenceEqual(b);
+
+    public bool AcceptsPreparation(DraftAttachment next, bool allowFailure = false) =>
+        State == "processing" && (next.State == "ready" || allowFailure && next.State == "failed")
+            ? Id == next.Id && Type == next.Type && FileName == next.FileName &&
+              StagedPath == next.StagedPath && FrameCount == next.FrameCount &&
+              IntervalMs == next.IntervalMs && AsFile == next.AsFile &&
+              SameValues(SelectedPages, next.SelectedPages)
+            : SameVersion(next);
+
+    public static bool MatchesSelection(IReadOnlyList<DraftAttachment> selected, IReadOnlyList<DraftAttachment> current) =>
+        selected.Count == current.Count && selected.Zip(current).All(pair => pair.First.AcceptsPreparation(pair.Second));
+}
+
 public sealed record ComposerDraft(long Revision, long TextRevision, string Text, IReadOnlyList<DraftAttachment> Attachments)
 {
     public string? SyncPair { get; init; }
     public bool ExplicitSyncChoice { get; init; }
     public static ComposerDraft Empty { get; } = new(0,0,"",Array.Empty<DraftAttachment>());
 }
-public sealed record DraftConsumption(string Owner, long TextRevision, string Text, IReadOnlyList<string> AttachmentIds, string? SyncPair = null);
+public sealed record DraftConsumption(string Owner, long TextRevision, string Text, IReadOnlyList<string> AttachmentIds, string? SyncPair = null)
+{
+    public long? Epoch { get; init; }
+    public IReadOnlyList<DraftAttachment>? Prepared { get; init; }
+    public bool Voice { get; init; }
+
+    internal ComposerDraft Consume(ComposerDraft draft, long? currentEpoch)
+    {
+        if (Epoch != null && Epoch != currentEpoch)
+            throw new InvalidOperationException("Composer owner changed.");
+        bool clearText = draft.TextRevision == TextRevision && draft.Text == Text;
+        var ids = AttachmentIds.ToHashSet(StringComparer.Ordinal);
+        if (Prepared != null)
+        {
+            var actual = draft.Attachments.Where(item => ids.Contains(item.Id)).ToArray();
+            if (!Prepared.Select(item => item.Id).SequenceEqual(AttachmentIds) ||
+                actual.Length != Prepared.Count || !Prepared.Zip(actual).All(pair => pair.First.SameVersion(pair.Second)))
+                throw new InvalidOperationException("Attachment selection changed before admission.");
+            if (Voice && (!clearText || draft.Attachments.Count != actual.Length))
+                throw new InvalidOperationException("The voice draft changed before submission.");
+        }
+        var remaining = draft.Attachments.Where(item => !ids.Contains(item.Id)).ToArray();
+        if (!clearText && remaining.Length == draft.Attachments.Count) return draft;
+        return draft with
+        {
+            Revision = checked(draft.Revision + 1), Text = clearText ? "" : draft.Text,
+            TextRevision = clearText ? checked(draft.TextRevision + 1) : draft.TextRevision,
+            Attachments = remaining,
+            SyncPair = clearText && remaining.Length == 0 ? null : draft.SyncPair,
+            ExplicitSyncChoice = (!clearText || remaining.Length != 0) && draft.ExplicitSyncChoice
+        };
+    }
+}
 
 public sealed partial class SqliteConversationStore
 {
@@ -111,15 +166,9 @@ public sealed partial class SqliteConversationStore
 
     private void ConsumeComposerDraft(Microsoft.Data.Sqlite.SqliteTransaction transaction, DraftConsumption consumption)
     {
-        var draft = ReadComposerDraft(transaction,consumption.Owner);
-        bool clearText = draft.TextRevision == consumption.TextRevision && draft.Text == consumption.Text;
-        var remaining = draft.Attachments.Where(item=>!consumption.AttachmentIds.Contains(item.Id,StringComparer.Ordinal)).ToArray();
-        if (!clearText && remaining.Length==draft.Attachments.Count) return;
-        WriteComposerDraft(transaction,consumption.Owner,draft with { Revision = checked(draft.Revision+1),
-            Text = clearText ? "" : draft.Text, TextRevision = clearText ? checked(draft.TextRevision+1) : draft.TextRevision,
-            Attachments = remaining,
-            SyncPair = clearText && remaining.Length == 0 ? null : draft.SyncPair,
-            ExplicitSyncChoice = (!clearText || remaining.Length != 0) && draft.ExplicitSyncChoice });
+        var draft = ReadComposerDraft(transaction, consumption.Owner);
+        var next = consumption.Consume(draft, draftEpochs.TryGetValue(consumption.Owner, out var epoch) ? epoch : null);
+        if (!ReferenceEquals(draft, next)) WriteComposerDraft(transaction, consumption.Owner, next);
     }
 
     private void WriteComposerDraft(Microsoft.Data.Sqlite.SqliteTransaction transaction, string owner, ComposerDraft draft) =>

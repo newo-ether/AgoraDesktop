@@ -13,7 +13,7 @@ public sealed partial class SqliteConversationStore
     private readonly HashSet<string> deferredImports = new(MediaComparer);
 
     // Queue admission consumes the durable draft before the new message is persisted.
-    public void SetQueuedMedia(string conversationId, IEnumerable<JsonObjectPayload> inputs)
+    public void SetQueuedMedia(string conversationId, IEnumerable<JsonObjectPayload> inputs, DraftConsumption? admission = null)
     {
         var paths = new HashSet<string>(MediaComparer);
         bool pending = false;
@@ -24,6 +24,9 @@ public sealed partial class SqliteConversationStore
         }
         lock (gate)
         {
+            // No deletion can interleave between transferring ownership of the
+            // draft and protecting its files. A failed transaction publishes neither.
+            if (admission != null) ConsumeComposerDraft(admission);
             // Text-only queued inputs also fence lifecycle operations.
             if (!pending) queuedMedia.Remove(conversationId);
             else queuedMedia[conversationId] = paths;

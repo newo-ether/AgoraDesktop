@@ -318,7 +318,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 var frozen = runtime.FreezeComposerInput(Owner);
                 if (conversationId == null && (frozen.SyncPair ?? "") != Scope())
                     throw new SyncScopeChangedException();
-                if (frozen.Text != text || frozen.Attachments.Any(item => item.State is "failed" or "selecting"))
+                if (frozen.Epoch != current.Epoch || frozen.Text != text || frozen.Attachments.Any(item => item.State is "failed" or "selecting"))
                     throw new InvalidOperationException();
                 var receipt = await runtime.SendComposerInputAsync(frozen, Target, config, token);
                 if (receipt.Run == null && !receipt.Queued) throw new InvalidOperationException();

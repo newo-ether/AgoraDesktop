@@ -18,47 +18,51 @@ public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
     public Task<ExecutionRun?>? QueuedVoiceRun { get; internal init; }
 }
 
-public sealed partial class ConversationRuntime
+internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload, PreparedGuidance> Build,
+    Func<Task<PreparedGuidance?>>? Prepare = null, bool SkipPreparation = false)
 {
-    private static string? InputSourceKind(JsonObjectPayload input) =>
+    internal static string? InputSourceKind(JsonObjectPayload input) =>
         input.Element.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String
             ? MessageSource.Decode(source.GetString())?.Kind : null;
 
-    private sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload, PreparedGuidance> Build,
-        Func<Task<PreparedGuidance?>>? Prepare = null, bool SkipPreparation = false)
-    {
-        public string Id { get; } = Guid.NewGuid().ToString("N");
-        // Hidden while its preparation decides whether a compact run is needed, so a normal
-        // idle send never flashes through the queue UI before the run starts.
-        public bool Preparing { get; set; }
-        public VoiceAdmission? Voice { get; init; }
-        public string? SourceKind => InputSourceKind(Input);
-        public string? RemoteClientId => ClientOf(Input);
-        public bool HasSource => SourceKind is not null;
-        public bool IsAgentInput => SourceKind == MessageSource.SubagentKind;
-        public string? ChildId { get; init; }
-        public string? ResultId { get; init; }
-        public QueuedMessage Preview()
-        {
-            var input = Input.Element;
-            int count = input.TryGetProperty("images", out var images) ? images.GetArrayLength() : 0;
-            if (input.TryGetProperty("attachmentMeta", out var metadata))
-            {
-                using var document = JsonDocument.Parse(metadata.GetString()!);
-                int items = document.RootElement.GetProperty("items").GetArrayLength();
-                if (items > 0) count = items;
-            }
-            return new(Id, input.GetProperty("text").GetString() ?? "", count) { ClientId = RemoteClientId };
-        }
-    }
+    internal static string? ClientOf(JsonObjectPayload payload) =>
+        payload.Element.TryGetProperty("filoClientId", out var client) && client.ValueKind == JsonValueKind.String
+            ? client.GetString() : null;
 
+    public string Id { get; } = Guid.NewGuid().ToString("N");
+    // Hidden while its preparation decides whether a compact run is needed, so a normal
+    // idle send never flashes through the queue UI before the run starts.
+    public bool Preparing { get; set; }
+    public VoiceAdmission? Voice { get; init; }
+    public string? SourceKind => InputSourceKind(Input);
+    public string? RemoteClientId => ClientOf(Input);
+    public bool HasSource => SourceKind is not null;
+    public bool IsAgentInput => SourceKind == MessageSource.SubagentKind;
+    public string? ChildId { get; init; }
+    public string? ResultId { get; init; }
+    public QueuedMessage Preview()
+    {
+        var input = Input.Element;
+        int count = input.TryGetProperty("images", out var images) ? images.GetArrayLength() : 0;
+        if (input.TryGetProperty("attachmentMeta", out var metadata))
+        {
+            using var document = JsonDocument.Parse(metadata.GetString()!);
+            int items = document.RootElement.GetProperty("items").GetArrayLength();
+            if (items > 0) count = items;
+        }
+        return new(Id, input.GetProperty("text").GetString() ?? "", count) { ClientId = RemoteClientId };
+    }
+}
+
+public sealed partial class ConversationRuntime
+{
     // The UI sees only unclaimed manual input. Never expose a worker, path or hidden continuation.
     public event Action? QueueChanged;
-    private void SyncQueuedMedia() =>
-        store.SetQueuedMedia(ConversationId, guidance.Concat(ownedRun?.ClaimedGuidance ?? []).Select(entry => entry.Input));
-    private void NotifyQueue()
+    private void SyncQueuedMedia(DraftConsumption? draft = null) =>
+        store.SetQueuedMedia(ConversationId, guidance.Concat(ownedRun?.ClaimedGuidance ?? []).Select(entry => entry.Input), draft);
+    private void NotifyQueue(DraftConsumption? draft = null)
     {
-        SyncQueuedMedia();
+        SyncQueuedMedia(draft);
         try { QueueChanged?.Invoke(); }
         catch (Exception) { /* A detached view cannot interrupt admission or settlement. */ }
     }
@@ -69,10 +73,6 @@ public sealed partial class ConversationRuntime
     internal Task<QueuedMessage[]> ReadManualQueueAsync() => InvokeAsync(() =>
         guidance.Where(item => !item.SkipPreparation && !item.Preparing && !item.HasSource)
             .Select(item => item.Preview()).ToArray());
-
-    private static string? ClientOf(JsonObjectPayload payload) =>
-        payload.Element.TryGetProperty("filoClientId", out var client) && client.ValueKind == JsonValueKind.String
-            ? client.GetString() : null;
 
     public Task<bool> RemoveQueuedAsync(string id) => InvokeAsync(() =>
     {
@@ -107,12 +107,13 @@ public sealed partial class ConversationRuntime
     {
         ArgumentNullException.ThrowIfNull(buildRequest);
         ArgumentNullException.ThrowIfNull(worker);
-        return SendOrQueueBatchAsync(input, value => new(buildRequest(value), worker), prepare, token);
+        return SendOrQueueBatchAsync(input, (value, _) => new(buildRequest(value), worker), prepare, token);
     }
 
     internal Task<SendReceipt> SendOrQueueBatchAsync(JsonObjectPayload input,
-        Func<JsonObjectPayload, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare, CancellationToken token,
-        bool requiresExistingHistory = false, VoiceAdmission? voice = null, RemoteInputIdentity? remote = null)
+        Func<JsonObjectPayload, DraftConsumption?, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare,
+        CancellationToken token, bool requiresExistingHistory = false, VoiceAdmission? voice = null,
+        RemoteInputIdentity? remote = null, DraftConsumption? draft = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(build);
@@ -130,7 +131,7 @@ public sealed partial class ConversationRuntime
             if (remote != null)
             {
                 var graph = store.ReadSnapshot(ConversationId);
-                bool Duplicate(StoredMessage m) => m.Role == StoredMessageRole.User && ClientOf(m.Payload) == remote.ClientId;
+                bool Duplicate(StoredMessage m) => m.Role == StoredMessageRole.User && Guidance.ClientOf(m.Payload) == remote.ClientId;
                 if (remote.Existing != (graph != null) || graph?.Messages.Any(Duplicate) == true ||
                     guidance.Any(g => g.RemoteClientId == remote.ClientId) || ownedRun?.Messages.Any(Duplicate) == true ||
                     !remote.Existing && (state is not RunState.Idle || guidance.Count != 0))
@@ -142,24 +143,33 @@ public sealed partial class ConversationRuntime
             if (state is RunState.Idle && guidance.Count == 0 &&
                 (prepare is null || requiresExistingHistory && store.ReadChatHeader(ConversationId) is null))
             {
-                var (request, worker) = build(input);
+                var (request, worker) = build(input, draft);
                 ValidateGuidanceRequest(request);
                 return new SendReceipt(StartSend(request, worker, token), false);
             }
-            if (state is RunState.Idle && guidance.Count == 0 && prepare is not null)
+            bool preparing = state is RunState.Idle && guidance.Count == 0 && prepare is not null;
+            if (!preparing)
             {
-                var pending = new Guidance(input, build, prepare) { Preparing = true, Voice = voice };
-                guidance.Add(pending); SyncQueuedMedia();
-                DrainGuidance();
-                return new SendReceipt(null, true) { QueueId = pending.Id, QueuedVoiceRun = voice?.Claim.Task };
+                var identity = new RunEffectIdentity(ConversationId, NextOwnerToken(), Guid.NewGuid().ToString("N"), 0,
+                    "guidance-" + Guid.NewGuid().ToString("N"));
+                var decision = Apply(new ConversationCommand.SendRequested(identity, hasPendingGuidance: guidance.Count != 0));
+                if (decision.Rejection is not null || !decision.Effects.Any(e => e is RunEffect.AcceptGuidance or
+                    RunEffect.AwaitRunRelease or RunEffect.DrainGuidanceFirst)) return new SendReceipt(null, false);
             }
-            var identity = new RunEffectIdentity(ConversationId, NextOwnerToken(), Guid.NewGuid().ToString("N"), 0,
-                "guidance-" + Guid.NewGuid().ToString("N"));
-            var decision = Apply(new ConversationCommand.SendRequested(identity, hasPendingGuidance: guidance.Count != 0));
-            if (decision.Rejection is not null || !decision.Effects.Any(e => e is RunEffect.AcceptGuidance or
-                RunEffect.AwaitRunRelease or RunEffect.DrainGuidanceFirst)) return new SendReceipt(null, false);
-            var queued = new Guidance(input, build, prepare) { Voice = voice };
-            guidance.Add(queued); NotifyQueue();
+            // Queue acceptance transfers the draft once. Building the eventual
+            // merged request must never consume whatever the editor now owns.
+            var queued = new Guidance(input, batch => build(batch, null), prepare) { Preparing = preparing, Voice = voice };
+            guidance.Add(queued);
+            try
+            {
+                if (preparing) SyncQueuedMedia(draft);
+                else NotifyQueue(draft);
+            }
+            catch
+            {
+                guidance.Remove(queued);
+                throw;
+            }
             if (state is RunState.Idle) DrainGuidance();
             return new SendReceipt(null, true) { QueueId = queued.Id, QueuedVoiceRun = voice?.Claim.Task };
         }, token);

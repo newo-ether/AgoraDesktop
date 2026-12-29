@@ -10,10 +10,12 @@ internal sealed partial class WindowTests
 {
     private async Task VoiceBarAsync()
     {
-        var snapshot = new MainWindow.VoiceSendDraft("owner", "draft", ["a"]);
-        DraftAttachment photo = new("a", "file.png", "", null, "ready");
+        DraftAttachment photo = new("a", "file.png", "stage", "image", "ready");
+        var snapshot = new MainWindow.VoiceSendDraft("owner", "draft", [photo]);
         Check(snapshot.Matches("owner", "draft", [photo]) && !snapshot.Matches("owner", "draft!", [photo]) &&
             !snapshot.Matches("owner", "draft", [photo, photo with { Id = "b" }]) &&
+            !snapshot.Matches("owner", "draft", [photo with { StagedPath = "other" }]) &&
+            !snapshot.Matches("owner", "draft", [photo with { Path = "other" }]) &&
             !snapshot.Matches("other", "draft", [photo]), "Dictation authorizes the clicked draft and selection only");
         var host = Find<VoiceMorphHost>("VoiceMorph");
         var composer = Find<Border>("ComposerCard");

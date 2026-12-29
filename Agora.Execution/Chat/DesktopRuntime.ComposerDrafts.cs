@@ -6,7 +6,10 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 public sealed record PreparedDraftImage(string Path, string FileName, int Width, int Height);
-public sealed record FrozenComposerInput(string Owner, long TextRevision, string Text, IReadOnlyList<DraftAttachment> Attachments, string? SyncPair = null);
+public sealed record FrozenComposerInput(string Owner, long TextRevision, string Text, IReadOnlyList<DraftAttachment> Attachments, string? SyncPair = null)
+{
+    internal long? Epoch { get; init; }
+}
 
 public sealed partial class DesktopRuntime
 {
@@ -136,12 +139,17 @@ public sealed partial class DesktopRuntime
     }
     public FrozenComposerInput FreezeComposerInput(string owner)
     {
+        long epoch = Store.CaptureDraftEpoch(owner);
         var draft = ReadComposerDraft(owner);
-        return new(owner,draft.TextRevision,draft.Text,Array.AsReadOnly(draft.Attachments.ToArray()), draft.SyncPair);
+        if (epoch != Store.CaptureDraftEpoch(owner)) throw new InvalidOperationException("Composer owner changed.");
+        return new(owner, draft.TextRevision, draft.Text, draft.Attachments, draft.SyncPair) { Epoch = epoch };
     }
     public async Task<SendReceipt> SendComposerInputAsync(FrozenComposerInput frozen,string conversationId,OpenAiChatConfiguration configuration,
         CancellationToken token = default, Action? submitting = null, VoiceTurnInput? voice = null)
     {
+        token.ThrowIfCancellationRequested();
+        long epoch = Store.CaptureDraftEpoch(frozen.Owner);
+        if (frozen.Epoch != null && frozen.Epoch != epoch) throw new InvalidOperationException("Composer owner changed.");
         var linked = frozen.Attachments.Where(item => item.AsFile).ToArray();
         if (linked.Length != 0 && (configuration.ToolsDisabled || !CanLinkAttachments(conversationId)))
         {
@@ -149,13 +157,11 @@ public sealed partial class DesktopRuntime
             if (imagePreparer is null && linked.Any(item => item.Type == "image"))
                 throw new InvalidOperationException("Image import is not configured.");
             var ids = linked.Select(item => item.Id).ToHashSet();
-            long epoch = Store.CaptureDraftEpoch(frozen.Owner);
             var fallback = Store.TryUpdateComposerDraft(frozen.Owner, epoch, draft =>
             {
                 foreach (var item in linked)
                 {
-                    if (!draft.Attachments.Any(current => current.Id == item.Id &&
-                        current.StagedPath == item.StagedPath && current.Type == item.Type))
+                    if (!draft.Attachments.Any(item.SameVersion))
                         throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
                     if (!SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(Paths.Root, "media")))
                         throw new InvalidOperationException("Attachment file unavailable.");
@@ -166,6 +172,9 @@ public sealed partial class DesktopRuntime
                         ? item with { AsFile = false, Path = null, State = "processing" } : item).ToArray()
                 };
             }) ?? throw new InvalidOperationException("Composer owner changed.");
+            // Follow only the fallback that this send initiated.
+            frozen = frozen with { Attachments = frozen.Attachments.Select(item => item.AsFile
+                ? fallback.Attachments.Single(value => value.Id == item.Id) : item).ToArray() };
             NotifyDraft(frozen.Owner);
             foreach (var item in fallback.Attachments.Where(item => ids.Contains(item.Id) && item.State == "processing"))
                 StartDraftImage(frozen.Owner, item, epoch);
@@ -174,14 +183,15 @@ public sealed partial class DesktopRuntime
         Task[] imports; lock(draftImportsGate) imports=frozen.Attachments.Where(item=>draftImports.ContainsKey(item.Id)).Select(item=>draftImports[item.Id]).ToArray();
         await Task.WhenAll(imports).WaitAsync(token).ConfigureAwait(false);
         var current = ReadComposerDraft(frozen.Owner);
-        // Admission consumes every frozen attachment ID. A partial send would discard the
+        if (epoch != Store.CaptureDraftEpoch(frozen.Owner)) throw new InvalidOperationException("Composer owner changed.");
+        // Admission consumes every frozen attachment. A partial send would discard the
         // failed attachment, and a stale snapshot could resend one the user removed.
         var ready = frozen.Attachments.Select(item =>
         {
             var prepared = current.Attachments.SingleOrDefault(value => value.Id == item.Id);
             if (prepared?.State == "selecting")
                 throw new InvalidOperationException("Finish media selection before Send.");
-            if (prepared is not { State: "ready", Path: not null })
+            if (prepared is not { State: "ready", Path: not null } || !item.AcceptsPreparation(prepared))
                 throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
             return prepared;
         }).ToArray();
@@ -190,9 +200,8 @@ public sealed partial class DesktopRuntime
         {
             if (string.IsNullOrWhiteSpace(voice.Transcript) || !string.IsNullOrWhiteSpace(frozen.Text))
                 throw new InvalidOperationException("Expected a voice turn and an empty text draft.");
-            var snapshot = FreezeComposerInput(frozen.Owner);
-            if (snapshot.TextRevision != frozen.TextRevision || snapshot.Text != frozen.Text ||
-                !snapshot.Attachments.Select(a => a.Id).SequenceEqual(frozen.Attachments.Select(a => a.Id)))
+            if (current.TextRevision != frozen.TextRevision || current.Text != frozen.Text ||
+                !DraftAttachment.MatchesSelection(ready, current.Attachments))
                 throw new InvalidOperationException("The voice draft changed before submission.");
         }
         var admission = voice is null ? null : new VoiceAdmission();
@@ -211,16 +220,13 @@ public sealed partial class DesktopRuntime
                 ["attachmentMeta"] = new JsonObject { ["items"] = metadata }.ToJsonString() }.ToJsonString());
             UserInputPayload.Validate(input);
             var consume = new DraftConsumption(frozen.Owner, frozen.TextRevision, frozen.Text,
-                frozen.Attachments.Select(item => item.Id).ToArray(), frozen.SyncPair);
+                ready.Select(item => item.Id).ToArray(), frozen.SyncPair)
+                { Epoch = epoch, Prepared = ready, Voice = voice != null };
             token.ThrowIfCancellationRequested();
             submitting?.Invoke();
             var receipt = await SendChatInputAsync(conversationId, input, configuration, consume, CancellationToken.None, admission)
                 .ConfigureAwait(false);
-            if (receipt.Queued)
-            {
-                handedOff = true;
-                Store.ConsumeComposerDraft(consume);
-            }
+            if (receipt.Queued) handedOff = true;
             else if (receipt.Run is not null)
             {
                 handedOff = await receipt.Run.Acceptance.ConfigureAwait(false);

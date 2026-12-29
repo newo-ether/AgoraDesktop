@@ -70,15 +70,21 @@ public sealed class ComposerSession
         return true;
     }
 
-    public Task<FrozenComposerInput> FreezeAsync() => Current
-        ? runtime.DraftWriter.FreezeAsync(Owner, Epoch)
-        : throw new InvalidOperationException("Composer owner changed.");
+    public async Task<FrozenComposerInput> FreezeAsync()
+    {
+        if (!Current) throw new InvalidOperationException("Composer owner changed.");
+        var selected = Draft.Attachments;
+        var frozen = await runtime.DraftWriter.FreezeAsync(Owner, Epoch);
+        if (!DraftAttachment.MatchesSelection(selected, frozen.Attachments))
+            throw new InvalidOperationException("Attachment selection changed before submission.");
+        return frozen;
+    }
 
     public Task<SendReceipt> SubmitAsync(FrozenComposerInput input, string conversation,
         OpenAiChatConfiguration configuration, CancellationToken token, Action committing,
         VoiceTurnInput? voice = null, string? voicePair = null)
     {
-        if (!Current || input.Owner != Owner || !NewChat && Owner != conversation)
+        if (!Current || input.Owner != Owner || input.Epoch != Epoch || !NewChat && Owner != conversation)
             throw new InvalidOperationException("Composer owner changed.");
         if (voice != null && NewChat && input.SyncPair == null && !string.IsNullOrEmpty(voicePair))
         {
@@ -98,7 +104,7 @@ public sealed class ComposerSession
         if (!Current) return null;
         if (!NewChat) return Owner;
         while (Current && runtime.DraftWriter.PendingText(Owner, Epoch) != null)
-            await FreezeAsync();
+            await runtime.DraftWriter.FreezeAsync(Owner, Epoch);
         if (!Current) return null;
         runtime.MoveComposerDraft(Owner, conversation);
         return conversation;

@@ -112,7 +112,7 @@ public sealed class ComposerTextWriter
                     if (failures.TryGetValue(owner, out var error)) throw new IOException("Draft save failed.", error);
                 var draft = store.ReadComposerDraft(owner);
                 if (store.CaptureDraftEpoch(owner) != epoch) throw new InvalidOperationException("Conversation deleted.");
-                return new FrozenComposerInput(owner, draft.TextRevision, draft.Text, draft.Attachments, draft.SyncPair);
+                return new FrozenComposerInput(owner, draft.TextRevision, draft.Text, draft.Attachments, draft.SyncPair) { Epoch = epoch };
             });
             // A rejected freeze must not fault the queue for the next editor.
             tail = ObserveFreezeAsync(result);

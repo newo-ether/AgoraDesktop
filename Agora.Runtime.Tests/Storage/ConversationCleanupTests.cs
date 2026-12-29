@@ -240,6 +240,22 @@ public sealed class ConversationCleanupTests
     }
 
     [Fact]
+    public async Task FrozenInputCannotTargetAReimportedChatWithIdenticalDraftData()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var chat = await Import(runtime);
+        runtime.WriteComposerText(chat.Id, "original");
+        var frozen = runtime.FreezeComposerInput(chat.Id);
+        await runtime.DeleteConversationTreeAsync(chat);
+        Assert.Equal(chat.Id, (await Import(runtime)).Id);
+        var next = runtime.WriteComposerText(chat.Id, "original");
+        Assert.Equal(next.TextRevision, frozen.TextRevision);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.SendComposerInputAsync(frozen, chat.Id,
+            new(new Uri("http://127.0.0.1:1"), "model"), Token, () => Assert.Fail("Superseded owner reached admission.")));
+        Assert.Equal("original", runtime.ReadComposerDraft(chat.Id).Text);
+    }
+
+    [Fact]
     public async Task FailedDeleteLeavesMediaAndDraftEpochIntact()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());

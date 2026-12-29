@@ -70,6 +70,15 @@ internal sealed partial class WindowTests
         await UntilAsync(() => runtime.ReadComposerDraft("new-chat").Attachments is
             [{ Type: "image", State: "ready", FileName: "Image.png" }] && strip.Children.Count == 1,
             "a bitmap without a path becomes a single PNG");
+        var retired = strip.Children[0];
+        var staleRemove = retired.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RemoveComposerAttachment");
+        var before = runtime.ReadComposerDraft("new-chat");
+        window.StartNewChat();
+        await UntilAsync(() => strip.Children.Count == 1 && strip.Children[0] != retired &&
+            strip.Children[0].Bounds.Height > 0, "new-chat remount owns new attachment actions");
+        staleRemove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(runtime.ReadComposerDraft("new-chat").Revision == before.Revision,
+            "retired remove cannot mutate the same draft after remount");
         Click("RemoveComposerAttachment");
         await UntilAsync(() => strip.Children.Count == 0, "remove bitmap");
         Check(File.Exists(png) && File.Exists(txt) && provider.Requests == 0,

@@ -102,21 +102,21 @@ public partial class MainWindow
 
     private VoiceDraft? SnapshotVoiceDraft() =>
         string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && !QueueHost.HasItems
-            ? new(ComposerHost.Session.Owner, ComposerHost.Session.Epoch, ComposerHost.Session.Draft.Attachments.Select(a => a.Id).ToArray(),
+            ? new(ComposerHost.Session, ComposerHost.Session.Draft.Attachments.ToArray(),
                 ComposerHost.Session.Owner == "new-chat" ? ComposerHost.Session.Policy.Choice(ComposerHost.Session.Draft) : "", _presentedModel)
             : null;
 
     private bool VoiceDraftMatches(VoiceCall call, VoiceDraft draft, CancellationToken token) =>
         !token.IsCancellationRequested && _voiceCall == call && !call.Muted && !_windowClosed && !_closingRuntime &&
-        ComposerHost.Session.Owner == draft.Owner && ComposerHost.Session.Epoch == draft.Epoch && _presentedModel == draft.Model &&
+        ComposerHost.Session == draft.Editor && draft.Editor.Current && _presentedModel == draft.Model &&
         !ConversationSwitching && !_selectingModel && !_loadingConversation && _configuration != null &&
         !QueueHost.HasItems && string.IsNullOrWhiteSpace(DraftInput.Text) &&
         (ComposerHost.Session.Owner != "new-chat" || ComposerHost.Session.Policy.Choice(ComposerHost.Session.Draft) == draft.Pair) &&
-        draft.Attachments.SequenceEqual(ComposerHost.Session.Draft.Attachments.Select(a => a.Id));
+        DraftAttachment.MatchesSelection(draft.Attachments, draft.Editor.Draft.Attachments);
 
     private bool VoiceDraftMatches(SpokenSubmission spoken, FrozenComposerInput frozen) =>
         VoiceDraftMatches(spoken.Call, spoken.Draft, spoken.Token) && string.IsNullOrWhiteSpace(frozen.Text) &&
-        spoken.Draft.Attachments.SequenceEqual(frozen.Attachments.Select(a => a.Id)) &&
+        DraftAttachment.MatchesSelection(spoken.Draft.Attachments, frozen.Attachments) &&
         (frozen.SyncPair == null || spoken.Draft.Pair == frozen.SyncPair);
 
     private async Task VoiceTurnAsync(VoiceCall call, VoiceDraft draft, string transcript, bool interrupted, CancellationToken token)

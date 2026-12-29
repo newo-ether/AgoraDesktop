@@ -1,10 +1,11 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Agora.Execution;
+using Agora.Storage;
 
 namespace AgoraDesktop;
 
-internal sealed record VoiceDraft(string Owner, long Epoch, string[] Attachments, string Pair, string? Model);
+internal sealed record VoiceDraft(ComposerSession Editor, DraftAttachment[] Attachments, string Pair, string? Model);
 internal sealed record SpokenSubmission(VoiceCall Call, VoiceDraft Draft, VoiceTurnInput Input, CancellationToken Token);
 
 internal sealed class VoiceCall(VoiceProfile input, VoiceProfile output, VoiceCallPreferences preferences)

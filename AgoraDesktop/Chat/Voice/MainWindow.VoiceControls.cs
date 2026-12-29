@@ -59,10 +59,10 @@ public partial class MainWindow
     private volatile bool _voiceFinishRequested;
     private VoiceSendDraft? _voiceSendDraft;
 
-    internal sealed record VoiceSendDraft(string Owner, string Text, string[] AttachmentIds, string? Model = null)
+    internal sealed record VoiceSendDraft(string Owner, string Text, DraftAttachment[] Attachments, string? Model = null)
     {
         public bool Matches(string owner, string? text, System.Collections.Generic.IReadOnlyList<DraftAttachment> attachments) =>
-            Owner == owner && Text == (text ?? "") && AttachmentIds.SequenceEqual(attachments.Select(item => item.Id));
+            Owner == owner && Text == (text ?? "") && DraftAttachment.MatchesSelection(Attachments, attachments);
     }
 
     private void InitializeVoiceControls()
@@ -353,7 +353,7 @@ public partial class MainWindow
             if (!_voiceTranscribing && !_voiceFinishRequested)
             {
                 // The click authorizes only the draft and ordered selection visible at that moment.
-                _voiceSendDraft = new(ComposerHost.Session.Owner, DraftInput.Text ?? "", ComposerHost.Session.Draft.Attachments.Select(item => item.Id).ToArray(), _presentedModel);
+                _voiceSendDraft = new(ComposerHost.Session.Owner, DraftInput.Text ?? "", ComposerHost.Session.Draft.Attachments.ToArray(), _presentedModel);
                 _voiceFinishRequested = _voiceSendPending = true;
             }
             return true;
@@ -391,6 +391,7 @@ public partial class MainWindow
         using var source = _voiceCapture = new CancellationTokenSource();
         var token = source.Token;
         long epoch = _selectionEpoch;
+        var editor = ComposerHost.Session;
         VoiceSendDraft? authorized = null;
         if (_voiceTimer is not null) _voiceTimer.Text = "0:00";
         UpdateCommands();
@@ -419,7 +420,7 @@ public partial class MainWindow
             UpdateCommands();
             var transcript = (await Task.Run(() => CallAudio.RecognizeAsync(_runtime, profile, VoiceAudio.Wave(pcm.ToArray()), token), token)).Trim();
             token.ThrowIfCancellationRequested();
-            if (epoch != _selectionEpoch || _windowClosed) return;
+            if (epoch != _selectionEpoch || _windowClosed || !editor.Current) return;
             if (!VoiceTurnDetector.IsSpeech(transcript)) { Notice(Get("No speech recognized")); return; }
             string value = DraftInput.Text ?? "";
             int at = Math.Min(DraftInput.SelectionStart, DraftInput.SelectionEnd);
