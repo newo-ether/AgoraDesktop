@@ -41,8 +41,10 @@ public partial class MainWindow
             .Where(s => !string.IsNullOrWhiteSpace(s)));
     }
 
-    private void RenderManagedGroups(StackPanel panel, PeerSyncService service, string pair, IReadOnlyList<SyncItem> items)
+    private void RenderManagedGroups(StackPanel panel, PeerSyncService service, string pair, IReadOnlyList<SyncItem> items,
+        PeerSettingsPresentation view)
     {
+        bool Current() => IsPeerPage(view) && _peer == service && _runtime.Store.NewChatSync.Pair == pair;
         panel.Children.Clear();
         Add("Recovered Changes", RoundedIcons.History, x => x.Recovery);
         Add("Conflicting Titles", RoundedIcons.Edit, x => x.OtherTitle != null && !x.Evicted && x.Deleted == 0);
@@ -58,7 +60,7 @@ public partial class MainWindow
             {
                 var row = Page.Row("PeerManaged" + item.Id, PeerTitle(item),
                     ManagedSummary(item, service), icon,
-                    async () => await ShowManagedItemAsync(service, pair, item), iconColor: "Muted");
+                    async () => { if (Current()) await ShowManagedItemAsync(service, pair, item); }, iconColor: "Muted");
                 row.IsHitTestVisible = row.Focusable = item.Id.Length > 0 && !item.Purged;
                 return row;
             }).ToArray();
@@ -75,17 +77,22 @@ public partial class MainWindow
                 group.Children.Insert(0, new DockPanel { Children = { empty, header } });
                 empty.Click += async (_, _) =>
                 {
-                    if (_peer != service || _runtime.Store.NewChatSync.Pair != pair) return;
+                    if (!Current()) return;
                     string warning = Get("Permanently delete these chats on both devices? Offline devices will update when they reconnect.");
                     if (!await ConfirmDestructiveActionAsync("Delete Permanently?",
                             Get("Shared Trash") + " · " + snapshot.Length + "\n\n" + warning + "\n\n" + AffectedDevices,
-                            "Empty Trash", "Cancel") || _peer != service) return;
+                            "Empty Trash", "Cancel") || !Current()) return;
                     try
                     {
                         await service.EmptyTrashAsync(pair, snapshot);
                         await ReloadAsync();
                     }
-                    catch (Exception) { Notice(Get("Storage unavailable")); _refreshSharedChats?.Invoke(); }
+                    catch (Exception)
+                    {
+                        if (!Current()) return;
+                        Notice(Get("Storage unavailable"));
+                        view.RefreshChats?.Invoke();
+                    }
                 };
             }
             panel.Children.Add(group);

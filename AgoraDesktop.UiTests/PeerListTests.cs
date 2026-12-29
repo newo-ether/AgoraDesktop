@@ -283,6 +283,14 @@ internal sealed partial class WindowTests
             "Empty trash removes its section without a deleted placeholder while offline");
         Check(provider.Requests == 0, "Sync list made no model requests");
         await WebUiPasswordAsync(narrow);
+        filter.Text = "detached filter";
+        await UntilAsync(() => !Find<DesktopSettingsNavigation>("SettingsNavigation").IsTransitioning, "WebUI page settled");
+        if (narrow) Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>(nav) is { IsEffectivelyVisible: true }, "Return to device sync navigation");
+        Click(nav);
+        await UntilAsync(() => Lookup<TextBox>("PeerFilter") is { IsLoaded: true }, "Reopened sync filter");
+        Check(string.IsNullOrEmpty(Find<TextBox>("PeerFilter").Text), "Detached search cannot change the reopened sync page");
+        await UntilAsync(() => Lookup<Button>("PeerShare0") is { IsLoaded: true }, "Reopened sync catalog populated");
 
         void CheckChatIcon(string name)
         {

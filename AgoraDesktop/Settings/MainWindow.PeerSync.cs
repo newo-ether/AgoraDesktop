@@ -29,13 +29,10 @@ public partial class MainWindow
     private PeerSyncService? _peer;
     private bool _peerRestoring;
     private string? _peerHost;
-    private string _peerFilter = "";
-    private string? _peerSharedOnlyPair;
-    private int _peerPageVersion;
-    private Action? _refreshSharedChats;
-    private Action? _refreshPeerLabels;
-    private (bool, bool, string?, string?)? _peerStage;
-    private TextBlock? _peerStatus;
+    private PeerSettingsPresentation? _peerPage;
+
+    private bool IsPeerPage(PeerSettingsPresentation view) =>
+        _peerPage == view && !_windowClosed && !_closingRuntime;
 
     private async Task RestorePeerSyncAsync()
     {
@@ -59,24 +56,20 @@ public partial class MainWindow
 
     private void DisposePeerSync()
     {
+        ClearPeerSettings();
         if (_peer is not { } service) return;
         _peer = null;
         _runtime.BrowserSync = null;
         service.Changed -= PeerStatusChanged;
         service.HistoryChanged -= PeerHistoryChanged;
         service.Dispose();
-        ClearPeerSettings();
     }
 
     private void ClearPeerSettings()
     {
-        _peerPageVersion++;
-        _peerStage = null;
-        _peerStatus = null;
-        _refreshSharedChats = null;
-        _refreshPeerLabels = null;
-        _peerFilter = "";
-        _peerSharedOnlyPair = null;
+        var old = _peerPage;
+        _peerPage = null;
+        old?.Dispose();
     }
 
     private void PeerHistoryChanged()
@@ -84,7 +77,7 @@ public partial class MainWindow
         OnStoreChanged("");
         Dispatcher.UIThread.Post(() =>
         {
-            if (_settingsDestination == "sync") _refreshSharedChats?.Invoke();
+            if (_settingsDestination == "sync") _peerPage?.RefreshChats?.Invoke();
         });
     }
 
@@ -93,16 +86,16 @@ public partial class MainWindow
         if (_windowClosed || _closingRuntime) return;
         UpdateDrawerSyncLabels();
         if (_peer is not { } service || _settingsDestination != "sync" || _settingsPage is not { } page) return;
-        if (_peerStage != (service.Paired, service.Enabled, service.Invitation, service.Comparison))
+        if (_peerPage is not { } view || view.Stage != (service.Paired, service.Enabled, service.Invitation, service.Comparison))
             RenderPeerSync(page);
         else
         {
-            if (_peerStatus != null)
+            if (view.Status != null)
             {
-                _peerStatus.Text = PeerStatusText(service.Status);
-                TintPeerLabel(_peerStatus, service.Status);
+                view.Status.Text = PeerStatusText(service.Status);
+                TintPeerLabel(view.Status, service.Status);
             }
-            _refreshPeerLabels?.Invoke();
+            view.RefreshLabels?.Invoke();
         }
     });
 
@@ -138,10 +131,10 @@ public partial class MainWindow
 
     private void RenderPeerSync(Page page)
     {
-        int version = ++_peerPageVersion;
+        var view = new PeerSettingsPresentation(_peerPage);
+        ClearPeerSettings();
+        _peerPage = view;
         page.Body.Children.Clear();
-        _refreshSharedChats = null;
-        _refreshPeerLabels = null;
         if (_peer is not { } service)
         {
             page.Body.Children.Add(Page.Information("SyncUnavailable", Get("Device Sync"),
@@ -151,25 +144,25 @@ public partial class MainWindow
 
         var invitation = service.Invitation;
         var comparison = service.Comparison;
-        _peerStage = (service.Paired, service.Enabled, invitation, comparison);
+        view.Stage = (service.Paired, service.Enabled, invitation, comparison);
         var controls = new List<Control>();
         if (!service.Paired)
         {
             var info = Page.Information("PeerStatus", Environment.MachineName, PeerStatusText(service.Status), SettingsSymbols.SyncDesktop);
-            _peerStatus = info.Child?.GetVisualDescendants().OfType<TextBlock>()
+            view.Status = info.Child?.GetVisualDescendants().OfType<TextBlock>()
                 .FirstOrDefault(text => text.Name == "PeerStatusDescription");
             page.Body.Children.Add(Page.Group("Devices", info));
         }
         async Task Change(Func<Task> run)
         {
-            if (version != _peerPageVersion) return;
+            if (!IsPeerPage(view)) return;
             try { await run(); }
             catch (Agora.Storage.SyncRetentionException)
             {
                 Notice(Get("Save recovered changes and empty Shared Trash before forgetting this device."));
             }
             catch (Exception) { Notice(Get("Connection failed")); }
-            if (version == _peerPageVersion && _settingsPage == page) RenderPeerSync(page);
+            if (IsPeerPage(view) && _settingsPage == page) RenderPeerSync(page);
         }
 
         if (service.IdentityUnavailable)
@@ -202,8 +195,8 @@ public partial class MainWindow
                     if (service.Enabled) service.Stop();
                     else await service.ResumeAsync();
                 }), translate: false, action: forget);
-            _peerStatus = PeerSummary(enabled);
-            if (_peerStatus != null) TintPeerLabel(_peerStatus, service.Status);
+            view.Status = PeerSummary(enabled);
+            if (view.Status != null) TintPeerLabel(view.Status, service.Status);
             controls.Add(enabled);
         }
         else if (comparison != null)
@@ -231,7 +224,7 @@ public partial class MainWindow
             controls.Add(Page.Row("PeerCopy", Get("Copy Invitation"), Get("Expires in two minutes."),
                 RoundedIcons.ContentCopy, async () =>
                 {
-                    if (service.Invitation != invitation || Clipboard == null) return;
+                    if (!IsPeerPage(view) || service.Invitation != invitation || Clipboard == null) return;
                     try { await Clipboard.SetTextAsync(invitation); Notice(Get("Copied")); }
                     catch (Exception) { Notice(Get("Storage unavailable")); }
                 }));
@@ -243,11 +236,12 @@ public partial class MainWindow
             var address = Fields.Input("PeerAddress", _peerHost ?? (string.IsNullOrEmpty(service.Address)
                 ? FirstLanAddress() : service.Address));
             address.MaxLength = 15;
-            address.TextChanged += (_, _) => _peerHost = address.Text;
+            address.TextChanged += (_, _) => { if (IsPeerPage(view)) _peerHost = address.Text; };
             controls.Add(Fields.FieldGroup("PeerInterface", ProxyIcons.Lan, Fields.LabeledInput("Local IPv4 Address", address)));
             controls.Add(Page.Row("PeerInvite", Get("Pair Device"), Get("Use the same private network on both devices."),
                 RoundedIcons.Link, async () =>
                 {
+                    if (!IsPeerPage(view)) return;
                     _peerHost = address.Text?.Trim() ?? "";
                     if (!ValidAddress(_peerHost)) { Notice(Get("Connection failed")); return; }
                     await Change(() => service.InviteAsync(_peerHost));
@@ -265,7 +259,7 @@ public partial class MainWindow
                     "Automatically sync new chats created on this device", SettingsSymbols.SyncDesktop,
                     () => service.SyncNewChats, async () =>
                     {
-                        if (version != _peerPageVersion) return;
+                        if (!IsPeerPage(view)) return;
                         try { await service.SetSyncNewChatsAsync(!service.SyncNewChats); }
                         catch (Exception) { Notice(Get("Storage unavailable")); }
                     })));
@@ -302,7 +296,7 @@ public partial class MainWindow
                         await Activate(true, explicitReview: true);
                     };
                     row.Click += async (_, _) => await Activate(true);
-                    bool Current() => version == _peerPageVersion && row.IsLoaded && !_windowClosed;
+                    bool Current() => IsPeerPage(view) && row.IsLoaded && pair == _runtime.Store.NewChatSync.Pair;
                     async Task RefreshStatus()
                     {
                         int request = ++revision;
@@ -325,16 +319,7 @@ public partial class MainWindow
                                 _ => "Storage unavailable"
                             });
                     }
-                    int subscription = 0;
-                    row.Loaded += async (_, _) =>
-                    {
-                        int active = ++subscription;
-                        while (active == subscription && Current())
-                        {
-                            if (!busy) await RefreshStatus();
-                            await Task.Delay(3000);
-                        }
-                    };
+                    view.ObserveLibrary(row, Current, () => busy ? Task.CompletedTask : RefreshStatus());
                     MaterialControls.BindSwitch(toggle, () => selected, () => Activate(false));
                     rows.Add(category);
 
@@ -346,7 +331,7 @@ public partial class MainWindow
                         try
                         {
                             await RefreshStatus();
-                            if (!Current() || pair != _runtime.Store.NewChatSync.Pair) return;
+                            if (!Current()) return;
                             if (reviewing || allowReview && pending)
                             {
                                 var review = await Task.Run(() => libraries.Review(pair, kind));
@@ -365,7 +350,7 @@ public partial class MainWindow
                                     + "\n\n" + Get("Sync resumes automatically whenever both switches are on.");
                             }
                             if (Current() && await ConfirmDestructiveActionAsync(label, message, selected ? "Stop Sync" : "Share", "Cancel")
-                                && Current() && pair == _runtime.Store.NewChatSync.Pair)
+                                && Current())
                                 await Task.Run(() => libraries.Set(pair, kind, !selected));
                         }
                         catch (Exception) { if (Current()) Notice(Get("Storage unavailable")); }
@@ -380,12 +365,12 @@ public partial class MainWindow
                     {
                         LibraryReview? review = first;
                         bool stale = false;
-                        while (review != null && Current() && pair == _runtime.Store.NewChatSync.Pair)
+                        while (review != null && Current())
                         {
                             var dialog = new LibraryReviewDialog(review, kind, label, $"Android · {service.PhoneTag}",
                                 ReducedMotion, stale);
                             var result = await OpenPageDialogAsync(dialog, dialog);
-                            if (result == null || !Current() || pair != _runtime.Store.NewChatSync.Pair) return;
+                            if (result == null || !Current()) return;
                             stale = false;
                             if (result == "save" && dialog.Choice is { } choice)
                             {
@@ -400,7 +385,7 @@ public partial class MainWindow
                 }
                 page.Body.Children.Add(Page.Group("Libraries", rows.ToArray()));
             }
-            RenderPeerChatList(page, service, version);
+            RenderPeerChatList(page, service, view);
         }
     }
 
@@ -501,11 +486,11 @@ public partial class MainWindow
         TintPeerLabel(label, status);
     }
 
-    private void RenderPeerChatList(Page page, PeerSyncService service, int version)
+    private void RenderPeerChatList(Page page, PeerSyncService service, PeerSettingsPresentation view)
     {
         var managed = new StackPanel { Spacing = 24, IsVisible = false };
         page.Body.Children.Add(managed);
-        var search = new MaterialSearchField("PeerFilter", _peerFilter, "Search conversations...", true, "Clear search");
+        var search = new MaterialSearchField("PeerFilter", view.Filter, "Search conversations...", true, "Clear search");
         AutomationProperties.SetName(search.Input, Get("Search"));
         var list = new WebDrawerList { Name = "PeerChatList", PlacementEnabled = !ReducedMotion };
         var group = Page.Group("Conversations", search, list);
@@ -515,7 +500,7 @@ public partial class MainWindow
         Agora.Storage.StoredConversation[]? chats = null;
         var busy = new HashSet<string>();
         int generation = 0;
-        bool sharedOnly = pair != null && _peerSharedOnlyPair == pair;
+        bool sharedOnly = pair != null && view.SharedOnlyPair == pair;
         var filter = new MaterialSelectionPill(Get("Shared only"), ReducedMotion)
         {
             Name = "PeerSharedOnly", IsEnabled = false, MinHeight = 34,
@@ -524,9 +509,9 @@ public partial class MainWindow
         filter.SetSelected(sharedOnly);
         filter.Click += (_, _) =>
         {
-            if (version != _peerPageVersion || chats == null) return;
+            if (!IsPeerPage(view) || chats == null) return;
             sharedOnly = !sharedOnly;
-            _peerSharedOnlyPair = sharedOnly ? pair : null;
+            view.SharedOnlyPair = sharedOnly ? pair : null;
             filter.SetSelected(sharedOnly);
             filter.IsEnabled = sharedOnly || chats.Any(c => shared.Contains(c.Id));
             Draw();
@@ -542,15 +527,18 @@ public partial class MainWindow
         string Status(string id) => shared.Contains(id) ? PeerStateLabel(service.Details(id)) : "On this device";
         async Task Refresh()
         {
+            if (!IsPeerPage(view)) return;
             int current = ++generation;
+            bool Latest() => IsPeerPage(view) && current == generation && _runtime.Store.NewChatSync.Pair == pair;
             try
             {
                 if (pair == null || _runtime.Store.NewChatSync.Pair != pair) return;
                 var result = await Task.Run(() => (Ids: service.Shared().Keys.ToHashSet(),
                     Chats: _runtime.ReadChatCatalog(creationOrder: true)));
+                if (!Latest()) return;
                 var records = await service.ManagedChatsAsync(pair);
-                if (_peerPageVersion != version || current != generation || _runtime.Store.NewChatSync.Pair != pair) return;
-                RenderManagedGroups(managed, service, pair, records);
+                if (!Latest()) return;
+                RenderManagedGroups(managed, service, pair, records, view);
                 shared = result.Ids;
                 chats = result.Chats.Where(c => Agora.Storage.SqliteConversationStore.AgentParent(c) == null)
                     .OrderByDescending(c => c.LastUpdated).ToArray();
@@ -559,12 +547,12 @@ public partial class MainWindow
                 filter.IsEnabled = count != 0 || sharedOnly;
                 Draw();
             }
-            catch (Exception) { if (_peerPageVersion == version) Notice(Get("Storage unavailable")); }
+            catch (Exception) { if (Latest()) Notice(Get("Storage unavailable")); }
         }
         void Draw()
         {
-            if (chats == null) return;
-            var query = _peerFilter.Trim();
+            if (!IsPeerPage(view) || chats == null) return;
+            var query = view.Filter.Trim();
             var items = chats.Where(c => (!sharedOnly || shared.Contains(c.Id)) &&
                 (c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
                  c.Id.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
@@ -575,14 +563,14 @@ public partial class MainWindow
                 bool enabled = Checked(chat.Id);
                 async Task ToggleShare()
                 {
-                    if (version != _peerPageVersion || pair != _runtime.Store.NewChatSync.Pair ||
+                    if (!IsPeerPage(view) || pair != _runtime.Store.NewChatSync.Pair ||
                         pair == null || scope != Scope(chat.Id) || enabled != Checked(chat.Id) || !busy.Add(chat.Id)) return;
                     try
                     {
                         await service.SetChatSyncAsync(pair, chat.Id, !enabled);
                         await Refresh();
                     }
-                    catch (Exception) { Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
+                    catch (Exception) { if (IsPeerPage(view)) Notice(Get("Could not update sharing. Check that the chat has finished and all files are available.")); }
                     finally { busy.Remove(chat.Id); }
                 }
                 var corners = Page.GroupCorners(index + 1, items.Length + 1);
@@ -599,7 +587,8 @@ public partial class MainWindow
                         details.Click += async (_, e) =>
                         {
                             e.Handled = true;
-                            await ShowPeerDetailsAsync(service, chat.Id);
+                            if (IsPeerPage(view) && pair == _runtime.Store.NewChatSync.Pair)
+                                await ShowPeerDetailsAsync(service, chat.Id);
                         };
                     }
                     var action = Page.SwitchAsync(name, title, PeerSubtitle(status), SettingsSymbols.ChatBubbleOutline,
@@ -625,11 +614,11 @@ public partial class MainWindow
                     return empty;
                 }));
             list.SetRows(rows);
-            _refreshPeerLabels?.Invoke();
+            view.RefreshLabels?.Invoke();
         }
         void ViewportChanged(object? sender, ScrollChangedEventArgs args)
         {
-            if (version != _peerPageVersion) return;
+            if (!IsPeerPage(view)) return;
             double top = page.Viewport.Offset.Y;
             double height = page.Viewport.Viewport.Height;
             list.SetViewport(Math.Max(0, top - page.Body.Margin.Top - group.Bounds.Y - list.Bounds.Y), height);
@@ -639,14 +628,19 @@ public partial class MainWindow
         }
         page.Viewport.ScrollChanged += ViewportChanged;
         list.DetachedFromVisualTree += (_, _) => page.Viewport.ScrollChanged -= ViewportChanged;
-        search.Input.TextChanged += (_, _) => { _peerFilter = search.Input.Text ?? ""; Draw(); };
-        _refreshPeerLabels = () =>
+        search.Input.TextChanged += (_, _) =>
+        {
+            if (!IsPeerPage(view)) return;
+            view.Filter = search.Input.Text ?? "";
+            Draw();
+        };
+        view.RefreshLabels = () =>
         {
             foreach (var container in list.Children.OfType<Border>())
                 if (container.Child is Button { Tag: string id } row)
                     UpdatePeerSubtitle(row, Status(id));
         };
-        _refreshSharedChats = () => _ = Refresh();
+        view.RefreshChats = () => _ = Refresh();
         _ = Refresh();
     }
 }
