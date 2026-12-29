@@ -169,6 +169,47 @@ public sealed class ConversationCleanupTests
         }
     }
 
+    private sealed class FinishingUpload : MemoryStream
+    {
+        public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            using var cancellation = cancellationToken.Register(() => Cancelled.TrySetResult());
+            Entered.TrySetResult();
+            await Resume.Task;
+            return 0;
+        }
+    }
+
+    [Fact]
+    public async Task CloseRefusesMoreUploadsAndWaitsForTheInflightCopyToReleaseItsFiles()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using var runtime = new DesktopRuntime(paths);
+        runtime.ConfigureImagePreparer((_, _, _) => throw new InvalidOperationException("unexpected image preparation"));
+        using var upload = new FinishingUpload();
+        var copying = runtime.AddComposerImageAsync("new-chat", "upload.png", upload, Token);
+        await upload.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var closing = runtime.DisposeAsync().AsTask();
+        try
+        {
+            await upload.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+            Assert.False(closing.IsCompleted);
+            using var next = new MemoryStream([1, 2]);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+                runtime.AddComposerImageAsync("new-chat", "next.png", next, Token));
+        }
+        finally { upload.Resume.SetResult(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => copying);
+        await closing.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(paths.Root, "media", "drafts")));
+        await using var reopened = new DesktopRuntime(paths);
+        Assert.Equal(ComposerDraft.Empty, reopened.ReadComposerDraft("new-chat"));
+    }
+
     [Fact]
     public async Task UploadCannotAttachToAReimportedConversation()
     {

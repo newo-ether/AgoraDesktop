@@ -14,6 +14,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public RuntimeHost Host { get; }
     public BranchCommands Branches { get; }
     public ComposerTextWriter DraftWriter { get; }
+    internal ComposerImports Imports { get; }
     public McpRegistry Mcp { get; }
     public LocalShellJobs ShellJobs { get; }
     public ShellConfirmationController ShellConfirmation { get; }
@@ -53,6 +54,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         Store = new SqliteConversationStore(paths.Database);
         MarkdownMedia = new MarkdownMedia(this);
         DraftWriter = new ComposerTextWriter(Store);
+        Imports = new ComposerImports(Store, Settings, paths.Root,
+            (owner, type) => AttachmentAsFile(type) && CanLinkAttachments(owner), NotifyDraft);
         Usage = new UsageLedger(paths.Root);
         Host = new RuntimeHost(Store) { AgentSlots = new AgentCapacity(() => SubagentConcurrent) };
         ownsHttp = httpClient is null;
@@ -258,11 +261,12 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
         }
 
         var accounts = accountActions.CloseAsync();
+        var imports = Imports.CloseAsync();
         await Drain(StopWebUiAsync).ConfigureAwait(false);
         await Drain(async () => await MarkdownMedia.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(() => accounts).ConfigureAwait(false);
         await Drain(Backups.StopAsync).ConfigureAwait(false);
-        await Drain(StopComposerImportsAsync).ConfigureAwait(false);
+        await Drain(() => imports).ConfigureAwait(false);
         await Drain(StopAutomationPumpAsync).ConfigureAwait(false);
         await Drain(async () => await Host.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(AwaitAutomationAsync).ConfigureAwait(false);

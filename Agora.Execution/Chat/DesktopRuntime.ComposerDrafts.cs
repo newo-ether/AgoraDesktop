@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
 
@@ -13,14 +11,11 @@ public sealed record FrozenComposerInput(string Owner, long TextRevision, string
 
 public sealed partial class DesktopRuntime
 {
-    private readonly object draftImportsGate = new();
-    private readonly record struct DraftImport(string Owner, long Epoch, string Id, string Path);
-    private readonly Dictionary<DraftImport, Task> draftImports = new();
-    private readonly CancellationTokenSource draftImportsStop = new();
     public event Action<string>? ComposerDraftChanged;
-    private Func<string,string,CancellationToken,Task<PreparedDraftImage>>? imagePreparer;
 
-    public void ConfigureImagePreparer(Func<string,string,CancellationToken,Task<PreparedDraftImage>> prepare) => imagePreparer = prepare;
+    public void ConfigureImagePreparer(Func<string, string, CancellationToken, Task<PreparedDraftImage>> prepare) =>
+        Imports.Configure(prepare);
+
     public ComposerDraft ReadComposerDraft(string owner) => Store.ReadComposerDraft(owner);
     public void MoveComposerDraft(string source, string destination)
     {
@@ -45,118 +40,16 @@ public sealed partial class DesktopRuntime
     private void NotifyDraft(string owner) => ComposerDraftChanged?.Invoke(owner);
 
     public Task AddComposerImagesAsync(string owner, IEnumerable<string> sources, CancellationToken token = default) =>
-        AddComposerAttachmentsAsync(owner, sources, "image", token);
+        Imports.AddFilesAsync(owner, sources, "image", token);
+
     public Task AddComposerFilesAsync(string owner, IEnumerable<string> sources, CancellationToken token = default) =>
-        AddComposerAttachmentsAsync(owner, sources, "file", token);
-    private Task AddComposerAttachmentsAsync(string owner, IEnumerable<string> sources, string type, CancellationToken token)
-    {
-        long epoch = Store.CaptureDraftEpoch(owner);
-        var initialPair = Store.NewChatSync.DefaultPair;
-        return Task.Run(async () =>
-        {
-            foreach (string source in sources)
-            {
-                token.ThrowIfCancellationRequested();
-                if (!Path.IsPathFullyQualified(source)) throw new ArgumentException("Image source must be local and absolute.");
-                using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-                await StageComposerAttachmentAsync(owner, Path.GetFileName(source), input, type == "file" ? NativeDraftMediaProcessor.FileType(source) : type, token, epoch, initialPair).ConfigureAwait(false);
-            }
-        },token);
-    }
+        Imports.AddFilesAsync(owner, sources, "file", token);
 
-    public Task AddComposerImageAsync(string owner, string fileName, Stream content, CancellationToken token = default)
-    {
-        return StageComposerAttachmentAsync(owner, Path.GetFileName(fileName), content, "image", token);
-    }
+    public Task AddComposerImageAsync(string owner, string fileName, Stream content, CancellationToken token = default) =>
+        Imports.UploadAsync(owner, Path.GetFileName(fileName), content, "image", token);
 
-    private async Task<string> StageComposerAttachmentAsync(string owner, string fileName, Stream input, string type,
-        CancellationToken token, long? epoch = null, string? initialPair = null,
-        Func<DraftAttachment, string?, bool>? tryAppend = null)
-    {
-        epoch ??= Store.CaptureDraftEpoch(owner);
-        initialPair ??= Store.NewChatSync.DefaultPair;
-        bool asFile = AttachmentAsFile(type) && CanLinkAttachments(owner);
-        if (!asFile && type == "image" && imagePreparer is null) throw new InvalidOperationException("Image import is not configured.");
-        string id = Guid.NewGuid().ToString("N");
-        string directory = Path.Combine(Paths.Root, "media", "drafts", id); Directory.CreateDirectory(directory);
-        string staged = Path.Combine(directory, "source" + Path.GetExtension(fileName));
-        DraftAttachment item;
-        try
-        {
-            await CopyDraftSourceAsync(input, staged, token).ConfigureAwait(false);
-            item = new DraftAttachment(id, fileName, staged, asFile ? staged : null,
-                asFile ? "ready" : "processing", Type: type, AsFile: asFile);
-            bool appended = tryAppend?.Invoke(item, initialPair) ?? Store.TryUpdateComposerDraft(owner, epoch.Value,
-                current => current with { Attachments = current.Attachments.Append(item).ToArray() }, initialPair) is not null;
-            if (!appended)
-                throw new InvalidOperationException("The draft was deleted during upload.");
-        }
-        catch { if (Directory.Exists(directory)) Directory.Delete(directory, true); throw; }
-        // A committed draft owns the source even if a notification or the
-        // preparation scheduler fails. Its next open can restart preparation.
-        NotifyDraft(owner);
-        if (!asFile) StartDraftImage(owner, item, epoch.Value);
-        return id;
-    }
+    public ComposerDraft OpenComposerDraft(string owner) => Imports.Open(owner);
 
-    private void StartDraftImage(string owner, DraftAttachment item, long epoch)
-    {
-        lock (draftImportsGate)
-        {
-            var key = new DraftImport(owner, epoch, item.Id, item.StagedPath);
-            if (draftImportsStop.IsCancellationRequested || draftImports.ContainsKey(key)) return;
-            var target = new ComposerAttachmentTarget(owner, epoch, item.Id, Expected: item);
-            // The output directory belongs to a staged source. Reimport can
-            // reuse its path, but only one preparer may write that file at once.
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            var previous = draftImports.Where(entry => string.Equals(entry.Key.Path, key.Path, comparison))
-                .Select(entry => entry.Value).ToArray();
-            var token = draftImportsStop.Token;
-            if (previous.Length == 0) Store.BeginDraftPreparation(item.StagedPath);
-            draftImports[key] = Task.Run(async () =>
-            {
-                bool reserved = previous.Length == 0;
-                try
-                {
-                    if (!reserved)
-                    {
-                        await Task.WhenAll(previous).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                        token.ThrowIfCancellationRequested();
-                        if (Store.CaptureDraftEpoch(owner) != epoch || !ReadComposerDraft(owner).Attachments.Any(item.SameVersion)) return;
-                        Store.BeginDraftPreparation(item.StagedPath);
-                        reserved = true;
-                    }
-                    var prepared = await PrepareDraftSourceAsync(item, token).ConfigureAwait(false);
-                    target.Apply(Store, _ => prepared);
-                }
-                catch (OperationCanceledException) when (draftImportsStop.IsCancellationRequested)
-                {
-                    // Exit leaves durable processing work dormant for its owner's next open.
-                }
-                catch (Exception error)
-                {
-                    target.Apply(Store, current => current with { Path = null, State = "failed", Error = error.GetType().Name });
-                }
-                finally
-                {
-                    try { if (reserved) Store.EndDraftPreparation(item.StagedPath); }
-                    finally
-                    {
-                        lock (draftImportsGate) draftImports.Remove(key);
-                        NotifyDraft(owner);
-                    }
-                }
-            });
-        }
-    }
-
-    public ComposerDraft OpenComposerDraft(string owner)
-    {
-        long epoch = Store.CaptureDraftEpoch(owner);
-        var draft = ReadComposerDraft(owner);
-        foreach (var item in draft.Attachments.Where(item=>item.State=="processing" && (item.Type is "file" or "pdf" or "video" || imagePreparer is not null))) StartDraftImage(owner, item, epoch);
-        return draft;
-    }
     public FrozenComposerInput FreezeComposerInput(string owner)
     {
         long epoch = Store.CaptureDraftEpoch(owner);
@@ -174,7 +67,7 @@ public sealed partial class DesktopRuntime
         if (linked.Length != 0 && (configuration.ToolsDisabled || !CanLinkAttachments(conversationId)))
         {
             token.ThrowIfCancellationRequested();
-            if (imagePreparer is null && linked.Any(item => item.Type == "image"))
+            if (!Imports.ImagesConfigured && linked.Any(item => item.Type == "image"))
                 throw new InvalidOperationException("Image import is not configured.");
             var ids = linked.Select(item => item.Id).ToHashSet();
             var fallback = Store.TryUpdateComposerDraft(frozen.Owner, epoch, draft =>
@@ -197,16 +90,10 @@ public sealed partial class DesktopRuntime
                 ? fallback.Attachments.Single(value => value.Id == item.Id) : item).ToArray() };
             NotifyDraft(frozen.Owner);
             foreach (var item in fallback.Attachments.Where(item => ids.Contains(item.Id) && item.State == "processing"))
-                StartDraftImage(frozen.Owner, item, epoch);
+                Imports.Start(frozen.Owner, item, epoch);
         }
         if (frozen.Attachments.Any(item => item.State == "selecting")) throw new InvalidOperationException("Finish media selection before Send.");
-        Task[] imports;
-        lock (draftImportsGate)
-            imports = frozen.Attachments.Select(item => draftImports.GetValueOrDefault(
-                new DraftImport(frozen.Owner, epoch, item.Id, item.StagedPath))).OfType<Task>().ToArray();
-        await Task.WhenAll(imports).WaitAsync(token).ConfigureAwait(false);
-        var current = ReadComposerDraft(frozen.Owner);
-        if (epoch != Store.CaptureDraftEpoch(frozen.Owner)) throw new InvalidOperationException("Composer owner changed.");
+        var current = await Imports.ResolveAsync(frozen, epoch, token).ConfigureAwait(false);
         // Admission consumes every frozen attachment. A partial send would discard the
         // failed attachment, and a stale snapshot could resend one the user removed.
         var ready = frozen.Attachments.Select(item =>
@@ -246,6 +133,7 @@ public sealed partial class DesktopRuntime
                 ready.Select(item => item.Id).ToArray(), frozen.SyncPair)
                 { Epoch = epoch, Prepared = ready, Voice = voice != null };
             token.ThrowIfCancellationRequested();
+            if (Volatile.Read(ref exiting) != 0) throw new OperationCanceledException("Application is closing.");
             submitting?.Invoke();
             var receipt = await SendChatInputAsync(conversationId, input, configuration, consume, CancellationToken.None, admission)
                 .ConfigureAwait(false);
@@ -262,10 +150,5 @@ public sealed partial class DesktopRuntime
         {
             if (!handedOff && admission?.FramePath is { } path) Store.ReleaseVoiceFrame(path);
         }
-    }
-    private async Task StopComposerImportsAsync()
-    {
-        draftImportsStop.Cancel(); Task[] tasks; lock(draftImportsGate) tasks=draftImports.Values.ToArray();
-        await Task.WhenAll(tasks).ConfigureAwait(false); draftImportsStop.Dispose();
     }
 }

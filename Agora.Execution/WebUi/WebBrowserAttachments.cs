@@ -9,8 +9,8 @@ namespace Agora.Execution;
 public sealed partial class DesktopRuntime
 {
     internal Task<string> UploadWebUiAsync(BrowserDraftTarget target, string name, Stream input, bool asFile, CancellationToken token) =>
-        StageComposerAttachmentAsync(target.Owner, name, input, asFile ? "file" : NativeDraftMediaProcessor.FileType(name),
-            token, target.Epoch, tryAppend: (item, pair) => target.TryAppend(Store, item, pair, token));
+        Imports.UploadAsync(target.Owner, name, input, asFile ? "file" : NativeDraftMediaProcessor.FileType(name),
+            token, target.Epoch, tryAppend: (item, pair, ct) => target.TryAppend(Store, item, pair, ct));
 }
 
 // The socket actor publishes one target for both commands and HTTP uploads.
@@ -37,6 +37,7 @@ internal sealed class BrowserDraftTarget(long sequence, string owner, long epoch
             token.ThrowIfCancellationRequested();
             return store.TryUpdateComposerDraft(owner, epoch, draft =>
             {
+                token.ThrowIfCancellationRequested();
                 if (draft.Attachments.Count >= MaxAttachments) throw new InvalidDataException("Attachment limit exceeded.");
                 return draft with { Attachments = draft.Attachments.Append(item).ToArray() };
             }, pair) != null;

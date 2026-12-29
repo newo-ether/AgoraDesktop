@@ -78,17 +78,17 @@ public sealed partial class DesktopRuntime
                 var source = Path.Combine(directory, "source" + Path.GetExtension(name));
                 Store.BeginDraftPreparation(source);
                 staged.Add(source);
-                await CopyDraftSourceAsync(content, source, token).ConfigureAwait(false);
+                await ComposerImports.CopySourceAsync(content, source, token).ConfigureAwait(false);
                 var item = new DraftAttachment(id, name, source, link ? source : null,
                     link ? "ready" : "processing", Type: type, AsFile: link);
-                if (!link) item = await PrepareDraftSourceAsync(item, token).ConfigureAwait(false);
+                if (!link) item = await Imports.PrepareAsync(item, token).ConfigureAwait(false);
                 if (item is { State: "selecting", Type: "pdf", Previews: { Count: > 0 } pages })
                     item = item with { State = "ready", Artifacts = pages, SelectedPages = Enumerable.Range(0, pages.Count).ToArray() };
                 if (item is { State: "selecting", Type: "video", DurationMs: > 0 })
                 {
                     var ms = item.DurationMs.Value;
                     var count = NativeDraftMediaProcessor.DefaultFrameCount(ms);
-                    item = await PrepareDraftSourceAsync(item with { FrameCount = count, IntervalMs = ms / count }, token).ConfigureAwait(false);
+                    item = await Imports.PrepareAsync(item with { FrameCount = count, IntervalMs = ms / count }, token).ConfigureAwait(false);
                 }
                 if (item.State != "ready" || item.Path == null) throw new InvalidDataException();
                 ready.Add(item);

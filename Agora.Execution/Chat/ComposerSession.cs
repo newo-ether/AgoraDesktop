@@ -37,12 +37,12 @@ public sealed class ComposerSession
 
     private ComposerAttachmentTarget Target(DraftAttachment item) => new(Owner, Epoch, item.Id, this, item);
 
-    public void Retry(DraftAttachment item) => runtime.RetryComposerImage(Target(item));
-    public void Remove(DraftAttachment item) => runtime.RemoveComposerImage(Target(item));
+    public void Retry(DraftAttachment item) => runtime.Imports.Retry(Target(item));
+    public void Remove(DraftAttachment item) => runtime.Imports.Remove(Target(item));
     public bool SelectPdf(DraftAttachment item, IReadOnlyList<int> pages) =>
-        runtime.SelectComposerPdfPages(Target(item), pages);
+        runtime.Imports.SelectPdf(Target(item), pages);
     public Task<bool> SelectVideoAsync(DraftAttachment item, int frames, long intervalMs, CancellationToken token = default) =>
-        runtime.SelectComposerVideoFramesAsync(Target(item), frames, intervalMs, token);
+        runtime.Imports.SelectVideoAsync(Target(item), frames, intervalMs, token);
 
     public void Edit(string text)
     {

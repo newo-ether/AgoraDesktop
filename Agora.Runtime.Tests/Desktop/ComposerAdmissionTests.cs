@@ -66,6 +66,85 @@ public sealed class ComposerAdmissionTests
     }
 
     [Fact]
+    public async Task RetryDuringAnOldImportKeepsTheNewPreparationOnTheSameSource()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts = 0;
+        runtime.ConfigureImagePreparer(async (source, _, token) =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                started.SetResult();
+                await release.Task.WaitAsync(token);
+                throw new IOException("late failure");
+            }
+            return new PreparedDraftImage(source, "image.png", 1, 1);
+        });
+        using var bytes = new MemoryStream([1, 2, 3]);
+        await runtime.AddComposerImageAsync("c", "image.png", bytes, Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+        var original = Assert.Single(runtime.ReadComposerDraft("c").Attachments);
+        runtime.Store.UpdateComposerDraft("c", draft => draft with
+        {
+            Attachments = [original with { State = "failed", Error = "preview" }]
+        });
+        runtime.ComposerDraftChanged += owner =>
+        {
+            if (runtime.ReadComposerDraft(owner).Attachments.Single().State != "processing") completed.TrySetResult();
+        };
+        runtime.RetryComposerImage("c", original.Id);
+        runtime.OpenComposerDraft("c");
+        Assert.Equal(1, Volatile.Read(ref attempts));
+        release.SetResult();
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+        var ready = Assert.Single(runtime.ReadComposerDraft("c").Attachments);
+        Assert.Equal("ready", ready.State);
+        Assert.Equal(original.StagedPath, ready.Path);
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task CloseCancelsWaitingSendAndLeavesALatePreparationDormantForReopen()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        await using (var runtime = new DesktopRuntime(paths))
+        {
+            var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            runtime.ConfigureImagePreparer(async (source, _, token) =>
+            {
+                using var registration = token.Register(() => cancelled.TrySetResult());
+                running.TrySetResult();
+                await finish.Task;
+                return new PreparedDraftImage(source, "image.png", 1, 1);
+            });
+            using var bytes = new MemoryStream([1, 2, 3]);
+            await runtime.AddComposerImageAsync("c", "image.png", bytes, Token);
+            await running.Task.WaitAsync(Token);
+            var sending = runtime.SendComposerInputAsync(runtime.FreezeComposerInput("c"), "c", Model, Token,
+                () => Assert.Fail("Application exit admitted a new send."));
+            var closing = runtime.DisposeAsync().AsTask();
+            try
+            {
+                await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+                Assert.False(closing.IsCompleted);
+            }
+            finally { finish.TrySetResult(); }
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sending);
+            await closing.WaitAsync(Token);
+        }
+        await using var reopened = new DesktopRuntime(paths);
+        var dormant = Assert.Single(reopened.ReadComposerDraft("c").Attachments);
+        Assert.Equal("processing", dormant.State);
+        Assert.True(System.IO.File.Exists(dormant.StagedPath));
+        Assert.Null(reopened.Store.ReadSnapshot("c"));
+    }
+
+    [Fact]
     public async Task ReplacementImmediatelyBeforeTheDirectCommitRollsBackTheEntireGraph()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
