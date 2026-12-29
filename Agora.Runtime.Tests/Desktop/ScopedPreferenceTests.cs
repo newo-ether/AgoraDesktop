@@ -26,17 +26,19 @@ public sealed class ScopedPreferenceTests
         var store = Create();
         var token = TestContext.Current.CancellationToken;
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var displayed = store.Images.Generation.Read();
         var work = Enumerable.Range(0, 8).Select(i => Task.Run(async () =>
         {
             var images = store.Images;
             await start.Task.WaitAsync(token);
-            images.Generation.Toggle();
+            var saved = images.Generation.TryChange(displayed);
             images.ChangeTargets(["OpenAI:" + i, "Shared:模型"]);
+            return saved;
         }, token)).ToArray();
         start.SetResult();
-        await Task.WhenAll(work);
-        Assert.False(store.Images.Generation.Enabled);
-        Assert.False(store.Read().Element.GetProperty("imageGenEnabled").GetBoolean());
+        Assert.Single(await Task.WhenAll(work), saved => saved);
+        Assert.True(store.Images.Generation.Enabled);
+        Assert.True(store.Read().Element.GetProperty("imageGenEnabled").GetBoolean());
         Assert.Equal(9, store.Images.Targets().Count);
         Assert.Contains("Shared:模型", store.Images.Targets());
         AssertFuture(store);
@@ -60,6 +62,38 @@ public sealed class ScopedPreferenceTests
         Assert.True(store.Images.BatchSize.TrySet(3, -2));
         Assert.Equal(8192, store.Images.LongEdge.Read());
         Assert.Equal(1, store.Images.BatchSize.Read());
+        AssertFuture(store);
+    }
+
+    [Fact]
+    public void DelayedSearchChangesKeepAnImportedAddressAndAnIndependentlyUpdatedLimit()
+    {
+        var store = Create();
+        var web = store.WebSearch;
+        var history = store.ConversationSearch;
+        Assert.True(web.Enabled.Enabled);
+        Assert.True(history.Access.Enabled);
+        Assert.True(web.Provider.TrySet(null, "searxng"));
+        Assert.True(web.BaseUrl.TrySet(null, "https://old.invalid"));
+        var displayed = web.BaseUrl.Read();
+        store.Update(root =>
+        {
+            root["webSearchProvider"] = "exa";
+            root["webSearchBaseUrl"] = "https://new.invalid/搜索";
+            root["searchMatchLimit"] = 20;
+        });
+        var updated = store.Read();
+        Assert.False(web.Provider.TrySet("searxng", "brave"));
+        Assert.False(web.BaseUrl.TrySet(displayed, "https://obsolete.invalid"));
+        Assert.False(history.Limit.TrySet(10, 5));
+        Assert.Same(updated, store.Read());
+        Assert.True(history.Context.TrySet(8, 24));
+        Assert.True(web.Limit.TrySet(5, 7));
+        Assert.Equal(20, history.Limit.Read());
+        Assert.Equal("https://new.invalid/搜索", web.BaseUrl.Read());
+        Assert.Equal("exa", web.Provider.Read());
+        Assert.Equal(24, store.Read().Element.GetProperty("searchContextWindow").GetInt32());
+        Assert.Equal(7, store.Read().Element.GetProperty("webSearchNumResults").GetInt32());
         AssertFuture(store);
     }
 
@@ -90,12 +124,12 @@ public sealed class ScopedPreferenceTests
             root["portableSuppressedExecution"] = new JsonArray("automationToolsEnabled", "shellEnabled");
         });
         Assert.True(store.Instructions.Skills.Enabled);
-        store.Instructions.SavedMemories.Toggle();
+        Assert.True(store.Instructions.SavedMemories.TryChange(store.Instructions.SavedMemories.Read()));
         Assert.False(store.Read().Element.GetProperty("accessSkillsModify").GetBoolean());
-        store.Instructions.Skills.Toggle();
+        Assert.True(store.Instructions.Skills.TryChange(store.Instructions.Skills.Read()));
         Assert.False(store.Instructions.Skills.Enabled);
-        store.Instructions.Skills.Toggle();
-        store.Automation.Toggle();
+        Assert.True(store.Instructions.Skills.TryChange(store.Instructions.Skills.Read()));
+        Assert.True(store.Automation.TryChange(store.Automation.Read()));
         Assert.True(store.Titles.Automatic.Enabled);
         Assert.True(store.Titles.Prompt.TrySet(null, "same prompt"));
         Assert.False(store.Titles.Prompt.TrySet(null, "old prompt"));
@@ -106,6 +140,31 @@ public sealed class ScopedPreferenceTests
         Assert.True(root.GetProperty("automationToolsEnabled").GetBoolean());
         Assert.Equal("shellEnabled", Assert.Single(root.GetProperty("portableSuppressedExecution").EnumerateArray()).GetString());
         Assert.False(root.TryGetProperty("titleGenerationPrompt", out _));
+        AssertFuture(store);
+    }
+
+    [Fact]
+    public void StaleRevokeNeverRegrantsRightsAndLinkedPermissionChangesInvalidateAnOldGrant()
+    {
+        var store = Create();
+        var skills = store.Instructions.Skills;
+        store.Update(root => { root["accessSkills"] = true; root["accessSkillsModify"] = true; });
+        var on = skills.Read();
+        Assert.True(skills.TryChange(on));
+        var revoked = store.Read();
+        Assert.False(skills.TryChange(on));
+        Assert.Same(revoked, store.Read());
+        Assert.False(skills.Enabled);
+        Assert.False(revoked.Element.GetProperty("accessSkillsModify").GetBoolean());
+        var off = skills.Read();
+        store.Update(root => root["accessSkillsModify"] = true);
+        Assert.False(skills.TryChange(off));
+        Assert.False(skills.Enabled);
+        Assert.True(skills.TryChange(skills.Read()));
+        Assert.True(skills.Enabled);
+        Assert.True(skills.TryChange(skills.Read()));
+        Assert.False(skills.Enabled);
+        Assert.False(store.Read().Element.GetProperty("accessSkillsModify").GetBoolean());
         AssertFuture(store);
     }
 }

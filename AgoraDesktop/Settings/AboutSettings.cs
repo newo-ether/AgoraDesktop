@@ -29,16 +29,8 @@ internal sealed class AboutSettings(IDesktopFeedback feedback, SettingToggle upd
         page.Body.Children.Add(Page.Group(Get("Info"),
             Page.Information("AboutDeveloper", Get("Developer"), Get("Newo Ether · Solo developer"), RoundedIcons.Person),
             Page.Information("AboutVersion", Get("Version"), "Agora Desktop " + version, RoundedIcons.Info)));
-        var auto = Page.Switch("AboutAutoCheck", "Auto-Check for Updates", "Check on app launch (at most once per day)",
-            SettingsSymbols.Sync, () => updatesEnabled.Enabled, () =>
-            {
-                if (!surface.IsCurrent(page)) return;
-                try
-                {
-                    updatesEnabled.Toggle();
-                }
-                catch (Exception error) { if (surface.IsCurrent(page)) surface.Notice(error.Message); }
-            });
+        var auto = SettingsChanges.Switch("AboutAutoCheck", "Auto-Check for Updates", "Check on app launch (at most once per day)",
+            SettingsSymbols.Sync, updatesEnabled, surface, page);
         auto.MinHeight = 80;
         var download = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.Download),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
@@ -71,13 +63,8 @@ internal sealed class AboutSettings(IDesktopFeedback feedback, SettingToggle upd
                 if (info is not null) await dialogs.ShowUpdateDialogAsync(info);
             });
         page.Body.Children.Add(Page.Group("Updates", updates, auto));
-        var docs = Page.Switch("SettingsDocumentation", "Show Documentation Links",
-            "Display documentation button on settings pages", RoundedIcons.MenuBook, () => links.Enabled, () =>
-            {
-                if (!surface.IsCurrent(page)) return;
-                try { links.Toggle(); }
-                catch (Exception error) { if (surface.IsCurrent(page)) surface.Notice(error.Message); }
-            });
+        var docs = SettingsChanges.Switch("SettingsDocumentation", "Show Documentation Links",
+            "Display documentation button on settings pages", RoundedIcons.MenuBook, links, surface, page);
         docs.MinHeight = 80;
         page.Body.Children.Add(Page.Group("Documentation", docs));
         page.Body.Children.Add(Page.Group(Get("Links"),

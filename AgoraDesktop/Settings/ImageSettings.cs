@@ -41,8 +41,8 @@ internal sealed class ImageSettings
     }
 
     private Button ImageSettingSwitch(SettingToggle toggle, string key, string title, string description, string icon, Action render) =>
-        DesktopSettingsPage.Switch("Setting" + key, title, description, icon,
-            () => toggle.Enabled, () => Change(toggle.Toggle, render));
+        SettingsChanges.Switch("Setting" + key, title, description, icon,
+            toggle, surface, page, () => { render(); surface.ToolsChanged(); });
 
     public void RenderGeneration()
     {

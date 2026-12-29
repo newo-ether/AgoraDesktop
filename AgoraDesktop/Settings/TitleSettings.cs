@@ -48,12 +48,7 @@ internal sealed class TitleSettings(ITitleSettings settings, TitlePreferences pr
         if (!surface.IsCurrent(page)) return;
         page.Body.Children.Clear();
         Control Toggle(string key, string title, string summary, string icon, SettingToggle toggle) =>
-            Page.Switch("Setting" + key, title, summary, icon, () => toggle.Enabled, () =>
-            {
-                if (!surface.IsCurrent(page)) return;
-                try { toggle.Toggle(); Render(); }
-                catch (Exception failure) { surface.Notice(failure.Message); }
-            }, independentSwitch: true);
+            SettingsChanges.Switch("Setting" + key, title, summary, icon, toggle, surface, page, Render, independentSwitch: true);
         var rows = new System.Collections.Generic.List<Control> {
             Toggle("titleGenerationEnabled", "Auto-Generate Title", "Generate a title after the first response",
                 RoundedIcons.Edit, preferences.Automatic)

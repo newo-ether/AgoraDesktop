@@ -41,16 +41,7 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
     {
         Button Access(string key, SettingToggle toggle, string title, string summary, string icon)
         {
-            return DesktopSettingsPage.Switch("InstructionAccess_" + key, title, summary, icon, () => toggle.Enabled, () =>
-            {
-                try
-                {
-                    if (!surface.IsCurrent(page)) return;
-                    toggle.Toggle();
-                    surface.InstructionsChanged();
-                }
-                catch (Exception error) { if (surface.IsCurrent(page)) surface.Notice(error.Message); }
-            }, independentSwitch: true);
+            return SettingsChanges.Switch("InstructionAccess_" + key, title, summary, icon, toggle, surface, page, surface.InstructionsChanged, independentSwitch: true);
         }
         return skills
             ? DesktopSettingsPage.Group("Access",

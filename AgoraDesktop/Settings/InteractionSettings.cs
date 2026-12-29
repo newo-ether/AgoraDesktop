@@ -18,13 +18,8 @@ internal sealed class InteractionSettings(SettingToggle askUser, SettingValue<in
         int original = timeout.Read();
         var rows = new List<Control>
         {
-            Page.Switch("SettingsAskUser", Get("Let the assistant ask me"), Get("Gives the model a tool to ask you a question and wait for your choice"),
-                InteractionHelpPath, () => askUser.Enabled, () =>
-                {
-                    if (!surface.IsCurrent(page)) return;
-                    try { askUser.Toggle(); surface.ToolsChanged(); }
-                    catch (Exception error) { surface.Notice(error.Message); }
-                })
+            SettingsChanges.Switch("SettingsAskUser", Get("Let the assistant ask me"), Get("Gives the model a tool to ask you a question and wait for your choice"),
+                InteractionHelpPath, askUser, surface, page, surface.ToolsChanged)
         };
         {
             var presets = DesktopRuntime.QuestionTimeouts;

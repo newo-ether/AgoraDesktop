@@ -58,14 +58,29 @@ public sealed class SettingToggle
         this.linked = linked;
     }
 
-    private bool Read(JsonObject root) => root[key]?.GetValue<bool>() ?? fallback;
-    public bool Enabled => store.Read().Element.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null
-        ? value.GetBoolean() : fallback;
+    public readonly record struct State(bool Enabled, bool? Linked);
 
-    public void Toggle() => store.Update(root =>
+    public State Read()
     {
-        var next = !Read(root);
-        root[key] = next;
-        if (linked != null) root[linked] = next;
-    });
+        var root = store.Read().Element;
+        bool ReadFlag(string name, bool missing) => root.TryGetProperty(name, out var value)
+            && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : missing;
+        bool enabled = ReadFlag(key, fallback);
+        return new(enabled, linked == null ? null : ReadFlag(linked, enabled));
+    }
+
+    public bool Enabled => Read().Enabled;
+
+    // The click applies to the state the user saw. An overlapping revocation
+    // must never turn a request to switch off into a new permission grant.
+    public bool TryChange(State displayed) => store.Edit(root =>
+    {
+        bool ReadFlag(string name, bool missing) => root[name] is JsonValue field && field.TryGetValue<bool>(out var flag)
+            ? flag : missing;
+        bool enabled = ReadFlag(key, fallback);
+        if (displayed.Enabled != enabled || linked != null && displayed.Linked != ReadFlag(linked, enabled)) return false;
+        root[key] = !displayed.Enabled;
+        if (linked != null) root[linked] = !displayed.Enabled;
+        return true;
+    }) != null;
 }

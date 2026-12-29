@@ -39,6 +39,8 @@ public sealed class DesktopSettingsStore
     private (DateTime WriteTime, long Length, JsonObjectPayload Payload)? cached;
     public DesktopSettingsStore(DesktopDataPaths paths) => this.paths = paths ?? throw new ArgumentNullException(nameof(paths));
 
+    public WebSearchPreferences WebSearch => new(this);
+    public ConversationSearchPreferences ConversationSearch => new(this);
     public ImagePreferences Images => new(this);
     public SettingToggle ReplayReasoning => new(this, "replayReasoningInHistory", false);
     public SettingToggle Automation => new(this, "automationToolsEnabled", false);

@@ -35,6 +35,11 @@ internal sealed partial class WindowTests
         await UntilAsync(() => runtime.AccessPastConversations != before, "History access changes independently of web search");
         Click("AccessPastConversations");
         await UntilAsync(() => runtime.AccessPastConversations == before, "History access restored");
+        runtime.Settings.Update(root => root["accessPastConversations"] = !before);
+        access.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(runtime.AccessPastConversations == !before, "Clicking a stale switch never reverses the other writer's matching change");
+        Click("AccessPastConversations");
+        await UntilAsync(() => runtime.AccessPastConversations == before, "The next click uses the refreshed history permission");
 
         runtime.ConfigureProxy(original with { Enabled = true, Host = "proxy.invalid", Username = "fixture" });
         Click("SettingsNavproxy");

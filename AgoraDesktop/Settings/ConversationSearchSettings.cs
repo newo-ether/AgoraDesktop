@@ -1,5 +1,4 @@
 using System;
-using Agora.Execution;
 using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,22 +11,12 @@ using Page = AgoraDesktop.DesktopSettingsPage;
 
 namespace AgoraDesktop;
 
-internal sealed class ConversationSearchSettings(IConversationSearchSettings settings, DesktopSettingsStore preferences, IToolSettingsHost surface, Page page)
+internal sealed class ConversationSearchSettings(ConversationSearchPreferences preferences, IToolSettingsHost surface, Page page)
 {
     public void Render()
     {
-        var access = Page.Switch("AccessPastConversations", "Access Past Conversations",
-            "Allow the model to search conversation history", SettingsSymbols.Message, () => settings.AccessPastConversations, () =>
-            {
-                if (!surface.IsCurrent(page)) return;
-                try
-                {
-                    bool enabled = !settings.AccessPastConversations;
-                    preferences.Update(root => root["accessPastConversations"] = enabled);
-                    surface.ToolsChanged();
-                }
-                catch (Exception error) { surface.Notice(error.Message); }
-            });
+        var access = SettingsChanges.Switch("AccessPastConversations", "Access Past Conversations",
+            "Allow the model to search conversation history", SettingsSymbols.Message, preferences.Access, surface, page, surface.ToolsChanged);
         access.MinHeight = 80;
         access.VerticalContentAlignment = VerticalAlignment.Center;
         page.Body.Children.Add(Page.Group("Access", access));
@@ -47,12 +36,13 @@ internal sealed class ConversationSearchSettings(IConversationSearchSettings set
         page.Body.Children.Add(Page.Group("Search Methods", model,
             Method("ManualSearchMethod", "Manual Search Method", "How the search bar in the drawer finds results", SettingsSymbols.ManageSearch)));
         page.Body.Children.Add(Page.Group("Advanced",
-            SearchSlider("searchContextWindow", "Context messages per search hit", "%1$d messages", settings.SearchContextWindow, 4, 8),
-            SearchSlider("searchMatchLimit", "Max search results", "%1$d hits", settings.SearchMatchLimit, 5, 6)));
+            SearchSlider("searchContextWindow", "Context messages per search hit", "%1$d messages", preferences.Context, 4, 8),
+            SearchSlider("searchMatchLimit", "Max search results", "%1$d hits", preferences.Limit, 5, 6)));
     }
 
-    private Border SearchSlider(string key, string title, string pattern, int stored, int step, int positions)
+    private Border SearchSlider(string key, string title, string pattern, SettingValue<int> field, int step, int positions)
     {
+        int stored = field.Read();
         var label = new TextBlock { FontSize = 13, LineHeight = 18, Margin = new Thickness(0, 4, 0, 0) };
         label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Muted"));
         var slider = new WebRangeSlider(true, surface.ReducedMotion) { Name = key, Minimum = 1, Maximum = positions,
@@ -64,11 +54,7 @@ internal sealed class ConversationSearchSettings(IConversationSearchSettings set
         {
             int next = Current();
             if (next == stored || !surface.IsCurrent(page) || !slider.IsLoaded) return;
-            try
-            {
-                preferences.Update(root => root[key] = next);
-                stored = next;
-            }
+            try { field.Save(ref stored, next); }
             catch (Exception error) { surface.Notice(error.Message); slider.Value = (double)stored / step; }
         }
         Feedback();

@@ -21,17 +21,22 @@ internal sealed class AgentSettings(IAgentSettings settings, AgentPreferences pr
         try
         {
             update();
-            surface.ToolsChanged();
-            refreshTools();
+            AgentChanged();
             redraw?.Invoke();
         }
         catch (Exception error) { surface.Notice(error.Message); }
     }
 
+    private void AgentChanged()
+    {
+        surface.ToolsChanged();
+        refreshTools();
+    }
+
     public void RenderPlan(Page page)
     {
         Control Option(string name, SettingToggle toggle, string title, string description, string icon) =>
-            Page.Switch(name, title, description, icon, () => toggle.Enabled, () => SaveAgentSetting(page, toggle.Toggle));
+            SettingsChanges.Switch(name, title, description, icon, toggle, surface, page, AgentChanged);
         page.Body.Children.Clear();
         page.Body.Children.Add(Page.Group("Plan",
             Option("SettingTodoEnabled", preferences.Todo, "Enable Todo List",
@@ -51,20 +56,14 @@ internal sealed class AgentSettings(IAgentSettings settings, AgentPreferences pr
             if (surface.IsCurrent(page)) RenderSubagents(page);
         }
         page.Body.Children.Clear();
-        var enable = Page.Switch("subagentToolsEnabled", "Enable Subagents",
+        var enable = SettingsChanges.Switch("subagentToolsEnabled", "Enable Subagents",
             "Allow the model to delegate work to isolated conversations. Turning this off does not stop existing subagents.",
-            AgentTree, () => settings.SubagentsEnabled, () =>
-            {
-                SaveAgentSetting(page, preferences.Enabled.Toggle, Redraw);
-            });
+            AgentTree, preferences.Enabled, surface, page, () => { AgentChanged(); Redraw(); });
         if (settings.SubagentsEnabled)
         {
-            page.Body.Children.Add(Page.Group("Subagents", enable, Page.Switch("subagentDeleteEnabled", "Allow Deleting Subagents",
+            page.Body.Children.Add(Page.Group("Subagents", enable, SettingsChanges.Switch("subagentDeleteEnabled", "Allow Deleting Subagents",
                 "Let the parent conversation permanently delete its idle subagents to free slots. Running subagents and undelivered results are never deleted.",
-                RoundedIcons.Delete, () => settings.SubagentDeletionEnabled, () =>
-                {
-                    SaveAgentSetting(page, preferences.Deletion.Toggle);
-                })));
+                RoundedIcons.Delete, preferences.Deletion, surface, page, AgentChanged)));
             AddSubagentModelGroups(page, Redraw);
         }
         else page.Body.Children.Add(Page.Group("Subagents", enable));

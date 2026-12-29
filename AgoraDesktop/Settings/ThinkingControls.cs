@@ -82,18 +82,9 @@ internal sealed class ThinkingControls(IThinkingSettings settings, SettingToggle
         });
         var thinkingPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 16) }; thinkingPanel.Children.Add(effort); thinkingPanel.Children.Add(advanced); thinkingPanel.Children.Add(advancedReveal);
         var thinkingSurface = new Border { Child = thinkingPanel, ClipToBounds = true }; thinkingSurface.Bind(Border.BackgroundProperty, page.GetResourceObservable("Tonal1"));
-        var replay = DesktopSettingsPage.Switch("ReplayReasoning", "Replay Reasoning in History",
+        var replay = SettingsChanges.Switch("ReplayReasoning", "Replay Reasoning in History",
             "Send reasoning_content on every assistant message; models that require the field accept an empty value",
-            ThinkingSettingsIcon, () => settings.ReplayReasoning, () =>
-            {
-                try
-                {
-                    if (!surface.IsCurrent(page)) return;
-                    replayHistory.Toggle();
-                    surface.ToolsChanged();
-                }
-                catch (Exception error) { surface.Notice(error.Message); }
-            }, independentSwitch: true);
+            ThinkingSettingsIcon, replayHistory, surface, page, surface.ToolsChanged, independentSwitch: true);
         body.Children.Add(DesktopSettingsPage.Group("Default Thinking", thinking, thinkingSurface, replay));
         var tiers = DesktopThinkingOptions.ServiceTiers;
         tier = new DesktopSettingsSlider("SettingsServiceTier", "Service Tier", "Controls latency and processing priority for OpenAI-protocol requests.", ServiceTierSettingsIcon,
