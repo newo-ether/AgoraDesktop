@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
 using Avalonia.Controls;
@@ -20,107 +19,42 @@ public partial class MainWindow
     private readonly Dictionary<string, (bool Continuation, bool TurnTail)> _messageRowFlags = new();
     private bool? _messageCommandsReady;
     private const int FreshMountThreshold = 6;
-    private const double FreshMountBudgetMs = 8;
-    private FreshMountState? _freshMount;
-    private Task _freshMountCompletion = Task.CompletedTask;
 
-    private sealed class FreshMountState
+    private static bool IsModelTurnRow(StoredMessage row) =>
+        row.Role == StoredMessageRole.Model && !row.Id.StartsWith("compact_", StringComparison.Ordinal);
+
+    // Use full page indices for both the first batch and recycled controls.
+    // A Compact row has model role in storage but separates adjacent turns.
+    private static (bool Continuation, bool TurnTail) TurnFlags(StoredMessage[] rows, int index)
     {
-        public required StoredMessage[] Rows;
-        public required StoredMessage? NewestUser;
-        public required bool Generating, Sent;
-        public required string Conversation;
-        public required long Epoch;
-        public int Next;
-        public bool Cancelled;
-        public TaskCompletionSource<bool> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!IsModelTurnRow(rows[index])) return (false, false);
+        return (index > 0 && IsModelTurnRow(rows[index - 1]),
+            index == rows.Length - 1 || !IsModelTurnRow(rows[index + 1]));
     }
 
-    private void CancelFreshMount()
-    {
-        if (_freshMount is not { } state) return;
-        _freshMount = null;
-        state.Cancelled = true;
-        _freshMountCompletion = Task.CompletedTask;
-        state.Done.TrySetResult(false);
-    }
+    private static bool HasToolContent(StoredMessage row) =>
+        row.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array &&
+        segments.EnumerateArray().Any(segment => StringValue(segment, "type") is "tool" or "hosted_tool");
 
-    private void StartFreshMount(StoredMessage[] rows, StoredMessage? newestUser, bool generating, bool sent)
+    private WebMessageEntrance MountMessageRow(StoredMessage[] rows, int index, StoredMessage? newestUser,
+        bool generating, bool sent)
     {
-        CancelFreshMount();
-        if (_windowClosed || _closingRuntime) return;
-        var state = new FreshMountState
-        {
-            Rows = rows, NewestUser = newestUser, Generating = generating, Sent = sent,
-            Conversation = _conversationId, Epoch = _selectionEpoch
-        };
-        _freshMount = state;
-        _freshMountCompletion = state.Done.Task;
-        MessageColumn.Children.Clear();
-        ContinueFreshMount(state);
-    }
-
-    private void ContinueFreshMount(FreshMountState state)
-    {
-        if (state.Cancelled || _windowClosed || _closingRuntime)
-        {
-            state.Done.TrySetResult(false);
-            return;
-        }
-        if (state.Conversation != _conversationId || state.Epoch != _selectionEpoch)
-        {
-            state.Cancelled = true;
-            if (ReferenceEquals(_freshMount, state)) _freshMount = null;
-            state.Done.TrySetResult(false);
-            return;
-        }
-        var budget = System.Diagnostics.Stopwatch.StartNew();
-        var chunk = new List<Control>();
-        static bool IsModelTurnRow(StoredMessage candidate) =>
-            candidate.Role == StoredMessageRole.Model && !candidate.Id.StartsWith("compact_", StringComparison.Ordinal);
-        while (state.Next < state.Rows.Length)
-        {
-            int index = state.Next;
-            var row = state.Rows[index];
-            bool opaque = row.Payload.Element.TryGetProperty("segments", out var rowSegments) &&
-                rowSegments.ValueKind == System.Text.Json.JsonValueKind.Array && rowSegments.EnumerateArray()
-                    .Any(segment => StringValue(segment, "type") is "tool" or "hosted_tool");
-            bool continuation = IsModelTurnRow(row) && index > 0 && IsModelTurnRow(state.Rows[index - 1]);
-            bool turnTail = IsModelTurnRow(row) && (index == state.Rows.Length - 1 || !IsModelTurnRow(state.Rows[index + 1]));
-            bool unseen = _knownMessageRows.Add(row.Id);
-            bool entering = unseen && !_loadingConversation && (row.Role == StoredMessageRole.User
-                ? row.Id == state.NewestUser?.Id && (state.Generating || state.Sent)
-                : row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
-                    state.Sent && row.ParentId == state.NewestUser?.Id);
-            var control = new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id };
-            var cached = (row, control);
-            _messageRows[row.Id] = cached;
-            control.SizeChanged += (_, _) => _viewport.QueueMessageWindow();
-            _messageRowFlags[row.Id] = (continuation, turnTail);
-            foreach (var host in control.GetLogicalDescendants().OfType<StackPanel>().Where(element => element.Name == "MessageActionsHost"))
-                UpdateMessageActions(host, row);
-            foreach (var edit in control.GetLogicalDescendants().OfType<Button>().Where(element => element.Name == "EditMessage"))
-                edit.IsEnabled = MessageCommandsEnabled(row);
-            chunk.Add(control);
-            state.Next++;
-            if (budget.Elapsed.TotalMilliseconds >= FreshMountBudgetMs && state.Next < state.Rows.Length) break;
-        }
-        if (chunk.Count > 0) MessageColumn.Children.AddRange(chunk);
-        // Adding controls may synchronously navigate or begin shutdown.
-        if (state.Cancelled || _windowClosed || _closingRuntime)
-        {
-            state.Done.TrySetResult(false);
-            return;
-        }
-        if (state.Next < state.Rows.Length)
-        {
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => ContinueFreshMount(state), Avalonia.Threading.DispatcherPriority.Background);
-            return;
-        }
-        if (ReferenceEquals(_freshMount, state)) _freshMount = null;
-        _viewport.Synchronize(restoringAnchor: false);
-        ApplyContextRollout(_retainedContextIds);
-        state.Done.TrySetResult(true);
+        var row = rows[index];
+        var flags = TurnFlags(rows, index);
+        bool entering = _knownMessageRows.Add(row.Id) && !_loadingConversation && (row.Role == StoredMessageRole.User
+            ? row.Id == newestUser?.Id && (generating || sent)
+            : row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or
+                StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
+                sent && row.ParentId == newestUser?.Id ||
+                _branchVisual?.TargetUser is { } target && row.ParentId == target);
+        // MessageRow sets up the current actions and edit eligibility once.
+        var body = MessageRow(row, flags.Continuation, flags.TurnTail);
+        var control = new WebMessageEntrance(body, entering, HasToolContent(row)) { Tag = row.Id };
+        _messageRows[row.Id] = (row, control);
+        _messageRowFlags[row.Id] = flags;
+        control.SizeChanged += (_, _) => _viewport.QueueMessageWindow();
+        _viewport.RestoreHorizontalPositions(row.Id, control);
+        return control;
     }
 
     private StackPanel MessageActionHost(StoredMessage row)
@@ -208,7 +142,7 @@ public partial class MainWindow
 
     private void ReconcileMessageRows()
     {
-        CancelFreshMount();
+        _viewport.Mount.Cancel();
         if (_windowClosed || _closingRuntime) return;
         if (_messageEntranceConversation != _conversationId)
         {
@@ -251,8 +185,7 @@ public partial class MainWindow
             // Editing deliberately transfers the outgoing user's visual to a
             // new ID. Only test reuse when the durable ID itself stayed fixed.
             if (_messageRows.TryGetValue(row.Id, out var old) && old.Row.Id == row.Id &&
-                (old.Row.ConversationId != row.ConversationId || old.Row.RunId != row.RunId ||
-                 old.Row.ParentId != row.ParentId || old.Row.Role != row.Role))
+                !MessageLayout.SameOwner(old.Row, row))
                 liveIds.Remove(row.Id);
         }
         foreach (var stale in _messageRows.Keys.Where(id => !liveIds.Contains(id)).ToArray())
@@ -283,65 +216,45 @@ public partial class MainWindow
         if (!_viewport.Layout.VirtualPage && _branchVisual is null && rows.Length > FreshMountThreshold &&
             rows.All(row => !_messageRows.ContainsKey(row.Id)))
         {
-            StartFreshMount(rows, newestUser, generating, sent);
+            _viewport.Mount.Start(rows.Length, index => MountMessageRow(rows, index, newestUser, generating, sent),
+                () =>
+                {
+                    _viewport.Synchronize(restoringAnchor: false);
+                    ApplyContextRollout(_retainedContextIds);
+                },
+                error => Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name)));
             return;
         }
-        static bool IsModelTurnRow(StoredMessage candidate) =>
-            candidate.Role == StoredMessageRole.Model && !candidate.Id.StartsWith("compact_", StringComparison.Ordinal);
         foreach (int index in indices)
         {
             var row = rows[index];
-            bool opaque = row.Payload.Element.TryGetProperty("segments", out var rowSegments) &&
-                rowSegments.ValueKind == System.Text.Json.JsonValueKind.Array && rowSegments.EnumerateArray()
-                    .Any(segment => StringValue(segment, "type") is "tool" or "hosted_tool");
-            // Consecutive model rows form one turn: a continuation row hugs the row above and
-            // carries no action strip; only the turn tail keeps the strip. Compact banners have
-            // Model role in storage, so exclude them from turn grouping.
-            bool continuation = IsModelTurnRow(row) && index > 0 && IsModelTurnRow(rows[index - 1]);
-            bool turnTail = IsModelTurnRow(row) && (index == rows.Length - 1 || !IsModelTurnRow(rows[index + 1]));
-            bool rowChanged = false;
             if (!_messageRows.TryGetValue(row.Id, out var cached))
             {
-                rowChanged = true;
-                bool unseen = _knownMessageRows.Add(row.Id);
-                bool entering = unseen && !_loadingConversation && (row.Role == StoredMessageRole.User
-                    ? row.Id == newestUser?.Id && (generating || sent)
-                    : row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
-                        sent && row.ParentId == newestUser?.Id ||
-                        _branchVisual?.TargetUser is { } target && row.ParentId == target);
-                cached = (row, new WebMessageEntrance(MessageRow(row, continuation, turnTail), entering, opaque) { Tag = row.Id });
-                _messageRows[row.Id] = cached;
-                cached.Control.SizeChanged += (_, _) => _viewport.QueueMessageWindow();
-                _viewport.RestoreHorizontalPositions(row.Id, cached.Control);
-                _messageRowFlags[row.Id] = (continuation, turnTail);
+                MountMessageRow(rows, index, newestUser, generating, sent);
+                continue;
             }
-            else
+            var flags = TurnFlags(rows, index);
+            bool rowChanged = cached.Row != row;
+            bool flagsChanged = !_messageRowFlags.TryGetValue(row.Id, out var prior) || prior != flags;
+            if (rowChanged || flagsChanged)
             {
-                rowChanged = cached.Row != row;
-                bool flagsChanged = !_messageRowFlags.TryGetValue(row.Id, out var prior) ||
-                    prior.Continuation != continuation || prior.TurnTail != turnTail;
-                if (rowChanged || flagsChanged)
+                if (!(rowChanged && !flagsChanged &&
+                    (UpdateAnswerTail(cached.Control, cached.Row, row) || UpdateCompactTail(cached.Control, row))))
                 {
-                    if (!(rowChanged && !flagsChanged &&
-                        (UpdateAnswerTail(cached.Control, cached.Row, row) ||
-                         UpdateCompactTail(cached.Control, row))))
+                    cached.Control.SetForceOpaque(HasToolContent(row));
+                    if (IsModelTurnRow(row) && cached.Control.Child is StackPanel panel)
                     {
-                        cached.Control.SetForceOpaque(opaque);
-                        if (IsModelTurnRow(row) && cached.Control.Child is StackPanel panel)
-                        {
-                            panel.Margin = new Avalonia.Thickness(8, continuation ? 0 : 8, 8, 8);
-                            PresentAssistantRow(panel, row, turnTail);
-                        }
-                        else
-                        {
-                            cached.Control.Child = null;
-                            cached.Control.Child = MessageRow(row, continuation, turnTail);
-                        }
+                        panel.Margin = new Avalonia.Thickness(8, flags.Continuation ? 0 : 8, 8, 8);
+                        PresentAssistantRow(panel, row, flags.TurnTail);
                     }
-                    cached = (row, cached.Control);
-                    _messageRows[row.Id] = cached;
-                    _messageRowFlags[row.Id] = (continuation, turnTail);
+                    else
+                    {
+                        cached.Control.Child = null;
+                        cached.Control.Child = MessageRow(row, flags.Continuation, flags.TurnTail);
+                    }
                 }
+                _messageRows[row.Id] = (row, cached.Control);
+                _messageRowFlags[row.Id] = flags;
             }
             // Actions capture the current graph; preserving text never preserves a stale write target.
             // Rebuilding strips on every stream delta destroys the hovered button and its pointer

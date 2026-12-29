@@ -23,6 +23,7 @@ internal sealed class MessageLayout(
     private const int EagerRowLimit = 12;
     private StoredMessage[] _windowRows = [];
     private string? _windowConversation;
+    private long _windowEpoch;
     private readonly Dictionary<string, int> _windowIndices = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double> _rowHeights = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double[]> _horizontalPositions = new(StringComparer.Ordinal);
@@ -53,13 +54,30 @@ internal sealed class MessageLayout(
         return user >= 0 ? Rows[user].Id : null;
     }
 
-    public void Reset(string conversation, StoredMessage[] rows)
+    internal static bool SameOwner(StoredMessage previous, StoredMessage next) =>
+        previous.Id == next.Id && previous.ConversationId == next.ConversationId && previous.RunId == next.RunId &&
+        previous.ParentId == next.ParentId && previous.Role == next.Role;
+
+    private bool CurrentRow(StoredMessage row) =>
+        _windowIndices.TryGetValue(row.Id, out int index) && SameOwner(_windowRows[index], row);
+
+    public void Reset(string conversation, long epoch, StoredMessage[] rows)
     {
-        if (_windowConversation != conversation)
+        if (_windowConversation != conversation || _windowEpoch != epoch)
         {
             _rowHeights.Clear();
             _horizontalPositions.Clear();
             _windowConversation = conversation;
+            _windowEpoch = epoch;
+        }
+        else
+        {
+            foreach (var row in rows)
+            {
+                if (!_windowIndices.ContainsKey(row.Id) || CurrentRow(row)) continue;
+                _rowHeights.Remove(row.Id);
+                _horizontalPositions.Remove(row.Id);
+            }
         }
         _windowRows = rows;
         _windowIndices.Clear();
@@ -88,7 +106,7 @@ internal sealed class MessageLayout(
     {
         foreach (var (row, control) in mounted.Values)
         {
-            if (control.Parent != column || !_windowIndices.ContainsKey(row.Id) ||
+            if (control.Parent != column || !CurrentRow(row) ||
                 !control.IsArrangeValid || control.Bounds.Height <= 0) continue;
             double height = control.Bounds.Height;
             if (_rowHeights.GetValueOrDefault(row.Id) == height) continue;
@@ -167,7 +185,8 @@ internal sealed class MessageLayout(
 
     public void SaveHorizontalPositions(string id, WebMessageEntrance row)
     {
-        if (!_windowIndices.ContainsKey(id) || _restoringOffsets.Contains(row)) return;
+        if (_restoringOffsets.Contains(row) || !mounted.TryGetValue(id, out var prior) ||
+            prior.Control != row || !CurrentRow(prior.Row)) return;
         var offsets = HorizontalAreas(row).Select(area => area.Offset.X).ToArray();
         if (offsets.Any(x => x > 0)) _horizontalPositions[id] = offsets;
         else _horizontalPositions.Remove(id);
@@ -177,10 +196,11 @@ internal sealed class MessageLayout(
         row.GetVisualDescendants().OfType<ScrollViewer>().Where(area =>
             area.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled);
 
-    public async void RestoreHorizontalPositions(string id, WebMessageEntrance row,
+    public async Task RestoreHorizontalPositionsAsync(string id, WebMessageEntrance row,
         IReadOnlyDictionary<(string Row, int Segment), MarkdownView> markdown, CancellationToken closing)
     {
-        if (!_horizontalPositions.TryGetValue(id, out var offsets)) return;
+        if (!_horizontalPositions.TryGetValue(id, out var offsets) ||
+            !mounted.TryGetValue(id, out var entry) || entry.Control != row || !CurrentRow(entry.Row)) return;
         // Only restore to this exact visual and body. A second eviction while
         // parsing must not overwrite the last good sample with an empty viewport.
         var body = row.Child;
@@ -195,14 +215,19 @@ internal sealed class MessageLayout(
             await NextLayoutAsync().WaitAsync(detached.Token);
         }
         catch (OperationCanceledException) { return; }
-        catch (Exception) { return; } // A failed markup render has no viewport to restore.
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.WriteLine($"Message scroll restore skipped ({error.GetType().Name})");
+            return;
+        }
         finally
         {
             row.DetachedFromVisualTree -= Cancel;
             _restoringOffsets.Remove(row);
         }
         if (closing.IsCancellationRequested || detached.IsCancellationRequested || row.Parent != column ||
-            row.Child != body || !mounted.TryGetValue(id, out var current) || current.Control != row) return;
+            row.Child != body || !mounted.TryGetValue(id, out var current) || current.Control != row ||
+            !_horizontalPositions.TryGetValue(id, out var latest) || !ReferenceEquals(offsets, latest)) return;
         int index = 0;
         foreach (var area in HorizontalAreas(row))
         {

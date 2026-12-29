@@ -49,6 +49,7 @@ internal sealed partial class WindowTests
             try
             {
                 var tests = new WindowTests(window, provider);
+                if (width == 1280) await tests.CheckMessageMountAsync();
                 await tests.CheckAgentSwitchesAsync(width == 480);
                 if (width == 480) tests.Click("DrawerToggle");
                 await tests.CheckHistoryPagesAsync();

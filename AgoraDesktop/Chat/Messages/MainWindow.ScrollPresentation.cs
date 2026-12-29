@@ -150,7 +150,7 @@ public partial class MainWindow
     }
 
     private ReadingPosition CurrentReading() => new(_conversationId, _selectionEpoch, _loadingConversation,
-        ConversationSwitching, _branchVisual != null, _freshMount != null,
+        ConversationSwitching, _branchVisual != null, _viewport.Mount.Active,
         !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text),
         _threadMatch >= 0 && _threadMatch < _threadMatches.Count ? _threadMatches[_threadMatch].MessageId : null,
         _branchVisual?.TargetUser, _switchDestination,

@@ -52,7 +52,7 @@ public partial class MainWindow
         _conversationCover!.RunAsync(mutation, sample);
 
     private bool CoverChatReady() =>
-        !_loadingConversation && _freshMount is null && _chatFrameTransition?.Active != true &&
+        !_loadingConversation && !_viewport.Mount.Active && _chatFrameTransition?.Active != true &&
         _messageScrollMotion?.OwnsMotion != true && !TitleCapsule.IsTitleFading && _composerMotion?.IsEnabled != true;
 
     // Compose resolveScrollTargetMessage: a MODEL branch is covered by its parent USER row.

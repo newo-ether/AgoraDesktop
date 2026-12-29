@@ -57,6 +57,7 @@ internal sealed class MessageViewport : IDisposable
     private readonly AutoScrollCursor _middleCursor = new();
 
     public MessageLayout Layout { get; }
+    public MessageBatchMount Mount { get; }
     public HtmlPreviewPage Images { get; } = new();
     public bool HasNewer => _messagePages.HasNewer;
     public bool ReadingOverlayVisible => _middlePointer != null || _rail?.Preview.IsVisible == true;
@@ -80,6 +81,7 @@ internal sealed class MessageViewport : IDisposable
         MessageScroll = host.FindControl<ScrollViewer>(nameof(MessageScroll))!;
         MessageColumn = host.FindControl<StackPanel>(nameof(MessageColumn))!;
         Layout = new(MessageScroll, MessageColumn, mounted);
+        Mount = new MessageBatchMount(MessageColumn);
         window.Closed += (_, _) => Dispose();
         InitializeMessagePages();
     }
@@ -186,7 +188,7 @@ internal sealed class MessageViewport : IDisposable
         _readingAnchor = null;
         _readingEnd = null;
         Images.Publish(rows);
-        Layout.Reset(reading.Conversation, rows);
+        Layout.Reset(reading.Conversation, reading.Epoch, rows);
         return (rows, anchor);
     }
 
@@ -212,7 +214,7 @@ internal sealed class MessageViewport : IDisposable
 
     public void RestoreHorizontalPositions(string id, WebMessageEntrance row)
     {
-        if (!disposed) Layout.RestoreHorizontalPositions(id, row, markdown, closing.Token);
+        if (!disposed) _ = Layout.RestoreHorizontalPositionsAsync(id, row, markdown, closing.Token);
     }
 
     private (string Id,double Offset)? BeginPagePresentation(StoredMessage[] rows, ReadingPosition reading)
@@ -277,6 +279,7 @@ internal sealed class MessageViewport : IDisposable
 
     public void EndSelection()
     {
+        Mount.Cancel();
         CancelPaging();
         foreach (var view in markdown.Values) view.HtmlImages?.Retire();
         Images.Publish([]);

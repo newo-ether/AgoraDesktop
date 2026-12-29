@@ -24,7 +24,6 @@ public partial class MainWindow
     private void BeginSelection(bool loading)
     {
         _viewport.EndSelection();
-        CancelFreshMount();
         _loadingConversation = loading;
     }
     private Dictionary<string, int>? _graphCosts;
@@ -129,12 +128,11 @@ public partial class MainWindow
             _voiceCall?.Observe(_graph);
             RenderConversations();
             RenderGraph();
-            var mount = _freshMountCompletion;
-            if (!mount.IsCompleted) await mount;
+            bool mounted = await _viewport.Mount.Completion;
             if (!CurrentPage(id, epoch) || version != _reloadVersion) return;
             _loadingConversation = false;
             UpdateCommands();
-            if (data.Graph?.Conversation is { HasUnreadGeneration: true } seen && seen.Id == _conversationId)
+            if (mounted && data.Graph?.Conversation is { HasUnreadGeneration: true } seen && seen.Id == _conversationId)
                 await _presentation.MarkReadAsync(seen);
         }
         catch (Exception error)
@@ -346,7 +344,6 @@ public partial class MainWindow
         try
         {
             Release(DetachRuntimeObservers);
-            Release(CancelFreshMount);
             Release(_viewport.Dispose);
             Release(() => _conversationCover?.Cancel());
             Release(CancelBranchDisplay);
