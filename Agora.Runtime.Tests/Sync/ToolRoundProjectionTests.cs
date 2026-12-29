@@ -48,6 +48,73 @@ public sealed class ToolRoundProjectionTests
     }
 
     [Fact]
+    public async Task OnlyNativeAskUserAnswersMarkTheRemoteUserRow()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var session = new FiloSession(runtime);
+        var reply = MessageSource.AskUserAnswers([new("Release?", "Yes")]);
+        foreach (var origin in new[] { reply, null, MessageSource.Task })
+        {
+            var payload = new { text = reply.AskUserReadableText(), source = MessageSource.Encode(origin) };
+            var row = new StoredMessage("row", "chat", null, "run", 0, StoredMessageRole.User,
+                StoredMessageStatus.Success, 1, payload: new JsonObjectPayload(JsonSerializer.Serialize(payload)));
+            var json = JsonSerializer.SerializeToElement(Assert.Single(session.Project(row, null, null)), JsonSerializerOptions.Web);
+            Assert.Equal(origin == reply, json.GetProperty("askUserReply").GetBoolean());
+            Assert.Equal(reply.AskUserReadableText(), json.GetProperty("text").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task SyncedViewImageOpensTheOriginalOnlyFromItsVisibleMessage()
+    {
+        var source = SqliteConversationTreeTests.Tree();
+        var blob = Assert.Single(source.Blobs!);
+        var original = File.ReadAllBytes(blob.Path);
+        var tool = source.Messages[1].Detail!.Replace("makeImage", "file_view_image");
+        var tree = source with { Runs = [source.Runs[0]], Messages = [
+            source.Messages[0] with { Detail = "{}" },
+            source.Messages[1] with { Detail = tool },
+            source.Messages[2],
+            source.Messages[3] with { Detail = JsonSerializer.Serialize(new { segments = new object[] {
+                new { type = "thought", content = "Inspect" },
+                new { type = "tool", toolRoundId = source.Messages[1].Id, toolCallId = "call1" },
+                new { type = "answer", content = "Done" }
+            } }) }
+        ] };
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var pair = new string('a', 64);
+        Assert.True(runtime.Store.ApplySync(pair, tree));
+        string id = Assert.Single(runtime.Store.SharedSync(pair)).Key;
+        using var session = new FiloSession(runtime);
+        var page = JsonSerializer.SerializeToElement(await session.DispatchAsync(
+            JsonSerializer.SerializeToElement(new { op = "page", id }), TestContext.Current.CancellationToken), JsonSerializerOptions.Web);
+        var rows = page.GetProperty("messages").EnumerateArray().ToArray();
+        var part = Assert.Single(rows, r => r.GetProperty("imageLinks").ValueKind == JsonValueKind.Array &&
+            r.GetProperty("imageLinks").GetArrayLength() > 0);
+        var message = part.GetProperty("nativeId").GetString();
+        Assert.NotEqual(message, part.GetProperty("id").GetString());
+        var handle = part.GetProperty("imageLinks")[0].GetString()!;
+        Assert.StartsWith("attachment:tool:", handle);
+        Assert.True(handle.Length <= 96);
+        Assert.DoesNotContain(blob.Hash, page.GetRawText());
+        Assert.DoesNotContain("toolImages", page.GetRawText());
+        JsonElement Request(string? row, string reference) => JsonSerializer.SerializeToElement(new { id, messageId = row, reference });
+        using (var stream = session.OpenAttachment(Request(message, handle)))
+        {
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            Assert.Equal(original, copy.ToArray());
+        }
+        Assert.Throws<InvalidDataException>(() => session.OpenAttachment(Request(rows[0].GetProperty("id").GetString(), handle)));
+        Assert.Throws<InvalidDataException>(() => session.OpenAttachment(Request(message, handle + "x")));
+        var graph = runtime.Store.ReadSnapshot(id)!;
+        var display = DesktopRuntime.ResolveDisplayMessage(graph, graph.Messages.Single(m => m.Id == message));
+        var path = display.Payload.Element.GetProperty("segments")[1].GetProperty("toolImages")[0].GetProperty("path")!;
+        File.SetLastWriteTimeUtc(path.GetString()!, DateTime.UtcNow.AddDays(-1));
+        Assert.Throws<InvalidDataException>(() => session.OpenAttachment(Request(message, handle)));
+    }
+
+    [Fact]
     public async Task PendingApprovalDoesNotClearPreviousToolDetailsOrOverrideAStoppedReply()
     {
         var previous = Row("answer", null, [], status: StoredMessageStatus.Sending);

@@ -104,6 +104,30 @@ internal sealed partial class FiloSession
         return result;
     }
 
+    // Only the managed result of a visible View Image call qualifies. Tool arguments
+    // and result text may contain arbitrary paths and are never download authorities.
+    private Entry? ViewImage(StoredMessage row, JsonElement segment, int slot)
+    {
+        if (row.Role != StoredMessageRole.Model || row.Id.StartsWith("compact_", StringComparison.Ordinal) ||
+            segment.ValueKind != JsonValueKind.Object || Text(segment, "type") is not ("tool" or "hosted_tool") ||
+            BuiltInToolNames.Canonical(Text(segment, "toolName") ?? "") != "file_view_image" ||
+            !segment.TryGetProperty("toolImages", out var images) || images.ValueKind != JsonValueKind.Array ||
+            images.GetArrayLength() != 1 || images[0].ValueKind != JsonValueKind.Object) return null;
+        var image = images[0];
+        if (image.TryGetProperty("unavailable", out var missing) && missing.ValueKind == JsonValueKind.True) return null;
+        var path = Text(image, "path");
+        if (!WebUiService.ValidMediaPath(runtime.Paths.Root, path, out var mime)) return null;
+        try
+        {
+            var file = new FileInfo(path!);
+            if (file.Length is <= 0 or > 20 * 1024 * 1024) return null;
+            var stamp = $"{row.Id}\0{slot}\0{Text(segment, "toolCallId")}\0{path}\0{file.Length}\0{file.LastWriteTimeUtc.Ticks}";
+            var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(stamp)));
+            return new("image", mime!, $"attachment:tool:{fingerprint}", path, null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     internal Stream OpenAttachment(JsonElement command)
     {
         var id = Text(command, "id") ?? throw new InvalidDataException();
@@ -113,7 +137,15 @@ internal sealed partial class FiloSession
             throw new InvalidDataException();
         var row = DesktopRuntime.SelectedMessages(graph).FirstOrDefault(m => m.Id == message && DesktopRuntime.IsVisibleMessage(m))
             ?? throw new InvalidDataException();
-        var files = HistoryFiles(DesktopRuntime.ResolveDisplayMessage(graph, row));
+        var display = DesktopRuntime.ResolveDisplayMessage(graph, row);
+        var files = HistoryFiles(display);
+        if (reference?.StartsWith("attachment:tool:", StringComparison.Ordinal) == true &&
+            display.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)
+        {
+            int slot = 0;
+            foreach (var segment in segments.EnumerateArray())
+                if (ViewImage(display, segment, ++slot) is { } image) files.Images.Add(image);
+        }
         var entry = files.Downloads.Concat(files.Images).SingleOrDefault(f => f.Reference == reference)
             ?? throw new InvalidDataException();
         if (entry.Body != null) return new MemoryStream(Encoding.UTF8.GetBytes(entry.Body), false);

@@ -5,7 +5,8 @@ namespace Agora.Execution;
 
 internal sealed partial class FiloSession
 {
-    private sealed record Part(int Slot, string Text, object? Activity = null, bool Error = false, string? ErrorCode = null);
+    private sealed record Part(int Slot, string Text, object? Activity = null, bool Error = false, string? ErrorCode = null,
+        string? ImageReference = null);
 
     internal static object ToolActivity(JsonElement segment, long durationMs, StoredMessageStatus status)
     {
@@ -72,7 +73,8 @@ internal sealed partial class FiloSession
                 switch (Text(segment, "type"))
                 {
                     case "tool" or "hosted_tool":
-                        parts.Add(new(slot, "", ToolActivity(segment, durationMs, row.Status)));
+                        parts.Add(new(slot, "", ToolActivity(segment, durationMs, row.Status),
+                            ImageReference: ViewImage(row, segment, slot)?.Reference));
                         break;
                     case "thought" when content.Length > 0:
                         parts.Add(new(slot, content, new { type = "thought", durationMs }));
@@ -108,11 +110,14 @@ internal sealed partial class FiloSession
                 id = i == 0 ? row.Id : $"segment:{row.Id}:{part.Slot}", groupId = row.Id,
                 turnId = row.RunId, nativeId = row.Id, row.Timestamp, modelName,
                 role = user ? "user" : "assistant", error = part.Error || row.Role == StoredMessageRole.Error,
+                askUserReply = user && MessageSource.Decode(Text(payload, "source")) is
+                    { Kind: MessageSource.AskUserKind, AskUser.Count: > 0 },
                 clientId = user ? Text(payload, "filoClientId") : null,
                 part.Text, part.Activity, part.ErrorCode, compaction = compact,
                 generationStatus = i == parts.Count - 1 ? terminal : null,
                 retry = i == parts.Count - 1 ? retry : null,
-                attachmentNames = files?.Names, imageLinks = files?.Images.Select(f => f.Reference),
+                attachmentNames = files?.Names,
+                imageLinks = part.ImageReference is { } image ? new[] { image } : files?.Images.Select(f => f.Reference),
                 artifacts = files?.Downloads.Select(f => new { f.Name, f.Mime, f.Reference }),
                 tokenUsage = i == parts.Count - 1 ? usage : null,
                 actions = i == parts.Count - 1 ? actions : null
