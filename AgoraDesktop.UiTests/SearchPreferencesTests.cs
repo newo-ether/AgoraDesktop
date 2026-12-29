@@ -79,11 +79,24 @@ internal sealed partial class WindowTests
         Check(runtime.WebSearchBaseUrl == "https://new.invalid/搜索" && runtime.WebSearchEnabled && runtime.AccessPastConversations == before,
             "Detached search fields and switches cannot overwrite subsequent preferences");
         runtime.ConfigureProxy(original);
+        Click("SettingsNavwebsearch");
+        await UntilAsync(() => Lookup<TextBox>("WebSearchBaseUrl") is { IsLoaded: true } && Ready(), "Search address mounted for close");
+        var closing = Find<TextBox>("WebSearchBaseUrl");
+        closing.Text = "https://before-close.invalid/保存";
+        Click("SettingsNavBack");
+        closing.Text = "https://after-close.invalid";
+        await UntilAsync(() => !closing.IsLoaded && Lookup<DesktopSettingsShell>("SettingsShell") == null,
+            "Closing settings releases the search editor");
+        Check(runtime.WebSearchBaseUrl == "https://before-close.invalid/保存",
+            "Closing flushes the accepted edit and rejects text changes during the exit animation");
         runtime.Settings.Update(root =>
         {
             root["webSearchEnabled"] = originalEnabled;
             root["webSearchProvider"] = originalProvider;
             root["webSearchBaseUrl"] = originalBase;
         });
+        Click("SettingsButton");
+        await UntilAsync(() => Lookup<Button>("SettingsNavvoice") is { IsEffectivelyVisible: true } && Ready(),
+            "Settings can be reopened after the final editor has closed");
     }
 }

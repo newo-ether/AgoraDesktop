@@ -14,6 +14,7 @@ public sealed class DesktopSettingsNavigation : Panel
     private readonly MaterialPageFade fade;
     private Action? completed;
     public bool IsTransitioning => fade.IsRunning;
+    internal bool IsClosing { get; private set; }
 
     public DesktopSettingsNavigation()
     {
@@ -31,7 +32,7 @@ public sealed class DesktopSettingsNavigation : Panel
 
     public void Navigate(DesktopSettingsPage page, Action? completed = null)
     {
-        if (ReferenceEquals(target, page)) return;
+        if (IsClosing || ReferenceEquals(target, page)) return;
         if (target?.ScrollKey is { } key) positions[key] = target.Viewport.Offset.Y;
         Cancel();
         var outgoing = target;
@@ -76,5 +77,12 @@ public sealed class DesktopSettingsNavigation : Panel
     {
         completed = null;
         fade.Finish();
+    }
+
+    internal void Close()
+    {
+        IsClosing = true;
+        target = null;
+        Cancel();
     }
 }

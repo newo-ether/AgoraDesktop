@@ -16,7 +16,7 @@ namespace AgoraDesktop;
 public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiveHost, IPromptSettingsHost
 {
     bool ISettingsSurface.IsCurrent(DesktopSettingsPage page) =>
-        !_closingRuntime && !_windowClosed && _settingsPage == page;
+        !_closingRuntime && !_windowClosed && _settingsNavigation is { IsClosing: false } && _settingsPage == page;
     bool ISettingsSurface.ReducedMotion => ReducedMotion;
     SettingsWrites ISettingsSurface.Writes => _settingsWrites;
     bool ISettingsSurface.Closing => _closingRuntime || _windowClosed;
@@ -172,7 +172,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     private void ShowSettingsOverview()
     {
-        if (_settingsShell is null || _archiveActivity.Busy || InstructionBusy) return;
+        if (_settingsShell is null || _settingsNavigation is not { IsClosing: false } || _archiveActivity.Busy || InstructionBusy) return;
         _settingsWrites.FlushEdits();
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
@@ -218,7 +218,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     private void NavigateSettings(string destination)
     {
-        if (_settingsNavigation is null || _archiveActivity.Busy || InstructionBusy || destination == _settingsDestination) return;
+        if (_settingsNavigation is not { IsClosing: false } || _archiveActivity.Busy || InstructionBusy || destination == _settingsDestination) return;
         if (GuardSettingsNavigation(() => NavigateSettings(destination))) return;
         _settingsWrites.FlushEdits();
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
@@ -283,15 +283,17 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     DesktopSettingsPage IVoiceSettingsHost.VoiceSection(string key, string title, Action back)
     {
+        var page = new DesktopSettingsPage(UiText.Get(title), back, () => ReducedMotion) { ScrollKey = "voice-" + key };
+        if (_settingsNavigation is not { IsClosing: false } || _closingRuntime || _windowClosed) return page;
         _settingsDestination = "voice-" + key;
-        _settingsPage = new DesktopSettingsPage(UiText.Get(title), back, () => ReducedMotion) { ScrollKey = _settingsDestination };
-        _settingsNavigation!.Navigate(_settingsPage, RestoreSettingsFocus);
-        return _settingsPage;
+        _settingsPage = page;
+        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
+        return page;
     }
 
     void IVoiceSettingsHost.VoiceOverview()
     {
-        if (_settingsNavigation == null || _closingRuntime || _windowClosed) return;
+        if (_settingsNavigation is not { IsClosing: false } || _closingRuntime || _windowClosed) return;
         _settingsDestination = "voice";
         _settingsPage = new DesktopSettingsPage(UiText.Get("Voice"), BackFromSettingsCategory, () => ReducedMotion)
             { TwoPane = _settingsShell?.IsWide == true, ScrollKey = "voice" };
@@ -306,7 +308,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     void IToolSettingsHost.ShowEditor(DesktopSettingsPage page, string category, bool document)
     {
-        if (_settingsNavigation == null || _windowClosed || _closingRuntime) return;
+        if (_settingsNavigation is not { IsClosing: false } || _closingRuntime || _windowClosed) return;
         _managementParent = category;
         _settingsDestination = "management-editor";
         _settingsPage = page;
@@ -316,7 +318,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     void IPromptSettingsHost.ShowPromptEditor(DesktopSettingsPage page)
     {
-        if (_settingsNavigation == null || _closingRuntime || _windowClosed) return;
+        if (_settingsNavigation is not { IsClosing: false } || _closingRuntime || _windowClosed) return;
         _settingsDestination = "prompt-editor";
         _settingsPage = page;
         Documentation.Attach(page, "system-prompts");
@@ -348,12 +350,16 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     {
         var navigation = _settingsNavigation;
         var shell = _settingsShell;
-        if (navigation is null || shell is null || _archiveActivity.Busy || InstructionBusy) return;
+        if (navigation is not { IsClosing: false } || shell is null || _archiveActivity.Busy || InstructionBusy) return;
         if (GuardSettingsNavigation(CloseSettings)) return;
         _settingsWrites.FlushEdits();
+        // Keep the visual tree for the fade only. The confirmed close ends
+        // the page's authority before cancellation or focus can re-enter it.
+        _settingsPage = null;
+        shell.IsHitTestVisible = false;
+        navigation.Close();
         if (_settingsDestination == "sync") ClearPeerSettings();
         CloseRemoteSettings();
-        navigation.Cancel();
         _providerSession.Detach();
         _instructions = null;
         FadeSettingsShell(shell, 1, 0, () =>
@@ -376,6 +382,11 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         FrameTimer? timer = null;
         timer = new FrameTimer(this, () =>
         {
+            if (!ReferenceEquals(_settingsShell, shell) || to > from && shell.Navigation.IsClosing)
+            {
+                timer!.Stop();
+                return;
+            }
             double progress = (System.Diagnostics.Stopwatch.GetTimestamp() - started) / (double)System.Diagnostics.Stopwatch.Frequency / 0.25;
             if (progress >= 1)
             {
@@ -391,7 +402,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     void IProviderSettingsHost.ShowProviderPage(DesktopSettingsPage page, bool editing, bool restoreFocus)
     {
-        if (_settingsNavigation == null || _windowClosed || _closingRuntime) return;
+        if (_settingsNavigation is not { IsClosing: false } || _closingRuntime || _windowClosed) return;
         _settingsDestination = editing ? "provider-editor" : "provider-add";
         _settingsPage = page;
         if (editing) Documentation.Attach(page, "provider");
@@ -414,9 +425,10 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     void IArchiveHost.ShowStorage(DesktopSettingsPage page)
     {
+        if (_settingsNavigation is not { IsClosing: false } || _closingRuntime || _windowClosed) return;
         _settingsDestination = "storage";
         _settingsPage = page;
-        _settingsNavigation!.Navigate(page, RestoreSettingsFocus);
+        _settingsNavigation.Navigate(page, RestoreSettingsFocus);
     }
 
     void IArchiveHost.ReturnToData() => NavigateSettings("data");
