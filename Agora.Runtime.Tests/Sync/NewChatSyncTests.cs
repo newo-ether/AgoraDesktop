@@ -24,7 +24,7 @@ public sealed class NewChatSyncTests
         Assert.Empty(store.NewChatSync.DefaultPair);
         SqliteConversationSyncTests.Send(store, "older", "previous");
         store.ConfigureNewChatSync(Auto with { Automatic = automatic });
-        if (choice.HasValue) runtime.ChooseNewChatSync(Owner, choice.Value ? Pair : "");
+        if (choice.HasValue) runtime.ChooseNewChatSync(Owner, choice.Value ? Pair : "", token: TestContext.Current.CancellationToken);
         runtime.WriteComposerText(Owner, "first");
         var input = runtime.FreezeComposerInput(Owner);
         Assert.Empty(store.SharedSync(Pair));
@@ -76,7 +76,7 @@ public sealed class NewChatSyncTests
             frozen, "new", new(new Uri("http://127.0.0.1:1"), "model"), Token));
         Assert.Null(runtime.Store.ReadSnapshot("new"));
         Assert.Equal("draft", runtime.ReadComposerDraft(Owner).Text);
-        Assert.Equal("", runtime.ChooseNewChatSync(Owner, "").SyncPair);
+        Assert.Equal("", runtime.ChooseNewChatSync(Owner, "", token: TestContext.Current.CancellationToken).SyncPair);
     }
 
     [Fact]
@@ -91,8 +91,8 @@ public sealed class NewChatSyncTests
         store.ConfigureNewChatSync(paused with { Enabled = true });
         var resumed = store.NewChatSync;
         Assert.False(resumed.Allows(resumed.Choice(pending)));
-        Assert.Throws<SyncScopeChangedException>(() => store.ChooseNewChatSync(Owner, Pair));
-        Assert.Equal(resumed.DefaultPair, store.ChooseNewChatSync(Owner, resumed.DraftKey!).SyncPair);
+        Assert.Throws<SyncScopeChangedException>(() => store.ChooseNewChatSync(Owner, Pair, token: TestContext.Current.CancellationToken));
+        Assert.Equal(resumed.DefaultPair, store.ChooseNewChatSync(Owner, resumed.DraftKey!, token: TestContext.Current.CancellationToken).SyncPair);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class NewChatSyncTests
         Assert.Null(reopened.WriteComposerText("task", "scheduled").SyncPair);
         string web = "web-" + new string('F', 64) + "-draft";
         Assert.Equal(Pair, reopened.WriteComposerText(web, "browser").SyncPair);
-        Assert.Equal("", reopened.ChooseNewChatSync(web, "").SyncPair);
-        Assert.Throws<ArgumentException>(() => reopened.ChooseNewChatSync("task", Pair));
+        Assert.Equal("", reopened.ChooseNewChatSync(web, "", token: TestContext.Current.CancellationToken).SyncPair);
+        Assert.Throws<ArgumentException>(() => reopened.ChooseNewChatSync("task", Pair, token: TestContext.Current.CancellationToken));
     }
 }

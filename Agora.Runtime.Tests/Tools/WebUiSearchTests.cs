@@ -143,6 +143,47 @@ public sealed class WebUiSearchTests
     }
 
     [Fact]
+    public async Task DrawerTakesTheEligiblePrefixAfterFilteringAndIgnoresOldPageTokens()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using (var db = SqliteStorageSchemaTests.Open(runtime.Paths.Database))
+            SqliteStorageSchemaTests.Sql(db, """
+                WITH RECURSIVE ids(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM ids WHERE i<209)
+                INSERT INTO conversations(id,title,model_id,last_updated,data_changed_at,unread,payload)
+                SELECT 'chat-'||i,'Row '||i,NULL,1000-i/2,i,i%2,
+                    CASE WHEN i%4=0 THEN '{"taskId":"scheduled"}'
+                         WHEN i%9=0 THEN '{"taskId":null,"isPinned":true}'
+                         ELSE '{}' END FROM ids;
+                """);
+        var expected = runtime.ReadChatCatalog().Select(row => row.Id).ToArray();
+        Assert.InRange(expected.Length, 81, 159);
+        var blocked = expected.Take(20).ToHashSet(StringComparer.Ordinal);
+        var filtered = runtime.Store.ReadConversations(false, page: new(81, blocked));
+        Assert.Equal(expected.Skip(20).Take(81), filtered.Select(row => row.Id));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var socket = new Socket();
+        var serving = new WebBrowserSession(runtime, socket, "page").ServeAsync(timeout.Token);
+        async Task CheckPage(int limit)
+        {
+            var frame = await socket.Until("conversations", timeout.Token);
+            Assert.Equal(limit, frame.GetProperty("limit").GetInt32());
+            Assert.Equal(expected.Length > limit, frame.GetProperty("hasMore").GetBoolean());
+            Assert.Equal(expected.Take(limit), frame.GetProperty("items").EnumerateArray()
+                .Select(item => item.GetProperty("id").GetString()));
+        }
+        try
+        {
+            await CheckPage(80);
+            socket.Send(new { type = "list_more", tokens = 80 });
+            await CheckPage(160);
+            socket.Send(new { type = "list_more", tokens = 80 });
+            await CheckPage(160);
+        }
+        finally { socket.End(); await serving.WaitAsync(timeout.Token); }
+    }
+
+    [Fact]
     public async Task BrowserDrawerFollowsPairRestorationAndSharingWithoutOpeningChat()
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
@@ -236,8 +277,10 @@ public sealed class WebUiSearchTests
         }
     }
 
-    private sealed class Socket : WebSocket
+    internal sealed class Socket : WebSocket
     {
+        public Func<JsonElement, CancellationToken, Task>? Sending { get; set; }
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Channel<byte[]> requests = Channel.CreateUnbounded<byte[]>();
         private readonly Channel<JsonElement> events = Channel.CreateUnbounded<JsonElement>();
         public void Send(object message) => requests.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(message));
@@ -254,13 +297,18 @@ public sealed class WebUiSearchTests
 
         public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
         {
-            events.Writer.TryWrite(JsonSerializer.Deserialize<JsonElement>(buffer.AsSpan()));
-            return Task.CompletedTask;
+            var frame = JsonSerializer.Deserialize<JsonElement>(buffer.AsSpan());
+            events.Writer.TryWrite(frame);
+            return Sending?.Invoke(frame, cancellationToken) ?? Task.CompletedTask;
         }
 
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {
-            if (!await requests.Reader.WaitToReadAsync(cancellationToken)) return new(0, WebSocketMessageType.Close, true);
+            if (!await requests.Reader.WaitToReadAsync(cancellationToken))
+            {
+                Closed.TrySetResult();
+                return new(0, WebSocketMessageType.Close, true);
+            }
             var bytes = await requests.Reader.ReadAsync(cancellationToken);
             bytes.CopyTo(buffer.AsSpan());
             return new(bytes.Length, WebSocketMessageType.Text, true);

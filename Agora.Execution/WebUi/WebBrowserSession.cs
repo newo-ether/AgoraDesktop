@@ -122,7 +122,8 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         token = linked.Token;
-        var receive = ReceiveAsync();
+        using var retire = token.Register(() => Volatile.Read(ref current)?.Retire());
+        var receive = ReceiveAsync(linked);
         var searches = Task.WhenAll(RunSearchAsync(localSearch), RunSearchAsync(globalSearch));
         runtime.Store.Changed += Changed;
         runtime.Store.NewChatPolicyChanged += SyncPolicyChanged;
@@ -139,6 +140,8 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             await CatalogAsync();
             await foreach (var envelope in commands.Reader.ReadAllAsync(token))
             {
+                // ReadAllAsync may still yield buffered commands after cancellation.
+                token.ThrowIfCancellationRequested();
                 if (envelope.Result is { } result) { await PublishSearchAsync(result); continue; }
                 var command = envelope.Command;
                 if (command.ValueKind == JsonValueKind.Undefined)
@@ -156,6 +159,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                 }
             }
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
         {
             PublishTarget(null);
@@ -177,7 +181,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         }
     }
 
-    private async Task ReceiveAsync()
+    private async Task ReceiveAsync(CancellationTokenSource connection)
     {
         var buffer = new byte[128 * 1024];
         try
@@ -199,7 +203,13 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         }
         catch (JsonException) { }
         catch (WebSocketException) { }
-        finally { commands.Writer.TryComplete(); }
+        finally
+        {
+            // A remote close must also release a blocked socket write and uploads
+            // issued over other HTTP requests. Admitted turns outlive the socket.
+            await connection.CancelAsync();
+            commands.Writer.TryComplete();
+        }
     }
 
     private async Task OpenAsync(string? id)
@@ -289,7 +299,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
         if (type == "draft")
         {
             if (Number(command, "revision") <= editRevision) return;
-            if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch, Scope()) == null)
+            if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch, Scope(), token) == null)
             {
                 await EmitAsync(new { type = "deleted", conversationId, seq });
                 await OpenAsync(null);
@@ -309,16 +319,17 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
                     Value(command, "enabled").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw new InvalidOperationException();
                 runtime.ChooseNewChatSync(Owner, Flag(command, "enabled")
-                    ? BrowserRecipient(command, "device") : "");
+                    ? BrowserRecipient(command, "device") : "", current.Epoch, token);
                 break;
             case "send":
                 var config = Config();
-                if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch, Scope()) == null)
+                if (current == null || runtime.TryWriteComposerText(Owner, text, current.Epoch, Scope(), token) == null)
                     throw new InvalidOperationException();
                 var frozen = runtime.FreezeComposerInput(Owner);
                 if (conversationId == null && (frozen.SyncPair ?? "") != Scope())
                     throw new SyncScopeChangedException();
-                if (frozen.Epoch != current.Epoch || frozen.Text != text || frozen.Attachments.Any(item => item.State is "failed" or "selecting"))
+                if (frozen.Epoch != current.Epoch || frozen.Text != text || !current.Matches(frozen.Attachments) ||
+                    frozen.Attachments.Any(item => item.State is "failed" or "selecting"))
                     throw new InvalidOperationException();
                 var receipt = await runtime.SendComposerInputAsync(frozen, Target, config, token);
                 if (receipt.Run == null && !receipt.Queued) throw new InvalidOperationException();

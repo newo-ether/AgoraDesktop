@@ -5,7 +5,7 @@ namespace Agora.Execution;
 // Every edit, including a continuation after video inspection, rechecks its
 // original draft generation and attachment identity inside the store write gate.
 internal sealed record ComposerAttachmentTarget(string Owner, long Epoch, string Id,
-    ComposerSession? Editor = null, DraftAttachment? Expected = null)
+    ComposerSession? Editor = null, DraftAttachment? Expected = null, CancellationToken Lifetime = default)
 {
     internal ComposerDraft? Apply(SqliteConversationStore store, Func<DraftAttachment, DraftAttachment?> edit,
         CancellationToken token = default, bool removing = false)
@@ -14,6 +14,7 @@ internal sealed record ComposerAttachmentTarget(string Owner, long Epoch, string
         var result = store.TryUpdateComposerDraft(Owner, Epoch, draft =>
         {
             token.ThrowIfCancellationRequested();
+            Lifetime.ThrowIfCancellationRequested();
             if (Editor is { Current: false }) return draft;
             var items = draft.Attachments;
             int index = 0;

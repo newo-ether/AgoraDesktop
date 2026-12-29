@@ -40,12 +40,14 @@ public sealed partial class SqliteConversationStore
         owner.Length == 74 && owner.StartsWith("web-", StringComparison.Ordinal) &&
         owner.EndsWith("-draft", StringComparison.Ordinal) && owner.AsSpan(4, 64).IndexOfAnyExcept("0123456789ABCDEF") < 0;
 
-    public ComposerDraft ChooseNewChatSync(string owner, string pair)
+    public ComposerDraft ChooseNewChatSync(string owner, string pair, long? epoch = null, CancellationToken token = default)
     {
         if (!IsNewChatDraft(owner)) throw new ArgumentException("Expected a new chat draft.");
         return UpdateComposerDraft(owner, draft =>
         {
-            if (!newChatPolicy.Allows(pair)) throw new SyncScopeChangedException();
+            token.ThrowIfCancellationRequested();
+            if (epoch != null && epoch != CaptureDraftEpoch(owner) || !newChatPolicy.Allows(pair))
+                throw new SyncScopeChangedException();
             return draft with { SyncPair = pair, ExplicitSyncChoice = true };
         });
     }

@@ -80,8 +80,13 @@ public sealed partial class SqliteConversationStore
     public long CaptureDraftEpoch(string owner) =>
         draftEpochs.GetOrAdd(owner, _ => Interlocked.Increment(ref nextDraftEpoch));
 
-    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null) =>
-        TryUpdateComposerDraft(owner, epoch, draft => draft with { Text = text }, initialPair);
+    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null,
+        CancellationToken token = default) =>
+        TryUpdateComposerDraft(owner, epoch, draft =>
+        {
+            token.ThrowIfCancellationRequested();
+            return draft with { Text = text };
+        }, initialPair);
 
     public ComposerDraft? TryUpdateComposerDraft(string owner, long epoch, Func<ComposerDraft, ComposerDraft> edit, string? initialPair = null)
     {

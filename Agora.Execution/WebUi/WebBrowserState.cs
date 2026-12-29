@@ -38,7 +38,7 @@ internal sealed partial class WebBrowserSession
 
     private Task CatalogAsync()
     {
-        var rows = runtime.ReadChatCatalog();
+        var rows = runtime.ReadChatCatalog(limit: checked(listLimit + 1));
         var running = runtime.ReadGeneratingConversations();
         var interactions = DrawerInteractions(rows);
         displayedDelivery.Clear();
@@ -115,19 +115,29 @@ internal sealed partial class WebBrowserSession
         var systemPrompt = SystemPrompt(graph);
         // A draft revision changes neither graph nor controls. Reuse the last projected
         // state and only read this browser owner's draft when updating the composer.
-        emitComposer = draft => EmitAsync(new
+        var owner = current ?? throw new InvalidOperationException("Missing browser draft.");
+        emitComposer = async draft =>
         {
-            type = "composer", conversationId, seq, phase = "IDLE", acceptedVersion, draft.Text, editRevision, actionId,
-            modelValid, generating, stopping, stopRequestId, modelId, models = choices, queue, attachments = draft.Attachments.Select(Attachment),
-            controls, advanced, compact, systemPrompt, newChatSync = BrowserSyncChoice(draft), sandboxAttachments = false
-        });
+            // Capture IDs once. An upload may obtain its browser alias while
+            // this frame is in flight. Only a successful frame owns actions.
+            var attachments = draft.Attachments.Select(Attachment).ToArray();
+            var displayed = attachments.Select((entry, index) =>
+                (Id: entry["id"]!.GetValue<string>(), Item: draft.Attachments[index])).ToArray();
+            await EmitAsync(new
+            {
+                type = "composer", conversationId, seq, phase = "IDLE", acceptedVersion, draft.Text, editRevision, actionId,
+                modelValid, generating, stopping, stopRequestId, modelId, models = choices, queue, attachments,
+                controls, advanced, compact, systemPrompt, newChatSync = BrowserSyncChoice(draft), sandboxAttachments = false
+            });
+            owner.Display(displayed);
+        };
         await emitComposer(runtime.ReadComposerDraft(Owner));
         displayedRun = stopRequestId;
         if (graph != null)
         {
             await EmitAsync(new { type = "path", conversationId, seq, generating, messages = PathEntries(graph) });
             await BodiesAsync(graph);
-            if (!generating && graph.Conversation.HasUnreadGeneration) runtime.Store.MarkGenerationRead(graph.Conversation);
+            if (!generating && graph.Conversation.HasUnreadGeneration) runtime.Store.MarkGenerationRead(graph.Conversation, token);
         }
         var plan = DesktopRuntime.ReadPlan(graph?.Conversation);
         await EmitAsync(new { type = "todo", conversationId, seq, items = plan.Todos, plan.Goal });

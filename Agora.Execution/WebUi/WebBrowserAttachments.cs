@@ -1,49 +1,9 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
 using Microsoft.AspNetCore.Http;
 
 namespace Agora.Execution;
-
-public sealed partial class DesktopRuntime
-{
-    internal Task<string> UploadWebUiAsync(BrowserDraftTarget target, string name, Stream input, bool asFile, CancellationToken token) =>
-        Imports.UploadAsync(target.Owner, name, input, asFile ? "file" : NativeDraftMediaProcessor.FileType(name),
-            token, target.Epoch, tryAppend: (item, pair, ct) => target.TryAppend(Store, item, pair, ct));
-}
-
-// The socket actor publishes one target for both commands and HTTP uploads.
-// Never hold this gate during stream I/O. Retirement and the short SQLite
-// append are ordered even when the next Open chooses the very same draft.
-internal sealed class BrowserDraftTarget(long sequence, string owner, long epoch, string? chat)
-{
-    internal const int MaxAttachments = 32;
-    internal long Sequence => sequence;
-    internal string Owner => owner;
-    internal long Epoch => epoch;
-    internal string? Chat => chat;
-    private readonly object gate = new();
-    private bool retired;
-
-    internal bool Retired { get { lock (gate) return retired; } }
-    internal void Retire() { lock (gate) retired = true; }
-
-    internal bool TryAppend(SqliteConversationStore store, DraftAttachment item, string? pair, CancellationToken token)
-    {
-        lock (gate)
-        {
-            if (retired) return false;
-            token.ThrowIfCancellationRequested();
-            return store.TryUpdateComposerDraft(owner, epoch, draft =>
-            {
-                token.ThrowIfCancellationRequested();
-                if (draft.Attachments.Count >= MaxAttachments) throw new InvalidDataException("Attachment limit exceeded.");
-                return draft with { Attachments = draft.Attachments.Append(item).ToArray() };
-            }, pair) != null;
-        }
-    }
-}
 
 internal sealed partial class WebBrowserSession
 {
@@ -52,11 +12,9 @@ internal sealed partial class WebBrowserSession
     {
         current?.Retire();
         Volatile.Write(ref current, target);
+        if (token.IsCancellationRequested) target?.Retire();
     }
-    private readonly ConcurrentDictionary<string, string> uploadedIds = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim uploads = new(1, 1);
-
-    private string BrowserId(DraftAttachment item) => uploadedIds.GetValueOrDefault(item.Id, item.Id);
+    private readonly BrowserAttachments transfers = new(runtime);
 
     // Android viewmodel/ComposerAttachmentProjection.kt PDF_EAGER_PAGES: a PDF this long is
     // not pre-rendered and the browser opens the page picker instead.
@@ -91,7 +49,7 @@ internal sealed partial class WebBrowserSession
         }
         json["lazyPages"] = (item.PageCount ?? 0) > PdfEagerPages;
         if (item.SelectedPages is { } original) json["originalPages"] = Pages(original);
-        json["id"] = BrowserId(item);
+        json["id"] = current is { } owner ? transfers.BrowserId(owner, item) : item.Id;
         json["type"] = item.AsFile && item.Type != "image" ? "file" : item.Type;
         json["name"] = item.FileName;
         json["state"] = item.State == "selecting" ? "PROCESSING" : item.State.ToUpperInvariant();
@@ -113,83 +71,23 @@ internal sealed partial class WebBrowserSession
     private static JsonArray Pages(IReadOnlyList<int> pages) =>
         new(pages.Order().Select(page => (JsonNode?)JsonValue.Create(page)).ToArray());
 
-    internal async Task AttachmentAsync(HttpContext context, CancellationToken cancellation)
-    {
-        var request = context.Request;
-        var response = context.Response;
-        var owner = Volatile.Read(ref current);
-        if (owner == null || !long.TryParse(request.Query["seq"], out long sequence) || owner.Sequence != sequence)
-        { response.StatusCode = 409; return; }
-        var parts = request.Path.Value!.Split('/');
-        if (request.Method == "POST" && parts.Length == 4)
-        {
-            string name = request.Query["name"].ToString();
-            if (name.Length is 0 or > 160 || name.Any(char.IsControl) || name.Contains('\\') || name.Contains('/') ||
-                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !long.TryParse(request.Query["uploadId"], out long number) ||
-                request.ContentType != "application/octet-stream")
-            { response.StatusCode = 400; return; }
-            if (request.ContentLength > 20 * 1024 * 1024) { response.StatusCode = 413; return; }
-            await uploads.WaitAsync(cancellation);
-            try
-            {
-                if (!ReferenceEquals(owner, Volatile.Read(ref current))) { response.StatusCode = 409; return; }
-                if (runtime.ReadComposerDraft(owner.Owner).Attachments.Count >= BrowserDraftTarget.MaxAttachments)
-                { response.StatusCode = 413; return; }
-                string id = await runtime.UploadWebUiAsync(owner, name, request.Body, request.Query["type"] == "file", cancellation);
-                uploadedIds[id] = $"web-{Id}-{number}";
-                DraftChanged(owner.Owner);
-                response.StatusCode = 204;
-            }
-            catch (InvalidDataException) { response.StatusCode = 413; }
-            catch (InvalidOperationException)
-            {
-                response.StatusCode = owner.Retired ? 409 : 400;
-            }
-            finally { uploads.Release(); }
-            return;
-        }
-        if (request.Method != "GET" || parts is not [_, _, _, _, var browserId, var kind, var index] ||
-            !int.TryParse(index, out var position) || position < 0)
-        { response.StatusCode = 404; return; }
-        var item = runtime.ReadComposerDraft(owner.Owner).Attachments.SingleOrDefault(entry => BrowserId(entry) == browserId);
-        if (item == null || item.AsFile && item.Type != "image" || !Guid.TryParseExact(item.Id, "N", out _)) { response.StatusCode = 404; return; }
-        var file = kind switch
-        {
-            "source" when position == 0 && item.Type is "image" or "video" => item.StagedPath,
-            "page" when item.Type == "pdf" => item.Previews?.ElementAtOrDefault(position),
-            "frame" when item.Type == "video" => item.Artifacts?.ElementAtOrDefault(position),
-            _ => null
-        };
-        string directory = Path.GetFullPath(Path.Combine(runtime.Paths.Root, "media", "drafts", item.Id)) + Path.DirectorySeparatorChar;
-        if (file == null || !Path.GetFullPath(file).StartsWith(directory, StringComparison.Ordinal) || !File.Exists(file))
-        { response.StatusCode = 404; return; }
-        string? mime = Path.GetExtension(file).ToLowerInvariant() switch
-        {
-            ".jpg" or ".jpeg" => "image/jpeg", ".png" => "image/png", ".webp" => "image/webp",
-            ".gif" => "image/gif", ".bmp" => "image/bmp", ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm",
-            ".mov" => "video/quicktime", _ => null
-        };
-        if (mime == null) { response.StatusCode = 404; return; }
-        response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
-        await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-        response.ContentType = mime;
-        response.ContentLength = stream.Length;
-        await stream.CopyToAsync(response.Body, cancellation);
-    }
+    internal Task AttachmentAsync(HttpContext context, CancellationToken cancellation) =>
+        transfers.HandleAsync(Id, Volatile.Read(ref current), context, cancellation);
 
     private async Task ChangeAttachmentAsync(JsonElement command)
     {
-        var item = runtime.ReadComposerDraft(Owner).Attachments.Single(entry => BrowserId(entry) == Text(command, "attachmentId"));
-        if (item.AsFile && Text(command, "type") != "attachment_remove") return;
+        if (current is not { Retired: false } owner || Text(command, "attachmentId") is not { } id ||
+            owner.Find(id) is not { } item || item.AsFile && Text(command, "type") != "attachment_remove") return;
+        var target = new ComposerAttachmentTarget(owner.Owner, owner.Epoch, item.Id, Expected: item, Lifetime: token);
         switch (Text(command, "type"))
         {
-            case "attachment_retry": runtime.RetryComposerImage(Owner, item.Id); break;
-            case "attachment_remove": runtime.RemoveComposerImage(Owner, item.Id); break;
+            case "attachment_retry": runtime.Imports.Retry(target); break;
+            case "attachment_remove": runtime.Imports.Remove(target); break;
             case "attachment_pdf":
-                runtime.SelectComposerPdfPages(Owner, item.Id, Value(command, "pages").EnumerateArray().Select(page => page.GetInt32()).ToArray());
+                runtime.Imports.SelectPdf(target, Value(command, "pages").EnumerateArray().Select(page => page.GetInt32()).ToArray());
                 break;
             case "attachment_video":
-                await runtime.SelectComposerVideoFramesAsync(Owner, item.Id, checked((int)Number(command, "frameCount")), Number(command, "intervalMs"), token);
+                await runtime.Imports.SelectVideoAsync(target, checked((int)Number(command, "frameCount")), Number(command, "intervalMs"), token);
                 break;
         }
     }

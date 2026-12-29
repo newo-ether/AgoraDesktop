@@ -21,9 +21,9 @@ public sealed partial class DesktopRuntime
     {
         Store.MoveComposerDraft(source, destination); NotifyDraft(source); NotifyDraft(destination);
     }
-    public ComposerDraft ChooseNewChatSync(string owner, string pair)
+    public ComposerDraft ChooseNewChatSync(string owner, string pair, long? epoch = null, CancellationToken token = default)
     {
-        var draft = Store.ChooseNewChatSync(owner, pair);
+        var draft = Store.ChooseNewChatSync(owner, pair, epoch, token);
         NotifyDraft(owner);
         return draft;
     }
@@ -31,9 +31,10 @@ public sealed partial class DesktopRuntime
     {
         var draft = Store.UpdateComposerDraft(owner,current=>current with { Text=text }); NotifyDraft(owner); return draft;
     }
-    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null)
+    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null,
+        CancellationToken token = default)
     {
-        var draft = Store.TryWriteComposerText(owner, text, epoch, initialPair);
+        var draft = Store.TryWriteComposerText(owner, text, epoch, initialPair, token);
         if (draft != null) NotifyDraft(owner);
         return draft;
     }

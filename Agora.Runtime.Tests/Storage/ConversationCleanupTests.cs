@@ -53,10 +53,10 @@ public sealed class ConversationCleanupTests
         foreach (var owner in removed)
         {
             Assert.Equal(ComposerDraft.Empty, runtime.ReadComposerDraft(owner));
-            Assert.Null(runtime.TryWriteComposerText(owner, "late", epochs[owner]));
+            Assert.Null(runtime.TryWriteComposerText(owner, "late", epochs[owner], token: TestContext.Current.CancellationToken));
         }
-        Assert.Null(runtime.TryWriteComposerText(prefix.Replace('A', 'B') + chat.Id, "late", pending));
-        Assert.NotNull(runtime.TryWriteComposerText(chat.Id, "fresh", runtime.Store.CaptureDraftEpoch(chat.Id)));
+        Assert.Null(runtime.TryWriteComposerText(prefix.Replace('A', 'B') + chat.Id, "late", pending, token: TestContext.Current.CancellationToken));
+        Assert.NotNull(runtime.TryWriteComposerText(chat.Id, "fresh", runtime.Store.CaptureDraftEpoch(chat.Id), token: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public sealed class ConversationCleanupTests
             """);
         Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => runtime.Store.DeleteConversation(chat));
         Assert.True(File.Exists(path));
-        Assert.NotNull(runtime.TryWriteComposerText(chat.Id, "still valid", epoch));
+        Assert.NotNull(runtime.TryWriteComposerText(chat.Id, "still valid", epoch, token: TestContext.Current.CancellationToken));
         Assert.Single(runtime.ReadComposerDraft(chat.Id).Attachments);
         SqliteStorageSchemaTests.Sql(db, "DROP TRIGGER prevent_delete");
     }
