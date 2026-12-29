@@ -15,7 +15,7 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class McpSettings(IMcpSettings settings, IMcpStatus registry, IToolSettingsHost surface)
+internal sealed class McpSettings(McpServerCatalog settings, IMcpStatus registry, IToolSettingsHost surface)
 {
     private McpEditor? editor;
 
@@ -26,17 +26,25 @@ internal sealed class McpSettings(IMcpSettings settings, IMcpStatus registry, IT
         return false;
     }
 
-    private void EditMcp(Page page, McpServerConfiguration? server)
+    private void EditMcp(Page page, McpServerEntry? server)
     {
-        if (!surface.IsCurrent(page) || !settings.McpToolsEnabled) return;
-        editor = new McpEditor(settings, registry, surface);
-        editor.Open(server);
+        if (!surface.IsCurrent(page) || !settings.Enabled) return;
+        try
+        {
+            editor = new McpEditor(settings, registry, surface);
+            editor.Open(server);
+        }
+        catch (Exception error)
+        {
+            editor = null;
+            surface.Notice(Get(error.Message));
+        }
     }
 
     public void Open(Page page, bool entering)
     {
         editor = null;
-        var refreshRows = new Dictionary<string, Action<McpServerConfiguration, McpServerSnapshot?>>(StringComparer.Ordinal);
+        var refreshRows = new Dictionary<string, Func<McpServerEntry, McpServerSnapshot?, bool>>(StringComparer.Ordinal);
         void Changed() => Dispatcher.UIThread.Post(() =>
         {
             if (!surface.IsCurrent(page)) return;
@@ -45,35 +53,40 @@ internal sealed class McpSettings(IMcpSettings settings, IMcpStatus registry, IT
         });
         page.AttachedToVisualTree += (_, _) => registry.Changed += Changed;
         page.DetachedFromVisualTree += (_, _) => registry.Changed -= Changed;
+        bool displayed = settings.Enabled;
         var enabled = Page.SwitchAsync("SettingsMcpEnabled", "Enable MCP Tools",
-            "Allow the model to use tools from external MCP servers", WebChatIcons.Mcp, () => settings.McpToolsEnabled,
+            "Allow the model to use tools from external MCP servers", WebChatIcons.Mcp, () => displayed = settings.Enabled,
             async () =>
             {
                 if (!surface.IsCurrent(page)) return;
                 try
                 {
-                    var update = settings.SetMcpToolsEnabledAsync(!settings.McpToolsEnabled);
+                    var update = settings.ChangeEnabledAsync(displayed);
                     RenderServers();
                     surface.ToolsChanged();
                     await update;
                 }
-                catch (Exception e) { surface.Notice(e.Message); }
+                catch (Exception e)
+                {
+                    if (!surface.IsCurrent(page)) return;
+                    RenderServers();
+                    surface.Notice(Get(e.Message));
+                }
             });
         page.Body.Children.Add(Page.Group("MCP", enabled));
         void RenderServers()
         {
-            var servers = settings.McpConfigurations;
+            var servers = settings.Read();
             var snapshots = registry.Snapshots.ToDictionary(s => s.Id, StringComparer.Ordinal);
-            if (settings.McpToolsEnabled && page.Body.Children.Count > 1 &&
+            if (settings.Enabled && page.Body.Children.Count > 1 &&
                 refreshRows.Keys.SequenceEqual(servers.Select(s => s.Id)))
             {
                 // Leave toggles and an open options menu mounted during registry updates.
-                foreach (var server in servers) refreshRows[server.Id](server, snapshots.GetValueOrDefault(server.Id));
-                return;
+                if (servers.All(server => refreshRows[server.Id](server, snapshots.GetValueOrDefault(server.Id)))) return;
             }
             if (page.Body.Children.Count > 1) page.Body.Children.RemoveAt(1);
             refreshRows.Clear();
-            if (!settings.McpToolsEnabled) return;
+            if (!settings.Enabled) return;
             var rows = new List<Control>();
             foreach (var server in servers)
             {
@@ -88,19 +101,18 @@ internal sealed class McpSettings(IMcpSettings settings, IMcpStatus registry, IT
         }
 
         RenderServers();
-        if (entering && settings.McpToolsEnabled) _ = RefreshMcpPageAsync(settings, surface);
+        if (entering && settings.Enabled) _ = RefreshMcpPageAsync(settings, surface);
     }
 
-    private Control McpServerRow(Page page, McpServerConfiguration server, McpServerSnapshot? snapshot,
-        out Action<McpServerConfiguration, McpServerSnapshot?> refresh)
+    private Control McpServerRow(Page page, McpServerEntry server, McpServerSnapshot? snapshot,
+        out Func<McpServerEntry, McpServerSnapshot?, bool> refresh)
     {
         var state = McpStatus(server.Enabled ? snapshot?.Status : null);
-        string name = string.IsNullOrWhiteSpace(server.Name) ? server.Endpoint?.ToString() ?? "" : server.Name;
+        string name = server.Name;
         var toggle = MaterialControls.Switch("SettingsServerEnabled", name, server.Enabled, next =>
         {
-            if (!surface.IsCurrent(page) || !settings.McpToolsEnabled) return Task.FromResult(false);
-            if (next && (server.RequiresHeaders && server.Headers.Count == 0 ||
-                         server.RequiresEnvironment && server.Environment.Count == 0))
+            if (!surface.IsCurrent(page) || !settings.Enabled) return Task.FromResult(false);
+            if (next && server.MissingCredentials)
             {
                 surface.Notice(Get(server.Transport == McpTransport.Stdio ? "Session environment required" : "Session headers required"));
                 EditMcp(page, server);
@@ -108,21 +120,23 @@ internal sealed class McpSettings(IMcpSettings settings, IMcpStatus registry, IT
             }
             try
             {
-                var connection = settings.SaveMcpAsync(server.WithEnabled(next));
-                _ = FinishMcpUpdateAsync(connection);
+                var change = settings.SetEnabled(server, next);
+                server = change.Entry;
+                _ = FinishMcpUpdateAsync(change.Completion);
                 return Task.FromResult(true);
             }
-            catch (Exception failure) { surface.Notice(failure.Message); return Task.FromResult(false); }
+            catch (Exception failure) { surface.Notice(Get(failure.Message)); return Task.FromResult(false); }
         }, true);
         var more = MaterialControls.IconButton("McpOptions", Get("Options"), SettingsControls.Glyph(RoundedIcons.MoreVert), 48);
         more.Click += (_, e) =>
         {
             e.Handled = true;
-            if (!surface.IsCurrent(page) || !settings.McpToolsEnabled) return;
+            if (!surface.IsCurrent(page) || !settings.Enabled) return;
+            var opened = server;
             surface.ShowMenu(more, [
-                new WebMenuItem("McpRefresh", Get("Reconnect"), RoundedIcons.Refresh, () => _ = RefreshMcpPageAsync(settings, surface, server.Id)),
+                new WebMenuItem("McpRefresh", Get("Reconnect"), RoundedIcons.Refresh, () => { if (surface.IsCurrent(page)) _ = RefreshMcpPageAsync(settings, surface, opened); }),
                 new WebMenuItem("McpDelete", Get("Delete"), RoundedIcons.Delete,
-                    () => _ = DeleteMcpAsync(page, server), Destructive: true)
+                    () => _ = DeleteMcpAsync(page, opened), Destructive: true)
             ]);
         };
         var actions = new StackPanel { Spacing = 2, Orientation = Orientation.Horizontal, Children = { toggle, more } };
@@ -150,26 +164,27 @@ internal sealed class McpSettings(IMcpSettings settings, IMcpStatus registry, IT
         });
         refresh = (updated, current) =>
         {
-            server = updated;
+            if (server != updated) return false;
             var currentState = McpStatus(server.Enabled ? current?.Status : null);
             title.Text = server.Name;
             ((TextBlock)labels.Children[1]).Text = McpEnabledCount(current?.ToolCount ?? 0);
             dot.Opacity = currentState.Alpha;
             dot.Bind(Border.BackgroundProperty, row.GetResourceObservable(currentState.Ink));
             AutomationProperties.SetName(dot, currentState.Title);
+            return true;
         };
         return row;
     }
 
     private async Task FinishMcpUpdateAsync(Task update)
     {
-        try { await update; surface.ToolsChanged(); }
-        catch (Exception error) { surface.Notice(error.Message); }
+        try { await update; if (!surface.Closing) surface.ToolsChanged(); }
+        catch (Exception error) { if (!surface.Closing) surface.Notice(Get(error.Message)); }
     }
 
-    private async Task DeleteMcpAsync(Page page, McpServerConfiguration server)
+    private async Task DeleteMcpAsync(Page page, McpServerEntry server)
     {
-        if (!surface.IsCurrent(page)) return;
+        if (!surface.IsCurrent(page) || !settings.Current(server)) return;
         try
         {
             var deletion = settings.PrepareDeletion(server);

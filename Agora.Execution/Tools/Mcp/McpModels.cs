@@ -69,8 +69,16 @@ public sealed class McpServerConfiguration
     public McpServerConfiguration WithEnabled(bool enabled) => new(Id, Name, Endpoint, Transport, enabled, Headers, DisabledTools,
         RequiresHeaders, Command, Arguments, WorkingDirectory, Environment, RequiresEnvironment);
 
+    // The catalog owns inactive credentials. A disconnected registry entry
+    // can outlive a deleted server and must not keep its session secrets.
+    internal McpServerConfiguration Disconnected() =>
+        !Enabled && Headers.Count == 0 && Environment.Count == 0 ? this :
+            new(Id, Name, Endpoint, Transport, false, null, DisabledTools,
+                RequiresHeaders, Command, Arguments, WorkingDirectory, null, RequiresEnvironment);
+
     internal bool SameAs(McpServerConfiguration other) => Id == other.Id && Name == other.Name && Endpoint == other.Endpoint &&
-        Transport == other.Transport && Enabled == other.Enabled && DisabledTools.SetEquals(other.DisabledTools) &&
+        Transport == other.Transport && Enabled == other.Enabled && RequiresHeaders == other.RequiresHeaders &&
+        DisabledTools.SetEquals(other.DisabledTools) &&
         Headers.Count == other.Headers.Count && Headers.All(pair => other.Headers.TryGetValue(pair.Key, out var value) && value == pair.Value) &&
         Command == other.Command && Arguments.SequenceEqual(other.Arguments) && WorkingDirectory == other.WorkingDirectory &&
         RequiresEnvironment == other.RequiresEnvironment && Environment.Count == other.Environment.Count &&

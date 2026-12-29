@@ -244,7 +244,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
         else if (destination == "automation") new AutomationSettings(_runtime.Settings.Automation, this).Render(_settingsPage);
         else if (destination == "notifications") RenderNotifications();
         else if (destination == "tasks") RenderTasks();
-        else if (destination == "mcp") (_mcpSettings ??= new(_runtime, _runtime.Mcp, this)).Open(_settingsPage, !returningToMcp);
+        else if (destination == "mcp") (_mcpSettings ??= new(_runtime.McpServers, _runtime.Mcp, this)).Open(_settingsPage, !returningToMcp);
         else if (destination == "appearance") new AppearanceSettings(_runtime, this, _settingsPage, () => ApplyAppearance()).Render();
         else if (destination == "language") new LanguageSettings(_runtime.Settings.Language, this, _settingsPage, RebuildLanguagePage).Render();
         else if (destination == "about") new AboutSettings(_runtime, _runtime.Settings.AutoUpdate, _runtime.Settings.Documentation, this, _settingsPage).Render();

@@ -18,7 +18,7 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToolSettingsHost surface)
+internal sealed class McpEditor(McpServerCatalog settings, IMcpStatus registry, IToolSettingsHost surface)
 {
     private Func<bool>? _mcpDirty;
     private Page? active;
@@ -40,8 +40,9 @@ internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToo
         }
     }
 
-    public void Open(McpServerConfiguration? original)
+    public void Open(McpServerEntry? entry)
     {
+        var original = entry != null ? settings.BeginEdit(entry) : null;
         var page = new Page(Get(original is null ? "Add MCP Server" : "Edit MCP Server"), () => surface.ReturnToCategory("mcp"), () => surface.ReducedMotion);
         string id = original?.Id ?? Guid.NewGuid().ToString("N");
         var transport = original?.Transport ?? McpTransport.StreamableHttp;
@@ -158,7 +159,7 @@ internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToo
         redrawConnection = DrawConnection;
         DrawConnection();
         Validate();
-        if (original is not null) AttachMcpStatus(page, original, disabled);
+        if (original is not null) AttachMcpStatus(page, entry!, original, disabled);
         var inputs = new[] { name, url, command, args, directory };
         string?[] initial = inputs.Select(box => box.Text).ToArray();
         _mcpDirty = () => transport != (original?.Transport ?? McpTransport.StreamableHttp)
@@ -184,17 +185,17 @@ internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToo
                     environment: local ? entries : null,
                     requiresEnvironment: local && entries.Count == 0 && original is { RequiresEnvironment: true, Environment.Count: 0 });
                 // Configuration persistence is synchronous; discovery belongs to the registry.
-                var connecting = settings.SaveMcpAsync(server);
+                var connecting = settings.SaveAsync(entry, server);
                 _mcpDirty = null;
                 surface.ReturnToCategory("mcp");
                 await connecting;
-                surface.ToolsChanged();
+                if (!surface.Closing) surface.ToolsChanged();
             }
             catch (Exception e)
             {
                 string message = e is JsonException ? Get("Enter a JSON array of strings.") :
                     e is FormatException ? Get("Use a unique, non-reserved HTTP header name") : Get(e.Message);
-                if (!surface.IsCurrent(page)) { surface.Notice(message); return; }
+                if (!surface.IsCurrent(page)) { if (!surface.Closing) surface.Notice(message); return; }
                 error.Text = message; error.IsVisible = true; page.Viewport.Offset = default;
             }
         };
@@ -202,7 +203,7 @@ internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToo
         surface.ShowEditor(page, "mcp");
     }
 
-    private void AttachMcpStatus(Page page, McpServerConfiguration server, HashSet<string> disabled)
+    private void AttachMcpStatus(Page page, McpServerEntry entry, McpServerConfiguration server, HashSet<string> disabled)
     {
         var host = new Grid();
         var row = new Border { Padding = new Thickness(16, 12), Child = new CrossfadeSurface(host) };
@@ -214,6 +215,7 @@ internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToo
         IReadOnlyList<McpRemoteTool>? previousTools = null;
         void Draw()
         {
+            if (!settings.Current(entry)) return;
             var snapshot = registry.Snapshots.FirstOrDefault(s => s.Id == server.Id);
             var remote = registry.RemoteTools(server.Id);
             if (host.Children.Count != 0 && snapshot == previous && ReferenceEquals(remote, previousTools)) return;
@@ -250,7 +252,7 @@ internal sealed class McpEditor(IMcpSettings settings, IMcpStatus registry, IToo
             }
             icon.VerticalAlignment = VerticalAlignment.Center;
             var refresh = MaterialControls.IconButton("McpRefresh", Get("Reconnect"), SettingsControls.Glyph(RoundedIcons.Refresh), 48);
-            refresh.Click += (_, _) => { if (surface.IsCurrent(page)) _ = RefreshMcpPageAsync(settings, surface, server.Id); };
+            refresh.Click += (_, _) => { if (surface.IsCurrent(page)) _ = RefreshMcpPageAsync(settings, surface, entry); };
             Grid.SetColumn(labels, 1); Grid.SetColumn(refresh, 2);
             var status = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,48"), ColumnSpacing = 16, Children = { icon, labels, refresh } };
             fade?.Stop();

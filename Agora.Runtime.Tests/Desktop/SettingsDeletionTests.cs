@@ -125,16 +125,16 @@ public sealed class SettingsDeletionTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var runtime = Create();
-        IMcpSettings settings = runtime;
+        var settings = runtime.McpServers;
         var server = new McpServerConfiguration("id", "MCP", new("https://example.invalid/"));
         await runtime.SaveMcpAsync(server, token);
-        var old = settings.PrepareDeletion(server);
+        var old = settings.PrepareDeletion(settings.Read().Single());
         await runtime.RemoveMcpAsync(server.Id, token);
         await runtime.SaveMcpAsync(server, token);
         Assert.False(await old.TryCommitAsync());
         Assert.Same(server, Assert.Single(runtime.McpConfigurations));
-        var latest = settings.PrepareDeletion(server);
-        var competing = settings.PrepareDeletion(server);
+        var latest = settings.PrepareDeletion(settings.Read().Single());
+        var competing = settings.PrepareDeletion(settings.Read().Single());
         var results = await Task.WhenAll(Task.Run(latest.TryCommitAsync, token), Task.Run(competing.TryCommitAsync, token));
         Assert.Single(results, committed => committed);
         Assert.Empty(runtime.McpConfigurations);

@@ -559,6 +559,29 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => !name.IsLoaded && Lookup<Button>("SettingsAddMcp") is { IsLoaded: true },
             "MCP discard returns to the list");
         Check(runtime.McpConfigurations.Count == 0, "Discard never saves an MCP server");
+        var original = new McpServerConfiguration("editable", "Fixture", new Uri("https://example.invalid/mcp"),
+            headers: new Dictionary<string, string> { ["X-Test"] = "synthetic" });
+        await runtime.SaveMcpAsync(original);
+        await UntilAsync(() => Lookup<Button>("SettingsMcpServer") is { IsLoaded: true } &&
+            !Find<DesktopSettingsNavigation>("SettingsNavigation").IsTransitioning, "MCP fixture listed");
+        Click("SettingsMcpServer");
+        await UntilAsync(() => Lookup<TextBox>("McpName") is { IsLoaded: true, Text: "Fixture" } &&
+            !Find<DesktopSettingsNavigation>("SettingsNavigation").IsTransitioning, "MCP fixture editor loaded");
+        var previous = Find<TextBox>("McpName");
+        previous.Text = "未保存 · مسودة";
+        var replacement = new McpServerConfiguration(original.Id, original.Name, original.Endpoint,
+            headers: new Dictionary<string, string> { ["X-Test"] = "replacement" });
+        await runtime.SaveMcpAsync(replacement);
+        Click("SettingsEditorSave");
+        Check(Find<TextBlock>("SettingsEditorError").IsVisible && previous.IsLoaded && previous.Text == "未保存 · مسودة" &&
+            ReferenceEquals(runtime.McpConfigurations.Single(), replacement),
+            "The stale MCP editor retains its draft and cannot replace a newer session");
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("ConfirmMcpDiscard") is { IsLoaded: true }, "Discard stale MCP draft");
+        Click("ConfirmMcpDiscard");
+        await UntilAsync(() => !previous.IsLoaded && Lookup<Button>("SettingsAddMcp") is { IsLoaded: true },
+            "MCP list restored after a competing edit");
+        await runtime.RemoveMcpAsync(original.Id);
     }
 
     private async Task ModelInputStabilityAsync()

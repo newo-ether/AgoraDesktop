@@ -15,6 +15,7 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
     private readonly Dictionary<string, long> generations = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim permits = new(2, 2);
     private readonly CancellationTokenSource lifetime = new();
+    private TaskCompletionSource? closing;
     private long generation;
     public event Action? Changed;
     public IReadOnlyList<McpServerSnapshot> Snapshots { get { lock (gate) return snapshots.Values.OrderBy(value => value.Name).ToArray(); } }
@@ -27,12 +28,21 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
     public Task ConfigureAsync(McpServerConfiguration configuration, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        Task work;
+        return Observe(Queue(configuration), token);
+    }
+
+    internal readonly record struct Pending(Task Work, bool Notify);
+
+    // Queue while holding the catalog lock, publish to observers after releasing
+    // it. A synchronous observer is then free to edit this or another server.
+    internal Pending Queue(McpServerConfiguration configuration)
+    {
+        if (!configuration.Enabled) configuration = configuration.Disconnected();
         lock (gate)
         {
-            lifetime.Token.ThrowIfCancellationRequested();
+            if (closing != null) throw new OperationCanceledException();
             if (builds.TryGetValue(configuration.Id, out var active) && !active.Task.IsCompleted && active.Configuration.SameAs(configuration))
-                return active.Task.WaitAsync(token);
+                return new(active.Task, false);
             long ticket = ++generation;
             generations[configuration.Id] = ticket;
             if (configuration.Enabled) published[configuration.Id] = configuration;
@@ -41,11 +51,16 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
             entries.Remove(configuration.Id, out var previous);
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             snapshots[configuration.Id] = new(configuration.Id, configuration.Name, configuration.Enabled ? "connecting" : "disabled", 0);
-            work = Task.Run(() => ConnectAsync(configuration, ticket, previous, oldBuild, cancellation), CancellationToken.None);
+            var work = Task.Run(() => ConnectAsync(configuration, ticket, previous, oldBuild, cancellation), CancellationToken.None);
             builds[configuration.Id] = new(configuration, cancellation, work);
+            return new(work, true);
         }
-        Changed?.Invoke();
-        return work.WaitAsync(token);
+    }
+
+    internal Task Observe(Pending pending, CancellationToken token = default)
+    {
+        if (pending.Notify) Changed?.Invoke();
+        return pending.Work.WaitAsync(token);
     }
 
     private async Task ConnectAsync(McpServerConfiguration configuration, long ticket, Entry? previous, Build? oldBuild,
@@ -55,8 +70,18 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
         bool installed = false;
         try
         {
-            if (oldBuild is not null) { await oldBuild.Cancellation.CancelAsync().ConfigureAwait(false); await oldBuild.Task.ConfigureAwait(false); }
-            if (previous is not null) await previous.Client.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                if (oldBuild is not null)
+                {
+                    try { await Task.WhenAll(oldBuild.Cancellation.CancelAsync(), oldBuild.Task).ConfigureAwait(false); }
+                    finally { oldBuild.Cancellation.Dispose(); }
+                }
+            }
+            finally
+            {
+                if (previous is not null) await previous.Client.DisposeAsync().ConfigureAwait(false);
+            }
             if (!configuration.Enabled) return;
             if (configuration.RequiresEnvironment && configuration.Environment.Count == 0 || configuration.RequiresHeaders && configuration.Headers.Count == 0)
                 throw new InvalidOperationException("MCP session credentials are required.");
@@ -67,6 +92,8 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
             {
                 for (int attempt = 0; ; attempt++)
                 {
+                    lock (gate)
+                        if (closing != null || generations.GetValueOrDefault(configuration.Id) != ticket) return;
                     try { remote = await client.ListToolsAsync(cancellation.Token).ConfigureAwait(false); break; }
                     catch (Exception error) when (attempt < 3 && !cancellation.IsCancellationRequested &&
                         configuration.Transport != McpTransport.Stdio && ToolHttpRetry.Transient(error))
@@ -88,7 +115,7 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
                 })).ToArray();
             lock (gate)
             {
-                if (!cancellation.IsCancellationRequested && generations.GetValueOrDefault(configuration.Id) == ticket)
+                if (closing == null && !cancellation.IsCancellationRequested && generations.GetValueOrDefault(configuration.Id) == ticket)
                 {
                     entries[configuration.Id] = new(configuration, client, tools, remote);
                     snapshots[configuration.Id] = new(configuration.Id, configuration.Name, "connected", tools.Length);
@@ -119,18 +146,38 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
         var prefix = $"mcp_{server}_";
         return prefix + tool[..Math.Min(tool.Length, 64 - prefix.Length - 7)] + "_" + suffix;
     }
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await lifetime.CancelAsync().ConfigureAwait(false);
         McpClient[] clients;
-        Task[] pending;
+        Build[] pending;
+        TaskCompletionSource done;
         lock (gate)
         {
+            if (closing != null) return new(closing.Task);
+            closing = done = new(TaskCreationOptions.RunContinuationsAsynchronously);
             clients = entries.Values.Select(entry => entry.Client).ToArray();
-            pending = builds.Values.Select(build => build.Task).ToArray();
+            pending = builds.Values.ToArray();
             entries.Clear();
+            builds.Clear();
+            published.Clear();
         }
-        await Task.WhenAll(pending).ConfigureAwait(false);
-        foreach (var client in clients) await client.DisposeAsync().ConfigureAwait(false);
+        _ = DrainAsync(done, clients, pending);
+        return new(done.Task);
+    }
+
+    private async Task DrainAsync(TaskCompletionSource done, McpClient[] clients, Build[] pending)
+    {
+        List<Exception> failures = [];
+        try { await Task.WhenAll(pending.Select(build => build.Task).Append(lifetime.CancelAsync())).ConfigureAwait(false); }
+        catch (Exception error) { failures.Add(error); }
+        foreach (var build in pending) build.Cancellation.Dispose();
+        lifetime.Dispose();
+        foreach (var client in clients)
+        {
+            try { await client.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception error) { failures.Add(error); }
+        }
+        if (failures.Count == 0) done.TrySetResult();
+        else done.TrySetException(failures);
     }
 }

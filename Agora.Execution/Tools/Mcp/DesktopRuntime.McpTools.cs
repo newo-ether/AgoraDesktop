@@ -37,11 +37,8 @@ public sealed partial class DesktopRuntime
     public (string Target, string Name)? McpPresentation(string arguments)
     {
         if (StreamingMcpId(arguments) is not { } id) return null;
-        lock (mcpSettingsGate)
-        {
-            var matches = Mcp.Snapshot(mcpConfigurations.Values).SelectMany(s => s.Tools).Where(t => t.Tool.Name == id).Take(2).ToArray();
-            return matches.Length == 1 ? (matches[0].ServerName, matches[0].Remote.Name) : null;
-        }
+        var matches = McpServers.Snapshot().SelectMany(s => s.Tools).Where(t => t.Tool.Name == id).Take(2).ToArray();
+        return matches.Length == 1 ? (matches[0].ServerName, matches[0].Remote.Name) : null;
     }
 
     private IEnumerable<AgentTool> McpDirectoryTools(string conversationId)
@@ -82,12 +79,8 @@ public sealed partial class DesktopRuntime
         int Integer(string field, int fallback) => !args.TryGetProperty(field, out var v) ? fallback :
             v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : -1;
         bool Enabled() => McpToolsEnabled && !DisabledGroups(ChatSettings(conversationId)).Contains("mcp");
-        McpRegistry.Server[] servers;
-        lock (mcpSettingsGate)
-        {
-            if (!Enabled()) return new("MCP tools are disabled.", true);
-            servers = Mcp.Snapshot(mcpConfigurations.Values);
-        }
+        if (!Enabled()) return new("MCP tools are disabled.", true);
+        var servers = McpServers.Snapshot();
         int offset = Integer("offset", 0);
         switch (name)
         {
@@ -107,22 +100,10 @@ public sealed partial class DesktopRuntime
                 var idle = servers.Where(s => s.Status == "idle" && (scope is null || scope == s.Id)).ToArray();
                 if (idle.Length != 0)
                 {
-                    Task[] pending;
-                    lock (mcpSettingsGate)
-                    {
-                        if (!Enabled()) return new("MCP tools are disabled.", true);
-                        var current = Mcp.Snapshot(mcpConfigurations.Values);
-                        pending = current.Where(s => s.Status == "idle" && idle.Any(previous => previous.Id == s.Id))
-                            .Select(s => mcpConfigurations[s.Id])
-                            .Where(c => (!c.RequiresEnvironment || c.Environment.Count != 0) && (!c.RequiresHeaders || c.Headers.Count != 0))
-                            .Select(c => Mcp.ConfigureAsync(c, token)).ToArray();
-                    }
-                    await Task.WhenAll(pending).ConfigureAwait(false);
-                    lock (mcpSettingsGate)
-                    {
-                        if (!Enabled()) return new("MCP tools are disabled.", true);
-                        servers = Mcp.Snapshot(mcpConfigurations.Values);
-                    }
+                    if (!Enabled()) return new("MCP tools are disabled.", true);
+                    await McpServers.DiscoverAsync(idle, token).ConfigureAwait(false);
+                    if (!Enabled()) return new("MCP tools are disabled.", true);
+                    servers = McpServers.Snapshot();
                 }
                 return McpDirectory.Search(servers, query, scope, limit, offset);
             case "mcp_call_tool":

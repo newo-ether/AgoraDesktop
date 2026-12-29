@@ -16,15 +16,15 @@ namespace AgoraDesktop;
 
 internal static class McpPresentation
 {
-    public static async Task RefreshMcpPageAsync(IMcpSettings settings, IToolSettingsHost surface, string? id = null)
+    public static async Task RefreshMcpPageAsync(McpServerCatalog settings, IToolSettingsHost surface, McpServerEntry? entry = null)
     {
         try
         {
-            if (id is null) await settings.RefreshMcpAsync();
-            else await settings.RefreshMcpServerAsync(id);
-            surface.ToolsChanged();
+            if (entry is null) await settings.RefreshAllAsync();
+            else await settings.RefreshAsync(entry);
+            if (!surface.Closing) surface.ToolsChanged();
         }
-        catch (Exception e) { surface.Notice(e.Message); }
+        catch (Exception e) { if (!surface.Closing) surface.Notice(Get(e.Message)); }
     }
 
     public static Control McpEmpty(string name, string title, string summary, string icon)

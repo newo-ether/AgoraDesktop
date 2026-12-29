@@ -59,15 +59,19 @@ internal sealed class ServerRecord
 
     internal void Replace(JsonObject document, JsonObject? previous, string target, JsonObject? next)
     {
+        int position = -1;
         if (previous != null)
         {
-            document[section]!.AsArray().Remove(previous);
+            var list = document[section]!.AsArray();
+            if (section == "mcpServers") position = list.IndexOf(previous);
+            list.Remove(previous);
             if (next != null)
                 foreach (var (key, field) in previous)
                     if (!Fields.Contains(key) && !next.ContainsKey(key)) next[key] = field?.DeepClone();
         }
         if (next == null) return;
         if (document[target] is not JsonArray entries) document[target] = entries = [];
-        entries.Add(next);
+        if (position < 0) entries.Add(next);
+        else entries.Insert(position, next);
     }
 }

@@ -7,7 +7,10 @@ public sealed partial class McpRegistry
 {
     private readonly Dictionary<string, McpServerConfiguration> published = new(StringComparer.Ordinal);
     internal sealed record Descriptor(string ServerId, string ServerName, McpRemoteTool Remote, AgentTool Tool);
-    internal sealed record Server(string Id, string Name, string Status, Descriptor[] Tools);
+    internal sealed record Server(string Id, string Name, string Status, Descriptor[] Tools)
+    {
+        internal McpServerEntry? Source { get; init; }
+    }
 
     // Caller holds the settings lock. Never reconnect, refresh or dispatch while reading this snapshot.
     internal Server[] Snapshot(IEnumerable<McpServerConfiguration> configurations)

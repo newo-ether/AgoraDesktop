@@ -1,6 +1,3 @@
-using System.Text.Json.Nodes;
-using Agora.Storage;
-
 namespace Agora.Execution;
 
 // A confirmation grants authority over one incarnation of one setting.
@@ -46,30 +43,6 @@ internal sealed class SettingsRevisionGate<TKey> where TKey : notnull
                     SettingsDeletion.Require(revision == revisions.GetValueOrDefault(key));
                     return commit();
                 }
-            });
-        }
-    }
-
-    public SettingsDeletion PrepareServer(TKey key, DesktopSettingsStore settings, string section, string id,
-        Func<bool> matches, Func<Task> removed, Action<JsonObject>? retire = null)
-    {
-        JsonObject? Find(JsonObject root) => (root[section] as JsonArray)?.OfType<JsonObject>()
-            .SingleOrDefault(item => item["id"]?.GetValue<string>() == id);
-        lock (this)
-        {
-            var expected = Find(JsonNode.Parse(settings.Read().Json)!.AsObject())?.DeepClone();
-            return Prepare(key, () =>
-            {
-                SettingsDeletion.Require(matches());
-                settings.Update(root =>
-                {
-                    var item = Find(root);
-                    SettingsDeletion.Require(item != null && JsonNode.DeepEquals(item, expected));
-                    root[section]!.AsArray().Remove(item);
-                });
-                Removed(key);
-                retire?.Invoke(expected!.AsObject());
-                return removed();
             });
         }
     }
