@@ -58,11 +58,25 @@ internal sealed partial class WindowTests
             HtmlCanvas? Canvas() => Child<HtmlCanvas>("HtmlPreviewCanvas");
             async Task<HtmlCanvas> Loaded()
             {
-                if (!window.IsActive) window.Activate();
                 var canvas = Canvas() ?? throw new InvalidDataException("No HTML canvas");
                 var start = Environment.TickCount64;
+                var restoredFocus = false;
                 while (!canvas.Ready && canvas.Failure == null && Environment.TickCount64 - start < 24000)
+                {
+                    // Closing an HWND during Reload can deliver Deactivated after Reload returns.
+                    // Verify the inactive card was retired before restoring the test window once.
+                    if (!window.IsActive && !restoredFocus)
+                    {
+                        restoredFocus = true;
+                        await ExpectWindowAsync(() => !canvas.Hosting || window.IsActive,
+                            "Interrupted load releases its browser while inactive");
+                        if (!window.IsActive)
+                            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.Activate,
+                                Avalonia.Threading.DispatcherPriority.Loaded);
+                        await ExpectWindowAsync(() => window.IsActive, "Preview test host has focus");
+                    }
                     await Task.Delay(20);
+                }
                 Check(canvas.Ready, $"WebView renders HTML ({canvas.Failure ?? "no error"}, active {window.IsActive}, hosted {canvas.Hosting})");
                 return canvas;
             }
@@ -118,7 +132,8 @@ internal sealed partial class WindowTests
             Check(await loaded.EvaluateFixtureAsync("innerHeight > 0") == "true", "Sandbox frame has a viewport");
             await Render(start + "\n~~~\n\n" + string.Join("\n\n", Enumerable.Repeat("tail", 64)), true);
             Check(ReferenceEquals(Canvas(), loaded) && loaded.Ready, "Appending Markdown retains the running card");
-            Check(loaded.Live && loaded.HasStill, "An inline preview has a frame for in-tree scrolling");
+            await ExpectWindowAsync(() => loaded.Live && loaded.HasStill,
+                "An inline preview has a frame for in-tree scrolling");
             await loaded.EvaluateFixtureAsync("""
                 document.body.innerHTML="<div id='box' style='height:130px;overflow-y:auto'><div style='height:600px'>Nested</div></div>";
                 window.stateBeforeScroll=17
@@ -213,6 +228,22 @@ internal sealed partial class WindowTests
             sibling.Show();
             try
             {
+                // A reload can race deactivation while the replacement browser is starting.
+                // The old page must stay retired and the new document needs an active owner.
+                await manual.EvaluateFixtureAsync("window.beforeDeactivate = 42");
+                manual.Reload();
+                sibling.Activate();
+                await ExpectWindowAsync(() => sibling.IsActive && !window.IsActive && !manual.Hosting,
+                    "Focus transfer retires the in-flight browser");
+                manual.Reload();
+                window.UpdateLayout();
+                Check(!manual.Hosting && !manual.Ready, "Reload while inactive waits for activation");
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.Activate,
+                    Avalonia.Threading.DispatcherPriority.Loaded);
+                await ExpectWindowAsync(() => window.IsActive, "Reload regains its active owner");
+                manual = await Loaded();
+                Check(await manual.EvaluateFixtureAsync("typeof window.beforeDeactivate") == "\"undefined\"",
+                    "Reactivate shows a fresh document after an interrupted reload");
                 window.WindowState = WindowState.Minimized;
                 sibling.Activate();
                 await ExpectWindowAsync(() => window.WindowState == WindowState.Minimized && !window.IsActive &&

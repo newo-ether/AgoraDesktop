@@ -285,7 +285,7 @@ internal sealed class HtmlCanvas : Grid
             Failure = null;
             await browser.StartAsync(_parent == null ? null : OuterWheel).WaitAsync(TimeSpan.FromSeconds(20));
             if (_browser != browser) return;
-            _ = RefreshStillAsync(browser);
+            var firstFrame = RefreshStillAsync(browser);
             for (int i = 1; i <= 12; i++)
             {
                 await Task.Delay(15);
@@ -295,6 +295,10 @@ internal sealed class HtmlCanvas : Grid
             _loader.IsVisible = false;
             browser.Show(!_transitioning && !_menuVisible);
             Ready = true;
+            // Capture may run before the compositor has painted its first frame. Retry once
+            // after showing this very browser. A retired page must never paint its successor.
+            await firstFrame;
+            if (ReferenceEquals(_browser, browser) && !HasStill) await RefreshStillAsync(browser);
         }
         catch (Exception e) { if (_browser == browser) { Failure = browser.Stage + ": " + e.GetType().Name; BrowserFailed(); } }
     }
