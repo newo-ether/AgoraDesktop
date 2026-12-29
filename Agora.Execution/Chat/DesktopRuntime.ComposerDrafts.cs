@@ -152,9 +152,14 @@ public sealed partial class DesktopRuntime
             long epoch = Store.CaptureDraftEpoch(frozen.Owner);
             var fallback = Store.TryUpdateComposerDraft(frozen.Owner, epoch, draft =>
             {
-                foreach (var item in draft.Attachments.Where(item => ids.Contains(item.Id)))
+                foreach (var item in linked)
+                {
+                    if (!draft.Attachments.Any(current => current.Id == item.Id &&
+                        current.StagedPath == item.StagedPath && current.Type == item.Type))
+                        throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
                     if (!SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(Paths.Root, "media")))
                         throw new InvalidOperationException("Attachment file unavailable.");
+                }
                 return draft with
                 {
                     Attachments = draft.Attachments.Select(item => ids.Contains(item.Id) && item.AsFile

@@ -59,6 +59,42 @@ public sealed class ComposerDraftTests
     }
 
     [Fact]
+    public async Task DecodeFailureCanRetryAnAlreadyPreparedAttachment()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var path = Path.Combine(runtime.Paths.Root, "image.png");
+        var item = new DraftAttachment("a", "image.png", path, path, "ready");
+        runtime.Store.UpdateComposerDraft("editor", draft => draft with { Attachments = [item] });
+        var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.ConfigureImagePreparer((staged, _, _) =>
+        {
+            retried.SetResult();
+            return Task.FromResult(new PreparedDraftImage(staged, "image.png", 1, 1));
+        });
+        var editor = new ComposerSession(runtime, "editor");
+        editor.Open();
+        editor.Retry(Assert.Single(editor.Draft.Attachments));
+        await retried.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+    }
+
+    [Fact]
+    public async Task LinkFallbackDoesNotRewriteADraftAfterAttachmentRemoval()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var item = new DraftAttachment("a", "note.txt", "stage", "stage", "ready", Type: "file", AsFile: true);
+        runtime.Store.UpdateComposerDraft("editor", draft => draft with { Attachments = [item] });
+        var frozen = runtime.FreezeComposerInput("editor");
+        runtime.RemoveComposerImage("editor", item.Id);
+        var current = runtime.WriteComposerText("editor", "later input");
+        var model = new OpenAiChatConfiguration(new Uri("http://127.0.0.1:1"), "model").ForCompact("", false, (text, _) => text);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.SendComposerInputAsync(frozen, "c", model, Token));
+        var after = runtime.ReadComposerDraft("editor");
+        Assert.Equal(current.Revision, after.Revision);
+        Assert.Equal("later input", after.Text);
+        Assert.Empty(after.Attachments);
+    }
+
+    [Fact]
     public async Task FrozenImportWaitsThenAcceptsImageAndAtomicallyClearsOnlyFrozenDraft()
     {
         var paths=DesktopRuntimeTests.Paths(); await using var runtime=new DesktopRuntime(paths);

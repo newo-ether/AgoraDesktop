@@ -45,7 +45,8 @@ public sealed partial class DesktopRuntime
 
     internal void RetryComposerImage(ComposerAttachmentTarget target)
     {
-        var draft = target.Apply(Store, item => item.State == "failed"
+        // An import may succeed while the client fails to decode its preview.
+        var draft = target.Apply(Store, item => item.State is "failed" or "ready"
             ? item with { State = "processing", Error = null } : item);
         if (draft == null) return;
         NotifyDraft(target.Owner);
