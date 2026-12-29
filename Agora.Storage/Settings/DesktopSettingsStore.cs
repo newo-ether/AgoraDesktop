@@ -36,7 +36,12 @@ public sealed class DesktopSettingsStore
 {
     private readonly DesktopDataPaths paths;
     private readonly object gate = new();
-    private (DateTime WriteTime, long Length, JsonObjectPayload Payload)? cached;
+    private sealed record Snapshot(DateTime WriteTime, long? Length, JsonObjectPayload Payload);
+    private volatile Snapshot? cached;
+
+    // Mailbox admission may validate a previously read snapshot, never stat
+    // the file. A successful write or observed replacement retires the snapshot.
+    public bool IsCurrent(JsonObjectPayload snapshot) => ReferenceEquals(cached?.Payload, snapshot);
     private long proxyCredentialVersion, webCredentialVersion;
     // Vault operations check these without taking the settings lock. Edits to
     // unrelated preferences must not interrupt an in-progress password entry.
@@ -129,19 +134,21 @@ public sealed class DesktopSettingsStore
 
     private JsonObjectPayload ReadCore()
     {
-        if (!File.Exists(paths.Settings)) return new JsonObjectPayload("{\"version\":1}");
         var info = new FileInfo(paths.Settings);
-        if (cached is { } hit && hit.Length == info.Length && hit.WriteTime == info.LastWriteTimeUtc) return hit.Payload;
-        var payload = new JsonObjectPayload(File.ReadAllText(paths.Settings));
-        if (cached != null)
+        long? length = info.Exists ? info.Length : null;
+        if (cached is { } hit)
         {
+            if (hit.Length == length && (length == null || hit.WriteTime == info.LastWriteTimeUtc)) return hit.Payload;
             // A replacement observed outside Edit has no known change set.
+            // Retire the old document even if parsing the replacement fails.
+            cached = null;
             Interlocked.Increment(ref proxyCredentialVersion);
             Interlocked.Increment(ref webCredentialVersion);
         }
+        var payload = new JsonObjectPayload(length == null ? "{\"version\":1}" : File.ReadAllText(paths.Settings));
         if (!payload.Element.TryGetProperty("version", out var version) || !version.TryGetInt32(out var number) || number != 1)
             throw new InvalidDataException("Unsupported settings version; existing settings were not replaced.");
-        cached = (info.LastWriteTimeUtc, info.Length, payload);
+        cached = new(length == null ? default : info.LastWriteTimeUtc, length, payload);
         return payload;
     }
 }

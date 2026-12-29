@@ -17,11 +17,12 @@ internal sealed partial class WindowTests
         public Func<Task>? Reenter;
         public Task? Reentered;
         public int Attempts;
+        public readonly IOException Failure = new("injected remote shutdown failure");
         public ValueTask DisposeAsync()
         {
             Attempts++;
             if (Attempts == 1) Reentered = Reenter!();
-            throw new IOException("injected remote shutdown failure");
+            throw Failure;
         }
     }
 
@@ -29,6 +30,8 @@ internal sealed partial class WindowTests
     {
         await CheckFreshMountExitAsync(desktop);
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-BranchTest-");
+        var remote = new FailingRemote();
+        var verified = false;
         try
         {
             using var provider = new FakeProvider();
@@ -53,8 +56,8 @@ internal sealed partial class WindowTests
                 _ => Task.FromResult(new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted,
                     new JsonObjectPayload("""{"text":"Original answer"}"""), markUnread: false)));
             Check((await seed!.Completion.WaitAsync(Limit)).Persisted, "synthetic answer committed");
-            var remote = new FailingRemote();
-            var window = new MainWindow(runtime, new RecordingAlerts(), remote) { Width = 1280, Height = 800 };
+            runtime.RemoteServices.WatchFilo(_ => remote);
+            var window = new MainWindow(runtime, new RecordingAlerts()) { Width = 1280, Height = 800 };
             desktop.MainWindow = window;
             window.Show();
             try
@@ -78,6 +81,8 @@ internal sealed partial class WindowTests
                 remote.Reenter = window.CloseRuntimeAsync;
                 var close = window.CloseRuntimeAsync();
                 Check(ReferenceEquals(close, window.CloseRuntimeAsync()), "repeated exit awaits one shutdown");
+                Check(remote.Attempts == 1 && runtime.RemoteServices.IsClosing && ReferenceEquals(close, remote.Reentered),
+                    "external admission closes before pending settings, audio and archives finish");
                 Check(!test.Find<Button>("SendButton").IsEnabled && test.Find<TextBox>("DraftInput").IsReadOnly,
                     "shutdown locks the composer while awaiting archive completion");
                 await close.WaitAsync(Limit);
@@ -90,6 +95,14 @@ internal sealed partial class WindowTests
                 Check(closed && remote.Attempts == 1, "runtime drains after a single failed Remote shutdown");
             }
             finally { window.Close(); }
+            var shutdown = runtime.DisposeAsync().AsTask();
+            Check(shutdown.Exception?.InnerExceptions is [var error] && ReferenceEquals(error, remote.Failure),
+                "repeated disposal preserves exactly the injected remote failure");
+            verified = true;
+        }
+        catch (IOException error) when (verified && ReferenceEquals(error, remote.Failure))
+        {
+            Check(remote.Attempts == 1, "disposing the fixture does not stop the remote listener twice");
         }
         finally { directory.Delete(recursive: true); }
     }

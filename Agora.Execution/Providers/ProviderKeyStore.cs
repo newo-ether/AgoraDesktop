@@ -11,7 +11,10 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
     private readonly HashSet<string> editing = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> prior = new(StringComparer.OrdinalIgnoreCase);
 
-    private object revision = new();
+    // A model choice can span an asynchronous credential lookup and a
+    // mailbox wait. Check this identity under publicationGate at admission.
+    internal object Publication { get; private set; } = new();
+    internal void RetireReads() => Publication = new();
     private TaskCompletionSource? closing;
 
     internal Task CloseAsync()
@@ -40,21 +43,24 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
         while (true)
         {
             object observed;
-            lock (publicationGate) observed = revision;
+            lock (publicationGate) observed = Publication;
             try
             {
-                string document = settings.Read().Json;
-                var value = read(JsonNode.Parse(document)!.AsObject());
+                var document = settings.Read();
+                var value = read(JsonNode.Parse(document.Json)!.AsObject());
+                // Observe external replacement before publication, without
+                // blocking the scheduler on the settings writer or filesystem.
+                if (!ReferenceEquals(document, settings.Read())) continue;
                 lock (publicationGate)
                 {
-                    if (observed != revision || settings.Read().Json != document) continue;
+                    if (observed != Publication || !settings.IsCurrent(document)) continue;
                     if (publish == null || publish(value)) return value;
                 }
             }
             catch
             {
                 lock (publicationGate)
-                    if (observed == revision) revoke?.Invoke();
+                    if (observed == Publication) revoke?.Invoke();
                 throw;
             }
         }
@@ -157,7 +163,7 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
             lock (publicationGate)
             {
                 foreach (var pair in original) prior.Add(pair.Key, pair.Value);
-                revision = new();
+                RetireReads();
                 validate?.Invoke();
             }
             foreach (var (target, value) in changes.OrderBy(pair => pair.Value is null))
@@ -184,7 +190,7 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
                 });
                 committed = true;
                 foreach (var pair in changes) prior[pair.Key] = pair.Value;
-                revision = new();
+                RetireReads();
                 published();
             }
         }
@@ -212,7 +218,7 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
             {
                 foreach (var target in changes.Keys) prior.Remove(target);
                 editing.ExceptWith(names);
-                revision = new();
+                RetireReads();
                 if (editing.Count == 0) closing?.TrySetResult();
             }
         }

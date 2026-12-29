@@ -104,9 +104,11 @@ public sealed class FiloUploadTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RetiredInstallationCannotAdmitAWaitingRemoteInput(bool busy)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task RetiredInstallationCannotAdmitAWaitingRemoteInput(bool busy, bool closeServices)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(15));
@@ -147,7 +149,8 @@ public sealed class FiloUploadTests
             {
                 stale = runtime.SendRemoteAsync("x", "x2", "b", model, busy, installation.Token);
                 Assert.False(stale.IsCompleted);
-                await installation.CancelAsync();
+                if (closeServices) await runtime.RemoteServices.CloseAsync().WaitAsync(token);
+                else await installation.CancelAsync();
             }
             release.Set();
             await barrier.WaitAsync(token);
@@ -155,7 +158,8 @@ public sealed class FiloUploadTests
             Assert.Empty(await mailbox.ReadQueueAsync());
             Assert.Equal(busy ? 1 : 0, runtime.TotalMessagesSent());
             Assert.Equal(busy, runtime.Store.ReadChatHeader("x") != null);
-            if (busy)
+            if (busy && closeServices) Assert.False(first!.Completion.IsCompleted);
+            if (busy && !closeServices)
             {
                 // Retirement after the queue receipt cannot revoke accepted input.
                 using var later = CancellationTokenSource.CreateLinkedTokenSource(token);

@@ -122,6 +122,11 @@ public sealed partial class WebUiService
         headers["Referrer-Policy"] = "no-referrer";
         headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
             "connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+        if (runtime.RemoteServices.IsClosing)
+        {
+            response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
         var path = request.Path.Value ?? "";
         if (!request.IsHttps && plainBackendPort is { } plain && context.Connection.LocalPort == plain)
         {

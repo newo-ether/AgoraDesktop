@@ -343,7 +343,7 @@ internal sealed partial class WindowTests
         await WebUiPasswordAsync(narrow);
         var detachedPassword = Find<Button>("WebUiPassword");
         var detachedHttps = Find<Button>("WebUiHttps");
-        var https = runtime.WebUi.Https;
+        var https = runtime.RemoteServices.WebUi.Https;
         library.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await window.PendingPeerSettingsActions.WaitAsync(Limit);
         Check(Lookup<Button>("ConfirmShellDialog") == null && grants.Controls(pair)[1].Length == 0,
@@ -359,7 +359,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => !detachedPassword.IsLoaded && !detachedHttps.IsLoaded, "Old WebUI controls unloaded");
         detachedPassword.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         detachedHttps.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(Lookup<WebPageDialog>("PageDialogLayer") == null && runtime.WebUi.Https == https,
+        Check(Lookup<WebPageDialog>("PageDialogLayer") == null && runtime.RemoteServices.WebUi.Https == https,
             "Unloaded WebUI controls cannot open dialogs or change HTTPS from sync");
         Click("LibraryRow2");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Consent pending at shutdown");

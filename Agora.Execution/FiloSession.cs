@@ -101,6 +101,7 @@ internal sealed partial class FiloSession : IDisposable
     internal async Task<object> DispatchAsync(JsonElement command, CancellationToken token, Func<bool>? stillEnabled = null)
     {
         token.ThrowIfCancellationRequested();
+        runtime.RemoteServices.Stopping.ThrowIfCancellationRequested();
         var op = Text(command, "op");
         var cursor = Text(command, "cursor");
         if (op == "info")
@@ -139,16 +140,32 @@ internal sealed partial class FiloSession : IDisposable
                 return await runtime.FiloComposerPreviewAsync(resolved.Configuration, current == null, command, token);
             return runtime.FiloTools(current?.Id, resolved.Configuration);
         }
+        void CheckOwner()
+        {
+            token.ThrowIfCancellationRequested();
+            runtime.RemoteServices.Stopping.ThrowIfCancellationRequested();
+            if (stillEnabled != null && !stillEnabled()) throw new UnauthorizedAccessException();
+        }
+        if (op == "stop")
+        {
+            // The conversation mailbox owns run identity. A blocked credential
+            // prompt, upload or another client's mutation must not delay Stop.
+            CheckOwner();
+            if (command.TryGetProperty("uploadIds", out _)) throw new InvalidDataException();
+            var turn = Text(command, "turnId");
+            if (string.IsNullOrWhiteSpace(turn)) throw new InvalidOperationException();
+            _ = Existing();
+            CheckOwner();
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, runtime.RemoteServices.Stopping);
+            if (await runtime.Host.OpenConversation(id).StopExpectedAsync(turn, stop.Token) == null)
+                throw new InvalidOperationException();
+            return new { accepted = true };
+        }
         await mutations.WaitAsync(token);
         try
         {
             // Authorization may have changed while another client held the
             // mutation gate. Recheck before reading any upload or mutating state.
-            void CheckOwner()
-            {
-                token.ThrowIfCancellationRequested();
-                if (stillEnabled != null && !stillEnabled()) throw new UnauthorizedAccessException();
-            }
             CheckOwner();
             using var files = op is "create-files" or "send-files"
                 ? await FiloUploads.OpenAsync(command, uploadDirectory, token) : null;
@@ -161,13 +178,6 @@ internal sealed partial class FiloSession : IDisposable
             var graph = op == "create" ? null : Existing();
             if (op == "answer") return await AnswerAsync(graph!, command);
             if (op == "message-action") return await MessageActionAsync(graph!, command, token);
-            if (op == "stop")
-            {
-                var turn = Text(command, "turnId") ?? throw new InvalidOperationException();
-                if (await runtime.Host.OpenConversation(id).StopExpectedAsync(turn, token) == null)
-                    throw new InvalidOperationException();
-                return new { accepted = true };
-            }
             if (op == "rename")
             {
                 if (!await runtime.RenameChatAsync(graph!.Conversation, Text(command, "title")!, token))
@@ -180,7 +190,7 @@ internal sealed partial class FiloSession : IDisposable
             if (selected != null && models.Selected?.Reference.Prefixed != selected) throw new InvalidOperationException();
             if (op == "settings")
             {
-                await runtime.PatchFiloControlsAsync(graph!.Conversation, models.Selected!.Reference, command);
+                await runtime.PatchFiloControlsAsync(graph!.Conversation, models.Selected!.Reference, command, token, CheckOwner);
                 usage.TryRemove(id, out _);
                 return new { accepted = true };
             }
@@ -236,6 +246,7 @@ public sealed partial class DesktopRuntime
                 // Recheck the installation after potentially slow media preparation.
                 // The mailbox only needs the lifetime token, never a filesystem lookup.
                 if (stillEnabled != null && !stillEnabled()) throw new UnauthorizedAccessException();
+                RemoteServices.Stopping.ThrowIfCancellationRequested();
                 var receipt = await SendChatInputAsync(id, input, config, null, token, remote: new(client, existing));
                 if (receipt.Queued)
                 {

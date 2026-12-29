@@ -344,6 +344,8 @@ public partial class MainWindow
         }
         try
         {
+            // Runtime disposal joins this task and reports any listener failure after local writes drain.
+            _ = _runtime.RemoteServices.CloseAsync();
             Release(DetachRuntimeObservers);
             Release(_viewport.Dispose);
             Release(() => _conversationCover?.Cancel());
@@ -364,7 +366,6 @@ public partial class MainWindow
             catch (Exception error) { failures.Add(error.GetType().Name); }
             try { await peerActions; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
-            if (_remoteServer != null) await Drain(_remoteServer);
             await Drain(_runtime);
             if (failures.Count > 0 && !_windowClosed)
                 Notice(UiText.Detail(UiText.Get("Exit could not settle all writes"), string.Join(", ", failures)));

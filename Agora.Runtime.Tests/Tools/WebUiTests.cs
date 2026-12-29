@@ -55,6 +55,49 @@ public sealed class WebUiTests
     private static HttpClient Browser(string url, CookieContainer cookies) =>
         new(new HttpClientHandler { UseProxy = false, CookieContainer = cookies }) { BaseAddress = new Uri(url) };
 
+    private sealed class HeldListener : IAsyncDisposable
+    {
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Disposals;
+        public ValueTask DisposeAsync()
+        {
+            Interlocked.Increment(ref Disposals);
+            return new(Release.Task);
+        }
+    }
+
+    [Fact]
+    public async Task ShutdownClosesAdmissionBeforeWaitingForEitherListener()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var endpoints = runtime.RemoteServices;
+        var held = new HeldListener();
+        var web = endpoints.WebUi;
+        await StartAsync(web);
+        using var session = new FiloSession(runtime);
+        using var info = JsonDocument.Parse("""{"op":"info"}""");
+        await session.DispatchAsync(info.RootElement, token);
+        endpoints.WatchFilo(_ => held);
+        endpoints.WatchFilo(_ => throw new InvalidOperationException("second listener"));
+        try
+        {
+            var closing = endpoints.CloseAsync();
+            Assert.False(closing.IsCompleted);
+            Assert.Same(closing, endpoints.CloseAsync());
+            Assert.Equal(1, held.Disposals);
+            Assert.Throws<ObjectDisposedException>(() => endpoints.WebUi);
+            Assert.Throws<ObjectDisposedException>(() => endpoints.WatchFilo(_ => held));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.DispatchAsync(info.RootElement, token));
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => web.SetEnabledAsync(true));
+            Assert.False(web.Enabled);
+            Assert.Empty(runtime.Store.ReadGeneratingConversations());
+        }
+        finally { held.Release.TrySetResult(); }
+        await endpoints.CloseAsync().WaitAsync(token);
+        Assert.Equal(1, held.Disposals);
+    }
+
     [Fact]
     public async Task WebUiIsExplicitLocalAndUsesThePresentedCertificate()
     {
@@ -63,7 +106,7 @@ public sealed class WebUiTests
         string fingerprint;
         await using (var runtime = new DesktopRuntime(paths, provider))
         {
-            var service = runtime.WebUi;
+            var service = runtime.RemoteServices.WebUi;
             Assert.False(service.Enabled);
             Assert.True(service.Https);
             Assert.False(service.HasPassword);
@@ -93,10 +136,10 @@ public sealed class WebUiTests
             Assert.Contains("/assets/main.js", await client.GetStringAsync(url, TestContext.Current.CancellationToken));
         }
         await using var reopened = new DesktopRuntime(paths, provider);
-        Assert.False(reopened.WebUi.Enabled);
-        Assert.True(reopened.WebUi.HasPassword);
-        await reopened.WebUi.LoadCertificateAsync();
-        Assert.Equal(fingerprint, reopened.WebUi.Fingerprint);
+        Assert.False(reopened.RemoteServices.WebUi.Enabled);
+        Assert.True(reopened.RemoteServices.WebUi.HasPassword);
+        await reopened.RemoteServices.WebUi.LoadCertificateAsync();
+        Assert.Equal(fingerprint, reopened.RemoteServices.WebUi.Fingerprint);
     }
 
     [Fact]
@@ -105,7 +148,7 @@ public sealed class WebUiTests
         var paths = DesktopRuntimeTests.Paths();
         using var provider = new HttpClient(new FakeProvider());
         await using var runtime = new DesktopRuntime(paths, provider);
-        var service = runtime.WebUi;
+        var service = runtime.RemoteServices.WebUi;
         var url = await StartAsync(service, https: true);
         using var plain = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
             { BaseAddress = new Uri(url.Replace("https:", "http:")) };
@@ -139,20 +182,20 @@ public sealed class WebUiTests
         string url;
         await using (var runtime = new DesktopRuntime(paths, provider))
         {
-            url = await StartAsync(runtime.WebUi);
+            url = await StartAsync(runtime.RemoteServices.WebUi);
         }
         await using (var reopened = new DesktopRuntime(paths, provider))
         {
-            Assert.False(reopened.WebUi.Enabled);
-            await reopened.WebUi.RestoreAsync();
-            Assert.True(reopened.WebUi.Enabled);
-            Assert.Equal(url, Assert.Single(reopened.WebUi.Addresses));
-            await reopened.WebUi.SetEnabledAsync(false);
-            Assert.False(reopened.WebUi.Enabled);
+            Assert.False(reopened.RemoteServices.WebUi.Enabled);
+            await reopened.RemoteServices.WebUi.RestoreAsync();
+            Assert.True(reopened.RemoteServices.WebUi.Enabled);
+            Assert.Equal(url, Assert.Single(reopened.RemoteServices.WebUi.Addresses));
+            await reopened.RemoteServices.WebUi.SetEnabledAsync(false);
+            Assert.False(reopened.RemoteServices.WebUi.Enabled);
         }
         await using var offAgain = new DesktopRuntime(paths, provider);
-        await offAgain.WebUi.RestoreAsync();
-        Assert.False(offAgain.WebUi.Enabled);
+        await offAgain.RemoteServices.WebUi.RestoreAsync();
+        Assert.False(offAgain.RemoteServices.WebUi.Enabled);
     }
 
     [Fact]
@@ -161,7 +204,7 @@ public sealed class WebUiTests
         var paths = DesktopRuntimeTests.Paths();
         using var provider = new HttpClient(new FakeProvider());
         await using var runtime = new DesktopRuntime(paths, provider);
-        var service = runtime.WebUi;
+        var service = runtime.RemoteServices.WebUi;
         var cookies = new CookieContainer();
         var url = await StartAsync(service);
         using var browser = Browser(url, cookies);
@@ -204,7 +247,7 @@ public sealed class WebUiTests
         using var provider = new HttpClient(new FakeProvider());
         await using var runtime = new DesktopRuntime(paths, provider);
         var cookies = new CookieContainer();
-        var url = await StartAsync(runtime.WebUi);
+        var url = await StartAsync(runtime.RemoteServices.WebUi);
         using var browser = Browser(url, cookies);
         // Desktop overrides must also work before the shell publishes its palette.
         string fallback = await browser.GetStringAsync("theme.css", TestContext.Current.CancellationToken);
@@ -238,7 +281,7 @@ public sealed class WebUiTests
         runtime.SetEnabledModels([new("OpenAI", "qwendemo")]);
         runtime.Settings.Update(root => { root["activeProvider"] = "OpenAI"; root["activeModel"] = "qwendemo"; });
         var cookies = new CookieContainer();
-        var url = await StartAsync(runtime.WebUi);
+        var url = await StartAsync(runtime.RemoteServices.WebUi);
         using var browser = Browser(url, cookies);
         (await browser.PostAsJsonAsync("api/login", new { password = Password }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));

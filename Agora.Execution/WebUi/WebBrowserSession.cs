@@ -143,6 +143,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             {
                 // ReadAllAsync may still yield buffered commands after cancellation.
                 token.ThrowIfCancellationRequested();
+                if (runtime.RemoteServices.IsClosing) break;
                 if (envelope.Result is { } result) { await PublishSearchAsync(result); continue; }
                 var command = envelope.Command;
                 if (command.ValueKind == JsonValueKind.Undefined)

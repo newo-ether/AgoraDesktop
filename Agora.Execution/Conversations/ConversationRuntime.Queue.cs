@@ -121,7 +121,7 @@ public sealed partial class ConversationRuntime
     internal Task<SendReceipt> SendOrQueueBatchAsync(JsonObjectPayload input,
         Func<JsonObjectPayload, DraftConsumption?, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare,
         CancellationToken token, bool requiresExistingHistory = false, VoiceAdmission? voice = null,
-        RemoteInputIdentity? remote = null, DraftConsumption? draft = null)
+        RemoteInputIdentity? remote = null, DraftConsumption? draft = null, CancellationToken admissionClosed = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(build);
@@ -149,17 +149,20 @@ public sealed partial class ConversationRuntime
             // so the caller can await durable acceptance before switching owners.
             bool direct = state is RunState.Idle && guidance.Count == 0 &&
                 (prepare is null || requiresExistingHistory && store.ReadChatHeader(ConversationId) is null);
+            admissionClosed.ThrowIfCancellationRequested();
             if (remote != null) token.ThrowIfCancellationRequested();
-            blockAutomaticGuidance = false;
             if (direct)
             {
                 var (request, worker) = build(input, draft);
                 ValidateGuidanceRequest(request);
                 // A remote installation owns admission through the mailbox wait.
                 // Once admitted, the desktop owns the turn across disconnects.
+                admissionClosed.ThrowIfCancellationRequested();
                 if (remote != null) token.ThrowIfCancellationRequested();
+                blockAutomaticGuidance = false;
                 return new SendReceipt(StartSend(request, worker, remote == null ? token : CancellationToken.None), false);
             }
+            blockAutomaticGuidance = false;
             bool preparing = state is RunState.Idle && guidance.Count == 0 && prepare is not null;
             if (!preparing)
             {

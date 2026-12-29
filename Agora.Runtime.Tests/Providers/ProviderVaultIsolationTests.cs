@@ -267,6 +267,204 @@ public sealed class ProviderVaultIsolationTests
         Assert.Null(vault.Get("OpenAI"));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ModelChangeLeavesTheChatAndSchedulerFreeAndRejectsReplacedCredentials(bool remote, bool external)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var vault = new PausedVault(token);
+        var paths = DesktopRuntimeTests.Paths();
+        Directory.CreateDirectory(paths.Root);
+        using (NativeConversationArchiveTests.Seed(paths.Database)) { }
+        await using var runtime = new DesktopRuntime(paths, providerVault: vault);
+        var model = new DesktopModelReference(Source.Name, "x");
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        var chat = runtime.Store.ReadSnapshot("c")!.Conversation;
+        var command = System.Text.Json.JsonSerializer.SerializeToElement(new { model = model.Prefixed });
+        var mailbox = runtime.Host.OpenConversation(chat.Id);
+        vault.PauseNextRead = true;
+        Task change = remote ? runtime.PatchFiloControlsAsync(chat, model, command, token, () => token.ThrowIfCancellationRequested())
+            : runtime.SelectConversationModelAsync(chat, model);
+        try
+        {
+            await vault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Empty(await mailbox.ReadQueueAsync().WaitAsync(TimeSpan.FromSeconds(2), token));
+            if (external)
+            {
+                var other = new Agora.Storage.DesktopSettingsStore(paths);
+                other.Update(root => root["providers"]!.AsArray().Last()!["baseUrl"] = "https://changed.invalid");
+            }
+            else await Task.Run(() => runtime.SetProviderKey(model.Provider, "next"), token)
+                .WaitAsync(TimeSpan.FromSeconds(2), token);
+            Assert.False(change.IsCompleted);
+        }
+        finally { vault.Continue.Set(); }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => change);
+        Assert.Equal(chat.ModelId, runtime.Store.ReadConversationModel(chat.Id));
+        Assert.Equal(external ? "old" : "next", runtime.GetProviderKey(model.Provider));
+    }
+
+    [Fact]
+    public async Task RemoteSettingsDeniedDuringCredentialLookupCannotReachTheMailbox()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var vault = new PausedVault(token);
+        var paths = DesktopRuntimeTests.Paths();
+        Directory.CreateDirectory(paths.Root);
+        using (NativeConversationArchiveTests.Seed(paths.Database)) { }
+        await using var runtime = new DesktopRuntime(paths, providerVault: vault);
+        var model = new DesktopModelReference(Source.Name, "x");
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        var chat = runtime.Store.ReadSnapshot("c")!.Conversation;
+        var command = System.Text.Json.JsonSerializer.SerializeToElement(new { op = "settings", id = chat.Id, model = model.Prefixed });
+        using var session = new FiloSession(runtime);
+        vault.PauseNextRead = true;
+        bool enabled = true;
+        var change = Task.Run(() => session.DispatchAsync(command, token, () => Volatile.Read(ref enabled)), token);
+        try
+        {
+            await vault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Volatile.Write(ref enabled, false);
+        }
+        finally { vault.Continue.Set(); }
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => change);
+        Assert.Equal(chat.ModelId, runtime.Store.ReadConversationModel(chat.Id));
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("refresh")]
+    [InlineData("global")]
+    [InlineData("conversation")]
+    public async Task RemotePreparationRechecksAuthorityAndMergesIndependentChangesInTheMailbox(string scenario)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var vault = new PausedVault(token);
+        var paths = DesktopRuntimeTests.Paths();
+        Directory.CreateDirectory(paths.Root);
+        using (NativeConversationArchiveTests.Seed(paths.Database)) { }
+        await using var runtime = new DesktopRuntime(paths, providerVault: vault);
+        var model = new DesktopModelReference(Source.Name, "x");
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        var chat = runtime.Store.ReadSnapshot("c")!.Conversation;
+        var command = System.Text.Json.JsonSerializer.SerializeToElement(new { model = model.Prefixed });
+        int reads = vault.ReadCount;
+        var prepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int checks = 0;
+        using var release = new ManualResetEventSlim();
+        var mailbox = runtime.Host.OpenConversation(chat.Id);
+        var held = mailbox.InvokeAsync(() => { release.Wait(token); return true; }, token);
+        Task change = runtime.PatchFiloControlsAsync(chat, model, command, request.Token, () =>
+        {
+            request.Token.ThrowIfCancellationRequested();
+            if (Interlocked.Increment(ref checks) == 2) prepared.TrySetResult();
+        });
+        try
+        {
+            await prepared.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            if (scenario == "cancel")
+            {
+                request.Cancel();
+                request.Dispose();
+            }
+            else if (scenario == "refresh") runtime.RefreshProviderBindings();
+            else if (scenario == "global") runtime.Settings.Update(root => root["appLanguage"] = "pl");
+            else runtime.Store.PatchConversationSettings(chat.Id, new() { ["future"] = 10 }, chat.DataChangedAt + 1);
+        }
+        finally
+        {
+            release.Set();
+            await held;
+        }
+
+        if (scenario == "cancel")
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => change);
+            Assert.Equal(chat.ModelId, runtime.Store.ReadConversationModel(chat.Id));
+            return;
+        }
+        await change;
+        Assert.Equal(model.Prefixed, runtime.Store.ReadConversationModel(chat.Id));
+        if (scenario == "global") Assert.Equal("pl", runtime.Settings.Language.Read());
+        else if (scenario == "conversation") Assert.Equal(10, runtime.Store.ReadConversationSettings(chat.Id)!["future"]!.GetValue<int>());
+        Assert.Equal(scenario == "refresh" ? 2 : 1, vault.ReadCount - reads);
+    }
+
+    [Fact]
+    public async Task StopTargetsOnlyTheSeenRunEvenWhileASettingsRequestWaitsForCredentials()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var vault = new PausedVault(token);
+        using var handler = new RunningProvider();
+        using var client = new HttpClient(handler);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client, providerVault: vault);
+        var model = new DesktopModelReference(Source.Name, "x");
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        using var session = new FiloSession(runtime);
+        var config = runtime.ReadChatModels(model.Prefixed).Configuration!;
+        var run = (await runtime.SendRemoteAsync("c", "x", "first", config, false, token)).Run!;
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+
+        Task<object> Dispatch(object action, Func<bool>? enabled = null) =>
+            session.DispatchAsync(System.Text.Json.JsonSerializer.SerializeToElement(action), token, enabled);
+        Task<object> Stop(string? turnId, Func<bool>? enabled = null) => Dispatch(new { op = "stop", id = "c", turnId }, enabled);
+        string first = run.Identity.RunId!;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Stop(null));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Stop(" "));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Dispatch(new { op = "stop", id = "c", turnId = first, uploadIds = new[] { "x" } }));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Stop(first, () => false));
+        Assert.False(run.Completion.IsCompleted);
+
+        vault.PauseNextRead = true;
+        var editing = Task.Run(() => Dispatch(new { op = "settings", id = "c", model = model.Prefixed }), token);
+        Task<object>? stopping = null;
+        try
+        {
+            await vault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            stopping = Stop(first);
+            await stopping.WaitAsync(TimeSpan.FromSeconds(2), token);
+            Assert.False(editing.IsCompleted);
+            await run.Completion.WaitAsync(token);
+        }
+        finally
+        {
+            vault.Continue.Set();
+            await editing;
+            if (stopping != null) await stopping;
+        }
+        await runtime.SendRemoteAsync("c", "y", "second", config, true, token);
+        await handler.Restarted.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        string CurrentRun() => Assert.Single(runtime.Store.ReadSnapshot("c")!.Runs, run => run.IsLive).Id;
+        var second = CurrentRun();
+        Assert.NotEqual(first, second);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Stop(first));
+        Assert.Equal(second, CurrentRun());
+        await Stop(second);
+    }
+
+    private sealed class RunningProvider : HttpMessageHandler
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Restarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (!Started.TrySetResult()) Restarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
     private sealed class UnexpectedNetwork : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -281,8 +479,10 @@ public sealed class ProviderVaultIsolationTests
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal ManualResetEventSlim Continue { get; } = new();
         internal bool PauseNextRead;
+        internal int ReadCount;
         public string? Get(string provider)
         {
+            Interlocked.Increment(ref ReadCount);
             var value = inner.Get(provider);
             if (PauseNextRead)
             {

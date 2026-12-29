@@ -75,6 +75,13 @@ public sealed partial class SqliteConversationStore
 
     public void PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false,
         StoredConversation? expected = null, string? model = null, string? systemPromptId = null,
+        GenerationParameters? expectedGeneration = null) =>
+        TryPatchConversationSettings(conversationId, patch, at, null, requireIdle, expected, model, systemPromptId, expectedGeneration);
+
+    // A prepared compound edit can be recalculated on a different settings
+    // document. Refuse it before touching the model or other conversation fields.
+    public bool TryPatchConversationSettings(string conversationId, JsonObject patch, long at, JsonObject? expectedSettings,
+        bool requireIdle = false, StoredConversation? expected = null, string? model = null, string? systemPromptId = null,
         GenerationParameters? expectedGeneration = null)
     {
         lock (gate)
@@ -85,6 +92,9 @@ public sealed partial class SqliteConversationStore
                 throw new InvalidOperationException("Conversation model changed.");
             if (expectedGeneration != null && GenerationParameters.FromConversation(current) != expectedGeneration)
                 throw new InvalidOperationException("Conversation changed.");
+            var payload = JsonNode.Parse(current.Payload.Json)!.AsObject();
+            var settings = payload["conversationSettings"] as JsonObject ?? new();
+            if (expectedSettings != null && !JsonNode.DeepEquals(settings, expectedSettings)) return false;
             if (model != null)
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -93,16 +103,15 @@ public sealed partial class SqliteConversationStore
             }
             if (systemPromptId != null && current != expected) throw new InvalidOperationException("Conversation changed.");
             if ((requireIdle || systemPromptId != null) && ReadRuns(transaction, conversationId).Any(run => run.IsLive)) throw new InvalidOperationException("Wait for generation to finish before changing parameters.");
-            var payload = JsonNode.Parse(current.Payload.Json)!.AsObject();
             // A prompt selection and its companion generation settings commit together.
             // No field means unchanged. The empty ID restores the global default.
             if (systemPromptId != null) payload["systemPromptId"] = systemPromptId.Length == 0 ? null : systemPromptId;
-            var settings = payload["conversationSettings"] as JsonObject ?? new JsonObject();
             foreach (var entry in patch) settings[entry.Key] = entry.Value?.DeepClone();
             payload["conversationSettings"] = settings;
             Execute(transaction, "UPDATE conversations SET payload=$payload,data_changed_at=max(data_changed_at,$at) WHERE id=$id",
                 ("$payload", payload.ToJsonString()), ("$at", at), ("$id", conversationId));
             CommitChange(transaction, conversationId);
+            return true;
         }
     }
 }

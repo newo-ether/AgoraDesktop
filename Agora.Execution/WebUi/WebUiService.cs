@@ -16,30 +16,10 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
-    private readonly object webUiGate = new();
-    private WebUiService? webUi;
-    public WebUiService WebUi
-    {
-        get
-        {
-            lock (webUiGate)
-            {
-                ObjectDisposedException.ThrowIf(Volatile.Read(ref exiting) != 0, this);
-                // Only the real desktop composition root allows LAN binding and OS credentials.
-                return webUi ??= new WebUiService(this, vault is ISystemProviderKeyVault);
-            }
-        }
-    }
-
     private volatile string webUiThemeCss = "";
     /// <summary>The shell writes its resolved palette here; the browser reads it from /theme.css.</summary>
     public void PublishWebUiTheme(string css) => webUiThemeCss = css ?? "";
     internal string WebUiThemeCss => webUiThemeCss;
-
-    private Task StopWebUiAsync()
-    {
-        lock (webUiGate) return webUi?.StopAsync() ?? Task.CompletedTask;
-    }
 }
 
 public sealed partial class WebUiService
@@ -112,7 +92,7 @@ public sealed partial class WebUiService
         await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(disposed || runtime.RemoteServices.IsClosing, this);
             var active = enabled ?? Enabled;
             if (active && !HasPassword) throw new InvalidOperationException("Set a password below to turn on WebUI.");
             if (port is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));

@@ -81,24 +81,24 @@ public sealed partial class DesktopRuntime
             }).ToArray() };
         });
 
-    internal Task PatchFiloControlsAsync(StoredConversation chat, DesktopModelReference model, JsonElement command) =>
-        Host.OpenConversation(chat.Id).InvokeAsync(() =>
+    internal Task PatchFiloControlsAsync(StoredConversation chat, DesktopModelReference model, JsonElement command,
+        CancellationToken token, Action checkOwner)
+    {
+        bool selecting = command.TryGetProperty("model", out _);
+        if (command.TryGetProperty("composer", out _) && selecting)
+            throw new InvalidOperationException("Select the model before changing conversation controls.");
+        return ChangeConversationModelAsync(chat, model, selecting, config =>
         {
-            lock (automationGate)
+            var current = Store.ReadConversationSettings(chat.Id) ?? throw new InvalidOperationException();
+            var (patch, prompt) = FiloControlPatch(chat.Id, config, command, draft: false, current);
+            if (!selecting && patch.Count == 0 && prompt == null) throw new InvalidOperationException();
+            return () =>
             {
-                var root = ProviderRoot();
-                var config = Catalog(root).Resolve(model, qualified: true) ?? throw new InvalidOperationException();
-                bool selecting = command.TryGetProperty("model", out _);
-                var selection = selecting ? new TaskProviderMap(root).Select(model.Prefixed) : default;
-                if (command.TryGetProperty("composer", out _) && selecting)
-                    throw new InvalidOperationException("Select the model before changing conversation controls.");
-                var (patch, prompt) = FiloControlPatch(chat.Id, config, command, draft: false);
-                if (!selecting && patch.Count == 0 && prompt == null) throw new InvalidOperationException();
-                Store.PatchConversationSettings(chat.Id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    requireIdle: patch.ContainsKey("contextWindow"), expected: chat, model: selecting ? model.Prefixed : null,
-                    systemPromptId: prompt);
-                if (selecting) bindings.Select(chat.Id, selection, config);
-            }
-            return true;
-        });
+                RemoteServices.Stopping.ThrowIfCancellationRequested();
+                return Store.TryPatchConversationSettings(chat.Id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    current, requireIdle: patch.ContainsKey("contextWindow"), expected: chat,
+                    model: selecting ? model.Prefixed : null, systemPromptId: prompt);
+            };
+        }, token, checkOwner);
+    }
 }

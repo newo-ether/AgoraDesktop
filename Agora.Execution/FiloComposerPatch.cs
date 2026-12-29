@@ -9,9 +9,9 @@ public sealed partial class DesktopRuntime
 {
     // Parse and validate the entire change before storing anything. The only model
     // selection path is the ordinary model field, never a stale sheet's expectedModel.
-    internal FiloControlChanges FiloControlPatch(string id, OpenAiChatConfiguration config, JsonElement command, bool draft)
+    internal FiloControlChanges FiloControlPatch(string id, OpenAiChatConfiguration config, JsonElement command, bool draft, JsonObject? expectedSettings = null)
     {
-        var current = draft ? new JsonObject() : Store.ReadConversationSettings(id) ?? throw new InvalidOperationException();
+        var current = draft ? new JsonObject() : expectedSettings ?? throw new InvalidOperationException();
         var thinking = ChatThinking(current);
         var patch = FiloModelOptions.Read(config, thinking).Patch(command);
         if (!command.TryGetProperty("composer", out var change)) return new(patch);

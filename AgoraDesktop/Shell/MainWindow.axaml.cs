@@ -26,17 +26,14 @@ public partial class MainWindow : Window
     private bool _windowClosed;
     private readonly MaterialTextFieldMenu _textFieldMenu;
 
-    private readonly IAsyncDisposable? _remoteServer;
-
     public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: ExecutionPlatform.Current.CreateVault())) {
         _notifications = new(_runtime, DesktopPlatform.Current.Notifications(_runtime.IsVoiceCall), ReadingChat);
-        _remoteServer = FiloRemoteServer.Watch(_runtime);
+        _runtime.RemoteServices.WatchFilo();
     }
 
-    internal MainWindow(DesktopRuntime runtime, IDesktopNotifications native, IAsyncDisposable? remote = null) : this(runtime)
+    internal MainWindow(DesktopRuntime runtime, IDesktopNotifications native) : this(runtime)
     {
         _notifications = new(runtime, native, ReadingChat);
-        _remoteServer = remote;
     }
 
     public MainWindow(DesktopRuntime runtime)

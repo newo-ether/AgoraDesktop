@@ -42,7 +42,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
 
     private async Task RestoreWebUiAsync()
     {
-        try { await _runtime.WebUi.RestoreAsync(); }
+        try { await _runtime.RemoteServices.WebUi.RestoreAsync(); }
         catch (Exception error)
         {
             // WebUI initialization must not prevent the local window opening.
@@ -203,7 +203,7 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             (_voiceSettings ??= new(_runtime, _runtime, _runtime.Settings.Voice, this, FillerAudio)).Open(_settingsPage);
         else if (destination == "search") new ConversationSearchSettings(_runtime.Settings.ConversationSearch, this, _settingsPage).Render();
         else if (destination == "proxy") new ProxySettings(_runtime.NetworkProxy, this, _settingsPage).Render();
-        else if (destination == "webui") new WebUiSettings(_runtime.WebUi, this).Render(_settingsPage);
+        else if (destination == "webui") new WebUiSettings(_runtime.RemoteServices.WebUi, this).Render(_settingsPage);
         else if (destination == "sync") RenderPeerSync(_settingsPage);
         else if (destination == "remote")
             (_remoteSettings ??= new RemoteSettings(RemoteServiceManager ?? new FiloManager(_runtime), this)).Open(_settingsPage);

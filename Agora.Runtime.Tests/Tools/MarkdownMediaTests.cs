@@ -214,7 +214,7 @@ public sealed class MarkdownMediaTests
         Seed(AnswerTransfers.Poster, bytes);
         byte[] original = [1, 2, 3, 4, 5, 6, 7, 8];
         Seed(AnswerTransfers.Video, original);
-        var service = runtime.WebUi;
+        var service = runtime.RemoteServices.WebUi;
         const string password = "test-media-5500";
         await service.SetPasswordAsync(password);
         using var listener = new TcpListener(IPAddress.Loopback, 0);

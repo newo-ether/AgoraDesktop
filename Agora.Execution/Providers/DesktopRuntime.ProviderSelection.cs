@@ -53,7 +53,16 @@ public sealed partial class DesktopRuntime
     public void RefreshProviderBindings() =>
         providerKeys.ReadPublished(Settings,
             root => bindings.PrepareRefresh(Catalog(root), Text(root, "activeProvider"), Text(root, "activeModel"), automationGate),
-            static apply => apply(), bindings.RevokeCatalog);
+            apply =>
+            {
+                if (!apply()) return false;
+                providerKeys.RetireReads();
+                return true;
+            }, () =>
+            {
+                bindings.RevokeCatalog();
+                providerKeys.RetireReads();
+            });
 
     public Task<DesktopModelFetchResult> SyncProviderModelsAsync(string name, HttpClient client,
         CancellationToken cancellationToken = default) => FetchModelsAsync(name, client, null, cancellationToken);

@@ -12,6 +12,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public DesktopSettingsStore Settings { get; }
     public SqliteConversationStore Store { get; }
     public RuntimeHost Host { get; }
+    public DesktopRemoteServices RemoteServices { get; }
     public BranchCommands Branches { get; }
     public ComposerTextWriter DraftWriter { get; }
     internal ComposerImports Imports { get; }
@@ -45,6 +46,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     {
         providerKeys = new(providerVault ?? new MemoryProviderKeyVault(), automationGate);
         Paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        // Only the system vault composition can enable LAN binding and OS credentials.
+        RemoteServices = new(this, providerVault is ISystemProviderKeyVault);
         Directory.CreateDirectory(paths.Root);
         Settings = new DesktopSettingsStore(paths);
         MigrateCompactPrompt();
@@ -158,7 +161,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
 
         var receipt = await Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
-            requiresExistingHistory: true, voice: voice, remote: remote, draft: consumption).ConfigureAwait(false);
+            requiresExistingHistory: true, voice: voice, remote: remote, draft: consumption,
+            admissionClosed: remote == null && consumption == null ? default : RemoteServices.Stopping).ConfigureAwait(false);
         // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
         // user input increments the sent-message counter that gates the rating prompt.
         if (receipt.Run is not null || receipt.Queued)
@@ -270,10 +274,11 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
             catch (Exception failure) { failures.Add(failure); }
         }
 
+        var remote = RemoteServices.CloseAsync();
         var accounts = accountActions.CloseAsync();
         var credentials = providerKeys.CloseAsync();
         var imports = Imports.CloseAsync();
-        await Drain(StopWebUiAsync).ConfigureAwait(false);
+        await Drain(() => remote).ConfigureAwait(false);
         await Drain(async () => await MarkdownMedia.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(() => accounts).ConfigureAwait(false);
         await Drain(() => credentials).ConfigureAwait(false);
