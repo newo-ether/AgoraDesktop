@@ -14,7 +14,8 @@ public sealed record FrozenComposerInput(string Owner, long TextRevision, string
 public sealed partial class DesktopRuntime
 {
     private readonly object draftImportsGate = new();
-    private readonly Dictionary<string, Task> draftImports = new(StringComparer.Ordinal);
+    private readonly record struct DraftImport(string Owner, long Epoch, string Id, string Path);
+    private readonly Dictionary<DraftImport, Task> draftImports = new();
     private readonly CancellationTokenSource draftImportsStop = new();
     public event Action<string>? ComposerDraftChanged;
     private Func<string,string,CancellationToken,Task<PreparedDraftImage>>? imagePreparer;
@@ -102,14 +103,30 @@ public sealed partial class DesktopRuntime
     {
         lock (draftImportsGate)
         {
-            if (draftImports.ContainsKey(item.Id)) return;
+            var key = new DraftImport(owner, epoch, item.Id, item.StagedPath);
+            if (draftImportsStop.IsCancellationRequested || draftImports.ContainsKey(key)) return;
             var target = new ComposerAttachmentTarget(owner, epoch, item.Id, Expected: item);
-            Store.BeginDraftPreparation(item.StagedPath);
-            draftImports[item.Id] = Task.Run(async () =>
+            // The output directory belongs to a staged source. Reimport can
+            // reuse its path, but only one preparer may write that file at once.
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var previous = draftImports.Where(entry => string.Equals(entry.Key.Path, key.Path, comparison))
+                .Select(entry => entry.Value).ToArray();
+            var token = draftImportsStop.Token;
+            if (previous.Length == 0) Store.BeginDraftPreparation(item.StagedPath);
+            draftImports[key] = Task.Run(async () =>
             {
+                bool reserved = previous.Length == 0;
                 try
                 {
-                    var prepared = await PrepareDraftSourceAsync(item, draftImportsStop.Token).ConfigureAwait(false);
+                    if (!reserved)
+                    {
+                        await Task.WhenAll(previous).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        token.ThrowIfCancellationRequested();
+                        if (Store.CaptureDraftEpoch(owner) != epoch || !ReadComposerDraft(owner).Attachments.Any(item.SameVersion)) return;
+                        Store.BeginDraftPreparation(item.StagedPath);
+                        reserved = true;
+                    }
+                    var prepared = await PrepareDraftSourceAsync(item, token).ConfigureAwait(false);
                     target.Apply(Store, _ => prepared);
                 }
                 catch (OperationCanceledException) when (draftImportsStop.IsCancellationRequested)
@@ -122,9 +139,12 @@ public sealed partial class DesktopRuntime
                 }
                 finally
                 {
-                    Store.EndDraftPreparation(item.StagedPath);
-                    lock (draftImportsGate) draftImports.Remove(item.Id);
-                    NotifyDraft(owner);
+                    try { if (reserved) Store.EndDraftPreparation(item.StagedPath); }
+                    finally
+                    {
+                        lock (draftImportsGate) draftImports.Remove(key);
+                        NotifyDraft(owner);
+                    }
                 }
             });
         }
@@ -180,7 +200,10 @@ public sealed partial class DesktopRuntime
                 StartDraftImage(frozen.Owner, item, epoch);
         }
         if (frozen.Attachments.Any(item => item.State == "selecting")) throw new InvalidOperationException("Finish media selection before Send.");
-        Task[] imports; lock(draftImportsGate) imports=frozen.Attachments.Where(item=>draftImports.ContainsKey(item.Id)).Select(item=>draftImports[item.Id]).ToArray();
+        Task[] imports;
+        lock (draftImportsGate)
+            imports = frozen.Attachments.Select(item => draftImports.GetValueOrDefault(
+                new DraftImport(frozen.Owner, epoch, item.Id, item.StagedPath))).OfType<Task>().ToArray();
         await Task.WhenAll(imports).WaitAsync(token).ConfigureAwait(false);
         var current = ReadComposerDraft(frozen.Owner);
         if (epoch != Store.CaptureDraftEpoch(frozen.Owner)) throw new InvalidOperationException("Composer owner changed.");

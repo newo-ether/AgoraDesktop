@@ -86,14 +86,19 @@ public sealed partial class DesktopRuntime
         int frameCount, long intervalMs, CancellationToken token = default)
     {
         if (frameCount < 2 || intervalMs < 0) throw new ArgumentOutOfRangeException(nameof(frameCount));
+        token.ThrowIfCancellationRequested();
+        var source = target.Expected ?? ReadComposerDraft(target.Owner).Attachments.SingleOrDefault(item => item.Id == target.Id);
+        if (source == null) return false;
         Task? inspection;
-        lock (draftImportsGate) draftImports.TryGetValue(target.Id, out inspection);
+        var key = new DraftImport(target.Owner, target.Epoch, target.Id, source.StagedPath);
+        lock (draftImportsGate) draftImports.TryGetValue(key, out inspection);
         if (inspection is not null) await inspection.WaitAsync(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         lock (draftImportsGate)
         {
             var draft = target.Apply(Store, item =>
             {
+                if (item.StagedPath != source.StagedPath) return item;
                 if (item.Type != "video" || item.State != "selecting" || item.DurationMs is not > 0)
                     throw new InvalidOperationException("Video selection is not ready.");
                 return item with { State = "processing", Error = null, FrameCount = frameCount, IntervalMs = intervalMs };

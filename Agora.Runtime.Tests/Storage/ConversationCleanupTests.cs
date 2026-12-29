@@ -239,6 +239,58 @@ public sealed class ConversationCleanupTests
         Assert.Equal(replacement, Assert.Single(current.Attachments));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReusedAttachmentIdsKeepIndependentPreparationAfterReimport(bool sameSource)
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        var chat = await Import(runtime);
+        var oldStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishNext = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        runtime.ConfigureImagePreparer(async (path, _, token) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                oldStarted.SetResult();
+                await release.Task.WaitAsync(token);
+                throw new IOException("old failure");
+            }
+            nextStarted.TrySetResult();
+            await finishNext.Task.WaitAsync(token);
+            return new PreparedDraftImage(path, "next.png", 1, 1);
+        });
+        using var bytes = new MemoryStream([1, 2, 3]);
+        await runtime.AddComposerImageAsync(chat.Id, "first.png", bytes, Token);
+        await oldStarted.Task.WaitAsync(Token);
+        var original = Assert.Single(runtime.ReadComposerDraft(chat.Id).Attachments);
+        await runtime.DeleteConversationTreeAsync(chat);
+        Assert.Equal(chat.Id, (await Import(runtime)).Id);
+        var next = original with { FileName = "next.png", StagedPath = sameSource
+            ? original.StagedPath : Path.Combine(runtime.Paths.Root, "next.png") };
+        runtime.Store.UpdateComposerDraft(chat.Id, draft => draft with { Attachments = [next] });
+        runtime.ComposerDraftChanged += owner =>
+        {
+            if (owner == chat.Id && runtime.ReadComposerDraft(chat.Id).Attachments.Single().State == "ready")
+                completed.TrySetResult();
+        };
+        runtime.OpenComposerDraft(chat.Id);
+        runtime.OpenComposerDraft(chat.Id);
+        if (sameSource) Assert.False(nextStarted.Task.IsCompleted);
+        else await nextStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+        release.SetResult();
+        finishNext.SetResult();
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+        var prepared = Assert.Single(runtime.ReadComposerDraft(chat.Id).Attachments);
+        Assert.Equal("ready", prepared.State);
+        Assert.Equal(next.StagedPath, prepared.Path);
+        Assert.Equal(2, calls);
+    }
+
     [Fact]
     public async Task FrozenInputCannotTargetAReimportedChatWithIdenticalDraftData()
     {
