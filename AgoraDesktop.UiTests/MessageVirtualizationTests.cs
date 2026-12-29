@@ -49,9 +49,14 @@ internal sealed partial class WindowTests
             try
             {
                 var tests = new WindowTests(window, provider);
-                if (width == 1280) await tests.CheckMessageMountAsync();
+                if (width == 1280)
+                {
+                    await tests.CheckMessageMountAsync();
+                    await tests.CheckThreadSearchAsync(runtime);
+                }
                 await tests.CheckAgentSwitchesAsync(width == 480);
-                if (width == 480) tests.Click("DrawerToggle");
+                if (width == 1280) await tests.SearchBeforeSwitchAsync();
+                else tests.Click("DrawerToggle");
                 await tests.CheckHistoryPagesAsync();
                 Check(provider.Requests == 0, "paging never starts requests");
                 if (width == 1280)
@@ -144,6 +149,7 @@ internal sealed partial class WindowTests
         WebMessageEntrance? Row(string id) => column.Children.OfType<WebMessageEntrance>().FirstOrDefault(r => (string?)r.Tag == id);
         await UntilAsync(() => scroll.IsEffectivelyEnabled && scroll.Offset.Y > 500 && Row("a40")?.Bounds.Height > 0,
             "paged history opens");
+        Check(Lookup<TextBox>("ThreadSearchField") == null, "Changing conversations closes the previous search");
         await Task.Delay(350);
         // Fire both actions in one dispatcher turn. The page read is waiting on
         // Markdown or layout when the explicit tail seek takes ownership.
@@ -418,7 +424,21 @@ internal sealed partial class WindowTests
         Click("MoreButton");
         ClickMenuItem(await MenuAsync("open long conversation menu"), "ThreadSearchMenu");
         await UntilAsync(() => Lookup<TextBox>("ThreadSearchField") != null, "thread search appears");
-        Find<TextBox>("ThreadSearchField").Text = "UniqueSearchPosition";
+        var retired = Find<WebConversationSearchBar>("ThreadSearchBar");
+        var oldBack = Find<Button>("ThreadSearchBack");
+        retired.Field.Text = "variable";
+        Click("ThreadSearchBack");
+        await UntilAsync(() => Lookup<TextBox>("ThreadSearchField") == null, "interrupt a frequent query");
+        Click("MoreButton");
+        ClickMenuItem(await MenuAsync("reopen long conversation menu"), "ThreadSearchMenu");
+        await UntilAsync(() => Lookup<TextBox>("ThreadSearchField") != null, "search reopens");
+        var current = Find<WebConversationSearchBar>("ThreadSearchBar");
+        current.Field.Text = "uniquesearchPOSITION";
+        oldBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        retired.Field.Text = "Message";
+        retired.Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Lookup<WebConversationSearchBar>("ThreadSearchBar") == current && current != retired,
+            "Retired toolbar events cannot dismiss or restart a new visit");
         await UntilAsync(() => Visible("r120") && Row("r120")?.TranslatePoint(default, scroll)?.Y is > 225 and < 420 &&
             Find<TextBlock>("ThreadSearchCount").Text == "1/1",
             "search jumps to a previously unrealized row");

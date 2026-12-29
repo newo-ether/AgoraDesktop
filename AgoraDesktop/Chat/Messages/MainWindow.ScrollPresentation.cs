@@ -43,7 +43,7 @@ public partial class MainWindow
         _messageScrollMotion = new WebMessageScroll(MessageScroll, MessageColumn,
             () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, UpdateScrollBottom,
             () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _viewport?.Paging == true ||
-                _composerSends.IsStopping(_conversationId) || !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text));
+                _composerSends.IsStopping(_conversationId) || _threadSearch?.Filtering == true);
         BottomSurface.Opacity = 0;
         BottomSurface.RenderTransform = _bottomScale;
         BottomSurface.RenderTransformOrigin = RelativePoint.Center;
@@ -151,8 +151,8 @@ public partial class MainWindow
 
     private ReadingPosition CurrentReading() => new(_conversationId, _selectionEpoch, _loadingConversation,
         ConversationSwitching, _branchVisual != null, _viewport.Mount.Active,
-        !string.IsNullOrWhiteSpace(_threadSearch?.Field.Text),
-        _threadMatch >= 0 && _threadMatch < _threadMatches.Count ? _threadMatches[_threadMatch].MessageId : null,
+        _threadSearch?.Filtering == true,
+        _threadSearch?.Active?.MessageId,
         _branchVisual?.TargetUser, _switchDestination,
         _switchDestination is { } destination ? CoverScrollTargetId(destination) : null);
 
@@ -162,7 +162,7 @@ public partial class MainWindow
         if (ScrollBottomButton is null) return;
         double remaining = MessageScroll.Extent.Height - MessageScroll.Viewport.Height - MessageScroll.Offset.Y;
         _bottomNear = _viewport?.HasNewer != true && remaining <= (_bottomNear ? 96 : 48);
-        SetScrollBottomVisible(!ConversationSwitching && string.IsNullOrWhiteSpace(_threadSearch?.Field.Text) && _graph is not null && _bottomHeading && !_bottomNear &&
+        SetScrollBottomVisible(!ConversationSwitching && _threadSearch?.Filtering != true && _graph is not null && _bottomHeading && !_bottomNear &&
             _messageScrollMotion?.OwnsMotion != true && !(_messageScrollMotion?.Pinned == true && _graph.Runs.Any(run => run.IsLive)));
         ScrollBottomSlot.Margin = new Thickness(0, 0, 0, ComposerHost.Bounds.Height + InteractionHost.Lift + 8);
         UpdateMessageMask();

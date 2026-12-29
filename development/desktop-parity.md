@@ -15,6 +15,36 @@ context indicator, round the message total once. Keep the image cost rule, file
 availability and missing dimensions with each estimate. The legend uses the
 current locale.
 
+## Chat ownership and submission
+
+`ChatPresentation` subscribes once per window. A read takes the pending changes
+and leaves later notifications for the next pass. `ChatPath` derives the selected
+branch and the visible timeline from one graph. Keep protocol rows available
+for tool and media references. Use the same snapshot to decide whether a live
+refresh also needs a catalog refresh.
+
+Treat each selection as a new visit, including a return to the same chat.
+`MessageBatchMount` completes only its own UI work. A failed or retired mount
+releases its waiter without acknowledging the page. `MarkReadAsync` checks the
+selection token inside the transaction and before commit, alongside the
+conversation's data clock. Selection changes and disposal revoke that token.
+Keep SQL and notifications outside the presentation lock.
+
+`BranchCommands` and the conversation mailbox own admission. Verify the
+confirmed branch, selected row and sharing scope at the write boundary.
+A delayed confirmation cannot delete a replacement summary under the same
+ID. Once admitted, a command can finish after navigation. Apply its visual
+transition and focus only to the visit that initiated it.
+
+`ComposerSession` binds an editor to a draft owner and epoch. Freeze the text
+and ordered file selection at send. Preparation can finish for those files
+while the sender waits. Recheck the source and delivery settings before
+admission. Consume only the matching input after acceptance and preserve
+later edits. `ComposerImports` tracks outstanding copies and preparation
+separately. On shutdown, reject new work, cancel callers and drain the work
+before releasing the runtime. `ComposerQueueWatch` observes one conversation
+at a time and disconnects on navigation.
+
 ## Native rendering
 
 The existing turn pager bounds history. Within a page of more than 12 rows the
@@ -22,6 +52,23 @@ window measures visible and nearby rows, retaining the positions of unloaded
 rows. Keep selected rows and navigation targets mounted. Restore horizontal
 positions against the same message and discard stale restoration work.
 
+`MessageViewport` owns paging, anchors and pending mounts. A search jump or
+explicit tail jump cancels pending page work. `MessageLayout` discards saved
+offsets on selection changes and row replacement. Recheck the mounted
+control before applying a deferred measurement.
+
+`ThreadSearchSession` owns one toolbar. Cancel its worker on query replacement,
+dismissal, navigation or shutdown. Search visible answer segments in selected
+path order using ordinal case-insensitive matching and UTF-16 offsets. Skip
+hidden Markdown destinations and citations. Keep the original text for
+painting and copying. `ThreadSearchResults` reuses an unchanged row only for
+the same query, conversation, row ID, role and payload. Retrieve highlights
+by row and use the path order to break ties between equally near hits.
+
+`MarkdownDocumentParser` retains signatures for the previous reusable blocks.
+Parse immutable input away from the UI thread. The active revision owns
+publication, selection, horizontal gestures and the fade clock. Release
+subscriptions on detachment and ignore late publications from retired views.
 Late link definitions refresh dependent blocks without adding visible rows.
 Horizontal scrolling defers a streaming redraw until the gesture ends. Publish
 the latest pending content and retain formula delimiters in the selection.
@@ -44,6 +91,12 @@ File drops into the Windows chat use the same draft owner, epoch and attachment
 delivery settings as the file picker. Keep originals in place. Prefer files when
 the same drop also contains a bitmap. Leave text dragging to the editor. The
 thumbnail remove control is an 18-unit circle with a centered 10-unit cross.
+
+An image, video poster or browser capture belongs to its current mount.
+Revalidate the source and visit after each wait, including when a recycled
+row has the same name. A cancelled waiter can leave a shared download
+available to other views. Resolve local links against the authorized media
+root using the platform path rules and a directory boundary.
 
 ### Interactive HTML
 
@@ -102,6 +155,27 @@ with DPAPI and send model requests only to the Go inference endpoint.
 
 ## WebUI synchronization
 
+1. `WebBrowserSession` serializes commands through a bounded channel of 64
+   items. A full channel applies backpressure. Opening a new page retires
+   the previous target and resets the watch set, edit revision, displayed
+   run and streaming patch base.
+2. `BrowserMessagePath` projects one graph per refresh. `BrowserMessageFeed`
+   advances the patch base after a successful send. Apply catalog eligibility
+   before the page limit, retaining one extra eligible row to detect more.
+3. The current sequence scopes draft edits and attachment requests. Require
+   increasing text revisions within the page. `BrowserAttachments` serializes
+   uploads on the connection. While holding the draft transaction, check the
+   target lifetime, owner and epoch before appending. On retirement cancel
+   queued transfers and clean up rejected copies. After commit the draft
+   keeps the file, even if the HTTP reply fails.
+4. Stop uses the run from the last successful composer projection. Check
+   explicit conversation and request IDs before advancing the action counter.
+   Legacy sequence-only requests use the displayed run. Pass that identity
+   directly to `StopExpectedAsync` for the mailbox check without a graph read.
+5. On disconnect retire the page and cancel outstanding waits. A reconnect
+   starts a fresh session. Preserve accepted draft contents and require a
+   fresh projection before acting on a displayed attachment.
+
 The new-chat sync switch stays in the open menu and shows the target device.
 For saved conversations, project the visible rows' delivery status independently
 of the activity indicator. Generation, unread and pending interactions share one
@@ -113,6 +187,13 @@ Run the Release runtime tests, build the solution, then run
 `dotnet run --project AgoraDesktop.UiTests -c Release --no-build` on an interactive
 Windows desktop with WebView2. The UI suite uses temporary state and loopback
 fixtures. It covers both window widths, real browser frames and a 301-row turn.
+
+For focused regressions run `ChatPresentationTests`, `ComposerAdmissionTests`,
+`WebUiUploadTests`, `WebUiParityTests` and `WebUiPresentationTests`. The UI
+runner accepts `--branch-admission`, `--chat-history` and `--markdown-parity`
+as separate invocations. History covers cancellation during layout, toolbar
+replacement, edited rows and switches between real conversations in the
+temporary profile.
 
 `EmbeddedWebUiAssetsTests` compares the embedded shared client with the sibling
 Android assets when present. Set `AGORA_ANDROID_WEBUI` to compare another

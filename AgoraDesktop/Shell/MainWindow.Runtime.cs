@@ -321,6 +321,7 @@ public partial class MainWindow
     {
         ComposerHost.Dispose();
         QueueHost.Disconnect();
+        _threadSearch?.Dispose();
         _presentation.Dispose();
         _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
         _runtime.Questions.Changed -= ShellInteractionChanged;
