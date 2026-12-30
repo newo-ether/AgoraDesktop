@@ -17,6 +17,7 @@ public partial class MainWindow : Window
 {
     private readonly DesktopRuntime _runtime;
     private readonly ProviderSettingsSession _providerSession;
+    private readonly System.Threading.Tasks.Task _providerRestore;
     private readonly ChatPresentation _presentation;
     private DurableGraphSnapshot? _graph => _path?.Graph;
     private string _conversationId = Guid.NewGuid().ToString("N");
@@ -88,7 +89,6 @@ public partial class MainWindow : Window
         DetailLayer.Initialize(this, DraftInput, () => ReducedMotion);
         DetailLayer.Opening += UpdateOverlayInput;
         DetailLayer.Dismissed += UpdateDrawer;
-        RestoreActiveProvider();
         SizeChanged += (_, _) => UpdateDrawer();
         KeyDown += HandleKey;
         _presentation = new(runtime, () => Dispatcher.UIThread.Post(DrainStoreChanges),
@@ -97,6 +97,7 @@ public partial class MainWindow : Window
         _runtime.ShellConfirmation.Changed += ShellInteractionChanged;
         _runtime.Questions.Changed += ShellInteractionChanged;
         _providerSession = new(new ProviderModelSync(_runtime), _runtime, _runtime, this, DeleteGeometry);
+        _providerRestore = RestoreActiveProviderAsync();
         Opened += async (_, _) =>
         {
             await ReloadAsync();

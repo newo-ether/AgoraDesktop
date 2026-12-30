@@ -8,15 +8,15 @@ namespace AgoraDesktop;
 // catalog and model pages detach independently on every settings navigation.
 internal sealed class ProviderSettingsSession : IDisposable
 {
-    private readonly ProviderModelSync sync;
+    internal ProviderModelSync Sync { get; }
     public ProviderCatalogSettings Catalog { get; }
     public ModelSettings Models { get; }
-    public Task Pending => sync.Pending;
+    public Task Pending => Sync.Pending;
 
     public ProviderSettingsSession(ProviderModelSync sync, IProviderCatalogEditor catalog, IModelSettings models,
         IProviderSettingsHost host, string deleteIcon)
     {
-        this.sync = sync;
+        Sync = sync;
         Catalog = new(catalog, sync, host, deleteIcon);
         Models = new(models, sync, host);
         sync.AccountChanged += Catalog.AccountChanged;
@@ -32,9 +32,9 @@ internal sealed class ProviderSettingsSession : IDisposable
 
     public void Dispose()
     {
-        sync.AccountChanged -= Catalog.AccountChanged;
-        sync.ModelsSynced -= Models.ModelsSynced;
-        sync.Dispose();
+        Sync.AccountChanged -= Catalog.AccountChanged;
+        Sync.ModelsSynced -= Models.ModelsSynced;
+        Sync.Dispose();
         Detach();
     }
 }

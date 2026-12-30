@@ -21,14 +21,17 @@ internal sealed class ModelSettings
     private readonly ProviderModelSync syncOwner;
     private readonly IProviderSettingsHost host;
     private readonly ModelEditor _editor;
+    private readonly ModelEdits edits;
     private DesktopSettingsPage? _page;
+    private long rendering;
 
     public ModelSettings(IModelSettings catalog, ProviderModelSync syncOwner, IProviderSettingsHost host)
     {
         this.catalog = catalog;
         this.syncOwner = syncOwner;
         this.host = host;
-        _editor = new(host, RenderModelsSettings);
+        edits = new(host);
+        _editor = new(host, edits, RenderModelsSettings);
     }
 
     public void Open(DesktopSettingsPage page)
@@ -39,6 +42,7 @@ internal sealed class ModelSettings
 
     public void Detach()
     {
+        ++rendering;
         _page = null;
         _modelSearchInput = null;
     }
@@ -57,6 +61,7 @@ internal sealed class ModelSettings
 
     private Control DefaultModelsGroup(IModelSelection view)
     {
+        var origin = _page;
         var enabled = view.Enabled;
         var names = view.Names;
 
@@ -69,7 +74,10 @@ internal sealed class ModelSettings
             defaultRows.Add(DesktopSettingsPage.Row("SettingsModelDefault",
                 chosen is null ? UiText.Get("Select Default Model") : names.Alias(chosen),
                 chosen?.Provider ?? "", chosen is null ? RoundedIcons.Layers : ProviderIcons.For(chosen.Provider),
-                () => _ = OpenDefaultModelPickerAsync(view)));
+                () =>
+                {
+                    if (origin == _page && defaultRows[0].IsLoaded) _ = OpenDefaultModelPickerAsync(view);
+                }));
         }
         return DesktopSettingsPage.Group("Default Model", defaultRows.ToArray());
     }
@@ -78,6 +86,7 @@ internal sealed class ModelSettings
     {
         if (_page == null || !host.IsCurrent(_page)) return;
         var page = _page;
+        long frame = ++rendering;
         var body = page.Body;
         var previous = body.GetVisualDescendants().OfType<MaterialSyncButton>().FirstOrDefault()?.Progress;
         body.Children.Clear();
@@ -98,12 +107,15 @@ internal sealed class ModelSettings
         }
         if (customGroups.Count == 0)
             customRows.Insert(0, DesktopSettingsPage.Empty("SettingsModelsManualEmpty", UiText.Get("No custom models added"), "", RoundedIcons.Layers));
-        customRows.Add(DesktopSettingsPage.Add("SettingsAddCustomModel", UiText.Get("Add Custom Model"), () => _ = _editor.OpenCustomModelDialogAsync(page, view)));
+        customRows.Add(DesktopSettingsPage.Add("SettingsAddCustomModel", UiText.Get("Add Custom Model"), () =>
+        {
+            if (frame == rendering) _ = _editor.OpenCustomModelDialogAsync(page, view);
+        }));
         body.Children.Add(DesktopSettingsPage.Group("Custom Models", customRows.ToArray()));
 
         var sync = new MaterialSyncButton("SettingsModelsSync", UiText.Get("Sync from All Providers"), UiText.Get("Syncing..."),
             UiText.Get("Fetch the latest model list for all configured APIs"), "ModelSyncSpinner", _syncingModels, host.ReducedMotion, previous);
-        sync.Click += (_, _) => { if (sync.IsLoaded) _ = SyncAllModelsAsync(sync, view); };
+        sync.Click += (_, _) => { if (frame == rendering && sync.IsLoaded) _ = SyncAllModelsAsync(sync, view); };
         var fetchedRows = new List<Control> { sync, BuildModelSearchField() };
         string query = _modelSearchQuery.Trim();
         bool searchActive = query.Length > 0;
@@ -128,14 +140,18 @@ internal sealed class ModelSettings
     private async Task SyncAllModelsAsync(MaterialSyncButton button, IModelSelection view)
     {
         if (_syncingModels || host.DialogOpen || _page is not { } origin || !host.IsCurrent(origin)) return;
-        var targets = view.ConfiguredProviders();
-        if (targets.Count == 0) { host.Notice(UiText.Get("Configure a provider before syncing.")); return; }
         _syncingModels = true;
         button.SetSyncing(true);
         var synced = 0;
         var failures = new List<string>();
         try
         {
+            var targets = await syncOwner.ReadAsync(view.ConfiguredProviders);
+            if (targets.Count == 0)
+            {
+                if (host.IsCurrent(origin)) host.Notice(UiText.Get("Configure a provider before syncing."));
+                return;
+            }
             foreach (var name in targets)
             {
                 if (syncOwner.Stopped) return;
@@ -149,9 +165,14 @@ internal sealed class ModelSettings
                 if (!syncOwner.Stopped) host.ModelsChanged();
             }
         }
-        finally { _syncingModels = false; }
+        catch (OperationCanceledException) when (syncOwner.Stopped) { return; }
+        catch (Exception error) { failures.Add(error.GetType().Name); }
+        finally
+        {
+            _syncingModels = false;
+            if (!syncOwner.Stopped) RenderModelsSettings();
+        }
         if (syncOwner.Stopped) return;
-        RenderModelsSettings();
         if (_page != origin || !host.IsCurrent(origin)) return;
         host.Notice(failures.Count == 0
                 ? UiText.Format("Successfully synced %1$d provider(s)", synced)
@@ -187,6 +208,7 @@ internal sealed class ModelSettings
     private void AddModelGroup(List<Control> rows, string key, DesktopProviderInfo provider, IReadOnlyList<string> models,
         HashSet<string> enabledKeys, bool searchActive, IModelSelection view, string prefix)
     {
+        long frame = rendering;
         bool expanded = _modelGroupExpanded.GetValueOrDefault(key);
         string Status() => UiText.Format(searchActive ? "%1$d enabled · %2$d matches" : "%1$d enabled · %2$d total",
             models.Count(model => enabledKeys.Contains(provider.Name + ":" + model)), models.Count);
@@ -196,6 +218,7 @@ internal sealed class ModelSettings
         var header = DesktopSettingsPage.Row("SettingsModelGroup" + SafeName(key), provider.Name, Status(),
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () =>
             {
+                if (frame != rendering) return;
                 _modelGroupExpanded[key] = expanded = !expanded;
                 Update(true);
             }, arrow);
@@ -203,7 +226,7 @@ internal sealed class ModelSettings
         {
             var block = new StackPanel();
             foreach (var model in models)
-                block.Children.Add(BuildModelRow(provider, model, enabledKeys, view, prefix, () =>
+                block.Children.Add(BuildModelRow(provider, model, enabledKeys, view, prefix, frame, () =>
                 {
                     var label = header.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == header.Name + "Description");
                     if (label != null) label.Text = Status();
@@ -221,7 +244,7 @@ internal sealed class ModelSettings
     }
 
     private Control BuildModelRow(DesktopProviderInfo provider, string model, HashSet<string> enabledKeys,
-        IModelSelection view, string namePrefix, Action changed)
+        IModelSelection view, string namePrefix, long frame, Action changed)
     {
         var reference = new DesktopModelReference(provider.Name, model);
         bool on = enabledKeys.Contains(reference.Prefixed);
@@ -232,31 +255,50 @@ internal sealed class ModelSettings
         var edit = MaterialControls.IconButton(namePrefix + "Edit" + SafeName(reference.Prefixed), UiText.Format(namePrefix == "Custom" ? "Edit %1$s" : "Rename %1$s", model), editGlyph, 40);
         edit.Margin = new Thickness(4, 0);
         edit.Click += (_, e) => { e.Handled = true;
-            if (!edit.IsLoaded || _page is not { } origin || !host.IsCurrent(origin)) return;
+            if (frame != rendering || !edit.IsLoaded || _page is not { } origin || !host.IsCurrent(origin)) return;
             if (namePrefix == "Custom") _ = _editor.OpenCustomModelDialogAsync(origin, view, reference);
             else _ = _editor.OpenRenameModelDialogAsync(origin, view, provider, model); };
         var check = new MaterialCheckBox(compact: false, reduced: host.ReducedMotion) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(on ? "Disable %1$s" : "Enable %1$s", provider.Name + " " + model));
         bool restoring = false;
-        check.IsCheckedChanged += (_, _) =>
+        long revision = 0;
+        void Present(bool selected)
         {
-            if (restoring || !check.IsLoaded || _page == null || !host.IsCurrent(_page)) return;
+            if (selected) enabledKeys.Add(reference.Prefixed); else enabledKeys.Remove(reference.Prefixed);
+            Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(selected ? "Disable %1$s" : "Enable %1$s", provider.Name + " " + model));
+            changed();
+        }
+        check.IsCheckedChanged += async (_, _) =>
+        {
+            if (restoring || frame != rendering || !check.IsLoaded || _page is not { } origin || !host.IsCurrent(origin)) return;
             bool selected = check.IsChecked == true;
+            long request = ++revision;
+            Present(selected);
             ModelToggleResult result;
-            try { result = view.SetEnabled(reference, selected); }
+            try { result = await edits.CommitAsync(() => view.SetEnabled(reference, selected)); }
             catch (Exception error)
             {
+                if (request != revision || frame != rendering || !host.IsCurrent(origin) || !check.IsLoaded) return;
                 restoring = true;
-                try { check.IsChecked = enabledKeys.Contains(reference.Prefixed); }
+                try
+                {
+                    check.IsChecked = on;
+                    Present(on);
+                }
                 finally { restoring = false; }
                 host.Notice(UiText.Detail(UiText.Get("Could not save"), UiText.Get(error.Message)));
                 if (error is InvalidOperationException) RenderModelsSettings();
                 return;
             }
-            if (selected) enabledKeys.Add(reference.Prefixed); else enabledKeys.Remove(reference.Prefixed);
-            Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(selected ? "Disable %1$s" : "Enable %1$s", provider.Name + " " + model));
-            changed();
+            on = selected;
+            if (host.Closing) return;
             host.ModelsChanged();
+            if (request != revision) return;
+            if (frame != rendering || !host.IsCurrent(origin) || !check.IsLoaded)
+            {
+                RefreshRebuiltPage();
+                return;
+            }
             if (result.Selected is { } next)
                 host.Notice(UiText.Format("Using %1$s", view.Names.Label(next)));
             else if (result.Unavailable)
@@ -271,6 +313,17 @@ internal sealed class ModelSettings
             view.Names.Alias(reference), view.Names.ApiName(model), null, () => { }, trailing);
         row.CornerRadius = default;
         return row;
+    }
+
+    private void RefreshRebuiltPage()
+    {
+        if (_page == null || !host.IsCurrent(_page)) return;
+        var focused = _modelSearchInput is { IsFocused: true } ? _modelSearchInput : null;
+        RenderModelsSettings();
+        if (focused == null || _modelSearchInput == null) return;
+        _modelSearchInput.Focus();
+        _modelSearchInput.SelectionStart = focused.SelectionStart;
+        _modelSearchInput.SelectionEnd = focused.SelectionEnd;
     }
 
     private async Task OpenDefaultModelPickerAsync(IModelSelection view)
@@ -289,21 +342,17 @@ internal sealed class ModelSettings
             var radio = new MaterialRadioButton { Name = "DefaultModelChoice" + SafeName(reference.Prefixed), GroupName = "default-model",
                 HorizontalAlignment = HorizontalAlignment.Stretch, IsChecked = selected,
                 Content = labels, Padding = new Thickness(0, 8) };
-            radio.IsCheckedChanged += (_, _) =>
+            radio.IsCheckedChanged += async (_, _) =>
             {
                 if (radio.IsChecked != true || !radio.IsLoaded || !dialog.Section.IsHitTestVisible ||
                     _page != origin || !host.IsCurrent(origin)) return;
-                try
-                {
-                    view.SelectDefault(reference);
-                    host.ModelsChanged();
-                    notice = UiText.Format("Using %1$s", view.Names.Label(reference));
-                }
-                catch (Exception error)
+                if (!dialog.CanDismiss) return;
+                notice = UiText.Format("Using %1$s", view.Names.Label(reference));
+                await edits.SaveAsync(origin, dialog, () => view.SelectDefault(reference), "picked", error =>
                 {
                     notice = UiText.Detail(UiText.Get("Could not use this model"), UiText.Get(error.Message));
-                }
-                dialog.Dismiss("picked");
+                    dialog.Dismiss("picked");
+                });
             };
             options.Children.Add(radio);
         }

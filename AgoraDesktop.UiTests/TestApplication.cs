@@ -92,6 +92,16 @@ public sealed class TestApplication : Application
                         return;
                     }
                 }
+                bool waitsOnly = Environment.GetCommandLineArgs().Contains("--provider-waits");
+                if (waitsOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await WindowTests.CheckProviderWaitsAsync(desktop);
+                    if (waitsOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 bool modelContextOnly = Environment.GetCommandLineArgs().Contains("--model-context");
                 if (modelContextOnly || Environment.GetCommandLineArgs().Length == 1)
                 {

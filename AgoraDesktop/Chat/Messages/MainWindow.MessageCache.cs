@@ -259,13 +259,7 @@ public partial class MainWindow
             // Actions capture the current graph; preserving text never preserves a stale write target.
             // Rebuilding strips on every stream delta destroys the hovered button and its pointer
             // state, so refresh them only when the row or the command surface changed.
-            if (rowChanged || commandsChanged)
-            {
-                foreach (var host in cached.Control.GetLogicalDescendants().OfType<StackPanel>().Where(control => control.Name == "MessageActionsHost").ToArray())
-                    UpdateMessageActions(host, row);
-                foreach (var edit in cached.Control.GetLogicalDescendants().OfType<Button>().Where(control => control.Name == "EditMessage"))
-                    edit.IsEnabled = MessageCommandsEnabled(row);
-            }
+            if (rowChanged || commandsChanged) RefreshMessageCommands(cached.Control, row);
         }
         _viewport.Layout.PresentWindow(indices, _branchVisual?.Outgoing);
         if (!viewportOnly) _viewport.Synchronize(pageAnchor != null);
@@ -277,5 +271,19 @@ public partial class MainWindow
         }
         _viewport.RestorePageAnchor(pageAnchor);
         _viewport.QueueMessageWindow();
+    }
+
+    private void RefreshMountedMessageCommands()
+    {
+        if (_branchVisual != null || _closingRuntime || _windowClosed) return;
+        foreach (var row in _messageRows.Values.ToArray()) RefreshMessageCommands(row.Control, row.Row);
+    }
+
+    private void RefreshMessageCommands(Control container, StoredMessage row)
+    {
+        foreach (var host in container.GetLogicalDescendants().OfType<StackPanel>().Where(control => control.Name == "MessageActionsHost").ToArray())
+            UpdateMessageActions(host, row);
+        foreach (var edit in container.GetLogicalDescendants().OfType<Button>().Where(control => control.Name == "EditMessage"))
+            edit.IsEnabled = MessageCommandsEnabled(row);
     }
 }

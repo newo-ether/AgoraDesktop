@@ -42,6 +42,7 @@ internal sealed class DesktopProviderEditor : IProviderEditor
     private readonly Action saved;
     private readonly IProviderConnectionEdit connectionEdit;
     private readonly ISettingsSurface surface;
+    private readonly ProviderModelSync sync;
     private readonly bool reduced;
     private readonly bool creating;
     private readonly bool builtIn;
@@ -55,17 +56,19 @@ internal sealed class DesktopProviderEditor : IProviderEditor
     private readonly ContentControl keysHost;
     private readonly TextBlock error;
     private bool detached;
+    private bool busy;
 
     public bool IsDirty =>
         !string.Equals(name, initialName, StringComparison.Ordinal) || protocol != initialProtocol
         || !string.Equals(baseUrl, initialBaseUrl, StringComparison.Ordinal) || connectionEdit.KeysChanged;
 
     public DesktopProviderEditor(DesktopProviderInfo? source, DesktopProviderOption? builtInOption,
-        ISettingsSurface surface, Action back, Action saved, IProviderConnectionEdit connectionEdit)
+        ISettingsSurface surface, ProviderModelSync sync, Action back, Action saved, IProviderConnectionEdit connectionEdit)
     {
         this.saved = saved;
         this.connectionEdit = connectionEdit;
         this.surface = surface;
+        this.sync = sync;
         reduced = surface.ReducedMotion;
         builtIn = source?.BuiltIn ?? builtInOption is not null;
         creating = source is null && builtInOption is null;
@@ -134,7 +137,7 @@ internal sealed class DesktopProviderEditor : IProviderEditor
 
         var accept = SettingsControls.Action(SaveIcon, UiText.Get("Save"));
         accept.Name = "ProviderEditorSave";
-        accept.Click += (_, _) => Commit();
+        accept.Click += async (_, _) => await CommitAsync();
         Page.HeaderActions.Children.Add(accept);
         RenderKeys();
         initialName = name; initialProtocol = protocol; initialBaseUrl = baseUrl;
@@ -214,11 +217,22 @@ internal sealed class DesktopProviderEditor : IProviderEditor
 
     private async Task OpenKeyDialogAsync(ProviderKeySummary? existing)
     {
-        if (detached || !surface.IsCurrent(Page)) return;
+        if (busy || detached || !surface.IsCurrent(Page) || surface.DialogOpen) return;
         bool isEdit = existing is not null;
         string? value;
-        try { value = existing == null ? "" : connectionEdit.ReadForEdit(existing.Id); }
-        catch (Exception) { ShowError(UiText.Get("Could not open the credential store.")); return; }
+        if (existing == null) value = "";
+        else
+        {
+            SetBusy(true);
+            try { value = await sync.ReadAsync(() => connectionEdit.ReadForEdit(existing.Id)); }
+            catch (Exception)
+            {
+                if (!detached && surface.IsCurrent(Page)) ShowError(UiText.Get("Could not open the credential store."));
+                return;
+            }
+            finally { SetBusy(false); }
+            if (detached || !surface.IsCurrent(Page) || surface.DialogOpen || surface.MenuOpen) return;
+        }
         if (value == null) { ShowError(UiText.Get("Failed to submit. Please try again.")); return; }
         var dialog = new WebPageDialog(isEdit ? UiText.Get("Edit API Key") : UiText.Get("Add API Key"), reduced) { PreferredWidth = 560 };
         var nameBox = new MaterialTextField { Name = "ProviderKeyName", Text = existing?.Name ?? "",
@@ -288,26 +302,44 @@ internal sealed class DesktopProviderEditor : IProviderEditor
 
     // ---------------------------------------------------------------- commit
 
-    private void Commit()
+    private void SetBusy(bool value)
     {
-        if (detached || !surface.IsCurrent(Page) || surface.DialogOpen) return;
+        busy = value;
+        if (detached) { if (!busy) connectionEdit.Dispose(); return; }
+        if (surface.IsCurrent(Page)) Page.HeaderActions.IsEnabled = Page.Body.IsEnabled = !busy;
+    }
+
+    private async Task CommitAsync()
+    {
+        if (busy || detached || !surface.IsCurrent(Page) || surface.DialogOpen) return;
         string trimmed = name.Trim();
         if (trimmed.Length == 0) { ShowError(UiText.Get("Enter a provider name.")); return; }
         if (!builtIn && baseUrl.Trim().Length == 0) { ShowError(UiText.Get("Base URL is required.")); return; }
+        var format = protocol;
+        string address = baseUrl.Trim();
+        if (Page.Draft != null) Page.Draft.Saving = true;
+        SetBusy(true);
         try
         {
-            if (connectionEdit.TrySave(trimmed, protocol, baseUrl.Trim()) != true)
+            await surface.Writes.RunAsync(async () =>
             {
-                ShowError(UiText.Get("Failed to submit. Please try again."));
-                return;
-            }
+                if (!await Task.Run(() => connectionEdit.TrySave(trimmed, format, address)))
+                    throw new InvalidOperationException("Failed to submit. Please try again.");
+            });
+            if (detached || !surface.IsCurrent(Page)) return;
             Page.Draft = null;
             saved();
         }
         catch (Exception failure)
         {
+            if (detached || !surface.IsCurrent(Page)) return;
             ShowError(failure is InvalidOperationException or ArgumentException ? UiText.Get(failure.Message)
                 : UiText.Detail(UiText.Get("Could not save"), failure.GetType().Name));
+        }
+        finally
+        {
+            if (!detached && Page.Draft != null) Page.Draft.Saving = false;
+            SetBusy(false);
         }
     }
 
@@ -317,6 +349,6 @@ internal sealed class DesktopProviderEditor : IProviderEditor
     public void Detach()
     {
         detached = true;
-        connectionEdit.Dispose();
+        if (!busy) connectionEdit.Dispose();
     }
 }

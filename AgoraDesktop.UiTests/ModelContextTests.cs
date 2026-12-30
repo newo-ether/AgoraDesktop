@@ -169,6 +169,7 @@ internal sealed partial class WindowTests
         {
             File.SetAttributes(runtime.Paths.Settings, attributes | FileAttributes.ReadOnly);
             check.IsChecked = false;
+            await UntilAsync(() => check.IsChecked == true, "failed model toggle settled");
             Check(check.IsLoaded && check.IsChecked == true && runtime.Settings.Read().Json == before,
                 "Read-only settings restore the visible check and leave enabled and default models intact");
         }
@@ -192,6 +193,7 @@ internal sealed partial class WindowTests
         context.Text = "42K";
         runtime.SetModelAlias(Fetched, null, context: new(65536));
         Click("ConfirmRenameModel");
+        await UntilAsync(() => Find<TextBlock>("ProviderDialogError").IsVisible, "stale edit settled");
         Check(context.IsLoaded && context.Text == "42K" && Find<TextBlock>("ProviderDialogError").IsVisible &&
             runtime.ModelContextOverride(Fetched) == 65536, "stale save retains draft and newer context");
         runtime.SetModelAlias(Fetched, null, context: new(null));

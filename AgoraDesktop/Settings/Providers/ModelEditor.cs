@@ -13,7 +13,7 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed class ModelEditor(IProviderSettingsHost host, Action refresh)
+internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, Action refresh)
 {
     private string? _lastModelProvider;
 
@@ -88,19 +88,17 @@ internal sealed class ModelEditor(IProviderSettingsHost host, Action refresh)
         cancel.Click += (_, _) => dialog.Dismiss();
         model.TextChanging += (_, _) => Validate();
         context.Input.TextChanging += (_, _) => Validate();
-        save.Click += (_, _) =>
+        save.Click += async (_, _) =>
         {
             if (!save.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
             Validate();
             if (!save.IsEnabled) return;
             var target = new DesktopModelReference(chosen.Name, ModelId());
-            try
-            {
-                catalog.SaveCustomModel(original, target, EditedAlias(alias, initialAlias, rawAlias), ShowName(), context.Edit);
-                host.ModelsChanged(original?.Prefixed, target.Prefixed);
-                dialog.Dismiss("saved");
-            }
-            catch (Exception failure) { ShowProviderDialogError(error, failure); }
+            var nextAlias = EditedAlias(alias, initialAlias, rawAlias);
+            var visible = ShowName();
+            var change = context.Edit;
+            await edits.SaveAsync(page, dialog, () => catalog.SaveCustomModel(original, target, nextAlias, visible, change),
+                "saved", failure => ShowProviderDialogError(error, failure), original?.Prefixed, target.Prefixed);
         };
         Validate();
         dialog.Footer.Margin = default;
@@ -278,16 +276,14 @@ internal sealed class ModelEditor(IProviderSettingsHost host, Action refresh)
             context.Validate(reference);
             save.IsEnabled = context.Valid;
         };
-        save.Click += (_, _) =>
+        save.Click += async (_, _) =>
         {
             if (!save.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
-            try
-            {
-                catalog.SetModelAlias(reference, EditedAlias(alias, initial, raw), show, context.Edit);
-                host.ModelsChanged();
-                dialog.Dismiss("saved");
-            }
-            catch (Exception failure) { ShowProviderDialogError(error, failure); }
+            var nextAlias = EditedAlias(alias, initial, raw);
+            var visible = show;
+            var change = context.Edit;
+            await edits.SaveAsync(page, dialog, () => catalog.SetModelAlias(reference, nextAlias, visible, change),
+                "saved", failure => ShowProviderDialogError(error, failure));
         };
         dialog.Footer.Children.Add(cancel);
         dialog.Footer.Children.Add(save);
@@ -307,16 +303,11 @@ internal sealed class ModelEditor(IProviderSettingsHost host, Action refresh)
         var confirm = MaterialControls.DialogAction("Delete", "ConfirmModelRemove");
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
         cancel.Click += (_, _) => dialog.Dismiss();
-        confirm.Click += (_, _) =>
+        confirm.Click += async (_, _) =>
         {
             if (!confirm.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
-            try
-            {
-                catalog.SaveCustomModel(original, null);
-                host.ModelsChanged(original.Prefixed);
-                dialog.Dismiss("removed");
-            }
-            catch (Exception failure) { text.Text = UiText.Get(failure.Message); }
+            await edits.SaveAsync(page, dialog, () => catalog.SaveCustomModel(original, null),
+                "removed", failure => text.Text = UiText.Get(failure.Message), original.Prefixed);
         };
         dialog.Section.Children.Add(text);
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);

@@ -73,7 +73,23 @@ internal sealed class ProviderModelSync(IProviderAccounts accounts) : IDisposabl
     public async Task<DesktopModelFetchResult> FetchAsync(string name, IProviderModelSync selection)
     {
         Begin();
-        try { return await selection.SyncProviderModelsAsync(name, stop.Token); }
+        try
+        {
+            // An account sync already has a captured login. A settings selection
+            // may consult a synchronous keyring before starting the HTTP request.
+            return selection is IModelSelection
+                ? await Task.Run(() => selection.SyncProviderModelsAsync(name, stop.Token), stop.Token)
+                : await selection.SyncProviderModelsAsync(name, stop.Token);
+        }
+        finally { End(); }
+    }
+
+    // The desktop vault can prompt on a synchronous API. Keep the runtime alive
+    // until that call actually returns, even when the page has already gone.
+    internal async Task<T> ReadAsync<T>(Func<T> read)
+    {
+        Begin();
+        try { return await Task.Run(read, stop.Token); }
         finally { End(); }
     }
 

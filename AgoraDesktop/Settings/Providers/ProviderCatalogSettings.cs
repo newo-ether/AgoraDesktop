@@ -29,6 +29,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
     private IProviderEditor? _providerEditor;
     private DesktopSettingsPage? _page;
     private DesktopSettingsPage? _picker;
+    private long listing, opening;
 
     public void Open(DesktopSettingsPage page)
     {
@@ -38,6 +39,8 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
 
     public void Detach()
     {
+        ++listing;
+        ++opening;
         _providerEditor?.Detach();
         _providerEditor = null;
         _page = _picker = null;
@@ -74,6 +77,31 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         rows.Add(DesktopSettingsPage.Add("SettingsAddProvider", UiText.Get("Add Provider"), () => OpenProviderAddPage(page)));
         // Unlike the phone this page carries no Local Models group: the desktop has no local runner.
         body.Children.Add(DesktopSettingsPage.Group("Providers", rows.ToArray()));
+        _ = ShowAvailabilityAsync(page, ++listing, providers, rows);
+    }
+
+    private async Task ShowAvailabilityAsync(DesktopSettingsPage page, long version,
+        IReadOnlyList<DesktopProviderInfo> providers, List<Control> rows)
+    {
+        bool Current() => version == listing && host.IsCurrent(page) && !sync.Stopped;
+        // One prompt at a time. Keep rows usable while the system keyring is locked.
+        for (int index = 0; index < providers.Count && Current(); ++index)
+        {
+            var provider = providers[index];
+            ProviderAvailability status;
+            try { status = await sync.ReadAsync(() => catalog.ProviderStatus(provider)); }
+            catch (Exception)
+            {
+                if (!Current()) return;
+                status = new(ProviderState.CredentialsUnavailable);
+            }
+            if (!Current()) return;
+            var grid = (Grid)((Button)rows[index]).Content!;
+            var labels = (StackPanel)grid.Children[1];
+            ((TextBlock)labels.Children[1]).Text = UiText.ProviderSummary(status);
+            var icon = (WebIcon)grid.Children[0];
+            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(status.Configured ? "Primary" : "EmptyIconInk"));
+        }
     }
 
     private Button BuildProviderRow(DesktopSettingsPage page, DesktopProviderInfo provider, ProviderReorder reorder, int count)
@@ -94,15 +122,10 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         handle.Margin = new Thickness(-8, 0);
         trailing.Children.Add(handle);
 
-        var status = catalog.ProviderStatus(provider);
-        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, UiText.ProviderSummary(status),
-            provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(page, provider), trailing, compactLabels: false);
+        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, UiText.Get("Loading…"),
+            provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(page, provider), trailing,
+            compactLabels: false, iconColor: "EmptyIconInk");
         reorder.Attach(provider.Name, row, handle, index => OpenProviderMenu(page, provider, index, count, handle));
-        if (!status.Configured)
-        {
-            var icon = (WebIcon)((Grid)row.Content!).Children[0];
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("EmptyIconInk"));
-        }
         row.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             if (e.GetCurrentPoint(row).Properties.IsRightButtonPressed) { OpenProviderMenu(page, provider, reorder.IndexOf(row), count, row); e.Handled = true; }
@@ -146,11 +169,11 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         if (_page is not { } origin || !host.IsCurrent(origin) || host.DialogOpen) return;
         if (from != origin) return;
         var page = new DesktopSettingsPage(UiText.Get("Add Provider"), () => host.ReturnToProviders(), () => host.ReducedMotion) { ScrollKey = "provider-add" };
-        var existing = catalog.ReadProviders().Select(provider => provider.Name).ToHashSet(StringComparer.Ordinal);
         string query = "";
         TextBox? searchInput = null;
         void Rebuild()
         {
+            var existing = catalog.ReadProviders().Select(provider => provider.Name).ToHashSet(StringComparer.Ordinal);
             page.Body.Children.Clear();
             var searchCard = new MaterialSearchField("SettingsAddSearch", query, UiText.Get("Search Providers"));
             var input = searchCard.Input;
@@ -178,9 +201,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
                     ? UiText.Get("Added")
                     : sync.Accounts.GetAccount(option.Name) is { } account
                         ? account.State.SignedIn ? account.State.Account ?? UiText.Get("Signed in") : UiText.Get("Not signed in")
-                        : catalog.GetProvider(option.Name) is { } listed
-                            ? UiText.ProviderSummary(catalog.ProviderStatus(listed))
-                            : UiText.Get("Not configured");
+                        : UiText.Get("Not configured");
                 var row = DesktopSettingsPage.Row("SettingsAddBuiltIn" + SafeName(option.Name), option.Name, summary, ProviderIcons.For(option.Name),
                     () => OpenProviderEditor(page, builtIn: option), compactLabels: false);
                 if (added)
@@ -213,10 +234,12 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         host.ShowProviderPage(page, false);
     }
 
-    private void OpenProviderEditor(DesktopSettingsPage from, DesktopProviderInfo? source = null, DesktopProviderOption? builtIn = null)
+    private async void OpenProviderEditor(DesktopSettingsPage from, DesktopProviderInfo? source = null, DesktopProviderOption? builtIn = null)
     {
         if (_page is not { } origin || !host.IsCurrent(origin) || host.DialogOpen) return;
         if (from != origin || _providerEditor != null) return;
+        long request = ++opening;
+        bool Current() => request == opening && _page == origin && host.IsCurrent(origin) && !host.DialogOpen && !host.MenuOpen;
         string targetName = source?.Name ?? builtIn?.Name ?? "";
         var account = (source?.IsAccountProvider == true || (source is null && DesktopProviderCatalog.IsAccountProvider(builtIn?.Name)))
             ? sync.Accounts.GetAccount(targetName) : null;
@@ -232,19 +255,20 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         else
         {
             IProviderConnectionEdit? connection;
-            try { connection = catalog.BeginConnectionEdit(source, builtIn); }
+            try { connection = await sync.ReadAsync(() => catalog.BeginConnectionEdit(source, builtIn)); }
             catch (Exception)
             {
-                host.Notice(UiText.Get("Could not open the credential store."));
+                if (Current()) host.Notice(UiText.Get("Could not open the credential store."));
                 return;
             }
+            if (!Current()) { connection?.Dispose(); return; }
             if (connection == null)
             {
                 host.Notice(UiText.Get("Failed to submit. Please try again."));
                 if (_picker == null) RenderProvidersSettings();
                 return;
             }
-            editor = new DesktopProviderEditor(source, builtIn, host, Back,
+            editor = new DesktopProviderEditor(source, builtIn, host, sync, Back,
                 () => { host.ModelsChanged(); host.ReturnToProviders(); }, connection);
             editor.Page.Draft = new(editor.Page, host, "Provider", () => editor.IsDirty);
         }
@@ -291,7 +315,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
             try
             {
                 bool deleted = false;
-                await host.Writes.RunAsync(async () => { deleted = await deletion.TryCommitAsync(); });
+                await host.Writes.RunAsync(async () => { deleted = await Task.Run(deletion.TryCommitAsync); });
                 if (!host.IsCurrent(page)) return;
                 if (!deleted) { text.Text = UiText.Get("Failed to submit. Please try again."); return; }
                 host.ModelsChanged();

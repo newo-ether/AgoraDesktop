@@ -48,10 +48,11 @@ internal sealed record SettingsConfirmation(WebPageDialog Dialog, Control Focus,
 internal sealed class SettingsDraft(DesktopSettingsPage page, ISettingsSurface surface, string name, Func<bool> dirty)
 {
     private bool asking;
+    internal bool Saving { get; set; }
 
     internal bool GuardNavigation(Action leave)
     {
-        if (asking || !surface.IsCurrent(page) || surface.DialogOpen || surface.MenuOpen) return true;
+        if (Saving || asking || !surface.IsCurrent(page) || surface.DialogOpen || surface.MenuOpen) return true;
         if (!dirty()) return false;
         _ = ConfirmAsync(leave);
         return true;
