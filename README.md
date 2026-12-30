@@ -5,7 +5,7 @@
 
 **Continue a chat between your desktop and Android. Give one AI agent shell access to multiple machines.**
 
-[**Download for Windows and Linux**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Choose a package](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora)
+[**Download for Windows and Linux**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Choose a package](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora) · [Support Agora](https://afdian.com/a/newoether) · [Ko-fi](https://ko-fi.com/newoetheragora)
 
 </div>
 
@@ -205,6 +205,13 @@ dotnet run --project AgoraDesktop.UiTests/AgoraDesktop.UiTests.csproj -c Release
 ```
 
 The Windows credential integration test is opt-in. Set `AGORA_TEST_WINDOWS_VAULT=1` for the test process to exercise temporary credentials in an isolated namespace.
+
+## Support
+
+If Agora Desktop helps you, you can support its development:
+
+- [Afdian](https://afdian.com/a/newoether) for supporters in China
+- [Ko-fi](https://ko-fi.com/newoetheragora) for international supporters
 
 ## License
 
