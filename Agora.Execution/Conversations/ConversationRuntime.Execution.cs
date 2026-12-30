@@ -3,28 +3,38 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class ConversationRuntime
-{
-    public Task<ExecutionResult?> StopAsync(CancellationToken cancellationToken = default) =>
-        StopExpectedAsync(null, cancellationToken);
+internal sealed class ToolBoundaryHandoff : Exception { }
 
-    public async Task<ExecutionResult?> StopExpectedAsync(string? expected, CancellationToken cancellationToken = default)
+internal sealed class RunExecution(ConversationMailbox mailbox, RunOwnership turn,
+    SqliteConversationStore store, Action retireAgentGuidance)
+{
+    internal Action? BeforeCheckpointWrite { get; set; }
+
+    internal event Action<StreamingCheckpointUpdate>? StreamingCheckpointPublished;
+
+    internal void BindCommitted(AcceptedRun work, Exception? admissionError, AgentCapacity? agentSlots)
     {
-        var pending = await InvokeAsync(() =>
+        if (admissionError is not null || work.CallerCancellation.IsCancellationRequested) RequestOwnedStop(work);
+        var bound = turn.Apply(new ConversationCommand.InputPersisted(work.Identity));
+        var stop = bound.Effects.OfType<RunEffect.FinalizeStop>().SingleOrDefault();
+        if (stop is not null) ScheduleStop(work, stop);
+        else if (bound.NewState is RunState.Active active && active.Identity == work.Identity.RunIdentity())
         {
-            if (expected != null && ownedRun?.CurrentIdentity.RunId != expected) return null;
-            afterRun = null;
-            afterCompact = null;
-            if (ownedRun?.AutomaticCompact == true) blockAutomaticGuidance = true;
-            return ownedRun is null ? null : RequestOwnedStop(ownedRun);
-        }, cancellationToken).ConfigureAwait(false);
-        return pending is null ? null : await pending.ConfigureAwait(false);
+            work.Context = CreateContext(work);
+            work.WorkerTask = Task.Run(async () =>
+            {
+                if (agentSlots != null && SqliteConversationStore.AgentParent(store.ReadChatHeader(turn.ConversationId)) is { } parent)
+                    await agentSlots.EnterAsync(parent, turn.ConversationId, work.Cancellation.Token).ConfigureAwait(false);
+                return await work.Worker(work.Context).ConfigureAwait(false);
+            });
+        }
+        else throw new InvalidOperationException("Committed input lost its exact process owner.");
     }
 
-    private Task<ExecutionResult> RequestOwnedStop(AcceptedRun work)
+    internal Task<ExecutionResult> RequestOwnedStop(AcceptedRun work)
     {
-        if (!ReferenceEquals(ownedRun, work)) return work.Completion.Task;
-        var identity = state switch
+        if (!ReferenceEquals(turn.Current, work)) return work.Completion.Task;
+        var identity = turn.State switch
         {
             RunState.Preparing preparing => preparing.OwnerIdentity,
             RunState.Active active => active.Identity,
@@ -34,7 +44,7 @@ public sealed partial class ConversationRuntime
         };
         if (identity is null) return work.TerminalWrite ?? work.Completion.Task;
         var stopId = identity.RunId is null ? null : "stop-" + identity.OwnerToken.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var transition = Apply(new ConversationCommand.StopRequested(identity,
+        var transition = turn.Apply(new ConversationCommand.StopRequested(identity,
             coroutineAlreadySettled: work.ExecutionSettled.Task.IsCompleted, requiresPersistence: identity.RunId is not null,
             effectId: stopId));
         if (transition.Effects.OfType<RunEffect.CancelProviderPass>().Any())
@@ -45,9 +55,9 @@ public sealed partial class ConversationRuntime
     }
 
     private void ScheduleStop(AcceptedRun work, RunEffect.FinalizeStop effect) =>
-        work.TerminalWrite = Track(Task.Run(() => PersistStopAsync(work, effect)));
+        work.TerminalWrite = mailbox.Track(Task.Run(() => PersistStopAsync(work, effect)));
 
-    private async Task<ExecutionResult> ExecuteWorkerAsync(AcceptedRun work)
+    internal async Task<ExecutionResult> ExecuteWorkerAsync(AcceptedRun work)
     {
         ExecutionOutcome? outcome = null;
         Exception? workerError = null;
@@ -70,14 +80,14 @@ public sealed partial class ConversationRuntime
                     new JsonObjectPayload("{\"text\":\"Execution failed.\"}"));
             }
         }
-        var write = await InvokeOwnedAsync(() =>
+        var write = await mailbox.InvokeOwnedAsync(() =>
         {
-            if (state is RunState.Active && outcome is not null)
+            if (turn.State is RunState.Active && outcome is not null)
             {
-                var requested = Apply(new ConversationCommand.FinalizationRequested(TerminalIdentity(work),
+                var requested = turn.Apply(new ConversationCommand.FinalizationRequested(TerminalIdentity(work),
                     outcome.Status, outcome.Reason, outcome.MarkUnread));
                 var effect = requested.Effects.OfType<RunEffect.FinalizeRun>().Single();
-                work.TerminalWrite = Track(Task.Run(() => PersistOutcomeAsync(work, effect, outcome, workerError)));
+                work.TerminalWrite = mailbox.Track(Task.Run(() => PersistOutcomeAsync(work, effect, outcome, workerError)));
             }
             return work.TerminalWrite ?? throw new InvalidOperationException("Execution ended without a terminal owner.");
         }).ConfigureAwait(false);
@@ -88,9 +98,9 @@ public sealed partial class ConversationRuntime
         }
         finally
         {
-            await InvokeOwnedAsync(() =>
+            await mailbox.InvokeOwnedAsync(() =>
             {
-                Apply(new ConversationCommand.CoroutineSettled(work.CurrentIdentity.RunIdentity()));
+                turn.Apply(new ConversationCommand.CoroutineSettled(work.CurrentIdentity.RunIdentity()));
                 work.ExecutionSettled.TrySetResult();
                 return true;
             }).ConfigureAwait(false);
@@ -121,7 +131,7 @@ public sealed partial class ConversationRuntime
                 [new StoredCheckpoint(work.CurrentModelId, messageStatus, outcome.Patch)], Now(), effect.MarkConversationUnread, work.Handoff || work.AutomaticCompact);
         }
         catch (Exception error) { failure = error; }
-        await InvokeOwnedAsync(() => Apply(new ConversationCommand.FinalizationCompleted(effect.Identity, success))).ConfigureAwait(false);
+        await mailbox.InvokeOwnedAsync(() => turn.Apply(new ConversationCommand.FinalizationCompleted(effect.Identity, success))).ConfigureAwait(false);
         await work.ExecutionSettled.Task.ConfigureAwait(false);
         return new ExecutionResult(outcome.Status, success, failure);
     }
@@ -138,30 +148,26 @@ public sealed partial class ConversationRuntime
             success = store.FinishRun(effect.Identity, RunStatus.Stopped, RunEndReason.UserStopped, [], Now(), false);
         }
         catch (Exception error) { failure = error; }
-        await InvokeOwnedAsync(() => Apply(new ConversationCommand.PersistenceSettled(effect.Identity, success))).ConfigureAwait(false);
+        await mailbox.InvokeOwnedAsync(() => turn.Apply(new ConversationCommand.PersistenceSettled(effect.Identity, success))).ConfigureAwait(false);
         await work.ExecutionSettled.Task.ConfigureAwait(false);
-        await InvokeOwnedAsync(() =>
+        await mailbox.InvokeOwnedAsync(() =>
         {
-            if (success && state is RunState.Idle && ReferenceEquals(ownedRun, work)) ownedRun = null;
+            if (success && turn.State is RunState.Idle) turn.Release(work);
             if (success && work.Processing.IsCompleted) work.Cancellation.Dispose();
             return true;
         }).ConfigureAwait(false);
         return new ExecutionResult(RunStatus.Stopped, success, failure);
     }
 
-    internal Action? BeforeCheckpointWrite { get; set; }
-
-    public event Action<StreamingCheckpointUpdate>? StreamingCheckpointPublished;
-
     private async Task<bool> PublishStreamingAsync(AcceptedRun work, StoredMessageStatus status, JsonObjectPayload patch)
     {
         ArgumentNullException.ThrowIfNull(patch);
-        var owned = await InvokeOwnedAsync(() =>
-            ReferenceEquals(ownedRun, work) && state is RunState.Active active &&
+        var owned = await mailbox.InvokeOwnedAsync(() =>
+            ReferenceEquals(turn.Current, work) && turn.State is RunState.Active active &&
             active.Identity == work.CurrentIdentity.RunIdentity() && !active.CoroutineSettled).ConfigureAwait(false);
         if (!owned) return false;
         // Raised off the mailbox so a slow display handler never delays a run command.
-        StreamingCheckpointPublished?.Invoke(new StreamingCheckpointUpdate(ConversationId,
+        StreamingCheckpointPublished?.Invoke(new StreamingCheckpointUpdate(turn.ConversationId,
             work.CurrentModelId, status, patch));
         return true;
     }
@@ -169,9 +175,9 @@ public sealed partial class ConversationRuntime
     private async Task<bool> QueueCheckpointAsync(AcceptedRun work, StoredMessageStatus status, JsonObjectPayload patch)
     {
         ArgumentNullException.ThrowIfNull(patch);
-        var write = await InvokeOwnedAsync(() =>
+        var write = await mailbox.InvokeOwnedAsync(() =>
         {
-            if (!ReferenceEquals(ownedRun, work) || state is not RunState.Active active ||
+            if (!ReferenceEquals(turn.Current, work) || turn.State is not RunState.Active active ||
                 active.Identity != work.CurrentIdentity.RunIdentity() || active.CoroutineSettled)
                 return Task.FromResult(false);
             var identity = work.CurrentIdentity;
@@ -179,33 +185,33 @@ public sealed partial class ConversationRuntime
             var previous = work.CheckpointTail;
             var next = Task.Run(async () =>
             {
-                try { await previous.ConfigureAwait(false); }
-                catch (Exception) { /* Each failed write is reported to its caller; later checkpoints are independent. */ }
+                // Failure belongs to the preceding caller. Tool advancement still requires success.
+                await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 BeforeCheckpointWrite?.Invoke();
                 return store.UpdateCheckpoint(identity, modelId, status, patch, Now());
             });
             work.CheckpointTail = next;
-            return Track(next);
+            return mailbox.Track(next);
         }).ConfigureAwait(false);
         return await write.ConfigureAwait(false);
     }
 
-    public async Task<bool> RecoverAsync(RunRecoverySnapshot expected, CancellationToken cancellationToken = default)
+    internal async Task<bool> RecoverAsync(RunRecoverySnapshot expected, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        if (expected.ConversationId != ConversationId) throw new ArgumentException("Recovery belongs to another conversation.");
-        var operation = await InvokeAsync(() =>
+        if (expected.ConversationId != turn.ConversationId) throw new ArgumentException("Recovery belongs to another conversation.");
+        var operation = await mailbox.InvokeAsync(() =>
         {
-            if (ownedRun is not null || acceptedTasks.Any(task => !task.IsCompleted)) return Task.FromResult(false);
-            var transition = Apply(new ConversationCommand.Recover(expected));
+            if (turn.Current is not null || mailbox.HasPending) return Task.FromResult(false);
+            var transition = turn.Apply(new ConversationCommand.Recover(expected));
             var effect = transition.Effects.OfType<RunEffect.RecoverDurableRun>().SingleOrDefault();
-            return effect is null ? Task.FromResult(false) : Track(Task.Run(async () =>
+            return effect is null ? Task.FromResult(false) : mailbox.Track(Task.Run(async () =>
             {
                 bool success = false;
                 Exception? failure = null;
                 try { success = store.Recovery.RecoverOrphan(expected, Now()); }
                 catch (Exception error) { failure = error; }
-                await InvokeOwnedAsync(() => Apply(new ConversationCommand.RecoveryCompleted(effect.Identity, success))).ConfigureAwait(false);
+                await mailbox.InvokeOwnedAsync(() => turn.Apply(new ConversationCommand.RecoveryCompleted(effect.Identity, success))).ConfigureAwait(false);
                 if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
                 return success;
             }));
@@ -216,25 +222,25 @@ public sealed partial class ConversationRuntime
     private ExecutionContext CreateContext(AcceptedRun work) => new(work.CurrentIdentity, work.CurrentModelId,
         work.Cancellation.Token, (status, patch) => QueueCheckpointAsync(work, status, patch),
         (status, patch) => PublishStreamingAsync(work, status, patch),
-        command => InvokeOwnedAsync(() => Apply(command)),
+        command => mailbox.InvokeOwnedAsync(() => turn.Apply(command)),
         (commit, toolMessageId, roundPayload, aggregatePatch, results) =>
             ContinueToolsAsync(work, commit, toolMessageId, roundPayload, aggregatePatch, results));
 
     private async Task<bool> ContinueToolsAsync(AcceptedRun work, RunEffectIdentity commit, string toolMessageId,
         JsonObjectPayload roundPayload, JsonObjectPayload aggregatePatch, IReadOnlyList<StoredMessage> results)
     {
-        var operation = await InvokeOwnedAsync(() =>
+        var operation = await mailbox.InvokeOwnedAsync(() =>
         {
-            if (!ReferenceEquals(ownedRun, work) || state is not RunState.Active active ||
+            if (!ReferenceEquals(turn.Current, work) || turn.State is not RunState.Active active ||
                 active.ToolPhase is not RunToolPhase.Committing phase || phase.CommitIdentity != commit)
                 return Task.FromResult(false);
             var previous = work.CheckpointTail;
             var next = Task.Run(async () =>
             {
                 await previous.ConfigureAwait(false);
-                return await InvokeOwnedAsync(() =>
+                return await mailbox.InvokeOwnedAsync(() =>
                 {
-                    if (state is not RunState.Active current || current.ToolPhase is not RunToolPhase.Committing pending ||
+                    if (turn.State is not RunState.Active current || current.ToolPhase is not RunToolPhase.Committing pending ||
                         pending.CommitIdentity != commit) return false;
                     StoredMessage model;
                     try
@@ -245,16 +251,16 @@ public sealed partial class ConversationRuntime
                     }
                     catch
                     {
-                        Apply(new ConversationCommand.ToolRoundCommitted(commit, false));
+                        turn.Apply(new ConversationCommand.ToolRoundCommitted(commit, false));
                         throw;
                     }
-                    RetireAgentGuidance();
-                    var completed = Apply(new ConversationCommand.ToolRoundCommitted(commit, true));
+                    retireAgentGuidance();
+                    var completed = turn.Apply(new ConversationCommand.ToolRoundCommitted(commit, true));
                     if (!completed.Effects.OfType<RunEffect.ContinueProviderPass>().Any())
                         throw new InvalidOperationException("Committed tools lost continuation authority.");
                     var identity = new RunEffectIdentity(commit.ConversationId, commit.OwnerToken, commit.RunId,
                         checked(commit.Pass + 1), "pass-" + checked(commit.Pass + 1));
-                    var bound = Apply(new ConversationCommand.BindRun(identity.RunIdentity()));
+                    var bound = turn.Apply(new ConversationCommand.BindRun(identity.RunIdentity()));
                     if (bound.Rejection is not null) throw new InvalidOperationException("Committed pass could not bind.");
                     work.CurrentIdentity = identity;
                     work.CurrentModelId = model.Id;
@@ -263,8 +269,10 @@ public sealed partial class ConversationRuntime
                 }).ConfigureAwait(false);
             });
             work.CheckpointTail = next;
-            return Track(next);
+            return mailbox.Track(next);
         }).ConfigureAwait(false);
         return await operation.ConfigureAwait(false);
     }
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

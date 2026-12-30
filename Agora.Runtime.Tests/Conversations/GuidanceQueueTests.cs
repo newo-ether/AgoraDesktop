@@ -143,6 +143,53 @@ public sealed class GuidanceQueueTests
     }
 
     [Fact]
+    public async Task FailedSupersededPreparationCannotBlockOrReplayTwoIdenticalMessages()
+    {
+        using var store = new SqliteConversationStore(SqliteStorageSchemaTests.DatabasePath());
+        await using var host = new RuntimeHost(store);
+        var session = host.OpenConversation("c");
+        var token = TestContext.Current.CancellationToken;
+        var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.OnSettled = _ => settled.TrySetResult();
+        int selectedLaunches = 0;
+        var same = Input("same");
+        var first = await session.SendOrQueuePreparedAsync(same,
+            _ => throw new InvalidOperationException("Superseded configuration used."),
+            _ => throw new InvalidOperationException("Superseded worker launched."),
+            async () =>
+            {
+                preparing.TrySetResult();
+                await release.Task.WaitAsync(token);
+                throw new IOException("Stale preparation failed.");
+            }, token);
+        SendReceipt last;
+        try
+        {
+            await preparing.Task.WaitAsync(token);
+            last = await session.SendOrQueueAsync(same, value => Build(store, value), _ =>
+            {
+                Interlocked.Increment(ref selectedLaunches);
+                return Task.FromResult(Answer());
+            }, token);
+            Assert.Equal(last.QueueId, Assert.Single(await session.ReadManualQueueAsync()).Id);
+            Assert.Null(await session.StopExpectedAsync("obsolete", token));
+            Assert.Equal(2, await session.PendingGuidanceCountAsync());
+        }
+        finally { release.TrySetResult(); }
+        await settled.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.Null(session.PendingGuidanceError);
+        Assert.Equal(1, selectedLaunches);
+        Assert.Empty(await session.ReadQueueAsync());
+        var graph = store.ReadSnapshot("c")!;
+        Assert.Equal(RunStatus.Completed, Assert.Single(graph.Runs).Status);
+        var users = graph.Messages.Where(m => m.Role == StoredMessageRole.User).OrderBy(m => m.RunSequence);
+        Assert.NotEqual(first.QueueId, last.QueueId);
+        Assert.Equal(new[] { first.QueueId, last.QueueId }, users.Select(m => m.Id));
+    }
+
+    [Fact]
     public async Task SourcedGuidanceKeepsItsOwnBubbleInsteadOfMerging()
     {
         using var store = new SqliteConversationStore(SqliteStorageSchemaTests.DatabasePath());

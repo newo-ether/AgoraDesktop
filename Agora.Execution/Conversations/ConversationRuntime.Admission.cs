@@ -3,182 +3,73 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class ConversationRuntime
+internal sealed class AcceptedRun
 {
-    internal event Action<string, bool, RunStatus, bool>? ReplyFinished;
+    internal required RunEffectIdentity Identity { get; init; }
+    internal required RunEffectIdentity CurrentIdentity { get; set; }
+    internal required string CurrentModelId { get; set; }
+    internal bool Handoff { get; set; }
+    internal bool AutomaticCompact { get; set; }
+    internal bool IsCompact => CurrentModelId.StartsWith("compact_", StringComparison.Ordinal);
+    internal ExecutionContext? Context { get; set; }
+    internal required DirectSendRequest Request { get; init; }
+    internal Guidance[]? ClaimedGuidance { get; init; }
+    internal required StoredRun Run { get; init; }
+    internal required StoredMessage[] Messages { get; init; }
+    internal required Func<ExecutionContext, Task<ExecutionOutcome>> Worker { get; init; }
+    internal required CancellationToken CallerCancellation { get; init; }
+    internal CancellationTokenRegistration CallerRegistration { get; set; }
+    internal CancellationTokenSource Cancellation { get; } = new();
+    internal TaskCompletionSource<bool> Acceptance { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource<ExecutionResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource ExecutionSettled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task Processing { get; set; } = Task.CompletedTask;
+    internal Task CancelWork { get; set; } = Task.CompletedTask;
+    internal Task<ExecutionOutcome>? WorkerTask { get; set; }
+    internal Task CheckpointTail { get; set; } = Task.CompletedTask;
+    internal Task<ExecutionResult>? TerminalWrite { get; set; }
+}
 
-    private sealed class AcceptedRun
-    {
-        public required RunEffectIdentity Identity { get; init; }
-        public required RunEffectIdentity CurrentIdentity { get; set; }
-        public required string CurrentModelId { get; set; }
-        public bool Handoff { get; set; }
-        public bool AutomaticCompact { get; set; }
-        public bool IsCompact => CurrentModelId.StartsWith("compact_", StringComparison.Ordinal);
-        public ExecutionContext? Context { get; set; }
-        public required DirectSendRequest Request { get; init; }
-        public Guidance[]? ClaimedGuidance { get; set; }
-        public required StoredRun Run { get; init; }
-        public required StoredMessage[] Messages { get; set; }
-        public required Func<ExecutionContext, Task<ExecutionOutcome>> Worker { get; init; }
-        public required CancellationToken CallerCancellation { get; init; }
-        public CancellationTokenRegistration CallerRegistration;
-        public CancellationTokenSource Cancellation { get; } = new();
-        public TaskCompletionSource<bool> Acceptance { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource<ExecutionResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource ExecutionSettled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task Processing { get; set; } = Task.CompletedTask;
-        public Task CancelWork { get; set; } = Task.CompletedTask;
-        public Task<ExecutionOutcome>? WorkerTask { get; set; }
-        public Task CheckpointTail { get; set; } = Task.CompletedTask;
-        public Task<ExecutionResult>? TerminalWrite { get; set; }
-    }
-    private AcceptedRun? ownedRun;
-    internal Action<string>? OnSettled { get; set; }
-    internal Task<bool>? CurrentAcceptance => ownedRun?.Acceptance.Task;
-    internal AgentCapacity? AgentSlots { get; init; }
-
-    internal void ReleaseAgentWhenIdle()
-    {
-        if (ownedRun == null && guidance.Count == 0 && !preparingGuidance) AgentSlots?.Release(ConversationId);
-    }
-
-    internal Task? CurrentCompletion => ownedRun?.Completion.Task;
-    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+internal sealed class RunAdmission(SqliteConversationStore store)
+{
     // Deterministic fault injection at the actual commit boundary, unavailable to application callers.
     internal Action? BeforeAdmissionCommit { get; set; }
     internal Action? AfterAdmissionCommit { get; set; }
 
-    public Task<ExecutionRun?> SendAsync(DirectSendRequest request,
-        Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken cancellationToken = default)
+    internal static AcceptedRun Prepare(RunEffectIdentity identity, string modelId, DirectSendRequest request,
+        Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken cancellationToken, Guidance[]? batch)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(worker);
-        if (request.ConversationId != ConversationId) throw new ArgumentException("Request belongs to another conversation.");
-        return InvokeAsync(() => StartSend(request, worker, cancellationToken), cancellationToken);
+        var at = Now();
+        return new AcceptedRun
+        {
+            Identity = identity, CurrentIdentity = identity, CurrentModelId = modelId,
+            Request = request, Worker = worker, CallerCancellation = cancellationToken, ClaimedGuidance = batch,
+            Run = new StoredRun(identity.RunId, identity.ConversationId, request.ParentRunId, RunStatus.Active, 0, at, at),
+            Messages = Guidance.AdmissionRows(request, batch, identity.RunId, at, modelId)
+        };
     }
 
-    private ExecutionRun? StartSend(DirectSendRequest request,
-        Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken cancellationToken, bool claimedBatch = false,
-        Guidance[]? batch = null)
+    internal (StoredRun? Durable, Exception? Error) Commit(AcceptedRun work)
     {
-            var runId = Guid.NewGuid().ToString("N");
-            var modelId = request.OutputMessageId ?? Guid.NewGuid().ToString("N");
-            var identity = new RunEffectIdentity(ConversationId, NextOwnerToken(), runId, 0, "input-" + runId);
-            var transition = Apply(new ConversationCommand.SendRequested(identity, directOnly: true,
-                hasPendingGuidance: !claimedBatch && guidance.Count != 0));
-            if (!transition.Effects.OfType<RunEffect.PersistAcceptedInput>().Any()) return null;
-            var at = Now();
-            var work = new AcceptedRun
-            {
-                Identity = identity, CurrentIdentity = identity, CurrentModelId = modelId,
-                Request = request, Worker = worker, CallerCancellation = cancellationToken, ClaimedGuidance = batch,
-                Run = new StoredRun(runId, ConversationId, request.ParentRunId, RunStatus.Active, 0, at, at),
-                Messages = Guidance.AdmissionRows(request, batch, runId, at, modelId)
-            };
-            ownedRun = work;
-            work.CallerRegistration = cancellationToken.UnsafeRegister(ignored =>
-            {
-                _ = CancelAcceptedAsync(work);
-            }, null);
-            work.Processing = Track(Task.Run(async () => { await AdmitAndExecuteAsync(work).ConfigureAwait(false); return true; }));
-            return new ExecutionRun(identity, work.Completion.Task, work.Acceptance.Task);
-    }
-
-    private async Task CancelAcceptedAsync(AcceptedRun work)
-    {
-        try { await InvokeOwnedAsync(() => RequestOwnedStop(work)).ConfigureAwait(false); }
-        catch (Exception error) { work.Completion.TrySetException(error); }
-    }
-
-    private async Task AdmitAndExecuteAsync(AcceptedRun work)
-    {
+        Exception? admissionError = null;
         try
         {
-            Exception? admissionError = null;
-            try
-            {
-                BeforeAdmissionCommit?.Invoke();
-                if (work.Request.ReplaceOutput is { } target)
-                    store.ReplaceOutputGraph(work.Identity, work.Run, work.Messages.Single(), target,
-                        work.Request.ExpectedSelections!, Now(), work.Request.TouchConversation);
-                else
-                    store.CommitAdmission(work.Identity, work.Run, work.Messages,
-                        work.Messages.Select(message => new BranchSelection(message.ParentId, message.Id)).ToArray(),
-                        work.Request.ConversationModelId, Now(), work.Request.TouchConversation,
-                        work.Request.NewConversation, work.Request.ExpectedSelections, work.Request.DraftConsumption);
-                AfterAdmissionCommit?.Invoke();
-            }
-            catch (Exception error) { admissionError = error; }
-            // Never abandon an uncertain transaction without re-reading the exact proposed Run.
-            var durable = store.FindRun(ConversationId, work.Identity.RunId);
-            if (durable is null)
-            {
-                await InvokeOwnedAsync(() =>
-                {
-                    Apply(new ConversationCommand.InputPersistenceFailed(work.Identity));
-                    Apply(new ConversationCommand.SendLaunchAbandoned(work.Identity));
-                    if (state is RunState.Stopping stopping && stopping.Identity.RunId is null)
-                        Apply(new ConversationCommand.CoroutineSettled(stopping.Identity));
-                    work.ExecutionSettled.TrySetResult();
-                    if (ReferenceEquals(ownedRun, work)) ownedRun = null;
-                    if (work.ClaimedGuidance is not null) { Guidance.Restore(guidance, work.ClaimedGuidance); NotifyQueue(); }
-                    ReleaseAgentWhenIdle();
-                    if (work.AutomaticCompact) { blockAutomaticGuidance = true; afterCompact = null; skipGuidancePreparation = false; }
-                    work.Completion.TrySetException(admissionError ?? new InvalidOperationException("Admission did not commit."));
-                    return true;
-                }).ConfigureAwait(false);
-                return;
-            }
-            work.Acceptance.TrySetResult(true);
-            await InvokeOwnedAsync(() =>
-            {
-                if (admissionError is not null || work.CallerCancellation.IsCancellationRequested) RequestOwnedStop(work);
-                var bound = Apply(new ConversationCommand.InputPersisted(work.Identity));
-                var stop = bound.Effects.OfType<RunEffect.FinalizeStop>().SingleOrDefault();
-                if (stop is not null) ScheduleStop(work, stop);
-                else if (bound.NewState is RunState.Active active && active.Identity == work.Identity.RunIdentity())
-                {
-                    work.Context = CreateContext(work);
-                    work.WorkerTask = Task.Run(async () =>
-                    {
-                        if (AgentSlots != null && SqliteConversationStore.AgentParent(store.ReadChatHeader(ConversationId)) is { } parent)
-                            await AgentSlots.EnterAsync(parent, ConversationId, work.Cancellation.Token).ConfigureAwait(false);
-                        return await work.Worker(work.Context).ConfigureAwait(false);
-                    });
-                }
-                else throw new InvalidOperationException("Committed input lost its exact process owner.");
-                return true;
-            }).ConfigureAwait(false);
-            var result = await ExecuteWorkerAsync(work).ConfigureAwait(false);
-            await InvokeOwnedAsync(() =>
-            {
-                if (result.Persisted && state is RunState.Idle && ReferenceEquals(ownedRun, work)) ownedRun = null;
-                ContinueAfterRun(work, result);
-                ReleaseAgentWhenIdle();
-                work.Completion.TrySetResult(result);
-                if (result.Persisted && !work.Handoff && !work.AutomaticCompact && !work.IsCompact &&
-                    result.Status is RunStatus.Completed or RunStatus.Failed)
-                    ReplyFinished?.Invoke(ConversationId, work.Request.NewConversation != null, result.Status,
-                        Guidance.InputSourceKind(work.Request.Input) is MessageSource.TaskKind or MessageSource.LoopKind);
-                if (result.Persisted && CanAdmitAutomation && !work.Handoff && !work.AutomaticCompact) OnSettled?.Invoke(ConversationId);
-                return true;
-            }).ConfigureAwait(false);
+            BeforeAdmissionCommit?.Invoke();
+            if (work.Request.ReplaceOutput is { } target)
+                store.ReplaceOutputGraph(work.Identity, work.Run, work.Messages.Single(), target,
+                    work.Request.ExpectedSelections!, Now(), work.Request.TouchConversation);
+            else
+                store.CommitAdmission(work.Identity, work.Run, work.Messages,
+                    work.Messages.Select(message => new BranchSelection(message.ParentId, message.Id)).ToArray(),
+                    work.Request.ConversationModelId, Now(), work.Request.TouchConversation,
+                    work.Request.NewConversation, work.Request.ExpectedSelections, work.Request.DraftConsumption);
+            AfterAdmissionCommit?.Invoke();
         }
-        catch (Exception error) { work.Completion.TrySetException(error); }
-        finally
-        {
-            work.Acceptance.TrySetResult(false);
-            try
-            {
-                await work.CallerRegistration.DisposeAsync().ConfigureAwait(false);
-                await work.CancelWork.ConfigureAwait(false);
-            }
-            finally
-            {
-                if ((work.Completion.Task.IsCompletedSuccessfully && work.Completion.Task.Result.Persisted) || ownedRun != work)
-                    work.Cancellation.Dispose();
-            }
-        }
+        catch (Exception error) { admissionError = error; }
+        // Never abandon an uncertain transaction without re-reading the exact proposed Run.
+        var durable = store.FindRun(work.Identity.ConversationId, work.Identity.RunId);
+        return (durable, admissionError);
     }
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }
