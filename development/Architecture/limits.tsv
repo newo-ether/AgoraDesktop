@@ -1,4 +1,4 @@
-1	blocking-call Agora.Execution.DesktopRuntime DesktopRuntime.Conch.cs
+1	blocking-call Agora.Execution.DesktopRuntime DesktopRuntime.Shell.cs
 3	blocking-call Agora.Execution.LinuxKeyring LinuxKeyring.cs
 1	blocking-call Agora.Execution.ShellFiles ShellFiles.cs
 1	blocking-call AgoraDesktop.CrossfadeSurface CrossfadeSurface.cs
@@ -7,13 +7,12 @@
 1	blocking-call AgoraDesktop.TransitionPicture TransitionPicture.cs
 1	empty-catch Agora.Execution.AskUserController AskUserController.cs
 2	empty-catch Agora.Execution.ChatGptAccount ChatGptAccount.cs
-1	empty-catch Agora.Execution.ConversationRuntime ConversationRuntime.Persistence.cs
+1	empty-catch Agora.Execution.ConversationRuntime ConversationRuntime.Execution.cs
 2	empty-catch Agora.Execution.DeepSeekAccount DeepSeekAccount.cs
 2	empty-catch Agora.Execution.DesktopCrashReporter DesktopCrashReporter.cs
-1	empty-catch Agora.Execution.DesktopRuntime DesktopRuntime.Automation.cs
-1	empty-catch Agora.Execution.DesktopRuntime DesktopRuntime.Conch.cs
+1	empty-catch Agora.Execution.DesktopRuntime DesktopRuntime.Shell.cs
 1	empty-catch Agora.Execution.DesktopRuntime DesktopRuntime.Transfer.cs
-2	empty-catch Agora.Execution.LinuxExecutionPlatform LinuxHostFiles.cs
+2	empty-catch Agora.Execution.LinuxExecutionPlatform LinuxExecutionPlatform.cs
 1	empty-catch Agora.Execution.LoopbackCallbackServer OAuthSupport.cs
 1	empty-catch Agora.Execution.OpenAiIdToken OpenAiIdToken.cs
 1	empty-catch Agora.Execution.OpenCodeAccount OpenCodeAccount.cs
@@ -22,64 +21,38 @@
 1	empty-catch Agora.Execution.ShellConfirmationController ShellConfirmationController.cs
 1	empty-catch Agora.Execution.ShellFiles ShellFiles.cs
 1	empty-catch Agora.Execution.WebUiService WebUiService.cs
-3	empty-catch Agora.Execution.WindowsExecutionPlatform WindowsHostFiles.cs
+3	empty-catch Agora.Execution.WindowsExecutionPlatform WindowsExecutionPlatform.cs
 1	empty-catch Agora.Providers.OpenAiChatClient OpenAiChatClient.cs
 1	empty-catch Agora.Storage.SqliteConversationStore SqliteConversationCatalog.cs
 1	empty-catch Agora.Storage.UsageLedger UsageLedger.cs
 1	empty-catch AgoraDesktop.HtmlCanvas HtmlCanvas.cs
 2	empty-catch AgoraDesktop.LinuxHtmlBrowser LinuxHtmlBrowser.cs
-1	empty-catch AgoraDesktop.MainWindow HtmlCodeCard.cs
-1	empty-catch AgoraDesktop.MarkdownView MarkdownView.Links.cs
+1	empty-catch AgoraDesktop.MainWindow MainWindow.DetailPages.cs
 1	empty-catch AgoraDesktop.WindowsHtmlBrowser WindowsHtmlBrowser.cs
 18	fields Agora.Execution.ConversationRuntime
-36	fields Agora.Execution.DesktopRuntime
-1	fields Agora.Execution.ToolDetails
-0	fields Agora.Execution.ToolLabels
-30	fields Agora.Execution.WebBrowserSession
-24	fields Agora.Storage.SqliteConversationStore
-123	fields AgoraDesktop.MainWindow
-28	fields AgoraDesktop.MarkdownView
-990	lines Agora.Execution.ConversationRuntime
-5943	lines Agora.Execution.DesktopRuntime
-857	lines Agora.Execution.ToolDetails
-804	lines Agora.Execution.ToolLabels
-1772	lines Agora.Execution.WebBrowserSession
-6072	lines Agora.Storage.SqliteConversationStore
-7016	lines AgoraDesktop.MainWindow
-1110	lines AgoraDesktop.MarkdownView
+30	fields Agora.Execution.DesktopRuntime
+13	fields Agora.Storage.SqliteConversationStore
+112	fields AgoraDesktop.MainWindow
+972	lines Agora.Execution.ConversationRuntime
+4056	lines Agora.Execution.DesktopRuntime
+4471	lines Agora.Storage.SqliteConversationStore
+6207	lines AgoraDesktop.MainWindow
 58	methods Agora.Execution.ConversationRuntime
-353	methods Agora.Execution.DesktopRuntime
-38	methods Agora.Execution.ToolDetails
-38	methods Agora.Execution.ToolLabels
-81	methods Agora.Execution.WebBrowserSession
-286	methods Agora.Storage.SqliteConversationStore
-311	methods AgoraDesktop.MainWindow
-43	methods AgoraDesktop.MarkdownView
+305	methods Agora.Execution.DesktopRuntime
+238	methods Agora.Storage.SqliteConversationStore
+306	methods AgoraDesktop.MainWindow
 3	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.Admission.cs
-2	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.Archive.cs
 4	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.Execution.cs
+2	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.cs
 1	other-part-write Agora.Execution.DesktopRuntime DesktopRuntime.cs
-1	other-part-write Agora.Execution.McpClient McpClient.Legacy.cs
-2	other-part-write Agora.Execution.McpClient McpClient.Stdio.cs
-2	other-part-write Agora.Execution.Sync.PeerSyncService PeerSyncService.cs
-3	other-part-write Agora.Execution.WebBrowserSession WebBrowserSession.cs
-3	other-part-write Agora.Execution.WebUiService WebUiRoutes.cs
 1	other-part-write Agora.Storage.SqliteConversationStore SqliteConversationStore.cs
-1	other-part-write AgoraDesktop.AttachmentViewer AttachmentViewer.Gallery.cs
-2	other-part-write AgoraDesktop.MainWindow MainWindow.Context.cs
-1	other-part-write AgoraDesktop.MainWindow MainWindow.Drawer.cs
+2	other-part-write AgoraDesktop.MainWindow MainWindow.MaterialDialogs.cs
+2	other-part-write AgoraDesktop.MainWindow MainWindow.PageActions.cs
 1	other-part-write AgoraDesktop.MainWindow MainWindow.Shell.cs
-2	other-part-write AgoraDesktop.MainWindow MainWindow.SystemPromptSelector.cs
 9	other-part-write AgoraDesktop.MainWindow MainWindow.axaml.cs
-1	other-part-write AgoraDesktop.MarkdownView MarkdownView.Images.cs
-1	other-part-write AgoraDesktop.MarkdownView MarkdownView.cs
 17	public Agora.Execution.ConversationRuntime
 246	public Agora.Execution.DesktopRuntime
-1	public Agora.Execution.ToolDetails
-10	public Agora.Execution.ToolLabels
-0	public Agora.Execution.WebBrowserSession
 111	public Agora.Storage.SqliteConversationStore
 2	public AgoraDesktop.MainWindow
-7	public AgoraDesktop.MarkdownView
 2	runtime-subscription AgoraDesktop.MainWindow MainWindow.Loop.cs
 2	runtime-subscription AgoraDesktop.MainWindow MainWindow.axaml.cs

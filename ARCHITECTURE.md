@@ -27,12 +27,14 @@ the lower four projects. UI tests reference the native client.
 
 | Scope | Owner and lifetime | Boundary |
 | --- | --- | --- |
-| Process | DesktopRuntime assembles the host, stores, services and adapters | Expose feature capabilities to callers. New state machines have their own types. Do not add feature parts to DesktopRuntime. |
+| Process | [DesktopRuntime](development/runtime-boundaries.md) assembles the host, stores, services and adapters | Expose feature capabilities to callers. New state machines have their own types. Do not add feature parts to DesktopRuntime. |
 | Conversation | RuntimeHost and ConversationRuntime serialize commands by identity | The reducer decides legal transitions and effects. Late results must match the current owner, Run, pass and effect. |
-| Persistence | SqliteConversationStore owns graph transactions | Admission, checkpoints, terminal writes and recovery have separate preconditions. [Footprint reports](development/storage-presentation.md) use a separate reader. |
+| Provider | [Configuration, context and provider passes](development/provider-boundaries.md) | Compile history and retained IDs from the same budget. The client classifies transport failure. The worker restores attempt state before retry. |
+| Persistence | [SqliteConversationStore](development/storage-boundaries.md) owns graph transactions | Admission, checkpoints, terminal writes and recovery have separate preconditions. [Footprint reports](development/storage-presentation.md) use a separate reader. |
 | Visit | ChatPresentation, ComposerSession and [ContextPresentation](development/context-presentation.md) | A change of selection invalidates the old projection. Draft identity and the running conversation have distinct lifetimes. |
 | Window | MainWindow attaches controls, coordinates navigation and disposes subscriptions | Keep focus, layout and animation local. Delegate state calculation, asynchronous work and writes to a presentation or command owner. |
-| External client | WebUI and Filo session adapters | Translate requests and revalidate access and graph revision. An open sheet, visible action or previous grant cannot authorize a later mutation. |
+| Browser | [WebBrowserSession](development/browser-boundaries.md) owns one authenticated socket and its bounded inbox | Serialize navigation, invalidations, commands and publication. Search workers return results to this actor. Keep attachment identities tied to successful delivery. |
+| Remote | Filo session adapters | Translate requests and revalidate access and graph revision. An open sheet, visible action or previous grant cannot authorize a later mutation. |
 | Scheduled work | Automation workspace and execution services | A trigger enters the existing execution and persistence boundaries. A missing model cannot silently select a different target. |
 
 ## Trace a request
@@ -40,17 +42,38 @@ the lower four projects. UI tests reference the native client.
 1. Freeze the selected draft and attachments. Resolve configuration outside
    the UI thread. Reject stale ownership before submission. See [chat and queue](development/desktop-parity.md#chat-ownership-and-submission).
 2. Admit a direct request or retain busy guidance. Acceptance and final
-   settlement are separate observations. A queue row has its own identity.
+   settlement are separate observations. [Queue admission](development/queue-alignment.md)
+   preserves separate FIFO input rows and one model placeholder in a fresh
+   Run. The last retained Send selects the model. Keep all applicable denials.
 3. The [agent loop](development/agent-loop-parity.md) applies ordered effects.
    Keep provider I/O, tool waits and UI callbacks outside transactions. Close
    checkpoint intake before committing the terminal result. Stop targets the
    exact owner. A storage retry cannot execute the provider again.
+   [Provider replay](development/retry-alignment.md) stays in the same pass.
+   Publish the pre-attempt snapshot before waiting and keep prior committed
+   tool rounds. Never execute a provisional tool batch.
 4. Project the selected branch back to views. Context and retained IDs publish
    together for the same visit. [Compact commands](development/compact-commands.md)
    recheck marker identity, selection and remote grants at mutation time.
-5. On restart, recover orphaned work without replaying tools. See the
-   [open differences](development/agent-loop-parity.md#open-differences) before
-   assuming identical timing across clients.
+5. Leave orphaned conversations dormant at startup. At [explicit open](development/open-recovery.md)
+   `RuntimeHost.RecoverOpenedFamilyAsync` checks the selected owner first and
+   then eligible direct children. `ConversationRecovery.Validate` borrows the
+   writer gate and rechecks ownership inside each transaction. Native selection,
+   WebUI open and the first Remote page use this boundary. Older pages do
+   not trigger another repair. Preserve receipts and never replay delivery.
+
+Compare the three [Android reference cases](development/agent-loop-parity.md#alignment-with-android)
+using the [implementation routes](development/interfaces.md#shared-runtime-contracts).
+
+## Browser ownership
+
+Embed the shared Android assets. The [browser contract](development/browser-boundaries.md)
+separates socket ownership from projection, search, message details and upload
+handling. For [existing-chat sync](development/webui-chat-sync.md), `WebChatSync`
+binds one offer to the socket, current view, drawer target, pair and grant.
+Peer admission revalidates the target. Only the confirmed state is returned.
+New Chat keeps a separate policy. Use [long-trace cases](development/webui-long-traces.md)
+to check browser rendering independently of transport and server construction.
 
 ## How to extend and verify
 
@@ -58,8 +81,13 @@ the lower four projects. UI tests reference the native client.
   and [UI components](development/ui-components.md). A native control can
   follow WebUI design while remaining an Avalonia implementation. Preserve
   actual WebUI, Web Search and protocol names.
+- The chat shell delegates mounted row lifetime to MountedMessages, tool sections
+  to ToolDetailPanel and native Markdown publication to MarkdownView. Preserve the
+  [streaming and selection rules](development/avalonia-long-traces.md). The embedded
+  browser uses the same [trace renderer](development/webui-long-traces.md) as Android.
 - New handwritten partial declarations require a concrete shared generated
-  type and review. Follow [partial classes](development/README.md#partial-classes).
+  type and review. Follow [partial classes](development/README.md#partial-classes)
+  and the [retirement guide](development/partial-retirement.md).
   The [aggregate budgets](development/Architecture/limits.tsv) and
   [declaration inventory](development/Architecture/declarations.tsv) describe
   existing debt. Reduce both as responsibilities move out.
@@ -71,4 +99,5 @@ the lower four projects. UI tests reference the native client.
   [engineering checks](development/README.md#engineering-checks). Apply the
   [parity matrix](development/cross-client-parity.md) and record both
   [closeout results](development/operations.md#required-closeout-for-every-task).
-  The isolated UI fixture leaves the installed application and its profile alone.
+  [UI scenarios](development/ui-test-boundaries.md) own setup and disposal
+  for each isolated window. Keep the installed application and profile untouched.

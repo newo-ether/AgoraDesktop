@@ -21,6 +21,15 @@ the maintained contract. Run `./development/verify-docs.ps1` from the root.
 
 ## Choose a feature contract
 
+| Change | First read | Where to check |
+| --- | --- | --- |
+| Process services, permissions or lifecycle | [Runtime composition](runtime-boundaries.md) | [Architecture owners](../ARCHITECTURE.md#who-owns-a-change) |
+| Send while busy, Stop or queued handoff | [Queue admission](queue-alignment.md) | [Shared runtime contracts](interfaces.md#shared-runtime-contracts) |
+| Request assembly, provider output or replay | [Provider boundaries](provider-boundaries.md) and [partial-output retry](retry-alignment.md) | [Android reference cases](agent-loop-parity.md#alignment-with-android) |
+| Conversation open, schema, graph or sync write | [Explicit-open recovery](open-recovery.md) and [storage boundaries](storage-boundaries.md) | [Storage and external interfaces](interfaces.md#storage-and-external-boundaries) |
+| Browser command, history or interaction | [Socket and projection owners](browser-boundaries.md), [existing-chat sync](webui-chat-sync.md) and [long traces](webui-long-traces.md) | [WebUI synchronization](desktop-parity.md#webui-synchronization) |
+| Type extraction, window scenario or test fixture | [Partial retirement](partial-retirement.md) and [test ownership](ui-test-boundaries.md) | [Engineering checks](#engineering-checks) |
+
 - [Compact actions](compact-commands.md), [live context](context-presentation.md)
   and [storage reports](storage-presentation.md) show command, presentation and
   storage boundaries with acceptance cases.
@@ -30,8 +39,6 @@ the maintained contract. Run `./development/verify-docs.ps1` from the root.
   [library replication](sync-libraries.md) and [transport](e2e-transport.md)
   define the shared data boundaries. Treat implementation plans as supporting
   material. Verify current behavior before relying on an older example.
-
-
 - [Chat, presentation and remote controls](desktop-parity.md#chat-ownership-and-submission)
   covers selection lifetimes, durable queue handoff and native context projection.
   The window composes feature controllers and owns their navigation lifetime.
@@ -53,6 +60,11 @@ code-behind or a source generator. State that requirement in review for each
 new partial type or additional hand-written part. Generated members justify
 the code-behind declaration only. File length, feature grouping and convenient
 access to private fields do not justify another part.
+
+Use the [retirement guide](partial-retirement.md) for existing splits and
+[test boundaries](ui-test-boundaries.md) for fixtures. Isolate a policy or
+operation with explicit inputs. Consolidate a small, coherent type in one
+declaration when initialization order and public signatures can be preserved.
 
 For existing types such as `MainWindow`, `DesktopRuntime` and
 `SqliteConversationStore`, keep fixes with the responsible code. Give new
@@ -200,7 +212,7 @@ file, line 801 and total line count.
 | Attachments or drafts | [Media draft](native-integration.md#native-media-draft-integration) |
 | Backup destination or retention | [Backup defaults](native-integration.md#desktop-backup-default) |
 | Preferences and editing | [Desktop settings](desktop-settings.md) and [reference choices](native-integration.md#desktop-settings-reference-exception) |
-| Markdown or provider import | [Math and providers](native-integration.md#desktop-mathematics-and-imported-providers) |
+| Markdown or provider import | [Math and providers](native-integration.md#desktop-mathematics-and-imported-providers) and [long native messages](avalonia-long-traces.md) |
 | Tool transport | [Stdio MCP](native-integration.md#stdio-mcp-transport) |
 | Platform-specific UI | [Desktop adaptation](native-integration.md#desktop-adaptation-approved-2026-12-09) |
 | Model choice, Remote or automation | [Defaults and scheduling](native-integration.md#model-defaults-remote-and-scheduled-tasks-2026-12-29) |
