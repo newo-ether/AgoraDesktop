@@ -220,7 +220,7 @@ public partial class MainWindow
                 () =>
                 {
                     _viewport.Synchronize(restoringAnchor: false);
-                    ApplyContextRollout(_retainedContextIds);
+                    ApplyContextRollout();
                 },
                 error => Notice(UiText.Detail(UiText.Get("Could not read conversation"), error.GetType().Name)));
             return;
@@ -263,7 +263,7 @@ public partial class MainWindow
         }
         _viewport.Layout.PresentWindow(indices, _branchVisual?.Outgoing);
         if (!viewportOnly) _viewport.Synchronize(pageAnchor != null);
-        ApplyContextRollout(_retainedContextIds);
+        ApplyContextRollout();
         if (viewportOnly)
         {
             if (_threadSearch != null) PaintThreadSearch();

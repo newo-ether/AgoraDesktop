@@ -20,7 +20,13 @@ public sealed class TestApplication : Application
     [STAThread]
     public static int Main()
     {
-        // This group does not start Avalonia, a host, or a production activation channel.
+        // These groups do not start Avalonia, a host, or a production activation channel.
+        bool contextOnly = Environment.GetCommandLineArgs().Contains("--context-presentation");
+        if (contextOnly || Environment.GetCommandLineArgs().Length == 1)
+        {
+            ContextPresentationTests.RunAsync().GetAwaiter().GetResult();
+            if (contextOnly) return 0;
+        }
         bool instanceOnly = Environment.GetCommandLineArgs().Contains("--instance-lifetime");
         if (instanceOnly || Environment.GetCommandLineArgs().Length == 1)
         {

@@ -319,6 +319,7 @@ public partial class MainWindow
 
     private void DetachRuntimeObservers()
     {
+        _context.Dispose();
         ComposerHost.Dispose();
         QueueHost.Disconnect();
         _threadSearch?.Dispose();

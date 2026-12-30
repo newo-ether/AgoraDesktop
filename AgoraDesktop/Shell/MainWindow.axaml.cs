@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly ProviderSettingsSession _providerSession;
     private readonly System.Threading.Tasks.Task _providerRestore;
     private readonly ChatPresentation _presentation;
+    private readonly ContextPresentation _context;
     private DurableGraphSnapshot? _graph => _path?.Graph;
     private string _conversationId = Guid.NewGuid().ToString("N");
     private bool _drawerOpen = true;
@@ -40,6 +41,8 @@ public partial class MainWindow : Window
     public MainWindow(DesktopRuntime runtime)
     {
         _runtime = runtime;
+        _context = new(runtime.EstimateContextAsync, runtime.ReadContextOptions,
+            runtime.RetainedContextMessageIdsAsync, ApplyContextUsage);
         runtime.InitializeDefaultSystemPrompt();
         UiText.Initialize(runtime);
         InitializeComponent();
@@ -273,6 +276,7 @@ public partial class MainWindow : Window
         _path = null;
         _graphCosts = null;
         _selectionEpoch++;
+        _context.Select(_conversationId);
         _presentation.Select(_conversationId);
         _presentation.Resume();
         StopVoiceSession();

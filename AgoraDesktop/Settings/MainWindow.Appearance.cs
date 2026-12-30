@@ -35,7 +35,7 @@ public partial class MainWindow
             var flags = _messageRowFlags.TryGetValue(cached.Row.Id, out var stored) ? stored : (Continuation: false, TurnTail: true);
             cached.Control.Child = null; cached.Control.Child = MessageRow(cached.Row, flags.Continuation, flags.TurnTail);
         }
-        PaintThreadSearch(); ApplyContextRollout(_retainedContextIds);
+        PaintThreadSearch(); ApplyContextRollout();
     }
 
     private void ApplyPalette()

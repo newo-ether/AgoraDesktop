@@ -30,8 +30,8 @@ public partial class MainWindow
         AutomationProperties.SetName(ExpandComposer, Get("Expand composer"));
         AutomationProperties.SetName(AttachButton, Get("Attach File"));
         AutomationProperties.SetName(ModelButton, Get("Select Model"));
-        AutomationProperties.SetName(ContextButton, _contextUsage == null
-            ? Get("Context") : UiText.Detail(Get("Context"), UiText.ContextLabel(_contextUsage)));
+        AutomationProperties.SetName(ContextButton, _context.Usage is { } usage
+            ? UiText.Detail(Get("Context"), UiText.ContextLabel(usage)) : Get("Context"));
         AutomationProperties.SetName(SendButton, Get(ComposerHost.SendAction));
         AutomationProperties.SetName(ToolsButton, Get("Tools"));
         AutomationProperties.SetName(VoiceMic, Get("Voice input"));
