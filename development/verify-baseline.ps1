@@ -14,6 +14,10 @@ try {
         $android = (Resolve-Path -LiteralPath $AndroidRoot).Path
         $env:AGORA_ANDROID_WEBUI = (Resolve-Path -LiteralPath (Join-Path $android 'app/src/main/assets/webui')).Path
         & ./development/verify-provider-cases.ps1 -AndroidRoot $android
+        $androidTrace = Join-Path $android 'core/model/src/test/resources/stop-traces-v1.txt'
+        if ((Get-FileHash $androidTrace).Hash -ne (Get-FileHash ./development/stop-traces-v1.txt).Hash) {
+            throw 'Stop transition fixtures differ.'
+        }
     }
     Invoke-VerifiedDotnet restore AgoraDesktop.slnx
     Invoke-VerifiedDotnet run --project development/Architecture -c Release

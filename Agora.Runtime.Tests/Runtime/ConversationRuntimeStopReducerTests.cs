@@ -6,6 +6,47 @@ namespace Agora.Runtime.Tests;
 
 public sealed class ConversationRuntimeStopReducerTests
 {
+    [Fact]
+    public void SharedStopTraces()
+    {
+        using var reader = new StreamReader(GetType().Assembly.GetManifestResourceStream("stop-traces-v1.txt")!);
+        var traces = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.NotEmpty(traces);
+        foreach (var trace in traces)
+        {
+            var identity = Identity();
+            RunState state = BeginStop(identity);
+            foreach (var step in trace.Split(' '))
+            {
+                var parts = step.Split(':');
+                ConversationCommand command = parts[0] switch
+                {
+                    "execution" => new ConversationCommand.CoroutineSettled(identity),
+                    "commit" or "failed" => new ConversationCommand.PersistenceSettled(Effect(identity), parts[0] == "commit"),
+                    "stale" => new ConversationCommand.PersistenceSettled(Effect(identity, "old"), true),
+                    _ => throw new InvalidDataException(step)
+                };
+                if (parts[1] is "stale" or "duplicate")
+                {
+                    AssertRejected(state, command, parts[1] == "stale" ? CommandRejection.StaleIdentity : CommandRejection.DuplicateResult);
+                    continue;
+                }
+                var result = ConversationRuntimeReducer.Reduce(state, command);
+                Assert.True(result.Accepted, step);
+                switch (parts[1])
+                {
+                    case "wait": Assert.Empty(result.Effects); break;
+                    case "failure": Assert.Equal(new RunEffect.StopPersistenceFailed(Effect(identity)), Assert.Single(result.Effects)); break;
+                    case "release": AssertReleased(result, identity, SlotReleaseReason.StopBarriersSettled); break;
+                    default: throw new InvalidDataException(step);
+                }
+                state = result.NewState;
+                if (parts[1] != "release") Assert.IsType<RunState.Stopping>(state);
+            }
+            Assert.Equal(new RunState.Idle(identity.ConversationId), state);
+        }
+    }
+
     // Ported Stop and pre-bind admission cases call the production transition owner directly.
     [Fact]
     public void StopEmitsCancellationBeforeTheExactPersistenceEffect()
