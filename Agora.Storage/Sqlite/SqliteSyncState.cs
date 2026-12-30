@@ -183,4 +183,58 @@ public sealed partial class SqliteConversationStore
             return result;
         }
     }
+
+    private volatile NewChatPolicy newChatPolicy = new(null, null, false, false);
+    public NewChatPolicy NewChatSync => newChatPolicy;
+    public event Action? NewChatPolicyChanged;
+
+    public void ConfigureNewChatSync(NewChatPolicy policy)
+    {
+        if (policy.Pair != null) CheckSyncId(policy.Pair);
+        lock (gate)
+        {
+            if (newChatPolicy == policy) return;
+            newChatPolicy = policy;
+        }
+        NewChatPolicyChanged?.Invoke();
+    }
+
+    // Only ordinary composer owners participate. Imported, scheduled and agent-created
+    // roots cannot inherit a foreground user's sharing preference.
+    public static bool IsNewChatDraft(string owner) => owner == "new-chat" ||
+        owner.Length == 74 && owner.StartsWith("web-", StringComparison.Ordinal) &&
+        owner.EndsWith("-draft", StringComparison.Ordinal) && owner.AsSpan(4, 64).IndexOfAnyExcept("0123456789ABCDEF") < 0;
+
+    public ComposerDraft ChooseNewChatSync(string owner, string pair, long? epoch = null, CancellationToken token = default)
+    {
+        if (!IsNewChatDraft(owner)) throw new ArgumentException("Expected a new chat draft.");
+        return UpdateComposerDraft(owner, draft =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (epoch != null && epoch != CaptureDraftEpoch(owner) || !newChatPolicy.Allows(pair))
+                throw new SyncScopeChangedException();
+            return draft with { SyncPair = pair, ExplicitSyncChoice = true };
+        });
+    }
+
+    public string? ActiveSyncRoot(string pair, string id)
+    {
+        lock (gate)
+        {
+            using var tx = connection.BeginTransaction(deferred: true);
+            using var cmd = Command(tx, "SELECT root FROM sync_roots WHERE pair=$pair AND conversation_id=$id AND conversation_id NOT IN sync_hidden",
+                ("$pair", pair), ("$id", id));
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
+    private void AdmitNewChatScope(SqliteTransaction tx, string conversationId, DraftConsumption consumption)
+    {
+        if (!IsNewChatDraft(consumption.Owner)) return;
+        var draft = ReadComposerDraft(tx, consumption.Owner);
+        var pair = consumption.SyncPair ?? "";
+        if (!newChatPolicy.Allows(pair) || (draft.SyncPair ?? "") != pair)
+            throw new SyncScopeChangedException();
+        if (pair.Length > 0) GrantNewSync(tx, newChatPolicy.Pair!, conversationId);
+    }
 }
