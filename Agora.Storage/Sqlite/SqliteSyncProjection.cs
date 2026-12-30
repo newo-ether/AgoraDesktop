@@ -4,13 +4,13 @@ using Microsoft.Data.Sqlite;
 
 namespace Agora.Storage;
 
-public sealed partial class SqliteConversationStore
+internal sealed class SyncProjectionCache
 {
     // The cache holds only immutable, validated projections. Its tickets live on this
     // connection, in the same transaction as edits. A rollback restores the old ticket,
     // never a match for a speculative projection. A second writer invalidates all tickets.
-    private sealed record ProjectedRow(string Local, SyncMessage Row, string? Plan, FileSlot[] Files);
-    private sealed record FileSlot(string Path, string Reference);
+    internal sealed record ProjectedRow(string Local, SyncMessage Row, string? Plan, FileSlot[] Files);
+    internal sealed record FileSlot(string Path, string Reference);
     private sealed record ProjectedRun(long Ticket, ProjectedRow[] Rows, long Weight);
 
     private readonly Dictionary<string, ProjectedRun> projectedRuns = new();
@@ -67,18 +67,28 @@ public sealed partial class SqliteConversationStore
         projectionVersion = version;
     }
 
-    private sealed class ReusableRows
+    internal sealed class ReusableRows
     {
-        public readonly List<ProjectedRow> Rows = [];
-        public readonly List<string> Runs = [];
+        internal IReadOnlyList<ProjectedRow> Rows { get; }
+        internal IReadOnlyList<string> Runs { get; }
+
+        internal ReusableRows() : this([], []) { }
+
+        internal ReusableRows(IReadOnlyList<ProjectedRow> rows, IReadOnlyList<string> runs)
+        {
+            Rows = rows;
+            Runs = runs;
+        }
+
         public string Missing(IEnumerable<StoredRun> runs) =>
             JsonSerializer.Serialize(runs.Select(r => r.Id).Except(Runs));
     }
 
-    private ReusableRows Reuse(SqliteTransaction tx, string root, string owner)
+    internal ReusableRows Reuse(SqliteTransaction tx, string root, string owner)
     {
         EnsureProjectionIndex(tx);
-        var result = new ReusableRows();
+        var rows = new List<ProjectedRow>();
+        var runs = new List<string>();
         using var cmd = Command(tx, "SELECT id,ticket FROM verified_runs WHERE root=$r AND owner=$id",
             ("$r", root), ("$id", owner));
         using var reader = cmd.ExecuteReader();
@@ -86,13 +96,13 @@ public sealed partial class SqliteConversationStore
         {
             string id = reader.GetString(0);
             if (!projectedRuns.TryGetValue(id, out var value) || value.Ticket != reader.GetInt64(1)) continue;
-            result.Runs.Add(id);
-            result.Rows.AddRange(value.Rows);
+            runs.Add(id);
+            rows.AddRange(value.Rows);
         }
-        return result;
+        return new(rows, runs);
     }
 
-    private void RememberProjections(SqliteTransaction tx, string root, string owner,
+    internal void RememberProjections(SqliteTransaction tx, string root, string owner,
         List<ProjectedRow> added, Dictionary<(int Kind, string Local), string> portable, HashSet<string> external)
     {
         if (added.Count == 0) return;
@@ -120,5 +130,26 @@ public sealed partial class SqliteConversationStore
             projectedRuns[id] = new(ticket, rows, weight);
             projectionBytes += weight;
         }
+    }
+
+    private static SqliteCommand Command(SqliteTransaction tx, string sql, params (string Name, object Value)[] values)
+    {
+        var command = tx.Connection!.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = sql;
+        foreach (var (name, value) in values) command.Parameters.AddWithValue(name, value);
+        return command;
+    }
+
+    private static long ScalarLong(SqliteTransaction tx, string sql)
+    {
+        using var command = Command(tx, sql);
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static void Execute(SqliteTransaction tx, string sql, params (string Name, object Value)[] values)
+    {
+        using var command = Command(tx, sql, values);
+        command.ExecuteNonQuery();
     }
 }

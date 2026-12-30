@@ -1,3 +1,6 @@
+using static Agora.Storage.SyncWireFacts;
+using static Agora.Storage.SyncMetadata;
+using static Agora.Storage.SyncHistoryPolicy;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 
@@ -187,11 +190,11 @@ public sealed partial class SqliteConversationStore
                 row.RunSequence, row.Role, row.Status, row.Timestamp, row.ModelName, row.ConsumedAtPass,
                 new JsonObjectPayload(payload.ToJsonString())));
         }
-        CopySelection("run_selections", runIds);
-        CopySelection("message_selections", messageIds);
+        CopySelection(SelectionKind.Run, runIds);
+        CopySelection(SelectionKind.Message, messageIds);
         return id;
 
-        void CopySelection(string table, Dictionary<string, string> ids)
+        void CopySelection(SelectionKind table, Dictionary<string, string> ids)
         {
             foreach (var edge in ReadSelections(tx, table, source))
                 if (ids.TryGetValue(edge.ChildId, out var child) && (edge.ParentId == null || ids.ContainsKey(edge.ParentId)))

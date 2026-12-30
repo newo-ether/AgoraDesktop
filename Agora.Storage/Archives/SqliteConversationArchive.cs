@@ -51,8 +51,8 @@ public sealed partial class SqliteConversationStore
                     }
                     var row = NativeGraphCodec.Conversation(restored);
                     InsertConversation(transaction, row);
-                    foreach (var edge in NativeGraphCodec.Selections(value, "selectedBranchesJson")) WriteSelection(transaction, "message_selections", row.Id, edge);
-                    foreach (var edge in NativeGraphCodec.Selections(value, "selectedRunBranchesJson")) WriteSelection(transaction, "run_selections", row.Id, edge);
+                    foreach (var edge in NativeGraphCodec.Selections(value, "selectedBranchesJson")) WriteSelection(transaction, SelectionKind.Message, row.Id, edge);
+                    foreach (var edge in NativeGraphCodec.Selections(value, "selectedRunBranchesJson")) WriteSelection(transaction, SelectionKind.Run, row.Id, edge);
                 }
                 else if (kind == "runs") InsertRun(transaction, NativeGraphCodec.Run(value));
             var legacy = new HashSet<string>(StringComparer.Ordinal);
@@ -179,8 +179,8 @@ public sealed partial class SqliteConversationStore
             using var transaction = connection.BeginTransaction(deferred: true);
             var conversation = ReadConversation(transaction, conversationId) ?? throw new InvalidOperationException("Conversation disappeared from export snapshot.");
             writer.WriteStartObject(); writer.WritePropertyName("conversations"); writer.WriteStartArray();
-            var payload = NativeGraphCodec.ExportConversation(conversation, ReadSelections(transaction, "message_selections", conversationId),
-                ReadSelections(transaction, "run_selections", conversationId));
+            var payload = NativeGraphCodec.ExportConversation(conversation, ReadSelections(transaction, SelectionKind.Message, conversationId),
+                ReadSelections(transaction, SelectionKind.Run, conversationId));
             payload.Remove("agoraDesktopArchivedLoops"); (media?.Rewrite(payload) ?? payload).WriteTo(writer); writer.WriteEndArray();
             writer.WritePropertyName("runs"); writer.WriteStartArray();
             foreach (var row in ReadRuns(transaction, conversationId)) { token.ThrowIfCancellationRequested(); NativeGraphCodec.ExportRun(row).WriteTo(writer); }
@@ -200,6 +200,24 @@ public sealed partial class SqliteConversationStore
             if (conversation.Payload.Element.TryGetProperty("agoraDesktopArchivedLoops", out var loops))
                 foreach (var row in loops.EnumerateArray()) row.WriteTo(writer);
             writer.WriteEndArray(); writer.WriteEndObject(); transaction.Commit();
+        }
+    }
+
+    public void SetArchivedLoops(IReadOnlyList<JsonElement> loops)
+    {
+        lock (gate)
+        {
+            var conversations = ReadConversations();
+            var byConversation = loops.GroupBy(loop => NativeGraphCodec.Required(loop, "conversationId"), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.ToArray());
+            using var transaction = connection.BeginTransaction();
+            foreach (var conversation in conversations)
+            {
+                var payload = JsonNode.Parse(conversation.Payload.Json)!.AsObject();
+                if (byConversation.TryGetValue(conversation.Id, out var rows)) payload["agoraDesktopArchivedLoops"] = JsonSerializer.SerializeToNode(rows);
+                else payload.Remove("agoraDesktopArchivedLoops");
+                Execute(transaction, "UPDATE conversations SET payload=$payload WHERE id=$id", ("$payload", payload.ToJsonString()), ("$id", conversation.Id));
+            }
+            transaction.Commit();
         }
     }
 }

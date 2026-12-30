@@ -1,3 +1,5 @@
+using static Agora.Storage.SyncWireFacts;
+using static Agora.Storage.SyncMessageDetails;
 using Agora.Runtime.Sync;
 using Microsoft.Data.Sqlite;
 using System.Text.Json.Nodes;

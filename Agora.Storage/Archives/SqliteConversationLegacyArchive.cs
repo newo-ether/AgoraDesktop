@@ -63,7 +63,7 @@ public sealed partial class SqliteConversationStore
                     0, start, end, endedAt: end, endReason: failed ? RunEndReason.ProviderError : interrupted ? RunEndReason.ProcessRecovered : RunEndReason.ModelCompleted,
                     payload: new JsonObjectPayload("{\"legacyAmbiguous\":" + (ambiguous ? "true" : "false") + "}")));
             }
-            var selections = ReadSelections(transaction, "message_selections", conversation);
+            var selections = ReadSelections(transaction, SelectionKind.Message, conversation);
             LegacyArchiveMessage? Choose(IEnumerable<LegacyArchiveMessage> source, string? parent)
             {
                 var candidates = source.Order(order).ToArray();
@@ -74,7 +74,7 @@ public sealed partial class SqliteConversationStore
             }
             Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c", ("$c", conversation));
             if (Choose(messages.Values.Where(row => row.Parent is null), null) is { } root)
-                WriteSelection(transaction, "run_selections", conversation, new(null, assignments[root.Id]));
+                WriteSelection(transaction, SelectionKind.Run, conversation, new(null, assignments[root.Id]));
             foreach (var (run, boundary) in boundaries)
             {
                 if (boundary is null) continue;
@@ -82,7 +82,7 @@ public sealed partial class SqliteConversationStore
                 while (Choose(children[cursor], cursor) is { } child)
                 {
                     string next = assignments[child.Id];
-                    if (next != run) { WriteSelection(transaction, "run_selections", conversation, new(run, next)); break; }
+                    if (next != run) { WriteSelection(transaction, SelectionKind.Run, conversation, new(run, next)); break; }
                     cursor = child.Id;
                 }
             }

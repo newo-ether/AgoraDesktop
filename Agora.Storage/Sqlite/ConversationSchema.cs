@@ -1,0 +1,244 @@
+using Microsoft.Data.Sqlite;
+
+namespace Agora.Storage;
+
+// This is the only point at which a database can be created or upgraded.
+internal static class ConversationSchema
+{
+    private const int SchemaVersion = 10;
+    private static readonly string[] Schema =
+    [
+        """
+        CREATE TABLE conversations (
+            id TEXT PRIMARY KEY NOT NULL CHECK(length(trim(id))>0), title TEXT NOT NULL, model_id TEXT,
+            last_updated INTEGER NOT NULL, data_changed_at INTEGER NOT NULL, unread INTEGER NOT NULL CHECK(unread IN (0,1)),
+            payload TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload)='object'))
+        """,
+        """
+        CREATE TABLE runs (
+            id TEXT PRIMARY KEY NOT NULL CHECK(length(trim(id))>0), conversation_id TEXT NOT NULL,
+            parent_run_id TEXT, status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 4),
+            current_pass INTEGER NOT NULL CHECK(current_pass>=0), started_at INTEGER NOT NULL,
+            checkpoint_at INTEGER NOT NULL, stop_at INTEGER, ended_at INTEGER, end_reason INTEGER CHECK(end_reason BETWEEN 0 AND 3),
+            active_slot INTEGER CHECK(active_slot=1), payload TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload)='object'),
+            UNIQUE(conversation_id,id), UNIQUE(conversation_id,active_slot),
+            CHECK((status IN (0,1) AND active_slot IS NOT NULL AND ended_at IS NULL AND end_reason IS NULL)
+                OR (status IN (2,3,4) AND active_slot IS NULL AND ended_at IS NOT NULL AND end_reason IS NOT NULL)),
+            CHECK(status<>1 OR stop_at IS NOT NULL), CHECK(parent_run_id IS NULL OR parent_run_id<>id),
+            FOREIGN KEY(conversation_id) REFERENCES conversations(id),
+            FOREIGN KEY(conversation_id,parent_run_id) REFERENCES runs(conversation_id,id) DEFERRABLE INITIALLY DEFERRED)
+        """,
+        """
+        CREATE TABLE messages (
+            id TEXT PRIMARY KEY NOT NULL CHECK(length(trim(id))>0), conversation_id TEXT NOT NULL, parent_id TEXT,
+            run_id TEXT NOT NULL, run_sequence INTEGER NOT NULL CHECK(run_sequence>=0), consumed_at_pass INTEGER,
+            role INTEGER NOT NULL CHECK(role BETWEEN 0 AND 2), status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 6),
+            timestamp INTEGER NOT NULL, model_name TEXT, payload TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload)='object'),
+            UNIQUE(conversation_id,id), UNIQUE(run_id,run_sequence), CHECK(parent_id IS NULL OR parent_id<>id),
+            CHECK(consumed_at_pass IS NULL OR (consumed_at_pass>=0 AND role=0)),
+            FOREIGN KEY(conversation_id,run_id) REFERENCES runs(conversation_id,id),
+            FOREIGN KEY(conversation_id,parent_id) REFERENCES messages(conversation_id,id) DEFERRABLE INITIALLY DEFERRED)
+        """,
+        """
+        CREATE TABLE message_selections (
+            conversation_id TEXT NOT NULL, parent_id TEXT, child_id TEXT NOT NULL,
+            FOREIGN KEY(conversation_id) REFERENCES conversations(id),
+            FOREIGN KEY(conversation_id,child_id) REFERENCES messages(conversation_id,id),
+            FOREIGN KEY(conversation_id,parent_id) REFERENCES messages(conversation_id,id))
+        """,
+        """
+        CREATE UNIQUE INDEX message_selection_parent ON message_selections(conversation_id,ifnull(parent_id,''))
+        """,
+        """
+        CREATE TABLE run_selections (
+            conversation_id TEXT NOT NULL, parent_id TEXT, child_id TEXT NOT NULL,
+            FOREIGN KEY(conversation_id) REFERENCES conversations(id),
+            FOREIGN KEY(conversation_id,child_id) REFERENCES runs(conversation_id,id),
+            FOREIGN KEY(conversation_id,parent_id) REFERENCES runs(conversation_id,id))
+        """,
+        """
+        CREATE UNIQUE INDEX run_selection_parent ON run_selections(conversation_id,ifnull(parent_id,''))
+        """,
+        """
+        CREATE TABLE automation_state (
+            id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload)='object'))
+        """,
+        """
+        CREATE TABLE composer_drafts (
+            owner TEXT PRIMARY KEY NOT NULL CHECK(length(trim(owner))>0),
+            payload TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload)='object'))
+        """,
+        """
+        CREATE TABLE sync_roots (
+            root TEXT PRIMARY KEY NOT NULL CHECK(length(root)=64),
+            pair TEXT NOT NULL CHECK(length(pair)=64),
+            conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+            UNIQUE(pair,conversation_id))
+        """,
+        """
+        CREATE TABLE sync_nodes (
+            root TEXT NOT NULL REFERENCES sync_roots(root),
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            kind INTEGER NOT NULL CHECK(kind IN (0,1)),
+            local_id TEXT NOT NULL, portable TEXT NOT NULL UNIQUE CHECK(length(portable)=64),
+            commitment BLOB NOT NULL CHECK(length(commitment)=32),
+            PRIMARY KEY(root,kind,local_id))
+        """,
+        """
+        CREATE TABLE sync_full (
+            root TEXT PRIMARY KEY NOT NULL REFERENCES sync_roots(root))
+        """,
+        """
+        CREATE TABLE sync_details (
+            portable TEXT PRIMARY KEY NOT NULL REFERENCES sync_nodes(portable) ON DELETE CASCADE,
+            wire TEXT NOT NULL CHECK(json_valid(wire) AND json_type(wire)='object'),
+            commitment BLOB NOT NULL CHECK(length(commitment)=32))
+        """,
+        """
+        CREATE TABLE sync_states (
+            root TEXT PRIMARY KEY NOT NULL REFERENCES sync_roots(root),
+            state TEXT NOT NULL CHECK(json_valid(state) AND json_extract(state,'$.root')=root),
+            paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0,1)),
+            eviction INTEGER NOT NULL DEFAULT 0 CHECK(eviction BETWEEN 0 AND 2),
+            empty INTEGER NOT NULL DEFAULT 0 CHECK(empty IN (0,1)))
+        """,
+        """
+        CREATE TABLE sync_recovery (
+            conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            root TEXT NOT NULL REFERENCES sync_roots(root))
+        """,
+        """
+        CREATE VIEW sync_hidden AS
+            SELECT conversation_id FROM sync_roots JOIN sync_states USING(root)
+            WHERE conversation_id IS NOT NULL AND (eviction<>0 OR empty=1 OR json_extract(state,'$.deleted')>0)
+            UNION ALL SELECT conversation_id FROM sync_recovery
+        """,
+        """
+        CREATE TABLE sync_trash_clock (
+            root TEXT PRIMARY KEY NOT NULL REFERENCES sync_states(root) ON DELETE CASCADE,
+            ticks INTEGER NOT NULL CHECK(ticks>=0),
+            elapsed INTEGER NOT NULL CHECK(elapsed BETWEEN 0 AND 2592000000))
+        """,
+        """
+        CREATE TABLE sync_media (
+            portable TEXT NOT NULL REFERENCES sync_details(portable) ON DELETE CASCADE,
+            hash TEXT NOT NULL CHECK(length(hash)=64 AND hash NOT GLOB '*[^a-f0-9]*'),
+            size INTEGER NOT NULL CHECK(size BETWEEN -1 AND 134217728),
+            PRIMARY KEY(portable,hash))
+        """,
+        """
+        CREATE TABLE sync_prior_facts (
+            portable TEXT PRIMARY KEY NOT NULL REFERENCES sync_nodes(portable) ON DELETE CASCADE,
+            commitment BLOB NOT NULL CHECK(length(commitment)=32))
+        """,
+        """
+        CREATE TABLE sync_members (
+            root TEXT NOT NULL REFERENCES sync_roots(root),
+            member TEXT NOT NULL CHECK(length(member)=64),
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            plan TEXT NOT NULL CHECK(json_valid(plan)),
+            PRIMARY KEY(root,member), UNIQUE(root,conversation_id))
+        """
+    ];
+
+    internal static SqliteConnection Open(string databasePath)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
+            ForeignKeys = true, Pooling = false, DefaultTimeout = 5
+        }.ToString());
+        try
+        {
+            connection.Open();
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA user_version";
+                long existing = Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+                if (existing is >= 1 and < SchemaVersion) CreateMigrationBackup(connection, databasePath, existing);
+            }
+            using var transaction = connection.BeginTransaction();
+            long version = ScalarLong(transaction, "PRAGMA user_version");
+            if (version == 0)
+            {
+                if (ScalarLong(transaction, "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") != 0)
+                    throw new InvalidDataException("Unversioned nonempty database is not an Agora storage database.");
+                foreach (var statement in Schema) Execute(transaction, statement);
+                Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
+            }
+            else if (version is >= 1 and < SchemaVersion)
+            {
+                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, 5 => 13, 6 => 16, 7 => 17, 8 => 18, _ => 19 };
+                ValidateSchema(transaction, Schema[..priorCount]);
+                foreach (var statement in Schema[priorCount..]) Execute(transaction, statement);
+                Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
+            }
+            else if (version != SchemaVersion)
+                throw new InvalidDataException("Unsupported Agora storage schema version.");
+            ValidateSchema(transaction, Schema);
+            using (var command = Command(transaction, "PRAGMA quick_check"))
+                if (!Equals(command.ExecuteScalar(), "ok")) throw new InvalidDataException("SQLite integrity check failed.");
+            using (var command = Command(transaction, "PRAGMA foreign_key_check"))
+            using (var reader = command.ExecuteReader())
+                if (reader.Read()) throw new InvalidDataException("SQLite foreign key check failed.");
+            transaction.Commit();
+            // Write-ahead logging keeps every checkpoint commit cheap: the rollback
+            // journal fsync path cost about 20 ms per write on the streaming cadence.
+            // Applied after validation so a rejected file is never rewritten.
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA journal_mode=WAL";
+                command.ExecuteScalar();
+                command.CommandText = "PRAGMA synchronous=NORMAL";
+                command.ExecuteNonQuery();
+            }
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private static void CreateMigrationBackup(SqliteConnection connection, string databasePath, long version)
+    {
+        var backupPath = databasePath + ".v" + version + "-" + Guid.NewGuid().ToString("N") + ".backup.sqlite";
+        using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = backupPath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false
+        }.ToString());
+        backup.Open();
+        connection.BackupDatabase(backup);
+    }
+
+    private static void ValidateSchema(SqliteTransaction transaction, IEnumerable<string> expected)
+    {
+        var actual = new List<string>();
+        using (var command = Command(transaction, "SELECT sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY sql"))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read()) actual.Add(reader.GetString(0));
+        if (!actual.Order(StringComparer.Ordinal).SequenceEqual(expected.Order(StringComparer.Ordinal)))
+            throw new InvalidDataException("Agora storage schema does not match its version.");
+    }
+
+    private static SqliteCommand Command(SqliteTransaction transaction, string sql)
+    {
+        var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command;
+    }
+
+    private static void Execute(SqliteTransaction transaction, string sql)
+    {
+        using var command = Command(transaction, sql);
+        command.ExecuteNonQuery();
+    }
+
+    private static long ScalarLong(SqliteTransaction transaction, string sql)
+    {
+        using var command = Command(transaction, sql);
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+}

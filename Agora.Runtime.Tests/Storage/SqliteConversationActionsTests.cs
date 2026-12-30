@@ -52,6 +52,34 @@ public sealed class SqliteConversationActionsTests
     }
 
     [Fact]
+    public void CompoundEditRejectsStaleSettingsAndRollsBackOnWriteFailure()
+    {
+        string path = SqliteStorageSchemaTests.DatabasePath();
+        using var store = new SqliteConversationStore(path);
+        SqliteStorageAdmissionTests.SeedConversation(path);
+        using var peer = new SqliteConversationStore(path);
+        var original = store.ReadChatHeader("c")!;
+        var settings = store.ReadConversationSettings("c")!;
+        Assert.True(peer.PatchConversationSettings("c", new() { ["future"] = "keep" }, 5));
+        var updated = peer.ReadChatHeader("c")!;
+        Assert.False(store.PatchConversationSettings("c", new(), 6,
+            expected: original, model: "stale", expectedSettings: settings));
+        Assert.Equal(updated, peer.ReadChatHeader("c"));
+
+        using var raw = SqliteStorageSchemaTests.Open(path);
+        SqliteStorageSchemaTests.Sql(raw, """
+            CREATE TRIGGER block_model BEFORE UPDATE OF model_id ON conversations
+            WHEN OLD.id='c' BEGIN SELECT RAISE(ABORT,'injected'); END
+            """);
+        Assert.Throws<SqliteException>(() => store.PatchConversationSettings("c", new() { ["topP"] = 1 }, 7,
+            expected: updated, model: "new", systemPromptId: "p"));
+        Assert.Equal(updated, peer.ReadChatHeader("c"));
+        Assert.True(store.PatchConversationSettings("c", new() { ["topP"] = 1 }, 8));
+        Assert.Equal(updated.ModelId, peer.ReadChatHeader("c")!.ModelId);
+        Assert.Equal("keep", peer.ReadConversationSettings("c")!["future"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void WholeConversationDeleteIsAtomicAndKeepsOtherGraph()
     {
         string path = SqliteStorageSchemaTests.DatabasePath();

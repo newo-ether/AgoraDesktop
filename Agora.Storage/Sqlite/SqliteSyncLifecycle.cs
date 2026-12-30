@@ -1,3 +1,6 @@
+using static Agora.Storage.StoredPayloadFields;
+using static Agora.Storage.SyncMetadata;
+using static Agora.Storage.SyncHistoryPolicy;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 
@@ -36,7 +39,7 @@ public sealed partial class SqliteConversationStore
         foreach (var child in ids.Where(x => x != id))
         {
             var data = ReadConversation(tx, child)!.Payload.Element;
-            if (PlanField(data, "subagentResultId") != PlanField(data, "subagentDeliveredResultId"))
+            if (StringField(data, "subagentResultId") != StringField(data, "subagentDeliveredResultId"))
                 throw new SyncBusyException("Receive pending subagent results first.");
         }
         using var lookup = Command(tx, """

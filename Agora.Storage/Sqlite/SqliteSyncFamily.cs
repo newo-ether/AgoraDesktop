@@ -1,3 +1,5 @@
+using static Agora.Storage.StoredPayloadFields;
+using static Agora.Storage.SyncHistoryPolicy;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Runtime.Sync;
@@ -36,9 +38,6 @@ public sealed partial class SqliteConversationStore
             ON CONFLICT(root,member) DO UPDATE SET plan=excluded.plan WHERE plan<>excluded.plan
             """, ("$r", root), ("$m", key), ("$id", id), ("$plan", plan.Encode()));
 
-    private static string? PlanField(JsonElement obj, string field) =>
-        obj.TryGetProperty(field, out var value) ? value.GetString() : null;
-
     private SyncChat CaptureSync(SqliteTransaction tx, string root, string id, SyncMediaIndex media)
     {
         var first = CaptureMember(tx, root, id, media, false);
@@ -56,7 +55,7 @@ public sealed partial class SqliteConversationStore
             key ??= local == id ? root : FreshSyncId();
             ids[local] = key;
             var payload = chat.Payload.Element;
-            var plan = (prior ?? SyncPlan.Empty).Observe(PlanField(payload, "todoJson"), PlanField(payload, "goalJson"));
+            var plan = (prior ?? SyncPlan.Empty).Observe(StringField(payload, "todoJson"), StringField(payload, "goalJson"));
             SaveMember(tx, root, key, local, plan);
             members.Add(new(key, local == id ? null : ids[AgentParent(chat)!], chat.Title,
                 part.Runs.Select(r => r.Id).ToArray(), plan.Encode()));

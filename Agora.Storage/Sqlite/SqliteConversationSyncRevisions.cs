@@ -1,3 +1,5 @@
+using static Agora.Storage.SyncWireFacts;
+using static Agora.Storage.SyncTraceCompatibility;
 using Agora.Runtime.Sync;
 using Microsoft.Data.Sqlite;
 

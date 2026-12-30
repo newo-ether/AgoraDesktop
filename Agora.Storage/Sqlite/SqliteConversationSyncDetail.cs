@@ -1,4 +1,8 @@
-using System.Text.Json;
+using static Agora.Storage.StoredPayloadFields;
+using static Agora.Storage.SyncWireFacts;
+using static Agora.Storage.SyncTraceCompatibility;
+using static Agora.Storage.SyncMessageDetails;
+using static Agora.Storage.SyncHistoryPolicy;
 using System.Text.Json.Nodes;
 using Agora.Runtime.Sync;
 using Microsoft.Data.Sqlite;
@@ -82,212 +86,123 @@ public sealed partial class SqliteConversationStore
                     NOT EXISTS (SELECT 1 FROM messages WHERE id=n.local_id AND conversation_id=$id)))
             """, ("$id", conversationId), ("$old", replaced));
 
-    private static bool ProtocolResult(StoredMessage row)
+    private bool UsePublishedTrace(SqliteTransaction tx, StoredMessage row, bool call, ref SyncMessage fact,
+        ref string? detail, byte[] commitment, (string Wire, byte[] Seal) saved, bool allowUpgrade)
     {
-        var data = row.Payload.Element;
-        return row.Role == StoredMessageRole.User && row.ParentId != null &&
-            data.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array &&
-            segments.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object &&
-                s.TryGetProperty("type", out var type) && type.ToString() == "tool" &&
-                s.TryGetProperty("toolResult", out var result) && result.ValueKind == JsonValueKind.String);
+        var raw = fact with { Detail = detail };
+        var baseline = PriorDetail(saved.Wire) == saved.Wire ? PriorDetail(detail) : detail;
+        if (!MatchesTrace(tx, row, call, ref fact, baseline, commitment, saved.Seal)) return false;
+        if (allowUpgrade && (fact.Text != raw.Text || saved.Wire != detail) &&
+            CanEnrichTrace(fact with { Detail = saved.Wire }, raw, call))
+        {
+            UpgradeDetail(tx, raw, detail);
+            fact = raw with { Detail = null };
+        }
+        else detail = allowUpgrade ? saved.Wire : PriorDetail(saved.Wire);
+        return true;
     }
 
-    private static string HistoryText(StoredMessage row)
+    // Patching an array with SQLite json_patch would replace every segment,
+    // stripping local-only metadata even from untouched fields. Keep that data
+    // local and only overlay verified fields at their exact original index.
+    private JsonObject EnrichLocalTrace(SqliteTransaction tx, string id, string local, JsonObject projected)
     {
-        var data = row.Payload.Element;
-        return data.TryGetProperty("text", out var field) && field.ValueKind == JsonValueKind.String
-            ? field.GetString()! : "";
-    }
-
-    private static string? ExportDetail(StoredMessage row, Func<string, string?> messageId, Func<string, string> file,
-        bool targets = false)
-    {
-        var body = JsonObject.Create(row.Payload.Element)!;
-        if (body["segments"] == null && body["toolCallJson"] is JsonValue tools &&
-            tools.TryGetValue<string>(out var raw) && !string.IsNullOrWhiteSpace(raw))
-            body["segments"] = JsonNode.Parse(raw);
-        if (body["attachmentMeta"] is JsonValue metadata && metadata.TryGetValue<string>(out var json))
-            body["attachmentMeta"] = string.IsNullOrWhiteSpace(json) ? null : JsonNode.Parse(json);
-        if (row.ConsumedAtPass is > 0) body["consumedAtPass"] = row.ConsumedAtPass;
-        if (row.Id.StartsWith("compact_", StringComparison.Ordinal)) body["kind"] = "compact";
-        else if (row.Id.StartsWith("tool_", StringComparison.Ordinal)) body["kind"] = "tool";
-        else if (row.Id.StartsWith("result_", StringComparison.Ordinal) ||
-            body["syncHistory"] is null && ProtocolResult(row)) body["kind"] = "result";
-        else body.Remove("kind");
-        var detail = new DetailMapper(false, messageId, file, targets).Project(body);
-        return detail.Count == 0 ? null : detail.ToJsonString();
-    }
-
-    private static JsonObject ReadDetail(string wire)
-    {
-        try
+        using var cmd = Command(tx, "SELECT payload FROM messages WHERE conversation_id=$c AND id=$id",
+            ("$c", id), ("$id", local));
+        if (cmd.ExecuteScalar() is not string json) throw new InvalidDataException("Missing trace to enrich.");
+        var original = JsonNode.Parse(json)!.AsObject();
+        bool embedded = original["attachmentMeta"] is JsonValue && projected["attachmentMeta"] != null;
+        bool legacy = original["segments"] == null && original["toolCallJson"] is JsonValue && projected["segments"] != null;
+        if (embedded) original["attachmentMeta"] = JsonNode.Parse(original["attachmentMeta"]!.GetValue<string>());
+        if (legacy) original["segments"] = JsonNode.Parse(original["toolCallJson"]!.GetValue<string>());
+        Merge(original, projected);
+        if (embedded) original["attachmentMeta"] = original["attachmentMeta"]?.ToJsonString();
+        if (legacy)
         {
-            var body = JsonNode.Parse(wire, documentOptions: new JsonDocumentOptions
-                { MaxDepth = 16, AllowDuplicateProperties = false }) as JsonObject;
-            return body ?? throw new InvalidDataException("Expected a message detail object.");
+            original["toolCallJson"] = original["segments"]?.ToJsonString();
+            original.Remove("segments");
         }
-        catch (JsonException error) { throw new InvalidDataException("Invalid message detail.", error); }
-    }
+        return original;
 
-    private static string SyncRowPrefix(SyncMessage row, JsonObject input) => input["kind"] switch
-    {
-        null => "",
-        JsonValue kind when kind.TryGetValue<string>(out var text) => text switch
+        static void Merge(JsonObject target, JsonObject fields)
         {
-            "tool" when row.Role == 1 => "tool_",
-            "compact" when row.Role == 1 => "compact_",
-            "result" when row.Role == 0 => "result_",
-            _ => throw new InvalidDataException("Invalid message kind.")
-        },
-        _ => throw new InvalidDataException("Invalid message kind.")
-    };
-
-    // Both directions pass through the same typed projection. No deserialized peer
-    // object can become a native payload, a file path or an execution capability.
-    private sealed class DetailMapper(bool incoming, Func<string, string?> messageId, Func<string, string> file,
-        bool targets = false)
-    {
-        private static InvalidDataException Bad() => new("Invalid or unavailable synced message detail.");
-
-        private static string Text(JsonNode? node) =>
-            node is JsonValue field && field.TryGetValue<string>(out var text) ? text : throw Bad();
-
-        private static long Number(JsonNode node, long maximum = int.MaxValue)
-        {
-            if (node is not JsonValue field) throw Bad();
-            long number = field.TryGetValue<long>(out var value) ? value :
-                field.TryGetValue<int>(out var integer) ? integer : throw Bad();
-            return number >= 0 && number <= maximum ? number : throw Bad();
-        }
-
-        private static JsonArray Items(JsonNode node, Func<JsonNode, JsonNode> map)
-        {
-            if (node is not JsonArray array || array.Count > 8192) throw Bad();
-            var result = new JsonArray();
-            foreach (var item in array) result.Add(map(item ?? throw Bad()));
-            return result;
-        }
-
-        private JsonNode? Unknown()
-        {
-            if (incoming) throw Bad();
-            return null;
-        }
-
-        private static JsonObject Copy(JsonNode node, Func<string, JsonNode, JsonNode?> map)
-        {
-            if (node is not JsonObject source) throw Bad();
-            var target = new JsonObject();
-            foreach (var (key, value) in source)
+            foreach (var (key, value) in fields)
             {
-                if (value is null) continue;
-                var converted = map(key, value);
-                if (converted is not null) target.Add(key, converted);
+                if (target[key] is JsonObject obj && value is JsonObject source) Merge(obj, source);
+                else if (target[key] is JsonArray array && value is JsonArray incoming && array.Count == incoming.Count)
+                    for (int i = 0; i < array.Count; i++)
+                    {
+                        if (array[i] is JsonObject item && incoming[i] is JsonObject next) Merge(item, next);
+                        else array[i] = incoming[i]?.DeepClone();
+                    }
+                else target[key] = value?.DeepClone();
             }
-            return target;
+        }
+    }
+
+    // Local only. Pin the unfiltered values so a later change from one sensitive
+    // value to another cannot be mistaken for the same old placeholder.
+    private static byte[] TraceSeal(string text, string? detail) => Commitment(new { Trace = 1, text, detail });
+
+    private bool MatchesTrace(SqliteTransaction tx, StoredMessage row, bool hasResult, ref SyncMessage fact,
+        string? detail, byte[] published, byte[] saved)
+    {
+        bool sameDetail = Commitment(detail).AsSpan().SequenceEqual(saved);
+        bool sameFact = Commitment(fact).AsSpan().SequenceEqual(published);
+        if (sameDetail && sameFact && !HasTracePlaceholder(fact.Text, detail)) return true;
+
+        var local = TraceSeal(fact.Text, detail);
+        if (local.AsSpan().SequenceEqual(saved))
+        {
+            if (sameFact) return true;
+            fact = fact with { Text = "[redacted]" };
+            return Commitment(fact).AsSpan().SequenceEqual(published);
         }
 
-        public JsonObject Project(JsonObject body)
+        var original = fact;
+        if (!sameDetail || !sameFact)
         {
-            var result = Copy(body, (key, value) => key switch
-            {
-                "kind" => Text(value),
-                "thoughts" or "thoughtTitle" => Text(value),
-                "thoughtTimeMs" => Number(value, long.MaxValue),
-                "tokenCount" or "consumedAtPass" => Number(value),
-                "generationDurationMs" when targets => Number(value, long.MaxValue),
-                _ when targets && TraceCounts.Contains(key) => Number(value),
-                "segments" => Items(value, Segment),
-                "images" => Items(value, image => JsonValue.Create(file(Text(image)))!),
-                "attachmentMeta" => Copy(value, (name, item) => name == "items" ? Items(item, Attachment) : Unknown()),
-                _ => Unknown()
-            });
-            foreach (string key in new[] { "images", "segments", "thoughts", "thoughtTitle", "tokenCount", "consumedAtPass" })
-            {
-                if (result[key] is JsonArray { Count: 0 } || result[key] is JsonValue v &&
-                    (v.TryGetValue<string>(out var text) && text.Length == 0 || v.TryGetValue<long>(out var n) && n == 0))
-                    result.Remove(key);
-            }
-            if (result["attachmentMeta"]?["items"] is not JsonArray { Count: > 0 } items) result.Remove("attachmentMeta");
-            else foreach (var item in items)
-                if (item?["image_index"]?.GetValue<long>() > (result["images"]?.AsArray().Count ?? 0)) throw Bad();
-            return result;
+            bool call = row.Role == StoredMessageRole.Model && hasResult && !row.Payload.Element.TryGetProperty("syncHistory", out _);
+            if ((call || row.Id.StartsWith("tool_", StringComparison.Ordinal) ||
+                row.Id.StartsWith("result_", StringComparison.Ordinal) || ProtocolResult(row)) && LegacyFiltered(fact.Text))
+                original = fact with { Text = "[redacted]" };
+            if (!Commitment(original).AsSpan().SequenceEqual(published) ||
+                !Commitment(LegacyDetail(detail)).AsSpan().SequenceEqual(saved)) return false;
         }
+        Execute(tx, "UPDATE sync_details SET commitment=$seal WHERE portable=$id", ("$seal", local), ("$id", fact.Id));
+        fact = original;
+        return true;
+    }
 
-        private JsonObject Attachment(JsonNode source)
-        {
-            var result = Copy(source, (key, value) => key switch
-            {
-                "type" or "text_content" => Text(value),
-                "transcription" => Text(value),
-                "unavailable" => value.GetValue<bool>(),
-                "file_name" => FileName(Text(value)),
-                "mime_type" => Text(value),
-                "originalUri" => file(Text(value)),
-                "file_size" => Number(value, long.MaxValue),
-                "page_count" => Number(value, 8192),
-                "image_index" or "pixel_width" or "pixel_height" => Number(value),
-                "imageArtifacts" => Items(value, Artifact),
-                _ => Unknown()
-            });
-            if (Text(result["type"]) is not ("image" or "video" or "pdf" or "file" or "audio")) throw Bad();
-            if (incoming) result["storage"] = "app_private";
-            return result;
-        }
+    public sealed record AnswerBinding(string Root, string Wire, string Local, string Conversation, bool Imported, bool UserVideo = false);
 
-        private string FileName(string name)
+    // Resolve the exact active message, never a peer-supplied path or an entire history snapshot.
+    public AnswerBinding? AnswerMediaBinding(string pair, string message, string? root = null, bool userVideo = false)
+    {
+        lock (gate)
         {
-            string display = name.Replace('\\', '/').Split('/')[^1];
-            if (incoming && display != name) throw Bad();
-            if (display.Contains(':') || display.Contains('\0') || display is "." or "..") throw Bad();
-            return display;
-        }
-
-        private JsonObject Artifact(JsonNode source)
-        {
-            var result = Copy(source, (key, value) => key switch
-            {
-                "path" => file(Text(value)),
-                "mimeType" => Text(value),
-                "sizeBytes" => Number(value, SyncFileLimit),
-                "policyVersion" => Number(value) >= 0 ? 0 : throw Bad(),
-                "width" or "height" => Number(value),
-                "unavailable" when !value.GetValue<bool>() => false,
-                _ => Unknown()
-            });
-            string mime = Text(result["mimeType"]);
-            if (result["path"] == null || result["sizeBytes"] == null ||
-                mime.Length > 128 || !mime.StartsWith("image/", StringComparison.Ordinal)) throw Bad();
-            return result;
-        }
-
-        private JsonObject Segment(JsonNode source)
-        {
-            string type = Text(source["type"]);
-            if (!incoming && type == "hosted_tool") type = "tool";
-            if (!incoming && type == "thinking") type = "thought";
-            if (!incoming && type == "text") type = "answer";
-            if (type is not ("answer" or "thought" or "tool" or "citation" or "transcription" or "error"))
-                throw Bad();
-            var result = Copy(source, (key, value) => key switch
-            {
-                "type" => type,
-                "content" => Text(value),
-                "toolName" or "toolDisplayName" or "toolCallId" or "toolResultText" or "toolResult" or
-                    "toolTranscription" or "errorCode" => Text(value),
-                "toolArgs" or "toolStructuredResult" => Text(value),
-                "toolTarget" when targets => Text(value),
-                "durationMs" => Number(value, long.MaxValue),
-                "toolState" => Text(value) is "succeeded" or "empty" or "failed" or "stopped"
-                    ? Text(value) : incoming ? throw Bad() : "stopped",
-                "toolRoundId" => messageId(Text(value)) ?? throw Bad(),
-                "toolImages" => Items(value, Artifact),
-                _ => Unknown()
-            });
-            if (incoming && type == "tool" && result["toolName"]?.GetValue<string>() is
-                "openai_search" or "deepseek_search" or "gemini_google_search" or "gemini_code_execution")
-                result["type"] = "hosted_tool";
-            return result;
+            using var tx = connection.BeginTransaction(deferred: true);
+            const string query = """
+                SELECT n.root,n.portable,n.local_id,m.conversation_id,
+                    CASE WHEN m.run_id GLOB 'peer_*' THEN 1
+                         WHEN $role=0 AND json_extract(m.payload,'$.syncHistory')=1 THEN 1 ELSE 0 END
+                FROM sync_nodes n JOIN messages m ON m.id=n.local_id
+                JOIN sync_roots r ON r.root=n.root JOIN sync_full f ON f.root=r.root
+                JOIN sync_states s ON s.root=r.root
+                WHERE r.pair=$pair AND r.conversation_id IS NOT NULL AND s.paused=0 AND s.eviction=0
+                AND s.empty=0 AND m.role=$role AND n.kind=1 AND
+                """;
+            using var cmd = root == null
+                ? Command(tx, query + " n.local_id=$id AND n.root IN (SELECT root FROM sync_roots WHERE pair=$pair)",
+                    ("$pair", pair), ("$id", message))
+                : Command(tx, query + " n.portable=$id AND n.root=$r", ("$pair", pair), ("$id", message), ("$r", root));
+            cmd.Parameters.AddWithValue("$role", userVideo ? 0 : 1);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return null;
+            var result = new AnswerBinding(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.GetString(3), reader.GetBoolean(4), userVideo);
+            reader.Close();
+            return CanSyncRoot(tx, pair, result.Root) ? result : null;
         }
     }
 }

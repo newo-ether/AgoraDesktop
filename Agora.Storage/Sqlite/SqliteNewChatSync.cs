@@ -1,3 +1,4 @@
+using static Agora.Storage.SyncHistoryPolicy;
 using Microsoft.Data.Sqlite;
 
 namespace Agora.Storage;

@@ -1,3 +1,6 @@
+using static Agora.Storage.SyncProjectionCache;
+using static Agora.Storage.SyncMessageDetails;
+using static Agora.Storage.SyncHistoryPolicy;
 using System.Security.Cryptography;
 using Agora.Runtime.Sync;
 using Microsoft.Data.Sqlite;
@@ -6,7 +9,6 @@ namespace Agora.Storage;
 
 public sealed partial class SqliteConversationStore
 {
-    private const int SyncFileLimit = 128 * 1024 * 1024;
     private const int SyncTotalLimit = 512 * 1024 * 1024;
     private const string MediaPrefix = "agora-media:";
 
@@ -79,7 +81,7 @@ public sealed partial class SqliteConversationStore
                 if (total > 8192)
                     throw new SyncUnavailableException("This family exceeds the history limit.", "limit");
                 var cached = allowPendingMedia && !upgrading && root != null
-                    ? Reuse(tx, root, member) : new ReusableRows();
+                    ? projections.Reuse(tx, root, member) : new ReusableRows();
                 foreach (var row in cached.Rows)
                     foreach (var file in row.Files) paths.Add(file.Path);
                 var missing = cached.Missing(member == id ? runs : ReadRuns(tx, member));

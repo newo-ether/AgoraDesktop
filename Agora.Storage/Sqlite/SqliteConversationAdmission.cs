@@ -1,3 +1,6 @@
+using static Agora.Storage.StoredPayloadFields;
+using System.Text.Json;
+using static Agora.Storage.BranchRules;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
 
@@ -59,7 +62,7 @@ public sealed partial class SqliteConversationStore
             if (run.ParentRunId is not null && ReadRun(transaction, run.ConversationId, run.ParentRunId) is not { IsLive: false })
                 throw new InvalidOperationException("Parent Run is missing or not terminal.");
             if (expectedSelections is not null &&
-                !SelectionsEqual(ReadSelections(transaction, "message_selections", run.ConversationId), expectedSelections))
+                !SelectionsEqual(ReadSelections(transaction, SelectionKind.Message, run.ConversationId), expectedSelections))
                 throw new InvalidOperationException("Branch selection changed before admission.");
             var edges = ReadAdmissionEdges(transaction, run.ConversationId, messages);
             foreach (var message in messages)
@@ -81,8 +84,8 @@ public sealed partial class SqliteConversationStore
             var planRows = messages.ToDictionary(row => row.Id, StringComparer.Ordinal);
             foreach (var message in messages)
                 InsertMessage(transaction, WithInputPlan(transaction, conversation, message, edges, planRows));
-            foreach (var selection in messageSelections) WriteSelection(transaction, "message_selections", run.ConversationId, selection);
-            WriteSelection(transaction, "run_selections", run.ConversationId, new BranchSelection(run.ParentRunId, run.Id));
+            foreach (var selection in messageSelections) WriteSelection(transaction, SelectionKind.Message, run.ConversationId, selection);
+            WriteSelection(transaction, SelectionKind.Run, run.ConversationId, new BranchSelection(run.ParentRunId, run.Id));
             Execute(transaction, """
                 UPDATE conversations SET model_id=coalesce($model,model_id), data_changed_at=$at,
                     last_updated=CASE WHEN $touch=1 THEN $at ELSE last_updated END WHERE id=$c
@@ -90,7 +93,7 @@ public sealed partial class SqliteConversationStore
             if (draftConsumption is not null) ConsumeComposerDraft(transaction, draftConsumption);
             var receipt = snapshot ? new DurableGraphSnapshot(ReadConversation(transaction, run.ConversationId)!,
                 ReadRuns(transaction, run.ConversationId), ReadMessages(transaction, run.ConversationId),
-                ReadSelections(transaction, "message_selections", run.ConversationId), ReadSelections(transaction, "run_selections", run.ConversationId)) : null;
+                ReadSelections(transaction, SelectionKind.Message, run.ConversationId), ReadSelections(transaction, SelectionKind.Run, run.ConversationId)) : null;
             CommitChange(transaction, run.ConversationId);
             return receipt;
         }
@@ -125,7 +128,7 @@ public sealed partial class SqliteConversationStore
         if (parents.Length == 0) return graph;
         // Most submissions extend a single tip. Bind it directly without starting the JSON serializer.
         var roots = parents.Length == 1 ? "SELECT $parents" : "SELECT value FROM json_each($parents)";
-        var argument = parents.Length == 1 ? parents[0] : System.Text.Json.JsonSerializer.Serialize(parents);
+        var argument = parents.Length == 1 ? parents[0] : JsonSerializer.Serialize(parents);
         using var command = Command(transaction, $"""
             WITH RECURSIVE ancestors(id) AS (
                 {roots}
@@ -165,31 +168,40 @@ public sealed partial class SqliteConversationStore
             ("$sequence", message.RunSequence), ("$consumed", message.ConsumedAtPass), ("$role", (int)message.Role),
             ("$status", (int)message.Status), ("$at", message.Timestamp), ("$model", message.ModelName), ("$payload", message.Payload.Json));
 
-    private void WriteSelection(SqliteTransaction transaction, string table, string conversationId, BranchSelection selection)
+    private void WriteSelection(SqliteTransaction transaction, SelectionKind kind, string conversationId, BranchSelection selection)
     {
-        Execute(transaction, $"DELETE FROM {table} WHERE conversation_id=$c AND parent_id IS $parent",
+        Execute(transaction, $"DELETE FROM {SelectionTable(kind)} WHERE conversation_id=$c AND parent_id IS $parent",
             ("$c", conversationId), ("$parent", selection.ParentId));
-        Execute(transaction, $"INSERT INTO {table} VALUES($c,$parent,$child)",
+        Execute(transaction, $"INSERT INTO {SelectionTable(kind)} VALUES($c,$parent,$child)",
             ("$c", conversationId), ("$parent", selection.ParentId), ("$child", selection.ChildId));
     }
 
-    private static bool SelectionsEqual(IEnumerable<BranchSelection> left, IEnumerable<BranchSelection> right) =>
-        left.OrderBy(s => s.ParentId, StringComparer.Ordinal).ThenBy(s => s.ChildId, StringComparer.Ordinal)
-            .SequenceEqual(right.OrderBy(s => s.ParentId, StringComparer.Ordinal).ThenBy(s => s.ChildId, StringComparer.Ordinal));
-
-    private static void ValidateParentChain(StoredMessage message, IReadOnlyDictionary<string, StoredMessage> graph) =>
-        ValidateParentChain(message, graph, static row => row.ParentId);
-
-    private static void ValidateParentChain<T>(StoredMessage message, IReadOnlyDictionary<string, T> graph,
-        Func<T, string?> parentOf)
+    // Admission already holds the write transaction and has validated the parent chain.
+    // Only this new user row may receive a delta. Never amend previously replayed rows.
+    private StoredMessage WithInputPlan(SqliteTransaction transaction, StoredConversation owner, StoredMessage input,
+        IReadOnlyDictionary<string, AdmissionEdge> edges, Dictionary<string, StoredMessage> rows)
     {
-        var visited = new HashSet<string>(StringComparer.Ordinal) { message.Id };
-        var parent = message.ParentId;
-        while (parent is not null)
+        if (input.Role != StoredMessageRole.User || input.ParentId == null || ProtocolResult(input) ||
+            input.Id.StartsWith("result_", StringComparison.Ordinal) ||
+            input.Payload.Element.TryGetProperty("planSnapshotJson", out _)) return input;
+        var path = new Stack<string>();
+        for (string? id = input.ParentId; id != null; )
         {
-            if (!visited.Add(parent) || !graph.TryGetValue(parent, out var ancestor))
-                throw new InvalidOperationException("Message parent chain is missing or cyclic.");
-            parent = parentOf(ancestor);
+            var prior = edges[id];
+            path.Push(id);
+            if (id.StartsWith("compact_", StringComparison.Ordinal) && prior.Status == StoredMessageStatus.Success) break;
+            id = prior.ParentId;
+            if (id == null) return input;
         }
+        // Normal histories without compaction never need to deserialize earlier messages.
+        // Read the compacted suffix in one batch and retain admission-local predecessors.
+        var missing = path.Where(id => !rows.ContainsKey(id)).ToArray();
+        if (missing.Length != 0)
+        {
+            using var command = Command(transaction, MessageSelect + " AND id IN (SELECT value FROM json_each($ids))",
+                ("$c", input.ConversationId), ("$ids", JsonSerializer.Serialize(missing)));
+            foreach (var prior in ReadMessageRows(command)) rows.Add(prior.Id, prior);
+        }
+        return InputPlanSnapshot.Apply(owner, input, path.Select(id => rows[id]));
     }
 }

@@ -175,4 +175,63 @@ public sealed partial class SqliteConversationStore
             ReclaimMedia(media);
         };
     }
+
+    public void SetConversationSystemPrompt(StoredConversation expected, string? promptId, long at)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            if (ReadConversation(transaction, expected.Id) != expected || HasLiveRun(transaction, expected.Id))
+                throw new InvalidOperationException("Conversation changed or is generating.");
+            var payload = JsonNode.Parse(expected.Payload.Json)!.AsObject();
+            payload["systemPromptId"] = promptId;
+            Execute(transaction, "UPDATE conversations SET payload=$payload,data_changed_at=$at WHERE id=$id",
+                ("$payload", payload.ToJsonString()), ("$at", at), ("$id", expected.Id));
+            CommitChange(transaction, expected.Id);
+        }
+    }
+
+    public void SetConversationGenerationParameters(string conversationId, GenerationParameters parameters, long at)
+    {
+        parameters.Validate();
+        PatchConversationSettings(conversationId, parameters.ToJson(), at, true);
+    }
+
+    public JsonObject? ReadConversationSettings(string id)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction(deferred: true);
+            if (ReadConversation(transaction, id) is not { } chat) return null;
+            return JsonNode.Parse(chat.Payload.Json)?["conversationSettings"] as JsonObject ?? new();
+        }
+    }
+
+    // A prepared compound edit can be recalculated on a different settings
+    // document. Refuse it before touching the model or other conversation fields.
+    public bool PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false,
+        StoredConversation? expected = null, string? model = null, string? systemPromptId = null,
+        GenerationParameters? expectedGeneration = null, JsonObject? expectedSettings = null)
+    {
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            var current = ReadConversation(transaction, conversationId) ?? throw new InvalidOperationException("Conversation no longer exists.");
+            var edit = new ConversationSettingsEdit(patch, expected, model, systemPromptId, expectedGeneration, expectedSettings);
+            if (!edit.TryPrepare(current, out var payload, out var settings)) return false;
+            if ((requireIdle || systemPromptId != null) && HasLiveRun(transaction, conversationId))
+                throw new InvalidOperationException("Wait for generation to finish before changing parameters.");
+            var document = edit.Apply(payload, settings);
+            if (model == null)
+                Execute(transaction, "UPDATE conversations SET payload=$payload,data_changed_at=max(data_changed_at,$at) WHERE id=$id",
+                    ("$payload", document), ("$at", at), ("$id", conversationId));
+            else
+                Execute(transaction, """
+                    UPDATE conversations SET model_id=$model,payload=$payload,data_changed_at=max(data_changed_at,$at)
+                    WHERE id=$id
+                    """, ("$model", model), ("$payload", document), ("$at", at), ("$id", conversationId));
+            CommitChange(transaction, conversationId);
+            return true;
+        }
+    }
 }

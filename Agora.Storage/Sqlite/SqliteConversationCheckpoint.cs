@@ -1,4 +1,6 @@
 using System.Text.Json;
+using static Agora.Storage.ToolRoundPolicy;
+using static Agora.Storage.BranchRules;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
 
@@ -63,16 +65,10 @@ public sealed partial class SqliteConversationStore
         {
             using var transaction = connection.BeginTransaction();
             var existing = ReadMessages(transaction, identity.ConversationId);
-            var matched = messages.Select(m => existing.SingleOrDefault(row => row.Id == m.Id)).ToArray();
-            if (matched.Any(m => m is not null))
+            if (ToolRoundPolicy.Replay(existing, messages) is { } replay)
             {
-                if (matched.Any(m => m is null)) throw new InvalidOperationException("Tool round replay is partial.");
-                long start = matched[0]!.RunSequence;
-                for (int i = 0; i < messages.Count; i++)
-                    if (matched[i] != WithSequence(messages[i], checked(start + i)))
-                        throw new InvalidOperationException("Tool round replay conflicts with durable rows.");
                 transaction.Commit();
-                return Array.AsReadOnly(matched.Select(m => m!).ToArray());
+                return replay;
             }
             var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
             if (run is null || run.Status != RunStatus.Active || run.CurrentPass != identity.Pass)
@@ -91,44 +87,6 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private static void ValidateToolRound(RunEffectIdentity identity, IReadOnlyList<StoredMessage> messages)
-    {
-        if (messages.Count < 2 || messages.Select(m => m.Id).Distinct(StringComparer.Ordinal).Count() != messages.Count ||
-            messages.Any(m => m.RunId != identity.RunId || m.ConversationId != identity.ConversationId ||
-                m.Status != StoredMessageStatus.Success || m.ConsumedAtPass is not null) || messages[0].Role != StoredMessageRole.Model ||
-            messages.Skip(1).Any(m => m.Role != StoredMessageRole.User || m.ParentId != messages[0].Id))
-            throw new ArgumentException("Tool round requires one complete assistant call row and its complete results.");
-        var calls = ToolSegments(messages[0]).ToArray();
-        var ids = calls.Select(CallId).ToArray();
-        if (ids.Length == 0 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
-            throw new ArgumentException("Tool request IDs must be nonempty and unique.");
-        var results = messages.Skip(1).Select(message =>
-        {
-            var segments = ToolSegments(message).ToArray();
-            if (segments.Length != 1 || !segments[0].TryGetProperty("toolResult", out var value) || value.ValueKind == JsonValueKind.Null)
-                throw new ArgumentException("Every result row must contain exactly one complete tool result.");
-            return CallId(segments[0]);
-        }).ToArray();
-        if (!ids.Order(StringComparer.Ordinal).SequenceEqual(results.Order(StringComparer.Ordinal)))
-            throw new ArgumentException("Tool results must pair exactly with requested IDs.");
-    }
-    private static IEnumerable<JsonElement> ToolSegments(StoredMessage message)
-    {
-        if (!message.Payload.Element.TryGetProperty("segments", out var segments) || segments.ValueKind != JsonValueKind.Array)
-            throw new ArgumentException("Tool rows require segments protocol metadata.");
-        return segments.EnumerateArray().Where(segment => segment.ValueKind == JsonValueKind.Object &&
-            segment.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "tool").ToArray();
-    }
-    private static string CallId(JsonElement segment)
-    {
-        if (!segment.TryGetProperty("toolCallId", out var id) || id.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(id.GetString()))
-            throw new ArgumentException("Tool calls/results require an exact call ID.");
-        return id.GetString()!;
-    }
-    private static StoredMessage WithSequence(StoredMessage message, long sequence) =>
-        new(message.Id, message.ConversationId, message.ParentId, message.RunId, sequence, message.Role, message.Status,
-            message.Timestamp, message.ModelName, message.ConsumedAtPass, message.Payload);
-
     private static bool IsInFlight(StoredMessageStatus status) => status is StoredMessageStatus.Sending or
         StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Transcribing;
 
@@ -144,5 +102,57 @@ public sealed partial class SqliteConversationStore
         Execute(transaction, "UPDATE messages SET status=$status,payload=$payload WHERE id=$id AND run_id=$run AND conversation_id=$c",
             ("$status", (int)status), ("$payload", CheckpointPayloadMerge.Merge(message.Payload.Json, patch)),
             ("$id", message.Id), ("$run", message.RunId), ("$c", message.ConversationId));
+    }
+
+    // The caller holds the conversation mailbox boundary; no network work occurs in this transaction.
+    public StoredMessage ContinueToolGeneration(RunEffectIdentity identity, string modelMessageId,
+        string toolMessageId, JsonObjectPayload roundPayload, JsonObjectPayload aggregatePatch,
+        IReadOnlyList<StoredMessage> results, long at)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelMessageId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(toolMessageId);
+        ArgumentNullException.ThrowIfNull(roundPayload);
+        ArgumentNullException.ThrowIfNull(aggregatePatch);
+        ArgumentNullException.ThrowIfNull(results);
+        if (!toolMessageId.StartsWith("tool_", StringComparison.Ordinal))
+            throw new ArgumentException("Tool continuation requires a tool_ protocol identity.", nameof(toolMessageId));
+        if (results.Any(row => !row.Id.StartsWith("result_", StringComparison.Ordinal)))
+            throw new ArgumentException("Tool continuation results require result_ protocol identities.", nameof(results));
+        ValidateCheckpointPatch(roundPayload);
+        ValidateCheckpointPatch(aggregatePatch);
+        lock (gate)
+        {
+            using var transaction = connection.BeginTransaction();
+            var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
+            if (run is null || run.Status != RunStatus.Active || run.CurrentPass != identity.Pass)
+                throw new InvalidOperationException("Tool continuation requires the current live pass.");
+            var existing = ReadMessages(transaction, identity.ConversationId);
+            var model = existing.SingleOrDefault(m => m.Id == modelMessageId);
+            if (model is null || model.RunId != run.Id || model.Role != StoredMessageRole.Model || !IsInFlight(model.Status))
+                throw new InvalidOperationException("Tool continuation model is missing or terminal.");
+            long sequence = checked(existing.Where(m => m.RunId == run.Id).Max(m => m.RunSequence) + 1);
+            var toolParentId = existing.Where(m => m.RunId == run.Id && m.Id.StartsWith("result_", StringComparison.Ordinal))
+                .OrderBy(m => m.RunSequence).LastOrDefault()?.Id ?? model.Id;
+            var callRow = new StoredMessage(toolMessageId, model.ConversationId, toolParentId, model.RunId, sequence,
+                StoredMessageRole.Model, StoredMessageStatus.Success, at, model.ModelName, payload: roundPayload);
+            var assigned = results.Select((row, index) => WithSequence(row, checked(sequence + 1 + index))).ToArray();
+            var round = new[] { callRow }.Concat(assigned).ToArray();
+            ValidateToolRound(identity, round);
+            var graph = existing.ToDictionary(m => m.Id, StringComparer.Ordinal);
+            foreach (var row in round)
+                if (!graph.TryAdd(row.Id, row)) throw new InvalidOperationException("Tool continuation identity is used.");
+            foreach (var row in round) ValidateParentChain(row, graph);
+            CommitAgentReceipts(transaction, identity.ConversationId, assigned, at);
+            ApplyCheckpoint(transaction, model, StoredMessageStatus.Sending, aggregatePatch);
+            foreach (var row in round) InsertMessage(transaction, row);
+            Execute(transaction, "UPDATE runs SET current_pass=$pass,checkpoint_at=max(checkpoint_at,$at) WHERE id=$id",
+                ("$pass", checked(identity.Pass + 1)), ("$at", at), ("$id", run.Id));
+            Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$id", ("$at", at), ("$id", run.ConversationId));
+            var updated = ReadMessage(transaction, identity.ConversationId, model.Id)
+                ?? throw new InvalidOperationException("Tool continuation model is missing.");
+            CommitChange(transaction, run.ConversationId);
+            return updated;
+        }
     }
 }

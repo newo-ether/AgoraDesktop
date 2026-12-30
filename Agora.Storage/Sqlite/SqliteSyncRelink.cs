@@ -1,3 +1,4 @@
+using static Agora.Storage.SyncMetadata;
 using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text;

@@ -4,11 +4,11 @@ namespace Agora.Storage;
 
 public sealed record SelectedTextRow(string ChatId, string Title, string? MessageId, string Text, int Role = 0);
 
-public sealed partial class SqliteConversationStore
+internal sealed class SelectedTextReader(string dataSource)
 {
     // Walk one selected branch at a time in an independent read snapshot. Keep title-only
     // hits, hidden tool rows, and off-branch payloads out of the chat runtime.
-    public IEnumerable<SelectedTextRow> ReadSelectedText(string? conversation, CancellationToken token)
+    internal IEnumerable<SelectedTextRow> ReadSelectedText(string? conversation, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var iterator = ProjectSelectedText(conversation, token).GetEnumerator();
@@ -29,7 +29,7 @@ public sealed partial class SqliteConversationStore
 
     private IEnumerable<SelectedTextRow> ProjectSelectedText(string? conversation, CancellationToken token)
     {
-        using var db = OpenHistoryReader();
+        using var db = HistoryDatabase.Open(dataSource);
         using var interruption = token.Register(() => SQLitePCL.raw.sqlite3_interrupt(db.Handle));
         using var transaction = db.BeginTransaction(deferred: true);
         using var catalog = db.CreateCommand();

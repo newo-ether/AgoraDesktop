@@ -128,4 +128,10 @@ public sealed partial class SqliteConversationStore
             }
         });
     }
+
+    public IReadOnlyList<RemoteSessionHead> ReadRemoteSessions(IReadOnlySet<string> tasks, CancellationToken token,
+        RemoteCatalogFilter? page = null, IReadOnlySet<string>? ids = null)
+    {
+        lock (gate) return RemoteCatalogReader.Read(connection, tasks, token, page, ids);
+    }
 }

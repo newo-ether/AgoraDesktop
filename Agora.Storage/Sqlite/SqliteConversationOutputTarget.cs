@@ -1,3 +1,4 @@
+using static Agora.Storage.BranchRules;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
 
@@ -27,7 +28,7 @@ public sealed partial class SqliteConversationStore
                 oldRun.ParentRunId != run.ParentRunId ||
                 (expected.ParentId is not null && (ReadMessage(transaction, run.ConversationId, expected.ParentId) is not { } parent ||
                     parent.RunId != run.ParentRunId)) ||
-                !SelectionsEqual(ReadSelections(transaction, "message_selections", run.ConversationId), expectedSelections))
+                !SelectionsEqual(ReadSelections(transaction, SelectionKind.Message, run.ConversationId), expectedSelections))
                 throw new InvalidOperationException("Replacement target, branch or lifecycle changed.");
             InsertRun(transaction, run);
             Execute(transaction, """
@@ -54,14 +55,14 @@ public sealed partial class SqliteConversationStore
             if (target is null) return false;
             if (target != expected || HasLiveRun(transaction, conversationId))
                 throw new InvalidOperationException("Deletion target changed or the conversation is busy.");
-            var selections = ReadSelections(transaction, "message_selections", conversationId);
+            var selections = ReadSelections(transaction, SelectionKind.Message, conversationId);
             var child = selections.SingleOrDefault(s => s.ParentId == expected.Id);
             Execute(transaction, "DELETE FROM message_selections WHERE conversation_id=$c AND (parent_id=$id OR child_id=$id)",
                 ("$c", conversationId), ("$id", expected.Id));
             Execute(transaction, "UPDATE messages SET parent_id=$parent WHERE conversation_id=$c AND parent_id=$id",
                 ("$parent", expected.ParentId), ("$c", conversationId), ("$id", expected.Id));
             if (child is not null && selections.Any(s => s.ParentId == expected.ParentId && s.ChildId == expected.Id))
-                WriteSelection(transaction, "message_selections", conversationId, new BranchSelection(expected.ParentId, child.ChildId));
+                WriteSelection(transaction, SelectionKind.Message, conversationId, new BranchSelection(expected.ParentId, child.ChildId));
             Execute(transaction, "DELETE FROM messages WHERE id=$id", ("$id", expected.Id));
             EraseStaleSyncDetails(transaction, conversationId);
             if (ScalarLong(transaction, "SELECT count(*) FROM messages WHERE conversation_id=$c AND run_id=$r",
@@ -80,7 +81,7 @@ public sealed partial class SqliteConversationStore
 
     private void RewireRun(SqliteTransaction transaction, string conversationId, StoredRun removed, string? replacement)
     {
-        var selections = ReadSelections(transaction, "run_selections", conversationId);
+        var selections = ReadSelections(transaction, SelectionKind.Run, conversationId);
         var child = selections.SingleOrDefault(s => s.ParentId == removed.Id);
         var selected = selections.Any(s => s.ParentId == removed.ParentRunId && s.ChildId == removed.Id);
         Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c AND (parent_id=$id OR child_id=$id)",
@@ -89,11 +90,11 @@ public sealed partial class SqliteConversationStore
             ("$replacement", replacement), ("$c", conversationId), ("$id", removed.Id));
         if (replacement != removed.ParentRunId)
         {
-            if (selected) WriteSelection(transaction, "run_selections", conversationId, new BranchSelection(removed.ParentRunId, replacement!));
-            if (child is not null) WriteSelection(transaction, "run_selections", conversationId, new BranchSelection(replacement, child.ChildId));
+            if (selected) WriteSelection(transaction, SelectionKind.Run, conversationId, new BranchSelection(removed.ParentRunId, replacement!));
+            if (child is not null) WriteSelection(transaction, SelectionKind.Run, conversationId, new BranchSelection(replacement, child.ChildId));
         }
         else if (selected && child is not null)
-            WriteSelection(transaction, "run_selections", conversationId, new BranchSelection(replacement, child.ChildId));
+            WriteSelection(transaction, SelectionKind.Run, conversationId, new BranchSelection(replacement, child.ChildId));
     }
 
     private static JsonObjectPayload ReplacementPayload(JsonObjectPayload previous, JsonObjectPayload output)

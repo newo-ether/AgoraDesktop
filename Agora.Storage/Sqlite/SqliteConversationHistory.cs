@@ -9,7 +9,7 @@ public sealed record HistoryHit(string ConversationId, string MessageId, string 
 public sealed record HistoryFilter(string? Conversation = null, string? Exclude = null, StoredMessageRole? Role = null,
     long After = long.MinValue, long Before = long.MaxValue);
 
-public sealed partial class SqliteConversationStore
+internal sealed class ConversationHistoryReader(string dataSource)
 {
     // Keep large attachment payloads and off-branch content out of the history projection.
     // The selected child wins. Otherwise use the oldest timestamp then ID, as in SelectedMessages.
@@ -42,16 +42,6 @@ public sealed partial class SqliteConversationStore
                 WHERE part.type='object' AND json_type(part.value,'$.toolResult') IS NOT NULL))
         """;
 
-    private SqliteConnection OpenHistoryReader()
-    {
-        var reader = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = connection.DataSource, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 5
-        }.ToString());
-        reader.Open();
-        return reader;
-    }
-
     private static SqliteCommand HistoryCommand(SqliteConnection db, HistoryFilter filter, string? owner = null)
     {
         var command = db.CreateCommand();
@@ -61,12 +51,12 @@ public sealed partial class SqliteConversationStore
         return command;
     }
 
-    public IReadOnlyList<HistoryHit> SearchHistory(string query, int limit, HistoryFilter filter,
+    internal IReadOnlyList<HistoryHit> SearchHistory(string query, int limit, HistoryFilter filter,
         Func<string, bool> citationMatches, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(query) || limit <= 0) return [];
         token.ThrowIfCancellationRequested();
-        using var db = OpenHistoryReader();
+        using var db = HistoryDatabase.Open(dataSource);
         db.CreateFunction<string, bool>("citation_matches", payload => !token.IsCancellationRequested && citationMatches(payload));
         using var command = HistoryCommand(db, filter);
         command.CommandText = $"""
@@ -93,11 +83,11 @@ public sealed partial class SqliteConversationStore
         return hits;
     }
 
-    public HistoryBranch? ReadSelectedHistory(string conversation, string? owner, CancellationToken token,
+    internal HistoryBranch? ReadSelectedHistory(string conversation, string? owner, CancellationToken token,
         Func<IReadOnlyList<string>, IEnumerable<string>> page)
     {
         token.ThrowIfCancellationRequested();
-        using var db = OpenHistoryReader();
+        using var db = HistoryDatabase.Open(dataSource);
         using var tx = db.BeginTransaction(deferred: true);
         using var command = HistoryCommand(db, new HistoryFilter(conversation), owner);
         command.Transaction = tx;
@@ -138,5 +128,20 @@ public sealed partial class SqliteConversationStore
             }
         }
         return new(title, ids.Count, result);
+    }
+
+    private static string? Text(SqliteDataReader row, int index) => row.IsDBNull(index) ? null : row.GetString(index);
+}
+
+internal static class HistoryDatabase
+{
+    internal static SqliteConnection Open(string dataSource)
+    {
+        var reader = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = dataSource, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 5
+        }.ToString());
+        reader.Open();
+        return reader;
     }
 }
