@@ -1,57 +1,40 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Providers;
 using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+public sealed partial class DesktopRuntime : IGenerationSettings, IContextSettings, ITitleSettings, IAgentSettings, IImageModels
 {
-    private readonly ConcurrentDictionary<string, GenerationParameters> draftGenerationParameters = new(StringComparer.Ordinal);
+    // The selector needs the same filtered and ordered choices as chat, without
+    // exposing the selected provider's authenticated configuration to settings.
+    IReadOnlyList<ChatModelChoice> IChatModelChoices.ReadChoices() => ReadChatModels(null).Choices;
 
-    public GenerationParameters ReadGenerationParameters(string conversationId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
-        var conversation = Store.ReadChatHeader(conversationId);
-        if (conversation is null)
-        {
-            if (draftGenerationParameters.TryGetValue(conversationId, out var draft)) return draft;
-            // Remote draft admission stages one atomic chat patch, including first-turn sampling options.
-            return draftControls.TryGetValue(conversationId, out var controls) && controls.ContainsKey("contextWindow")
-                ? GenerationParameters.Read(JsonSerializer.SerializeToElement(controls)) : new();
-        }
-        return GenerationParameters.FromConversation(conversation);
-    }
+    private GenerationPreferences Preferences => new(Settings, ReadSwitch);
+    private GenerationWorkspace? generationWorkspace;
+    private GenerationWorkspace GenerationDrafts => LazyInitializer.EnsureInitialized(ref generationWorkspace, () =>
+        new GenerationWorkspace(Store, Host, id => draftControls.GetValueOrDefault(id), ReadGenerationDefaults));
 
-    public int? ModelContextOverride(DesktopModelReference model) => ModelContextDefaults.Saved(Settings.Read().Element, model);
-
+    private void MigrateCompactPrompt() => Preferences.MigrateCompactPrompt();
+    public void SaveCompactDialog(string prompt, int retainCount, bool preserve, string? model) =>
+        Preferences.SaveCompactDialog(prompt, retainCount, preserve, model);
+    public DesktopContextOptions ReadContextOptions() => Preferences.ReadContextOptions();
+    public void ConfigureContext(DesktopContextOptions options) => Preferences.ConfigureContext(options);
+    public DesktopThinkingOptions ReadThinkingOptions() => Preferences.ReadThinkingOptions();
+    public void ConfigureThinking(DesktopThinkingOptions options) => Preferences.ConfigureThinking(options);
+    public bool AttachmentAsFile(string type) => Preferences.AttachmentAsFile(type);
+    public void ConfigureAttachmentAsFile(string type, bool asFile) => Preferences.ConfigureAttachmentAsFile(type, asFile);
+    public int? ModelContextOverride(DesktopModelReference model) => Preferences.ModelContextOverride(model);
     public GenerationParameters ReadGenerationDefaults(DesktopModelReference? model = null) =>
-        GenerationDefaults(Settings.Read().Element, model);
+        Preferences.ReadGenerationDefaults(model);
+    public void ConfigureGenerationDefault(string field, double? value) => Preferences.ConfigureGenerationDefault(field, value);
 
-    private static GenerationParameters GenerationDefaults(JsonElement settings, DesktopModelReference? model)
-    {
-        var global = GenerationParameters.NormalizeContext(SettingInt(settings, "contextTokenBudget", 262144, int.MinValue, int.MaxValue));
-        var defaults = new JsonObject { ["contextWindow"] = ModelContextDefaults.Resolve(settings, model, global) };
-        foreach (string key in GenerationParameters.Fields.Where(key => key != "contextWindow"))
-        {
-            string name = "default" + char.ToUpperInvariant(key[0]) + key[1..];
-            if (settings.TryGetProperty(name, out var value))
-                defaults[key] = JsonNode.Parse(value.GetRawText());
-        }
-        return GenerationParameters.Read(JsonSerializer.SerializeToElement(defaults));
-    }
-
-    public Task SetGenerationParametersAsync(string conversationId, GenerationParameters parameters, CancellationToken token = default)
-    {
-        parameters.Validate();
-        return Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
-        {
-            if (Store.ReadChatHeader(conversationId) is null) draftGenerationParameters[conversationId] = parameters;
-            else Store.SetConversationGenerationParameters(conversationId, parameters, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            return true;
-        }, token);
-    }
+    public GenerationParameters ReadGenerationParameters(string conversationId) =>
+        GenerationDrafts.ReadGenerationParameters(conversationId);
+    public GenerationParameterEdit EditGenerationParameters(string id, DesktopModelReference? model) =>
+        GenerationDrafts.EditGenerationParameters(id, model);
+    public Task SetGenerationParametersAsync(string conversationId, GenerationParameters parameters, CancellationToken token = default) =>
+        GenerationDrafts.SetGenerationParametersAsync(conversationId, parameters, token);
 
     internal static DesktopModelReference ContextModel(OpenAiChatConfiguration config) =>
         new(config.CatalogProvider ?? "", config.ApiModel);
@@ -90,11 +73,14 @@ public sealed partial class DesktopRuntime
         return configuration.WithProtocolOptions(new JsonObjectPayload(options.ToJsonString()), configuration.Protocol)
             .WithContextBudget(budget);
     }
-}
 
-public sealed partial class OpenAiChatConfiguration
-{
-    internal int? RequestTokenBudget { get; private init; }
-    internal OpenAiChatConfiguration WithContextBudget(int budget) => new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-    { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = budget };
+    private void ApplyGenerationControls(OpenAiChatConfiguration configuration, JsonObject options, string? conversationId)
+    {
+        var settings = Settings.Read().Element;
+        bool configured = new[] { "thinkingEnabled", "thinkingLevel", "thinkingBudgetEnabled", "thinkingBudgetTokens" }
+            .Any(key => settings.TryGetProperty(key, out _));
+        var overrides = conversationId is null ? new JsonObject() : ChatSettings(conversationId);
+        configuration.ApplyGenerationControls(options, ChatThinking(overrides), configured ||
+            overrides.Any(pair => pair.Key.StartsWith("thinking", StringComparison.Ordinal)));
+    }
 }

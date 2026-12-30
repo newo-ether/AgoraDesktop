@@ -52,29 +52,3 @@ internal sealed record ModelCapacity(int? Input, int? Context)
         return Math.Min(input ?? int.MaxValue, Math.Max(0, context - reserve));
     }
 }
-
-public sealed partial class DesktopRuntime
-{
-    private int? CompactInputCapacity(OpenAiChatConfiguration config)
-    {
-        if (config.CatalogProvider is null) return null;
-        var root = ProviderRoot();
-        var current = Providers(root).FirstOrDefault(candidate => candidate.Name == config.CatalogProvider);
-        return current == null ? null : ModelCapacity.AvailableInput(root, current, config);
-    }
-}
-
-public sealed partial class OpenAiChatConfiguration
-{
-    // A raw model ID can occur under several providers, even at the same endpoint.
-    internal string? CatalogProvider { get; init; }
-    internal int? CompactInputLimit { get; set; }
-
-    internal void CheckCompactCapacity(JsonElement chat, JsonElement? definitions, int trailingMessages = 0)
-    {
-        if (CompactInputLimit is not { } limit) return;
-        int estimate = ContextTokenEstimate.Measure(chat, definitions, ApiModel, InitialUserPrompt != null, trailingMessages).Total;
-        if (estimate > limit)
-            throw new CompactCapacityException(estimate, limit);
-    }
-}
