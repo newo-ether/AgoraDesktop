@@ -14,7 +14,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private WebConversationCover? _conversationCover;
+    private ConversationCover? _conversationCover;
     private string? _switchDestination;
     // The drawer can be clicked again during fade-in, before the selected ID changes.
     private string? _pendingConversationId;
@@ -22,7 +22,7 @@ public partial class MainWindow
 
     private void InitializeConversationCover()
     {
-        _conversationCover = new WebConversationCover(ReducedMotion) { ZIndex = 0 };
+        _conversationCover = new ConversationCover(ReducedMotion) { ZIndex = 0 };
         Chat.Children.Add(_conversationCover);
         _conversationCover.Changed += () =>
         {
@@ -154,7 +154,7 @@ public partial class MainWindow
     {
         double top = MessageScroll.Offset.Y, bottom = top + MessageScroll.Viewport.Height;
         var visible = new List<string>();
-        foreach (var row in MessageColumn.Children.OfType<WebMessageEntrance>())
+        foreach (var row in MessageColumn.Children.OfType<MessageEntrance>())
         {
             if (row.Bounds.Bottom <= top) continue;
             if (row.Bounds.Top >= bottom) break;

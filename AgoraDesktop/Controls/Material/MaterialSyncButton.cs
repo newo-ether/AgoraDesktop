@@ -14,8 +14,8 @@ internal sealed class MaterialSyncButton : MaterialButton
 
     private readonly TextBlock idle;
     private readonly TextBlock busy;
-    private readonly WebIcon refresh = new() { Width = 24, Height = 24, Data = StreamGeometry.Parse(SettingsControls.RefreshIcon) };
-    private readonly WebCircularProgress spinner;
+    private readonly MaterialIcon refresh = new() { Width = 24, Height = 24, Data = StreamGeometry.Parse(SettingsControls.RefreshIcon) };
+    private readonly MaterialCircularProgress spinner;
     private readonly FrameTimer clock;
     private readonly Avalonia.Animation.Easings.SplineEasing easing = MotionClock.Standard;
     private double from, target;
@@ -32,9 +32,9 @@ internal sealed class MaterialSyncButton : MaterialButton
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         this.Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));
 
-        spinner = new WebCircularProgress(24, 2.5, reduced) { Name = spinnerName };
-        spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
-        refresh.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
+        spinner = new MaterialCircularProgress(24, 2.5, reduced) { Name = spinnerName };
+        spinner.Bind(MaterialCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        refresh.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
         var leading = new Grid { Width = 24, Height = 24, Children = { refresh, spinner } };
         var description = new TextBlock
         {

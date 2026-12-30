@@ -104,22 +104,22 @@ internal sealed partial class WindowTests
             Click(id);
             if (id == "ApplyFilo")
                 await UntilAsync(() => service.Commands == previous + 1 &&
-                    Lookup<WebCircularProgress>("FiloActionProgress") == null && Lookup<WebPageDialog>("PageDialogLayer") == null,
+                    Lookup<MaterialCircularProgress>("FiloActionProgress") == null && Lookup<MaterialPageDialog>("PageDialogLayer") == null,
                     "confirmed operation completed once");
             if (id == "CancelFilo")
-                await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "cancelled dialog is closed");
+                await UntilAsync(() => Lookup<MaterialPageDialog>("PageDialogLayer") == null, "cancelled dialog is closed");
         }
         await Next("SettingsButton");
         await Next(narrow ? "SettingsHomeremote" : "SettingsNavremote");
-        await UntilAsync(() => Lookup<WebCircularProgress>("FiloProgress") != null, "service discovery spinner");
+        await UntilAsync(() => Lookup<MaterialCircularProgress>("FiloProgress") != null, "service discovery spinner");
         service.Initial.SetResult();
         await Next("FiloInstall");
         await ButtonAsync("ApplyFilo");
         await Snapshot("remote-choices");
         Check(Lookup<Border>("FiloStatus") != null && Lookup<Button>("FiloInstall") != null
-            && Lookup<WebCircularProgress>("FiloActionProgress")?.IsEffectivelyVisible != true,
+            && Lookup<MaterialCircularProgress>("FiloActionProgress")?.IsEffectivelyVisible != true,
             "installation dialog keeps the status page behind it without a spinner");
-        var boxes = Find<WebPageDialog>("PageDialogLayer").GetVisualDescendants().OfType<MaterialCheckBox>().ToArray();
+        var boxes = Find<MaterialPageDialog>("PageDialogLayer").GetVisualDescendants().OfType<MaterialCheckBox>().ToArray();
         var terminal = boxes.Single(x => (string?)x.Tag == "opencode");
         Check(terminal.IsChecked == false && terminal.Content?.ToString() == "OpenCode CLI" &&
             boxes.All(x => (string?)x.Tag != "opencode-admin") &&
@@ -152,7 +152,7 @@ internal sealed partial class WindowTests
             finally { gate.TrySetResult(); }
             await UntilAsync(() => service.Status.State == FiloState.Running, "Confirmed install finished");
             await UntilAsync(() => service.Reads > reads, "Reopened page reads service after install");
-            await UntilAsync(() => Lookup<WebCircularProgress>("FiloProgress") == null, "Reopened page discovery finished");
+            await UntilAsync(() => Lookup<MaterialCircularProgress>("FiloProgress") == null, "Reopened page discovery finished");
             await ButtonAsync("FiloConfigure");
             Check(service.Reads == reads + 1 && service.Commands == 1,
                 "Navigation preserves the install and rediscovers the finished service once");
@@ -161,12 +161,12 @@ internal sealed partial class WindowTests
             {
                 await ButtonAsync("ApplyFilo");
                 Click("ApplyFilo");
-                await UntilAsync(() => service.Commands == 1 && Lookup<WebPageDialog>("PageDialogLayer") == null,
+                await UntilAsync(() => service.Commands == 1 && Lookup<MaterialPageDialog>("PageDialogLayer") == null,
                     "Install accepted before navigation");
                 await Next("SettingsNavusage");
                 await UntilAsync(() => Lookup<Border>("FiloStatus") == null, "Remote page unmounted");
                 await Next("SettingsNavremote");
-                await UntilAsync(() => Lookup<WebCircularProgress>("FiloProgress") is { IsLoaded: true },
+                await UntilAsync(() => Lookup<MaterialCircularProgress>("FiloProgress") is { IsLoaded: true },
                     "Reopened Remote page displays discovery progress");
             }
         }

@@ -13,7 +13,7 @@ namespace AgoraDesktop;
 public partial class MainWindow
 {
     private readonly Dictionary<string, bool> _autoGroupStates = new();
-    private readonly Dictionary<(string Row, int Segment), (WebTimelineSurface Surface, WebSegmentAppearance Appearance)> _infoCards = new();
+    private readonly Dictionary<(string Row, int Segment), (TimelineSurface Surface, SegmentAppearance Appearance)> _infoCards = new();
 
     private static bool IsInfoSegment(JsonElement segment) => ToolCards.IsDetail(segment);
 
@@ -106,11 +106,11 @@ public partial class MainWindow
         var key = (row.Id, index);
         if (!_infoCards.TryGetValue(key, out var card))
         {
-            var surface = new WebTimelineSurface { HorizontalAlignment = HorizontalAlignment.Stretch };
+            var surface = new TimelineSurface { HorizontalAlignment = HorizontalAlignment.Stretch };
             surface.Bind(BackgroundProperty, this.GetResourceObservable("Tonal2"));
             bool entering = _auxiliaryAppearances.Add("card:" + row.Id + ":" + index) &&
                 row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
-            card = (surface, new WebSegmentAppearance(surface, entering,
+            card = (surface, new SegmentAppearance(surface, entering,
                 StringValue(segment, "type") is "tool" or "hosted_tool", ReducedMotion));
             _infoCards.Add(key, card);
         }

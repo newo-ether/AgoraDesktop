@@ -79,7 +79,7 @@ internal sealed class McpSessionFields
             }
         };
         var icon = SettingsControls.Glyph(RoundedIcons.Delete);
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Error"));
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Error"));
         var delete = MaterialControls.IconButton("McpDeleteSecret", Get(local ? "Delete Variable" : "Delete Header"), icon, 48);
         delete.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(delete, 1);

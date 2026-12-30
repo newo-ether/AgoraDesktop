@@ -24,7 +24,7 @@ internal sealed class ChatComposer : Border, IDisposable
     private Button attach = null!, model = null!, send = null!;
     private Grid slot = null!;
     private Control sendGlyph = null!, stopGlyph = null!, voiceGlyph = null!, endGlyph = null!;
-    private readonly Dictionary<string, WebComposerAttachmentTile> tiles = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ComposerAttachmentTile> tiles = new(StringComparer.Ordinal);
     private bool restoring, disposed;
     private volatile ComposerSession? mounted;
     internal ComposerSession Session => mounted!;
@@ -122,12 +122,12 @@ internal sealed class ChatComposer : Border, IDisposable
         });
     }
 
-    private WebComposerAttachmentTile CreateTile(ComposerSession session, string id)
+    private ComposerAttachmentTile CreateTile(ComposerSession session, string id)
     {
-        WebComposerAttachmentTile? tile = null;
+        ComposerAttachmentTile? tile = null;
         DraftAttachment? Current() => !disposed && session == mounted && session.Current &&
             tiles.TryGetValue(id, out var visible) && visible == tile ? visible.Item : null;
-        tile = new WebComposerAttachmentTile(id, System.IO.Path.Combine(runtime.Paths.Root, "media"), reducedMotion(),
+        tile = new ComposerAttachmentTile(id, System.IO.Path.Combine(runtime.Paths.Root, "media"), reducedMotion(),
             () => { if (Current() is { } item) PreviewRequested?.Invoke(item); },
             () => { if (attach.IsEnabled && Current() is { } item) session.Retry(item); },
             () => { if (attach.IsEnabled && Current() is { } item) session.Remove(item); });
@@ -185,7 +185,7 @@ internal sealed class ChatComposer : Border, IDisposable
 
     private SendButtonState? previousSend;
     private bool? validModel;
-    private WebCircularProgress? busyGlyph;
+    private MaterialCircularProgress? busyGlyph;
     private long busyRevision;
     private IDisposable? modelInk, sendInk, sendFill, busyInk;
     internal string SendAction => previousSend?.Action ?? "Send";
@@ -217,11 +217,11 @@ internal sealed class ChatComposer : Border, IDisposable
             busyRevision++;
             if (busyGlyph is null)
             {
-                busyGlyph = new WebCircularProgress(24, 3, reducedMotion()) { Opacity = 0 };
+                busyGlyph = new MaterialCircularProgress(24, 3, reducedMotion()) { Opacity = 0 };
                 slot.Children.Add(busyGlyph);
             }
             busyInk?.Dispose();
-            busyInk = busyGlyph.Bind(WebCircularProgress.ForegroundProperty,
+            busyInk = busyGlyph.Bind(MaterialCircularProgress.ForegroundProperty,
                 this.GetResourceObservable(state.Actionable ? "OnPrimary" : "Muted"));
             FadeSendGlyph(busyGlyph, true);
         }
@@ -241,7 +241,7 @@ internal sealed class ChatComposer : Border, IDisposable
         glyph.Opacity = visible ? 1 : 0;
     }
 
-    private async Task RetireProgressAsync(WebCircularProgress glyph, long revision)
+    private async Task RetireProgressAsync(MaterialCircularProgress glyph, long revision)
     {
         await Task.Delay(220);
         if (disposed || busyGlyph != glyph || revision != busyRevision || previousSend?.Glyph == ComposerGlyph.Busy) return;

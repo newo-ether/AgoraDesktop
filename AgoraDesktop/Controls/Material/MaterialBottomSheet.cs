@@ -28,7 +28,7 @@ internal static class MaterialSheetMotion
     }
 }
 
-internal sealed class MaterialBottomSheet : WebPageDialog
+internal sealed class MaterialBottomSheet : MaterialPageDialog
 {
     private readonly TranslateTransform offset = new();
     private readonly FrameTimer timer;

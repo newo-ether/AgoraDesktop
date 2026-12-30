@@ -44,7 +44,7 @@ internal static class FiloPairingPresentation
                 SettingsControls.Glyph(RoundedIcons.KeyboardArrowDown, 24), 40);
             ToolTip.SetTip(select, Get("Change Address"));
             select.Click += (_, _) => closeMenu = surface.ShowMenu(select, addresses.Select((ip, i) =>
-                new WebMenuItem("FiloAddress" + i, ip.ToString(), ProxyIcons.Lan, () =>
+                new MaterialMenuItem("FiloAddress" + i, ip.ToString(), ProxyIcons.Lan, () =>
                 {
                     if (cleared || cancel.IsCancellationRequested) return;
                     address = ip;

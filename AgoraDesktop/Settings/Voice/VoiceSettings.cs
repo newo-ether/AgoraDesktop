@@ -54,7 +54,7 @@ internal sealed class VoiceSettings
         Button Entry(string id, string label, string subtitle, string icon, bool enabled, Action open)
         {
             var item = Page.Row(id, Get(label), subtitle, icon, () => { if (surface.IsCurrent(page)) open(); });
-            if (!enabled) ((Grid)item.Content!).Children[0].Bind(WebIcon.ForegroundProperty, item.GetResourceObservable("EmptyIconInk"));
+            if (!enabled) ((Grid)item.Content!).Children[0].Bind(MaterialIcon.ForegroundProperty, item.GetResourceObservable("EmptyIconInk"));
             return item;
         }
         string Status(VoicePreferences state) => !state.Enabled ? Get("Off") : state.Active is { } profile

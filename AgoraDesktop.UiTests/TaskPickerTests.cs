@@ -107,9 +107,9 @@ internal sealed partial class WindowTests
         Click("TaskPrompt");
         await UntilAsync(() => Lookup<TextBox>("TaskPromptText") is { IsLoaded: true }, "prompt editor");
         Find<TextBox>("TaskPromptText").Text = "cancelled";
-        var dialog = Find<WebPageDialog>("PageDialogLayer");
+        var dialog = Find<MaterialPageDialog>("PageDialogLayer");
         dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-        await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "escape dismisses prompt");
+        await UntilAsync(() => Lookup<MaterialPageDialog>("PageDialogLayer") == null, "escape dismisses prompt");
         Click("SettingsEditorSave");
         firstSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await UntilAsync(Listed, "save returns to tasks");
@@ -128,7 +128,7 @@ internal sealed partial class WindowTests
         Click("SettingsBack");
         await UntilAsync(() => Lookup<Button>("CancelTaskAction") is { IsLoaded: true }, "unsaved task confirmation");
         Click("CancelTaskAction");
-        await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "keep editing");
+        await UntilAsync(() => Lookup<MaterialPageDialog>("PageDialogLayer") == null, "keep editing");
         Check(secondName.Text == "pending" && store.Tasks.Single() == saved, "cancel keeps changes private to the editor");
         Click("SettingsBack");
         await UntilAsync(() => Lookup<Button>("ConfirmTaskAction") is { IsLoaded: true }, "discard confirmation");
@@ -153,7 +153,7 @@ internal sealed partial class WindowTests
             Check(Find<Button>("TaskChoice1").Tag as string == selected.Prefixed, "the model choice retains its qualified ID");
             beforeChoice?.Invoke();
             Click("TaskChoice1");
-            await UntilAsync(() => Lookup<WebPageDialog>("PageDialogLayer") == null, "model picker closes");
+            await UntilAsync(() => Lookup<MaterialPageDialog>("PageDialogLayer") == null, "model picker closes");
             Click("SettingsEditorSave");
             await UntilAsync(Listed, "save model selection");
         }

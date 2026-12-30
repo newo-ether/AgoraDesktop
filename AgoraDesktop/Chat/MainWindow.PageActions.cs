@@ -38,7 +38,7 @@ public partial class MainWindow
     private async Task ForkConversationDialogAsync(string? messageId = null)
     {
         string source = _conversationId;
-        var dialog = new WebPageDialog(messageId is null ? UiText.Get("Fork Conversation?") : UiText.Get("Fork From Here?"), ReducedMotion);
+        var dialog = new MaterialPageDialog(messageId is null ? UiText.Get("Fork Conversation?") : UiText.Get("Fork From Here?"), ReducedMotion);
         var body = new TextBlock { Text = UiText.Get("Create a copy of this conversation. The current conversation stays unchanged."), FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         body.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         dialog.Section.Children.Add(body);
@@ -50,8 +50,8 @@ public partial class MainWindow
         {
             if (_pageActionBusy) return;
             _pageActionBusy = true; dialog.CanDismiss = false; cancel.IsEnabled = fork.IsEnabled = false;
-            fork.Content = new WebCircularProgress(20, 3, ReducedMotion);
-            ((WebCircularProgress)fork.Content).Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+            fork.Content = new MaterialCircularProgress(20, 3, ReducedMotion);
+            ((MaterialCircularProgress)fork.Content).Bind(MaterialCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
             try
             {
                 created = await _runtime.Branches.ForkAsync(source, messageId);
@@ -72,13 +72,13 @@ public partial class MainWindow
     private async Task ShareConversationDialogAsync(string? messageId = null)
     {
         string source = _conversationId;
-        var dialog = new WebPageDialog(UiText.Get("Share"), ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Share"), ReducedMotion);
         var output = new MaterialPlainTextField { Name = "ShareOutput", IsReadOnly = true, AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 20, Padding = new Thickness(2),
             VerticalContentAlignment = VerticalAlignment.Top,
             MinHeight = 240, MaxHeight = ClientSize.Height * .5, Margin = new Thickness(0, 12, 0, 0), Background = Brushes.Transparent };
-        var loading = new WebCircularProgress(24, 3, ReducedMotion) { HorizontalAlignment = HorizontalAlignment.Left };
-        loading.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        var loading = new MaterialCircularProgress(24, 3, ReducedMotion) { HorizontalAlignment = HorizontalAlignment.Left };
+        loading.Bind(MaterialCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         // The browser textarea is inline-level and retains its 7px baseline descent below the box.
         var content = new Grid { Margin = new Thickness(0, 0, 0, 7) }; content.Children.Add(loading);
         dialog.Section.Children.Add(content);

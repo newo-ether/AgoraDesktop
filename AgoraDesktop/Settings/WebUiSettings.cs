@@ -120,7 +120,7 @@ internal sealed class WebUiSettings(WebUiService service, ISettingsSurface surfa
             security.Add(Page.Row("WebUiRegenerate", Get(title), Get(message), RoundedIcons.Refresh, async () =>
             {
                 if (!Current()) return;
-                var dialog = new WebPageDialog(Get(title), surface.ReducedMotion);
+                var dialog = new MaterialPageDialog(Get(title), surface.ReducedMotion);
                 var cancel = MaterialControls.DialogAction("Cancel", "CancelWebUiRegenerate");
                 var confirm = MaterialControls.DialogAction("Regenerate", "ConfirmWebUiRegenerate");
                 cancel.Click += (_, _) => dialog.Dismiss();
@@ -151,7 +151,7 @@ internal sealed class WebUiSettings(WebUiService service, ISettingsSurface surfa
 
     private async Task<string?> WebUiPasswordAsync(string title)
     {
-        var dialog = new WebPageDialog(title, surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(title, surface.ReducedMotion);
         var password = Fields.Input("WebUiPasswordNew");
         var repeat = Fields.Input("WebUiPasswordRepeat");
         password.MaxLength = repeat.MaxLength = 512;

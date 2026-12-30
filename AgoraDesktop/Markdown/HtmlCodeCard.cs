@@ -90,8 +90,8 @@ internal sealed class HtmlCodeCard : Border
 
     private static Button Action(string label, string path, Action callback, bool emphasized = false)
     {
-        var icon = new WebIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(path) };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(emphasized ? "Primary" : "Muted"));
+        var icon = new MaterialIcon { Width = 20, Height = 20, Data = StreamGeometry.Parse(path) };
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable(emphasized ? "Primary" : "Muted"));
         var button = MaterialControls.IconButton("Html" + label.Replace(" ", ""), UiText.Get(label), icon, 40);
         button.Click += (_, e) => { e.Handled = true; callback(); };
         return button;
@@ -135,7 +135,7 @@ internal sealed class HtmlCodeCard : Border
         {
             Action(UiText.Get("Reload"), RoundedIcons.Refresh, canvas.Reload),
             Action(UiText.Get("Save HTML"), RoundedIcons.Download, () => _ = Save(dialog)),
-            Action(UiText.Get("Close"), WebChatIcons.Close, () => dialog.Close())
+            Action(UiText.Get("Close"), ChatIcons.Close, () => dialog.Close())
         } };
         panel.Children.Add(actions);
         Grid.SetRow(canvas, 1);
@@ -237,9 +237,9 @@ public partial class MainWindow
 
     internal void OpenHtmlMenu(Control anchor, Action? reload, string value)
     {
-        var share = new WebMenuItem("HtmlShare", UiText.Get("Share HTML"), ShareGeometry, async () =>
+        var share = new MaterialMenuItem("HtmlShare", UiText.Get("Share HTML"), ShareGeometry, async () =>
         {
-            var dialog = new WebPageDialog(UiText.Get("Share HTML"), ReducedMotion);
+            var dialog = new MaterialPageDialog(UiText.Get("Share HTML"), ReducedMotion);
             var source = new MaterialPlainTextField { IsReadOnly = true, AcceptsReturn = true, Text = value, MaxHeight = 320 };
             var close = MaterialControls.DialogAction("Close", "CloseHtmlShare");
             var copy = MaterialControls.DialogAction("Copy", "CopyHtmlShare");

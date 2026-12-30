@@ -81,7 +81,7 @@ internal sealed class ContextSettings(IContextSettings settings, IToolSettingsHo
     private async Task PickCompactSettingModelAsync()
     {
         if (!surface.IsCurrent(page)) return;
-        var dialog = new WebPageDialog(UiText.Get("Select Compact Model"), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Select Compact Model"), surface.ReducedMotion);
         var models = settings.ReadChoices().Select(m => m.Reference.Prefixed).ToHashSet(StringComparer.Ordinal);
         var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = settings.ReadModelNames();

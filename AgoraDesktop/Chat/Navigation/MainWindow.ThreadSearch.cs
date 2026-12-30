@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 public partial class MainWindow
 {
     private ThreadSearchSession? _threadSearch;
-    private WebTopBarTransition? _topBarTransition;
+    private TopBarTransition? _topBarTransition;
 
     private void OpenThreadSearch()
     {
@@ -80,12 +80,12 @@ public partial class MainWindow
         }
         if (index >= 0) return index;
         // Logical distance remains meaningful across unloaded gaps and page boundaries.
-        var nearest = MessageColumn.Children.OfType<WebMessageEntrance>()
+        var nearest = MessageColumn.Children.OfType<MessageEntrance>()
             .MinBy(row => Math.Abs((row.TranslatePoint(default, MessageScroll)?.Y ?? 0) + row.Bounds.Height / 2 - center));
         return nearest?.Tag is string rowId ? results.NearestRow(rowId) : 0;
     }
 
-    private void ThreadSelectionChanged(WebSearchMatch? match, TimeSpan delay)
+    private void ThreadSelectionChanged(TextSearchMatch? match, TimeSpan delay)
     {
         if (_threadSearch == null || _closingRuntime || _windowClosed) return;
         PaintThreadSearch();
@@ -110,24 +110,24 @@ public partial class MainWindow
         }, delay);
     }
 
-    private IEnumerable<(WebSearchText Text, int Offset)> SearchTextParts(string rowId)
+    private IEnumerable<(SearchableTextBlock Text, int Offset)> SearchTextParts(string rowId)
     {
         if (!_messageRows.TryGetValue(rowId, out var cached) || cached.Row.Id.StartsWith("compact_", StringComparison.Ordinal)) yield break;
         if (cached.Row.Role == StoredMessageRole.User)
         {
-            foreach (var text in cached.Control.GetVisualDescendants().OfType<WebSearchText>().Where(text => text.Name == "SearchableUserBody"))
+            foreach (var text in cached.Control.GetVisualDescendants().OfType<SearchableTextBlock>().Where(text => text.Name == "SearchableUserBody"))
                 yield return (text, text.FindAncestorOfType<UserDisclosure>()?.SourceOffset ?? 0);
             yield break;
         }
         int offset = 0;
         foreach (var pair in _markdownBodies.Where(pair => pair.Key.Row == rowId && cached.Control.IsVisualAncestorOf(pair.Value)).OrderBy(pair => pair.Key.Segment))
         {
-            foreach (var text in pair.Value.GetVisualDescendants().OfType<WebSearchText>()) yield return (text, offset);
+            foreach (var text in pair.Value.GetVisualDescendants().OfType<SearchableTextBlock>()) yield return (text, offset);
             offset += pair.Value.Source.Length;
         }
     }
 
-    private Rect? ThreadMatchBounds(WebSearchMatch match, bool precise)
+    private Rect? ThreadMatchBounds(TextSearchMatch match, bool precise)
     {
         Rect? bounds = null;
         if (precise)

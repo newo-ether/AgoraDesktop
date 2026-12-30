@@ -13,8 +13,8 @@ internal sealed partial class WindowTests
         Button? Entry() => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b =>
             b.Name == "ConversationRow" && b.Tag is "parent");
         await UntilAsync(() => Entry() is { IsEffectivelyVisible: true }, "parent conversation listed");
-        var cover = Find<WebConversationCover>("ConversationCover");
-        var spinner = cover.GetVisualDescendants().OfType<WebCircularProgress>().Single();
+        var cover = Find<ConversationCover>("ConversationCover");
+        var spinner = cover.GetVisualDescendants().OfType<MaterialCircularProgress>().Single();
         await CheckDrawerClicksAsync(cover, Entry()!, narrow);
         await UntilAsync(() => Lookup<Button>("SubagentCapsule") is { IsEffectivelyVisible: true },
             "parent and agent capsule loaded");
@@ -65,7 +65,7 @@ internal sealed partial class WindowTests
         }
     }
 
-    private async Task CheckDrawerClicksAsync(WebConversationCover cover, Button parent, bool narrow)
+    private async Task CheckDrawerClicksAsync(ConversationCover cover, Button parent, bool narrow)
     {
         static void Select(Button row) => row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Button Row(string id) => window.GetVisualDescendants().OfType<Button>()

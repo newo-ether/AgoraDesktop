@@ -10,14 +10,14 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private WebMoreMenu? _moreMenu;
+    private MaterialMoreMenu? _moreMenu;
 
-    private void OpenMessageMenu(Control anchor, IEnumerable<WebMenuItem> entries, bool above = false, Action? onClosed = null, Point? at = null)
+    private void OpenMessageMenu(Control anchor, IEnumerable<MaterialMenuItem> entries, bool above = false, Action? onClosed = null, Point? at = null)
     {
         if (_moreMenu is not null || (_pageDialog is not null && !_pageDialog.IsVisualAncestorOf(anchor))) return;
         var restore = FocusManager?.GetFocusedElement();
-        WebMoreMenu? menu = null;
-        menu = new WebMoreMenu(anchor, entries, ReducedMotion, action =>
+        MaterialMoreMenu? menu = null;
+        menu = new MaterialMoreMenu(anchor, entries, ReducedMotion, action =>
         {
             if (_moreMenu is not { } current || !ReferenceEquals(current, menu)) return;
             Shell.Children.Remove(current); _moreMenu = null;
@@ -34,7 +34,7 @@ public partial class MainWindow
         menu.Focus();
     }
 
-    private WebMenuItem[] UserMenuEntries(StoredMessage row) =>
+    private MaterialMenuItem[] UserMenuEntries(StoredMessage row) =>
     [
         new("CopyMessage", UiText.Get("Copy"), CopyGeometry, async () => await CopyMessageAsync(row),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),

@@ -14,7 +14,7 @@ internal sealed class MaterialActionFab : Button
     protected override Type StyleKeyOverride => typeof(Button);
     private readonly StackPanel row;
     private readonly TextBlock caption;
-    private readonly WebIcon icon;
+    private readonly MaterialIcon icon;
     private readonly Func<bool> reducedMotion;
     private readonly FrameTimer timer;
     private readonly ScaleTransform scale = new();
@@ -29,7 +29,7 @@ internal sealed class MaterialActionFab : Button
         Padding = new Thickness(16, 0);
         VerticalAlignment = VerticalAlignment.Center;
         HorizontalAlignment = HorizontalAlignment.Center;
-        icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(geometry) };
+        icon = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(geometry) };
         caption = new TextBlock { FontSize = 14, FontWeight = FontWeight.Medium, MaxLines = 1,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         row = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, caption } };
@@ -50,8 +50,8 @@ internal sealed class MaterialActionFab : Button
     {
         caption.Text = text;
         AutomationProperties.SetName(this, text);
-        if (loading == (row.Children[0] is WebCircularProgress)) return;
-        row.Children[0] = loading ? new WebCircularProgress(22, 2, reducedMotion()) : icon;
+        if (loading == (row.Children[0] is MaterialCircularProgress)) return;
+        row.Children[0] = loading ? new MaterialCircularProgress(22, 2, reducedMotion()) : icon;
         row.Children[0].RenderTransform = scale;
     }
 

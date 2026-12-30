@@ -11,7 +11,7 @@ internal sealed class MarkdownStreamFade
     // published. A raw Markdown prefix also includes invisible syntax.
     private long[] _births = [];
     private bool _pendingStream;
-    private readonly Dictionary<WebSearchText, StreamingTextFade> _fading = new();
+    private readonly Dictionary<SearchableTextBlock, StreamingTextFade> _fading = new();
     private readonly FrameTimer _fadeClock;
 
     private readonly MarkdownView _owner;
@@ -53,10 +53,10 @@ internal sealed class MarkdownStreamFade
             Array.Resize(ref _births, Math.Max(source.Length, _births.Length * 2));
 
         long now = Stopwatch.GetTimestamp();
-        var expired = new HashSet<WebSearchText>(_fading.Keys);
+        var expired = new HashSet<SearchableTextBlock>(_fading.Keys);
         foreach (var block in blocks)
         {
-            if (block is not WebSearchText text || _births.Length == 0) continue;
+            if (block is not SearchableTextBlock text || _births.Length == 0) continue;
             var map = text.SourcePositions;
             StreamingTextFade? fade = null;
             for (int i = 0; i < map.Length; i++)

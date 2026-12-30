@@ -18,7 +18,7 @@ internal sealed class HtmlCanvas : Grid
     private readonly string _value;
     private readonly HtmlImageSet? _images;
     private readonly TextBlock _label = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap };
-    private readonly WebCircularProgress _spinner = new(32, 3, false) { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly MaterialCircularProgress _spinner = new(32, 3, false) { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly StackPanel _loader;
     private Window? _window;
     private HtmlBrowser? _browser;
@@ -44,7 +44,7 @@ internal sealed class HtmlCanvas : Grid
         {
             if (e.Property == BackgroundProperty || e.Property == IsVisibleProperty) ScheduleUpdate(this, EventArgs.Empty);
         };
-        _spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        _spinner.Bind(MaterialCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         _label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
         _loader = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Spacing = 12, Children = { _spinner, _label } };

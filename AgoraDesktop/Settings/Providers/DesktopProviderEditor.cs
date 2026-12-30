@@ -234,13 +234,13 @@ internal sealed class DesktopProviderEditor : IProviderEditor
             if (detached || !surface.IsCurrent(Page) || surface.DialogOpen || surface.MenuOpen) return;
         }
         if (value == null) { ShowError(UiText.Get("Failed to submit. Please try again.")); return; }
-        var dialog = new WebPageDialog(isEdit ? UiText.Get("Edit API Key") : UiText.Get("Add API Key"), reduced) { PreferredWidth = 560 };
+        var dialog = new MaterialPageDialog(isEdit ? UiText.Get("Edit API Key") : UiText.Get("Add API Key"), reduced) { PreferredWidth = 560 };
         var nameBox = new MaterialTextField { Name = "ProviderKeyName", Text = existing?.Name ?? "",
             FontSize = 16, Padding = new Thickness(15), MinHeight = 56, VerticalContentAlignment = VerticalAlignment.Center };
         var keyBox = new MaterialTextField { Name = "ProviderKeySecret", Text = value, IsUndoEnabled = false,
             FontSize = 16, Padding = new Thickness(15), MinHeight = 56, PasswordChar = '\u2022',
             VerticalContentAlignment = VerticalAlignment.Center };
-        var eye = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(SecretEyeIcon) };
+        var eye = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(SecretEyeIcon) };
         var toggle = new MaterialButton { Content = eye, Width = 40, Height = 40, Classes = { "icon" },
             VerticalAlignment = VerticalAlignment.Center };
         bool visible = false;
@@ -256,8 +256,8 @@ internal sealed class DesktopProviderEditor : IProviderEditor
         keyBox.MinHeight = 0;
         keyGrid.Children.Add(keyBox); Grid.SetColumn(toggle, 1); keyGrid.Children.Add(toggle);
         var fields = new StackPanel { Spacing = 8 };
-        fields.Children.Add(new WebOutlinedField(UiText.Get("Name (e.g. Workspace)"), nameBox, floating: true));
-        fields.Children.Add(new WebOutlinedField(UiText.Format("%1$s API Key", KeyDisplayName()), keyGrid, floating: true));
+        fields.Children.Add(new MaterialOutlinedField(UiText.Get("Name (e.g. Workspace)"), nameBox, floating: true));
+        fields.Children.Add(new MaterialOutlinedField(UiText.Format("%1$s API Key", KeyDisplayName()), keyGrid, floating: true));
         dialog.Section.Children.Add(fields);
         dialog.Footer.MinHeight = 48;
         var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderKey");
@@ -281,7 +281,7 @@ internal sealed class DesktopProviderEditor : IProviderEditor
 
     private async Task ConfirmDeleteKeyAsync(ProviderKeySummary key)
     {
-        var dialog = new WebPageDialog(UiText.Get("Delete API Key?"), reduced);
+        var dialog = new MaterialPageDialog(UiText.Get("Delete API Key?"), reduced);
         var text = new TextBlock { Text = UiText.Format("Are you sure you want to delete '%1$s'? This cannot be undone.", key.Name),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));

@@ -93,7 +93,7 @@ internal sealed class ShellSettings(ShellDeviceCatalog devices, IToolSettingsHos
         {
             var empty = Page.Empty("SettingsNoDevices", UiText.Get("No devices configured"), "", ShellDeviceIcons.Devices, compactLabels: false);
             var icon = ((Grid)empty.Content!).Children[0];
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Muted"));
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Muted"));
             rows.Add(empty);
         }
         rows.Add(Page.Add("SettingsAddDevice", "Add Device", () => { if (Current()) EditDevice(null); }));

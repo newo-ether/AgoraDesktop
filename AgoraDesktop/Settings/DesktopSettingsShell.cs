@@ -14,7 +14,7 @@ namespace AgoraDesktop;
 public sealed class DesktopSettingsShell : Grid
 {
     public DesktopSettingsNavigation Navigation { get; }
-    internal WebSnackbar NoticeBar { get; } = new() { Name = "SettingsSnackbar", ZIndex = 1 };
+    internal MaterialSnackbar NoticeBar { get; } = new() { Name = "SettingsSnackbar", ZIndex = 1 };
     public Button BackButton { get; private set; } = null!;
     public bool IsWide { get; private set; }
     public DesktopSettingsPage Overview { get; }
@@ -129,13 +129,13 @@ public sealed class DesktopSettingsShell : Grid
         root.Children.Add(navScroll);
         Grid.SetRow(navScroll, 1);
         SmoothScroll.Attach(navScroll, () => reduced());
-        WebOverlayScrollBar.Attach(navScroll, () => reduced());
+        OverlayScrollBar.Attach(navScroll, () => reduced());
         return root;
     }
 
     private Button BuildItem(DesktopSettingsCategory category)
     {
-        var icon = new WebIcon
+        var icon = new MaterialIcon
         {
             Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center,
             Data = StreamGeometry.Parse(category.Icon)
@@ -175,7 +175,7 @@ public sealed class DesktopSettingsShell : Grid
             new Transitions { new BrushTransition { Property = property, Duration = TimeSpan.FromMilliseconds(250),
                 Easing = MotionClock.Standard } };
         button.Transitions = Fade(Button.BackgroundProperty);
-        icon.Transitions = Fade(WebIcon.ForegroundProperty);
+        icon.Transitions = Fade(MaterialIcon.ForegroundProperty);
         label.Transitions = Fade(TextBlock.ForegroundProperty);
         summary.Transitions = Fade(TextBlock.ForegroundProperty);
         return button;

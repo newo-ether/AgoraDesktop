@@ -40,7 +40,7 @@ public partial class MainWindow
         else if (!back && _menuVisual != null) DrawerToggle.Content = _menuVisual;
         Avalonia.Automation.AutomationProperties.SetName(DrawerToggle, UiText.Get(_taskSource != null ? "Back" : _agentParent != null ? "Back to parent conversation" : "Conversations"));
         string family = _agentParent ?? owner;
-        var items = new List<WebToolsRow.Capsule>();
+        var items = new List<ComposerToolsRow.Capsule>();
         var plan = DesktopRuntime.ReadPlan(header);
         RefreshPlanDetails(plan);
         if (plan.Todos.Length > 0)
@@ -77,7 +77,7 @@ public partial class MainWindow
                 labels.Children.Add(caption);
                 labels.Children.Add(new TextBlock { Text = title, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
                     TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 });
-                return new WebToolCapsule("SubagentCapsule", title, selected, icon, labels, () =>
+                return new ToolCapsule("SubagentCapsule", title, selected, icon, labels, () =>
                 {
                     if (single != null) OpenAgent(single.Id);
                     else ShowAgentChoices(family);
@@ -93,7 +93,7 @@ public partial class MainWindow
         "paused" => "Paused", "blocked" => "Blocked", "idle" => "Idle", _ => "Pending"
     });
 
-    private Control AgentIcon(string status) => status == "running" ? new WebCircularProgress(18, 2, ReducedMotion) :
+    private Control AgentIcon(string status) => status == "running" ? new MaterialCircularProgress(18, 2, ReducedMotion) :
         ChatIcon(status switch { "stopped" => AgentPaused, "failed" => AgentError, _ => AgentTree }, 18);
 
     private void OpenAgent(string id)
@@ -120,7 +120,7 @@ public partial class MainWindow
         }
     }
 
-    private WebToolCapsule MakePlanButton(bool goal, string progress)
+    private ToolCapsule MakePlanButton(bool goal, string progress)
     {
         var title = UiText.Get(goal ? "Goal" : "Todo");
         var glyph = ChatIcon(goal ? PlanFlagPath : PlanChecklistPath, 18);
@@ -130,7 +130,7 @@ public partial class MainWindow
         var meta = new TextBlock { Text = progress, FontSize = 12, LineHeight = 16, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
         meta.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
         parts.Children.Add(meta);
-        return new WebToolCapsule(goal ? "GoalCapsule" : "TodoCapsule", title + ", " + progress, false, glyph, parts, () =>
+        return new ToolCapsule(goal ? "GoalCapsule" : "TodoCapsule", title + ", " + progress, false, glyph, parts, () =>
         {
             DetailLayer.Open(title, new PlanSheet(_conversationId, goal));
             RefreshPlanDetails(DesktopRuntime.ReadPlan(_graph?.Conversation));
@@ -177,13 +177,13 @@ public partial class MainWindow
     }
 }
 
-internal sealed class WebToolCapsule : Border
+internal sealed class ToolCapsule : Border
 {
     private readonly Grid _layers = new();
     private readonly Button _button;
     private Action _click;
     private FrameTimer? _fade;
-    internal WebToolCapsule(string name, string title, bool selected, Control icon, Control text, Action click)
+    internal ToolCapsule(string name, string title, bool selected, Control icon, Control text, Action click)
     {
         _click = click;
         Height = 48;
@@ -214,7 +214,7 @@ internal sealed class WebToolCapsule : Border
         _fill = this.Bind(BackgroundProperty, this.GetResourceObservable(active ? "Selection" : "SurfaceHigh"));
     }
 
-    internal void ChangeTo(WebToolCapsule next)
+    internal void ChangeTo(ToolCapsule next)
     {
         _fade?.Stop();
         _click = next._click;

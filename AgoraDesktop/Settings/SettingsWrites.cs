@@ -13,7 +13,7 @@ internal sealed class SettingsWrites
     private bool closing;
     private TaskCompletionSource? idle;
     private Exception? failure;
-    private WebPageDialog? confirmation;
+    private MaterialPageDialog? confirmation;
 
     public Task Pending => idle?.Task ?? Task.CompletedTask;
 

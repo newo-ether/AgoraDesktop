@@ -15,7 +15,7 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class LibraryReviewDialog : WebPageDialog
+internal sealed class LibraryReviewDialog : MaterialPageDialog
 {
     private readonly LibraryReview review;
     private readonly int kind;
@@ -198,7 +198,7 @@ internal sealed class LibraryReviewDialog : WebPageDialog
         {
             var caption = (TextBlock)button.Content!;
             button.Content = null;
-            var glyph = new WebIcon { Data = StreamGeometry.Parse(icon), Width = 18, Height = 18 };
+            var glyph = new MaterialIcon { Data = StreamGeometry.Parse(icon), Width = 18, Height = 18 };
             button.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
                 Children = { glyph, caption } };
         }

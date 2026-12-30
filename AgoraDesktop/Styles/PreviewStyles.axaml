@@ -151,7 +151,7 @@
     <Setter Property="Background" Value="{DynamicResource Selection}" />
     <Setter Property="Foreground" Value="{DynamicResource OnSelection}" />
   </Style>
-  <Style Selector="Button.settingsNav local|WebIcon">
+  <Style Selector="Button.settingsNav local|MaterialIcon">
     <Setter Property="Foreground" Value="{DynamicResource Primary}" />
   </Style>
   <Style Selector="Button.settingsNav TextBlock">
@@ -163,7 +163,7 @@
   <Style Selector="Button.settingsNav.selected">
     <Setter Property="Background" Value="{DynamicResource Selection}" />
   </Style>
-  <Style Selector="Button.settingsNav.selected local|WebIcon">
+  <Style Selector="Button.settingsNav.selected local|MaterialIcon">
     <Setter Property="Foreground" Value="{DynamicResource OnSelection}" />
   </Style>
   <Style Selector="Button.settingsNav.selected TextBlock">

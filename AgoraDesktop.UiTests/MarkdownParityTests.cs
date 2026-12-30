@@ -23,12 +23,12 @@ internal sealed partial class WindowTests
         host.Show();
         try
         {
-            async Task<WebSearchText[]> Read(string source, bool streaming = false)
+            async Task<SearchableTextBlock[]> Read(string source, bool streaming = false)
             {
                 view.Update(source, streaming);
                 await view.RenderCompletion.WaitAsync(TimeSpan.FromSeconds(5));
                 host.UpdateLayout();
-                var blocks = view.GetVisualDescendants().OfType<WebSearchText>().ToArray();
+                var blocks = view.GetVisualDescendants().OfType<SearchableTextBlock>().ToArray();
                 foreach (var block in blocks) block.SelectAll();
                 return blocks;
             }

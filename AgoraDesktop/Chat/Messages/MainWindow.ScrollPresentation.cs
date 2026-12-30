@@ -10,7 +10,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private WebMessageScroll? _messageScrollMotion;
+    private MessageScrollController? _messageScrollMotion;
     private MessageViewport _viewport = null!;
     private readonly ScaleTransform _bottomScale = new(.6, .6);
     private FrameTimer? _bottomAppearance;
@@ -40,7 +40,7 @@ public partial class MainWindow
 
     private void InitializeScrollPresentation()
     {
-        _messageScrollMotion = new WebMessageScroll(MessageScroll, MessageColumn,
+        _messageScrollMotion = new MessageScrollController(MessageScroll, MessageColumn,
             () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, UpdateScrollBottom,
             () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _viewport?.Paging == true ||
                 _composerSends.IsStopping(_conversationId) || _threadSearch?.Filtering == true);
@@ -50,7 +50,7 @@ public partial class MainWindow
         SmoothScroll.Attach(MessageScroll, () => ReducedMotion);
         SmoothScroll.Attach(DrawerScroll, () => ReducedMotion);
         // Preserve native horizontal wheel and touchpad handling in the attachment strip.
-        var messageBar = WebOverlayScrollBar.Attach(MessageScroll, () => ReducedMotion);
+        var messageBar = OverlayScrollBar.Attach(MessageScroll, () => ReducedMotion);
         messageBar.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (e.GetCurrentPoint(messageBar).Properties.IsLeftButtonPressed) _messageScrollMotion.ScrollbarHeld(true);
@@ -58,7 +58,7 @@ public partial class MainWindow
         messageBar.AddHandler(PointerWheelChangedEvent, _messageScrollMotion.WheelInput, RoutingStrategies.Tunnel, true);
         messageBar.AddHandler(PointerReleasedEvent, (_, _) => _messageScrollMotion.ScrollbarHeld(false), RoutingStrategies.Tunnel, true);
         messageBar.PointerCaptureLost += (_, _) => _messageScrollMotion.ScrollbarHeld(false);
-        WebOverlayScrollBar.Attach(DrawerScroll, () => ReducedMotion);
+        OverlayScrollBar.Attach(DrawerScroll, () => ReducedMotion);
         DrawerScroll.ScrollChanged += (_, _) => { UpdateDrawerViewport(); UpdateDrawerFade(); };
         DrawerScroll.SizeChanged += (_, _) => { UpdateDrawerViewport(); UpdateDrawerFade(); };
         MessageScroll.SizeChanged += (_, _) => UpdateMessageMask();

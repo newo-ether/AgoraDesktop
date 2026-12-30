@@ -37,7 +37,7 @@ internal sealed record DesktopSettingsCategory(string Key, string Title, string 
             "Access to conversation history and search method", "search"),
         new("shell", "Shell", "Tools", RoundedIcons.Terminal,
             "Remote shell command execution"),
-        new("mcp", "MCP", "Tools", WebChatIcons.Mcp,
+        new("mcp", "MCP", "Tools", ChatIcons.Mcp,
             "Connect external tool servers"),
         new("automation", "Automation", "Tools", RoundedIcons.Repeat,
             "Tasks, loops, and scheduling precision", "automation"),

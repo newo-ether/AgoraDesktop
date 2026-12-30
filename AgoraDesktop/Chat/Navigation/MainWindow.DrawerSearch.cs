@@ -28,7 +28,7 @@ public partial class MainWindow
             await Task.Delay(200, stop.Token);
             var hits = await Task.Run(() => _runtime.SearchDrawerMessages(query, stop.Token), stop.Token);
             if (stop.IsCancellationRequested || _windowClosed || ConversationSearch.Text?.Trim() != query) return;
-            var entries = new List<WebDrawerEntry>();
+            var entries = new List<DrawerListEntry>();
             var grouped = hits.GroupBy(hit => hit.ConversationId).ToDictionary(group => group.Key, group => group.Take(2).ToArray());
             foreach (string id in grouped.Keys)
                 if (_catalog.Find(id) is { } item) Add(item, grouped[id]);
@@ -47,7 +47,7 @@ public partial class MainWindow
                 // before reserving its slot in the virtualized drawer.
                 var content = (StackPanel)row.Content!;
                 content.Measure(new Size(Math.Max(180, ConversationList.Bounds.Width - 24), double.PositiveInfinity));
-                entries.Add(new WebDrawerEntry($"search:{revision}:{item.Id}", content.DesiredSize.Height + 20, () => row));
+                entries.Add(new DrawerListEntry($"search:{revision}:{item.Id}", content.DesiredSize.Height + 20, () => row));
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }

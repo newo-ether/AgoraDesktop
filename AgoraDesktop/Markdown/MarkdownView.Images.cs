@@ -98,7 +98,7 @@ internal sealed class MarkdownImageSlot : Decorator
     private readonly int _ordinal;
     private readonly MaterialButton _button;
     private readonly Border _frame;
-    private WebAttachmentImage _preview = null!;
+    private AttachmentPreviewImage _preview = null!;
     internal string? LoadedPath => _preview.LoadedPath;
     internal bool Failed => _preview.Failed;
 
@@ -133,7 +133,7 @@ internal sealed class MarkdownImageSlot : Decorator
     {
         _button.Focusable = _button.IsHitTestVisible = false;
         AutomationProperties.SetName(_button, _label);
-        var preview = _preview = new WebAttachmentImage("", _media.Root, false, _media.ReducedMotion, toolPreview: true,
+        var preview = _preview = new AttachmentPreviewImage("", _media.Root, false, _media.ReducedMotion, toolPreview: true,
             squareCrop: true, snapshot: token => _media.Load(_ordinal, _destination, token));
         _preview.Completed += success =>
         {

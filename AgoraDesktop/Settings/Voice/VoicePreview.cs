@@ -24,7 +24,7 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
         string subtitle = Get(output ? "Play a short sample with the selected voice" : "Record a short clip to verify transcription");
         bool available = read() != null;
         var control = SettingsControls.Glyph(RoundedIcons.PlayArrow);
-        control.Bind(WebIcon.ForegroundProperty, control.GetResourceObservable("Primary"));
+        control.Bind(MaterialIcon.ForegroundProperty, control.GetResourceObservable("Primary"));
         var row = DesktopSettingsPage.Row("VoiceTest", title, available ? subtitle : Get(output ? "Add a synthesizer first" : "Add a recognizer first"),
             output ? VoiceIcons.RecordVoiceOver : VoiceIcons.Mic, () => { }, control);
         var labels = (StackPanel)((Grid)row.Content!).Children[1];

@@ -13,7 +13,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private readonly Dictionary<string, (string Label, WebRetryActivity View)> _retryActivities = new();
+    private readonly Dictionary<string, (string Label, RetryActivity View)> _retryActivities = new();
 
     // Android AssistantMessageContent: the inline activity slot (retry or breathing dot, or the
     // inline terminal line when there is no answer), the answer error bar and the stopped bar.
@@ -76,7 +76,7 @@ public partial class MainWindow
             string label = retryText + "...";
             if (!_retryActivities.TryGetValue(row.Id, out var cached) || cached.Label != label)
             {
-                cached = (label, new WebRetryActivity(label, ReducedMotion));
+                cached = (label, new RetryActivity(label, ReducedMotion));
                 _retryActivities[row.Id] = cached;
             }
             if (cached.View.Parent is Panel previous) previous.Children.Remove(cached.View);

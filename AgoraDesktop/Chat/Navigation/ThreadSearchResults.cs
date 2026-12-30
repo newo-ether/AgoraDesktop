@@ -9,15 +9,15 @@ namespace AgoraDesktop;
 // offsets while letting recycled controls fetch only their own highlights.
 internal sealed class ThreadSearchResults
 {
-    private readonly record struct Group(StoredMessage Row, int Position, int First, IReadOnlyList<WebSearchMatch> Hits);
+    private readonly record struct Group(StoredMessage Row, int Position, int First, IReadOnlyList<TextSearchMatch> Hits);
     private readonly Dictionary<string, Group> _groups = new(StringComparer.Ordinal);
-    private readonly List<WebSearchMatch> _matches = [];
+    private readonly List<TextSearchMatch> _matches = [];
     private readonly string _query;
 
     private ThreadSearchResults(string query) => _query = query;
 
-    public IReadOnlyList<WebSearchMatch> Matches => _matches;
-    public IReadOnlyList<WebSearchMatch> ForRow(string id) => _groups.TryGetValue(id, out var group) ? group.Hits : [];
+    public IReadOnlyList<TextSearchMatch> Matches => _matches;
+    public IReadOnlyList<TextSearchMatch> ForRow(string id) => _groups.TryGetValue(id, out var group) ? group.Hits : [];
     public int FirstIndex(string id) => _groups.TryGetValue(id, out var group) ? group.First : -1;
 
     public int NearestRow(string id)

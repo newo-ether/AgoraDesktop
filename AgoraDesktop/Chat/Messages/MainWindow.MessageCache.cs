@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private readonly Dictionary<string, (StoredMessage Row, WebMessageEntrance Control)> _messageRows = new();
+    private readonly Dictionary<string, (StoredMessage Row, MessageEntrance Control)> _messageRows = new();
     private readonly HashSet<string> _knownMessageRows = new(StringComparer.Ordinal);
     private string? _messageEntranceConversation;
     private readonly Dictionary<(string Row, int Segment), MarkdownView> _markdownBodies = new();
@@ -36,7 +36,7 @@ public partial class MainWindow
         row.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array &&
         segments.EnumerateArray().Any(segment => StringValue(segment, "type") is "tool" or "hosted_tool");
 
-    private WebMessageEntrance MountMessageRow(StoredMessage[] rows, int index, StoredMessage? newestUser,
+    private MessageEntrance MountMessageRow(StoredMessage[] rows, int index, StoredMessage? newestUser,
         bool generating, bool sent)
     {
         var row = rows[index];
@@ -49,7 +49,7 @@ public partial class MainWindow
                 _branchVisual?.TargetUser is { } target && row.ParentId == target);
         // MessageRow sets up the current actions and edit eligibility once.
         var body = MessageRow(row, flags.Continuation, flags.TurnTail);
-        var control = new WebMessageEntrance(body, entering, HasToolContent(row)) { Tag = row.Id };
+        var control = new MessageEntrance(body, entering, HasToolContent(row)) { Tag = row.Id };
         _messageRows[row.Id] = (row, control);
         _messageRowFlags[row.Id] = flags;
         control.SizeChanged += (_, _) => _viewport.QueueMessageWindow();
@@ -62,7 +62,7 @@ public partial class MainWindow
         if (!_messageActionHosts.TryGetValue(row.Id, out var host))
         {
             host = new StackPanel { Name = "MessageActionsHost" };
-            if (row.Role == StoredMessageRole.Model) host.Children.Add(new WebAssistantActions());
+            if (row.Role == StoredMessageRole.Model) host.Children.Add(new AssistantActionRow());
             _messageActionHosts.Add(row.Id, host);
         }
         if (row.Role == StoredMessageRole.User && host.Parent is Panel parent) parent.Children.Remove(host);
@@ -79,7 +79,7 @@ public partial class MainWindow
             // actions on it and renders GenerationErrorBar above them.
             var tail = MessagePresentation.StreamingTail(row, live,
                 _composerSends.IsStopping(_conversationId), UiText.Language);
-            ((WebAssistantActions)host.Children[0]).Update(live ? null : AnswerActions(row), !live,
+            ((AssistantActionRow)host.Children[0]).Update(live ? null : AnswerActions(row), !live,
                 tail.Visible, ReducedMotion);
         }
         else
@@ -112,7 +112,7 @@ public partial class MainWindow
 
     // An answer delta must leave the live text, math, and thinking cards in the
     // visual tree. Rebuild only when the structure before the answer changes.
-    private static bool UpdateAnswerTail(WebMessageEntrance entrance, StoredMessage previous, StoredMessage row)
+    private static bool UpdateAnswerTail(MessageEntrance entrance, StoredMessage previous, StoredMessage row)
     {
         if (row.Role != StoredMessageRole.Model || row.Status is StoredMessageStatus.Stopped or StoredMessageStatus.Error ||
             previous.Status is not (StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling) ||

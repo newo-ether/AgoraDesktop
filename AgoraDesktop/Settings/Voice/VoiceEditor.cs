@@ -162,7 +162,7 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
                 down.HorizontalAlignment = HorizontalAlignment.Right;
                 down.Margin = new Thickness(0, 0, 8, 0);
                 input.Padding = new Thickness(15, 0, 52, 0);
-                down.Click += (_, _) => { if (surface.IsCurrent(page) && down.IsLoaded) surface.ShowMenu(down, presets.Select((option, i) => new WebMenuItem(id + i,
+                down.Click += (_, _) => { if (surface.IsCurrent(page) && down.IsLoaded) surface.ShowMenu(down, presets.Select((option, i) => new MaterialMenuItem(id + i,
                     option.Label, "", () => input.Text = option.Id, Selected: input.Text == option.Id)).ToArray()); };
                 content = new Grid { Children = { box, down } };
             }
@@ -176,7 +176,7 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
             var glyph = SettingsControls.Glyph(icon);
             glyph.VerticalAlignment = VerticalAlignment.Top;
             glyph.Margin = new Thickness(0, 16, 0, 0);
-            glyph.Bind(WebIcon.ForegroundProperty, glyph.GetResourceObservable("Primary"));
+            glyph.Bind(MaterialIcon.ForegroundProperty, glyph.GetResourceObservable("Primary"));
             Grid.SetColumn(content, 2);
             var row = new Border { Padding = new Thickness(16, 20, 16, 16),
                 Child = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*"), Children = { glyph, content } } };

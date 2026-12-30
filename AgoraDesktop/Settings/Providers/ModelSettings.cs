@@ -212,8 +212,8 @@ internal sealed class ModelSettings
         bool expanded = _modelGroupExpanded.GetValueOrDefault(key);
         string Status() => UiText.Format(searchActive ? "%1$d enabled · %2$d matches" : "%1$d enabled · %2$d total",
             models.Count(model => enabledKeys.Contains(provider.Name + ":" + model)), models.Count);
-        var arrow = new WebIcon { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
-        arrow.Bind(WebIcon.ForegroundProperty, arrow.GetResourceObservable("Muted"));
+        var arrow = new MaterialIcon { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
+        arrow.Bind(MaterialIcon.ForegroundProperty, arrow.GetResourceObservable("Muted"));
         DesktopModelGroup group = null!;
         var header = DesktopSettingsPage.Row("SettingsModelGroup" + SafeName(key), provider.Name, Status(),
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () =>
@@ -250,8 +250,8 @@ internal sealed class ModelSettings
         bool on = enabledKeys.Contains(reference.Prefixed);
         // Trailing controls like the phone: an Edit icon button (primary tint) plus a Checkbox.
         // Custom models edit their ID and alias; fetched models only rename (alias).
-        var editGlyph = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.Edit), Width = 20, Height = 20 };
-        editGlyph.Bind(WebIcon.ForegroundProperty, editGlyph.GetResourceObservable("Primary"));
+        var editGlyph = new MaterialIcon { Data = StreamGeometry.Parse(RoundedIcons.Edit), Width = 20, Height = 20 };
+        editGlyph.Bind(MaterialIcon.ForegroundProperty, editGlyph.GetResourceObservable("Primary"));
         var edit = MaterialControls.IconButton(namePrefix + "Edit" + SafeName(reference.Prefixed), UiText.Format(namePrefix == "Custom" ? "Edit %1$s" : "Rename %1$s", model), editGlyph, 40);
         edit.Margin = new Thickness(4, 0);
         edit.Click += (_, e) => { e.Handled = true;
@@ -332,7 +332,7 @@ internal sealed class ModelSettings
         var enabled = view.Enabled;
         if (enabled.Count == 0) return;
         var names = view.Names;
-        var dialog = new WebPageDialog(UiText.Get("Select Default Model"), host.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Select Default Model"), host.ReducedMotion);
         var options = new StackPanel { Name = "DefaultModelOptions", HorizontalAlignment = HorizontalAlignment.Stretch };
         string? notice = null;
         foreach (var reference in enabled)

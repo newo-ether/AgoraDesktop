@@ -18,8 +18,8 @@ namespace AgoraDesktop;
 // its own native selection; this presenter extends them in order and copies the join.
 internal sealed class MarkdownSelection
 {
-    private WebSearchText? _selAnchorBlock;
-    private WebSearchText? _selFocusBlock;
+    private SearchableTextBlock? _selAnchorBlock;
+    private SearchableTextBlock? _selFocusBlock;
     private int _selAnchorIndex;
     private int _selFocusIndex;
     internal bool Crossing { get; private set; }
@@ -187,7 +187,7 @@ internal sealed class MarkdownSelection
         {
             var block = blocks[index];
             if (block.SelectionStart == block.SelectionEnd) continue;
-            string part = block is WebSearchText text ? text.SelectedSourceText() : block.SelectedText;
+            string part = block is SearchableTextBlock text ? text.SelectedSourceText() : block.SelectedText;
             if (part.Length == 0) continue;
             if (builder.Length > 0) builder.Append('\n');
             builder.Append(part);
@@ -230,24 +230,24 @@ internal sealed class MarkdownSelection
         return index >= 0 && index >= Math.Min(a, f) && index <= Math.Max(a, f);
     }
 
-    private WebSearchText? BlockAt(Point point)
+    private SearchableTextBlock? BlockAt(Point point)
     {
         foreach (var block in _text)
         {
-            if (block is not WebSearchText text || block.Bounds.Height <= 0) continue;
+            if (block is not SearchableTextBlock text || block.Bounds.Height <= 0) continue;
             if (block.TranslatePoint(default, _owner) is not { } top) continue;
             if (new Rect(top.X, top.Y, block.Bounds.Width, block.Bounds.Height).Contains(point)) return text;
         }
         return null;
     }
 
-    private WebSearchText? NearestBlock(double y)
+    private SearchableTextBlock? NearestBlock(double y)
     {
-        WebSearchText? best = null;
+        SearchableTextBlock? best = null;
         double distance = double.MaxValue;
         foreach (var block in _text)
         {
-            if (block is not WebSearchText text || block.TranslatePoint(default, _owner) is not { } top) continue;
+            if (block is not SearchableTextBlock text || block.TranslatePoint(default, _owner) is not { } top) continue;
             double offset = Math.Abs(y - Math.Clamp(y, top.Y, top.Y + block.Bounds.Height));
             if (offset >= distance) continue;
             distance = offset;
@@ -296,7 +296,7 @@ internal sealed class MarkdownSelection
 
     private void TrackSelectionScroll(PointerEventArgs e)
     {
-        if (e.Pointer.Captured is not WebSearchText captured || !InsidePresenter(_owner, captured))
+        if (e.Pointer.Captured is not SearchableTextBlock captured || !InsidePresenter(_owner, captured))
         {
             StopSelectionScroll();
             return;
@@ -334,7 +334,7 @@ internal sealed class MarkdownSelection
     private void AdvanceSelectionScroll()
     {
         if (_selectionViewport is not { } viewer || _selAnchorBlock is null ||
-            _selectionPointer?.Captured is not WebSearchText captured || !InsidePresenter(_owner, captured) ||
+            _selectionPointer?.Captured is not SearchableTextBlock captured || !InsidePresenter(_owner, captured) ||
             !_owner.IsEffectivelyVisible || _selTop is Window { IsActive: false })
         {
             StopSelectionScroll();

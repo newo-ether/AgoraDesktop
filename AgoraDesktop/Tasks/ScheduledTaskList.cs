@@ -99,7 +99,7 @@ internal sealed class ScheduledTaskList(ITaskWorkspace workspace, ITaskHost surf
     {
         bool running = last?.Status == "claimed";
         var icon = SettingsControls.Glyph(RoundedIcons.Repeat);
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
         var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         TextBlock Line(string text, double fontSize, double height, double top, string color, int lines = 1)
         {
@@ -121,8 +121,8 @@ internal sealed class ScheduledTaskList(ITaskWorkspace workspace, ITaskHost surf
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         if (running)
         {
-            var progress = new WebCircularProgress(24, 3, surface.ReducedMotion) { Margin = new Thickness(0, 0, 12, 0) };
-            progress.Bind(WebCircularProgress.ForegroundProperty, progress.GetResourceObservable("Primary"));
+            var progress = new MaterialCircularProgress(24, 3, surface.ReducedMotion) { Margin = new Thickness(0, 0, 12, 0) };
+            progress.Bind(MaterialCircularProgress.ForegroundProperty, progress.GetResourceObservable("Primary"));
             actions.Children.Add(progress);
         }
         else

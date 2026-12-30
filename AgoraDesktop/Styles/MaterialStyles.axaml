@@ -30,14 +30,14 @@
   </Style>
   <Style Selector="Button, ToggleButton.webMenuItem, ToggleButton.desktopSettingsSwitch, ToggleButton.materialSwitch">
     <!-- M3E press feedback is the ripple alone: no solid pressed fill, no hover fill swap.
-       The state layer and the press wave come from WebTouchFeedback over the fill. -->
+       The state layer and the press wave come from TouchFeedback over the fill. -->
     <Setter Property="Template">
       <ControlTemplate TargetType="Button">
         <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
                 MinHeight="{TemplateBinding MinHeight}">
           <Grid>
-            <local:WebTouchFeedback Name="TouchFeedback" CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}" />
+            <local:TouchFeedback Name="TouchFeedback" CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}" />
             <ContentPresenter Name="PreviewContent" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                               Padding="{TemplateBinding Padding}"
                               HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -99,7 +99,7 @@
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
   </Style>
-  <!-- Switch rows carry their own WebTouchFeedback state layer; a solid
+  <!-- Switch rows carry their own TouchFeedback state layer; a solid
        hover/checked fill on the content would double-tint them (M3E has none). -->
   <Style Selector="ToggleButton:pointerover:not(.desktopSettingsSwitch):not(.webMenuItem):not(.materialSwitch) /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Hover}" />
@@ -179,7 +179,7 @@
         <StackPanel Orientation="Horizontal" Background="Transparent" Spacing="12">
           <Border Name="ChoiceBox" Width="18" Height="18" CornerRadius="2" BorderThickness="2"
                   BorderBrush="{DynamicResource ChoiceOutline}" VerticalAlignment="Center">
-            <local:WebIcon Name="ChoiceCheck" IsVisible="False" Width="14" Height="14"
+            <local:MaterialIcon Name="ChoiceCheck" IsVisible="False" Width="14" Height="14"
                            Foreground="{DynamicResource OnPrimary}" Data="M9 16.17 L5.53 12.7 C5.14 12.31 4.51 12.31 4.12 12.7 C3.73 13.09 3.73 13.72 4.12 14.11 L8.3 18.29 C8.69 18.68 9.32 18.68 9.71 18.29 L20.29 7.71 C20.68 7.32 20.68 6.69 20.29 6.3 C19.9 5.91 19.27 5.91 18.88 6.3 L9 16.17 z" />
           </Border>
           <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
@@ -193,10 +193,10 @@
     <Setter Property="Template">
       <ControlTemplate>
         <Grid Background="Transparent">
-          <local:WebTouchFeedback Width="40" Height="40" CornerRadius="20" Foreground="{DynamicResource Primary}" />
+          <local:TouchFeedback Width="40" Height="40" CornerRadius="20" Foreground="{DynamicResource Primary}" />
           <Border Name="ChoiceBox" Width="18" Height="18" CornerRadius="2" BorderThickness="2"
                   BorderBrush="{DynamicResource ChoiceOutline}" />
-          <local:WebIcon Name="ChoiceCheck" IsVisible="False" Width="20" Height="20"
+          <local:MaterialIcon Name="ChoiceCheck" IsVisible="False" Width="20" Height="20"
                          Foreground="{DynamicResource OnPrimary}" Data="M9 16.17 L4.83 12 L3.41 13.41 L9 19 L21 7 L19.59 5.59 Z" />
         </Grid>
       </ControlTemplate>
@@ -206,7 +206,7 @@
     <Setter Property="Background" Value="{DynamicResource Primary}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
   </Style>
-  <Style Selector="CheckBox:checked /template/ local|WebIcon#ChoiceCheck">
+  <Style Selector="CheckBox:checked /template/ local|MaterialIcon#ChoiceCheck">
     <Setter Property="IsVisible" Value="True" />
   </Style>
   <Style Selector="CheckBox:pointerover /template/ Border#ChoiceBox">

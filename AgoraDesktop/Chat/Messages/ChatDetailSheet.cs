@@ -97,7 +97,7 @@ internal sealed class ChatDetailSheet : Grid
         DetailBackdrop.PointerPressed += DismissDetails;
         CloseDetails.Click += CloseDetailsClick;
         SmoothScroll.Attach(DetailScroll, reducedMotion);
-        WebOverlayScrollBar.Attach(DetailScroll, reducedMotion);
+        OverlayScrollBar.Attach(DetailScroll, reducedMotion);
         _detailTimer = new FrameTimer(this, TickDetails);
         DetailContent.SizeChanged += (_, _) =>
         {

@@ -44,7 +44,7 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
         var labels = (StackPanel)grid.Children[1];
         if (!parsed)
         {
-            grid.Children[0].Bind(WebIcon.ForegroundProperty, page.GetResourceObservable("EmptyIconInk"));
+            grid.Children[0].Bind(MaterialIcon.ForegroundProperty, page.GetResourceObservable("EmptyIconInk"));
             labels.Children[0].Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
         }
         var description = (TextBlock)labels.Children[1];
@@ -64,7 +64,7 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
         Action<string>? choose, Action<string[]>? add, IReadOnlySet<string>? imageModels, string? emptyChoice)
     {
         if (surface.DialogOpen || !surface.IsCurrent(page)) return;
-        var dialog = new WebPageDialog(UiText.Get(title), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get(title), surface.ReducedMotion);
         var names = settings.ReadModelNames();
         var all = models.DistinctBy(model => model.Prefixed).ToArray();
         if (imageModels != null || add is not null) all = all.OrderBy(m => m.Prefixed, StringComparer.Ordinal).ToArray();

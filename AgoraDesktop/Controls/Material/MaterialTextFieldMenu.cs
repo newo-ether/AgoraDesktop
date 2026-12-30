@@ -12,9 +12,9 @@ namespace AgoraDesktop;
 // One shared Material context menu for every TextBox and SelectableTextBlock in a window.
 public sealed class MaterialTextFieldMenu
 {
-    private readonly Action<Control, IReadOnlyList<WebMenuItem>, Point, Action?> _open;
+    private readonly Action<Control, IReadOnlyList<MaterialMenuItem>, Point, Action?> _open;
 
-    public MaterialTextFieldMenu(Window window, Action<Control, IReadOnlyList<WebMenuItem>, Point, Action?> open)
+    public MaterialTextFieldMenu(Window window, Action<Control, IReadOnlyList<MaterialMenuItem>, Point, Action?> open)
     {
         _open = open;
         window.AddHandler(InputElement.ContextRequestedEvent, OnContextRequested, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -58,7 +58,7 @@ public sealed class MaterialTextFieldMenu
                 if (box.SelectionStart != start) box.SelectionStart = start;
                 if (box.SelectionEnd != end) box.SelectionEnd = end;
             }
-            WebMenuItem[] entries =
+            MaterialMenuItem[] entries =
             [
                 new("TextFieldCut", UiText.Get("Cut"), RoundedIcons.ContentCut, () => box.Cut(), canCut),
                 new("TextFieldCopy", UiText.Get("Copy"), RoundedIcons.ContentCopy, () => box.Copy(), canCopy),
@@ -80,7 +80,7 @@ public sealed class MaterialTextFieldMenu
             if (text.SelectionStart != textStart) text.SelectionStart = textStart;
             if (text.SelectionEnd != textEnd) text.SelectionEnd = textEnd;
         }
-        WebMenuItem[] textEntries =
+        MaterialMenuItem[] textEntries =
         [
             new("TextFieldCopy", UiText.Get("Copy"), RoundedIcons.ContentCopy, () => text.Copy(), textCanCopy),
             new("TextFieldSelectAll", UiText.Get("Select All"), RoundedIcons.SelectAll, () => text.SelectAll(), textHasContent)

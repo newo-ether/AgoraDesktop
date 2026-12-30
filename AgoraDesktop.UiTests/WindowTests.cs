@@ -163,7 +163,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
 
     private async Task DialogMotionAsync()
     {
-        var dialog = new WebPageDialog("Nested list", false);
+        var dialog = new MaterialPageDialog("Nested list", false);
         var host = new Window { Content = dialog, Width = 520, Height = 420, ShowInTaskbar = false };
         host.Show(window);
         try
@@ -171,7 +171,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             var rows = new StackPanel();
             var viewport = new ScrollViewer { Height = 180, Content = rows };
             dialog.Section.Children.Add(viewport);
-            var label = new WebCrossfadeText("Before", 14, 20, FontWeight.Medium);
+            var label = new CrossfadeText("Before", 14, 20, FontWeight.Medium);
             rows.Children.Add(label);
             var check = new MaterialCheckBox(false) { Classes = { "modelCheck" }, IsChecked = false };
             rows.Children.Add(check);
@@ -191,9 +191,9 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             Check(icons.Length == 8 && icons.All(icon => StreamGeometry.Parse(icon).Bounds.Width > 0), "prompt variable glyphs");
             check.Focus();
             check.IsChecked = true;
-            Check(check.IsFocused && check.GetVisualDescendants().OfType<WebIcon>().Single(i => i.Name == "ChoiceCheck").Clip != null,
+            Check(check.IsFocused && check.GetVisualDescendants().OfType<MaterialIcon>().Single(i => i.Name == "ChoiceCheck").Clip != null,
                 "mounted model checkbox animates without dropping focus");
-            var tick = trust.GetVisualDescendants().OfType<WebIcon>().Single(i => i.Name == "ChoiceCheck");
+            var tick = trust.GetVisualDescendants().OfType<MaterialIcon>().Single(i => i.Name == "ChoiceCheck");
             trust.IsChecked = true;
             Check(tick.Clip != null, "approval animates the shared checkbox");
             trust.IsChecked = false;
@@ -252,7 +252,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             "text box menu entries");
         Check(input.SelectionStart == 0 && input.SelectionEnd == 5, "text box selection kept while menu opens");
         ClickMenuItem(boxMenu, "TextFieldSelectAll");
-        await UntilAsync(() => !window.GetVisualDescendants().OfType<WebMoreMenu>().Any(), "composer text menu closed");
+        await UntilAsync(() => !window.GetVisualDescendants().OfType<MaterialMoreMenu>().Any(), "composer text menu closed");
         Check(input.SelectionStart == 0 && input.SelectionEnd == "alpha beta".Length, "select all from text box menu");
         input.Text = "";
         var shell = Find<Grid>("Shell");
@@ -275,18 +275,18 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             var origin = textMenu.Surface.TranslatePoint(new Point(0, 0), window) ?? default;
             Check(Math.Abs(origin.X - clickWindow.X) < 2 && Math.Abs(origin.Y - clickWindow.Y) < 2, "menu opens at pointer");
             ClickMenuItem(textMenu, "TextFieldSelectAll");
-            await UntilAsync(() => !window.GetVisualDescendants().OfType<WebMoreMenu>().Any(), "selectable text menu closed");
+            await UntilAsync(() => !window.GetVisualDescendants().OfType<MaterialMoreMenu>().Any(), "selectable text menu closed");
             Check(probe.SelectionStart == 0 && probe.SelectionEnd == "alpha beta".Length, "select all from selectable text menu");
         }
         finally { shell.Children.Remove(probe); }
     }
-    private async Task<WebMoreMenu> MenuAsync(string label)
+    private async Task<MaterialMoreMenu> MenuAsync(string label)
     {
-        WebMoreMenu? menu = null;
-        await UntilAsync(() => (menu = window.GetVisualDescendants().OfType<WebMoreMenu>().FirstOrDefault()) is not null, label);
+        MaterialMoreMenu? menu = null;
+        await UntilAsync(() => (menu = window.GetVisualDescendants().OfType<MaterialMoreMenu>().FirstOrDefault()) is not null, label);
         return menu!;
     }
-    private static void ClickMenuItem(WebMoreMenu menu, string name)
+    private static void ClickMenuItem(MaterialMoreMenu menu, string name)
     {
         var button = menu.Items.FirstOrDefault(item => item.Name == name) ?? throw new InvalidOperationException($"Missing menu item {name}");
         if (!button.IsEffectivelyEnabled) throw new InvalidOperationException($"Disabled menu item {name}");
@@ -438,16 +438,16 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
 
     private async Task IdleSpinnersAsync()
     {
-        await UntilAsync(() => !window.GetVisualDescendants().OfType<WebCircularProgress>().Any(p => p.IsClockRunning) &&
+        await UntilAsync(() => !window.GetVisualDescendants().OfType<MaterialCircularProgress>().Any(p => p.IsClockRunning) &&
             !window.GetVisualDescendants().OfType<GenerationDot>().Any(d => d.IsClockRunning),
             "no idle progress or generation dot clocks running");
-        var cover = Find<WebConversationCover>("ConversationCover");
-        var coverSpinner = cover.GetVisualDescendants().OfType<WebCircularProgress>().Single();
+        var cover = Find<ConversationCover>("ConversationCover");
+        var coverSpinner = cover.GetVisualDescendants().OfType<MaterialCircularProgress>().Single();
         Check(!cover.IsVisible && coverSpinner.IsPaused && !coverSpinner.IsClockRunning, "conversation cover spinner paused while idle");
 
         var probe = new Window { Width = 120, Height = 120, ShowInTaskbar = false, Opacity = 0 };
         var host = new Border { IsVisible = false };
-        var spinner = new WebCircularProgress(24, 3, reduced: false);
+        var spinner = new MaterialCircularProgress(24, 3, reduced: false);
         var dot = new GenerationDot(reducedMotion: false);
         host.Child = new StackPanel { Children = { spinner, dot } };
         probe.Content = host;
@@ -609,7 +609,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         trigger.Focus();
         Click("CustomModelProvider");
         var menu = await MenuAsync("provider menu mounted");
-        var field = trigger.GetVisualAncestors().OfType<WebOutlinedField>().First();
+        var field = trigger.GetVisualAncestors().OfType<MaterialOutlinedField>().First();
         var outline = field.Children.OfType<Border>().First();
         await UntilAsync(() => menu.Surface.Opacity > .99 && outline.BorderThickness.Left == 2, "open provider keeps focus outline");
         Check(Avalonia.Media.RenderOptions.GetRequiresFullOpacityHandling(menu.Surface) == true, "menu ink and background use group opacity");
@@ -631,7 +631,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => Lookup<Button>("RatingSubmit") is { IsEffectivelyEnabled: true }, "Rating submit");
         await UntilAsync(() => Lookup<TextBlock>("RatingCommentCount") is { Text: "0/10000" }, "Rating comment counter");
         Geometry? StarData(string star) =>
-            Find<Button>(star).GetVisualDescendants().OfType<WebIcon>().FirstOrDefault()?.Data;
+            Find<Button>(star).GetVisualDescendants().OfType<MaterialIcon>().FirstOrDefault()?.Data;
         var submit = Find<Button>("RatingSubmit");
         Check(submit.Transitions is not { Count: > 0 }, "Submit has only the rating color clock");
         var idleColor = (submit.Background as ISolidColorBrush)?.Color;

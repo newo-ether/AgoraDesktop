@@ -17,9 +17,9 @@ internal static class MaterialFields
 
     internal static Border FieldGroup(string name, string icon, Control content, double iconTop = 0)
     {
-        var leading = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(icon),
+        var leading = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(icon),
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, iconTop, 0, 0) };
-        leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
+        leading.Bind(MaterialIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
         Grid.SetColumn(content, 2);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*"), Children = { leading, content } };
         var row = new Border { Name = name, Child = grid, Padding = new Thickness(16) };
@@ -46,9 +46,9 @@ internal static class MaterialFields
         return box;
     }
 
-    internal static WebOutlinedField Outlined(TextBox input, string caption = "", bool secret = false)
+    internal static MaterialOutlinedField Outlined(TextBox input, string caption = "", bool secret = false)
     {
-        if (!secret) return new WebOutlinedField(caption, input, floating: caption.Length > 0) { Margin = default };
+        if (!secret) return new MaterialOutlinedField(caption, input, floating: caption.Length > 0) { Margin = default };
         var icon = SettingsControls.Glyph(RoundedIcons.Visibility);
         var eye = MaterialControls.IconButton(input.Name + "Visibility", Get("Show Value"), icon, 40);
         eye.HorizontalAlignment = HorizontalAlignment.Center;
@@ -70,7 +70,7 @@ internal static class MaterialFields
         input.DetachedFromVisualTree += (_, _) => input.PasswordChar = '\u2022';
         Grid.SetColumn(eye, 1);
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,48"), MinHeight = 56, Children = { input, eye } };
-        var field = new WebOutlinedField(caption, layout, floating: caption.Length > 0) { Margin = default };
+        var field = new MaterialOutlinedField(caption, layout, floating: caption.Length > 0) { Margin = default };
         if (caption.Length > 0) AutomationProperties.SetName(input, caption);
         return field;
     }
@@ -78,7 +78,7 @@ internal static class MaterialFields
     internal static Control Row(string name, string icon, string label, Control content, double gap = 8)
     {
         var row = DesktopSettingsPage.IconFieldRow(name, icon, label, content, gap);
-        if (content is WebOutlinedField field && field.Children[0] is TextBox input)
+        if (content is MaterialOutlinedField field && field.Children[0] is TextBox input)
             AutomationProperties.SetName(input, Get(label));
         return row;
     }

@@ -29,7 +29,7 @@ internal sealed class UserVideoTile : MaterialButton
         Child = Icon(download)
     };
 
-    private static WebIcon Icon(bool download) => new()
+    private static MaterialIcon Icon(bool download) => new()
     {
         Data = StreamGeometry.Parse(download ? RoundedIcons.Download : RoundedIcons.PlayArrow),
         Foreground = Brushes.White, Width = 20, Height = 20,
@@ -95,7 +95,7 @@ internal sealed class UserVideoTile : MaterialButton
             if (_life == null || !IsEnabled) return;
             if (_path != null) { await open(_path); return; }
             IsEnabled = false;
-            _badge.Child = new WebCircularProgress(18, 2, reduced) { Foreground = Brushes.White };
+            _badge.Child = new MaterialCircularProgress(18, 2, reduced) { Foreground = Brushes.White };
             await ResolveAsync(false);
         };
     }

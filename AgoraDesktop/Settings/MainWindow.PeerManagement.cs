@@ -27,7 +27,7 @@ public partial class MainWindow : IPeerConversationActions
     private string SharedBranchWarning() =>
         Get("This change will sync to both devices.\n\n%1$s").Replace("%1$s", AffectedDevices);
 
-    private Task<string?> ShowPeerDialogAsync(WebPageDialog dialog, Control focus) =>
+    private Task<string?> ShowPeerDialogAsync(MaterialPageDialog dialog, Control focus) =>
         Peers.Actions.ShowAsync(dialog, () => OpenPageDialogAsync(dialog, focus));
 
     Task IPeerConversationActions.ShowDetailsAsync(PeerSyncService service, string id) =>
@@ -97,7 +97,7 @@ public partial class MainWindow : IPeerConversationActions
             await ManagePeerChatAsync(service, pair, item, action);
     }
 
-    private static void AddPeerActions(WebPageDialog dialog, SyncItem item)
+    private static void AddPeerActions(MaterialPageDialog dialog, SyncItem item)
     {
         var rows = new List<Control>();
         void Add(PeerAction action, string label, string icon, string description = "")

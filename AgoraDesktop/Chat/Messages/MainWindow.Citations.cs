@@ -21,7 +21,7 @@ public partial class MainWindow
         var sources = CitationSegments.Read(row.Payload.Element);
         if (sources.Count == 0) return actions;
         var icon = SettingsControls.Glyph(RoundedIcons.Link, 18);
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("CardInk"));
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("CardInk"));
         string title = $"{sources.Count} {ToolStrings.Get(UiText.Language, "citation_sources")}";
         var summary = SourceButton(title, new StackPanel
         {

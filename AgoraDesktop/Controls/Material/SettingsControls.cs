@@ -11,10 +11,10 @@ internal static class SettingsControls
     public const string ServerIcon = RoundedIcons.Dns;
     public const string AddIcon = RoundedIcons.Add;
     public const string RefreshIcon = RoundedIcons.Refresh;
-    public static WebIcon Glyph(string path, double size = 24)
+    public static MaterialIcon Glyph(string path, double size = 24)
     {
-        var icon = new WebIcon { Width = size, Height = size, Data = StreamGeometry.Parse(path) };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Muted"));
+        var icon = new MaterialIcon { Width = size, Height = size, Data = StreamGeometry.Parse(path) };
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Muted"));
         return icon;
     }
     public static Button More(string label) =>

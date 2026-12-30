@@ -26,19 +26,19 @@ internal sealed class MessageViewport : IDisposable
     private readonly Grid Shell, ChatBody;
     private readonly StackPanel MessageColumn;
     private readonly ScrollViewer MessageScroll;
-    private readonly WebMessageScroll motion;
+    private readonly MessageScrollController motion;
     private readonly Func<bool> reduced;
     private readonly Func<ReadingPosition> position;
     private readonly CancellationTokenSource closing = new();
-    private readonly IReadOnlyDictionary<string, (StoredMessage Row, WebMessageEntrance Control)> mounted;
+    private readonly IReadOnlyDictionary<string, (StoredMessage Row, MessageEntrance Control)> mounted;
     private readonly IReadOnlyDictionary<(string Row, int Segment), MarkdownView> markdown;
     private bool disposed;
     private bool _windowUpdateQueued;
     private double? _readingEnd;
-    private (WebMessageEntrance Row, double Top)? _readingAnchor;
-    private readonly WebMessagePages _messagePages = new();
-    private WebMessagePagePaint? _pagePaint;
-    private WebMessagePageProgress? _olderPageProgress, _newerPageProgress;
+    private (MessageEntrance Row, double Top)? _readingAnchor;
+    private readonly MessagePages _messagePages = new();
+    private MessagePagePaint? _pagePaint;
+    private MessagePageProgress? _olderPageProgress, _newerPageProgress;
     private long _edgeRequest;
     private bool _loadingMessageEdge;
     private int _pageDirection;
@@ -66,8 +66,8 @@ internal sealed class MessageViewport : IDisposable
     public event Action<StoredMessage[]>? VisibleRowsChanged;
     public event Action<string>? ReadFailed;
 
-    public MessageViewport(Window host, WebMessageScroll motion, Func<bool> reduced, Func<ReadingPosition> position,
-        IReadOnlyDictionary<string, (StoredMessage Row, WebMessageEntrance Control)> mounted,
+    public MessageViewport(Window host, MessageScrollController motion, Func<bool> reduced, Func<ReadingPosition> position,
+        IReadOnlyDictionary<string, (StoredMessage Row, MessageEntrance Control)> mounted,
         IReadOnlyDictionary<(string Row, int Segment), MarkdownView> markdown)
     {
         window = host;
@@ -105,17 +105,17 @@ internal sealed class MessageViewport : IDisposable
         // Include the gutters outside the centered message column. Mouse movement
         // and scrolling under a stationary pointer use the same vertical range.
         double? pointerY = null;
-        WebUserMessage? hovered = null;
+        UserMessagePanel? hovered = null;
         void UpdateHover()
         {
-            WebUserMessage? next = null;
+            UserMessagePanel? next = null;
             if (pointerY is double y && MessageScroll.TranslatePoint(new Point(0, y), MessageColumn) is { } point)
             {
                 foreach (var child in MessageColumn.Children)
                 {
                     if (point.Y < child.Bounds.Top || point.Y >= child.Bounds.Bottom) continue;
-                    if (child is WebMessageEntrance { Child: StackPanel { Children.Count: > 0 } body })
-                        next = body.Children[0] as WebUserMessage;
+                    if (child is MessageEntrance { Child: StackPanel { Children.Count: > 0 } body })
+                        next = body.Children[0] as UserMessagePanel;
                     break;
                 }
             }
@@ -140,13 +140,13 @@ internal sealed class MessageViewport : IDisposable
         MessageColumn.LayoutUpdated += (_, _) => { if (pointerY.HasValue) UpdateHover(); };
         MessageScroll.ScrollChanged += (_, _) => UpdateHover();
 
-        _pagePaint=new WebMessagePagePaint(ChatBody,MessageScroll);
-        _olderPageProgress = new WebMessagePageProgress(true, reduced());
-        _newerPageProgress = new WebMessagePageProgress(false, reduced());
+        _pagePaint=new MessagePagePaint(ChatBody,MessageScroll);
+        _olderPageProgress = new MessagePageProgress(true, reduced());
+        _newerPageProgress = new MessagePageProgress(false, reduced());
         ChatBody.Children.Add(_olderPageProgress); ChatBody.Children.Add(_newerPageProgress);
         void PositionProgress()
         {
-            var rows = MessageColumn.Children.OfType<WebMessageEntrance>().ToArray();
+            var rows = MessageColumn.Children.OfType<MessageEntrance>().ToArray();
             if (rows.Length == 0) return;
             _olderPageProgress.Position(rows[0], ChatBody);
             _newerPageProgress.Position(rows[^1], ChatBody);
@@ -212,7 +212,7 @@ internal sealed class MessageViewport : IDisposable
         return indices;
     }
 
-    public void RestoreHorizontalPositions(string id, WebMessageEntrance row)
+    public void RestoreHorizontalPositions(string id, MessageEntrance row)
     {
         if (!disposed) _ = Layout.RestoreHorizontalPositionsAsync(id, row, markdown, closing.Token);
     }
@@ -228,7 +228,7 @@ internal sealed class MessageViewport : IDisposable
         Layout.AnchorRoom.Height=0;
         if (!sameConversation || reading.Loading || reading.Switching || reading.BranchActive) { _pagePaint?.Dispose(); return null; }
         var kept=rows.Select(row=>row.Id).ToHashSet(StringComparer.Ordinal);
-        var controls=MessageColumn.Children.OfType<WebMessageEntrance>().ToArray();
+        var controls=MessageColumn.Children.OfType<MessageEntrance>().ToArray();
         var anchor=controls.FirstOrDefault(row=>kept.Contains(row.Tag as string ?? "") &&
             row.TranslatePoint(default,MessageScroll) is { } point && point.Y+row.Bounds.Height>0);
         _pagePaint?.Capture(controls,kept);
@@ -237,7 +237,7 @@ internal sealed class MessageViewport : IDisposable
         Dispatcher.UIThread.Post(()=>
         {
             if (revision!=_pageRevision) return;
-            _pagePaint?.Enter(MessageColumn.Children.OfType<WebMessageEntrance>().Where(row=>incoming.Contains(row.Tag as string ?? "")));
+            _pagePaint?.Enter(MessageColumn.Children.OfType<MessageEntrance>().Where(row=>incoming.Contains(row.Tag as string ?? "")));
         },DispatcherPriority.Loaded);
         return anchor is not null && anchor.TranslatePoint(default,MessageScroll) is { } offset ? (anchor.Tag as string ?? "",offset.Y) : null;
     }
@@ -425,7 +425,7 @@ internal sealed class MessageViewport : IDisposable
                 return;
             }
             double center = MessageScroll.Offset.Y - MessageColumn.Margin.Top + MessageScroll.Viewport.Height * .4;
-            foreach (var reader in MessageColumn.Children.OfType<WebMessageEntrance>())
+            foreach (var reader in MessageColumn.Children.OfType<MessageEntrance>())
             {
                 if (reader.Bounds.Bottom <= center || reader.Bounds.Top > center) continue;
                 _readingAnchor = (reader, reader.Bounds.Top);

@@ -99,8 +99,8 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
             var grid = (Grid)((Button)rows[index]).Content!;
             var labels = (StackPanel)grid.Children[1];
             ((TextBlock)labels.Children[1]).Text = UiText.ProviderSummary(status);
-            var icon = (WebIcon)grid.Children[0];
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(status.Configured ? "Primary" : "EmptyIconInk"));
+            var icon = (MaterialIcon)grid.Children[0];
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable(status.Configured ? "Primary" : "EmptyIconInk"));
         }
     }
 
@@ -136,7 +136,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
     private void OpenProviderMenu(DesktopSettingsPage page, DesktopProviderInfo provider, int index, int count, Control anchor)
     {
         if (!anchor.IsLoaded || host.MenuOpen || host.DialogOpen) return;
-        var entries = new List<WebMenuItem>
+        var entries = new List<MaterialMenuItem>
         {
             new("ProviderEdit", UiText.Get("Edit"), RoundedIcons.Edit, () => OpenProviderEditor(page, provider)),
             new("ProviderMoveUp", UiText.Get("Move up"), ProviderMoveUpIcon, () => MoveProvider(provider, -1), index > 0),
@@ -208,8 +208,8 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
                 {
                     row.IsHitTestVisible = false; row.Focusable = false;
                     var grid = (Grid)row.Content!;
-                    var icon = (WebIcon)grid.Children[0];
-                    icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("EmptyIconInk"));
+                    var icon = (MaterialIcon)grid.Children[0];
+                    icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("EmptyIconInk"));
                     var labels = (StackPanel)grid.Children[1];
                     labels.Children[0].Bind(TextBlock.ForegroundProperty, labels.Children[0].GetResourceObservable("Muted"));
                     labels.Children[1].Bind(TextBlock.ForegroundProperty, labels.Children[1].GetResourceObservable("PlaceholderInk"));
@@ -297,7 +297,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         if (_page is not { } page || !host.IsCurrent(page) || host.DialogOpen) return;
         var deletion = catalog.PrepareDeletion(provider);
         bool builtIn = provider.BuiltIn;
-        var dialog = new WebPageDialog(builtIn ? UiText.Get("Remove Provider?") : UiText.Get("Delete Provider?"), host.ReducedMotion);
+        var dialog = new MaterialPageDialog(builtIn ? UiText.Get("Remove Provider?") : UiText.Get("Delete Provider?"), host.ReducedMotion);
         string warning = provider.IsAccountProvider
             ? UiText.Format("Remove '%1$s'? Its models stop working until you add it again. This cannot be undone.", provider.Name)
             : UiText.Format("Remove '%1$s'? Its stored API key is deleted and its models stop working. This cannot be undone.", provider.Name);

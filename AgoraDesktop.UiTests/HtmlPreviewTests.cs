@@ -118,18 +118,18 @@ internal sealed partial class WindowTests
             view.SetDisplayOptions(new(CodeBlockFontSizeSp: 20));
             await view.RenderCompletion;
             window.UpdateLayout();
-            Check(Child<WebSearchText>("MarkdownCode") is { FontSize: 20, LineHeight: > 31 and < 33 }, "Code font and line height update in place");
+            Check(Child<SearchableTextBlock>("MarkdownCode") is { FontSize: 20, LineHeight: > 31 and < 33 }, "Code font and line height update in place");
             view.SetDisplayOptions(new());
             await view.RenderCompletion;
             window.UpdateLayout();
-            Check(Child<WebSearchText>("MarkdownCode") is { FontSize: 14, LineHeight: 22 }, "Default code metrics restored");
+            Check(Child<SearchableTextBlock>("MarkdownCode") is { FontSize: 14, LineHeight: 22 }, "Default code metrics restored");
             foreach (string language in new[] { "html", "csharp", "html-preview" })
             {
                 foreach (int count in new[] { 1, 2, 14, 30 })
                 {
                     var lines = string.Join("\n", Enumerable.Range(1, count).Select(i => $"<div>line {i}</div>"));
                     await Render($"~~~{language}\n{lines}", true);
-                    var body = Child<WebSearchText>("MarkdownCode");
+                    var body = Child<SearchableTextBlock>("MarkdownCode");
                     Check(body?.Text == lines && body.Bounds.Height >= count * 20 &&
                         Child<Border>("MarkdownCodeBlock")!.Margin.Bottom < 16 && Canvas() == null,
                         $"Live {language} fence renders {count} lines without blank tail");
@@ -202,7 +202,7 @@ internal sealed partial class WindowTests
             view.HtmlSearchActive = true;
             window.UpdateLayout();
             Check(Canvas() == null && Action("Run") is { IsEnabled: false } &&
-                Child<WebSearchText>("MarkdownCode")?.Text == html, "Search forces source and disables Run");
+                Child<SearchableTextBlock>("MarkdownCode")?.Text == html, "Search forces source and disables Run");
             view.HtmlSearchActive = false;
             await Render("~~~html\n" + html + "\n~~~");
             Check(Canvas() == null && Action("Run") is { IsEnabled: true }, "Plain HTML requires explicit Run");

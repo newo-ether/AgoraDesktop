@@ -31,7 +31,7 @@ internal static class MaterialModelChoice
         return labels;
     }
 
-    internal static WebMenuItem MenuItem(DesktopModelNames names, string id, string name, Action select, bool? selected = null)
+    internal static MaterialMenuItem MenuItem(DesktopModelNames names, string id, string name, Action select, bool? selected = null)
     {
         if (!DesktopModelReference.TryParse(id, out var model)) return new(name, names.Label(id), "", select, Selected: selected);
         return new(name, names.Alias(model), "", select, Selected: selected, SupportingText: _ => names.ProviderName(model.Provider));

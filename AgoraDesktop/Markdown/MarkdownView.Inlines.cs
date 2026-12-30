@@ -13,7 +13,7 @@ namespace AgoraDesktop;
 
 public sealed partial class MarkdownView
 {
-    private WebSearchText InlineText(IEnumerable<Markdig.Syntax.Inlines.Inline>? inline, string source, bool restoreParents = false)
+    private SearchableTextBlock InlineText(IEnumerable<Markdig.Syntax.Inlines.Inline>? inline, string source, bool restoreParents = false)
     {
         var text = PlainText("");
         var links = new List<MarkdownLink>();

@@ -16,10 +16,10 @@ public partial class MainWindow
     private readonly Dictionary<string, string> _interactionPages = new();
     private readonly HashSet<string> _foldedInteractions = new();
     private readonly Dictionary<long, bool> _shellTrust = new();
-    private WebInteractionPages? _interactionPageBody;
+    private InteractionPages? _interactionPageBody;
     private string? _interactionBodyOwner;
     private bool _interactionPageChanged;
-    private WebInteractionAppearance? _interactionAppearance;
+    private InteractionAppearance? _interactionAppearance;
 
     private void ShellInteractionChanged() => Dispatcher.UIThread.Post(() =>
     {
@@ -60,7 +60,7 @@ public partial class MainWindow
         InteractionHost.IsVisible = true;
         if (_interactionAppearance is null)
         {
-            _interactionAppearance = new WebInteractionAppearance(ReducedMotion);
+            _interactionAppearance = new InteractionAppearance(ReducedMotion);
             InteractionHost.Children.Add(_interactionAppearance);
         }
         string? selected = _interactionPages.GetValueOrDefault(_conversationId);
@@ -130,7 +130,7 @@ public partial class MainWindow
         if (_interactionBodyOwner != _conversationId)
         {
             _interactionBodyOwner = _conversationId;
-            _interactionPageBody = new WebInteractionPages();
+            _interactionPageBody = new InteractionPages();
         }
         var surface = _interactionPageBody!.Parent as CrossfadeSurface ?? new CrossfadeSurface(_interactionPageBody);
         if (surface.Parent is Panel previous) previous.Children.Remove(surface);

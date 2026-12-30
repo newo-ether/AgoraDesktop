@@ -44,7 +44,7 @@ internal sealed partial class WindowTests
             "No password keeps WebUI options available");
         Click("WebUiEnabled");
         Check(enable.IsChecked == false, "WebUI stays off without a password");
-        await UntilAsync(() => Find<WebSnackbar>("SettingsSnackbar").IsShowing, "Missing password notice on settings");
+        await UntilAsync(() => Find<MaterialSnackbar>("SettingsSnackbar").IsShowing, "Missing password notice on settings");
         await Snapshot("unset");
         Click("WebUiPassword");
         await UntilAsync(() => Lookup<TextBox>("WebUiPasswordNew") is { IsFocused: true }, "New password focused");

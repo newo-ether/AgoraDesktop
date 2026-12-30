@@ -47,7 +47,7 @@ public partial class MainWindow
     {
         if (_pageDialog is not null) return;
         bool pdf = item.Type == "pdf";
-        var dialog = new WebPageDialog(pdf ? UiText.Get("Select PDF Pages") : UiText.Get("Extract Video Frames"), ReducedMotion);
+        var dialog = new MaterialPageDialog(pdf ? UiText.Get("Select PDF Pages") : UiText.Get("Extract Video Frames"), ReducedMotion);
         var body = new StackPanel { Name = "AttachmentEditorBody" };
         TextBlock Label(string text, string? name = null)
         {
@@ -86,7 +86,7 @@ public partial class MainWindow
                 var content = new Grid();
                 var preview = new MaterialButton { Name = "PreviewPdfPage", Tag = page, Padding = new Thickness(0), MinHeight = 0,
                     CornerRadius = new CornerRadius(0), Classes = { "attachmentThumbnail" },
-                    Content = new WebAttachmentImage(item.Previews![page], System.IO.Path.Combine(_runtime.Paths.Root, "media"), false, ReducedMotion) };
+                    Content = new AttachmentPreviewImage(item.Previews![page], System.IO.Path.Combine(_runtime.Paths.Root, "media"), false, ReducedMotion) };
                 AutomationProperties.SetName(preview, UiText.Format("Page %1$d", page + 1));
                 preview.Click += async (_, _) => await OpenAttachmentViewerAsync(item.Previews!.Select(path => new MessageAttachment(path, item.FileName, "image", false)).ToArray(),
                     page, System.IO.Path.Combine(_runtime.Paths.Root, "media"), dialog);
@@ -115,7 +115,7 @@ public partial class MainWindow
             long seconds = (item.DurationMs ?? 0) / 1000;
             body.Children.Add(Label(UiText.Format("Duration: %1$s", $"{seconds / 60}:{seconds % 60:00}")));
             body.Children.Add(new Border { Height = 120, CornerRadius = new CornerRadius(8), ClipToBounds = true,
-                Child = new WebVideoPlayer(item.StagedPath, System.IO.Path.Combine(_runtime.Paths.Root, "media"), ReducedMotion, preview: true), Name = "VideoEditPreview" });
+                Child = new AttachmentVideoPlayer(item.StagedPath, System.IO.Path.Combine(_runtime.Paths.Root, "media"), ReducedMotion, preview: true), Name = "VideoEditPreview" });
             var modes = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*"), Margin = new Thickness(0, 12) };
             var byCount = MaterialControls.DialogAction("By Frame Count", "VideoCountMode");
             var byInterval = MaterialControls.DialogAction("By Interval", "VideoIntervalMode");
@@ -124,7 +124,7 @@ public partial class MainWindow
             var countInput = new MaterialTextField { Name = "VideoFrameCount", Text = frames.ToString(CultureInfo.InvariantCulture),
                 Padding = new Thickness(12), FontSize = 13 };
             AutomationProperties.SetName(countInput, UiText.Get("Frame count"));
-            var slider = new WebRangeSlider(true, ReducedMotion) { Name = "VideoFrameInterval", Minimum = 1, Maximum = Math.Max(1, Math.Min(seconds, 30)),
+            var slider = new MaterialRangeSlider(true, ReducedMotion) { Name = "VideoFrameInterval", Minimum = 1, Maximum = Math.Max(1, Math.Min(seconds, 30)),
                 Value = Math.Max(1, seconds / frames) };
             AutomationProperties.SetName(slider, UiText.Get("Seconds between frames"));
             var fieldLabel = Label("", "VideoConfigurationLabel"); fieldLabel.Bind(ForegroundProperty, this.GetResourceObservable("Primary"));

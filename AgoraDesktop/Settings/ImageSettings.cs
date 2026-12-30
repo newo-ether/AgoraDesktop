@@ -122,7 +122,7 @@ internal sealed class ImageSettings
             UiText.Get("Add models above to enable image transcription"), RoundedIcons.Layers));
         foreach (var model in enabled.Order(StringComparer.Ordinal))
         {
-            var menu = MaterialControls.IconButton("TranscriptionTargetMenu", UiText.Get("More"), new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.MoreVert) }, 24);
+            var menu = MaterialControls.IconButton("TranscriptionTargetMenu", UiText.Get("More"), new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.MoreVert) }, 24);
             void OpenMenu() => surface.ShowMenu(menu, [new("RemoveTranscriptionTarget", UiText.Get("Delete"), RoundedIcons.Delete,
                 () => Update([], model), Destructive: true)]);
             menu.Click += (_, e) => { e.Handled = true; OpenMenu(); };

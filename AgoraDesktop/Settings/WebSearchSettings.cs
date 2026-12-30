@@ -96,7 +96,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
         int saved = preferences.Limit.Read();
         var label = new TextBlock { Name = "WebSearchLimitValue", FontSize = 13, LineHeight = 16, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         label.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
-        var input = new WebRangeSlider(true, surface.ReducedMotion)
+        var input = new MaterialRangeSlider(true, surface.ReducedMotion)
         {
             Name = "WebSearchLimit", Minimum = 1, Maximum = 10, Value = saved, Height = 48, Margin = new Thickness(0, 8, 0, 0)
         };
@@ -139,7 +139,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
     {
         var previous = preferences.Provider.Read();
         if (!surface.IsCurrent(page) || current != settings.WebSearchProvider) return;
-        var dialog = new WebPageDialog(Get("Select Search Provider"), surface.ReducedMotion) { PreferredWidth = 560 };
+        var dialog = new MaterialPageDialog(Get("Select Search Provider"), surface.ReducedMotion) { PreferredWidth = 560 };
         var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var provider in WebSearchConfiguration.WebProviders)
         {
@@ -172,7 +172,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
         var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(surface.ClientHeight - 240, 112, 480),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         SmoothScroll.Attach(scroll, () => surface.ReducedMotion);
-        WebOverlayScrollBar.Attach(scroll, () => surface.ReducedMotion);
+        OverlayScrollBar.Attach(scroll, () => surface.ReducedMotion);
         dialog.Section.Children.Add(scroll);
         dialog.Footer.Children.Add(cancel);
         dialog.Section.Children.Add(dialog.Footer);

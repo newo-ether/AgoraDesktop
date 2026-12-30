@@ -16,9 +16,9 @@ namespace AgoraDesktop;
 // text selection and horizontal scroll while they remain inside the overscan band.
 internal sealed class MessageLayout(
     ScrollViewer scroll, StackPanel column,
-    IReadOnlyDictionary<string, (StoredMessage Row, WebMessageEntrance Control)> mounted)
+    IReadOnlyDictionary<string, (StoredMessage Row, MessageEntrance Control)> mounted)
 {
-    // WebMessagePages limits *turns*. One turn can still contain thousands of model
+    // MessagePages limits *turns*. One turn can still contain thousands of model
     // and tool rows. Keep only heights and IDs outside the realized viewport.
     private const int EagerRowLimit = 12;
     private StoredMessage[] _windowRows = [];
@@ -27,7 +27,7 @@ internal sealed class MessageLayout(
     private readonly Dictionary<string, int> _windowIndices = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double> _rowHeights = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double[]> _horizontalPositions = new(StringComparer.Ordinal);
-    private readonly HashSet<WebMessageEntrance> _restoringOffsets = new();
+    private readonly HashSet<MessageEntrance> _restoringOffsets = new();
     private double[] _rowTops = [0];
     private int[] _realizedIndices = [];
     private int _lastTurnAnchor;
@@ -165,7 +165,7 @@ internal sealed class MessageLayout(
             // prefetch edge cannot continually evict and recreate the same row.
             if (_rowTops[slot + 1] >= start - height * .4 && _rowTops[slot] <= top + height + overscan + height * .4 ||
                 control.IsKeyboardFocusWithin || control.IsPointerOver ||
-                control.GetVisualDescendants().OfType<WebSearchText>().Any(t => t.SelectionStart != t.SelectionEnd))
+                control.GetVisualDescendants().OfType<SearchableTextBlock>().Any(t => t.SelectionStart != t.SelectionEnd))
                 Include(row.Id);
         }
 
@@ -183,7 +183,7 @@ internal sealed class MessageLayout(
         return _realizedIndices = indices;
     }
 
-    public void SaveHorizontalPositions(string id, WebMessageEntrance row)
+    public void SaveHorizontalPositions(string id, MessageEntrance row)
     {
         if (_restoringOffsets.Contains(row) || !mounted.TryGetValue(id, out var prior) ||
             prior.Control != row || !CurrentRow(prior.Row)) return;
@@ -192,11 +192,11 @@ internal sealed class MessageLayout(
         else _horizontalPositions.Remove(id);
     }
 
-    private static IEnumerable<ScrollViewer> HorizontalAreas(WebMessageEntrance row) =>
+    private static IEnumerable<ScrollViewer> HorizontalAreas(MessageEntrance row) =>
         row.GetVisualDescendants().OfType<ScrollViewer>().Where(area =>
             area.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled);
 
-    public async Task RestoreHorizontalPositionsAsync(string id, WebMessageEntrance row,
+    public async Task RestoreHorizontalPositionsAsync(string id, MessageEntrance row,
         IReadOnlyDictionary<(string Row, int Segment), MarkdownView> markdown, CancellationToken closing)
     {
         if (!_horizontalPositions.TryGetValue(id, out var offsets) ||
@@ -243,7 +243,7 @@ internal sealed class MessageLayout(
         public MessageGap() { IsHitTestVisible = false; Name = "VirtualMessageGap"; }
     }
 
-    public void PresentWindow(int[] indices, WebMessageEntrance[]? outgoing)
+    public void PresentWindow(int[] indices, MessageEntrance[]? outgoing)
     {
         var gaps = new Queue<MessageGap>(column.Children.OfType<MessageGap>());
         var children = new List<Control>();

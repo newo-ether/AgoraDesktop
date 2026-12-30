@@ -32,14 +32,14 @@ internal sealed class AboutSettings(IDesktopFeedback feedback, SettingToggle upd
         var auto = SettingsChanges.Switch("AboutAutoCheck", "Auto-Check for Updates", "Check on app launch (at most once per day)",
             SettingsSymbols.Sync, updatesEnabled, surface, page);
         auto.MinHeight = 80;
-        var download = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.Download),
+        var download = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.Download),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-        download.Bind(WebIcon.ForegroundProperty, download.GetResourceObservable("Primary"));
-        var spinner = new WebCircularProgress(24, 2.5, surface.ReducedMotion)
+        download.Bind(MaterialIcon.ForegroundProperty, download.GetResourceObservable("Primary"));
+        var spinner = new MaterialCircularProgress(24, 2.5, surface.ReducedMotion)
         { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-        spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
-        var updateIcon = new WebCrossfade(download);
-        var updateLabel = new WebCrossfadeText(Get("Check for Updates"), 16, 20, FontWeight.Medium, "AboutUpdateLabel",
+        spinner.Bind(MaterialCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
+        var updateIcon = new ContentCrossfade(download);
+        var updateLabel = new CrossfadeText(Get("Check for Updates"), 16, 20, FontWeight.Medium, "AboutUpdateLabel",
             letterSpacing: .5, durationMs: 250);
         bool checking = false;
         string? updateStatus = null;

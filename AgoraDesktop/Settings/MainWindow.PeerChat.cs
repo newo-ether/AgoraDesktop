@@ -18,7 +18,7 @@ public partial class MainWindow
 {
     private const string ReviewNewChat = "Review sync";
 
-    private IEnumerable<WebMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled, bool drawer = false)
+    private IEnumerable<MaterialMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled, bool drawer = false)
     {
         var editor = ComposerHost.Session;
         var policy = editor.Policy;
@@ -121,10 +121,10 @@ public partial class MainWindow
             FontWeight = FontWeight.Medium, LineHeight = 20 });
         var status = new TextBlock { Name = "PeerDelivery", FontSize = 14, LineHeight = 20,
             FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
-        var spinner = new WebCircularProgress(14, 2, ReducedMotion) { Margin = new Thickness(0, 0, 6, 0) };
-        spinner.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        var spinner = new MaterialCircularProgress(14, 2, ReducedMotion) { Margin = new Thickness(0, 0, 6, 0) };
+        spinner.Bind(MaterialCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
         var check = SettingsControls.Glyph(RoundedIcons.Check, 16);
-        check.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
+        check.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
         check.Margin = new Thickness(0, 0, 4, 0);
         var delivery = new DockPanel { Children = { check, spinner, status } };
         var header = new WrapPanel { Children = { device, delivery } };

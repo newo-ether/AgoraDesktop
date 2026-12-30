@@ -160,7 +160,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
             keyPanel.Children.Clear();
             bool pinned = pin.Length > 0;
             var delete = MaterialControls.IconButton("RemovePinnedKey", Get("Remove Pinned Key"),
-                new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.Delete) }, 48);
+                new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.Delete) }, 48);
             delete.Bind(Button.ForegroundProperty, delete.GetResourceObservable("Error"));
             delete.Click += (_, _) =>
             {
@@ -178,7 +178,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
             {
                 var summary = ((StackPanel)layout.Children[1]).Children[1];
                 summary.Bind(TextBlock.ForegroundProperty, summary.GetResourceObservable("Error"));
-                layout.Children[0].Bind(WebIcon.ForegroundProperty, layout.Children[0].GetResourceObservable("Error"));
+                layout.Children[0].Bind(MaterialIcon.ForegroundProperty, layout.Children[0].GetResourceObservable("Error"));
             }
             layout.Margin = state.Padding;
             state.Content = null;
@@ -197,7 +197,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
             bool validKey = !useSsh || !privateMode || imported is not null || CanKeepKey();
             bool free = !saving && !importing && !verifying;
             nameError.IsVisible = Value(name).Length > 0 && !available;
-            ((WebOutlinedField)nameField.Children[1]).SetError(nameError.IsVisible);
+            ((MaterialOutlinedField)nameField.Children[1]).SetError(nameError.IsVisible);
             save.IsEnabled = free && available && validKey;
             guideEntry.IsEnabled = free;
             verify.IsEnabled = free && validKey && Value(host).Length > 0;

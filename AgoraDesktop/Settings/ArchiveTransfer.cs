@@ -29,7 +29,7 @@ internal sealed class ArchiveTransfer(IArchiveTransfer transfer, ArchiveActivity
 {
     private bool CanPick(DesktopSettingsPage page) => host.IsCurrent(page) && !host.DialogOpen;
 
-    internal Task<string?> ShowArchiveDialogAsync(WebPageDialog dialog, Control focus) =>
+    internal Task<string?> ShowArchiveDialogAsync(MaterialPageDialog dialog, Control focus) =>
         activity.ShowAsync(dialog, () => host.ShowAsync(dialog, focus));
 
     public async Task ImportArchivePickerAsync(DesktopSettingsPage page)
@@ -67,7 +67,7 @@ internal sealed class ArchiveTransfer(IArchiveTransfer transfer, ArchiveActivity
         using (archive)
         {
             if (archive is null || preview is null || host.Closing) return;
-            var dialog = new WebPageDialog(UiText.Get("Import") + " .agora", host.ReducedMotion);
+            var dialog = new MaterialPageDialog(UiText.Get("Import") + " .agora", host.ReducedMotion);
             dialog.Section.Children.Add(ArchiveText(Path.GetFileName(path)));
             if (archive.Categories.Contains("conversations"))
                 dialog.Section.Children.Add(ArchiveText(string.Join("\n",
@@ -113,7 +113,7 @@ internal sealed class ArchiveTransfer(IArchiveTransfer transfer, ArchiveActivity
         }
     }
 
-    private Func<NativeImportStrategy> AddArchiveStrategy(WebPageDialog dialog, string label, string prefix, string warningText)
+    private Func<NativeImportStrategy> AddArchiveStrategy(MaterialPageDialog dialog, string label, string prefix, string warningText)
     {
         var strategies = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 16, 0, 0) };
         var heading = ArchiveText(label); heading.Margin = default; strategies.Children.Add(heading);
@@ -157,7 +157,7 @@ internal sealed class ArchiveTransfer(IArchiveTransfer transfer, ArchiveActivity
             await ArchiveProgressAsync(Get("Loading…"), async () =>
                 history = await Task.Run(() => ExternalHistory.PrepareAsync(path, claude, Path.Combine(root, "archive-work"))));
             if (history is null || host.Closing) return;
-            var preview = new WebPageDialog(Get("Import Preview"), host.ReducedMotion);
+            var preview = new MaterialPageDialog(Get("Import Preview"), host.ReducedMotion);
             preview.Section.Children.Add(ArchiveText(Path.GetFileName(path)));
             preview.Section.Children.Add(ArchiveText(Get("Conversations") + "   " + history.Conversations));
             preview.Section.Children.Add(ArchiveText(Get("Messages") + "   " + history.Messages));
@@ -214,7 +214,7 @@ internal sealed class ArchiveTransfer(IArchiveTransfer transfer, ArchiveActivity
 
     private async Task<NativeExportSelection?> ExportArchiveCategoriesAsync()
     {
-        var dialog = new WebPageDialog(UiText.Get("Export") + " .agora", host.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Export") + " .agora", host.ReducedMotion);
         var conversations = new MaterialCheckBox { Name = "ExportConversations", Content = UiText.Get("Conversations"), IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
         var memories = new MaterialCheckBox { Name = "ExportMemories", Content = UiText.Get("Memories and Skills"), IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
         var prompts = new MaterialCheckBox { Name = "ExportPrompts", Content = UiText.Get("System Prompts"), IsChecked = true, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -236,9 +236,9 @@ internal sealed class ArchiveTransfer(IArchiveTransfer transfer, ArchiveActivity
 
     internal async Task ArchiveProgressAsync(string title, Func<Task> operation)
     {
-        var dialog = new WebPageDialog(title, host.ReducedMotion) { CanDismiss = false };
-        var spinner = new WebCircularProgress(40, 4, host.ReducedMotion) { Margin = new Thickness(0, 8, 0, 8), HorizontalAlignment = HorizontalAlignment.Center };
-        spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
+        var dialog = new MaterialPageDialog(title, host.ReducedMotion) { CanDismiss = false };
+        var spinner = new MaterialCircularProgress(40, 4, host.ReducedMotion) { Margin = new Thickness(0, 8, 0, 8), HorizontalAlignment = HorizontalAlignment.Center };
+        spinner.Bind(MaterialCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
         dialog.Section.Children.Add(spinner);
         var shown = ShowArchiveDialogAsync(dialog, dialog);
         try { await operation(); }
@@ -251,7 +251,7 @@ internal sealed class ArchiveTransfer(IArchiveTransfer transfer, ArchiveActivity
 
     private async Task ArchiveResultAsync(string title, NativeArchiveResult result)
     {
-        var dialog = new WebPageDialog(title, host.ReducedMotion);
+        var dialog = new MaterialPageDialog(title, host.ReducedMotion);
         dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Conversations"), result.Conversations)));
         if (result.Memories != 0) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("Memories and Skills"), result.Memories)));
         if (result.SystemPrompts != 0) dialog.Section.Children.Add(ArchiveText(UiText.Detail(UiText.Get("System Prompts"), result.SystemPrompts)));

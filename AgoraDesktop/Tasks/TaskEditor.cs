@@ -198,8 +198,8 @@ internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
 
     private static Border TaskHistorySkeletonRow(int index, bool reduced)
     {
-        var icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.History), VerticalAlignment = VerticalAlignment.Center };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+        var icon = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(RoundedIcons.History), VerticalAlignment = VerticalAlignment.Center };
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
         var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(MaterialShimmer.Fill(index == 1 ? .52 : .68, 16, reduced));
         var supporting = new StackPanel { Spacing = 2 };

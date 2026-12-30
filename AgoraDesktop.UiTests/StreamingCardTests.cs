@@ -55,7 +55,7 @@ internal sealed partial class WindowTests
                     }
                     Advance();
                     await Task.Delay(470);
-                    var items = panel.GetVisualDescendants().OfType<WebInfoItem>().ToArray();
+                    var items = panel.GetVisualDescendants().OfType<MessageInfoItem>().ToArray();
                     Check(items.Length == index + 1, label + " all segments present");
                     Button target = mode == "bottom_sheet"
                         ? panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ThinkingGroup")
@@ -65,7 +65,7 @@ internal sealed partial class WindowTests
                     if (mode == "bottom_sheet")
                     {
                         await Task.Delay(520);
-                        var entry = Details.Children.OfType<WebInfoItem>().ElementAt(index);
+                        var entry = Details.Children.OfType<MessageInfoItem>().ElementAt(index);
                         Find<ScrollViewer>("DetailScroll").Offset = new Vector(0, 9999);
                         await Task.Delay(100);
                         await PressDuringStreamAsync(entry, Advance, label + " list");

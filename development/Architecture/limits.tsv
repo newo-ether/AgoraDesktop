@@ -72,7 +72,7 @@
 9	other-part-write AgoraDesktop.MainWindow MainWindow.axaml.cs
 1	other-part-write AgoraDesktop.MarkdownView MarkdownView.Images.cs
 1	other-part-write AgoraDesktop.MarkdownView MarkdownView.cs
-1	other-part-write AgoraDesktop.WebAttachmentViewer WebAttachmentViewer.Gallery.cs
+1	other-part-write AgoraDesktop.AttachmentViewer AttachmentViewer.Gallery.cs
 17	public Agora.Execution.ConversationRuntime
 246	public Agora.Execution.DesktopRuntime
 1	public Agora.Execution.ToolDetails

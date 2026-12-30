@@ -20,7 +20,7 @@ public partial class MainWindow
 {
     private async void ShowMessageInfo(StoredMessage row)
     {
-        var dialog = new WebPageDialog(UiText.Get("Message Info"), ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Message Info"), ReducedMotion);
         var lines = new StackPanel { Name = "MessageInfoList", Spacing = 8 };
         void Line(string text)
         {
@@ -63,7 +63,7 @@ public partial class MainWindow
 
     private async Task<string?> EditMessageTextAsync(StoredMessage row)
     {
-        var dialog = new WebPageDialog(UiText.Get("Edit"), ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Edit"), ReducedMotion);
         var input = new MaterialTextField { Name = "MessageEditText", Text = StringValue(row.Payload.Element, "text"),
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             VerticalContentAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,

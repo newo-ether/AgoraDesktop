@@ -22,13 +22,13 @@ internal sealed class MarkdownVideoCard : Decorator
     {
         var name = Uri.UnescapeDataString(link.Split('?', '#')[0].Replace('\\', '/').Split('/')[^1]);
         var cover = new Grid { Background = Brushes.Black, ClipToBounds = true };
-        var play = new WebIcon
+        var play = new MaterialIcon
         {
             Width = 32, Height = 32, Foreground = Brushes.White,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Data = StreamGeometry.Parse("M8 5 L19 12 L8 19 Z")
         };
-        var spinner = new WebCircularProgress(28, 3, media.ReducedMotion)
+        var spinner = new MaterialCircularProgress(28, 3, media.ReducedMotion)
         {
             IsPaused = true, IsVisible = false, Foreground = Brushes.White,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
@@ -60,14 +60,14 @@ internal sealed class MarkdownVideoCard : Decorator
         {
             mount = new CancellationTokenSource();
             var token = mount.Token;
-            if (media.Poster == null || web != null || cover.Children[0] is WebAttachmentImage || !Current(token)) return;
+            if (media.Poster == null || web != null || cover.Children[0] is AttachmentPreviewImage || !Current(token)) return;
             try
             {
                 var path = await media.Poster(link, token);
-                if (path == null || !Current(token) || cover.Children[0] is WebAttachmentImage) return;
+                if (path == null || !Current(token) || cover.Children[0] is AttachmentPreviewImage) return;
                 string root = path.StartsWith(media.Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                     ? media.Root : Path.Combine(Path.GetDirectoryName(media.Root)!, "media");
-                cover.Children.Insert(0, new WebAttachmentImage(path, root, false, media.ReducedMotion, managedPresentation: true)
+                cover.Children.Insert(0, new AttachmentPreviewImage(path, root, false, media.ReducedMotion, managedPresentation: true)
                     { Opacity = 1 });
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }

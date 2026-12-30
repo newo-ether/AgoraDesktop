@@ -150,7 +150,7 @@ internal sealed class PeerLibrarySettings(PeerSettingsPresentation view, Library
 
     private static Button LibraryReviewAction(int kind, string label)
     {
-        var arrow = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.ArrowUpward), Width = 18, Height = 18,
+        var arrow = new MaterialIcon { Data = StreamGeometry.Parse(RoundedIcons.ArrowUpward), Width = 18, Height = 18,
             RenderTransform = new RotateTransform(Language == "ar" ? -90 : 90) };
         var caption = new TextBlock { Text = Get("Review"), FontSize = 14, LineHeight = 20,
             LetterSpacing = .1, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };

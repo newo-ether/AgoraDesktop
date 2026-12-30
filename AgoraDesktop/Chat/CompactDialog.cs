@@ -10,7 +10,7 @@ using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
-internal sealed class CompactDialog : WebPageDialog
+internal sealed class CompactDialog : MaterialPageDialog
 {
     public CompactDialog(ISettingsSurface surface, Panel shell, IContextSettings settings,
         string conversationModel, Action<DesktopContextOptions> confirm)
@@ -28,14 +28,14 @@ internal sealed class CompactDialog : WebPageDialog
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var modelText = new TextBlock { Text = names.Label(model), FontSize = 16, LineHeight = 23, LetterSpacing = .5,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Normal };
-        var arrow = new WebIcon { Data = StreamGeometry.Parse("M7 10l5 5 5-5z"), Width = 24, Height = 24, Viewport = 24 };
-        arrow.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable(preserve ? "OnSurface" : "Muted"));
+        var arrow = new MaterialIcon { Data = StreamGeometry.Parse("M7 10l5 5 5-5z"), Width = 24, Height = 24, Viewport = 24 };
+        arrow.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable(preserve ? "OnSurface" : "Muted"));
         var modelBody = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,24") };
         modelBody.Children.Add(modelText); Grid.SetColumn(arrow, 2); modelBody.Children.Add(arrow);
         var modelButton = new MaterialButton { Name = "CompactModel", Content = modelBody, MinHeight = 56,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(16, 0, 12, 0), CornerRadius = new CornerRadius(16) };
-        WebMoreMenu? modelMenu = null;
-        var modelField = new WebOutlinedField(UiText.Get("Compact Model"), modelButton);
+        MaterialMoreMenu? modelMenu = null;
+        var modelField = new MaterialOutlinedField(UiText.Get("Compact Model"), modelButton);
         DetachedFromVisualTree += (_, _) =>
         {
             if (modelMenu != null) shell.Children.Remove(modelMenu);
@@ -48,8 +48,8 @@ internal sealed class CompactDialog : WebPageDialog
             CanDismiss = false;
             modelField.SetExpanded(true);
             arrow.RenderTransform = new RotateTransform(180);
-            WebMoreMenu? menu = null;
-            menu = new WebMoreMenu(modelButton, models.Select(id =>
+            MaterialMoreMenu? menu = null;
+            menu = new MaterialMoreMenu(modelButton, models.Select(id =>
                 MaterialModelChoice.MenuItem(names, id, "CompactModelChoice", () =>
                 {
                     model = id;
@@ -93,7 +93,7 @@ internal sealed class CompactDialog : WebPageDialog
         }
         MeasureDialogWidth();
         prompt.TextChanging += (_, _) => MeasureDialogWidth();
-        fields.Children.Add(new WebOutlinedField(UiText.Get("Compact Prompt"), prompt));
+        fields.Children.Add(new MaterialOutlinedField(UiText.Get("Compact Prompt"), prompt));
         var retain = new MaterialPlainTextField { Name = "CompactRetain", FontSize = 16, LineHeight = 23, LetterSpacing = .5,
             Padding = new Thickness(16), MinHeight = 56,
             Text = options.RetainCount.ToString(CultureInfo.InvariantCulture) };
@@ -102,7 +102,7 @@ internal sealed class CompactDialog : WebPageDialog
             string digits = new((retain.Text ?? "").Where(character => character is >= '0' and <= '9').ToArray());
             if (retain.Text != digits) retain.Text = digits;
         };
-        fields.Children.Add(new WebOutlinedField(UiText.Get("Recent Messages to Keep"), retain));
+        fields.Children.Add(new MaterialOutlinedField(UiText.Get("Recent Messages to Keep"), retain));
         var error = new TextBlock { Name = "CompactError", FontSize = 13, LineHeight = 19, LetterSpacing = .25,
             TextWrapping = TextWrapping.Wrap, IsVisible = false };
         error.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Error")); fields.Children.Add(error);

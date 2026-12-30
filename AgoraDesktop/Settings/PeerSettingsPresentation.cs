@@ -21,7 +21,7 @@ internal sealed class PeerSettingsPresentation : IDisposable
     // Once accepted, a grant may finish during shutdown. Never apply it to a
     // replacement page or a different pairing, even with the same category.
     public bool HasPair(string? pair) => !lifetime.IsCancellationRequested && Pair == pair;
-    public Task<string?> ShowDialogAsync(WebPageDialog dialog, Control focus) =>
+    public Task<string?> ShowDialogAsync(MaterialPageDialog dialog, Control focus) =>
         Actions.ShowAsync(dialog, () => Surface.ShowAsync(dialog, focus));
     public string Filter { get; set; }
     public string? SharedOnlyPair { get; set; }

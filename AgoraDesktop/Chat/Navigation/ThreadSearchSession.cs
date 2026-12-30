@@ -22,12 +22,12 @@ internal sealed class ThreadSearchSession : IDisposable
     private int _index = -1;
     private bool _disposed;
 
-    public WebConversationSearchBar Bar { get; } = new();
+    public ConversationSearchBar Bar { get; } = new();
     public bool Filtering => !string.IsNullOrWhiteSpace(Bar.Field.Text);
-    public WebSearchMatch? Active => _index < 0 ? null : _results!.Matches[_index];
-    public IReadOnlyList<WebSearchMatch> Matches(string row) => _index < 0 ? [] : _results!.ForRow(row);
+    public TextSearchMatch? Active => _index < 0 ? null : _results!.Matches[_index];
+    public IReadOnlyList<TextSearchMatch> Matches(string row) => _index < 0 ? [] : _results!.ForRow(row);
     public event Action? Dismissed;
-    public event Action<WebSearchMatch?, TimeSpan>? SelectionChanged;
+    public event Action<TextSearchMatch?, TimeSpan>? SelectionChanged;
 
     public ThreadSearchSession(ChatPath path, Func<ThreadSearchResults, int> nearest)
     {

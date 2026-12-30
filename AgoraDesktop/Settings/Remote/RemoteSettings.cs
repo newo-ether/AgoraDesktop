@@ -146,7 +146,7 @@ internal sealed class RemoteSettings(IFiloManager manager, ISettingsSurface surf
 
         operations.Add(CommandRow("FiloRefresh", Get("Refresh"), "", RoundedIcons.Refresh));
         services.Children.Add(operations[0]);
-        info.Child = new WebCircularProgress(32, 3, surface.ReducedMotion)
+        info.Child = new MaterialCircularProgress(32, 3, surface.ReducedMotion)
         {
             Name = "FiloProgress", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 32)
         };
@@ -184,7 +184,7 @@ internal sealed class RemoteSettings(IFiloManager manager, ISettingsSurface surf
             var before = status;
             if (activity != null)
             {
-                activity.Child = new WebCircularProgress(20, 2, surface.ReducedMotion) { Name = "FiloActionProgress" };
+                activity.Child = new MaterialCircularProgress(20, 2, surface.ReducedMotion) { Name = "FiloActionProgress" };
                 activity.IsVisible = true;
             }
             try

@@ -24,7 +24,7 @@ internal static class VoiceFields
         value.Bind(TextBlock.ForegroundProperty, value.GetResourceObservable("Primary"));
         Button row = null!;
         row = Page.Row(id, Get(title), Get(description), icon,
-            () => { if (surface.IsCurrent(page) && row.IsLoaded) surface.ShowMenu(row, choices.Select((item, index) => new WebMenuItem(id + index, Get(item.Label), "",
+            () => { if (surface.IsCurrent(page) && row.IsLoaded) surface.ShowMenu(row, choices.Select((item, index) => new MaterialMenuItem(id + index, Get(item.Label), "",
                 () => { if (surface.IsCurrent(page) && row.IsLoaded) apply(item.Id); }, Selected: selected == item.Id)).ToArray()); }, value);
         return row;
     }

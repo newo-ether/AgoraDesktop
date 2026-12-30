@@ -45,7 +45,7 @@ internal sealed class VoiceInputBar : IDisposable
     private readonly Button _voiceMicrophone;
     private Button _voiceOverlayCancel = null!, _voiceStop = null!;
     private Border? _voiceStopSquare;
-    private WebCircularProgress? _voiceStopSpinner;
+    private MaterialCircularProgress? _voiceStopSpinner;
     private Grid? _voiceStopDim;
     private TextBlock? _voiceTimer;
     private ComposerLevelHistory _voiceHistory = null!;
@@ -68,7 +68,7 @@ internal sealed class VoiceInputBar : IDisposable
     private readonly Func<bool> reducedMotion;
     private readonly ChatComposer ComposerHost;
     private readonly ComposerCapsuleHost VoiceCapsule;
-    private readonly WebIcon VoiceAttachGlyph;
+    private readonly MaterialIcon VoiceAttachGlyph;
     private readonly Grid VoiceOverlayCapsule;
     private readonly Border ControlCapsule;
     private readonly Button AttachButton, SendButton;
@@ -92,7 +92,7 @@ internal sealed class VoiceInputBar : IDisposable
         this.reducedMotion = reducedMotion;
         ComposerHost = host.FindControl<ChatComposer>("ComposerHost")!;
         VoiceCapsule = host.FindControl<ComposerCapsuleHost>("VoiceCapsule")!;
-        VoiceAttachGlyph = host.FindControl<WebIcon>("VoiceAttachGlyph")!;
+        VoiceAttachGlyph = host.FindControl<MaterialIcon>("VoiceAttachGlyph")!;
         VoiceOverlayCapsule = host.FindControl<Grid>("VoiceOverlayCapsule")!;
         ControlCapsule = host.FindControl<Border>("ControlCapsule")!;
         AttachButton = host.FindControl<Button>("AttachButton")!;
@@ -148,10 +148,10 @@ internal sealed class VoiceInputBar : IDisposable
             new BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(VoiceStopColorMs), Easing = MotionClock.Standard },
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(VoiceStopFadeMs) },
         };
-        var spinner = new WebCircularProgress(18, 2, ReducedMotion) { Opacity = 0 };
+        var spinner = new MaterialCircularProgress(18, 2, ReducedMotion) { Opacity = 0 };
         spinner.Transitions = new Transitions
         {
-            new BrushTransition { Property = WebCircularProgress.ForegroundProperty, Duration = TimeSpan.FromMilliseconds(VoiceStopColorMs), Easing = MotionClock.Standard },
+            new BrushTransition { Property = MaterialCircularProgress.ForegroundProperty, Duration = TimeSpan.FromMilliseconds(VoiceStopColorMs), Easing = MotionClock.Standard },
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(VoiceStopFadeMs) },
         };
         var dim = new Grid { Width = 18, Height = 18 };
@@ -224,7 +224,7 @@ internal sealed class VoiceInputBar : IDisposable
             string ink = transcribing ? "Muted" : "OnSurface";
             _stopQuietInk?.Dispose(); _stopLiveInk?.Dispose();
             _stopQuietInk = _voiceStopSquare.Bind(Border.BackgroundProperty, host.GetResourceObservable(ink));
-            _stopLiveInk = _voiceStopSpinner.Bind(WebCircularProgress.ForegroundProperty, host.GetResourceObservable(ink));
+            _stopLiveInk = _voiceStopSpinner.Bind(MaterialCircularProgress.ForegroundProperty, host.GetResourceObservable(ink));
         }
         _voiceHistory.Transcribing = transcribing;
         ApplyVoiceMotion();

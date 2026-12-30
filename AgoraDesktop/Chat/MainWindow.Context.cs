@@ -13,13 +13,13 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private WebCircularProgress _contextRing = null!;
-    private WebContextMenu? _contextMenuBody;
+    private MaterialCircularProgress _contextRing = null!;
+    private ContextUsageMenu? _contextMenuBody;
 
     private void InitializeContextPresentation()
     {
-        _contextRing = new WebCircularProgress(20, 2.5, ReducedMotion);
-        _contextRing.Bind(WebCircularProgress.TrackProperty, this.GetResourceObservable("Selection"));
+        _contextRing = new MaterialCircularProgress(20, 2.5, ReducedMotion);
+        _contextRing.Bind(MaterialCircularProgress.TrackProperty, this.GetResourceObservable("Selection"));
         _contextRing.UpdateValue(0, true, false);
         ContextButton.Content = _contextRing;
     }
@@ -41,7 +41,7 @@ public partial class MainWindow
         var usage = _context.Usage;
         UpdateChatTitle();
         _contextRing.UpdateValue(usage?.Fraction ?? 0, ReducedMotion, animate);
-        _contextRing.Bind(WebCircularProgress.ForegroundProperty, this.GetResourceObservable(usage?.OverCompactThreshold == true ? "Error" : "Primary"));
+        _contextRing.Bind(MaterialCircularProgress.ForegroundProperty, this.GetResourceObservable(usage?.OverCompactThreshold == true ? "Error" : "Primary"));
         AutomationProperties.SetName(ContextButton, usage is null ? UiText.Get("Context") : UiText.Detail(UiText.Get("Context"), UiText.ContextLabel(usage)));
         if (usage is not null) _contextMenuBody?.Update(usage, ReducedMotion, animate);
         else if (_contextMenuBody is not null) _moreMenu?.Close();
@@ -73,8 +73,8 @@ public partial class MainWindow
     {
         if (_pageDialog is not null || _moreMenu is not null) return;
         // No priced model yet: still open the menu with a zero-usage projection.
-        _contextMenuBody = new WebContextMenu(_context.Usage ?? _runtime.EmptyContextUsage(), ReducedMotion);
-        var menu = new WebMoreMenu(ContextButton, [], ReducedMotion, _ =>
+        _contextMenuBody = new ContextUsageMenu(_context.Usage ?? _runtime.EmptyContextUsage(), ReducedMotion);
+        var menu = new MaterialMoreMenu(ContextButton, [], ReducedMotion, _ =>
         {
             if (_contextMenuBody is null || _moreMenu is not { } current) return;
             Shell.Children.Remove(current); _moreMenu = null; _contextMenuBody = null;

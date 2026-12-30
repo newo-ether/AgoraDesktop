@@ -768,7 +768,7 @@ new package is required by the shipped app. Every WebUI tonal/alpha role is deri
 from the effective palette. AMOLED changes only the base endpoint, leaving content
 and container roles intact. Explicit theme follows the window; Follow Device uses
 Avalonia's platform theme. Startup and successful Settings import apply these values.
-Code wrapping belongs to MarkdownView and follow belongs to WebMessageScroll; toggles
+Code wrapping belongs to MarkdownView and follow belongs to MessageScrollController; toggles
 do not mutate message content or create a second scroll owner. Android dynamic color,
 haptics and custom font activation are not yet desktop-qualified and are not
 presented as working controls. Their portable data remains safely retained.

@@ -55,7 +55,7 @@ internal sealed class McpSettings(McpServerCatalog settings, IMcpStatus registry
         page.DetachedFromVisualTree += (_, _) => registry.Changed -= Changed;
         bool displayed = settings.Enabled;
         var enabled = Page.SwitchAsync("SettingsMcpEnabled", "Enable MCP Tools",
-            "Allow the model to use tools from external MCP servers", WebChatIcons.Mcp, () => displayed = settings.Enabled,
+            "Allow the model to use tools from external MCP servers", ChatIcons.Mcp, () => displayed = settings.Enabled,
             async () =>
             {
                 if (!surface.IsCurrent(page)) return;
@@ -95,7 +95,7 @@ internal sealed class McpSettings(McpServerCatalog settings, IMcpStatus registry
             }
             if (rows.Count == 0)
                 rows.Add(McpEmpty("SettingsNoMcp", "No MCP servers",
-                    "Add a Streamable HTTP or SSE endpoint to make its tools available in conversations.", WebChatIcons.Mcp));
+                    "Add a Streamable HTTP or SSE endpoint to make its tools available in conversations.", ChatIcons.Mcp));
             rows.Add(Page.Add("SettingsAddMcp", "Add MCP Server", () => EditMcp(page, null)));
             page.Body.Children.Add(Page.Group("MCP Servers", rows.ToArray()));
         }
@@ -134,17 +134,17 @@ internal sealed class McpSettings(McpServerCatalog settings, IMcpStatus registry
             if (!surface.IsCurrent(page) || !settings.Enabled) return;
             var opened = server;
             surface.ShowMenu(more, [
-                new WebMenuItem("McpRefresh", Get("Reconnect"), RoundedIcons.Refresh, () => { if (surface.IsCurrent(page)) _ = RefreshMcpPageAsync(settings, surface, opened); }),
-                new WebMenuItem("McpDelete", Get("Delete"), RoundedIcons.Delete,
+                new MaterialMenuItem("McpRefresh", Get("Reconnect"), RoundedIcons.Refresh, () => { if (surface.IsCurrent(page)) _ = RefreshMcpPageAsync(settings, surface, opened); }),
+                new MaterialMenuItem("McpDelete", Get("Delete"), RoundedIcons.Delete,
                     () => _ = DeleteMcpAsync(page, opened), Destructive: true)
             ]);
         };
         var actions = new StackPanel { Spacing = 2, Orientation = Orientation.Horizontal, Children = { toggle, more } };
         var row = Page.Row("SettingsMcpServer", name, McpEnabledCount(snapshot?.ToolCount ?? 0),
-            WebChatIcons.Mcp, () => EditMcp(page, server), actions);
+            ChatIcons.Mcp, () => EditMcp(page, server), actions);
         row.Padding = new Thickness(16, 16, 6, 16);
         var content = (Grid)row.Content!;
-        content.Children.OfType<WebIcon>().First().Bind(WebIcon.ForegroundProperty, row.GetResourceObservable("Muted"));
+        content.Children.OfType<MaterialIcon>().First().Bind(MaterialIcon.ForegroundProperty, row.GetResourceObservable("Muted"));
         var labels = content.Children.OfType<StackPanel>().First();
         var title = (TextBlock)labels.Children[0];
         title.MaxLines = 1; title.TextTrimming = TextTrimming.CharacterEllipsis;

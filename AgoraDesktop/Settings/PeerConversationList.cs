@@ -35,7 +35,7 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
         page.Body.Children.Add(managed);
         var search = new MaterialSearchField("PeerFilter", view.Filter, "Search conversations...", true, "Clear search");
         AutomationProperties.SetName(search.Input, Get("Search"));
-        var list = new WebDrawerList { Name = "PeerChatList", PlacementEnabled = !view.Surface.ReducedMotion };
+        var list = new DrawerList { Name = "PeerChatList", PlacementEnabled = !view.Surface.ReducedMotion };
         var group = Page.Group("Conversations", search, list);
         page.Body.Children.Add(group);
         var shared = new HashSet<string>();
@@ -126,7 +126,7 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
                     }
                 }
                 var corners = Page.GroupCorners(index + 1, items.Length + 1);
-                return new WebDrawerEntry($"{chat.Id}:{scope}:{enabled}:{displayed.Revision}:{index}:{corners}:{title}", 74, () =>
+                return new DrawerListEntry($"{chat.Id}:{scope}:{enabled}:{displayed.Revision}:{index}:{corners}:{title}", 74, () =>
                 {
                     string name = "PeerShare" + index;
                     string status = Status(chat.Id);
@@ -163,7 +163,7 @@ internal sealed class PeerConversationList(PeerSyncService service, PeerSettings
                 });
             }).ToList();
             if (rows.Count == 0)
-                rows.Add(new WebDrawerEntry("empty", 74, () =>
+                rows.Add(new DrawerListEntry("empty", 74, () =>
                 {
                     var empty = Page.Empty("PeerEmpty", Get("Conversations"), Get("No conversations found"),
                         SettingsSymbols.ChatBubbleOutline, iconColor: "Muted");

@@ -5,7 +5,7 @@ using Avalonia.Media;
 namespace AgoraDesktop;
 
 // Long client lists and smaller windows keep their title and actions in reach.
-internal sealed class FiloSettingsDialog : WebPageDialog
+internal sealed class FiloSettingsDialog : MaterialPageDialog
 {
     internal static TextBlock Description(string message) => new()
     {

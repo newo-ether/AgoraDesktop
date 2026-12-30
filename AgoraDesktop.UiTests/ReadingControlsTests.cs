@@ -20,10 +20,10 @@ internal sealed partial class WindowTests
             "Reader preserves emoji, newline limits and search boundaries");
         var rail = new MessageRail(_ => { }, id => id);
         rail.Update(Enumerable.Range(0, 2000).Select(i => i.ToString()).ToArray(), true);
-        var text = new WebSearchText { Text = string.Join("\n", Enumerable.Repeat("text", 20)), LineHeight = 24 };
+        var text = new SearchableTextBlock { Text = string.Join("\n", Enumerable.Repeat("text", 20)), LineHeight = 24 };
         bool expanded = false, read = false;
         var disclosure = new UserDisclosure(text, text.Text!, false, () => true, () => { }, on => expanded = on);
-        var longBody = new WebSearchText { LineHeight = 24, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var longBody = new SearchableTextBlock { LineHeight = 24, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var reader = new UserDisclosure(longBody, source, false, () => true, () => read = true, _ => { });
         var stack = new StackPanel { Width = 270, Children = { disclosure, reader } };
         var host = new Window { Width = 480, Height = 760, ShowInTaskbar = false,

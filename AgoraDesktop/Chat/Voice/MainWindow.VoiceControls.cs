@@ -152,8 +152,8 @@ public partial class MainWindow
             action.Bind(ForegroundProperty, action.GetResourceObservable("Primary"));
             if (_speechReader.Loading)
             {
-                var spinner = new WebCircularProgress(16, 2, ReducedMotion);
-                spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
+                var spinner = new MaterialCircularProgress(16, 2, ReducedMotion);
+                spinner.Bind(MaterialCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
                 action.Content = spinner;
             }
         }

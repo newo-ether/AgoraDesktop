@@ -30,7 +30,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         string rawAlias = original is null ? "" : names.RawAlias(original);
         string initialAlias = original is null ? "" : names.Alias(original);
         bool? showName = original is null ? null : catalog.ModelProviderNameOverride(original);
-        var dialog = new WebPageDialog(UiText.Get(creating ? "Add Custom Model" : "Edit Custom Model"), host.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get(creating ? "Add Custom Model" : "Edit Custom Model"), host.ReducedMotion);
         var model = ModelInput(creating ? "CustomModelId" : "CustomModelEditId", original?.Model ?? "");
         var alias = ModelInput(creating ? "CustomModelAlias" : "CustomModelEditAlias", initialAlias);
         var context = new ModelContextField(catalog, original);
@@ -40,7 +40,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         tag.IsHitTestVisible = false;
         model.MinHeight = 0;
         model.Padding = new Thickness(50, 0, 14, 0);
-        var idField = new WebOutlinedField(UiText.Get("Model ID"),
+        var idField = new MaterialOutlinedField(UiText.Get("Model ID"),
             new Grid { Height = 56, Children = { model, tag } }, floating: true, labelInset: 46);
         var duplicate = ProviderDialogError();
         duplicate.Margin = new Thickness(16, 4, 16, 0);
@@ -70,7 +70,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
             Validate();
         }));
         fields.Children.Add(new StackPanel { Children = { idField, duplicate } });
-        fields.Children.Add(new WebOutlinedField(UiText.Get("Alias"), alias, floating: true));
+        fields.Children.Add(new MaterialOutlinedField(UiText.Get("Alias"), alias, floating: true));
         dialog.Section.Children.Add(fields);
         dialog.Section.Children.Add(visibility);
         dialog.Section.Children.Add(context.View);
@@ -113,10 +113,10 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         else if (outcome == "saved" || error.IsVisible) refresh();
     }
 
-    private WebOutlinedField ProviderPicker(WebPageDialog dialog, IReadOnlyList<DesktopProviderInfo> providers,
+    private MaterialOutlinedField ProviderPicker(MaterialPageDialog dialog, IReadOnlyList<DesktopProviderInfo> providers,
         DesktopProviderInfo selected, Action<DesktopProviderInfo> change)
     {
-        var icon = new WebIcon { VerticalAlignment = VerticalAlignment.Center };
+        var icon = new MaterialIcon { VerticalAlignment = VerticalAlignment.Center };
         var arrow = SettingsControls.Glyph("M7 10l5 5 5-5z", 24);
         var value = new TextBlock { FontSize = 16, FontWeight = FontWeight.Normal, LineHeight = 24,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -132,7 +132,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
             Padding = new Thickness(12, 0), CornerRadius = new CornerRadius(16),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
-        var field = new WebOutlinedField(UiText.Get("Provider"), button);
+        var field = new MaterialOutlinedField(UiText.Get("Provider"), button);
         static string Glyph(DesktopProviderInfo provider) => provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api;
         void Present(DesktopProviderInfo provider)
         {
@@ -148,7 +148,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
             dialog.CanDismiss = false;
             field.SetExpanded(true);
             arrow.RenderTransform = new RotateTransform(180);
-            var entries = providers.Select(provider => new WebMenuItem("CustomModelProvider" + SafeName(provider.Name),
+            var entries = providers.Select(provider => new MaterialMenuItem("CustomModelProvider" + SafeName(provider.Name),
                 provider.Name, Glyph(provider), () => { Present(provider); change(provider); }, IconSize: provider.BuiltIn ? 20 : 24));
             host.ShowMenu(button, entries, onClosed: () =>
             {
@@ -169,7 +169,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
     private sealed class ModelContextField
     {
         private readonly int global;
-        private readonly WebOutlinedField field;
+        private readonly MaterialOutlinedField field;
         private readonly TextBlock hint = new()
         {
             Name = "ModelContextHint", FontSize = 13, LineHeight = 18, TextWrapping = TextWrapping.Wrap,
@@ -190,7 +190,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
             Input.TextChanging += (_, _) => changed = true;
             var title = UiText.Get("Default Context Window");
             AutomationProperties.SetName(Input, title);
-            field = new WebOutlinedField(title, Input, floating: true);
+            field = new MaterialOutlinedField(title, Input, floating: true);
             hint.Bind(TextBlock.ForegroundProperty, hint.GetResourceObservable("Muted"));
             View = new StackPanel { Margin = new Thickness(0, 12, 0, 0), Children = { field, hint } };
             if (original != null) Validate(original);
@@ -248,7 +248,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         string initial = names.Alias(reference);
         string apiName = names.ApiName(model);
         bool show = catalog.ModelProviderNameOverride(reference) ?? !provider.BuiltIn;
-        var dialog = new WebPageDialog(UiText.Get("Rename Model"), host.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Rename Model"), host.ReducedMotion);
         var current = new TextBlock
         {
             Name = "RenameModelCurrentId", Text = UiText.Get("Current ID: %1$s").Replace("%1$s", apiName),
@@ -264,7 +264,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         visibility.IsChecked = show;
         var error = ProviderDialogError();
         dialog.Section.Children.Add(current);
-        dialog.Section.Children.Add(new WebOutlinedField(UiText.Get("Alias"), alias, floating: true));
+        dialog.Section.Children.Add(new MaterialOutlinedField(UiText.Get("Alias"), alias, floating: true));
         dialog.Section.Children.Add(visibility);
         dialog.Section.Children.Add(context.View);
         dialog.Section.Children.Add(error);
@@ -295,7 +295,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
     private async Task RemoveModelAsync(DesktopSettingsPage page, IModelSelection catalog, DesktopModelReference original, string label)
     {
         if (host.DialogOpen || !host.IsCurrent(page)) return;
-        var dialog = new WebPageDialog(UiText.Get("Delete Custom Model?"), host.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Delete Custom Model?"), host.ReducedMotion);
         var text = new TextBlock { Text = UiText.Get("Remove %1$s from custom models?").Replace("%1$s", label),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));

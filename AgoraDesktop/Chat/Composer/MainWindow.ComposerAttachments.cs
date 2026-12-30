@@ -17,10 +17,10 @@ public partial class MainWindow
     {
         var composer = ComposerHost.Session;
         OpenMessageMenu(sender as Button ?? AttachButton,
-        [new("PickPhotos", UiText.Get("Photos"), WebChatIcons.Image, async () => await PickComposerImagesAsync(composer), !ComposerLocked),
-         new("PickVideos", UiText.Get("Videos"), WebChatIcons.Video,
+        [new("PickPhotos", UiText.Get("Photos"), ChatIcons.Image, async () => await PickComposerImagesAsync(composer), !ComposerLocked),
+         new("PickVideos", UiText.Get("Videos"), ChatIcons.Video,
              async () => await PickComposerImagesAsync(composer, video: true), !ComposerLocked),
-         new("PickFiles", UiText.Get("Files"), WebChatIcons.AttachFile,
+         new("PickFiles", UiText.Get("Files"), ChatIcons.AttachFile,
              async () => await PickComposerImagesAsync(composer, true), !ComposerLocked)], true);
     }
     private async Task PickComposerImagesAsync(ComposerSession composer, bool ordinaryFile = false, bool video = false)

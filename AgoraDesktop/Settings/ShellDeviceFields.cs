@@ -47,10 +47,10 @@ internal sealed class ShellDeviceFields(ISettingsSurface surface)
 
     public (Grid Content, Action<bool> Busy) DeviceActionIcon(string path, double size, string color)
     {
-        var icon = new WebIcon { Width = size, Height = size, Data = StreamGeometry.Parse(path) };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(color));
-        var spinner = new WebCircularProgress(size, 2, surface.ReducedMotion) { Opacity = 0 };
-        spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
+        var icon = new MaterialIcon { Width = size, Height = size, Data = StreamGeometry.Parse(path) };
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable(color));
+        var spinner = new MaterialCircularProgress(size, 2, surface.ReducedMotion) { Opacity = 0 };
+        spinner.Bind(MaterialCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
         var slot = new Grid { Width = 24, Height = 24, Children = { icon } };
         if (!surface.ReducedMotion)
         {
@@ -77,10 +77,10 @@ internal sealed class ShellDeviceFields(ISettingsSurface surface)
 
     public async Task<bool> ConfirmFingerprintAsync(string host, int port, string fingerprint)
     {
-        var dialog = new WebPageDialog(Get("Verify SSH Host Key"), surface.ReducedMotion);
-        var shield = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(ShellDeviceIcons.Shield),
+        var dialog = new MaterialPageDialog(Get("Verify SSH Host Key"), surface.ReducedMotion);
+        var shield = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(ShellDeviceIcons.Shield),
             HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16) };
-        shield.Bind(WebIcon.ForegroundProperty, shield.GetResourceObservable("Primary"));
+        shield.Bind(MaterialIcon.ForegroundProperty, shield.GetResourceObservable("Primary"));
         ((TextBlock)dialog.Section.Children[0]).TextAlignment = TextAlignment.Center;
         dialog.Section.Children.Insert(0, shield);
         dialog.Section.Children.Add(new TextBlock

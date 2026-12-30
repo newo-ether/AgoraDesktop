@@ -17,8 +17,8 @@ public partial class MainWindow
 {
     private readonly HashSet<string> _expandedUserMessages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _expandedGroups = new();
-    private readonly Dictionary<(string Row, int Group), WebInfoGroup> _infoGroups = new();
-    private readonly Dictionary<(string Row, int Segment), (WebInfoItem Item, WebSegmentAppearance Appearance)> _infoItems = new();
+    private readonly Dictionary<(string Row, int Group), MessageInfoGroup> _infoGroups = new();
+    private readonly Dictionary<(string Row, int Segment), (MessageInfoItem Item, SegmentAppearance Appearance)> _infoItems = new();
     private readonly HashSet<string> _auxiliaryAppearances = new();
     private Control MessageRow(StoredMessage row, bool continuation = false, bool turnTail = true)
     {
@@ -57,7 +57,7 @@ public partial class MainWindow
 
     private Control UserMessage(StoredMessage row, string text)
     {
-        var textBody = new WebSearchText
+        var textBody = new SearchableTextBlock
         {
             Name = "SearchableUserBody", Text = text.Length > 8192 ? "" : text, Classes = { "body" }, UseMaxContentWidth = true
         };
@@ -89,7 +89,7 @@ public partial class MainWindow
         more.Click += (_, e) => { e.Handled = true; OpenMessageMenu(more, UserMenuEntries(row)); };
         bubble.ContextRequested += (_, e) => { e.Handled = true; OpenMessageMenu(more, UserMenuEntries(row)); };
         hover.Children.Add(edit); hover.Children.Add(more);
-        return new WebUserMessage(bubble, hover);
+        return new UserMessagePanel(bubble, hover);
     }
 
     private Control ThinkingGroup(StoredMessage row, JsonElement[] segments, int index, bool current, bool streamItems,
@@ -101,19 +101,19 @@ public partial class MainWindow
         var (title, liveBase, icon, liveSampledAt) =
             ToolCards.Group(row, segments, live, current, true, UiText.Language);
         bool loading = icon == "LOADING";
-        string geometry = icon switch { "TOOL" => BuildGeometry, "IMAGE" => WebInfoItem.ImageGeometry, _ => ThoughtGeometry };
+        string geometry = icon switch { "TOOL" => BuildGeometry, "IMAGE" => MessageInfoItem.ImageGeometry, _ => ThoughtGeometry };
         int viewport = icon == "THINKING" ? 960 : 24;
         var display = _runtime.Settings.Read().Element;
         bool sheet = StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet" &&
             StringValue(display, "toolCallDisplayMode") != "timeline";
         var items = segments.Select((segment, segmentIndex) => SegmentOption(row, segment, index + segmentIndex,
             streamItems && segmentIndex == segments.Length - 1, segments, segmentIndex)).ToArray();
-        foreach (var item in items) ((WebInfoItem)((WebSegmentAppearance)item).Child!).SetCompact(true, new CornerRadius(18));
+        foreach (var item in items) ((MessageInfoItem)((SegmentAppearance)item).Child!).SetCompact(true, new CornerRadius(18));
         Action<string>? open = sheet ? text => ShowGroupList(text, row, segments, index) : null;
         var cacheKey = (row.Id, index);
         if (!_infoGroups.TryGetValue(cacheKey, out var view))
         {
-            view = new WebInfoGroup(title, geometry, viewport,
+            view = new MessageInfoGroup(title, geometry, viewport,
                 items, expanded, ReducedMotion, value => _expandedGroups[key] = value, open,
                 _auxiliaryAppearances.Add("group:" + key) && live, loading, liveBase, liveSampledAt);
             _infoGroups.Add(cacheKey, view);
@@ -136,10 +136,10 @@ public partial class MainWindow
         var key = (row.Id, index);
         if (!_infoItems.TryGetValue(key, out var option))
         {
-            var item = new WebInfoItem((message, selected) => ShowGroupDetails(message, selected, index));
+            var item = new MessageInfoItem((message, selected) => ShowGroupDetails(message, selected, index));
             bool entering = _auxiliaryAppearances.Add("segment:" + row.Id + ":" + index) &&
                 row.Status is StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling or StoredMessageStatus.Sending;
-            option = (item, new WebSegmentAppearance(item, entering, tool, ReducedMotion));
+            option = (item, new SegmentAppearance(item, entering, tool, ReducedMotion));
             _infoItems.Add(key, option);
         }
         var owner = surface ?? option.Appearance;
@@ -155,7 +155,7 @@ public partial class MainWindow
     private static string StringValue(JsonElement value, string name, string fallback = "") =>
         value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() ?? fallback : fallback;
     private static SelectableTextBlock AnswerText(string text) => new() { Text = text, Classes = { "body", "answerBody" } };
-    private static WebIcon ChatIcon(string geometry, int size, double viewport = 24) => new() { Data = StreamGeometry.Parse(geometry), Width = size, Height = size, Viewport = viewport };
+    private static MaterialIcon ChatIcon(string geometry, int size, double viewport = 24) => new() { Data = StreamGeometry.Parse(geometry), Width = size, Height = size, Viewport = viewport };
     internal const string BuildGeometry = "M12.09 2.91 C10.08 0.9 7.07 0.49 4.65 1.67 L8.28 5.3 C8.67 5.69 8.67 6.32 8.28 6.71 L6.69 8.3 C6.3 8.7 5.67 8.7 5.28 8.3 L1.65 4.67 C0.48 7.1 0.89 10.09 2.9 12.1 C4.76 13.96 7.48 14.45 9.79 13.58 L17.75 21.54 C18.78 22.57 20.44 22.57 21.46 21.54 C22.49 20.51 22.49 18.85 21.46 17.83 L13.54 9.9 C14.46 7.56 13.98 4.8 12.09 2.91 z";
     internal const string ThoughtGeometry = "M390,840Q339,840 302,804.5Q265,769 260,719Q200,711 160,666Q120,621 120,560Q120,539 125.5,518.5Q131,498 142,480Q131,462 125.5,442Q120,422 120,400Q120,339 160,294.5Q200,250 259,242Q262,191 300,155.5Q338,120 390,120Q416,120 438.5,130Q461,140 480,157Q498,140 521,130Q544,120 570,120Q622,120 659.5,155Q697,190 700,241Q759,249 799.5,294Q840,339 840,400Q840,422 834.5,442Q829,462 818,480Q829,498 834.5,518.5Q840,539 840,560Q840,622 799.5,666.5Q759,711 699,719Q694,769 657.5,804.5Q621,840 570,840Q545,840 521.5,830.5Q498,821 480,804Q461,821 438,830.5Q415,840 390,840ZM520,250L520,710Q520,731 534.5,745.5Q549,760 570,760Q590,760 604.5,744Q619,728 620,708Q599,700 581.5,686.5Q564,673 550,654Q540,640 542.5,624Q545,608 559,598Q573,588 589,590.5Q605,593 615,607Q626,623 643,631.5Q660,640 680,640Q713,640 736.5,616.5Q760,593 760,560Q760,555 759.5,550Q759,545 757,540Q740,550 720.5,555Q701,560 680,560Q663,560 651.5,548.5Q640,537 640,520Q640,503 651.5,491.5Q663,480 680,480Q713,480 736.5,456.5Q760,433 760,400Q760,367 736.5,344Q713,321 680,320Q669,338 651.5,351.5Q634,365 613,373Q597,379 582,372Q567,365 562,349Q557,333 563.5,318Q570,303 586,298Q601,293 610.5,280Q620,267 620,250Q620,229 605.5,214.5Q591,200 570,200Q549,200 534.5,214.5Q520,229 520,250ZM440,710L440,250Q440,229 425.5,214.5Q411,200 390,200Q369,200 354.5,214.5Q340,229 340,250Q340,266 349,279.5Q358,293 373,298Q389,303 396,318Q403,333 398,349Q392,365 377,372Q362,379 346,373Q325,365 307.5,351.5Q290,338 279,320Q247,321 223.5,344.5Q200,368 200,400Q200,433 223.5,456.5Q247,480 280,480Q297,480 308.5,491.5Q320,503 320,520Q320,537 308.5,548.5Q297,560 280,560Q259,560 239.5,555Q220,550 203,540Q201,545 200.5,550Q200,555 200,560Q200,593 223.5,616.5Q247,640 280,640Q300,640 317,631.5Q334,623 345,607Q355,593 371,590.5Q387,588 401,598Q415,608 417.5,624Q420,640 410,654Q396,673 378,687Q360,701 339,709Q340,729 355,744.5Q370,760 390,760Q411,760 425.5,745.5Q440,731 440,710Z";
     private const string DownGeometry = "M8.12 9.29 L12 13.17 L15.88 9.29 C16.27 8.9 16.9 8.9 17.29 9.29 C17.68 9.68 17.68 10.31 17.29 10.7 L12.7 15.29 C12.31 15.68 11.68 15.68 11.29 15.29 L6.7 10.7 C6.31 10.31 6.31 9.68 6.7 9.29 C7.09 8.91 7.73 8.9 8.12 9.29 z";

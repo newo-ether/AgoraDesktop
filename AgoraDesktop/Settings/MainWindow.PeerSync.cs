@@ -31,7 +31,7 @@ public partial class MainWindow : IPeerHost
 
     private void UpdateDrawerSyncLabels()
     {
-        foreach (var row in ConversationList.Children.OfType<WebConversationRow>())
+        foreach (var row in ConversationList.Children.OfType<ConversationRow>())
             if (row.Tag is string id)
                 row.SetPeerStatus(Peers.Service?.Details(id) is { } state ? PeerStateLabel(state) : "");
     }

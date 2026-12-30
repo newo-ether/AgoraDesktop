@@ -22,12 +22,12 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
     bool ISettingsSurface.DialogOpen => _pageDialog != null;
     bool ISettingsSurface.MenuOpen => _moreMenu != null;
     double ISettingsSurface.ClientHeight => ClientSize.Height;
-    Task<string?> ISettingsSurface.ShowAsync(WebPageDialog dialog, Control? focus) => OpenPageDialogAsync(dialog, focus);
+    Task<string?> ISettingsSurface.ShowAsync(MaterialPageDialog dialog, Control? focus) => OpenPageDialogAsync(dialog, focus);
     Task<bool> ISettingsSurface.ConfirmAsync(string title, string message, string action,
-        Func<WebPageDialog, Control, Task<string?>>? present, string cancel) =>
+        Func<MaterialPageDialog, Control, Task<string?>>? present, string cancel) =>
         ConfirmDestructiveActionAsync(title, message, action, cancel, present);
     void ISettingsSurface.Notice(string text) => Notice(text);
-    Action? ISettingsSurface.ShowMenu(Control anchor, IEnumerable<WebMenuItem> items, Action? onClosed)
+    Action? ISettingsSurface.ShowMenu(Control anchor, IEnumerable<MaterialMenuItem> items, Action? onClosed)
     {
         if (_moreMenu != null) return null;
         OpenMessageMenu(anchor, items, onClosed: onClosed);

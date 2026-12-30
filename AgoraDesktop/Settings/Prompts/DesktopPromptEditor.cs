@@ -55,7 +55,7 @@ internal sealed class DesktopPromptEditor
     public bool IsDirty => title.Text != originalTitle || documents.Any(d => d.Changed);
 
     public DesktopPromptEditor(JsonObjectPayload value, bool edit, bool reduced, Action back,
-        Func<JsonObjectPayload, string?> save, Action<Button, WebMenuItem[]> menu)
+        Func<JsonObjectPayload, string?> save, Action<Button, MaterialMenuItem[]> menu)
     {
         this.reduced = reduced;
         draft = JsonNode.Parse(value.Json)!.AsObject();
@@ -67,7 +67,7 @@ internal sealed class DesktopPromptEditor
         title = new MaterialPlainTextField { Name = "PromptTitle", Text = originalTitle, FontSize = 16,
             LineHeight = 24, Padding = new Thickness(15), MinHeight = 56, VerticalContentAlignment = VerticalAlignment.Center };
         title.TextChanging += (_, _) => error.IsVisible = false;
-        body.Children.Add(new WebOutlinedField(UiText.Get("Title (e.g. Translator)"), title, floating: true));
+        body.Children.Add(new MaterialOutlinedField(UiText.Get("Title (e.g. Translator)"), title, floating: true));
         tabs = new DesktopPillTabs([UiText.Get("System"), UiText.Get("User"), UiText.Get("Assistant")], "PromptTab", reduced, SelectTab) { Margin = new Thickness(0,16,0,12) };
         body.Children.Add(tabs);
         description.Bind(TextBlock.ForegroundProperty, Page.GetResourceObservable("Muted"));
@@ -76,7 +76,7 @@ internal sealed class DesktopPromptEditor
         Button Pill(string name, string text, string icon)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            row.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(icon), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(icon), VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(new TextBlock { Text = text, FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium });
             var button = new MaterialButton { Name = name, Content = row, Height = 44, MinHeight = 0,
                 Margin = new Thickness(0,0,6,6), CornerRadius = new CornerRadius(22), Padding = new Thickness(10,0) };
@@ -91,7 +91,7 @@ internal sealed class DesktopPromptEditor
         {
             RememberSelection();
             var doc = Document;
-            menu(insert, doc.Available.Select(key => new WebMenuItem("PromptVariable_"+key, doc.Label(key), VariableIcon(key), () =>
+            menu(insert, doc.Available.Select(key => new MaterialMenuItem("PromptVariable_"+key, doc.Label(key), VariableIcon(key), () =>
             {
                 if (doc != Document) return;
                 doc.Replace(Math.Min(doc.Start,doc.End), Math.Max(doc.Start,doc.End), "{{"+key+"}}");

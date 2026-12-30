@@ -77,7 +77,7 @@ internal sealed class AgentSettings(IAgentSettings settings, AgentPreferences pr
             VerticalAlignment = VerticalAlignment.Center, FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium
         };
         value.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Primary"));
-        WebMenuItem Mode(string id, string label, bool selected) =>
+        MaterialMenuItem Mode(string id, string label, bool selected) =>
             new("AgentDisplay_" + id, UiText.Get(label), "", () =>
                 SaveAgentSetting(page, () => preferences.DisplayMode.Save(displayMode, id), Redraw), Selected: selected);
         page.Body.Children.Add(Page.Group("Capsule Display", Page.Row("SubagentGroup", UiText.Get("Capsule Display"),
@@ -149,7 +149,7 @@ internal sealed class AgentSettings(IAgentSettings settings, AgentPreferences pr
         var names = settings.ReadModelNames();
         foreach (var model in selected)
         {
-            var menu = MaterialControls.IconButton("AgentMenu_" + rows.Count, UiText.Get("More"), new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.MoreVert) }, 24);
+            var menu = MaterialControls.IconButton("AgentMenu_" + rows.Count, UiText.Get("More"), new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.MoreVert) }, 24);
             void Open() => surface.ShowMenu(menu, [new("DeleteAgentModel", UiText.Get("Delete"), RoundedIcons.Delete,
                 () => Update([], model.Prefixed), Destructive: true)]);
             menu.Click += (_, e) => { e.Handled = true; Open(); };

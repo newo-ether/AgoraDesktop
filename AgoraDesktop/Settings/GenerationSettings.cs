@@ -91,17 +91,17 @@ internal sealed class GenerationSettings(IGenerationSettings settings, ImagePref
             Button selector = null!;
             selector = DesktopSettingsPage.Row(name, UiText.Get(title), "", icon, () => surface.ShowMenu(selector,
             [
-                new WebMenuItem(name + "File", UiText.Get("As File"), "", () => Save(true), Selected: linked),
-                new WebMenuItem(name + "Embed", UiText.Get(embed), "", () => Save(false), Selected: !linked)
+                new MaterialMenuItem(name + "File", UiText.Get("As File"), "", () => Save(true), Selected: linked),
+                new MaterialMenuItem(name + "Embed", UiText.Get(embed), "", () => Save(false), Selected: !linked)
             ]), label);
             selector.MinHeight = 64;
             selector.IsEnabled = available;
             return selector;
         }
         body.Children.Add(DesktopSettingsPage.Group("Attachments",
-            Delivery("image", "Photos", WebChatIcons.Image, "Embed Image"),
-            Delivery("video", "Videos", WebChatIcons.Video, "Embed Frames"),
+            Delivery("image", "Photos", ChatIcons.Image, "Embed Image"),
+            Delivery("video", "Videos", ChatIcons.Video, "Embed Frames"),
             Delivery("pdf", "PDF", pdf, "Embed Pages"),
-            Delivery("file", "Other Files", WebChatIcons.AttachFile, "Embed Text")));
+            Delivery("file", "Other Files", ChatIcons.AttachFile, "Embed Text")));
     }
 }

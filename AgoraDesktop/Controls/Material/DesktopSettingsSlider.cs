@@ -11,7 +11,7 @@ namespace AgoraDesktop;
 // Settings sliders show gesture feedback immediately and persist once the gesture finishes.
 internal sealed class DesktopSettingsSlider : Border
 {
-    public WebRangeSlider Input { get; }
+    public MaterialRangeSlider Input { get; }
     private bool pending;
 
     public DesktopSettingsSlider(string name, string title, string? description, string iconPath,
@@ -22,8 +22,8 @@ internal sealed class DesktopSettingsSlider : Border
         if (description is not null) description = UiText.Get(description);
         Padding = composer ? default : new Thickness(16);
         if (!composer) this.Bind(BackgroundProperty, this.GetResourceObservable("Tonal1"));
-        var icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(iconPath), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
-        icon.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
+        var icon = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(iconPath), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
+        icon.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
         var heading = new TextBlock { Text = title, FontSize = 16, LineHeight = 23, LetterSpacing = .5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
         var label = new TextBlock { Name = name + "Value", FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Primary"));
@@ -43,7 +43,7 @@ internal sealed class DesktopSettingsSlider : Border
         var summary = new TextBlock { Text = description, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
             IsVisible = description is not null };
         summary.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
-        Input = new WebRangeSlider(discrete, reduced) { Name = name, Minimum = minimum, Maximum = maximum, Value = value, Margin = new Thickness(0, 8, 0, 0) };
+        Input = new MaterialRangeSlider(discrete, reduced) { Name = name, Minimum = minimum, Maximum = maximum, Value = value, Margin = new Thickness(0, 8, 0, 0) };
         AutomationProperties.SetName(Input, title);
         void Feedback()
         {

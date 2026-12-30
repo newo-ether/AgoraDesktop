@@ -146,7 +146,7 @@ internal sealed partial class WindowTests
         Entry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var scroll = Find<ScrollViewer>("MessageScroll");
         var column = (StackPanel)scroll.Content!;
-        WebMessageEntrance? Row(string id) => column.Children.OfType<WebMessageEntrance>().FirstOrDefault(r => (string?)r.Tag == id);
+        MessageEntrance? Row(string id) => column.Children.OfType<MessageEntrance>().FirstOrDefault(r => (string?)r.Tag == id);
         await UntilAsync(() => scroll.IsEffectivelyEnabled && scroll.Offset.Y > 500 && Row("a40")?.Bounds.Height > 0,
             "paged history opens");
         Check(Lookup<TextBox>("ThreadSearchField") == null, "Changing conversations closes the previous search");
@@ -159,7 +159,7 @@ internal sealed partial class WindowTests
         scroll.RaiseEvent(new PointerWheelEventArgs(scroll, new Pointer(121, PointerType.Mouse, true), window,
             default, 1, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
             KeyModifiers.None, new Vector(0, 1)));
-        var pending = Find<WebMessagePageProgress>("OlderPageProgress");
+        var pending = Find<MessagePageProgress>("OlderPageProgress");
         Check(pending.Active, "earlier history page is awaiting layout");
         Find<Button>("ScrollBottomButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(!pending.Active, "explicit tail seek cancels an earlier page before layout");
@@ -376,8 +376,8 @@ internal sealed partial class WindowTests
         Entry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var scroll = Find<ScrollViewer>("MessageScroll");
         var column = (StackPanel)scroll.Content!;
-        IEnumerable<WebMessageEntrance> Rows() => column.Children.OfType<WebMessageEntrance>();
-        WebMessageEntrance? Row(string id) => Rows().FirstOrDefault(r => (string?)r.Tag == id);
+        IEnumerable<MessageEntrance> Rows() => column.Children.OfType<MessageEntrance>();
+        MessageEntrance? Row(string id) => Rows().FirstOrDefault(r => (string?)r.Tag == id);
         bool Visible(string id) => Row(id) is { } row && row.TranslatePoint(default, scroll) is { } p &&
             p.Y + row.Bounds.Height > 60 && p.Y < scroll.Viewport.Height - 160;
         bool Bottom() => scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y < 2;
@@ -391,7 +391,7 @@ internal sealed partial class WindowTests
         scroll.Offset = default;
         await UntilAsync(() => Visible("r1") && Lookup<ScrollViewer>("MarkdownMathViewport")?.Extent.Width > 1000,
             "jump to first row realizes the formula");
-        var selection = Row("r3")!.GetVisualDescendants().OfType<WebSearchText>().First();
+        var selection = Row("r3")!.GetVisualDescendants().OfType<SearchableTextBlock>().First();
         selection.SelectAll();
         Find<ScrollViewer>("MarkdownMathViewport").Offset = new Vector(220, 0);
         window.UpdateLayout();
@@ -411,7 +411,7 @@ internal sealed partial class WindowTests
             GC.Collect();
             if (observed.Count(r => r.IsAlive) < observed.Length / 2) break;
             Console.WriteLine($"Tail after GC {attempt + 1}: {observed.Count(r => r.IsAlive)} alive, " +
-                $"{observed.Count(r => r.Target is WebMessageEntrance { Parent: not null })} still parented");
+                $"{observed.Count(r => r.Target is MessageEntrance { Parent: not null })} still parented");
             await Task.Delay(100);
         }
         Console.WriteLine($"Long turn released {observed.Count(r => !r.IsAlive)}/{observed.Length} sampled visual trees");
@@ -424,7 +424,7 @@ internal sealed partial class WindowTests
         Click("MoreButton");
         ClickMenuItem(await MenuAsync("open long conversation menu"), "ThreadSearchMenu");
         await UntilAsync(() => Lookup<TextBox>("ThreadSearchField") != null, "thread search appears");
-        var retired = Find<WebConversationSearchBar>("ThreadSearchBar");
+        var retired = Find<ConversationSearchBar>("ThreadSearchBar");
         var oldBack = Find<Button>("ThreadSearchBack");
         retired.Field.Text = "variable";
         Click("ThreadSearchBack");
@@ -432,17 +432,17 @@ internal sealed partial class WindowTests
         Click("MoreButton");
         ClickMenuItem(await MenuAsync("reopen long conversation menu"), "ThreadSearchMenu");
         await UntilAsync(() => Lookup<TextBox>("ThreadSearchField") != null, "search reopens");
-        var current = Find<WebConversationSearchBar>("ThreadSearchBar");
+        var current = Find<ConversationSearchBar>("ThreadSearchBar");
         current.Field.Text = "uniquesearchPOSITION";
         oldBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         retired.Field.Text = "Message";
         retired.Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(Lookup<WebConversationSearchBar>("ThreadSearchBar") == current && current != retired,
+        Check(Lookup<ConversationSearchBar>("ThreadSearchBar") == current && current != retired,
             "Retired toolbar events cannot dismiss or restart a new visit");
         await UntilAsync(() => Visible("r120") && Row("r120")?.TranslatePoint(default, scroll)?.Y is > 225 and < 420 &&
             Find<TextBlock>("ThreadSearchCount").Text == "1/1",
             "search jumps to a previously unrealized row");
-        var highlighted = Row("r120")!.GetVisualDescendants().OfType<WebSearchText>()
+        var highlighted = Row("r120")!.GetVisualDescendants().OfType<SearchableTextBlock>()
             .SelectMany(t => t.Inlines?.OfType<Avalonia.Controls.Documents.Run>() ?? [])
             .Where(run => run.Background is Avalonia.Media.ISolidColorBrush ink && ink.Color.R == 255)
             .Select(run => run.Text);
@@ -467,7 +467,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => scroll.Extent.Height > 1500 && Bottom(), "regeneration follows new content");
         await response.FinishAsync("Settled.");
         await UntilAsync(() => Lookup<Button>("PreviousBranch") is { IsEffectivelyEnabled: true }, "previous branch enabled");
-        var cover = Find<WebConversationCover>("ConversationCover");
+        var cover = Find<ConversationCover>("ConversationCover");
         var edges = new List<bool>();
         void Edge() => edges.Add(cover.Active);
         double peak = 0;

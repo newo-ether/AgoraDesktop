@@ -78,7 +78,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Options()["imageGenSize"]?.GetValue<string>() == "1536x1024", "size persisted after debounce");
         await Open("ImageGenerationModel");
         var toggle = Find<CheckBox>("ImageShowAll");
-        var models = toggle.GetVisualAncestors().OfType<WebPageDialog>().First().GetVisualDescendants()
+        var models = toggle.GetVisualAncestors().OfType<MaterialPageDialog>().First().GetVisualDescendants()
             .OfType<ItemsControl>().First(c => c.ItemsSource is IEnumerable<DesktopModelReference>);
         string[] Ids() => models.ItemsSource!.Cast<DesktopModelReference>().Select(m => m.Prefixed).ToArray();
         Check(Ids().Contains("OpenAI:recraft/recraft-v4.1-flash-v2:free") && !Ids().Contains("OpenAI:" + Model),

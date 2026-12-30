@@ -59,7 +59,7 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
         {
             page.Body.Children.Clear();
             page.Body.Children.Add(InstructionAccessGroup());
-            var loading = new Border { MinHeight = 64, Child = new WebCircularProgress(20, 2, surface.ReducedMotion)
+            var loading = new Border { MinHeight = 64, Child = new MaterialCircularProgress(20, 2, surface.ReducedMotion)
                 { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             loading.Bind(Border.BackgroundProperty, loading.GetResourceObservable("Tonal1"));
             var add = DesktopSettingsPage.Add("InstructionAdd", skills ? UiText.Get("Add Skill") : UiText.Get("Add Memory"), () => { });
@@ -110,7 +110,7 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
                 };
                 var row = DesktopSettingsPage.Row("InstructionFile", file.Name[..^3], file.Description, skills ? RoundedIcons.Extension : RoundedIcons.Description,
                     async () => await EditInstructionAsync(epoch, file.Name), menu);
-                ((WebIcon)((Grid)row.Content!).Children[0]).Bind(WebIcon.ForegroundProperty, row.GetResourceObservable("SoftPrimaryInk"));
+                ((MaterialIcon)((Grid)row.Content!).Children[0]).Bind(MaterialIcon.ForegroundProperty, row.GetResourceObservable("SoftPrimaryInk"));
                 if (skills)
                 {
                     // Compose exposes the skill actions through the overflow button only.
@@ -150,7 +150,7 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
                 catch (FileNotFoundException) when (active) { }
                 catch (DirectoryNotFoundException) when (active) { }
             if (!Current(epoch) || surface.DialogOpen) return;
-            var dialog = new WebPageDialog(UiText.Get(active ? "Edit Active Memory" : name is null ? skills ? "Add Skill" : "Add Memory" : skills ? "Edit Skill" : "Edit Memory"), surface.ReducedMotion);
+            var dialog = new MaterialPageDialog(UiText.Get(active ? "Edit Active Memory" : name is null ? skills ? "Add Skill" : "Add Memory" : skills ? "Edit Skill" : "Edit Memory"), surface.ReducedMotion);
             var fields = new StackPanel { Spacing = skills ? 4 : 12 };
             if (active)
             {
@@ -165,7 +165,7 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
                     FontFamily = multiline ? AgoraFontCollection.Code : page.Heading.FontFamily, Padding = new Thickness(16), MinHeight = multiline ? name is null ? 150 : 200 : 56,
                     MaxHeight = multiline && name is not null ? 400 : double.PositiveInfinity, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                     VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center };
-                var field = new WebOutlinedField(UiText.Get(label), input, floating: skills);
+                var field = new MaterialOutlinedField(UiText.Get(label), input, floating: skills);
                 if (skills && multiline)
                 {
                     // A multiline field places its resting label on the first text line.
@@ -231,7 +231,7 @@ internal sealed class InstructionSettings(DesktopSettingsPage page, bool skills,
         {
             var snapshot = await Task.Run(() => files.WithSnapshot(() => (File: files.ReadFile(name), Ticks: files.ModifiedTicks(name))));
             if (!Current(epoch)) return;
-            var dialog = new WebPageDialog(UiText.Get(skills ? "Delete Skill?" : "Delete Memory?"), surface.ReducedMotion);
+            var dialog = new MaterialPageDialog(UiText.Get(skills ? "Delete Skill?" : "Delete Memory?"), surface.ReducedMotion);
             var message = new TextBlock { Text = UiText.Get("Are you sure you want to delete '%1$s'? This cannot be undone.").Replace("%1$s", name), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
             var cancel = MaterialControls.DialogAction("Cancel", "CancelInstructionDelete");
             var delete = MaterialControls.DialogAction("Delete", "ConfirmInstructionDelete"); delete.Bind(Button.ForegroundProperty, delete.GetResourceObservable("Error"));

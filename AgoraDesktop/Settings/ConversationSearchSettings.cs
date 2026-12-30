@@ -32,7 +32,7 @@ internal sealed class ConversationSearchSettings(ConversationSearchPreferences p
         }
         var model = Method("ModelSearchMethod", "Model Search Method",
             "How the model searches past conversations via tool calls", SettingsSymbols.SavedSearch);
-        ((WebIcon)((Grid)model.Content!).Children[0]).Data = ModelSearchGeometry();
+        ((MaterialIcon)((Grid)model.Content!).Children[0]).Data = ModelSearchGeometry();
         page.Body.Children.Add(Page.Group("Search Methods", model,
             Method("ManualSearchMethod", "Manual Search Method", "How the search bar in the drawer finds results", SettingsSymbols.ManageSearch)));
         page.Body.Children.Add(Page.Group("Advanced",
@@ -45,7 +45,7 @@ internal sealed class ConversationSearchSettings(ConversationSearchPreferences p
         int stored = field.Read();
         var label = new TextBlock { FontSize = 13, LineHeight = 18, Margin = new Thickness(0, 4, 0, 0) };
         label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable("Muted"));
-        var slider = new WebRangeSlider(true, surface.ReducedMotion) { Name = key, Minimum = 1, Maximum = positions,
+        var slider = new MaterialRangeSlider(true, surface.ReducedMotion) { Name = key, Minimum = 1, Maximum = positions,
             Value = (double)stored / step, Height = 48, Margin = new Thickness(0, 8, 0, 0) };
         Avalonia.Automation.AutomationProperties.SetName(slider, Get(title));
         int Current() => (int)Math.Round(slider.Value) * step;

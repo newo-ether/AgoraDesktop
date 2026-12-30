@@ -64,7 +64,7 @@ internal sealed class BackupSettingsSection : StackPanel
             period = Page.Row("SettingsBackupPeriod", Get("Backup Frequency"), PeriodLabel(options.PeriodHours), RoundedIcons.Timer, () =>
             {
                 if (!Ready(version)) return;
-                surface.ShowMenu(period!, new[] { 24, 72, 120, 168, 720 }.Select(hours => new WebMenuItem("BackupPeriod" + hours,
+                surface.ShowMenu(period!, new[] { 24, 72, 120, 168, 720 }.Select(hours => new MaterialMenuItem("BackupPeriod" + hours,
                     PeriodLabel(hours), "", () => Apply(version, options, options with { PeriodHours = hours }),
                     Selected: hours == options.PeriodHours)));
             });
@@ -191,7 +191,7 @@ internal sealed class BackupSettingsSection : StackPanel
     private async Task ChooseCategoriesAsync(int version, DesktopBackupOptions options)
     {
         if (!Ready(version)) return;
-        var dialog = new WebPageDialog(Get("Choose Backup Content"), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(Get("Choose Backup Content"), surface.ReducedMotion);
         bool[] values = Categories(options);
         var choices = CategoryNames().Select((name, index) => new MaterialCheckBox
         {

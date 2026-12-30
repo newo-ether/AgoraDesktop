@@ -85,7 +85,7 @@ internal sealed partial class WindowsVoiceVision
             </style>
             <main>
               <div id="idle"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video)}}"/>
+                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : ChatIcons.Video)}}"/>
               </svg></span><strong>{{Label(screen ? "Share screen" : "Live camera")}}</strong></div>
               <video autoplay muted playsinline hidden></video>
               <div id="status" role="status" hidden>{{Label(screen ? "Sharing screen" : "Live camera")}}</div>
@@ -97,7 +97,7 @@ internal sealed partial class WindowsVoiceVision
             <footer>
               <button id="stop">{{Label("Cancel")}}</button>
               <button id="start"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video)}}"/></svg>{{Label(screen ? "Choose screen" : "Start camera")}}</button>
+                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : ChatIcons.Video)}}"/></svg>{{Label(screen ? "Choose screen" : "Start camera")}}</button>
               <button id="next" hidden>{{Label("Switch camera")}}</button>
             </footer>
             <script>

@@ -308,9 +308,9 @@ public sealed partial class MarkdownView : StackPanel
         return panel;
     }
 
-    private WebSearchText PlainText(string text, int sourceStart = -1)
+    private SearchableTextBlock PlainText(string text, int sourceStart = -1)
     {
-        var body = new WebSearchText { Text = text, FontSize = _thought ? 13 : 16,
+        var body = new SearchableTextBlock { Text = text, FontSize = _thought ? 13 : 16,
             LineHeight = _thought ? 20.9 : 26.4, TextWrapping = TextWrapping.Wrap, Classes = { "body" } };
         if (sourceStart >= 0) body.SetSourcePositions(Enumerable.Range(sourceStart, text.Length).ToArray());
         return body;

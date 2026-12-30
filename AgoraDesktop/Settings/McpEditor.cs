@@ -239,8 +239,8 @@ internal sealed class McpEditor(McpServerCatalog settings, IMcpStatus registry, 
             Control icon;
             if (snapshot?.Status == "connecting")
             {
-                icon = new WebCircularProgress(22, 2, surface.ReducedMotion);
-                icon.Bind(WebCircularProgress.ForegroundProperty, icon.GetResourceObservable("Primary"));
+                icon = new MaterialCircularProgress(22, 2, surface.ReducedMotion);
+                icon.Bind(MaterialCircularProgress.ForegroundProperty, icon.GetResourceObservable("Primary"));
             }
             else
             {
@@ -248,7 +248,7 @@ internal sealed class McpEditor(McpServerCatalog settings, IMcpStatus registry, 
                 {
                     "connected" => McpSettingsIcons.CheckCircle, "error" => McpSettingsIcons.Error, _ => McpSettingsIcons.CloudOff
                 });
-                icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(state.Ink));
+                icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable(state.Ink));
             }
             icon.VerticalAlignment = VerticalAlignment.Center;
             var refresh = MaterialControls.IconButton("McpRefresh", Get("Reconnect"), SettingsControls.Glyph(RoundedIcons.Refresh), 48);
@@ -274,7 +274,7 @@ internal sealed class McpEditor(McpServerCatalog settings, IMcpStatus registry, 
             }
             if (tools is not null) page.Body.Children.Remove(tools);
             var rows = remote.OrderBy(tool => tool.Name, StringComparer.Ordinal).Select(tool =>
-                (Control)Page.Switch("McpTool", tool.Name, "", WebChatIcons.Build, () => !disabled.Contains(tool.Name), () =>
+                (Control)Page.Switch("McpTool", tool.Name, "", ChatIcons.Build, () => !disabled.Contains(tool.Name), () =>
                 { if (!disabled.Add(tool.Name)) disabled.Remove(tool.Name); })).ToArray();
             if (rows.Length > 0)
             {

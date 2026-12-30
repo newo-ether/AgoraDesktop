@@ -46,14 +46,14 @@ internal sealed partial class WindowTests
         await UntilAsync(() => runtime.ReadComposerDraft("new-chat").Attachments is
             [{ Type: "image", State: "ready" }, { Type: "file", State: "ready" }] &&
             strip.Children.Count == 2 && strip.Children[1].Bounds.Height > 0, "mixed drop preserves types and order");
-        await UntilAsync(() => strip.Children[0] is WebComposerAttachmentTile { Presentation: "media-success" } &&
+        await UntilAsync(() => strip.Children[0] is ComposerAttachmentTile { Presentation: "media-success" } &&
             strip.Children[0].GetVisualDescendants().OfType<Button>().Any(b => b.Name == "PreviewComposerAttachment" && b.IsEnabled) &&
             !strip.Children[0].GetVisualDescendants().OfType<TextBlock>().Any(b => b.Name == "ComposerAttachmentName" && b.IsVisible),
             "Image preview is clickable with no filename");
         foreach (var tile in strip.Children)
         {
             var remove = tile.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RemoveComposerAttachment");
-            var icon = (WebIcon)remove.Content!;
+            var icon = (MaterialIcon)remove.Content!;
             var center = icon.TranslatePoint(new Point(icon.Bounds.Width / 2, icon.Bounds.Height / 2), remove)!.Value;
             Check(Math.Abs(remove.Bounds.Width - 18) <= 1 && remove.Bounds.Width == remove.Bounds.Height &&
                 remove.CornerRadius == new CornerRadius(9) && Math.Abs(icon.Bounds.Width - 10) <= 1 &&

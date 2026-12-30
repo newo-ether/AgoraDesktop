@@ -10,17 +10,17 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed class BackupRetentionDialog : WebPageDialog
+internal sealed class BackupRetentionDialog : MaterialPageDialog
 {
     private static readonly int[] Presets = [1, 2, 3, 7, 14, 30];
     public TextBox Input { get; }
 
-    public static IEnumerable<WebMenuItem> Choices(int current, Action<int> select, Func<Task> custom)
+    public static IEnumerable<MaterialMenuItem> Choices(int current, Action<int> select, Func<Task> custom)
     {
         foreach (int count in Presets)
-            yield return new WebMenuItem("BackupCount" + count, count.ToString(CultureInfo.InvariantCulture), "",
+            yield return new MaterialMenuItem("BackupCount" + count, count.ToString(CultureInfo.InvariantCulture), "",
                 () => select(count), Selected: count == current);
-        yield return new WebMenuItem("BackupCountCustom", UiText.Get("Custom…"), "", async () => await custom(),
+        yield return new MaterialMenuItem("BackupCountCustom", UiText.Get("Custom…"), "", async () => await custom(),
             Selected: !Presets.Contains(current));
     }
 

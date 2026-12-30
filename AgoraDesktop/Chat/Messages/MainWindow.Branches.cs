@@ -61,8 +61,8 @@ public partial class MainWindow
                 e.Handled = true;
                 OpenMessageMenu(more, new[]
                 {
-                    new WebMenuItem("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
-                    new WebMenuItem("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
+                    new MaterialMenuItem("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
+                    new MaterialMenuItem("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
                         async () => await DeleteMessageAsync(row, anchor), MessageMutationAllowed(row), true)
                 });
             };
@@ -72,7 +72,7 @@ public partial class MainWindow
         int index = siblings.ToList().FindIndex(value => value.Id == anchor.Id);
         if (siblings.Count > 1 && index >= 0)
         {
-            var selector = new WebBranchSelector(row.Id, index, siblings.Count, MessageMutationAllowed(row),
+            var selector = new BranchSelector(row.Id, index, siblings.Count, MessageMutationAllowed(row),
                 destination => SwitchBranchAsync(row, anchor, siblings[destination].Id));
             if (row.Role == StoredMessageRole.Model) selector.Margin = new Thickness(8, 0, 0, 0);
             actions.Children.Add(selector);
@@ -122,7 +122,7 @@ public partial class MainWindow
         if (!Current() || _pageDialog != null) return;
         var scope = confirmation.Pair;
         bool SameScope() => scope == (IsSharedChat(row.ConversationId) ? ComposerHost.Session.Policy.Pair : null);
-        var dialog = new WebPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
+        var dialog = new MaterialPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
         var body = new TextBlock { Text = scope != null ? SharedBranchWarning() : warnsConversation
             ? UiText.Get("Deleting this message will remove the entire conversation. This action cannot be undone.")
             : UiText.Get("This message and all follow-up replies will be permanently removed."),
@@ -144,7 +144,7 @@ public partial class MainWindow
             if (!Current()) { dialog.Dismiss(); return; }
             dialog.CanDismiss = false; cancel.IsEnabled = confirm.IsEnabled = false;
             failure.IsVisible = false;
-            confirm.Content = new WebCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
+            confirm.Content = new MaterialCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
             string? settlementTarget = null;
             bool removedConversation = false;
             try

@@ -27,7 +27,7 @@ internal sealed class TaskScheduleEditor(ISettingsSurface surface, TaskDialogs d
             {
                 if (!Current()) return;
                 surface.ShowMenu(repeat!, Enum.GetValues<Repeat>().Select(mode =>
-                    new WebMenuItem("TaskRepeat" + mode, Get(mode == Repeat.Custom ? "Custom (cron)" : mode.ToString()),
+                    new MaterialMenuItem("TaskRepeat" + mode, Get(mode == Repeat.Custom ? "Custom (cron)" : mode.ToString()),
                         "", () => { if (Current()) { draft.Select(mode); Build(); } }, Selected: draft.Mode == mode)));
             }, compactLabels: false);
             var rows = new System.Collections.Generic.List<Control> { repeat };

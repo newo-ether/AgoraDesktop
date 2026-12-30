@@ -14,11 +14,11 @@ public static class ConversationSearchIndex
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().UsePreciseSourceLocation().UsePipeTables().Build();
 
-    public static IReadOnlyList<WebSearchMatch> Find(DurableGraphSnapshot graph, string query) =>
+    public static IReadOnlyList<TextSearchMatch> Find(DurableGraphSnapshot graph, string query) =>
         string.IsNullOrWhiteSpace(query) ? [] :
         ThreadSearchResults.Build(DesktopRuntime.SelectedMessages(graph), query, null, CancellationToken.None).Matches;
 
-    internal static IReadOnlyList<WebSearchMatch> FindInRow(StoredMessage row, string query, CancellationToken token)
+    internal static IReadOnlyList<TextSearchMatch> FindInRow(StoredMessage row, string query, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(query)) return [];
@@ -42,7 +42,7 @@ public static class ConversationSearchIndex
                     if (run.Start < run.End) hidden.Add((run.Start, run.End));
         }
         else source = row.Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";
-        var result = new List<WebSearchMatch>();
+        var result = new List<TextSearchMatch>();
         int from = 0;
         while (from <= source.Length - query.Length)
         {
@@ -50,7 +50,7 @@ public static class ConversationSearchIndex
             int index = source.IndexOf(query, from, StringComparison.OrdinalIgnoreCase);
             if (index < 0) break;
             if (!hidden.Any(range => index >= range.Start && index + query.Length <= range.End))
-                result.Add(new WebSearchMatch(row.Id, index, index + query.Length));
+                result.Add(new TextSearchMatch(row.Id, index, index + query.Length));
             from = index + query.Length;
         }
         return result;

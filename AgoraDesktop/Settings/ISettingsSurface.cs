@@ -16,9 +16,9 @@ internal interface ISettingsSurface
     bool DialogOpen { get; }
     bool MenuOpen { get; }
     double ClientHeight { get; }
-    Task<string?> ShowAsync(WebPageDialog dialog, Control? focus);
+    Task<string?> ShowAsync(MaterialPageDialog dialog, Control? focus);
     Task<bool> ConfirmAsync(string title, string message, string action,
-        Func<WebPageDialog, Control, Task<string?>>? present = null, string cancel = "Cancel");
-    Action? ShowMenu(Control anchor, IEnumerable<WebMenuItem> items, Action? onClosed = null);
+        Func<MaterialPageDialog, Control, Task<string?>>? present = null, string cancel = "Cancel");
+    Action? ShowMenu(Control anchor, IEnumerable<MaterialMenuItem> items, Action? onClosed = null);
     void Notice(string text);
 }

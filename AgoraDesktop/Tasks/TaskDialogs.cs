@@ -19,7 +19,7 @@ internal sealed class TaskDialogs(ISettingsSurface surface, MaterialPickers pick
 
     internal async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string? selected)
     {
-        var dialog = new WebPageDialog(Get(title), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(Get(title), surface.ReducedMotion);
         var list = new StackPanel();
         var viewport = new ScrollViewer { Content = list, MaxHeight = Math.Max(120, surface.ClientHeight - 260),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -73,7 +73,7 @@ internal sealed class TaskDialogs(ISettingsSurface surface, MaterialPickers pick
 
     internal static SettingsConfirmation Confirm(bool reduced, string title, string message, string action, string cancelText)
     {
-        var dialog = new WebPageDialog(Get(title), reduced);
+        var dialog = new MaterialPageDialog(Get(title), reduced);
         dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
         var cancel = MaterialControls.DialogAction(cancelText, "CancelTaskAction");
         var confirm = MaterialControls.DialogAction(action, "ConfirmTaskAction");

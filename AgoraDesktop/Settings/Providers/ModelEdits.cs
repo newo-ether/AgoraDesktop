@@ -28,7 +28,7 @@ internal sealed class ModelEdits(IProviderSettingsHost host)
         finally { done.SetResult(); }
     }
 
-    internal async Task SaveAsync(DesktopSettingsPage page, WebPageDialog dialog, Action commit,
+    internal async Task SaveAsync(DesktopSettingsPage page, MaterialPageDialog dialog, Action commit,
         string outcome, Action<Exception> failed, string? previous = null, string? current = null)
     {
         if (!dialog.CanDismiss || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;

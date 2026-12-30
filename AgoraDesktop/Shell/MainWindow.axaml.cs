@@ -87,7 +87,7 @@ public partial class MainWindow : Window
         InitializeVoiceControls();
         InitializeContextPresentation();
         InitializeWelcome();
-        _chatFrameTransition = new WebChatFrameTransition(ChatBody, Welcome, MessageScroll, () => ReducedMotion);
+        _chatFrameTransition = new ChatFrameTransition(ChatBody, Welcome, MessageScroll, () => ReducedMotion);
         Closed += (_, _) => _chatFrameTransition.Dispose();
         DetailLayer.Initialize(this, DraftInput, () => ReducedMotion);
         DetailLayer.Opening += UpdateOverlayInput;
@@ -119,7 +119,7 @@ public partial class MainWindow : Window
         if (e.Source is not Visual source) return;
         // During a dialog's entrance the compositor can still hit the old window panel.
         // Keep that stale press out of the page below and use the live field bounds for focus.
-        if (ActiveOverlay is WebPageDialog dialog && OutsideInputLayer(source))
+        if (ActiveOverlay is MaterialPageDialog dialog && OutsideInputLayer(source))
         {
             e.Handled = true;
             if (dialog.Section.IsHitTestVisible && new Rect(dialog.Surface.Bounds.Size).Contains(e.GetPosition(dialog.Surface)))
@@ -295,7 +295,7 @@ public partial class MainWindow : Window
         if (ClientSize.Width <= 960) CloseDrawer();
     }
 
-    private static WebSearchText Body(string text) => new()
+    private static SearchableTextBlock Body(string text) => new()
     {
         Text = text, Classes = { "body" }
     };

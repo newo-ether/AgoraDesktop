@@ -169,12 +169,12 @@ internal sealed class CompactPillView : MaterialButton
         Control mark;
         if (presentation == "running")
         {
-            var spinner = new WebCircularProgress(18, 2, reducedMotion)
+            var spinner = new MaterialCircularProgress(18, 2, reducedMotion)
             {
                 Width = 18, Height = 18,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             };
-            spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable(error ? "Muted" : "OnSelection"));
+            spinner.Bind(MaterialCircularProgress.ForegroundProperty, spinner.GetResourceObservable(error ? "Muted" : "OnSelection"));
             mark = spinner;
         }
         else
@@ -185,12 +185,12 @@ internal sealed class CompactPillView : MaterialButton
                 "stopped" => StopCircleGeometry,
                 _ => CompressGeometry
             };
-            var icon = new WebIcon
+            var icon = new MaterialIcon
             {
                 Width = 18, Height = 18, Viewport = 24, Data = StreamGeometry.Parse(geometry),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             };
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(error ? "Muted" : "OnSelection"));
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable(error ? "Muted" : "OnSelection"));
             mark = icon;
         }
         mark.Opacity = 1;

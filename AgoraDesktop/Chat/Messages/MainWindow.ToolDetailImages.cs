@@ -64,7 +64,7 @@ public partial class MainWindow
                         return;
                     }
                     if (frame.Child != null) return;
-                    var preview = new WebAttachmentImage(path, root, false, _window.ReducedMotion,
+                    var preview = new AttachmentPreviewImage(path, root, false, _window.ReducedMotion,
                         toolPreview: true, squareCrop: square);
                     preview.Completed += success =>
                     {

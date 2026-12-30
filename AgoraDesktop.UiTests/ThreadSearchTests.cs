@@ -19,7 +19,7 @@ internal sealed partial class WindowTests
 
     private async Task CheckThreadSearchAsync(DesktopRuntime runtime)
     {
-        var field = new WebSearchText { Text = "Cat and dog" };
+        var field = new SearchableTextBlock { Text = "Cat and dog" };
         field.PaintSearch([new("test", 0, 3)], "test:0:3");
         field.PaintSearch([], null);
         Check(field.Text == "Cat and dog", "Leaving search restores plain text without case changes");
@@ -52,7 +52,7 @@ internal sealed partial class WindowTests
         var edited = Answer("same", "new CAT");
         var after = ThreadSearchResults.Build([edited, rows[1], last], "cAt", before, CancellationToken.None);
         Check(!ThreadSearchResults.SameRows([first], [edited]) &&
-            after.ForRow("same").Single() == new WebSearchMatch("same", 4, 7) &&
+            after.ForRow("same").Single() == new TextSearchMatch("same", 4, 7) &&
             ReferenceEquals(before.ForRow("last"), after.ForRow("last")) && after.FirstIndex("last") == 1,
             "An edited answer under the same ID invalidates only that row and renumbers later matches");
         var other = Answer("same", "new CAT", "B");

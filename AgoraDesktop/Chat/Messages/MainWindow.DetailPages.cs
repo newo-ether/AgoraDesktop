@@ -127,14 +127,14 @@ public partial class MainWindow
             if (index == rows.Count)
             {
                 int captured = index;
-                var item = new WebInfoItem((_, _) => OpenDetailItem(sheet, captured), sheet: true)
+                var item = new MessageInfoItem((_, _) => OpenDetailItem(sheet, captured), sheet: true)
                 {
                     Name = "DetailListItem", Margin = new Thickness(0, index == 0 ? 0 : 2, 0, 0)
                 };
                 item.Bind(BackgroundProperty, this.GetResourceObservable("DetailRowFill"));
                 rows.Add(item);
             }
-            var button = (WebInfoItem)rows[index];
+            var button = (MessageInfoItem)rows[index];
             var segment = sheet.Items[index];
             bool tool = StringValue(segment, "type") is "tool" or "hosted_tool";
             button.SetCompact(false, DesktopSettingsPage.GroupCorners(index, sheet.Items.Length));

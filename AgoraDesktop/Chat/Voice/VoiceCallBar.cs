@@ -23,10 +23,10 @@ internal sealed class VoiceCallBar : IDisposable
     private readonly ScrollViewer attachments;
     private VoiceCall? current;
     public event EventHandler<RoutedEventArgs>? Attach;
-    public event Action<Button, List<WebMenuItem>>? Menu;
+    public event Action<Button, List<MaterialMenuItem>>? Menu;
     public event Action<string>? Notice;
     public CallAudio.Spectrum Spectrum => _spectrum.Push;
-    private static WebIcon Icon(string path, int size) => new() { Data = StreamGeometry.Parse(path), Width = size, Height = size, Viewport = 24 };
+    private static MaterialIcon Icon(string path, int size) => new() { Data = StreamGeometry.Parse(path), Width = size, Height = size, Viewport = 24 };
 
     private readonly VoiceSpectrum _spectrum = new() { Name = "VoiceCallSpectrum" };
     private Button _callMute = null!, _callVision = null!, _callAdd = null!, _callEnd = null!;
@@ -70,7 +70,7 @@ internal sealed class VoiceCallBar : IDisposable
 
         _callAdd = Action("Attach", "Attach File", RoundedIcons.Add, 21);
         _callAdd.Click += (sender, args) => { if (current is { Stopped: false }) Attach?.Invoke(sender, args); };
-        _callVision = Action("Vision", "Live vision", WebChatIcons.Video, 21, 240);
+        _callVision = Action("Vision", "Live vision", ChatIcons.Video, 21, 240);
         _callVision.Click += (_, _) => ShowVisionOptions();
         _callMute = Action("Mute", "Mute microphone", VoiceIcons.MicOff, 21);
         _callMute.Click += (_, _) =>
@@ -142,9 +142,9 @@ internal sealed class VoiceCallBar : IDisposable
     private void ShowVisionOptions()
     {
         if (current is not { Stopped: false } call) return;
-        var items = new List<WebMenuItem>
+        var items = new List<MaterialMenuItem>
         {
-            new("VoiceCamera", Get("Live camera"), WebChatIcons.Video, () => _ = StartVisionAsync(call, false)),
+            new("VoiceCamera", Get("Live camera"), ChatIcons.Video, () => _ = StartVisionAsync(call, false)),
             new("VoiceScreen", Get("Share screen"), IVoiceVision.ShareScreenIcon, () => _ = StartVisionAsync(call, true))
         };
         if (call.Vision.Active)
@@ -160,7 +160,7 @@ internal sealed class VoiceCallBar : IDisposable
         {
             if (!await call.Vision.StartAsync(DesktopPlatform.Current.CreateVision(), host, screen,
                 call.Token, () => StopVision(call)) || current != call || call.Stopped) return;
-            _callVision.Content = Icon(screen ? IVoiceVision.ShareScreenIcon : WebChatIcons.Video, 21);
+            _callVision.Content = Icon(screen ? IVoiceVision.ShareScreenIcon : ChatIcons.Video, 21);
             AutomationProperties.SetName(_callVision, Get(screen ? "Sharing screen" : "Live camera"));
             PaintCallState(call);
         }
@@ -177,7 +177,7 @@ internal sealed class VoiceCallBar : IDisposable
 
     private void ResetVisionButton()
     {
-        _callVision.Content = Icon(WebChatIcons.Video, 21);
+        _callVision.Content = Icon(ChatIcons.Video, 21);
         AutomationProperties.SetName(_callVision, Get("Live vision"));
     }
 

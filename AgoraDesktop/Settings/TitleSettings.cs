@@ -17,7 +17,7 @@ internal sealed class TitleSettings(ITitleSettings settings, TitlePreferences pr
     private async Task PickSettingsModelAsync(string title, string? selected, bool current, Action<string?> apply)
     {
         if (!surface.IsCurrent(page)) return;
-        var dialog = new WebPageDialog(UiText.Get(title), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get(title), surface.ReducedMotion);
         var list = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
         var names = settings.ReadModelNames();
         void Choice(string? id, string label)

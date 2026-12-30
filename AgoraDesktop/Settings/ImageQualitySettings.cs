@@ -80,7 +80,7 @@ internal sealed class ImageQualitySettings(ImagePreferences preferences, IToolSe
             catch (Exception error) { surface.Notice(error.Message); }
         }
         selector = DesktopSettingsPage.Row("ImageQuality", UiText.Get("Quality Mode"), summary,
-            ImageRoundedIcon, () => surface.ShowMenu(selector, modes.Select((mode, i) => new WebMenuItem("ImageMode" + mode,
+            ImageRoundedIcon, () => surface.ShowMenu(selector, modes.Select((mode, i) => new MaterialMenuItem("ImageMode" + mode,
                 UiText.Get(labels[i]), "", () => SelectMode(mode),
                 Selected: i == index)).ToArray()), current);
         var rows = new List<Control> { selector };

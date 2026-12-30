@@ -35,11 +35,11 @@ internal sealed class FeedbackDialogs(IDesktopFeedback feedback, ISettingsSurfac
     internal async Task ShowUpdateDialogAsync(DesktopUpdateInfo info)
     {
         string titleText = Get("Update available: v%1$s").Replace("%1$s", info.Version);
-        var dialog = new WebPageDialog(titleText, surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(titleText, surface.ReducedMotion);
         dialog.Heading.IsVisible = false;
-        var icon = new WebIcon { Width = 32, Height = 32, Data = StreamGeometry.Parse(RoundedIcons.Download),
+        var icon = new MaterialIcon { Width = 32, Height = 32, Data = StreamGeometry.Parse(RoundedIcons.Download),
             HorizontalAlignment = HorizontalAlignment.Center };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
         dialog.Section.Children.Add(icon);
         var title = new TextBlock { Text = titleText, FontSize = 23, LineHeight = 29, FontWeight = FontWeight.Bold,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center,
@@ -108,11 +108,11 @@ internal sealed class FeedbackDialogs(IDesktopFeedback feedback, ISettingsSurfac
         var reporter = new DesktopCrashReporter(dataRoot);
         string? report = reporter.PendingReport();
         if (report is null || DesktopCrashReporter.SubmissionJson(report, AppIdentity.Name) is not { } payload) return;
-        var dialog = new WebPageDialog(Get("Agora quit unexpectedly"), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(Get("Agora quit unexpectedly"), surface.ReducedMotion);
         dialog.Heading.IsVisible = false;
-        var icon = new WebIcon { Width = 40, Height = 40, Data = StreamGeometry.Parse(RoundedIcons.BugReport),
+        var icon = new MaterialIcon { Width = 40, Height = 40, Data = StreamGeometry.Parse(RoundedIcons.BugReport),
             HorizontalAlignment = HorizontalAlignment.Center };
-        icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Error"));
+        icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Error"));
         dialog.Section.Children.Add(icon);
         var title = new TextBlock { Text = Get("Agora quit unexpectedly"), FontSize = 23, LineHeight = 29,
             FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center,
@@ -125,9 +125,9 @@ internal sealed class FeedbackDialogs(IDesktopFeedback feedback, ISettingsSurfac
         dialog.Section.Children.Add(message);
 
         var privacyRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        var lockIcon = new WebIcon { Width = 15, Height = 15, Data = StreamGeometry.Parse(WebUiIcons.Lock),
+        var lockIcon = new MaterialIcon { Width = 15, Height = 15, Data = StreamGeometry.Parse(WebUiIcons.Lock),
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0) };
-        lockIcon.Bind(WebIcon.ForegroundProperty, lockIcon.GetResourceObservable("Muted"));
+        lockIcon.Bind(MaterialIcon.ForegroundProperty, lockIcon.GetResourceObservable("Muted"));
         privacyRow.Children.Add(lockIcon);
         var privacyText = new TextBlock { Text = Get("If you send it, newoether.com receives the crash log, timestamped events, app and OS versions, architecture, CPU model, logical core count and total RAM."),
             FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 0, 0, 0) };
@@ -144,16 +144,16 @@ internal sealed class FeedbackDialogs(IDesktopFeedback feedback, ISettingsSurfac
             var logRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 12, 0, 0) };
             var logLabel = new TextBlock { Text = Get("Report details"), FontSize = 14, LineHeight = 20, FontWeight = FontWeight.Medium,
                 LetterSpacing = .1, VerticalAlignment = VerticalAlignment.Center };
-            var arrow = new WebIcon { Data = StreamGeometry.Parse(RoundedIcons.KeyboardArrowDown), Width = 18, Height = 18 };
+            var arrow = new MaterialIcon { Data = StreamGeometry.Parse(RoundedIcons.KeyboardArrowDown), Width = 18, Height = 18 };
             var details = new MaterialButton { Name = "CrashDetails", HorizontalAlignment = HorizontalAlignment.Left,
                 Height = 40, CornerRadius = new CornerRadius(20), Padding = new Thickness(12, 0),
                 Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { logLabel, arrow } } };
             details.Bind(Button.ForegroundProperty, details.GetResourceObservable("Primary"));
             Avalonia.Automation.AutomationProperties.SetName(details, logLabel.Text);
             logRow.Children.Add(details);
-            var copyIcon = new WebIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse(RoundedIcons.ContentCopy),
+            var copyIcon = new MaterialIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse(RoundedIcons.ContentCopy),
                 VerticalAlignment = VerticalAlignment.Center };
-            copyIcon.Bind(WebIcon.ForegroundProperty, copyIcon.GetResourceObservable("ActionInk"));
+            copyIcon.Bind(MaterialIcon.ForegroundProperty, copyIcon.GetResourceObservable("ActionInk"));
             var copy = MaterialControls.IconButton("CrashCopy", Get("Copy"), copyIcon, 32);
             copy.IsVisible = false;
             copy.VerticalAlignment = VerticalAlignment.Center;
@@ -210,7 +210,7 @@ internal sealed class FeedbackDialogs(IDesktopFeedback feedback, ISettingsSurfac
 
     internal async Task ShowSubmissionMessageAsync(SubmissionMessage message)
     {
-        var dialog = new WebPageDialog(message.Title, surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(message.Title, surface.ReducedMotion);
         var body = new TextBlock { Text = message.Body, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         body.Bind(TextBlock.ForegroundProperty, body.GetResourceObservable("OnSurface"));
         var scroll = new ScrollViewer { MaxHeight = 300, Content = body,
@@ -230,14 +230,14 @@ internal sealed class FeedbackDialogs(IDesktopFeedback feedback, ISettingsSurfac
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (!feedback.CheckRatingPrompt(now) || surface.DialogOpen) return;
-        WebPageDialog? dialog = null;
+        MaterialPageDialog? dialog = null;
         SubmissionMessage? submitted = null;
         var form = new RatingFormControl(feedback, surface, message =>
         {
             submitted = message;
             dialog?.Dismiss("submitted");
         });
-        dialog = new WebPageDialog("", surface.ReducedMotion);
+        dialog = new MaterialPageDialog("", surface.ReducedMotion);
         dialog.Heading.IsVisible = false;
         dialog.Section.Margin = new Thickness(24, 20, 24, 20);
         dialog.Section.Children.Add(form);

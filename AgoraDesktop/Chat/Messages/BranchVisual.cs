@@ -16,11 +16,11 @@ internal sealed class BranchVisual
 {
     public required string Conversation { get; init; }
     public required long Epoch { get; init; }
-    public required WebMessageEntrance[] Outgoing { get; init; }
+    public required MessageEntrance[] Outgoing { get; init; }
     public required Vector Offset { get; init; }
     public string? TargetUser { get; set; }
     public string? TargetRun { get; private set; }
-    public (StoredMessage Row, WebMessageEntrance Control)? UserVisual { get; init; }
+    public (StoredMessage Row, MessageEntrance Control)? UserVisual { get; init; }
     public bool Committed { get; private set; }
     private (bool Hit, AccessibilityView View, double Opacity)[] original = [];
 

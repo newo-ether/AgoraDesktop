@@ -41,7 +41,7 @@ internal sealed class MaterialPickers(ISettingsSurface surface, StyledElement re
         double preferredWidth = 480, double preferredHeight = double.NaN)
     {
         if (surface.Closing || surface.DialogOpen) return false;
-        var dialog = new WebPageDialog(UiText.Get(title), surface.ReducedMotion) { PreferredWidth = preferredWidth };
+        var dialog = new MaterialPageDialog(UiText.Get(title), surface.ReducedMotion) { PreferredWidth = preferredWidth };
         dialog.Surface.Height = preferredHeight;
         var cancel = MaterialControls.DialogAction("Cancel", "CancelTaskField");
         var save = MaterialControls.DialogAction(action, "SaveTaskField");
@@ -66,7 +66,7 @@ internal sealed class MaterialPickers(ISettingsSurface surface, StyledElement re
         return await surface.ShowAsync(dialog, field is TextBox ? field : dialog) == "save" && !surface.Closing;
     }
 
-    private static WebIcon Icon(string geometry, int size) => new()
+    private static MaterialIcon Icon(string geometry, int size) => new()
     {
         Data = StreamGeometry.Parse(geometry), Width = size, Height = size, Viewport = 24
     };
@@ -128,7 +128,7 @@ internal sealed class MaterialPickers(ISettingsSurface surface, StyledElement re
             var choose = new MaterialButton { Name = "TaskPickMonth", HorizontalAlignment = HorizontalAlignment.Center,
                 Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { title, Icon(RoundedIcons.KeyboardArrowDown, 24) } } };
             choose.Click += (_, _) => surface.ShowMenu(choose, Enumerable.Range(1, 12).Select(month =>
-                new WebMenuItem("TaskMonth" + month, format.GetMonthName(month), "", () =>
+                new MaterialMenuItem("TaskMonth" + month, format.GetMonthName(month), "", () =>
                 {
                     if (!choose.IsLoaded || surface.Closing || month == first.Month) return;
                     first = new DateOnly(2000, month, 1);

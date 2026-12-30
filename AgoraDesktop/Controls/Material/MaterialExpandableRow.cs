@@ -20,7 +20,7 @@ internal sealed class MaterialExpandableRow : MaterialButton
         IsHitTestVisible = false, Focusable = false, Width = 24, MinWidth = 24, Height = 24, MinHeight = 24,
         Padding = default, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly WebIcon arrow = SettingsControls.Glyph(RoundedIcons.KeyboardArrowDown, 20);
+    private readonly MaterialIcon arrow = SettingsControls.Glyph(RoundedIcons.KeyboardArrowDown, 20);
     private readonly DesktopSettingsReveal reveal;
     private readonly Decorator body = new();
     private readonly Func<Control> build;

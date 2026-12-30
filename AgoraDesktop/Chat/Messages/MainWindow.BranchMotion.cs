@@ -42,7 +42,7 @@ public partial class MainWindow
         var visual = new BranchVisual { Conversation = source.ConversationId, Epoch = _selectionEpoch,
             Offset = MessageScroll.Offset, TargetUser = target,
             UserVisual = editing && _messageRows.TryGetValue(source.Id, out var sourceVisual) ? sourceVisual : null,
-            Outgoing = MessageColumn.Children.OfType<WebMessageEntrance>().Where(row => outgoingIds.Contains(row.Tag as string ?? "")).ToArray() };
+            Outgoing = MessageColumn.Children.OfType<MessageEntrance>().Where(row => outgoingIds.Contains(row.Tag as string ?? "")).ToArray() };
         _branchDisplay?.Cancel();
         using var display = _branchDisplay = new CancellationTokenSource();
         bool Current() => !display.IsCancellationRequested && CurrentPage(visual.Conversation, visual.Epoch);

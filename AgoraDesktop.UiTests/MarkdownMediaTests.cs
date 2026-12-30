@@ -177,7 +177,7 @@ internal sealed partial class WindowTests
                 host.UpdateLayout();
             }
             MarkdownImageSlot[] Slots() => view.GetVisualDescendants().OfType<MarkdownImageSlot>().ToArray();
-            WebSearchText[] Texts() => view.GetVisualDescendants().OfType<WebSearchText>().ToArray();
+            SearchableTextBlock[] Texts() => view.GetVisualDescendants().OfType<SearchableTextBlock>().ToArray();
             Rect[] Layout()
             {
                 host.UpdateLayout();
@@ -189,7 +189,7 @@ internal sealed partial class WindowTests
             if (width < 300)
                 foreach (var text in Texts()) { text.FontSize = 23; text.LineHeight = 32; }
             var initial = Layout();
-            WebAttachmentImage Preview() => Slots()[0].GetVisualDescendants().OfType<WebAttachmentImage>().Single();
+            AttachmentPreviewImage Preview() => Slots()[0].GetVisualDescendants().OfType<AttachmentPreviewImage>().Single();
             Check(requests.SequenceEqual([0, 1]) && initial.Length == 3 &&
                 Preview().Bounds.Size == initial[1].Size &&
                 initial.Skip(1).All(rect => rect.Width == rect.Height && rect.Width == Math.Min(300, view.Bounds.Width)),
@@ -221,7 +221,7 @@ internal sealed partial class WindowTests
             var broken = Layout();
             Check(Slots()[0].Failed, "An unavailable source shows a retryable failure");
             var preview = Preview();
-            var icon = preview.Children.OfType<WebIcon>().Single(x => x.Name == "AttachmentFailedIcon");
+            var icon = preview.Children.OfType<MaterialIcon>().Single(x => x.Name == "AttachmentFailedIcon");
             var image = preview.Children.OfType<Image>().Single();
             Check(preview.Bounds.Size == broken[1].Size && preview.Bounds.Height == Math.Min(300, view.Bounds.Width) &&
                 image.Bounds.Height == preview.Bounds.Height && icon.Bounds.Height == 32,
@@ -232,7 +232,7 @@ internal sealed partial class WindowTests
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Wait(() => Slots()[0].LoadedPath != null);
             Check(attempts == 2 && Slots()[0].LoadedPath == file && broken.SequenceEqual(Layout()) &&
-                Preview().Bounds.Size == broken[1].Size && !Preview().Children.OfType<WebIcon>().Any(),
+                Preview().Bounds.Size == broken[1].Size && !Preview().Children.OfType<MaterialIcon>().Any(),
                 "Retry loads a real image without changing the reserved rectangle");
 
             await Render("![clip](/home/agora/demo.mp4)\n\n" + picture +
@@ -244,7 +244,7 @@ internal sealed partial class WindowTests
             videos[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Check(opened.SequenceEqual(["/home/agora/demo.mp4"]), "Only playback requests the original video");
             opened.Clear();
-            void Tap(WebSearchText text, bool drag = false, int index = 0)
+            void Tap(SearchableTextBlock text, bool drag = false, int index = 0)
             {
                 host.UpdateLayout();
                 var pointer = new Pointer(35, PointerType.Mouse, true);
@@ -291,11 +291,11 @@ internal sealed partial class WindowTests
             await CheckMediaRemountAsync(host, view, file, root, opened);
 
             var pictureItem = new MessageAttachment(file, "image", "image", false);
-            var viewer = new WebAttachmentViewer([pictureItem, pictureItem, pictureItem], 1, root, width < 300, true);
+            var viewer = new AttachmentViewer([pictureItem, pictureItem, pictureItem], 1, root, width < 300, true);
             host.Content = viewer;
             host.UpdateLayout();
             var viewport = viewer.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "AttachmentImageViewport");
-            var pictures = viewport.GetVisualDescendants().OfType<WebAttachmentImage>().ToArray();
+            var pictures = viewport.GetVisualDescendants().OfType<AttachmentPreviewImage>().ToArray();
             await Wait(() => pictures.All(image => image.IsImageLoaded));
             Check(pictures.Length == 3 && pictures.All(image => image.IsImageLoaded),
                 "The full-size viewer mounts both neighbours for a middle image");
@@ -378,8 +378,8 @@ internal sealed partial class WindowTests
         posters[0].Result.SetResult(file);
         plays[0].Result.SetResult(true);
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { }, Avalonia.Threading.DispatcherPriority.Background);
-        Check(!buttons[0].GetVisualDescendants().OfType<WebAttachmentImage>().Any() &&
-            buttons[0].GetVisualDescendants().OfType<WebCircularProgress>().Any(p => p.IsVisible),
+        Check(!buttons[0].GetVisualDescendants().OfType<AttachmentPreviewImage>().Any() &&
+            buttons[0].GetVisualDescendants().OfType<MaterialCircularProgress>().Any(p => p.IsVisible),
             "A late poster or play completion cannot change the current video");
         view.SetMedia(binding with { Epoch = 2 });
         view.Update(input);
@@ -395,9 +395,9 @@ internal sealed partial class WindowTests
         plays[1].Result.SetResult(true);
         images[2].Result.SetResult(file);
         posters[2].Result.SetResult(file);
-        for (int i = 0; i < 150 && view.GetVisualDescendants().OfType<WebAttachmentImage>()
+        for (int i = 0; i < 150 && view.GetVisualDescendants().OfType<AttachmentPreviewImage>()
             .Count(image => image.IsImageLoaded) != 2; i++) await Task.Delay(20);
-        Check(view.GetVisualDescendants().OfType<WebAttachmentImage>().Count(image => image.IsImageLoaded) == 2,
+        Check(view.GetVisualDescendants().OfType<AttachmentPreviewImage>().Count(image => image.IsImageLoaded) == 2,
             "The active picture and poster decode normally after replacement");
         view.SetMedia(binding with { Epoch = 2 });
         view.Update(input + "\n\nAn appended paragraph", true);

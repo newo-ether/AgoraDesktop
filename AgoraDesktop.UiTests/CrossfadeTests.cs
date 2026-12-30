@@ -15,7 +15,7 @@ internal sealed partial class WindowTests
         var blend = new CrossfadeSurface(new Grid { Children = { left, right } }) { Width = 16, Height = 16 };
         var backdrop = new Border { Width = 16, Height = 16, Background = Brushes.Lime, Child = blend };
         const string title = "Thinking for 5s...";
-        var label = new WebCrossfadeText(title, 13, 18, FontWeight.SemiBold, durationMs: 500)
+        var label = new CrossfadeText(title, 13, 18, FontWeight.SemiBold, durationMs: 500)
             { Width = 320, Height = 24 };
         var host = new Window
         {

@@ -91,7 +91,7 @@ public sealed partial class MarkdownView
 
     private void CollectFormulaInlines(Control control)
     {
-        if (control is WebSearchText { Inlines: { } inlines }) Collect(inlines);
+        if (control is SearchableTextBlock { Inlines: { } inlines }) Collect(inlines);
         else foreach (var child in control.GetLogicalChildren().OfType<Control>()) CollectFormulaInlines(child);
 
         void Collect(InlineCollection items)

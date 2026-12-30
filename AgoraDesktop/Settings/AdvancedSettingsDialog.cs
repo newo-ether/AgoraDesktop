@@ -12,7 +12,7 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed class AdvancedSettingsDialog : WebPageDialog
+internal sealed class AdvancedSettingsDialog : MaterialPageDialog
 {
     public AdvancedSettingsDialog(ISettingsSurface surface, GenerationParameterEdit edit)
         : base(UiText.Get("Advanced Settings"), surface.ReducedMotion)
@@ -56,7 +56,7 @@ internal sealed class AdvancedSettingsDialog : WebPageDialog
             reset.Bind(Button.ForegroundProperty, this.GetResourceObservable("Primary"));
             AutomationProperties.SetName(reset, UiText.Format("Reset %1$s", labels[index]));
             header.Children.Add(label); Grid.SetColumn(valueLabel, 2); header.Children.Add(valueLabel); Grid.SetColumn(reset, 4); header.Children.Add(reset);
-            var slider = new WebRangeSlider(presets is not null, surface.ReducedMotion) { Name = "AdvancedSlider_" + key,
+            var slider = new MaterialRangeSlider(presets is not null, surface.ReducedMotion) { Name = "AdvancedSlider_" + key,
                 Minimum = presets is not null ? 0 : index is 1 or 3 ? 0 : -2,
                 Maximum = presets is not null ? presets.Length - 1 : index == 3 ? 1 : 2 };
             AutomationProperties.SetName(slider, labels[index]);

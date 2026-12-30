@@ -55,7 +55,7 @@ public sealed class DesktopSettingsPage : Grid
         Back.HorizontalAlignment = HorizontalAlignment.Left;
         actions.Children.Add(Back); actions.Children.Add(HeaderActions); Children.Add(actions);
         SmoothScroll.Attach(Viewport, reduced);
-        WebOverlayScrollBar.Attach(Viewport, reduced);
+        OverlayScrollBar.Attach(Viewport, reduced);
         Viewport.ScrollChanged += (_, _) => PositionTitle();
         SizeChanged += (_, _) => PositionTitle();
         AttachedToVisualTree += (_, _) => PositionTitle();
@@ -168,7 +168,7 @@ public sealed class DesktopSettingsPage : Grid
     {
         label = UiText.Get(label);
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-        content.Children.Add(new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(SettingsControls.AddIcon), VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(SettingsControls.AddIcon), VerticalAlignment = VerticalAlignment.Center });
         content.Children.Add(new TextBlock { Text = label, FontSize = 13, LineHeight = 18, LetterSpacing = .1, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center });
         var button = new MaterialButton { Name = name, MinHeight = 56, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch };
         button.Bind(Button.ForegroundProperty, button.GetResourceObservable("Primary"));
@@ -301,8 +301,8 @@ public sealed class DesktopSettingsPage : Grid
         int labelColumn = 0;
         if (path is not null)
         {
-            var icon = new WebIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(path), VerticalAlignment = VerticalAlignment.Center };
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(iconColor));
+            var icon = new MaterialIcon { Width = 24, Height = 24, Data = StreamGeometry.Parse(path), VerticalAlignment = VerticalAlignment.Center };
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable(iconColor));
             content.Children.Add(icon); labelColumn = 2;
         }
         Grid.SetColumn(labels, labelColumn); content.Children.Add(labels);

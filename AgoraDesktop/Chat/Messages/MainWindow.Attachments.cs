@@ -15,12 +15,12 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private WebAttachmentViewer? _attachmentViewer;
+    private AttachmentViewer? _attachmentViewer;
 
     private Control? UserAttachments(StoredMessage row, bool hasText)
         => AttachmentStrip(MessageAttachments.Read(row), hasText, row.Id);
 
-    private Control? AttachmentStrip(IReadOnlyList<MessageAttachment> attachments, bool hasText, string message, WebPageDialog? parent = null)
+    private Control? AttachmentStrip(IReadOnlyList<MessageAttachment> attachments, bool hasText, string message, MaterialPageDialog? parent = null)
     {
         if (attachments.Count == 0) return null;
         string root = System.IO.Path.Combine(_runtime.Paths.Root, "media");
@@ -62,7 +62,7 @@ public partial class MainWindow
             }
             else if (thumbnail.IsEnabled)
             {
-                var image = new WebAttachmentImage(item.Path, root, false, ReducedMotion);
+                var image = new AttachmentPreviewImage(item.Path, root, false, ReducedMotion);
                 if (item.Type == "video" && item.VideoPath is { Length: > 0 })
                     frame.Child = new Grid { Children = { image, UserVideoTile.Badge(false) } };
                 else
@@ -71,7 +71,7 @@ public partial class MainWindow
                     frame.Child = image;
                 }
             }
-            else frame.Child = new Grid { Children = { new WebIcon { Data = StreamGeometry.Parse(WebAttachmentImage.ImageGeometry),
+            else frame.Child = new Grid { Children = { new MaterialIcon { Data = StreamGeometry.Parse(AttachmentPreviewImage.ImageGeometry),
                 Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } } };
             thumbnail.Content = frame;
             thumbnail.Click += async (_, e) => { e.Handled = true; await OpenAttachmentViewerAsync(item.Type == "file" ? [item] : media, item.Type == "file" ? 0 : index, root, parent); };
@@ -92,11 +92,11 @@ public partial class MainWindow
     }
 
     private async Task OpenAttachmentViewerAsync(MessageAttachment[] items, int index, string root,
-        WebPageDialog? parentDialog = null, bool pictureGallery = false)
+        MaterialPageDialog? parentDialog = null, bool pictureGallery = false)
     {
         if (_attachmentViewer is not null || !ReferenceEquals(_pageDialog, parentDialog) || index < 0 || index >= items.Length) return;
         var restore = FocusManager?.GetFocusedElement();
-        var viewer = new WebAttachmentViewer(items.Select(MessageAttachments.ForViewer).ToArray(), index, root, ReducedMotion, pictureGallery) { ZIndex = 30 };
+        var viewer = new AttachmentViewer(items.Select(MessageAttachments.ForViewer).ToArray(), index, root, ReducedMotion, pictureGallery) { ZIndex = 30 };
         _attachmentViewer = viewer;
         bool parentDismiss = parentDialog?.CanDismiss ?? false;
         if (parentDialog is not null) parentDialog.CanDismiss = false;

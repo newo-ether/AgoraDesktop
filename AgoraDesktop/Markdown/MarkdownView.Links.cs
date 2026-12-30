@@ -73,7 +73,7 @@ public sealed partial class MarkdownView
 
     // Native text selection handles the pointer in the class handler. Observe both
     // events even when handled and open once only for a click on the same glyph run.
-    private void BindLinks(WebSearchText text, List<MarkdownLink> links)
+    private void BindLinks(SearchableTextBlock text, List<MarkdownLink> links)
     {
         if (links.Count == 0) return;
         var binding = Media;

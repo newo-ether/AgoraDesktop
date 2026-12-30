@@ -64,7 +64,7 @@ internal sealed partial class WindowTests
         var capsule = Find<ComposerCapsuleHost>("VoiceCapsule");
         var history = capsule.GetVisualDescendants().OfType<ComposerLevelHistory>().Single();
         var recorder = history.Recorder!;
-        var glyph = Find<WebIcon>("VoiceAttachGlyph");
+        var glyph = Find<MaterialIcon>("VoiceAttachGlyph");
         var position = glyph.TranslatePoint(default, capsule);
         window.VoiceInput.SetCapsuleTarget(1);
         try

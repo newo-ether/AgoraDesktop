@@ -31,8 +31,8 @@ internal static class McpPresentation
     {
         var row = Page.Row(name, Get(title), Get(summary), icon, () => { });
         row.Bind(Button.ForegroundProperty, row.GetResourceObservable("Muted"));
-        if (row.Content is Grid grid && grid.Children[0] is WebIcon glyph)
-            glyph.Bind(WebIcon.ForegroundProperty, glyph.GetResourceObservable("Muted"));
+        if (row.Content is Grid grid && grid.Children[0] is MaterialIcon glyph)
+            glyph.Bind(MaterialIcon.ForegroundProperty, glyph.GetResourceObservable("Muted"));
         row.Focusable = false;
         row.IsHitTestVisible = false;
         return row;

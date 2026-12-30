@@ -14,7 +14,7 @@ internal static class SettingPromptDialog
         string name, string title, string initial, Action<string> apply, bool required = false)
     {
         if (!surface.IsCurrent(page)) return;
-        var dialog = new WebPageDialog(UiText.Get(title), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get(title), surface.ReducedMotion);
         var input = new MaterialPlainTextField { Name = name, Text = initial, FontSize = 16, LineHeight = 24, VerticalContentAlignment = VerticalAlignment.Top,
             MinHeight = 180, MaxHeight = Math.Clamp(surface.ClientHeight - 260, 180, 320),
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(16) };
@@ -32,7 +32,7 @@ internal static class SettingPromptDialog
             try { apply(input.Text ?? ""); dialog.Dismiss("saved"); }
             catch (Exception failure) { surface.Notice(failure.Message); }
         };
-        dialog.Section.Children.Add(new WebOutlinedField(UiText.Get("Prompt"), input));
+        dialog.Section.Children.Add(new MaterialOutlinedField(UiText.Get("Prompt"), input));
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save); dialog.Section.Children.Add(dialog.Footer);
         await surface.ShowAsync(dialog, input);
     }

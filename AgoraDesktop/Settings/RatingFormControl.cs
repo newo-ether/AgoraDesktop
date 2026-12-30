@@ -29,8 +29,8 @@ internal sealed class RatingFormControl : StackPanel
     private readonly Border errorBlock;
     private bool? countFull;
     private readonly MaterialButton submit;
-    private readonly WebCrossfade submitContent;
-    private readonly WebCircularProgress spinner;
+    private readonly ContentCrossfade submitContent;
+    private readonly MaterialCircularProgress spinner;
     private readonly TextBlock submitLabel;
     private readonly TextBlock successLabel;
     private Color background;
@@ -79,9 +79,9 @@ internal sealed class RatingFormControl : StackPanel
         // measures its children unbounded and clipped the text at the dialog edge.
         var projectRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var projectIcon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.OpenInNew),
+        var projectIcon = new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.OpenInNew),
             VerticalAlignment = VerticalAlignment.Center };
-        projectIcon.Bind(WebIcon.ForegroundProperty, projectIcon.GetResourceObservable("Primary"));
+        projectIcon.Bind(MaterialIcon.ForegroundProperty, projectIcon.GetResourceObservable("Primary"));
         projectRow.Children.Add(projectIcon);
         var projectLabel = new TextBlock { Name = "RatingProjectLabel", VerticalAlignment = VerticalAlignment.Center,
             Text = modifiedPackage ? Get("View Original Project") : Get("Original project: github.com/newo-ether/AgoraDesktop"),
@@ -122,9 +122,9 @@ internal sealed class RatingFormControl : StackPanel
         Children.Add(starRow);
 
         nameField = FieldInput("RatingName", singleLine: true);
-        Children.Add(new WebOutlinedField(Get("Your Name (optional)"), nameField, floating: true) { Margin = new Thickness(0, 8, 0, 2) });
+        Children.Add(new MaterialOutlinedField(Get("Your Name (optional)"), nameField, floating: true) { Margin = new Thickness(0, 8, 0, 2) });
         emailField = FieldInput("RatingEmail", singleLine: true);
-        Children.Add(new WebOutlinedField(Get("Your Email (optional)"), emailField, floating: true) { Margin = new Thickness(0, 8, 0, 2) });
+        Children.Add(new MaterialOutlinedField(Get("Your Email (optional)"), emailField, floating: true) { Margin = new Thickness(0, 8, 0, 2) });
         commentField = FieldInput("RatingComment", singleLine: false);
         commentField.TextChanged += (_, _) =>
         {
@@ -138,7 +138,7 @@ internal sealed class RatingFormControl : StackPanel
             }
             PaintCount(text.Length);
         };
-        Children.Add(new WebOutlinedField(Get("Comment (optional)"), commentField, floating: true, labelTop: true) { Margin = new Thickness(0, 8, 0, 0) });
+        Children.Add(new MaterialOutlinedField(Get("Comment (optional)"), commentField, floating: true, labelTop: true) { Margin = new Thickness(0, 8, 0, 0) });
         commentCount = new TextBlock { Name = "RatingCommentCount", FontSize = 11, LineHeight = 16,
             HorizontalAlignment = HorizontalAlignment.Stretch, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 2, 0, 12) };
         Children.Add(commentCount);
@@ -159,13 +159,13 @@ internal sealed class RatingFormControl : StackPanel
         errorBlock.Bind(Border.BackgroundProperty, errorBlock.GetResourceObservable("SurfaceHigh"));
         Children.Add(errorBlock);
 
-        spinner = new WebCircularProgress(22, 2.5, reduced());
+        spinner = new MaterialCircularProgress(22, 2.5, reduced());
         submitLabel = new TextBlock { Name = "RatingSubmitLabel", Text = Get("Submit"), FontSize = 14, LineHeight = 20,
             FontWeight = FontWeight.Medium, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         successLabel = new TextBlock { Name = "RatingSuccessLabel", Text = Get("Thanks for your feedback!"), FontSize = 14,
             LineHeight = 20, FontWeight = FontWeight.Medium, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center };
-        submitContent = new WebCrossfade(submitLabel);
+        submitContent = new ContentCrossfade(submitLabel);
         // AnimateColors already interpolates each frame. A second brush transition
         // from the common Button style would restart on every frame.
         submit = new MaterialButton { Name = "RatingSubmit", Transitions = null, Height = 52, MinHeight = 52, CornerRadius = new CornerRadius(26),
@@ -325,7 +325,7 @@ internal sealed class RatingFormControl : StackPanel
     private sealed class StarButton : MaterialButton
     {
         public int Index { get; }
-        private readonly WebIcon icon;
+        private readonly MaterialIcon icon;
         private readonly Func<bool> reduced;
         private double scale = 1;
         private bool selected;
@@ -339,11 +339,11 @@ internal sealed class RatingFormControl : StackPanel
             Width = 52; Height = 52; MinWidth = 0; MinHeight = 0; Padding = default;
             CornerRadius = new CornerRadius(26);
             HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Center;
-            icon = new WebIcon { Width = 36, Height = 36, Data = StreamGeometry.Parse(RoundedIcons.StarBorder),
+            icon = new MaterialIcon { Width = 36, Height = 36, Data = StreamGeometry.Parse(RoundedIcons.StarBorder),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                 RenderTransformOrigin = RelativePoint.Center, RenderTransform = new ScaleTransform(1, 1) };
             Content = icon;
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("StarIdleInk"));
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("StarIdleInk"));
             AutomationProperties.SetName(this, Get("%1$d star(s)").Replace("%1$d", index.ToString()));
             PropertyChanged += (_, change) => { if (change.Property == IsPressedProperty) AnimateScale(); };
         }
@@ -353,7 +353,7 @@ internal sealed class RatingFormControl : StackPanel
             if (selected == value) return;
             selected = value;
             icon.Data = StreamGeometry.Parse(selected ? RoundedIcons.Star : RoundedIcons.StarBorder);
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable(selected ? "Primary" : "StarIdleInk"));
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable(selected ? "Primary" : "StarIdleInk"));
             AnimateScale();
         }
 

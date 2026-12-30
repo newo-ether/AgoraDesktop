@@ -29,7 +29,7 @@ internal sealed class UsageSettings(UsageLedger ledger, Func<DesktopModelNames> 
         var selected = today;
         IReadOnlyList<UsageEntry>? rows = null;
         var stats = UsageStats.Calculate([], today, 7);
-        WebCrossfade Crossfade(int ms) => new(durationMs: surface.ReducedMotion ? 0 : ms);
+        ContentCrossfade Crossfade(int ms) => new(durationMs: surface.ReducedMotion ? 0 : ms);
         var activity = Crossfade(240);
         var overview = new ContentControl();
         var totals = new ContentControl();

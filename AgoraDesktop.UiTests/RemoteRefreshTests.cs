@@ -55,13 +55,13 @@ internal sealed partial class WindowTests
         button.RaiseEvent(new PointerReleasedEventArgs(button, pointer, window, point, 3,
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
         pointer.Capture(null);
-        await UntilAsync(() => Lookup<WebCircularProgress>("FiloActionProgress")?.IsEffectivelyVisible == true, "Refresh spinner");
+        await UntilAsync(() => Lookup<MaterialCircularProgress>("FiloActionProgress")?.IsEffectivelyVisible == true, "Refresh spinner");
         CheckHover("in progress");
         Click("FiloRefresh");
         Check(service.Reads == reads + 1, "duplicate clicks do not start a second refresh");
         service.Refresh.SetResult();
         service.Refresh = null;
-        await UntilAsync(() => Lookup<WebCircularProgress>("FiloActionProgress") == null, "Refresh finished");
+        await UntilAsync(() => Lookup<MaterialCircularProgress>("FiloActionProgress") == null, "Refresh finished");
         await Task.Delay(40);
         CheckHover("on completion");
         Check(ReferenceEquals(status, Find<Border>("FiloStatus")) && button.IsFocused,

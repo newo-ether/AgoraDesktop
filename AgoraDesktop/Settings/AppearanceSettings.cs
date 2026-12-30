@@ -56,7 +56,7 @@ internal sealed partial class AppearanceSettings(IAppearanceSettings settings, I
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             label.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Primary")); Button row = null!;
             row = DesktopSettingsPage.Row(name, UiText.Get(title), UiText.Get(summary), icon ?? AppearanceIcon, () => surface.ShowMenu(row,
-                values.Select((value, index) => new WebMenuItem(name + "_" + value, UiText.Get(labels[index]), "",
+                values.Select((value, index) => new MaterialMenuItem(name + "_" + value, UiText.Get(labels[index]), "",
                     () => ApplyAppearanceChange(currentOptions => change(currentOptions, value)), Trailing: name == "SettingsThemeMode"
                         ? SettingsControls.Glyph(value switch { "LIGHT" => LightModeIcon, "DARK" => DarkModeIcon, _ => DeviceThemeIcon })
                         : name == "SettingsColorScheme"

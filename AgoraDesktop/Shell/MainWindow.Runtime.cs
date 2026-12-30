@@ -60,7 +60,7 @@ public partial class MainWindow
         if (_windowClosed || _loadingConversation) return;
         if (_path?.Patch(update, out var merged) is not { } path) return;
         _path = path;
-        _graphCosts = WebMessagePages.EstimateCosts(path.Visible.Where(row => row.Status is StoredMessageStatus.Transcribing
+        _graphCosts = MessagePages.EstimateCosts(path.Visible.Where(row => row.Status is StoredMessageStatus.Transcribing
             or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
         _voiceCall?.Observe(_graph, merged);
         RenderGraph();
@@ -85,7 +85,7 @@ public partial class MainWindow
         {
             var data = await _presentation.ReadAsync(id, recover, liveOnly, replacement);
             var costs = data.Path is { } path && (recover || data.Catalog == null)
-                ? await Task.Run(() => WebMessagePages.EstimateCosts(path.Visible.Where(row => recover || row.Status is StoredMessageStatus.Transcribing
+                ? await Task.Run(() => MessagePages.EstimateCosts(path.Visible.Where(row => recover || row.Status is StoredMessageStatus.Transcribing
                         or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling)))
                 : null;
             if (!CurrentPage(id, epoch) || version != _reloadVersion || !ReferenceEquals(branch, _branchVisual)) return;
@@ -146,7 +146,7 @@ public partial class MainWindow
         }
     }
 
-    private WebChatFrameTransition? _chatFrameTransition;
+    private ChatFrameTransition? _chatFrameTransition;
     private void RenderGraph()
     {
         bool welcome = _graph is null && !_loadingConversation;

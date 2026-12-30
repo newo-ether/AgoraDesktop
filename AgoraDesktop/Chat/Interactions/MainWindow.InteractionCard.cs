@@ -47,7 +47,7 @@ public partial class MainWindow
         var capsule = new MaterialButton { Name = "ExpandInteraction", Content = capsuleBody,
             Height = 48, Padding = new Thickness(16, 0), IsEnabled = !busy };
         Avalonia.Automation.AutomationProperties.SetName(capsule, UiText.Get("Expand interaction"));
-        var card = new WebInteractionCard(full, capsule, minimize, folded, ReducedMotion);
+        var card = new InteractionCardPanel(full, capsule, minimize, folded, ReducedMotion);
         minimize.Click += (_, e) =>
         {
             e.Handled = true; _foldedInteractions.Add(_conversationId);

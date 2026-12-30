@@ -62,7 +62,7 @@ internal sealed class MaterialCheckBox : CheckBox
             _finish?.Invoke();
             _animate = null;
             _finish = null;
-            if (e.NameScope.Find("ChoiceCheck") is not WebIcon mark ||
+            if (e.NameScope.Find("ChoiceCheck") is not MaterialIcon mark ||
                 (e.NameScope.Find("ChoiceBox") ?? e.NameScope.Find("ChoiceMark")) is not Border box) return;
             var clip = new RectangleGeometry();
             var fill = new SolidColorBrush();

@@ -86,7 +86,7 @@ internal sealed class PromptSettings(ISystemPromptCatalog catalog, Func<string?>
     private async Task DeletePromptAsync(string id, JsonObjectPayload expected)
     {
         if (!surface.IsCurrent(page) || surface.DialogOpen) return;
-        var dialog = new WebPageDialog(UiText.Get("Delete System Instruction?"), surface.ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Delete System Instruction?"), surface.ReducedMotion);
         var text = new TextBlock { Text = UiText.Format("Are you sure you want to delete '%1$s'? This cannot be undone.", expected.Element.GetProperty("title").GetString()), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         var cancel = MaterialControls.DialogAction("Cancel", "CancelPromptDelete"); var delete = MaterialControls.DialogAction("Delete", "ConfirmPromptDelete");
         delete.Bind(Button.ForegroundProperty, delete.GetResourceObservable("Error"));

@@ -13,7 +13,7 @@ namespace AgoraDesktop;
 internal sealed class UserDisclosure : Panel
 {
     private const double Preview = 320, Fade = 64, Footer = 48;
-    private readonly WebSearchText _body;
+    private readonly SearchableTextBlock _body;
     private readonly Border _viewport;
     private readonly MaterialButton _action;
     private readonly string _text;
@@ -25,12 +25,12 @@ internal sealed class UserDisclosure : Panel
     private double _fraction, _from, _measuredWidth = -1, _measuredHeight;
     private long _start;
     private string? _active;
-    private IReadOnlyList<WebSearchMatch> _matches = [];
+    private IReadOnlyList<TextSearchMatch> _matches = [];
     private TopLevel? _host;
     public int SourceOffset { get; private set; }
     public bool Reader { get; private set; }
 
-    internal UserDisclosure(WebSearchText body, string text, bool expanded, Func<bool> reduced,
+    internal UserDisclosure(SearchableTextBlock body, string text, bool expanded, Func<bool> reduced,
         Action read, Action<bool> remember)
     {
         ClipToBounds = true;
@@ -88,7 +88,7 @@ internal sealed class UserDisclosure : Panel
         InvalidateMeasure();
     }
 
-    internal static (int Start, string Text) Block(string text, WebSearchMatch? focus)
+    internal static (int Start, string Text) Block(string text, TextSearchMatch? focus)
     {
         for (int start = 0; start < text.Length;)
         {
@@ -105,7 +105,7 @@ internal sealed class UserDisclosure : Panel
         return (0, "");
     }
 
-    internal void Search(bool searching, IReadOnlyList<WebSearchMatch> matches, string? active)
+    internal void Search(bool searching, IReadOnlyList<TextSearchMatch> matches, string? active)
     {
         if (_search == searching && active == _active && _matches.SequenceEqual(matches)) return;
         _search = searching;

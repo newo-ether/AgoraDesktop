@@ -32,9 +32,9 @@ internal static class MaterialStats
         for (int i = 0; i < stats.Length; i++)
         {
             var stat = stats[i];
-            var icon = new WebIcon { Data = StreamGeometry.Parse(stat.Icon), Width = 20, Height = 20,
+            var icon = new MaterialIcon { Data = StreamGeometry.Parse(stat.Icon), Width = 20, Height = 20,
                 HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
-            icon.Bind(WebIcon.ForegroundProperty, panel.GetResourceObservable("Primary"));
+            icon.Bind(MaterialIcon.ForegroundProperty, panel.GetResourceObservable("Primary"));
             Control value;
             if (stat.Count is null)
             {

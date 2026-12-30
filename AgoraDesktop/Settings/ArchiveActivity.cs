@@ -9,7 +9,7 @@ namespace AgoraDesktop;
 internal sealed class ArchiveActivity
 {
     private TaskCompletionSource? active;
-    private WebPageDialog? dialog;
+    private MaterialPageDialog? dialog;
     private bool closing;
     private Picker? picker;
     private readonly CancellationTokenSource stopReports = new();
@@ -64,7 +64,7 @@ internal sealed class ArchiveActivity
         }
     }
 
-    public async Task<string?> ShowAsync(WebPageDialog next, Func<Task<string?>> show)
+    public async Task<string?> ShowAsync(MaterialPageDialog next, Func<Task<string?>> show)
     {
         if (closing || dialog != null) return null;
         dialog = next;

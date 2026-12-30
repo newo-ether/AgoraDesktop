@@ -145,7 +145,7 @@ internal sealed partial class WindowTests
                 column.Children.CollectionChanged += (_, _) =>
                 {
                     if (mounted != 0) return;
-                    mounted = column.Children.OfType<WebMessageEntrance>().Count();
+                    mounted = column.Children.OfType<MessageEntrance>().Count();
                     if (mounted > 0) closing.TrySetResult(host.CloseRuntimeAsync());
                 };
                 Row()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -153,7 +153,7 @@ internal sealed partial class WindowTests
                 await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
                 command.CommandText = "SELECT unread FROM conversations WHERE id='fresh'";
                 Check(Convert.ToInt32(command.ExecuteScalar()) == 1 &&
-                    mounted == column.Children.OfType<WebMessageEntrance>().Count() &&
+                    mounted == column.Children.OfType<MessageEntrance>().Count() &&
                     test.Find<TextBox>("DraftInput").IsReadOnly && !test.Find<Button>("SendButton").IsEnabled,
                     "exit during first mount leaves the conversation unread, stops further mounting and keeps input locked");
             }
@@ -167,7 +167,7 @@ internal sealed partial class WindowTests
         var session = runtime.Host.OpenConversation("parent");
         Button? Entry() => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b =>
             b.Name == "ConversationRow" && b.Tag is "parent");
-        WebMessageEntrance? Row(string id) => window.GetVisualDescendants().OfType<WebMessageEntrance>()
+        MessageEntrance? Row(string id) => window.GetVisualDescendants().OfType<MessageEntrance>()
             .FirstOrDefault(r => r.Tag as string == id);
         await UntilAsync(() => Entry() is { IsEffectivelyVisible: true }, "synthetic branch conversation listed");
         Entry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -261,7 +261,7 @@ internal sealed partial class WindowTests
         async Task ConfirmDialog()
         {
             await UntilAsync(() => Lookup<Button>("CompactActions") is { IsLoaded: true, IsEffectivelyEnabled: true } &&
-                !Find<WebConversationCover>("ConversationCover").Active, "Compact actions available");
+                !Find<ConversationCover>("ConversationCover").Active, "Compact actions available");
             Click("CompactActions");
             ClickMenuItem(await MenuAsync("Compact menu opened"), "DeleteCompactMenu");
             await UntilAsync(() => Lookup<Button>("ConfirmDelete") is { IsLoaded: true }, "Compact delete prompt opened");
@@ -288,7 +288,7 @@ internal sealed partial class WindowTests
         await ConfirmDialog();
         Click("ConfirmDelete");
         await UntilAsync(() => Lookup<Button>("ConfirmDelete") == null && Lookup<Button>("CompactPill") == null &&
-            !Find<WebConversationCover>("ConversationCover").Active, "A fresh Compact confirmation deletes the displayed row");
+            !Find<ConversationCover>("ConversationCover").Active, "A fresh Compact confirmation deletes the displayed row");
         Check(runtime.Store.ReadSnapshot("parent")!.Messages.All(row => row.Id != replacement.Id) &&
             provider.Requests == 4, "No deletion starts an extra generation");
 

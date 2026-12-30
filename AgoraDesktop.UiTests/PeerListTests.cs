@@ -64,7 +64,7 @@ internal sealed partial class WindowTests
             "Paired conversation available");
         Row()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await UntilAsync(() => Lookup<Border>("UserBubble")?.Tag is "question" &&
-            !Find<WebConversationCover>("ConversationCover").Active, "Existing conversation ready for menu actions");
+            !Find<ConversationCover>("ConversationCover").Active, "Existing conversation ready for menu actions");
         Click("MoreButton");
         var menu = await MenuAsync("Existing chat menu opened");
         var toggle = (ToggleButton)menu.Items.Single(button => button.Name == "ConversationSync");
@@ -138,14 +138,14 @@ internal sealed partial class WindowTests
 
     private static void VerifyDrawerStatusLayout()
     {
-        var row = new WebConversationRow("layout", () => { }, _ => { }, true);
+        var row = new ConversationRow("layout", () => { }, _ => { }, true);
         row.Measure(new Size(300, 44));
         row.Arrange(new Rect(0, 0, 300, 44));
         Check(row.More.Bounds == new Rect(264, 6, 32, 32) && row.More.CornerRadius == new CornerRadius(16),
             "Drawer options ripple is inset 4px from the capsule top, bottom and end");
-        Check(row.More.Content is WebIcon { Width: 20, Height: 20 }, "Drawer options keeps the 20px WebUI glyph");
+        Check(row.More.Content is MaterialIcon { Width: 20, Height: 20 }, "Drawer options keeps the 20px WebUI glyph");
         var body = (Grid)row.Row.Content!;
-        var icon = body.GetVisualDescendants().OfType<WebIcon>().Single(t => t.Name == "ConversationSyncStatus");
+        var icon = body.GetVisualDescendants().OfType<MaterialIcon>().Single(t => t.Name == "ConversationSyncStatus");
         foreach (var (status, generating, unread, interaction, used) in new[]
         {
             ("Syncing", true, false, (string?)null, 50), ("Synced", false, true, null, 50),
@@ -175,7 +175,7 @@ internal sealed partial class WindowTests
     private async Task VerifyPeerListAsync(bool narrow, DesktopRuntime runtime)
     {
         VerifyDrawerStatusLayout();
-        var legend = new WebContextMenu(new ContextUsage(4096, 10, 20, 30, 80, true), true).Legend;
+        var legend = new ContextUsageMenu(new ContextUsage(4096, 10, 20, 30, 80, true), true).Legend;
         var labels = legend.Children.Cast<Grid>().Select(row => ((TextBlock)row.Children[1]).Text);
         Check(labels.SequenceEqual(narrow ? new[] { "系统提示", "工具", "消息", "空闲", "预留" }
             : new[] { "System prompt", "Tools", "Messages", "Free", "Reserved" }), "Context legend uses the active language");
@@ -185,7 +185,7 @@ internal sealed partial class WindowTests
         Click(nav);
         await UntilAsync(() => Lookup<Button>("PeerShare0") is { IsLoaded: true }, "Sync list available");
         CheckChatIcon("PeerShare0");
-        var list = Find<WebDrawerList>("PeerChatList");
+        var list = Find<DrawerList>("PeerChatList");
         var group = (StackPanel)list.Parent!;
         Check(group.Children.Count == 3 && group.Children[1] is Border search &&
             search.CornerRadius.BottomLeft == 5 && list.Bounds.Top - search.Bounds.Bottom == 2 &&
@@ -231,7 +231,7 @@ internal sealed partial class WindowTests
         var buttonOrigin = reviewButton.TranslatePoint(default, library)!.Value;
         var summaryOrigin = summary.TranslatePoint(default, library)!.Value;
         Check(((TextBlock)action.Children[0]).Text == (narrow ? "处理" : "Review") &&
-            action.Children[1] is WebIcon { Width: 18, Height: 18 } && action.Spacing == 8,
+            action.Children[1] is MaterialIcon { Width: 18, Height: 18 } && action.Spacing == 8,
             "Tonal Review action has a localized label and forward icon");
         Check(Math.Abs(buttonOrigin.X - summaryOrigin.X) < 1 && buttonOrigin.Y >= summaryOrigin.Y + summary.Bounds.Height &&
             reviewButton.Background == window.Resources["Selection"] && reviewButton.Foreground == window.Resources["OnSelection"],
@@ -359,7 +359,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => !detachedPassword.IsLoaded && !detachedHttps.IsLoaded, "Old WebUI controls unloaded");
         detachedPassword.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         detachedHttps.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(Lookup<WebPageDialog>("PageDialogLayer") == null && runtime.RemoteServices.WebUi.Https == https,
+        Check(Lookup<MaterialPageDialog>("PageDialogLayer") == null && runtime.RemoteServices.WebUi.Https == https,
             "Unloaded WebUI controls cannot open dialogs or change HTTPS from sync");
         Click("LibraryRow2");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Consent pending at shutdown");
@@ -372,7 +372,7 @@ internal sealed partial class WindowTests
         void CheckChatIcon(string name)
         {
             var row = Find<Button>(name);
-            var leading = row.GetVisualDescendants().OfType<WebIcon>().First();
+            var leading = row.GetVisualDescendants().OfType<MaterialIcon>().First();
             Check(leading.Foreground is not null && Equals(leading.Foreground, row.FindResource("Muted")),
                 "Sync chat outline uses the Remote secondary foreground on " + name);
         }

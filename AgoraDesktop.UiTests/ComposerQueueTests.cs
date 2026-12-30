@@ -12,7 +12,7 @@ internal sealed partial class WindowTests
     {
         await using var response = await SendAsync();
         await response.PushAsync(new { content = "Working" });
-        var host = Find<WebComposerQueue>("QueueHost");
+        var host = Find<ComposerQueue>("QueueHost");
         var input = Find<TextBox>("DraftInput");
         await UntilAsync(() => string.IsNullOrEmpty(input.Text) && !input.IsReadOnly &&
             Find<Button>("SendButton").IsEffectivelyEnabled && host.Bounds.Height == 0, "active run can queue input");

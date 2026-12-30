@@ -37,7 +37,7 @@ internal sealed class StorageSettings(string root, ReadFootprints read, IArchive
     {
         private readonly MaterialLoadingValue total;
         private readonly MaterialLoadingValue[] values = new MaterialLoadingValue[StorageParts.Length];
-        private readonly WebCrossfade track;
+        private readonly ContentCrossfade track;
         private readonly StackPanel distribution = new() { Spacing = 16 };
         private long[]? previous;
 
@@ -47,7 +47,7 @@ internal sealed class StorageSettings(string root, ReadFootprints read, IArchive
             total = new MaterialLoadingValue(StatText("", 28, bold: true), 120, 28, true, reduced, "StorageTotalPlaceholder")
                 { MinHeight = 36 };
             Children.Add(total);
-            track = new WebCrossfade(MaterialShimmer.Fill(1, 12, reduced, "StorageTrackPlaceholder"), reduced ? 0 : 200);
+            track = new ContentCrossfade(MaterialShimmer.Fill(1, 12, reduced, "StorageTrackPlaceholder"), reduced ? 0 : 200);
             distribution.Children.Add(track);
             var legend = new StackPanel { Spacing = 6 };
             for (int i = 0; i < StorageParts.Length; i++)

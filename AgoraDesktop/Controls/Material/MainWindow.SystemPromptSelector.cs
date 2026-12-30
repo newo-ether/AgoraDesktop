@@ -18,7 +18,7 @@ public partial class MainWindow
         while (!_windowClosed)
         {
             if (await ChoosePromptAsync() != "create") return;
-            var editorDialog = new WebPageDialog(Get("Add System Prompt"), ReducedMotion) { PreferredWidth = 840 };
+            var editorDialog = new MaterialPageDialog(Get("Add System Prompt"), ReducedMotion) { PreferredWidth = 840 };
             var draft = DesktopRuntime.CreateSystemPromptDraft(builtIn: true, language: UiText.Language);
             var data = System.Text.Json.Nodes.JsonNode.Parse(draft.Json)!.AsObject();
             data["title"] = "";
@@ -44,7 +44,7 @@ public partial class MainWindow
             var prompts = _runtime.ReadSystemPrompts();
             var settings = _runtime.Settings.Read().Element;
             string? active = settings.TryGetProperty("activeSystemPromptId", out var value) ? value.GetString() : null;
-            var dialog = new WebPageDialog(Get("System Prompt"), ReducedMotion);
+            var dialog = new MaterialPageDialog(Get("System Prompt"), ReducedMotion);
             var options = new StackPanel { Name = "PromptOptions", HorizontalAlignment = HorizontalAlignment.Stretch };
             var viewport = new ScrollViewer { Content = options, MaxHeight = ClientSize.Height * .5,
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };

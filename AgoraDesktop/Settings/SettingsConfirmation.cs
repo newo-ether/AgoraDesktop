@@ -6,14 +6,14 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed record SettingsConfirmation(WebPageDialog Dialog, Control Focus, string Accepted)
+internal sealed record SettingsConfirmation(MaterialPageDialog Dialog, Control Focus, string Accepted)
 {
-    public async Task<bool> ShowAsync(Func<WebPageDialog, Control, Task<string?>> present) =>
+    public async Task<bool> ShowAsync(Func<MaterialPageDialog, Control, Task<string?>> present) =>
         await present(Dialog, Focus) == Accepted;
 
     public static SettingsConfirmation Compact(bool reduced, string title, string body, string cancelText, string confirmText)
     {
-        var dialog = new WebPageDialog(title, reduced);
+        var dialog = new MaterialPageDialog(title, reduced);
         var message = new TextBlock { Text = body, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("Muted"));
         var cancel = MaterialControls.DialogAction(cancelText, "CancelMcp" + confirmText);
@@ -29,7 +29,7 @@ internal sealed record SettingsConfirmation(WebPageDialog Dialog, Control Focus,
     public static SettingsConfirmation Destructive(bool reduced, string title, string message, string action,
         string cancelText = "Cancel", string name = "ShellDialog")
     {
-        var dialog = new WebPageDialog(UiText.Get(title), reduced);
+        var dialog = new MaterialPageDialog(UiText.Get(title), reduced);
         dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
         var cancel = MaterialControls.DialogAction(UiText.Get(cancelText), "Cancel" + name);
         var accept = MaterialControls.DialogAction(UiText.Get(action), "Confirm" + name);

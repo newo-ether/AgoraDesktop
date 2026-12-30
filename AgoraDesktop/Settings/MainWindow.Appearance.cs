@@ -26,7 +26,7 @@ public partial class MainWindow
         ApplyPalette(); TopBlur.IsVisible = options.Blur;
         _messageScrollMotion?.SetStickToBottom(options.StickToBottom);
         ConfigureShellMotion();
-        foreach (var row in ConversationList.Children.OfType<WebConversationRow>()) row.SetReducedMotion(options.ReduceMotion);
+        foreach (var row in ConversationList.Children.OfType<ConversationRow>()) row.SetReducedMotion(options.ReduceMotion);
         foreach (var markdown in this.GetVisualDescendants().OfType<MarkdownView>())
             markdown.SetDisplayOptions(options);
         if (!refreshMessages || _graph is null) return;

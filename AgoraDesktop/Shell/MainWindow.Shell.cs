@@ -39,7 +39,7 @@ public partial class MainWindow
         ConfigureShellMotion();
         TitleCapsule.Initialize(TitleContent, TitleLabels, TitlePresentation, ConversationTitle, ConversationSubtitle);
         ConversationList.KeyDown += NavigateDrawer;
-        _topBarTransition = new WebTopBarTransition(Chat, TopBar);
+        _topBarTransition = new TopBarTransition(Chat, TopBar);
         Closed += (_, _) => _topBarTransition.Dispose();
         InitializeScrollPresentation();
         InitializeConversationCover();

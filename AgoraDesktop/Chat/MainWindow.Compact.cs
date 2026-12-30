@@ -74,7 +74,7 @@ public partial class MainWindow
     private async Task DeleteCompactAsync(StoredMessage row)
     {
         long epoch = _selectionEpoch;
-        var dialog = new WebPageDialog(UiText.Get("Delete compact message?"), ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Delete compact message?"), ReducedMotion);
         var body = new TextBlock { Text = UiText.Get("Only this compact message will be deleted."), FontSize = 13, LineHeight = 19,
             LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         body.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
@@ -91,7 +91,7 @@ public partial class MainWindow
                 !CurrentPage(row.ConversationId, epoch)) return;
             dialog.CanDismiss = false; cancel.IsEnabled = confirm.IsEnabled = false;
             failure.IsVisible = false;
-            confirm.Content = new WebCircularProgress(20, 3, ReducedMotion);
+            confirm.Content = new MaterialCircularProgress(20, 3, ReducedMotion);
             try
             {
                 // Compose deletes a Compact boundary with beginTreeMutation(scrollToTarget = false):
@@ -152,7 +152,7 @@ public partial class MainWindow
     // A compact checkpoint that only extends the summary keeps the mounted pill, so its
     // spinner, hover and width transition survive. The web CompactPill animates only on
     // presentation or label changing, never on the same running state.
-    private bool UpdateCompactTail(WebMessageEntrance entrance, StoredMessage row)
+    private bool UpdateCompactTail(MessageEntrance entrance, StoredMessage row)
     {
         if (!row.Id.StartsWith("compact_", StringComparison.Ordinal) ||
             entrance.Child is not CompactPillView pill) return false;

@@ -48,7 +48,7 @@
       <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.15" /></Transitions>
     </Setter>
   </Style>
-  <Style Selector="local|WebUserMessage.userMessage.rowHover Button.userHover, local|WebUserMessage.userMessage:focus-within Button.userHover">
+  <Style Selector="local|UserMessagePanel.userMessage.rowHover Button.userHover, local|UserMessagePanel.userMessage:focus-within Button.userHover">
     <Setter Property="Opacity" Value="1" />
     <Setter Property="IsHitTestVisible" Value="True" />
   </Style>
@@ -84,7 +84,7 @@
       <ControlTemplate>
         <Border Name="ChoiceMark" Width="20" Height="20" BorderThickness="2" CornerRadius="2"
                 Background="Transparent" BorderBrush="{DynamicResource Outline}">
-          <local:WebIcon Name="ChoiceCheck" IsVisible="False" Width="14" Height="14"
+          <local:MaterialIcon Name="ChoiceCheck" IsVisible="False" Width="14" Height="14"
                          Foreground="{DynamicResource OnPrimary}" Data="M9 16.17 L5.53 12.7 C5.14 12.31 4.51 12.31 4.12 12.7 C3.73 13.09 3.73 13.72 4.12 14.11 L8.3 18.29 C8.69 18.68 9.32 18.68 9.71 18.29 L20.29 7.71 C20.68 7.32 20.68 6.69 20.29 6.3 C19.9 5.91 19.27 5.91 18.88 6.3 L9 16.17 z" />
         </Border>
       </ControlTemplate>
@@ -98,7 +98,7 @@
       <ControlTemplate>
         <Border CornerRadius="24" Background="Transparent">
           <Grid>
-            <local:WebTouchFeedback CornerRadius="24" Foreground="{TemplateBinding Foreground}" />
+            <local:TouchFeedback CornerRadius="24" Foreground="{TemplateBinding Foreground}" />
             <Grid ColumnDefinitions="48,8,*" Margin="8">
               <Grid Width="48" Height="48">
                 <Border Name="ChoiceMark" Width="20" Height="20" BorderThickness="2" CornerRadius="10"

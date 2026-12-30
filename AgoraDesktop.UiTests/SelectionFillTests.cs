@@ -16,7 +16,7 @@ internal sealed partial class WindowTests
     // content width, so the ripple and hit area span the whole row.
     public static async Task CheckSelectionFillAsync()
     {
-        var dialog = new WebPageDialog("Selection fill", false);
+        var dialog = new MaterialPageDialog("Selection fill", false);
         var host = new Window { Content = dialog, Width = 520, Height = 440, ShowInTaskbar = false };
         host.Show();
         try
@@ -42,7 +42,7 @@ internal sealed partial class WindowTests
             dialog.Section.Children.Add(askOptions);
 
             // A plain Button shares the feedback template with toggles. Binding
-            // WebTouchFeedback to only one family drops the other's ripple.
+            // TouchFeedback to only one family drops the other's ripple.
             var plainButton = new Button { Content = "Plain action", HorizontalAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 48, Foreground = new SolidColorBrush(Color.FromRgb(140, 220, 150)) };
             dialog.Section.Children.Add(plainButton);
@@ -64,7 +64,7 @@ internal sealed partial class WindowTests
             {
                 Check(Math.Abs(option.Bounds.Width - contentWidth) < 2,
                     $"{option.GetType().Name} fills content width ({option.Bounds.Width} vs {contentWidth})");
-                Check(option.GetVisualDescendants().OfType<WebTouchFeedback>().Any(),
+                Check(option.GetVisualDescendants().OfType<TouchFeedback>().Any(),
                     $"{option.GetType().Name} carries a ripple layer");
             }
 
@@ -86,7 +86,7 @@ internal sealed partial class WindowTests
             firstOption.RaiseEvent(new PointerPressedEventArgs(firstOption, pointer, host, pressPoint, 1,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
                 KeyModifiers.None));
-            var firstFeedback = firstOption.GetVisualDescendants().OfType<WebTouchFeedback>().Single();
+            var firstFeedback = firstOption.GetVisualDescendants().OfType<TouchFeedback>().Single();
             // Capture while the wave is still small, so the screenshot shows a
             // growing circle around the press point instead of a full-row wash.
             for (int i = 0; i < 30 && !(firstFeedback.WaveProgress > 0.05 && firstFeedback.WaveProgress < 0.35); i++)
@@ -110,7 +110,7 @@ internal sealed partial class WindowTests
             plainButton.RaiseEvent(new PointerPressedEventArgs(plainButton, buttonPointer, host, buttonPoint, 1,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
                 KeyModifiers.None));
-            var buttonFeedback = plainButton.GetVisualDescendants().OfType<WebTouchFeedback>().Single();
+            var buttonFeedback = plainButton.GetVisualDescendants().OfType<TouchFeedback>().Single();
             for (int i = 0; i < 30 && !(buttonFeedback.WaveProgress > 0.05 && buttonFeedback.WaveProgress < 0.35); i++)
                 await Task.Delay(20);
             host.UpdateLayout();

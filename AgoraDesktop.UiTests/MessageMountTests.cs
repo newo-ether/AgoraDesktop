@@ -50,7 +50,7 @@ internal sealed partial class WindowTests
 
     private async Task CheckOffsetOwnershipAsync(StackPanel column)
     {
-        var mounted = new Dictionary<string, (StoredMessage Row, WebMessageEntrance Control)>();
+        var mounted = new Dictionary<string, (StoredMessage Row, MessageEntrance Control)>();
         var markdown = new Dictionary<(string Row, int Segment), MarkdownView>();
         var layout = new MessageLayout(Find<ScrollViewer>("MessageScroll"), column, mounted);
         static StoredMessage Message(string run) =>
@@ -62,7 +62,7 @@ internal sealed partial class WindowTests
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Width = 220, Height = 28, Content = new Border { Width = 800, Height = 16 }
         };
-        var control = new WebMessageEntrance(area, false, false);
+        var control = new MessageEntrance(area, false, false);
         var first = Message("first");
         var next = Message("next");
         layout.Reset("chat", 1, [first]);

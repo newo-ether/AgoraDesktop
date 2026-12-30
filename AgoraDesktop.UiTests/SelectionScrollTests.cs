@@ -89,7 +89,7 @@ internal sealed partial class WindowTests
         Check(host.IsActive, $"{viewer.Name} receives drag input in an active window");
         viewer.Offset = default;
         host.UpdateLayout();
-        var blocks = view.GetVisualDescendants().OfType<WebSearchText>().ToList();
+        var blocks = view.GetVisualDescendants().OfType<SearchableTextBlock>().ToList();
         var first = blocks.First();
         bool Selected() => blocks.Count == 1
             ? first.SelectedText.Length > 80

@@ -16,7 +16,7 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private const string BuildIcon = WebChatIcons.Build;
+    private const string BuildIcon = ChatIcons.Build;
 
     private async Task AdvancedSettingsAsync()
     {
@@ -42,7 +42,7 @@ public partial class MainWindow
         string id = _conversationId;
         var config = _configuration;
         long epoch = _selectionEpoch;
-        var entries = new List<WebMenuItem>();
+        var entries = new List<MaterialMenuItem>();
         bool ready = !ConversationSwitching && !ComposerLocked && !_loadingConversation;
         var thinking = _runtime.ReadChatThinking(id);
         void Setting(string key, string label, string icon, bool value, Action? details = null, string? summary = null, bool disabled = false, string? badge = null, bool toggleDisabled = false)
@@ -119,7 +119,7 @@ public partial class MainWindow
             Control Toggle(string label, string key, string summary, bool value, bool editable)
             {
                 var glyph = ChatIcon(icon, 24);
-                glyph.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
+                glyph.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
                 var text = new TextBlock { Text = summary, FontSize = 13, LineHeight = 19,
                     TextWrapping = TextWrapping.Wrap, LetterSpacing = .25 };
                 text.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted"));
@@ -237,11 +237,11 @@ public partial class MainWindow
         {
             var icon = group.Id switch
             {
-                "todo" => PlanChecklistPath, "subagent" => AgentTree, "image" => WebChatIcons.Image,
-                "memory" => WebChatIcons.Description, "skills" => WebChatIcons.Extension,
+                "todo" => PlanChecklistPath, "subagent" => AgentTree, "image" => ChatIcons.Image,
+                "memory" => ChatIcons.Description, "skills" => ChatIcons.Extension,
                 "past_conversations" => RoundedIcons.Search, "web" => RoundedIcons.Language,
-                "automation" => RoundedIcons.Repeat, "terminal" => WebChatIcons.Terminal,
-                "ask_user" => WebChatIcons.QuestionAnswer, "mcp" => WebChatIcons.Mcp, _ => BuildIcon
+                "automation" => RoundedIcons.Repeat, "terminal" => ChatIcons.Terminal,
+                "ask_user" => ChatIcons.QuestionAnswer, "mcp" => ChatIcons.Mcp, _ => BuildIcon
             };
             if (group.Tools.Count == 0)
             {
@@ -269,7 +269,7 @@ public partial class MainWindow
             var tools = new StackPanel { Margin = new Thickness(40, 0, 0, 4), IsEnabled = false };
             var reveal = new DesktopSettingsReveal(tools, false, ReducedMotion);
             var chevron = ChatIcon(ChevronDownIcon, 22);
-            chevron.Bind(WebIcon.ForegroundProperty, this.GetResourceObservable("Muted"));
+            chevron.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Muted"));
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
             var toggle = SwitchControl("Group_" + group.Id, group.Label, group.Enabled, async enabled =>
             {

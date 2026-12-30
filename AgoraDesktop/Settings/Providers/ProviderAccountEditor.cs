@@ -127,18 +127,18 @@ internal sealed class ProviderAccountEditor : IProviderEditor
         Control trailing;
         if (state.Busy)
         {
-            var spinner = new WebCircularProgress(18, 2, reduced) { VerticalAlignment = VerticalAlignment.Center };
-            spinner.Bind(WebCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
+            var spinner = new MaterialCircularProgress(18, 2, reduced) { VerticalAlignment = VerticalAlignment.Center };
+            spinner.Bind(MaterialCircularProgress.ForegroundProperty, spinner.GetResourceObservable("Primary"));
             trailing = BuildAccountActionButton("ProviderAccountCancel", UiText.Get("Cancel"), spinner, () => sync.Accounts.CancelAccountAction(ProviderName));
         }
         else if (state.SignedIn)
         {
-            var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Logout), VerticalAlignment = VerticalAlignment.Center };
+            var icon = new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Logout), VerticalAlignment = VerticalAlignment.Center };
             trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign out"), icon, () => sync.Accounts.StartAccountSignOut(ProviderName));
         }
         else
         {
-            var icon = new WebIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Login), VerticalAlignment = VerticalAlignment.Center };
+            var icon = new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Login), VerticalAlignment = VerticalAlignment.Center };
             trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => sync.Accounts.StartAccountSignIn(ProviderName));
         }
         accountTrailing!.Content = trailing;
@@ -162,14 +162,14 @@ internal sealed class ProviderAccountEditor : IProviderEditor
 
     private void BuildAccount()
     {
-        var leading = new WebIcon
+        var leading = new MaterialIcon
         {
             Width = 24,
             Height = 24,
             Data = StreamGeometry.Parse(RoundedIcons.AccountCircle),
             VerticalAlignment = VerticalAlignment.Center
         };
-        leading.Bind(WebIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
+        leading.Bind(MaterialIcon.ForegroundProperty, leading.GetResourceObservable("Primary"));
 
         accountTitle = new TextBlock
         {
@@ -233,14 +233,14 @@ internal sealed class ProviderAccountEditor : IProviderEditor
                 _ => RoundedIcons.AccountCircle
             };
 
-            var icon = new WebIcon
+            var icon = new MaterialIcon
             {
                 Width = 24,
                 Height = 24,
                 Data = StreamGeometry.Parse(detailIcon),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            icon.Bind(WebIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
 
             var detailLabels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
             var valueText = new TextBlock

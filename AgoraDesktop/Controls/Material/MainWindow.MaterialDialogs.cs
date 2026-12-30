@@ -12,9 +12,9 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private WebPageDialog? _pageDialog;
+    private MaterialPageDialog? _pageDialog;
 
-    private async Task<string?> OpenPageDialogAsync(WebPageDialog dialog, Control? initialFocus = null)
+    private async Task<string?> OpenPageDialogAsync(MaterialPageDialog dialog, Control? initialFocus = null)
     {
         if (_pageDialog is not null) return null;
         var restore = FocusManager?.GetFocusedElement();
@@ -40,7 +40,7 @@ public partial class MainWindow
     }
 
     private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string action, string cancelText,
-        Func<WebPageDialog, Control, Task<string?>>? present = null)
+        Func<MaterialPageDialog, Control, Task<string?>>? present = null)
     {
         var question = SettingsConfirmation.Destructive(ReducedMotion, title, message, action, cancelText);
         return await question.ShowAsync(present ?? OpenPageDialogAsync);

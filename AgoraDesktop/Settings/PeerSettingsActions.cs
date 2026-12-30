@@ -9,7 +9,7 @@ internal sealed class PeerSettingsActions
 {
     private int running;
     private TaskCompletionSource? idle;
-    private WebPageDialog? dialog;
+    private MaterialPageDialog? dialog;
     private bool closing;
     private Exception? exitFailure;
 
@@ -33,7 +33,7 @@ internal sealed class PeerSettingsActions
         }
     }
 
-    public async Task<string?> ShowAsync(WebPageDialog next, Func<Task<string?>> show)
+    public async Task<string?> ShowAsync(MaterialPageDialog next, Func<Task<string?>> show)
     {
         if (closing || dialog != null) return null;
         dialog = next;

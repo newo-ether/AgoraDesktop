@@ -23,7 +23,7 @@ public partial class MainWindow
 
     private void RenderConversations()
     {
-        var entries = new List<WebDrawerEntry>();
+        var entries = new List<DrawerListEntry>();
         string query = ConversationSearch.Text?.Trim() ?? "";
         ConversationList.PlacementEnabled = query.Length == 0 && !ReducedMotion;
         if (query.Length > 0)
@@ -55,7 +55,7 @@ public partial class MainWindow
             entries.Add(new(item.Id, 44, () =>
             {
                 string id = item.Id;
-                var row = new WebConversationRow(id,
+                var row = new ConversationRow(id,
                     () => { if (_catalog.Find(id) is { } current) SelectConversation(current); },
                     anchor => { if (_catalog.Find(id) is { } current) OpenConversationMenu(current, anchor); },
                     ReducedMotion);
@@ -71,7 +71,7 @@ public partial class MainWindow
     private void UpdateDrawerViewport()
     {
         ConversationList.SetViewport(Math.Max(0, DrawerScroll.Offset.Y - ConversationList.Bounds.Y), DrawerScroll.Viewport.Height);
-        foreach (var row in ConversationList.Children.OfType<WebConversationRow>())
+        foreach (var row in ConversationList.Children.OfType<ConversationRow>())
             if (_catalog.Find(row.Tag as string) is { } conversation)
                 row.Update(conversation.Title, conversation.Id == (_agentParent ?? _conversationId),
                     _catalog.FamilyActive(conversation.Id), conversation.HasUnreadGeneration,
@@ -85,7 +85,7 @@ public partial class MainWindow
     {
         if (!string.IsNullOrWhiteSpace(ConversationSearch.Text) || e.Key is not (Key.Home or Key.End or Key.Up or Key.Down)) return;
         var rows = _catalog.Chats.Where(IsPinned).Concat(_catalog.Chats.Where(value => !IsPinned(value))).ToArray();
-        var focused = e.Source as WebConversationRow ?? (e.Source as Visual)?.GetVisualAncestors().OfType<WebConversationRow>().FirstOrDefault();
+        var focused = e.Source as ConversationRow ?? (e.Source as Visual)?.GetVisualAncestors().OfType<ConversationRow>().FirstOrDefault();
         int current = Array.FindIndex(rows, row => row.Id == (string?)focused?.Tag);
         int target = e.Key == Key.Home ? 0 : e.Key == Key.End ? rows.Length - 1 : current + (e.Key == Key.Up ? -1 : 1);
         if (target < 0 || target >= rows.Length || !ConversationList.TryGetTop(rows[target].Id, out double top)) return;
@@ -94,7 +94,7 @@ public partial class MainWindow
         DrawerScroll.Offset = new Vector(0, Math.Max(0, ConversationList.Bounds.Y + top - DrawerScroll.Viewport.Height / 2 + 22));
         UpdateDrawerViewport();
         string id = rows[target].Id;
-        Dispatcher.UIThread.Post(() => ConversationList.Children.OfType<WebConversationRow>()
+        Dispatcher.UIThread.Post(() => ConversationList.Children.OfType<ConversationRow>()
             .FirstOrDefault(row => (string?)row.Tag == id)?.Row.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
     }
 
@@ -141,7 +141,7 @@ public partial class MainWindow
 
     private async Task RenameConversationAsync(StoredConversation conversation)
     {
-        var dialog = new WebPageDialog(UiText.Get("Rename Chat"), ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Rename Chat"), ReducedMotion);
         var field = new MaterialTextField { Name = "ConversationRenameText", Text = conversation.Title, Height = 49, MinHeight = 0, Padding = new Thickness(16, 12), FontSize = 16, LineHeight = 23 };
         bool edited = false;
         field.TextChanging += (_, _) => edited = true;
@@ -162,7 +162,7 @@ public partial class MainWindow
     private async Task DeleteConversationAsync(StoredConversation conversation)
     {
         if (await TryTrashSharedChatAsync(conversation.Id)) return;
-        var dialog = new WebPageDialog(UiText.Get("Delete Chat?"), ReducedMotion);
+        var dialog = new MaterialPageDialog(UiText.Get("Delete Chat?"), ReducedMotion);
         var body = new TextBlock { Text = UiText.Get("Are you sure you want to delete this conversation? This action cannot be undone."), FontSize = 13,
             LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily };
         body.Measure(new Size(512, double.PositiveInfinity));
@@ -178,7 +178,7 @@ public partial class MainWindow
         confirm.Click += async (_, _) =>
         {
             dialog.CanDismiss = false; cancel.IsEnabled = confirm.IsEnabled = false;
-            confirm.Content = new WebCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
+            confirm.Content = new MaterialCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
             try
             {
                 if (IsSharedChat(conversation.Id)) throw new InvalidOperationException();
