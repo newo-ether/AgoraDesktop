@@ -44,8 +44,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
 
     private void SyncPolicyChanged() => Invalidate(Invalidation.Draft);
     private long seq = -1, actionId, editRevision, acceptedVersion;
-    // Android WebUiSync.DRAWER_PAGE_SIZE: the drawer asks for the next page when the browser reports
-    // the limit it is showing.
+    // Matches Android WebUiSync.DRAWER_PAGE_SIZE.
     private const int DrawerPageSize = 80;
     private int dirty, listLimit = DrawerPageSize;
     private BrowserMessageFeed feed = new();
@@ -226,6 +225,7 @@ internal sealed partial class WebBrowserSession(DesktopRuntime runtime, WebSocke
             owner = draftPrefix + "draft";
             epoch = runtime.Store.CaptureDraftEpoch(owner);
         }
+        if (id != null) await runtime.Host.RecoverOpenedFamilyAsync(id, token);
         emitComposer = null;
         localSearch.Reset();
         conversationId = id;

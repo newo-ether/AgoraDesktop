@@ -82,7 +82,7 @@ public sealed partial class ConversationRuntime
             {
                 bool success = false;
                 Exception? failure = null;
-                try { success = store.RecoverOrphan(expected, Now()); }
+                try { success = store.Recovery.RecoverOrphan(expected, Now()); }
                 catch (Exception error) { failure = error; }
                 await InvokeOwnedAsync(() => Apply(new ConversationCommand.RecoveryCompleted(effect.Identity, success))).ConfigureAwait(false);
                 if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();

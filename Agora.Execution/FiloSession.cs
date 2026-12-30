@@ -167,7 +167,12 @@ internal sealed partial class FiloSession : IDisposable
         StoredConversation Header() => ReadChatHeader(id) ?? throw new InvalidOperationException();
         DurableGraphSnapshot Existing() => ReadChatGraph(id) ?? throw new InvalidOperationException();
 
-        if (op == "page") return await PageAsync(id, cursor, token, runtime.Store.ReadSnapshot);
+        if (op == "page")
+        {
+            if (string.IsNullOrEmpty(cursor) && ReadChatHeader(id) != null)
+                await runtime.Host.RecoverOpenedFamilyAsync(id, token);
+            return await PageAsync(id, cursor, token, runtime.Store.ReadSnapshot);
+        }
         if (op is "composer-tools" or "composer-preview")
         {
             var current = id.Length == 0 ? null : Header();

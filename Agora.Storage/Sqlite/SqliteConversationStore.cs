@@ -6,6 +6,7 @@ namespace Agora.Storage;
 // One connection is serialized here; independent stores contend through SQLite transactions.
 public sealed partial class SqliteConversationStore : IDisposable
 {
+    public ConversationRecovery Recovery { get; }
     private readonly SqliteConnection connection;
     private readonly object gate = new();
     private const int SchemaVersion = 10;
@@ -160,6 +161,7 @@ public sealed partial class SqliteConversationStore : IDisposable
         try
         {
             connection.Open();
+            Recovery = new(gate, connection, PublishConversationChange);
             using (var command = connection.CreateCommand())
             {
                 command.CommandText = "PRAGMA user_version";

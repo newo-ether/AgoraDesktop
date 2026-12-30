@@ -185,11 +185,11 @@ public sealed class SqliteStorageSettlementTests
         using var reopened = new SqliteConversationStore(path);
         var beforeOther = reopened.ReadSnapshot("other")!;
         var expected = new RunRecoverySnapshot("c", "r", 0, stopping ? RunStatus.Stopping : RunStatus.Active);
-        Assert.False(reopened.RecoverOrphan(new RunRecoverySnapshot("c", "r", 1, expected.Status), 20));
-        Assert.False(reopened.RecoverOrphan(new RunRecoverySnapshot("c", "missing", 0, expected.Status), 20));
-        Assert.False(reopened.RecoverOrphan(new RunRecoverySnapshot("c", "r", 0, stopping ? RunStatus.Active : RunStatus.Stopping), 20));
-        Assert.True(reopened.RecoverOrphan(expected, 20));
-        Assert.False(reopened.RecoverOrphan(expected, 30));
+        Assert.False(reopened.Recovery.RecoverOrphan(new RunRecoverySnapshot("c", "r", 1, expected.Status), 20));
+        Assert.False(reopened.Recovery.RecoverOrphan(new RunRecoverySnapshot("c", "missing", 0, expected.Status), 20));
+        Assert.False(reopened.Recovery.RecoverOrphan(new RunRecoverySnapshot("c", "r", 0, stopping ? RunStatus.Active : RunStatus.Stopping), 20));
+        Assert.True(reopened.Recovery.RecoverOrphan(expected, 20));
+        Assert.False(reopened.Recovery.RecoverOrphan(expected, 30));
         var after = reopened.ReadSnapshot("c")!;
         var recovered = after.Runs.Single(r => r.Id == "r");
         Assert.Equal(RunStatus.Stopped, recovered.Status);
@@ -214,7 +214,7 @@ public sealed class SqliteStorageSettlementTests
             [new StoredCheckpoint("missing", StoredMessageStatus.Success, JsonObjectPayload.Empty)], 20, true));
         using (var raw = SqliteStorageSchemaTests.Open(path))
             SqliteStorageSchemaTests.Sql(raw, "CREATE TRIGGER fail_recover BEFORE UPDATE OF status ON runs WHEN NEW.status=3 BEGIN SELECT RAISE(ABORT,'injected'); END");
-        Assert.Throws<SqliteException>(() => store.RecoverOrphan(new RunRecoverySnapshot("c", "r", 0, RunStatus.Active), 20));
+        Assert.Throws<SqliteException>(() => store.Recovery.RecoverOrphan(new RunRecoverySnapshot("c", "r", 0, RunStatus.Active), 20));
         Assert.Equal(RunStatus.Active, store.FindRun("c", "r")!.Status);
         Assert.Equal(StoredMessageStatus.Sending, store.ReadSnapshot("c")!.Messages[1].Status);
         using (var raw = SqliteStorageSchemaTests.Open(path)) SqliteStorageSchemaTests.Sql(raw, "DROP TRIGGER fail_recover");

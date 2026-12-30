@@ -83,50 +83,19 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         Branches = new BranchCommands(this);
         Compaction = new(Store, Host, generation, (config, id) => ResolveInstructions(config, id),
             Tools, CompactInputCapacity, ReadContextOptions, CompactConfiguration);
-        // Nothing in this process owns a run yet, so every durable live row belongs to a
-        // process that is gone. Settle them before automation or the UI can read them.
-        RecoverOrphanedRuns();
         InitializeAutomation(clock);
         Backups = new DesktopBackupScheduler(Settings, ExportArchiveAsync, clock);
         InitializeAccounts(clock);
     }
 
-    private void RecoverOrphanedRuns()
-    {
-        long at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        foreach (var conversationId in Store.ReadGeneratingConversations())
-        {
-            if (Store.ReadSnapshot(conversationId) is not { } snapshot) continue;
-            foreach (var run in snapshot.Runs.Where(run => run.IsLive))
-                Store.RecoverOrphan(new RunRecoverySnapshot(conversationId, run.Id, run.CurrentPass, run.Status), at);
-        }
-    }
-
     public async Task<DurableGraphSnapshot?> OpenAsync(string conversationId, CancellationToken token = default)
     {
-        var session = Host.OpenConversation(conversationId);
-        var snapshot = Store.ReadSnapshot(conversationId);
-        if (snapshot is null) return null;
-        if (await session.ReadStateAsync().ConfigureAwait(false) is RunState.Idle)
-        {
-            foreach (var run in snapshot.Runs.Where(r => r.IsLive))
-                await session.RecoverAsync(new RunRecoverySnapshot(conversationId, run.Id, run.CurrentPass, run.Status), token).ConfigureAwait(false);
-        }
-        if (SqliteConversationStore.AgentParent(snapshot.Conversation) is { } parent)
-            session.OnSettled = _ => QueueAgentDelivery(parent);
-        else if (SubagentsEnabled)
-        {
-            foreach (var child in Store.ReadAgents(conversationId))
-            {
-                var childSession = Host.OpenConversation(child.Id);
-                childSession.OnSettled = _ => QueueAgentDelivery(conversationId);
-                if (await childSession.ReadStateAsync().ConfigureAwait(false) is RunState.Idle && Store.ReadSnapshot(child.Id) is { } graph)
-                    foreach (var live in graph.Runs.Where(r => r.IsLive))
-                        await childSession.RecoverAsync(new RunRecoverySnapshot(child.Id, live.Id, live.CurrentPass, live.Status), token).ConfigureAwait(false);
-            }
-            await DeliverAgentResultsAsync(conversationId).ConfigureAwait(false);
-        }
-        return Store.ReadSnapshot(conversationId);
+        await Host.RecoverOpenedFamilyAsync(conversationId, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        var graph = Store.ReadSnapshot(conversationId);
+        if (SqliteConversationStore.AgentParent(graph?.Conversation) is { } parent)
+            Host.OpenConversation(conversationId).OnSettled = _ => QueueAgentDelivery(parent);
+        return graph;
     }
 
     internal PreparedGuidance PrepareBranchInput(DirectSendRequest request, OpenAiChatConfiguration configuration) =>

@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Agora.Runtime;
 
 namespace Agora.Storage;
@@ -67,7 +66,7 @@ public sealed partial class SqliteConversationStore
             {
                 if (status != RunStatus.Stopped && IsInFlight(row.Status))
                     throw new InvalidOperationException("Natural finalization left an in-flight model row.");
-                var payload = StopIncompleteTools(row.Payload);
+                var payload = ConversationRecovery.StopIncompleteTools(row.Payload);
                 Execute(transaction, "UPDATE messages SET status=$status,payload=$payload WHERE id=$id",
                     ("$status", (int)(IsInFlight(row.Status) ? StoredMessageStatus.Stopped : row.Status)),
                     ("$payload", payload.Json), ("$id", row.Id));
@@ -84,58 +83,7 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    // Caller must first prove that this explicitly selected conversation has no process owner.
-    public bool RecoverOrphan(RunRecoverySnapshot expected, long at)
-    {
-        ArgumentNullException.ThrowIfNull(expected);
-        lock (gate)
-        {
-            using var transaction = connection.BeginTransaction();
-            var runs = ReadRuns(transaction, expected.ConversationId);
-            var run = runs.SingleOrDefault(r => r.Id == expected.RunId);
-            if (run is null || !run.IsLive || run.Status != expected.Status || run.CurrentPass != expected.Pass) return false;
-            foreach (var row in ReadRunMessages(transaction, run))
-            {
-                var payload = row.Role == StoredMessageRole.Model ? StopIncompleteTools(row.Payload) : row.Payload;
-                var recoveredStatus = row.Role == StoredMessageRole.Model && IsInFlight(row.Status) ? StoredMessageStatus.Stopped : row.Status;
-                if (payload != row.Payload || recoveredStatus != row.Status)
-                    Execute(transaction, "UPDATE messages SET status=$status,payload=$payload WHERE id=$id",
-                        ("$status", (int)recoveredStatus), ("$payload", payload.Json), ("$id", row.Id));
-            }
-            Execute(transaction, """
-                UPDATE runs SET status=3,active_slot=NULL,ended_at=$at,end_reason=2,checkpoint_at=max(checkpoint_at,$at)
-                WHERE id=$id AND conversation_id=$c AND current_pass=$pass AND active_slot=1
-                """, ("$at", at), ("$id", run.Id), ("$c", run.ConversationId), ("$pass", run.CurrentPass));
-            foreach (var edge in ReadSelections(transaction, "run_selections", run.ConversationId))
-                if (!runs.Any(r => r.Id == edge.ChildId && r.ParentRunId == edge.ParentId))
-                    Execute(transaction, "DELETE FROM run_selections WHERE conversation_id=$c AND parent_id IS $parent",
-                        ("$c", run.ConversationId), ("$parent", edge.ParentId));
-            Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$c", ("$at", at), ("$c", run.ConversationId));
-            var interrupted = ReadRunMessages(transaction, run);
-            if (!interrupted.Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal)))
-                RecordAgentCompletion(transaction, expected.ConversationId, RunStatus.Failed, interrupted, at);
-            CommitChange(transaction, expected.ConversationId);
-            return true;
-        }
-    }
-
     private static bool PatchMatches(JsonObjectPayload current, JsonObjectPayload patch) =>
         patch.Element.EnumerateObject().All(field => current.Element.TryGetProperty(field.Name, out var value) &&
             System.Text.Json.JsonElement.DeepEquals(value, field.Value));
-
-    private static JsonObjectPayload StopIncompleteTools(JsonObjectPayload payload)
-    {
-        var root = JsonNode.Parse(payload.Json)!.AsObject();
-        if (root["segments"] is not JsonArray segments) return payload;
-        bool changed = false;
-        foreach (var segment in segments.OfType<JsonObject>())
-        {
-            if (segment["type"]?.ToString() != "tool") continue;
-            var state = segment["toolState"]?.ToString();
-            if (state is "succeeded" or "empty" or "failed" or "stopped" or "background_running") continue;
-            segment["toolState"] = "stopped";
-            changed = true;
-        }
-        return changed ? new JsonObjectPayload(root.ToJsonString()) : payload;
-    }
 }
