@@ -9,20 +9,20 @@ public sealed record SystemPromptChoice(string Id, string Title, string Content)
 
 public sealed partial class DesktopRuntime
 {
-    private readonly ConcurrentDictionary<string, string> draftSystemPrompts = new(StringComparer.Ordinal);
+    private SystemPromptCatalog Prompts => new(Settings);
+    public IReadOnlyList<SystemPromptChoice> ReadSystemPrompts() => Prompts.ReadSystemPrompts();
+    public JsonObjectPayload ReadSystemPromptDefinition(string id) => Prompts.ReadSystemPromptDefinition(id);
+    public void InitializeDefaultSystemPrompt() => Prompts.InitializeDefaultSystemPrompt();
+    public void SetDefaultSystemPrompt(string id) => Prompts.SetDefaultSystemPrompt(id);
+    public void SaveSystemPromptDefinition(JsonObjectPayload definition, JsonObjectPayload? expected = null) =>
+        Prompts.SaveSystemPromptDefinition(definition, expected);
+    public void DeleteSystemPrompt(string id, JsonObjectPayload expected) => Prompts.DeleteSystemPrompt(id, expected);
 
-    public IReadOnlyList<SystemPromptChoice> ReadSystemPrompts()
-    {
-        var settings = Settings.Read().Element;
-        if (!settings.TryGetProperty("systemPrompts", out var items)) return [];
-        if (items.ValueKind != JsonValueKind.Array) throw new InvalidDataException("System prompt catalog is invalid.");
-        var result = items.EnumerateArray().Select(item => new SystemPromptChoice(
-            item.GetProperty("id").GetString()!, item.GetProperty("title").GetString()!,
-            item.TryGetProperty("content", out var content) ? content.GetString() ?? "" : "")).ToArray();
-        if (result.Any(item => string.IsNullOrWhiteSpace(item.Id)) || result.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != result.Length)
-            throw new InvalidDataException("System prompt identities are invalid.");
-        return result;
-    }
+    public static JsonObjectPayload CreateSystemPromptDraft(JsonObjectPayload? source = null, bool duplicate = false,
+        bool builtIn = false, string? language = null) =>
+        SystemPromptCatalog.CreateSystemPromptDraft(source, duplicate, builtIn, language);
+
+    private readonly ConcurrentDictionary<string, string> draftSystemPrompts = new(StringComparer.Ordinal);
 
     public string? ReadConversationSystemPromptId(string conversationId)
     {

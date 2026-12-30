@@ -37,19 +37,3 @@ internal sealed record ComposerAttachmentTarget(string Owner, long Epoch, string
         return changed ? result : null;
     }
 }
-
-public sealed partial class DesktopRuntime
-{
-    private ComposerAttachmentTarget AttachmentTarget(string owner, string id) =>
-        new(owner, Store.CaptureDraftEpoch(owner), id);
-
-    public void RetryComposerImage(string owner, string id) => Imports.Retry(AttachmentTarget(owner, id));
-
-    public void RemoveComposerImage(string owner, string id) => Imports.Remove(AttachmentTarget(owner, id));
-
-    public void SelectComposerPdfPages(string owner, string id, IReadOnlyList<int> pages) =>
-        Imports.SelectPdf(AttachmentTarget(owner, id), pages);
-
-    public Task SelectComposerVideoFramesAsync(string owner, string id, int frameCount, long intervalMs, CancellationToken token = default) =>
-        Imports.SelectVideoAsync(AttachmentTarget(owner, id), frameCount, intervalMs, token);
-}

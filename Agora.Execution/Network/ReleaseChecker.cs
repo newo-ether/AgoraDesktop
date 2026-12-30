@@ -1,13 +1,15 @@
+using Agora.Storage;
 using System.Text.Json;
 
 namespace Agora.Execution;
 
 public sealed record DesktopUpdateInfo(string Version, string Url, string Body);
 
-public sealed partial class DesktopRuntime
+internal sealed class ReleaseChecker(DesktopSettingsStore settings, HttpClient http)
 {
     // Keep the desktop timestamp and explicit preference local to this installation.
-    public bool DesktopAutoUpdate => ReadSwitch("desktopAutoUpdateCheck", true);
+    public bool DesktopAutoUpdate => !settings.Read().Element.TryGetProperty("desktopAutoUpdateCheck", out var value) ||
+        value.GetBoolean();
     private int checkingRelease;
 
     // Android util/UpdateChecker.compareVersions: compare dot-separated numeric segments;
@@ -44,10 +46,10 @@ public sealed partial class DesktopRuntime
         {
             if (!DesktopAutoUpdate) return null;
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var root = Settings.Read().Element;
+            var root = settings.Read().Element;
             if (root.TryGetProperty("desktopLastUpdateCheck", out var last) && last.TryGetInt64(out long seconds)
                 && now - seconds is >= 0 and < 86400) return null;
-            Settings.Update(value => value["desktopLastUpdateCheck"] = now);
+            settings.Update(value => value["desktopLastUpdateCheck"] = now);
             return await RequestLatestReleaseAsync(currentVersion, token).ConfigureAwait(false);
         }
         finally { Volatile.Write(ref checkingRelease, 0); }

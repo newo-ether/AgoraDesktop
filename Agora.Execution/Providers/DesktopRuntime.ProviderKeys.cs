@@ -9,6 +9,8 @@ public sealed record DesktopProviderKeyEntry(string Id, string Name, string Secr
 
 public sealed partial class DesktopRuntime
 {
+    internal IRecordProtection LocalProtection => ExecutionPlatform.Current.Protection(vault is ISystemProviderKeyVault);
+
     private readonly ProviderKeyStore providerKeys;
     private IProviderKeyVault vault => providerKeys.Vault;
 

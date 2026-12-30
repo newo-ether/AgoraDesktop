@@ -51,6 +51,51 @@ internal sealed record FiloModelOptions(string[] Efforts, string? Effort, string
 
 public sealed partial class DesktopRuntime
 {
+    private FiloComposer.Values ComposerDefaults() => ComposerValuesFor(new());
+
+    private FiloComposer.Values ComposerValuesFor(JsonObject settings, DesktopModelReference? model = null) => new(
+        ReadGenerationDefaults(model),
+        ShellEnabled ? ChatSwitch(settings, "shellEnabled") : null,
+        WebSearchEnabled ? ChatSwitch(settings, "webSearchEnabled") : null,
+        ChatSwitch(settings, "codeExecutionEnabled"), ChatSwitch(settings, "googleSearchEnabled"),
+        ChatSwitch(settings, "openAiWebSearchEnabled"));
+
+    // Read the tier, reasoning level and every other control from one conversation snapshot.
+    internal (FiloModelOptions Options, object? Composer) FiloControls(
+        OpenAiChatConfiguration? config, StoredConversation chat, bool includeComposer)
+    {
+        var settings = chat.Payload.Element.TryGetProperty("conversationSettings", out var raw) &&
+            raw.ValueKind == JsonValueKind.Object ? JsonNode.Parse(raw.GetRawText())!.AsObject() : new JsonObject();
+        var thinking = ChatThinking(settings);
+        var composer = includeComposer && config != null
+            ? FiloComposer.Project(config, thinking, settings, ComposerValuesFor(settings, ContextModel(config)),
+                chat.Payload.Element.TryGetProperty("systemPromptId", out var prompt) ? prompt.GetString() : null) : null;
+        return (FiloModelOptions.Read(config, thinking), composer);
+    }
+
+    // Generating the catalog builds native definitions and prices each one. Do this only
+    // for an explicit Tools sheet read, outside the streaming projection and model list.
+    internal object FiloTools(string? id, OpenAiChatConfiguration config)
+    {
+        var groups = ChatTools(id ?? Guid.NewGuid().ToString("N"), config);
+        return new
+        {
+            model = config.Model,
+            toolSetTokens = ModelTokenCosts.For("provider:" + config.ApiModel).ToolSetOverhead,
+            groups = groups.Select(group => new
+            {
+                group.Id, group.Unavailable, group.CatalogEnabled,
+                tools = group.Tools.Select(tool => new { tool.Name, tool.Description, tool.Tokens })
+            })
+        };
+    }
+
+    internal FiloControlChanges FiloControlPatch(string id, OpenAiChatConfiguration config, JsonElement command,
+        bool draft, JsonObject? expectedSettings = null) =>
+        new FiloComposerPatch(ChatThinking, prompt => !BlockedPrompts.Contains(prompt) &&
+            ReadSystemPrompts().Any(p => p.Id == prompt), () => WebSearchEnabled,
+            () => ShellEnabled, () => ChatTools(id, config)).Parse(config, command, draft, expectedSettings);
+
     internal object FiloModels() =>
         ReadChatProjection(null, true, (snapshot, catalog) =>
         {
@@ -70,7 +115,7 @@ public sealed partial class DesktopRuntime
                         id = t, name = t == "ultrafast" ? "Ultra Fast" : char.ToUpperInvariant(t[0]) + t[1..], description = ""
                     }),
                     defaultServiceTier = controls.Tier,
-                    composer = config == null ? null : FiloComposer(config, defaults, null, composerDefaults with
+                    composer = config == null ? null : FiloComposer.Project(config, defaults, null, composerDefaults with
                     {
                         Defaults = composerDefaults.Defaults with
                         {

@@ -5,119 +5,60 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+public sealed partial class DesktopRuntime : ITaskWorkspace
 {
-    private Lazy<HashSet<string>> legacyTasks = null!;
-    private static string? StoredTask(StoredConversation chat) =>
-        chat.Payload.Element.TryGetProperty("taskId", out var id) && id.ValueKind == System.Text.Json.JsonValueKind.String
-            ? id.GetString() : null;
+    public bool AutomationToolsEnabled => ReadSwitch("automationToolsEnabled", false);
 
-    // Older runs only carried their ownership in automation history.
-    public string? TaskSource(StoredConversation chat)
-    {
-        if (StoredTask(chat) is { } owner) return owner;
-        if (!legacyTasks.Value.Contains(chat.Id)) return null;
-        return Automation.History.FirstOrDefault(h => h.Kind == "task" && h.ConversationId == chat.Id)?.SourceId ?? "";
-    }
+    private IEnumerable<AgentTool> AutomationTools(string conversation, OpenAiChatConfiguration configuration) =>
+        new AutomationToolCatalog(Automation, automationClock, () => AutomationToolsEnabled,
+            () => RegisterAutomationProvider(configuration),
+            (interval, max, prompt, offered) => StartLoop(conversation, interval, max, prompt, offered, configuration),
+            () => StopLoop(conversation)).Definitions(conversation, configuration.Model);
 
-    private IEnumerable<string> TaskChats() => Automation.History.Where(h => h.Kind == "task").Select(h => h.ConversationId);
+    string? ITaskWorkspace.ActivePromptId => Settings.ReadActivePromptId();
 
-    // Both header and full-graph reads exclude sync-hidden rows in SQLite.
-    // Direct access keeps drafts and child sessions, but never automation work.
-    internal bool IsChat(StoredConversation chat) => IsChat(chat, TaskChats());
+    bool ITaskWorkspace.CanRunTask(string model) =>
+        ReadChatModels(model).Configuration is { } config && (model.Length == 0 || config.Model == model);
 
-    private bool IsChat(StoredConversation chat, IEnumerable<string> tasks) =>
-        StoredTask(chat) == null && !legacyTasks.Value.Contains(chat.Id) && !tasks.Contains(chat.Id);
-
-    internal IReadOnlyList<RemoteSessionHead> ReadRemoteSessions(CancellationToken token,
-        RemoteCatalogFilter? page = null, IReadOnlySet<string>? ids = null)
-    {
-        var excluded = TaskChats().Concat(legacyTasks.Value).ToHashSet();
-        return Store.ReadRemoteSessions(excluded, token, page, ids);
-    }
-
-    public IReadOnlyList<StoredConversation> ReadChatCatalog(bool creationOrder = false, bool requireContent = false,
-        int? limit = null)
-    {
-        if (limit is { } count)
-        {
-            var excluded = TaskChats().Concat(legacyTasks.Value).ToHashSet();
-            return Store.ReadConversations(creationOrder, requireContent, new ChatCatalogPage(count, excluded));
-        }
-        var chats = Store.ReadConversations(creationOrder, requireContent);
-        var tasks = TaskChats().ToHashSet();
-        return chats.Where(chat => IsChat(chat, tasks)).ToArray();
-    }
+    Task<IReadOnlyDictionary<string, (StoredConversation Conversation, string Preview)>> ITaskWorkspace.ReadTaskPreviewsAsync(
+        AutomationHistory[] history) => Task.Run(() => Store.ReadTaskPreviews(history.Select(entry => entry.ConversationId)));
 
     public AutomationStore Automation { get; private set; } = null!;
     private readonly object automationGate = new();
-    private readonly Dictionary<string, Task> automationRuns = new(StringComparer.Ordinal);
-    private readonly CancellationTokenSource automationStop = new();
-    private Task automationPump = Task.CompletedTask;
+    private AutomationChatCatalog chatCatalog = null!;
+    private AutomationScheduler scheduler = null!;
     private TimeProvider automationClock = TimeProvider.System;
-    public string? AutomationError { get; private set; }
-    public event Action<AutomationFailure>? AutomationFailed;
-    private readonly object failureGate = new();
-    private readonly Dictionary<string, AutomationFailure> pendingFailures = new(StringComparer.Ordinal);
-
-    private void ReportAutomationFailure(string key, Exception error)
-    {
-        if (automationStop.IsCancellationRequested && error is OperationCanceledException) return;
-        var now = automationClock.GetUtcNow();
-        var failure = new AutomationFailure(key, error.GetType().Name, now);
-        bool notify;
-        lock (failureGate)
-        {
-            AutomationError = failure.Code;
-            if (pendingFailures.TryGetValue(key, out var pending) && pending.Code == failure.Code) return;
-            try { notify = Automation.RecordFailure(failure); }
-            catch (Exception)
-            {
-                // A failed storage operation may make its own diagnostic temporarily
-                // unwritable. Retry on the next tick even if that tick has no work.
-                pendingFailures[key] = failure;
-                notify = true;
-            }
-        }
-        if (notify)
-        {
-            try { AutomationFailed?.Invoke(failure); }
-            catch (Exception) { /* A detached observer cannot interrupt scheduling. */ }
-        }
-    }
-
-    private void FlushAutomationFailures()
-    {
-        lock (failureGate)
-        {
-            if (pendingFailures.Count == 0) return;
-            foreach (var failure in pendingFailures.Values.ToArray())
-            {
-                try { Automation.RecordFailure(failure); }
-                catch (Exception) { return; }
-                pendingFailures.Remove(failure.Key);
-            }
-        }
-    }
 
     private void InitializeAutomation(TimeProvider? clock)
     {
         automationClock = clock ?? TimeProvider.System;
         Automation = new AutomationStore(Paths.Root, Store, () => new TaskProviderMap(ProviderRoot()));
-        legacyTasks = new Lazy<HashSet<string>>(Store.LegacyTaskChats);
+        chatCatalog = new(Store, Automation);
         Automation.ReconcileStartup(automationClock.GetUtcNow());
-        automationPump = Task.Run(async () =>
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-            try
-            {
-                while (await timer.WaitForNextTickAsync(automationStop.Token).ConfigureAwait(false))
-                    try { await TickAutomationAsync().ConfigureAwait(false); }
-                    catch (Exception error) { ReportAutomationFailure("scheduler", error); }
-            }
-            catch (OperationCanceledException) when (automationStop.IsCancellationRequested) { }
-        });
+        scheduler = new(Automation, automationGate, automationClock,
+            (task, now) => BeginTaskAsync(task, false, now), BeginLoopAsync);
+        scheduler.Start();
     }
+
+    public string? TaskSource(StoredConversation chat) => chatCatalog.TaskSource(chat);
+    internal bool IsChat(StoredConversation chat) => chatCatalog.IsChat(chat);
+    internal IReadOnlyList<RemoteSessionHead> ReadRemoteSessions(CancellationToken token,
+        RemoteCatalogFilter? page = null, IReadOnlySet<string>? ids = null) =>
+        chatCatalog.ReadRemoteSessions(token, page, ids);
+
+    public IReadOnlyList<StoredConversation> ReadChatCatalog(bool creationOrder = false, bool requireContent = false,
+        int? limit = null) => chatCatalog.ReadChatCatalog(creationOrder, requireContent, limit);
+
+    public string? AutomationError => scheduler.AutomationError;
+    public event Action<AutomationFailure>? AutomationFailed
+    {
+        add => scheduler.AutomationFailed += value;
+        remove => scheduler.AutomationFailed -= value;
+    }
+
+    internal Task TickAutomationAsync() => scheduler.TickAutomationAsync();
+    private Task StopAutomationPumpAsync() => scheduler.StopAutomationPumpAsync();
+    private Task AwaitAutomationAsync() => scheduler.AwaitAutomationAsync();
 
     // Only an explicitly supplied session configuration may authorize a scheduled Provider call.
     public void RegisterAutomationProvider(OpenAiChatConfiguration configuration)
@@ -164,46 +105,6 @@ public sealed partial class DesktopRuntime
         LoopChanged?.Invoke(conversationId);
     }
 
-    internal async Task TickAutomationAsync()
-    {
-        if (automationStop.IsCancellationRequested) return;
-        FlushAutomationFailures();
-        var now = automationClock.GetUtcNow();
-        foreach (var task in Automation.Tasks.Where(value => value.Enabled && value.NextFireAt <= now))
-            await LaunchAutomationAsync("task:" + task.Id, () => BeginTaskAsync(task, false, now)).ConfigureAwait(false);
-        foreach (var loop in Automation.Loops.Where(value => value.Active && value.NextFireAt <= now))
-            await LaunchAutomationAsync("loop:" + loop.ConversationId, () => BeginLoopAsync(loop, now)).ConfigureAwait(false);
-    }
-
-    private async Task LaunchAutomationAsync(string key, Func<Task<Task?>> begin, bool manual = false)
-    {
-        TaskCompletionSource reserved;
-        lock (automationGate)
-        {
-            if (automationStop.IsCancellationRequested || automationRuns.ContainsKey(key) || automationRuns.Count >= 2) return;
-            reserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            automationRuns.Add(key, reserved.Task);
-        }
-        try
-        {
-            var pending = await begin().ConfigureAwait(false);
-            _ = CompleteAsync(pending);
-        }
-        catch (Exception error)
-        {
-            lock (automationGate) automationRuns.Remove(key);
-            reserved.TrySetResult();
-            ReportAutomationFailure(key, error);
-            if (manual) throw;
-        }
-        async Task CompleteAsync(Task? pending)
-        {
-            try { if (pending is not null) await pending.ConfigureAwait(false); }
-            catch (Exception error) { ReportAutomationFailure(key, error); }
-            finally { lock (automationGate) automationRuns.Remove(key); reserved.TrySetResult(); }
-        }
-    }
-
     public async Task<string?> RunTaskNowAsync(string taskId) =>
         await RunTaskNowAsync(Automation.Tasks.Single(value => value.Id == taskId)).ConfigureAwait(false);
 
@@ -212,7 +113,7 @@ public sealed partial class DesktopRuntime
     public async Task<string?> RunTaskNowAsync(ScheduledAgentTask task)
     {
         string? conversation = null;
-        await LaunchAutomationAsync("task:" + task.Id, async () =>
+        await scheduler.LaunchAutomationAsync("task:" + task.Id, async () =>
         {
             var pending = await BeginTaskAsync(task, true, automationClock.GetUtcNow(), id => conversation = id).ConfigureAwait(false);
             return pending;
@@ -250,7 +151,7 @@ public sealed partial class DesktopRuntime
                 ? ResolveInstructions(selected)
                 : ResolveInstructions(selected, conversation, task.SystemPromptId);
             var run = await generation.SendAsync(Host.OpenConversation(conversation), request, instructions,
-                automationStop.Token, BuildTools(conversation, selected, automation: true)).ConfigureAwait(false);
+                scheduler.Token, BuildTools(conversation, selected, automation: true)).ConfigureAwait(false);
             return ObserveAutomationAsync("task", task.Id, conversation, run);
         }
         catch (Exception error)
@@ -284,7 +185,7 @@ public sealed partial class DesktopRuntime
                 LoopChanged?.Invoke(loop.ConversationId);
                 var request = BuildAutomationRequest(loop.ConversationId, loop.Prompt, configuration, "loop");
                 var run = session.StartAutomation(request, context => generation.ExecuteAutomationAsync(context,
-                    ResolveInstructions(configuration, loop.ConversationId), BuildTools(loop.ConversationId, configuration, automation: true)), automationStop.Token);
+                    ResolveInstructions(configuration, loop.ConversationId), BuildTools(loop.ConversationId, configuration, automation: true)), scheduler.Token);
                 return ObserveAutomationAsync("loop", loop.ConversationId, loop.ConversationId, run, claimed);
             }
             catch (Exception error)
@@ -320,23 +221,9 @@ public sealed partial class DesktopRuntime
         }
         catch (Exception error)
         {
-            ReportAutomationFailure(kind + ":" + source, error);
+            scheduler.ReportAutomationFailure(kind + ":" + source, error);
             Automation.Finish(kind, source, conversation, "failed", run?.Identity.RunId, error.GetType().Name, automationClock.GetUtcNow(), claimed);
         }
         finally { if (kind == "loop") LoopChanged?.Invoke(conversation); }
-    }
-
-    private async Task StopAutomationPumpAsync()
-    {
-        await automationStop.CancelAsync().ConfigureAwait(false);
-        await automationPump.ConfigureAwait(false);
-    }
-    private async Task AwaitAutomationAsync()
-    {
-        Task[] pending;
-        lock (automationGate) pending = automationRuns.Values.ToArray();
-        await Task.WhenAll(pending).ConfigureAwait(false);
-        FlushAutomationFailures();
-        automationStop.Dispose();
     }
 }

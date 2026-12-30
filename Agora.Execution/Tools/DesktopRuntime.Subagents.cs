@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Runtime;
+using static Agora.Execution.StoredToolPayload;
 using Agora.Storage;
 
 namespace Agora.Execution;
@@ -10,7 +11,6 @@ public sealed record SubagentSummary(string Id, string Title, string? ModelId, s
 
 public sealed partial class DesktopRuntime
 {
-    private sealed record AgentResult(string Id, string Status, string Text, string? ErrorText = null, string? ErrorCode = null);
     public event Action<string>? AgentActivityChanged
     {
         add => Host.AgentSlots!.Changed += value;
@@ -27,65 +27,16 @@ public sealed partial class DesktopRuntime
     public Task DeleteConversationTreeAsync(StoredConversation expected) =>
         DeleteTreeAsync(expected, null);
 
-    internal async Task DeleteTreeAsync(StoredConversation expected, BranchDeletion? branch)
-    {
-        var parent = Host.OpenConversation(expected.Id);
-        await parent.ReserveGraphMaintenanceAsync().ConfigureAwait(false);
-        var reserved = new List<ConversationRuntime>();
-        bool deleted = false;
-        try
-        {
-            if (Store.ReadChatHeader(expected.Id) != expected || SqliteConversationStore.AgentParent(expected) != null)
-                throw new InvalidOperationException("The conversation changed. Refresh before deleting.");
-            if (branch != null && branch.Target.ConversationId != expected.Id)
-                throw new InvalidOperationException("Deletion target belongs to another conversation.");
-            branch?.CheckScope(Store);
-            var children = Store.ReadAgents(expected.Id);
-            var pending = new List<Task>();
-            foreach (var child in children)
-            {
-                var session = Host.OpenConversation(child.Id);
-                var completion = await session.ReserveChildDeletionAsync(expected.Id).ConfigureAwait(false);
-                reserved.Add(session);
-                if (completion != null) pending.Add(completion);
-            }
-            foreach (var id in children.Select(c => c.Id).Append(expected.Id))
-                if (Automation.Loops.Any(l => l.ConversationId == id && l.Active)) StopLoop(id);
-            await Task.WhenAll(pending).ConfigureAwait(false);
-            deleted = await Task.Run(() => branch == null
-                ? Store.DeleteConversation(expected, localOnly: true)
-                : branch.Commit(Store)).ConfigureAwait(false);
-            if (!deleted) throw new InvalidOperationException("Conversation already deleted.");
-        }
-        finally
-        {
-            try { await Task.WhenAll(reserved.Select(c => c.EndChildDeletionAsync(deleted))).ConfigureAwait(false); }
-            finally
-            {
-                if (deleted) await FinishDeletionAsync([.. reserved, parent]).ConfigureAwait(false);
-                else await parent.ReleaseGraphMaintenanceAsync().ConfigureAwait(false);
-            }
-        }
-    }
+    private ConversationTreeDeletion TreeDeletion => new(Host, Store, Automation, StopLoop, ForgetDraft);
 
-    private async Task FinishDeletionAsync(ConversationRuntime[] sessions)
+    internal Task DeleteTreeAsync(StoredConversation expected, BranchDeletion? branch) =>
+        TreeDeletion.DeleteTreeAsync(expected, branch);
+
+    private void ForgetDraft(string id)
     {
-        try
-        {
-            foreach (var session in sessions)
-            {
-                string id = session.ConversationId;
-                draftGenerationParameters.TryRemove(id, out _);
-                draftControls.TryRemove(id, out _);
-                draftSystemPrompts.TryRemove(id, out _);
-            }
-            await Task.Run(() =>
-            {
-                foreach (var session in sessions)
-                    Automation.RemoveTaskHistoryForConversation(session.ConversationId);
-            }).ConfigureAwait(false);
-        }
-        finally { await Host.RetireDeletedAsync(sessions).ConfigureAwait(false); }
+        GenerationDrafts.Forget(id);
+        draftControls.TryRemove(id, out _);
+        draftSystemPrompts.TryRemove(id, out _);
     }
 
     AgentLimitSettings IAgentSettings.Limits => new(Settings, Host.AgentSlots!);
@@ -106,21 +57,8 @@ public sealed partial class DesktopRuntime
         return ReadChatModels(null).Choices.Select(m => m.Reference.Prefixed).Where(selected.Contains).Distinct().ToArray();
     }
 
-    private static AgentResult? CompletionOf(StoredConversation chat)
-    {
-        if (Field(chat, "subagentResultJson") is not { } raw) return null;
-        try { return JsonSerializer.Deserialize<AgentResult>(raw, ToolJson); }
-        catch (JsonException) { return null; }
-    }
-
     public static SubagentSummary[] AgentSummaries(string parent, IEnumerable<StoredConversation> conversations,
-        IReadOnlySet<string> running) => conversations.Where(c => SqliteConversationStore.AgentParent(c) == parent)
-        .Select(chat =>
-        {
-            var status = running.Contains(chat.Id) ? "running" : Field(chat, "subagentResultStatus") ?? "idle";
-            var result = status == "failed" ? CompletionOf(chat) : null;
-            return new SubagentSummary(chat.Id, chat.Title, chat.ModelId, parent, status, result?.ErrorText, result?.ErrorCode);
-        }).ToArray();
+        IReadOnlySet<string> running) => SubagentResults.AgentSummaries(parent, conversations, running);
 
     // Android WebUiSubagents.forwardSubagents: a child conversation lists its siblings under the
     // parent it belongs to, and a top-level conversation lists its own children.
@@ -190,7 +128,7 @@ public sealed partial class DesktopRuntime
                 return await Authorized(() =>
                 {
                     var busy = ReadGeneratingConversations();
-                    var results = PendingResults(selected.Select(c => Child(c.Id)), busy);
+                    var results = SubagentResults.PendingResults(selected.Select(c => Child(c.Id)), busy);
                     return Json(new { subagent_receipts = results.ToDictionary(pair => pair.Key, pair => pair.Value.Id),
                         results = results.Select(pair => new { agent_id = pair.Key, pair.Value.Status, pair.Value.Text,
                             error = pair.Value.ErrorText, error_code = pair.Value.ErrorCode }) });
@@ -222,7 +160,7 @@ public sealed partial class DesktopRuntime
                     return true;
                 }, ct);
                 if (!removed) return new("The subagent no longer exists.", true);
-                await FinishDeletionAsync([deletingAgent]).ConfigureAwait(false);
+                await TreeDeletion.FinishDeletionAsync([deletingAgent]).ConfigureAwait(false);
                 return new("Subagent deleted");
             }
 
@@ -274,15 +212,6 @@ public sealed partial class DesktopRuntime
         }
     }
 
-    private static Dictionary<string, AgentResult> PendingResults(IEnumerable<StoredConversation> children, IReadOnlySet<string> busy)
-    {
-        var results = new Dictionary<string, AgentResult>();
-        foreach (var child in children)
-            if (!busy.Contains(child.Id) && CompletionOf(child) is { } result && result.Id == Field(child, "subagentResultId")
-                && result.Id != Field(child, "subagentDeliveredResultId")) results[child.Id] = result;
-        return results;
-    }
-
     private string? EnqueueAgentInput(ConversationRuntime session, OpenAiChatConfiguration selected, JsonObjectPayload input,
         string? child = null, string? result = null)
     {
@@ -316,21 +245,13 @@ public sealed partial class DesktopRuntime
                 if (Volatile.Read(ref exiting) != 0 || !SubagentsEnabled ||
                     DisabledGroups(ChatSettings(parent)).Contains("subagent") || Store.ReadChatHeader(parent) is not { } chat ||
                     SqliteConversationStore.AgentParent(chat) != null) return false;
-                var results = PendingResults(Store.ReadAgents(parent), ReadGeneratingConversations());
+                var results = SubagentResults.PendingResults(Store.ReadAgents(parent), ReadGeneratingConversations());
                 if (results.Count == 0 || chat.ModelId == null || ReadChatModels(chat.ModelId).Configuration is not { } config) return false;
                 var added = false;
                 foreach (var (child, result) in results)
                 {
-                    var text = "Subagent results:\n" + JsonSerializer.Serialize(new
-                        { agent_id = child, result.Status, result.Text, error = result.ErrorText, error_code = result.ErrorCode }, ToolJson);
                     var title = Store.ReadChatHeader(child)?.Title ?? child;
-                    // Android SubagentCompletionQueueDelivery: the snapshot rides on the exact
-                    // completion receipt so the bubble never reads a status authority.
-                    var source = MessageSource.Encode(new MessageSource(MessageSource.SubagentKind,
-                        SubagentResults: new Dictionary<string, string> { [child] = result.Id },
-                        SubagentResult: new MessageSourceSubagentResult(title, result.Status, result.ErrorText, result.ErrorCode)))!;
-                    var input = new JsonObjectPayload(new JsonObject { ["text"] = text, ["source"] = source,
-                        ["subagentReceipts"] = new JsonObject { [child] = result.Id } }.ToJsonString());
+                    var input = SubagentResults.Delivery(child, result, title);
                     added |= EnqueueAgentInput(session, config, input, child, result.Id) != null;
                 }
                 if (added) session.DrainAgentInput();

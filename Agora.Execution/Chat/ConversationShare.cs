@@ -3,7 +3,7 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+internal static class ConversationShare
 {
     private static string? ShareField(JsonElement data, string key) =>
         data.ValueKind == JsonValueKind.Object && data.TryGetProperty(key, out var field) &&
@@ -43,7 +43,7 @@ public sealed partial class DesktopRuntime
         if (title.Trim() is { Length: > 0 } heading) blocks.Add("# " + heading);
         foreach (var row in rows)
         {
-            if (ProtocolRow(row)) continue;
+            if (!DisplayMessages.IsVisibleMessage(row)) continue;
             var payload = row.Payload.Element;
             string text = ChatPath.MessageText(row).Trim();
             if (row.Role == StoredMessageRole.User)
@@ -72,10 +72,9 @@ public sealed partial class DesktopRuntime
         return string.Join("\n\n", blocks);
     }
 
-    public string ShareConversation(string conversationId, string? assistantMessageId = null)
+    internal static string ShareConversation(DurableGraphSnapshot graph, string? assistantMessageId)
     {
-        var graph = Store.ReadSnapshot(conversationId) ?? throw new InvalidOperationException("Conversation is missing.");
-        var path = SelectedMessages(graph);
+        var path = DesktopRuntime.SelectedMessages(graph);
         if (graph.Runs.Any(run => run.IsLive)) throw new InvalidOperationException("Wait for generation to finish before sharing.");
         string? run = assistantMessageId is null ? null : path.SingleOrDefault(row => row.Id == assistantMessageId && row.Role == StoredMessageRole.Model)?.RunId
             ?? throw new InvalidOperationException("Assistant message is no longer selected.");

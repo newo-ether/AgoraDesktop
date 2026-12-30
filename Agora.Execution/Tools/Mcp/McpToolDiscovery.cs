@@ -4,7 +4,7 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+internal sealed class McpToolDiscovery(McpServerCatalog catalog, Func<bool> allowed)
 {
     // Partial JSON is only used to label a streaming segment, never to authorize execution.
     internal static string? StreamingMcpId(string args)
@@ -34,17 +34,17 @@ public sealed partial class DesktopRuntime
         catch (JsonException) { return null; }
     }
 
-    public (string Target, string Name)? McpPresentation(string arguments)
+    internal static (string Target, string Name)? Presentation(McpServerCatalog servers, string arguments)
     {
         if (StreamingMcpId(arguments) is not { } id) return null;
-        var matches = McpServers.Snapshot().SelectMany(s => s.Tools).Where(t => t.Tool.Name == id).Take(2).ToArray();
+        var matches = servers.Snapshot().SelectMany(s => s.Tools).Where(t => t.Tool.Name == id).Take(2).ToArray();
         return matches.Length == 1 ? (matches[0].ServerName, matches[0].Remote.Name) : null;
     }
 
-    private IEnumerable<AgentTool> McpDirectoryTools(string conversationId)
+    internal IEnumerable<AgentTool> Definitions()
     {
-        if (!McpToolsEnabled) yield break;
-        var configs = McpConfigurations.Where(c => c.Enabled).OrderBy(c => c.Id, StringComparer.Ordinal).ToArray();
+        if (!catalog.Enabled) yield break;
+        var configs = catalog.Configurations.Where(c => c.Enabled).OrderBy(c => c.Id, StringComparer.Ordinal).ToArray();
         var listed = configs.Take(32).Select(c => new
         {
             id = c.Id,
@@ -54,7 +54,7 @@ public sealed partial class DesktopRuntime
             " Enabled MCP servers (configuration only; call mcp_list_servers for live status): " + JsonSerializer.Serialize(listed) +
             (configs.Length > 32 ? $" (+{configs.Length - 32} more; use mcp_list_servers)" : "");
         AgentTool Tool(string name, string description, string schema) =>
-            new(name, description, new JsonObjectPayload(schema), (args, token) => DispatchMcpAsync(conversationId, name, args, token));
+            new(name, description, new JsonObjectPayload(schema), (args, token) => DispatchMcpAsync(name, args, token));
         yield return Tool("mcp_list_servers",
             "List enabled MCP servers (paginated) with IDs, connection status, and tool counts, including unavailable/empty ones. Does not connect or refresh.",
             """{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"offset":{"type":"integer","minimum":0,"default":0}},"required":[],"additionalProperties":false}""");
@@ -66,7 +66,7 @@ public sealed partial class DesktopRuntime
             """{"type":"object","properties":{"tool_id":{"type":"string","description":"Exact tool_id from mcp_search_tools."},"arguments":{"type":"object","description":"JSON object (not a JSON-encoded string) matching input_schema.","additionalProperties":true}},"required":["tool_id","arguments"],"additionalProperties":false}""");
     }
 
-    private async Task<AgentToolResult> DispatchMcpAsync(string conversationId, string name, JsonElement args, CancellationToken token)
+    private async Task<AgentToolResult> DispatchMcpAsync(string name, JsonElement args, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         bool Only(params string[] allowed)
@@ -78,9 +78,9 @@ public sealed partial class DesktopRuntime
             ? v.GetString() : null;
         int Integer(string field, int fallback) => !args.TryGetProperty(field, out var v) ? fallback :
             v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : -1;
-        bool Enabled() => McpToolsEnabled && !DisabledGroups(ChatSettings(conversationId)).Contains("mcp");
+        bool Enabled() => catalog.Enabled && allowed();
         if (!Enabled()) return new("MCP tools are disabled.", true);
-        var servers = McpServers.Snapshot();
+        var servers = catalog.Snapshot();
         int offset = Integer("offset", 0);
         switch (name)
         {
@@ -101,9 +101,9 @@ public sealed partial class DesktopRuntime
                 if (idle.Length != 0)
                 {
                     if (!Enabled()) return new("MCP tools are disabled.", true);
-                    await McpServers.DiscoverAsync(idle, token).ConfigureAwait(false);
+                    await catalog.DiscoverAsync(idle, token).ConfigureAwait(false);
                     if (!Enabled()) return new("MCP tools are disabled.", true);
-                    servers = McpServers.Snapshot();
+                    servers = catalog.Snapshot();
                 }
                 return McpDirectory.Search(servers, query, scope, limit, offset);
             case "mcp_call_tool":

@@ -5,6 +5,54 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
+    public const string DefaultTranscriptionPrompt = "Please describe this image in detail. Include all visible text, data, charts, layout, and visual elements. Preserve the original language of any text shown.";
+
+    private OpenAiChatConfiguration ConfigureImages(OpenAiChatConfiguration config)
+    {
+        config.ImagePolicy = () => ModelImagePolicy.From(Settings.Read().Element);
+        JsonObject root;
+        DesktopModelReference id;
+        long connection;
+        string? model;
+        lock (automationGate)
+        {
+            root = ProviderRoot();
+            if (root["imageTranscriptionEnabled"]?.GetValue<bool>() != true ||
+                root["imageTranscriptionEnabledModels"] is not JsonArray models ||
+                !models.Any(m => m?.GetValue<string>() == config.Model)) return config;
+            model = Text(root, "imageTranscriptionModel");
+            DesktopModelReference.TryParse(model ?? "", out id);
+            connection = providerRevisions.GetValueOrDefault(id.Provider).Connection;
+        }
+        var source = Providers(root).FirstOrDefault(p => p.Name == id.Provider);
+        OpenAiChatConfiguration? Resolve() => providerKeys.ReadPublished(Settings, current =>
+        {
+            lock (automationGate)
+                if (Volatile.Read(ref exiting) != 0 || providerRevisions.GetValueOrDefault(id.Provider).Connection != connection)
+                    return null;
+            if (source == null || !ConnectionEdit.Matches(current, source) ||
+                current["imageTranscriptionEnabled"]?.GetValue<bool>() != true ||
+                current["imageTranscriptionEnabledModels"] is not JsonArray enabled ||
+                !enabled.Any(m => m?.GetValue<string>() == config.Model) ||
+                model != Text(current, "imageTranscriptionModel")) return null;
+            return Catalog(current).Resolve(id, qualified: true);
+        });
+        var selected = Resolve();
+        var prompt = Text(root, "imageTranscriptionPrompt");
+        if (string.IsNullOrWhiteSpace(prompt)) prompt = DefaultTranscriptionPrompt;
+        int batchSize = Math.Clamp(root["imageTranscriptionBatchSize"]?.GetValue<int>() ?? 3, 1, 10);
+        config.Transcription = context => new ImageTranscription(context, () =>
+        {
+            if (selected != null && Resolve() is { } live && Volatile.Read(ref exiting) == 0 &&
+                selected.AccountTransport?.Current?.Invoke() != false &&
+                selected.Endpoint == live.Endpoint && selected.Protocol == live.Protocol &&
+                selected.BearerToken == live.BearerToken &&
+                (selected.AccountTransport is null) == (live.AccountTransport is null)) return selected;
+            return null;
+        }, MeteredClient(), prompt, batchSize);
+        return config;
+    }
+
     private static bool SupportsImageGeneration(DesktopProviderInfo provider) =>
         provider.Protocol is ProviderProtocol.OpenAiChat or ProviderProtocol.OpenAiResponses or ProviderProtocol.Gemini;
 

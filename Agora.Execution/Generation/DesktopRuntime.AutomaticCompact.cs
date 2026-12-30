@@ -4,6 +4,23 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
+    private bool CompactEnabledByDefaultOrSetting => ReadSwitch("contextCompactEnabled", true);
+
+    public OpenAiChatConfiguration CompactConfiguration(OpenAiChatConfiguration conversation, string? model, bool preserve)
+    {
+        if (preserve || string.IsNullOrWhiteSpace(model) || model == conversation.Model) return conversation;
+        // A model selected from another provider must use that provider's endpoint and credentials.
+        return ReadChatModels(model).Configuration ?? throw new InvalidOperationException("Select an available model");
+    }
+
+    private int? CompactInputCapacity(OpenAiChatConfiguration config)
+    {
+        if (config.CatalogProvider is null) return null;
+        var root = ProviderRoot();
+        var current = Providers(root).FirstOrDefault(candidate => candidate.Name == config.CatalogProvider);
+        return current == null ? null : ModelCapacity.AvailableInput(root, current, config);
+    }
+
     private async Task<PreparedGuidance?> PrepareAutomaticCompactAsync(string conversationId, OpenAiChatConfiguration configuration,
         string? boundaryMessageId = null, bool allowLiveRun = false)
     {
@@ -22,7 +39,7 @@ public sealed partial class DesktopRuntime
         var estimate = ContextTokenEstimate.Measure(JsonSerializer.SerializeToElement(new { messages }),
             Tools(conversationId, configuration).PricingDefinitions(configuration), resolved.ApiModel, resolved.InitialUserPrompt != null);
         if (estimate.Total < (budget * (long)threshold + 99) / 100) return null;
-        var prompt = ReadCompactPrompt(settings);
+        var prompt = GenerationPreferences.ReadCompactPrompt(settings);
         var model = settings.TryGetProperty("contextCompactModel", out var compactModel) && compactModel.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(compactModel.GetString()) ? compactModel.GetString()! : configuration.Model;
         var preserve = ReadSwitch("contextCompactPreserveSystemPrompt", true);
@@ -58,11 +75,6 @@ public sealed partial class DesktopRuntime
         }, next => generation.ExecuteAutomationAsync(next, configuration, tools)).ConfigureAwait(false);
     }
 
-    private static int SettingInt(JsonElement settings, string name, int fallback, int minimum, int maximum)
-    {
-        if (!settings.TryGetProperty(name, out var value)) return fallback;
-        if (!value.TryGetInt32(out var number) || number < minimum || number > maximum)
-            throw new InvalidDataException("Invalid numeric setting: " + name);
-        return number;
-    }
+    private static int SettingInt(JsonElement settings, string name, int fallback, int minimum, int maximum) =>
+        GenerationPreferences.SettingInt(settings, name, fallback, minimum, maximum);
 }

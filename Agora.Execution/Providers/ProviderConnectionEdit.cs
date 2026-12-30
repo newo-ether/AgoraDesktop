@@ -178,7 +178,7 @@ public sealed partial class DesktopRuntime
                 SettingsDeletion.Require(expectedRevision == null || expectedRevision == revision);
                 if (editor != null) SettingsDeletion.Require(editor.Current(before));
                 if (previous != null && source == null) throw new InvalidOperationException("This provider no longer exists.");
-                ValidateProvider(initial, provider, initial.FindIndex(item => item.Name == previous));
+                ProviderCatalogJson.Validate(initial, provider, initial.FindIndex(item => item.Name == previous));
             }
             runtime.providerKeys.Commit(runtime.Settings, before, previous, provider.Name, keys, activeId, root =>
             {
@@ -186,14 +186,14 @@ public sealed partial class DesktopRuntime
                     runtime.providerRevisions.GetValueOrDefault(source.Name).Connection == revision && Matches(root, source)));
                 var providers = Providers(root);
                 int index = providers.FindIndex(p => p.Name == previous);
-                ValidateProvider(providers, provider, index);
+                ProviderCatalogJson.Validate(providers, provider, index);
                 if (index < 0) providers.Add(provider);
                 else providers[index] = provider with
                 {
                     Models = providers[index].Models,
                     PromptCacheEnabled = providers[index].PromptCacheEnabled
                 };
-                WriteProviders(root, providers, previous, provider.Name);
+                ProviderCatalogJson.Write(root, providers, previous, provider.Name);
                 if (previous is not null && previous != provider.Name) MoveReferences(root, previous, provider.Name);
             }, (root, key) => runtime.PrepareProviderEdit(root, previous, provider.Name, key), () =>
             {

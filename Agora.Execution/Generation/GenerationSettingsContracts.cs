@@ -56,10 +56,3 @@ public interface IAgentSettings : IChatModelChoices
     string? RecommendedAgentModel { get; }
     string[] AgentModels();
 }
-
-public sealed partial class DesktopRuntime : IGenerationSettings, IContextSettings, ITitleSettings, IAgentSettings, IImageModels
-{
-    // The selector needs the same filtered and ordered choices as chat, without
-    // exposing the selected provider's authenticated configuration to settings.
-    IReadOnlyList<ChatModelChoice> IChatModelChoices.ReadChoices() => ReadChatModels(null).Choices;
-}

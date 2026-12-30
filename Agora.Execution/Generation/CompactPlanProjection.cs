@@ -3,16 +3,6 @@ using System.Text.Json.Nodes;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
-{
-    private OpenAiChatConfiguration ConfigurePlan(OpenAiChatConfiguration config, string? id)
-    {
-        if (id != null && PlanAfterCompact && !DisabledGroups(ChatSettings(id)).Contains("todo"))
-            config.Plan = new(TodoEnabled, GoalEnabled);
-        return config;
-    }
-}
-
 // Only immutable records on the selected branch can enter context. Project them
 // again under the admitted tool permissions, keeping summaries free of UI text.
 internal sealed record CompactPlanProjection(bool Todos, bool Goal)

@@ -2,6 +2,14 @@ namespace Agora.Execution;
 
 public sealed partial class DesktopRuntime
 {
+    internal static string? StreamingMcpId(string args) => McpToolDiscovery.StreamingMcpId(args);
+    public (string Target, string Name)? McpPresentation(string arguments) =>
+        McpToolDiscovery.Presentation(McpServers, arguments);
+
+    private IEnumerable<AgentTool> McpDirectoryTools(string conversationId) =>
+        new McpToolDiscovery(McpServers, () => !DisabledGroups(ChatSettings(conversationId)).Contains("mcp"))
+            .Definitions();
+
     public McpServerCatalog McpServers { get; }
     public IReadOnlyList<McpServerConfiguration> McpConfigurations => McpServers.Configurations;
     public bool McpToolsEnabled => McpServers.Enabled;

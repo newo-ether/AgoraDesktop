@@ -11,6 +11,23 @@ public sealed record ChatToolGroup(string Id, string Label, bool Enabled, IReadO
 
 public sealed partial class DesktopRuntime
 {
+    private const string HistoryGroup = ChatToolGroups.HistoryGroup;
+    private static HashSet<string> DisabledGroups(JsonObject settings) => ChatToolGroups.DisabledGroups(settings);
+    public bool AccessPastConversations => ReadSwitch("accessPastConversations", true);
+    public int SearchMatchLimit => SettingInt(Settings.Read().Element, "searchMatchLimit", 10, 5, 30);
+    public int SearchContextWindow => SettingInt(Settings.Read().Element, "searchContextWindow", 8, 4, 32);
+
+    // Drawer search is a local user action, independent of permission to expose history to a model.
+    public IReadOnlyList<HistoryHit> SearchDrawerMessages(string query, CancellationToken token) =>
+        ConversationHistoryTools.HistoryHits(Store, query.Trim(), 20, new(), token);
+
+    private bool CanReadHistory(string caller) => AccessPastConversations && !Store.IsAgent(caller) &&
+        !DisabledGroups(ChatSettings(caller)).Contains(HistoryGroup);
+
+    private IEnumerable<AgentTool> HistoryTools(string caller) =>
+        new ConversationHistoryTools(Store, CanReadHistory, () => ReadChatCatalog(), ReadGeneratingConversations,
+            () => SearchMatchLimit, () => SearchContextWindow).ForCaller(caller);
+
     public static IReadOnlyList<int> QuestionTimeouts { get; } = Array.AsReadOnly(new[] { 1, 2, 5, 10, 15, 30, 60 });
 
     public int QuestionTimeoutMinutes
@@ -29,7 +46,7 @@ public sealed partial class DesktopRuntime
 
     private JsonObject? InitialChatSettings(string id)
     {
-        var settings = draftGenerationParameters.GetValueOrDefault(id)?.ToJson();
+        var settings = GenerationDrafts.Draft(id);
         if (!draftControls.TryGetValue(id, out var draft)) return settings;
         settings ??= new();
         foreach (var pair in draft) settings[pair.Key] = pair.Value?.DeepClone();
@@ -97,31 +114,8 @@ public sealed partial class DesktopRuntime
         return ChangeControlAsync(id, _ => new JsonObject { [key] = value });
     }
 
-    private static HashSet<string> DisabledGroups(JsonObject settings) =>
-        (settings["disabledToolGroups"] as JsonArray)?.OfType<JsonValue>()
-            .Select(entry => entry.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
-
     public Task SetChatToolGroupAsync(string id, string group, bool enabled) => ChangeControlAsync(id, settings =>
-        ChatGroupPatch(settings, new Dictionary<string, bool> { [group] = enabled }));
-
-    private static JsonObject ChatGroupPatch(JsonObject settings, IReadOnlyDictionary<string, bool> changes)
-    {
-        var patch = new JsonObject();
-        var disabled = DisabledGroups(settings);
-        // Linked groups follow their own feature switch; ids older builds stored for them are dropped.
-        foreach (var (group, enabled) in changes)
-        {
-            if (group is "web" or "terminal")
-            {
-                disabled.Remove("web"); disabled.Remove("terminal");
-                patch[group == "web" ? "webSearchEnabled" : "shellEnabled"] = enabled;
-            }
-            else if (enabled) disabled.Remove(group);
-            else disabled.Add(group);
-        }
-        patch["disabledToolGroups"] = new JsonArray(disabled.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
-        return patch;
-    }
+        ChatToolGroups.Patch(settings, new Dictionary<string, bool> { [group] = enabled }));
 
     private sealed record Group(string Id, string Label, bool Enabled, AgentTool[] Entries);
 

@@ -129,7 +129,7 @@ public sealed partial class DesktopRuntime
         if (voice?.Jpeg is { } jpeg)
         {
             token.ThrowIfCancellationRequested();
-            admission!.FramePath = await StageVoiceFrameAsync(jpeg, token).ConfigureAwait(false);
+            await admission!.StageFrameAsync(jpeg, Paths.Root, Store.ReleaseVoiceFrame, token).ConfigureAwait(false);
             metadata.Add(new JsonObject { ["type"] = "image", ["file_name"] = "voice-frame.jpg",
                 ["storage"] = "app_private", ["image_index"] = images.Count });
             images.Add(admission.FramePath);

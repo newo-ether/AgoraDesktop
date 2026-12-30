@@ -5,38 +5,29 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+internal sealed class ConversationHistoryTools(SqliteConversationStore store, Func<string, bool> canReadHistory,
+    Func<IReadOnlyList<StoredConversation>> readCatalog, Func<IReadOnlySet<string>> readGenerating,
+    Func<int> matchLimit, Func<int> contextWindow)
 {
-    private const string HistoryGroup = "past_conversations";
-    public bool AccessPastConversations => ReadSwitch("accessPastConversations", true);
-    public int SearchMatchLimit => SettingInt(Settings.Read().Element, "searchMatchLimit", 10, 5, 30);
-    public int SearchContextWindow => SettingInt(Settings.Read().Element, "searchContextWindow", 8, 4, 32);
-
-    // Drawer search is a local user action, independent of permission to expose history to a model.
-    public IReadOnlyList<HistoryHit> SearchDrawerMessages(string query, CancellationToken token) =>
-        HistoryHits(query.Trim(), 20, new(), token);
-
-    private IReadOnlyList<HistoryHit> HistoryHits(string query, int limit, HistoryFilter filter, CancellationToken token) =>
-        Store.SearchHistory(query, limit, filter, payload =>
+    internal static IReadOnlyList<HistoryHit> HistoryHits(SqliteConversationStore store, string query, int limit,
+        HistoryFilter filter, CancellationToken token) =>
+        store.SearchHistory(query, limit, filter, payload =>
         {
             using var doc = JsonDocument.Parse(payload);
             return CitationSegments.Read(doc.RootElement).Any(c => c.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
         }, token);
 
-    private bool CanReadHistory(string caller) => AccessPastConversations && !Store.IsAgent(caller) &&
-        !DisabledGroups(ChatSettings(caller)).Contains(HistoryGroup);
-
-    private IEnumerable<AgentTool> HistoryTools(string caller)
+    internal IEnumerable<AgentTool> ForCaller(string caller)
     {
         AgentTool Tool(string name, string description, string json, Func<JsonElement, CancellationToken, AgentToolResult> execute) =>
             new(name, description, new JsonObjectPayload(json), (args, token) => Task.Run(() =>
             {
-                if (!CanReadHistory(caller)) return HistoryError(name, "access_denied");
+                if (!canReadHistory(caller)) return HistoryError(name, "access_denied");
                 try
                 {
                     var result = execute(args, token);
                     token.ThrowIfCancellationRequested();
-                    return CanReadHistory(caller) ? result : HistoryError(name, "access_denied");
+                    return canReadHistory(caller) ? result : HistoryError(name, "access_denied");
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { return HistoryError(name, name["conversation_".Length..] + "_error"); }
@@ -116,9 +107,9 @@ public sealed partial class DesktopRuntime
     {
         int offset = HistoryInt(args, "offset", 0, 0, int.MaxValue);
         int limit = HistoryInt(args, "limit", 20, 1, 50);
-        var list = ReadChatCatalog().Where(c => SqliteConversationStore.AgentParent(c) is null).ToArray();
+        var list = readCatalog().Where(c => SqliteConversationStore.AgentParent(c) is null).ToArray();
         if ("asc".Equals(HistoryText(args, "order"), StringComparison.OrdinalIgnoreCase)) Array.Reverse(list);
-        var active = ReadGeneratingConversations();
+        var active = readGenerating();
         return new(JsonSerializer.Serialize(new
         {
             type = "conversation_list", current_conversation_id = caller, total = list.Length, offset, limit,
@@ -140,7 +131,7 @@ public sealed partial class DesktopRuntime
         int offset = HistoryInt(args, "offset", 0, 0, int.MaxValue);
         string? cursor = HistoryText(args, "after_message_id");
         string[] page = [];
-        var branch = Store.ReadSelectedHistory(id, caller, token, ids =>
+        var branch = store.ReadSelectedHistory(id, caller, token, ids =>
         {
             if (cursor is not null)
             {
@@ -230,8 +221,8 @@ public sealed partial class DesktopRuntime
         static string Iso(long time) => DateTimeOffset.FromUnixTimeMilliseconds(time).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFF'Z'", CultureInfo.InvariantCulture);
         if (after != long.MinValue) filters["after"] = Iso(after);
         if (before != long.MaxValue) filters["before"] = Iso(before);
-        var hits = HistoryHits(query, HistoryInt(args, "limit", SearchMatchLimit, 1, 30), filter, token);
-        int surrounding = HistoryInt(args, "context_window", SearchContextWindow, 4, 32);
+        var hits = HistoryHits(store, query, HistoryInt(args, "limit", matchLimit(), 1, 30), filter, token);
+        int surrounding = HistoryInt(args, "context_window", contextWindow(), 4, 32);
         int remaining = 200;
         var results = new JsonArray();
         foreach (var group in hits.GroupBy(hit => hit.ConversationId))
@@ -240,7 +231,7 @@ public sealed partial class DesktopRuntime
             string conversation = group.Key;
             var matchIds = group.Select(h => h.MessageId).ToHashSet(StringComparer.Ordinal);
             List<string[]> windows = [];
-            var branch = Store.ReadSelectedHistory(conversation, null, token, ids =>
+            var branch = store.ReadSelectedHistory(conversation, null, token, ids =>
             {
                 windows = HistoryWindows(ids, matchIds, surrounding, remaining);
                 return windows.SelectMany(window => window);

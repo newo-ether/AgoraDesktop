@@ -199,9 +199,3 @@ public static class DesktopProviderCatalog
     private static string? Text(JsonObject? value, string key) => value?[key] is JsonValue field && field.TryGetValue<string>(out var text) ? text : null;
     private static bool Flag(JsonObject value, string key, bool fallback) => value[key]?.GetValue<bool>() ?? fallback;
 }
-
-public sealed partial class DesktopRuntime
-{
-    public IReadOnlyList<DesktopProviderPreset> ReadProviderPresets() => DesktopProviderCatalog.ReadCatalog(
-        NativeSettingsArchive.Capture(JsonNode.Parse(Settings.Read().Json)!.AsObject()).Values);
-}

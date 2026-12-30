@@ -4,8 +4,21 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+internal sealed class SystemPromptCatalog(DesktopSettingsStore store) : ISystemPromptCatalog
 {
+    public IReadOnlyList<SystemPromptChoice> ReadSystemPrompts()
+    {
+        var settings = store.Read().Element;
+        if (!settings.TryGetProperty("systemPrompts", out var items)) return [];
+        if (items.ValueKind != JsonValueKind.Array) throw new InvalidDataException("System prompt catalog is invalid.");
+        var result = items.EnumerateArray().Select(item => new SystemPromptChoice(
+            item.GetProperty("id").GetString()!, item.GetProperty("title").GetString()!,
+            item.TryGetProperty("content", out var content) ? content.GetString() ?? "" : "")).ToArray();
+        if (result.Any(item => string.IsNullOrWhiteSpace(item.Id)) || result.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != result.Length)
+            throw new InvalidDataException("System prompt identities are invalid.");
+        return result;
+    }
+
     private static readonly string[] PromptFields = ["title", "content", "systemItems", "userItems", "assistantItems", "userPrependItems", "userPostpendItems"];
 
     private static JsonArray PromptCatalog(JsonObject settings) => settings["systemPrompts"] is { } value
@@ -13,7 +26,7 @@ public sealed partial class DesktopRuntime
 
     public JsonObjectPayload ReadSystemPromptDefinition(string id)
     {
-        var settings = JsonNode.Parse(Settings.Read().Json)!.AsObject();
+        var settings = JsonNode.Parse(store.Read().Json)!.AsObject();
         return new((PromptCatalog(settings).OfType<JsonObject>().SingleOrDefault(item => item["id"]!.GetValue<string>() == id)
             ?? throw new InvalidOperationException("System prompt is no longer available.")).ToJsonString());
     }
@@ -22,13 +35,13 @@ public sealed partial class DesktopRuntime
     // settings under the store lock so a concurrent edit or deletion always wins.
     public void InitializeDefaultSystemPrompt()
     {
-        if (BuiltInSystemPrompt.Initialize(JsonNode.Parse(Settings.Read().Json)!.AsObject()))
-            Settings.Update(settings => BuiltInSystemPrompt.Initialize(settings));
+        if (BuiltInSystemPrompt.Initialize(JsonNode.Parse(store.Read().Json)!.AsObject()))
+            store.Update(settings => BuiltInSystemPrompt.Initialize(settings));
     }
 
     public void SetDefaultSystemPrompt(string id)
     {
-        Settings.Update(settings =>
+        store.Update(settings =>
         {
             if (!PromptCatalog(settings).OfType<JsonObject>().Any(item => item["id"]!.GetValue<string>() == id))
                 throw new InvalidOperationException("System prompt is no longer available.");
@@ -43,7 +56,7 @@ public sealed partial class DesktopRuntime
         if (string.IsNullOrWhiteSpace(desired["title"]!.GetValue<string>())) throw new ArgumentException("A title is required.");
         string id = desired["id"]!.GetValue<string>();
         foreach (string field in new[] { "userItems", "assistantItems" }) NormalizePromptItems(desired[field]!.AsArray());
-        Settings.Update(settings =>
+        store.Update(settings =>
         {
             var current = PromptCatalog(settings);
             var existing = current.OfType<JsonObject>().SingleOrDefault(item => item["id"]!.GetValue<string>() == id);
@@ -67,7 +80,7 @@ public sealed partial class DesktopRuntime
 
     public void DeleteSystemPrompt(string id, JsonObjectPayload expected)
     {
-        Settings.Update(settings =>
+        store.Update(settings =>
         {
             var current = PromptCatalog(settings);
             var target = current.OfType<JsonObject>().SingleOrDefault(item => item["id"]!.GetValue<string>() == id);

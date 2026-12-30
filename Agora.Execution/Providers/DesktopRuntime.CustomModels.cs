@@ -27,7 +27,7 @@ public sealed partial class DesktopRuntime
             var show = showProviderName;
             view?.ValidateEdit(root, providers, original, model, ref display, ref show, context, custom);
             ModelCatalogEdit.Apply(root, providers, original, model, display, show, context, custom);
-            if (original != model) WriteProviders(root, providers);
+            if (original != model) ProviderCatalogJson.Write(root, providers);
         }
 
         if (original == model)

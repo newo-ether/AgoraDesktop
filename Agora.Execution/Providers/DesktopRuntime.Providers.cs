@@ -33,8 +33,18 @@ public readonly record struct ProviderAvailability(ProviderState State, string? 
     public bool Configured => State is ProviderState.SignedIn or ProviderState.Address or ProviderState.ApiKey;
 }
 
-public sealed partial class DesktopRuntime
+public sealed partial class DesktopRuntime : IProviderCatalogEditor, IProviderAccounts, IProviderModelSync, IModelSettings
 {
+    IProviderAccountStatus? IProviderAccounts.GetAccount(string providerName) => GetAccount(providerName);
+
+    IModelSelection IModelSettings.ReadSelection()
+    {
+        lock (automationGate) return new ModelSelection(this, ProviderRoot());
+    }
+
+    public IReadOnlyList<DesktopProviderPreset> ReadProviderPresets() => DesktopProviderCatalog.ReadCatalog(
+        NativeSettingsArchive.Capture(JsonNode.Parse(Settings.Read().Json)!.AsObject()).Values);
+
     /// <summary>
     /// The built-in providers a desktop user can add (the configurable subset of the catalog). Exposed
     /// publicly so the settings UI can offer them in the add-provider picker without reaching into the
@@ -51,11 +61,6 @@ public sealed partial class DesktopRuntime
     public IReadOnlyList<DesktopProviderInfo> ReadProviders() => Providers(ProviderRoot());
 
     private JsonObject ProviderRoot() => JsonNode.Parse(Settings.Read().Json)!.AsObject();
-
-    private static List<DesktopProviderInfo> Providers(JsonObject root) =>
-        root["providers"] is JsonArray saved
-            ? saved.OfType<JsonObject>().Select(value => ParseProvider(value, root)).OfType<DesktopProviderInfo>().ToList()
-            : SeedProviders(root);
 
     public DesktopProviderInfo? GetProvider(string name) => ReadProviders().FirstOrDefault(p => p.Name == name);
 
@@ -99,23 +104,12 @@ public sealed partial class DesktopRuntime
             SettingsDeletion.Require(revision == providerRevisions.GetValueOrDefault(name) &&
                 (source == null ? index < 0 : index >= 0 && ConnectionEdit.Matches(root, source) &&
                     providers[index].Models.SequenceEqual(source.Models)));
-            ValidateProvider(providers, provider, index);
+            ProviderCatalogJson.Validate(providers, provider, index);
             if (index < 0) providers.Add(provider);
             else providers[index] = provider with { PromptCacheEnabled = providers[index].PromptCacheEnabled };
-            WriteProviders(root, providers);
+            ProviderCatalogJson.Write(root, providers);
             if (prune) PruneModels(root, provider);
         }, (root, key) => PrepareProviderEdit(root, name, name, key, connection));
-    }
-
-    private static void ValidateProvider(List<DesktopProviderInfo> providers, DesktopProviderInfo provider, int index)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(provider.Name);
-        if (provider.Name.Contains(':') || provider.Name.Any(char.IsControl))
-            throw new ArgumentException("Provider names cannot contain colons or control characters.");
-        if (providers.Where((_, i) => i != index).Any(p => string.Equals(p.Name, provider.Name, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("A provider with that name already exists.");
-        if (provider.BaseUrl.Length > 0)
-            DesktopProviderCatalog.BuildEndpoint(provider.BaseUrl, "validation", provider.Protocol);
     }
 
     public void SaveProviderDraft(string? previous, DesktopProviderInfo provider,
@@ -182,7 +176,7 @@ public sealed partial class DesktopRuntime
             SettingsDeletion.Require(providerRevisions.GetValueOrDefault(name).Connection == revision &&
                 ConnectionEdit.Matches(root, source!) && Confirmed(providers.FirstOrDefault(p => p.Name == name)));
             providers.RemoveAll(p => p.Name == name);
-            WriteProviders(root, providers);
+            ProviderCatalogJson.Write(root, providers);
             MoveReferences(root, name, null);
         }, (root, key) => PrepareProviderEdit(root, name, null, key, cancelAccount: expected?.IsAccountProvider == true),
             () => SettingsDeletion.Require(current?.Invoke() != false));
@@ -206,7 +200,7 @@ public sealed partial class DesktopRuntime
             foreach (var name in order)
                 if (byName.Remove(name, out var provider)) reordered.Add(provider);
             reordered.AddRange(current.Where(p => byName.ContainsKey(p.Name)));
-            Settings.Update(root => WriteProviders(root, reordered));
+            Settings.Update(root => ProviderCatalogJson.Write(root, reordered));
         }
     }
 
@@ -227,101 +221,6 @@ public sealed partial class DesktopRuntime
         return aliases;
     }
 
-    private static List<DesktopProviderInfo> SeedProviders(JsonObject root)
-    {
-        var list = new List<DesktopProviderInfo>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (name, baseUrl, protocol) in DesktopProviderCatalog.ConfigurableBuiltIns)
-            if (seen.Add(name)) list.Add(new(name, protocol, baseUrl, true, []));
-        if (root["customProviders"] is JsonArray customs)
-        {
-            var baseUrls = root["providerBaseUrls"] as JsonObject;
-            foreach (var custom in customs.OfType<JsonObject>())
-            {
-                var name = Text(custom, "name");
-                if (string.IsNullOrWhiteSpace(name) || !seen.Add(name)) continue;
-                var baseUrl = baseUrls is not null ? Text(baseUrls, name) ?? "" : "";
-                list.Add(new(name, ParseProtocol(Text(custom, "protocol")), baseUrl, false, [])
-                {
-                    PromptCacheEnabled = custom["anthropicCacheEnabled"]?.GetValue<bool>()
-                });
-            }
-        }
-        return list;
-    }
-
-    private static void WriteProviders(JsonObject root, IReadOnlyList<DesktopProviderInfo> providers,
-        string? previous = null, string? renamed = null)
-    {
-        var known = (root["providers"] as JsonArray ?? []).OfType<JsonObject>()
-            .Where(row => Text(row, "name") != null).DistinctBy(row => Text(row, "name"))
-            .ToDictionary(row => Text(row, "name")!, StringComparer.Ordinal);
-        var array = new JsonArray();
-        foreach (var provider in providers)
-        {
-            var value = ToJson(provider);
-            var name = renamed == provider.Name && previous != null ? previous : provider.Name;
-            if (known.TryGetValue(name, out var existing))
-                foreach (var (key, field) in existing)
-                    if (!value.ContainsKey(key) && key != "promptCacheEnabled") value[key] = field?.DeepClone();
-            array.Add(value);
-        }
-        root["providers"] = array;
-    }
-
-    private static JsonObject ToJson(DesktopProviderInfo provider)
-    {
-        var models = new JsonArray();
-        foreach (var model in provider.Models) models.Add(model);
-        var value = new JsonObject
-        {
-            ["name"] = provider.Name,
-            ["protocol"] = FormatProtocol(provider.Protocol),
-            ["baseUrl"] = provider.BaseUrl,
-            ["builtIn"] = provider.BuiltIn,
-            ["models"] = models
-        };
-        if (!provider.BuiltIn && provider.PromptCacheEnabled is bool enabled)
-            value["promptCacheEnabled"] = enabled;
-        return value;
-    }
-
-    private static DesktopProviderInfo? ParseProvider(JsonObject value, JsonObject root)
-    {
-        var name = Text(value, "name");
-        if (string.IsNullOrWhiteSpace(name)) return null;
-        IReadOnlyList<string> models = value["models"] is JsonArray array
-            ? [.. array.OfType<JsonValue>().Select(item => item.GetValue<string>()).Where(model => !string.IsNullOrWhiteSpace(model))]
-            : [];
-        if (name == OpenCodeAccount.ProviderDisplayName && value["builtIn"]?.GetValue<bool>() == true)
-            return new(name, ProviderProtocol.OpenAiChat, OpenCodeAccount.GoBaseUrl, true, models);
-        var builtIn = value["builtIn"]?.GetValue<bool>() ?? false;
-        var cache = value["promptCacheEnabled"]?.GetValue<bool>();
-        if (!builtIn && cache is null && root["customProviders"] is JsonArray customs)
-            cache = customs.OfType<JsonObject>().FirstOrDefault(custom => Text(custom, "name") == name)
-                ?["anthropicCacheEnabled"]?.GetValue<bool>();
-        return new(name, ParseProtocol(Text(value, "protocol")), Text(value, "baseUrl") ?? "",
-            builtIn, models) { PromptCacheEnabled = cache };
-    }
-
-    private static ProviderProtocol ParseProtocol(string? protocol) => (protocol ?? "").Trim().ToLowerInvariant() switch
-    {
-        "responses" => ProviderProtocol.OpenAiResponses,
-        "anthropic" or "claude" => ProviderProtocol.Anthropic,
-        "gemini" or "google" => ProviderProtocol.Gemini,
-        "ollama" => ProviderProtocol.Ollama,
-        _ => ProviderProtocol.OpenAiChat
-    };
-
-    private static string FormatProtocol(ProviderProtocol protocol) => protocol switch
-    {
-        ProviderProtocol.OpenAiResponses => "responses",
-        ProviderProtocol.Anthropic => "anthropic",
-        ProviderProtocol.Gemini => "gemini",
-        ProviderProtocol.Ollama => "ollama",
-        _ => "chat"
-    };
-
-    private static string? Text(JsonObject? value, string key) =>
-        value?[key] is JsonValue field && field.TryGetValue<string>(out var text) ? text : null;
+    private static List<DesktopProviderInfo> Providers(JsonObject root) => ProviderCatalogJson.Read(root);
+    private static string? Text(JsonObject? value, string key) => ProviderCatalogJson.Text(value, key);
 }

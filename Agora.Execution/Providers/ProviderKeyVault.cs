@@ -32,8 +32,3 @@ internal interface IRecordProtection
     byte[] Protect(string purpose, byte[] plain, bool create);
     byte[] Unprotect(string purpose, byte[] stored);
 }
-
-public sealed partial class DesktopRuntime
-{
-    internal IRecordProtection LocalProtection => ExecutionPlatform.Current.Protection(vault is ISystemProviderKeyVault);
-}

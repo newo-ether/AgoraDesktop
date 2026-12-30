@@ -11,13 +11,3 @@ public interface IBackupSettings
     DesktopBackupOptions ReadBackupOptions();
     bool TryConfigureBackup(DesktopBackupOptions expected, DesktopBackupOptions next);
 }
-
-public sealed partial class DesktopRuntime
-{
-    internal DesktopBackupScheduler Backups { get; }
-    public IBackupSettings BackupSettings => Backups;
-    public DesktopBackupResult? LastBackupResult => Backups.LastBackupResult;
-    public DesktopBackupOptions ReadBackupOptions() => Backups.ReadBackupOptions();
-    public void ConfigureBackup(DesktopBackupOptions options) => Backups.ConfigureBackup(options);
-    public Task<DesktopBackupResult> CheckBackupAsync(CancellationToken token = default) => Backups.CheckBackupAsync(token);
-}

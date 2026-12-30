@@ -58,13 +58,3 @@ public interface IModelSelection : IProviderModelSync, ICustomModelEditor
 }
 
 public sealed record ModelToggleResult(DesktopModelReference? Selected, bool Unavailable);
-
-public sealed partial class DesktopRuntime : IProviderCatalogEditor, IProviderAccounts, IProviderModelSync, IModelSettings
-{
-    IProviderAccountStatus? IProviderAccounts.GetAccount(string providerName) => GetAccount(providerName);
-
-    IModelSelection IModelSettings.ReadSelection()
-    {
-        lock (automationGate) return new ModelSelection(this, ProviderRoot());
-    }
-}

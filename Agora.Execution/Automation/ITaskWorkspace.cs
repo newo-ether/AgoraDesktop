@@ -14,14 +14,3 @@ public interface ITaskWorkspace : IModelLabels
     Task<IReadOnlyDictionary<string, (StoredConversation Conversation, string Preview)>> ReadTaskPreviewsAsync(
         AutomationHistory[] history);
 }
-
-public sealed partial class DesktopRuntime : ITaskWorkspace
-{
-    string? ITaskWorkspace.ActivePromptId => Settings.ReadActivePromptId();
-
-    bool ITaskWorkspace.CanRunTask(string model) =>
-        ReadChatModels(model).Configuration is { } config && (model.Length == 0 || config.Model == model);
-
-    Task<IReadOnlyDictionary<string, (StoredConversation Conversation, string Preview)>> ITaskWorkspace.ReadTaskPreviewsAsync(
-        AutomationHistory[] history) => Task.Run(() => Store.ReadTaskPreviews(history.Select(entry => entry.ConversationId)));
-}

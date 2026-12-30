@@ -26,6 +26,15 @@ internal sealed record ModelImagePolicy(int Edge = 2048, int Quality = 80)
         };
     }
 
+    internal async Task<PreparedDraftImage> PrepareDraftAsync(string source, string directory, CancellationToken token)
+    {
+        var bytes = await File.ReadAllBytesAsync(source, token).ConfigureAwait(false);
+        var image = Prepare(bytes);
+        var path = Path.Combine(directory, "ready" + image.Extension);
+        await File.WriteAllBytesAsync(path, image.Bytes, token).ConfigureAwait(false);
+        return new(path, Path.GetFileName(source), image.Width, image.Height);
+    }
+
     internal ModelImage Prepare(byte[] bytes, bool mask = false)
     {
         if (bytes.Length is 0 or > Limit) throw new InvalidDataException("Image size must be within 20 MiB.");
@@ -65,19 +74,6 @@ internal sealed record ModelImagePolicy(int Edge = 2048, int Quality = 80)
         using var encoded = output.Encode(alpha ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg, Quality);
         if (encoded is null || encoded.Size is 0 or > Limit) throw new InvalidDataException("Prepared image exceeds 20 MiB.");
         return new(encoded.ToArray(), alpha ? "image/png" : "image/jpeg", output.Width, output.Height);
-    }
-}
-
-public sealed partial class DesktopRuntime
-{
-    public async Task<PreparedDraftImage> PrepareDraftImageAsync(string source, string directory, CancellationToken token)
-    {
-        var policy = ModelImagePolicy.From(Settings.Read().Element);
-        var bytes = await File.ReadAllBytesAsync(source, token).ConfigureAwait(false);
-        var image = policy.Prepare(bytes);
-        var path = Path.Combine(directory, "ready" + image.Extension);
-        await File.WriteAllBytesAsync(path, image.Bytes, token).ConfigureAwait(false);
-        return new(path, Path.GetFileName(source), image.Width, image.Height);
     }
 }
 
