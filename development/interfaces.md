@@ -7,6 +7,21 @@ caller, integration, errors and compatibility with the [template](feature-templa
 Add new routes here and link their owning contracts. Update the
 [architecture map](../ARCHITECTURE.md) when a boundary moves.
 
+## Binding a new operation
+
+Trace the call into [process services](runtime-ownership.md), [conversation
+ownership](conversation-ownership.md) or [storage](storage-boundaries.md). Bind a
+narrow delegate or role at the window composition root. Document the caller,
+snapshot identity, commit point, completion signal, failure and cancellation.
+Do not add a window part or expose a mutable runtime field for convenience.
+
+| Route | Inputs and output | Lifetime check |
+| --- | --- | --- |
+| [ChatModelSelection](../AgoraDesktop/Chat/Composer/ChatModelSelection.cs) | `LoadChatModelAsync(id, menu)` returns whether the result belongs to this visit | Wait for provider restoration. Check request, visit and closure before applying state or reporting failure. |
+| [ManualCompaction](../AgoraDesktop/Chat/ManualCompaction.cs) | Capture the current configuration and optional expected replacement row. Await the run completion. | Check the original visit before opening, refreshing or notifying. Keep the runtime persistence barrier. |
+| [PageMenus](../AgoraDesktop/Controls/Material/PageMenus.cs) and [PageDialogs](../AgoraDesktop/Controls/Material/PageDialogs.cs) | Open one layer and restore focus. Return the selected action or dialog result. | A stale close or deferred focus must match the same presentation. Respect the active dialog's visual subtree. |
+| [SegmentDetails](../AgoraDesktop/Chat/Messages/SegmentDetails.cs) | Apply a path update to the active segment or group. | Check message, run, ordinal and stream or tool identity before patching. Preserve the list offset on back. |
+
 ## Command and presentation surfaces
 
 | Extension | Caller and output | Ownership and rejection |
@@ -25,7 +40,7 @@ when extending these paths. Record request order and durable results separately.
 
 | Change | Entry and boundary |
 | --- | --- |
-| [Queue admission](queue-alignment.md) | [ConversationRuntime.SendOrQueueBatchAsync](../Agora.Execution/Conversations/ConversationRuntime.Queue.cs) returns `Task<SendReceipt>`. `Guidance.PrepareBatch` selects the last retained input and combines denials. `Guidance.AdmissionRows` builds the parent chain for [one transaction](../Agora.Execution/Conversations/ConversationRuntime.Admission.cs). Reconcile uncertain commit by Run ID before restoring the batch. |
+| [Queue admission](queue-alignment.md) | [ConversationRuntime.SendOrQueueBatchAsync](../Agora.Execution/Conversations/ConversationRuntime.cs) returns `Task<SendReceipt>`. `Guidance.PrepareBatch` selects the last retained input and combines denials. `Guidance.AdmissionRows` builds the parent chain for [one transaction](../Agora.Execution/Conversations/RunAdmission.cs). Reconcile uncertain commit by Run ID before restoring the batch. |
 | [Retry after partial output](retry-alignment.md) | [OpenAiChatClient](../Agora.Providers/OpenAi/OpenAiChatClient.cs) emits `ProviderStreamEvent.Retrying` before the cancellable delay. [OpenAiChatWorker](../Agora.Execution/Generation/OpenAiChatWorker.cs) restores the pre-attempt snapshot. [CheckpointPayloadMerge](../Agora.Storage/CheckpointPayloadMerge.cs) drops superseded attempt fields. Preserve committed rounds and never execute an unaccepted batch. |
 | [Open recovery](open-recovery.md) | [RuntimeHost.RecoverOpenedFamilyAsync](../Agora.Execution/Conversations/RuntimeHost.cs) takes a selected conversation ID and cancellation token. [ConversationRecovery.Validate](../Agora.Storage/Sqlite/ConversationRecovery.cs) checks membership, live ownership and expected Run inside each repair transaction. Open the selected owner first and skip unrelated families. |
 

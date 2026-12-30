@@ -37,6 +37,22 @@ the lower four projects. UI tests reference the native client.
 | Remote | Filo session adapters | Translate requests and revalidate access and graph revision. An open sheet, visible action or previous grant cannot authorize a later mutation. |
 | Scheduled work | Automation workspace and execution services | A trigger enters the existing execution and persistence boundaries. A missing model cannot silently select a different target. |
 
+## Ownership across an asynchronous boundary
+
+- A window composes [feature presenters](development/ui-components.md#per-window-feature-lifetimes).
+  Model loading captures both a view visit and a catalog request. The page can
+  discard the result. Accepted generation and persistence belong to the runtime.
+- The [process services](development/runtime-ownership.md) own credentials, tools,
+  voice, automation and Remote input. Keep the public runtime API compatible.
+  Extend the responsible service first.
+- The [conversation mailbox](development/conversation-ownership.md) serializes
+  mutations. GuidanceQueue owns pending entries. RunAdmission checks durability.
+  RunExecution binds worker transitions and RunOwnership identifies the active
+  owner. A delayed failure or stop must never claim a replacement run.
+- [ConversationWriter](development/storage-boundaries.md) serializes database
+  transactions. Operation types own their SQL. Publish changes after commit.
+  A failed observer must not cause a committed write to be replayed.
+
 ## Trace a request
 
 1. Freeze the selected draft and attachments. Resolve configuration outside

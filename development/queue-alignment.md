@@ -23,12 +23,12 @@ failed Compact cannot consume a pending queue.
 - [DesktopRuntime](../Agora.Execution/DesktopRuntime.cs) captures the submitted
   model selection. Both manual input and subagent delivery use the same selection
   validation. The branch and membership are read at admission.
-- [ConversationRuntime](../Agora.Execution/Conversations/ConversationRuntime.Queue.cs)
+- [ConversationRuntime](../Agora.Execution/Conversations/ConversationRuntime.cs)
   serializes enqueue, withdrawal, receipt retirement, preparation and claim.
   Ignore the result of an asynchronous preparation if its selected item changed.
   Keep Remote previews tied to the proposed Run until it is durable. Only
   unclaimed eligible manual entries allow Remote removal.
-- [Admission](../Agora.Execution/Conversations/ConversationRuntime.Admission.cs)
+- [Admission](../Agora.Execution/Conversations/RunAdmission.cs)
   commits the retained inputs, model placeholder, Run and selections together.
   On failure restore the exact IDs ahead of later arrivals. Reconcile uncertain
   persistence by Run ID before deciding to restore. No tool or provider starts

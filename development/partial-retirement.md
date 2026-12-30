@@ -34,20 +34,22 @@ Any remaining oversized aggregate needs further responsibility extraction.
 
 ## Review on 2026-12-30
 
-The declaration check decreased from 336 to 76 sites. The sites below are
-existing ceilings. A smaller next change must lower its corresponding ceiling.
-Never introduce another partial to satisfy a per-file size check.
+The first pass reduced the checked partial declaration count from 336 to 76.
+The next pass reduced it to 39. Four sites support App, ClientWindowFrame,
+TrayMenuWindow and ChatGptResponsesAdapter generation. The other 35 sites
+belong to two owners. The checker aggregates all parts of each owner. A move
+between files cannot raise its allowance.
 
-| Owner | Parts | Lines | Fields | Next extraction boundary |
+| Owner | Partial sites | Lines in owner | Fields | Next review |
 | --- | ---: | ---: | ---: | --- |
-| MainWindow | 26 | 6,207 | 112 | Navigation and dialog state per page, with window lifetime held by the shell |
-| DesktopRuntime | 27 | 4,056 | 30 | Tool admission and provider lifetimes with narrow process dependencies |
-| SqliteConversationStore | 15 | 4,471 | 13 | Transaction operations sharing the writer-owned connection |
-| ConversationRuntime | 4 | 972 | 18 | Turn, queue and completion transitions under one admission lock |
+| MainWindow | 19 | 4,215 | 97 | Review drawer, settings navigation and voice input independently. Preserve focus and voice device ownership. |
+| DesktopRuntime | 16 | 1,410 | 23 | Migrate consumers to [service roles](runtime-ownership.md) while preserving existing public contracts. |
+| SqliteConversationStore | 0 | 315 | 16 | Test each [writer operation](storage-boundaries.md) for rollback and post-commit visibility. |
+| ConversationRuntime | 0 | 407 | 8 | Exercise [admission and completion](conversation-ownership.md) with late, repeated and cancelled submissions. |
 
-The remaining four sites support App, ClientWindowFrame, TrayMenuWindow and
-ChatGptResponsesAdapter generated code. Keep AXAML and regex generation intact.
-MarkdownView has no partial declaration. Cross-part field writes fell from 40
-to 25. Each outstanding write needs an owning lifecycle before further moves.
-See [native UI](ui-components.md), [storage](storage-boundaries.md) and
-[provider assembly](provider-boundaries.md) before changing an owner.
+Cross-part field writes decreased from 25 to 8. These are all attributed to
+the window initialization file. The two loop subscriptions moved with composer
+initialization. The close path removes them. No new subscription allowance
+was added to the window total. Re-run the analyzer, compare the identities
+of all exceptions and lower both ledgers after each extraction. Do not treat
+the current ceilings as a size target for new types.

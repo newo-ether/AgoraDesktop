@@ -23,8 +23,8 @@ the maintained contract. Run `./development/verify-docs.ps1` from the root.
 
 | Change | First read | Where to check |
 | --- | --- | --- |
-| Process services, permissions or lifecycle | [Runtime composition](runtime-boundaries.md) | [Architecture owners](../ARCHITECTURE.md#who-owns-a-change) |
-| Send while busy, Stop or queued handoff | [Queue admission](queue-alignment.md) | [Shared runtime contracts](interfaces.md#shared-runtime-contracts) |
+| Process services, permissions or lifecycle | [Runtime composition](runtime-boundaries.md) and [service ownership](runtime-ownership.md) | [Architecture owners](../ARCHITECTURE.md#who-owns-a-change) |
+| Send while busy, Stop or queued handoff | [Queue admission](queue-alignment.md) and [mailbox ownership](conversation-ownership.md) | [Shared runtime contracts](interfaces.md#shared-runtime-contracts) |
 | Request assembly, provider output or replay | [Provider boundaries](provider-boundaries.md) and [partial-output retry](retry-alignment.md) | [Android reference cases](agent-loop-parity.md#alignment-with-android) |
 | Conversation open, schema, graph or sync write | [Explicit-open recovery](open-recovery.md) and [storage boundaries](storage-boundaries.md) | [Storage and external interfaces](interfaces.md#storage-and-external-boundaries) |
 | Browser command, history or interaction | [Socket and projection owners](browser-boundaries.md), [existing-chat sync](webui-chat-sync.md) and [long traces](webui-long-traces.md) | [WebUI synchronization](desktop-parity.md#webui-synchronization) |

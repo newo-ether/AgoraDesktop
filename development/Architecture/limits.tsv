@@ -7,11 +7,8 @@
 1	blocking-call AgoraDesktop.TransitionPicture TransitionPicture.cs
 1	empty-catch Agora.Execution.AskUserController AskUserController.cs
 2	empty-catch Agora.Execution.ChatGptAccount ChatGptAccount.cs
-1	empty-catch Agora.Execution.ConversationRuntime ConversationRuntime.Execution.cs
 2	empty-catch Agora.Execution.DeepSeekAccount DeepSeekAccount.cs
 2	empty-catch Agora.Execution.DesktopCrashReporter DesktopCrashReporter.cs
-1	empty-catch Agora.Execution.DesktopRuntime DesktopRuntime.Shell.cs
-1	empty-catch Agora.Execution.DesktopRuntime DesktopRuntime.Transfer.cs
 2	empty-catch Agora.Execution.LinuxExecutionPlatform LinuxExecutionPlatform.cs
 1	empty-catch Agora.Execution.LoopbackCallbackServer OAuthSupport.cs
 1	empty-catch Agora.Execution.OpenAiIdToken OpenAiIdToken.cs
@@ -23,36 +20,18 @@
 1	empty-catch Agora.Execution.WebUiService WebUiService.cs
 3	empty-catch Agora.Execution.WindowsExecutionPlatform WindowsExecutionPlatform.cs
 1	empty-catch Agora.Providers.OpenAiChatClient OpenAiChatClient.cs
-1	empty-catch Agora.Storage.SqliteConversationStore SqliteConversationCatalog.cs
 1	empty-catch Agora.Storage.UsageLedger UsageLedger.cs
 1	empty-catch AgoraDesktop.HtmlCanvas HtmlCanvas.cs
 2	empty-catch AgoraDesktop.LinuxHtmlBrowser LinuxHtmlBrowser.cs
-1	empty-catch AgoraDesktop.MainWindow MainWindow.DetailPages.cs
 1	empty-catch AgoraDesktop.WindowsHtmlBrowser WindowsHtmlBrowser.cs
-18	fields Agora.Execution.ConversationRuntime
-30	fields Agora.Execution.DesktopRuntime
-13	fields Agora.Storage.SqliteConversationStore
-112	fields AgoraDesktop.MainWindow
-972	lines Agora.Execution.ConversationRuntime
-4056	lines Agora.Execution.DesktopRuntime
-4471	lines Agora.Storage.SqliteConversationStore
-6207	lines AgoraDesktop.MainWindow
-58	methods Agora.Execution.ConversationRuntime
-305	methods Agora.Execution.DesktopRuntime
-238	methods Agora.Storage.SqliteConversationStore
-306	methods AgoraDesktop.MainWindow
-3	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.Admission.cs
-4	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.Execution.cs
-2	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.cs
-1	other-part-write Agora.Execution.DesktopRuntime DesktopRuntime.cs
-1	other-part-write Agora.Storage.SqliteConversationStore SqliteConversationStore.cs
-2	other-part-write AgoraDesktop.MainWindow MainWindow.MaterialDialogs.cs
-2	other-part-write AgoraDesktop.MainWindow MainWindow.PageActions.cs
-1	other-part-write AgoraDesktop.MainWindow MainWindow.Shell.cs
-9	other-part-write AgoraDesktop.MainWindow MainWindow.axaml.cs
-17	public Agora.Execution.ConversationRuntime
+23	fields Agora.Execution.DesktopRuntime
+97	fields AgoraDesktop.MainWindow
+1410	lines Agora.Execution.DesktopRuntime
+4215	lines AgoraDesktop.MainWindow
+224	methods Agora.Execution.DesktopRuntime
+235	methods AgoraDesktop.MainWindow
+8	other-part-write AgoraDesktop.MainWindow MainWindow.axaml.cs
 246	public Agora.Execution.DesktopRuntime
-111	public Agora.Storage.SqliteConversationStore
 2	public AgoraDesktop.MainWindow
-2	runtime-subscription AgoraDesktop.MainWindow MainWindow.Loop.cs
+2	runtime-subscription AgoraDesktop.MainWindow MainWindow.Composer.cs
 2	runtime-subscription AgoraDesktop.MainWindow MainWindow.axaml.cs
