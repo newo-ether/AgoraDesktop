@@ -1,3 +1,4 @@
+using static Agora.Execution.WebBrowserJson;
 using System.Text.Json;
 using Agora.Execution.Sync;
 using Agora.Storage;
@@ -26,7 +27,7 @@ public sealed partial class DesktopRuntime
     private void ReportBrowserSync() => BrowserSyncChanged?.Invoke();
 }
 
-internal sealed partial class WebBrowserSession
+internal sealed class WebConversationDeletes(DesktopRuntime runtime)
 {
     private sealed record DeleteTarget(long Seq, string? Open, StoredConversation Chat, string? Message,
         string? Pair = null, SyncItem? Item = null, string? Device = null);
@@ -34,12 +35,14 @@ internal sealed partial class WebBrowserSession
     private sealed record DeleteOffer(string Token, DeleteTarget Target, BranchRemovalConfirmation? Branch);
     private DeleteOffer? deleteOffer;
 
-    private async Task<DeleteTarget> ResolveDeleteAsync(string id, string? message)
+    internal void Reset() => deleteOffer = null;
+
+    private async Task<DeleteTarget> ResolveDeleteAsync(WebBrowserView view, string id, string? message)
     {
-        if (message != null && (conversationId != id || string.IsNullOrWhiteSpace(message)))
+        if (message != null && (view.ConversationId != id || string.IsNullOrWhiteSpace(message)))
             throw new InvalidOperationException();
         var chat = runtime.Store.ReadChatHeader(id) ?? throw new InvalidOperationException();
-        var target = new DeleteTarget(seq, conversationId, chat, message);
+        var target = new DeleteTarget(view.Sequence, view.ConversationId, chat, message);
         if (!runtime.Store.HasSyncBinding(id)) return target;
         var policy = runtime.Store.NewChatSync;
         if (policy.Pair is not { } pair || string.IsNullOrWhiteSpace(policy.Device) ||
@@ -49,32 +52,32 @@ internal sealed partial class WebBrowserSession
         return target with { Pair = pair, Item = item, Device = "Desktop · " + policy.Device };
     }
 
-    private async Task<BranchRemovalConfirmation?> AuthorizeBranchDeleteAsync(JsonElement command, string message)
+    internal async Task<BranchRemovalConfirmation?> AuthorizeBranchDeleteAsync(WebBrowserView view, JsonElement command, string message)
     {
         var offered = deleteOffer;
         deleteOffer = null;
-        if (offered?.Branch == null || Text(command, "connectionId") != Id || Text(command, "conversationId") != conversationId ||
+        if (offered?.Branch == null || Text(command, "connectionId") != view.Id || Text(command, "conversationId") != view.ConversationId ||
             Text(command, "requestId") != offered.Token || offered.Target.Message != message ||
-            offered.Target != await ResolveDeleteAsync(Target, message)) return null;
+            offered.Target != await ResolveDeleteAsync(view, view.Target, message)) return null;
         return offered.Branch;
     }
 
-    private async Task ConversationDeleteAsync(JsonElement command)
+    internal async Task<(object? Preview, bool? Success)> ExecuteAsync(WebBrowserView view, JsonElement command)
     {
         var id = Text(command, "conversationId");
         var action = Number(command, "actionId");
-        if (string.IsNullOrWhiteSpace(id) || action <= 0) return;
+        if (string.IsNullOrWhiteSpace(id) || action <= 0) return default;
         bool preview = Text(command, "type") == "conversation_delete_preview";
         var offered = deleteOffer;
         deleteOffer = null;
         bool success = false;
         try
         {
-            if (seq < 0 || Text(command, "connectionId") != Id || Number(command, "seq") != seq)
+            if (view.Sequence < 0 || Text(command, "connectionId") != view.Id || Number(command, "seq") != view.Sequence)
                 throw new InvalidOperationException();
             if (!preview && (offered == null || offered.Token != Text(command, "requestId") ||
                 offered.Target.Chat.Id != id)) throw new InvalidOperationException();
-            var target = await ResolveDeleteAsync(id, preview ? Text(command, "messageId") : null);
+            var target = await ResolveDeleteAsync(view, id, preview ? Text(command, "messageId") : null);
             if (preview)
             {
                 BranchRemovalConfirmation? confirmation = null;
@@ -106,11 +109,9 @@ internal sealed partial class WebBrowserSession
         }
         if (preview)
         {
-            await EmitAsync(new { type = "conversation_delete_preview", connectionId = Id, conversationId = id,
-                seq = Number(command, "seq"), actionId = action, requestId = deleteOffer?.Token, device = deleteOffer?.Target.Device });
-            return;
+            return (new { type = "conversation_delete_preview", connectionId = view.Id, conversationId = id,
+                seq = Number(command, "seq"), actionId = action, requestId = deleteOffer?.Token, device = deleteOffer?.Target.Device }, null);
         }
-        await SettleAsync(command, success);
-        if (success) await CatalogAsync();
+        return (null, success);
     }
 }

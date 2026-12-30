@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Threading.Channels;
 using Agora.Storage;
 using Markdig;
 using Markdig.Syntax;
@@ -7,7 +5,7 @@ using Markdig.Syntax.Inlines;
 
 namespace Agora.Execution;
 
-internal sealed partial class WebBrowserSession
+internal static class WebBrowserSearch
 {
     // Android WebUiSync.kt search: one bounded message scan, newest conversations first.
     private const int SearchMessageLimit = 20;
@@ -16,100 +14,7 @@ internal sealed partial class WebBrowserSession
     private static readonly MarkdownPipeline SearchPipeline = new MarkdownPipelineBuilder()
         .UseAutoLinks().UsePipeTables().UseEmphasisExtras().UseTaskLists().Build();
 
-    // Searches use independent latest-only queues. Only the socket actor publishes results.
-    private readonly SearchSlot globalSearch = new();
-    private readonly SearchSlot localSearch = new();
-    private readonly record struct Inbox(JsonElement Command, SearchResult? Result = null);
-    private sealed record SearchRequest(string Query, string? Chat, long Sequence, long Revision, CancellationToken Cancel);
-    private sealed record SearchResult(SearchSlot Slot, SearchRequest Request, List<object> Hits, bool Failed);
-
-    private sealed class SearchSlot
-    {
-        public readonly Channel<SearchRequest> Pending = Channel.CreateBounded<SearchRequest>(new BoundedChannelOptions(1)
-        {
-            SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest
-        });
-        private long revision = -1;
-        private CancellationTokenSource? stop;
-
-        public void Reset()
-        {
-            stop?.Cancel();
-            stop?.Dispose();
-            stop = null;
-            revision = -1;
-        }
-
-        // Android WebUiSync.kt: only a newer revision is admitted. A blank query answers at once,
-        // so no scan is scheduled and whatever was still running is cancelled here.
-        public bool Accept(JsonElement command, string? chat, long sequence, CancellationToken token)
-        {
-            long next = Number(command, "revision");
-            if (next <= revision) return false;
-            Reset();
-            revision = next;
-            string query = Text(command, "text") ?? "";
-            if (string.IsNullOrWhiteSpace(query)) return true;
-            stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-            Pending.Writer.TryWrite(new(query, chat, sequence, next, stop.Token));
-            return true;
-        }
-    }
-
-    private async Task RunSearchAsync(SearchSlot slot)
-    {
-        try
-        {
-            await foreach (var request in slot.Pending.Reader.ReadAllAsync(token))
-            {
-                if (request.Cancel.IsCancellationRequested) continue;
-                SearchResult result;
-                try
-                {
-                    var hits = await Task.Run(() => Search(runtime.Store, request.Query, request.Chat, request.Cancel),
-                        request.Cancel).ConfigureAwait(false);
-                    result = new(slot, request, hits, false);
-                }
-                catch (Exception) when (request.Cancel.IsCancellationRequested) { continue; }
-                catch (Exception) { result = new(slot, request, [], true); }
-                await commands.Writer.WriteAsync(new(default, result), token);
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (ChannelClosedException) { }
-    }
-
-    // Android WebUiSync.kt: the searching frame travels on the connection actor before the scan
-    // starts, so the browser cannot see a result ahead of the query that asked for it.
-    private async Task StartSearchAsync(SearchSlot slot, JsonElement command, string? chat)
-    {
-        if (!slot.Accept(command, chat, seq, token)) return;
-        long revision = Number(command, "revision");
-        string query = Text(command, "text") ?? "";
-        bool searching = !string.IsNullOrWhiteSpace(query);
-        if (slot == localSearch)
-            await EmitAsync(new { type = "conversation_search", connectionId = Id, conversationId, seq,
-                revision, query, searching, failed = false, matches = Array.Empty<object>() });
-        else
-            await EmitAsync(new { type = "search", connectionId = Id, revision, query,
-                searching, failed = false, items = Array.Empty<object>() });
-    }
-
-    private Task PublishSearchAsync(SearchResult result)
-    {
-        var request = result.Request;
-        if (request.Cancel.IsCancellationRequested) return Task.CompletedTask;
-        if (result.Slot == localSearch)
-        {
-            if (request.Sequence != seq || request.Chat != conversationId) return Task.CompletedTask;
-            return EmitAsync(new { type = "conversation_search", connectionId = Id, conversationId, seq,
-                revision = request.Revision, query = request.Query, searching = false, failed = result.Failed, matches = result.Hits });
-        }
-        return EmitAsync(new { type = "search", connectionId = Id, revision = request.Revision, query = request.Query,
-            searching = false, failed = result.Failed, items = result.Hits });
-    }
-
-    internal static List<object> Search(SqliteConversationStore store, string query, string? chat, CancellationToken token)
+    internal static List<object> Search(IEnumerable<SelectedTextRow> rows, string query, string? chat, CancellationToken token)
     {
         List<object> results = [];
         if (query.Length is 0 or > 4096 || string.IsNullOrWhiteSpace(query)) return results;
@@ -122,7 +27,7 @@ internal sealed partial class WebBrowserSession
             if (chat == null && id != null && (snippets.Count > 0 || title.Contains(query, StringComparison.OrdinalIgnoreCase)))
                 results.Add(new { id, title, score = 0, snippets });
         }
-        foreach (var row in store.ReadSelectedText(chat, token))
+        foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
             if (row.MessageId == null)

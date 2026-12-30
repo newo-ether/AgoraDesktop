@@ -1,14 +1,16 @@
+using static Agora.Execution.WebBrowserJson;
 using System.Text.Json;
 using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed partial class WebBrowserSession
+internal sealed class WebBrowserTimeline(StoredMessage row, bool isStreaming,
+    AssistantContentPresentation presentation, string language, Func<string?, bool> validMedia)
 {
     // Android WebUiMessagePresentation.kt: every block, card and item is the phone's own
     // timelineBlocks/compactSegmentTitleState/segmentDetailTitle output in the phone language.
     private object Item(JsonElement segment, IReadOnlyList<JsonElement> titleSegments, int titleIndex, int detailIndex,
-        bool streaming, bool parseInlineDollarMath, string language)
+        bool streaming, bool parseInlineDollarMath)
     {
         var tool = ToolCards.IsTool(segment) ? ToolLabels.Resolve(segment) : null;
         string type = MessagePresentation.Type(segment);
@@ -23,14 +25,14 @@ internal sealed partial class WebBrowserSession
             toolState = Text(segment, "toolState"),
             toolDetail = tool != null
                 ? ToolDetails.Project(segment, tool, language,
-                    path => WebUiService.ValidMediaPath(runtime.Paths.Root, path, out _))
+                    validMedia)
                 : (JsonElement?)null
         };
     }
 
-    private object Group(StoredMessage row, bool isStreaming, AssistantContentPresentation presentation, string key,
+    private object Group(string key,
         JsonElement[] segments, IReadOnlyList<int> detailIndices, bool useLiveStatus, bool isCurrentCard,
-        bool autoExpansionActive, bool precededByAnswer, int? imageDetailIndex, bool parseInlineDollarMath, string language)
+        bool autoExpansionActive, bool precededByAnswer, int? imageDetailIndex, bool parseInlineDollarMath)
     {
         var (title, liveBase, icon, _) = ToolCards.Group(row, segments, presentation.GenerationActive, isCurrentCard,
             useLiveStatus, language);
@@ -39,22 +41,19 @@ internal sealed partial class WebBrowserSession
             key, title, liveBaseMs = liveBase, icon, autoExpansionActive, precededByAnswer, imageDetailIndex,
             items = segments.Select((segment, index) => Item(segment, segments, index,
                 index < detailIndices.Count ? detailIndices[index] : index,
-                isStreaming && useLiveStatus && index == segments.Length - 1, parseInlineDollarMath, language)).ToArray()
+                isStreaming && useLiveStatus && index == segments.Length - 1, parseInlineDollarMath)).ToArray()
         };
     }
 
-    private object ThinkingCard(StoredMessage row, bool isStreaming, AssistantContentPresentation presentation,
-        bool parseInlineDollarMath, string language) =>
-        Group(row, isStreaming, presentation, "thinking", presentation.DetailSegments,
+    internal object ThinkingCard(bool parseInlineDollarMath) =>
+        Group("thinking", presentation.DetailSegments,
             Enumerable.Range(0, presentation.DetailSegments.Length).ToArray(), true, !presentation.HasAnswerContent,
-            false, false, null, parseInlineDollarMath, language);
+            false, false, null, parseInlineDollarMath);
 
-    private List<object> TimelineBlocks(StoredMessage row, bool isStreaming, AssistantContentPresentation presentation,
-        IReadOnlyList<CitationRecord> sources, string language)
+    internal List<object> TimelineBlocks(IReadOnlyList<CitationRecord> sources, bool parseInlineDollarMath)
     {
         var segments = presentation.OrderedSegments;
         bool groupAdjacent = presentation.GroupOrderedInfoBlocks;
-        bool parseInlineDollarMath = runtime.ReadAppearanceOptions().ParseInlineDollarMath;
         var blocks = new List<object>();
         int detailIndex = 0, answerOffset = 0, index = 0;
         bool previousVisibleWasAnswer = false;
@@ -77,7 +76,7 @@ internal sealed partial class WebBrowserSession
                     blocks.Add(new
                     {
                         type = "answer", index,
-                        text = WebCitationText(content,
+                        text = WebBrowserMessages.WebCitationText(content,
                             CitationMarkdownProjectionRules.CitationRecordsForAnswerSlice(sources, answerOffset, content),
                             isStreaming, parseInlineDollarMath, language),
                         streaming = isStreaming && index == lastVisible,
@@ -111,12 +110,11 @@ internal sealed partial class WebBrowserSession
                 blocks.Add(new
                 {
                     type = "group",
-                    group = Group(row, isStreaming, presentation,
-                        "group:" + (blockDetailIndices.Count > 0 ? blockDetailIndices[0] : index), block,
+                    group = Group("group:" + (blockDetailIndices.Count > 0 ? blockDetailIndices[0] : index), block,
                         blockDetailIndices, isStreaming && blockEnd > lastVisible, blockEnd > lastVisible,
                         isStreaming && blockEnd == segments.Length, previousVisibleWasAnswer,
                         imageBoundary && blockDetailIndices.Count > 0 ? blockDetailIndices[^1] : (int?)null,
-                        parseInlineDollarMath, language)
+                        parseInlineDollarMath)
                 });
                 previousVisibleWasAnswer = false;
                 index = blockEnd;
@@ -126,7 +124,7 @@ internal sealed partial class WebBrowserSession
             {
                 type = "card",
                 item = Item(segment, presentation.DetailSegments, detailIndex, detailIndex,
-                    isStreaming && index == lastVisible, parseInlineDollarMath, language),
+                    isStreaming && index == lastVisible, parseInlineDollarMath),
                 precededByAnswer = previousVisibleWasAnswer,
                 groupPosition = ToolCards.TimelineSegmentGroupPosition(segments, index) switch
                 {

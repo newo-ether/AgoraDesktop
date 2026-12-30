@@ -8,7 +8,7 @@ using static Agora.Execution.Sync.Wire;
 namespace Agora.Execution.Sync;
 
 /// <summary>Explicit two-device conversation synchronization. No access to generation or tool execution.</summary>
-public sealed partial class PeerSyncService : IDisposable, IAsyncDisposable
+public sealed class PeerSyncService : IDisposable, IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly SqliteConversationStore store;
@@ -119,8 +119,13 @@ public sealed partial class PeerSyncService : IDisposable, IAsyncDisposable
         UpdateShare(displayed.Id, drawer ? displayed.Root == null : !displayed.Enabled,
             drawer ? null : pair, pair, displayed);
 
+    // A remote consent is scoped to one connection, pairing and grant revision.
+    // Revalidate it inside the same critical section as native grant changes.
+    internal Task ChangeChatAsync(string pair, PeerChatChoice displayed, bool start, Action authorize) =>
+        UpdateShare(displayed.Id, start, start ? pair : null, pair, displayed, authorize);
+
     private Task UpdateShare(string id, bool share, string? switchPair = null,
-        string? displayedPair = null, PeerChatChoice? displayed = null)
+        string? displayedPair = null, PeerChatChoice? displayed = null, Action? authorize = null)
     {
         var requested = profile?.Roster ?? throw new InvalidOperationException();
         return Task.Run(() =>
@@ -134,6 +139,7 @@ public sealed partial class PeerSyncService : IDisposable, IAsyncDisposable
                 if (displayed is { } choice &&
                     (pair != displayedPair || choice.Root != previous || choice != grants.CurrentChoice(id)))
                     throw new SyncScopeChangedException();
+                authorize?.Invoke();
                 if (switchPair != null && previous is { } root)
                 {
                     store.SetSyncPaused(pair, id, !share);
@@ -456,6 +462,293 @@ public sealed partial class PeerSyncService : IDisposable, IAsyncDisposable
             disposed = true;
             CancelLocked();
             InstallNewChatPolicy();
+        }
+    }
+
+    private PeerLifeDelivery delivery = new();
+    private HashSet<string> lifePending = new();
+
+    public bool LifecyclePending(string root)
+    {
+        lock (gate) return lifePending.Contains(root);
+    }
+
+    public Task<IReadOnlyList<SyncItem>> ManagedChatsAsync(string pair) => Task.Run(() =>
+    {
+        lock (gate)
+        {
+            Check(!disposed && profile?.Roster is { } roster && Hex(Hash(roster)) == pair);
+            return store.ListSyncItems(pair);
+        }
+    });
+
+    public Task EmptyTrashAsync(string pair, IReadOnlyList<SyncItem> items) => Task.Run(() =>
+    {
+        lock (gate)
+        {
+            Check(!disposed && profile?.Roster is { } roster && Hex(Hash(roster)) == pair);
+            store.EmptySyncTrash(pair, items);
+            foreach (var item in items)
+            {
+                Answers?.Revoke(item.Root);
+                delivery.Invalidate(item.Root);
+                lifePending.Add(item.Root);
+            }
+            if (Status == "Synced") Status = "Some chats pending";
+        }
+        HistoryChanged?.Invoke();
+        NotifyChanged();
+    });
+
+    public Task<string?> ManageAsync(string pair, SyncItem expected, PeerAction action) => Task.Run(() =>
+    {
+        string? created = null;
+        lock (gate)
+        {
+            Check(!disposed && profile?.Roster is { } roster && Hex(Hash(roster)) == pair);
+            var item = store.ListSyncItems(pair).Single(x => x.Root == expected.Root && x.Id == expected.Id);
+            Check(item == expected && item.Id.Length != 0);
+            string id = item.Id;
+            switch (action)
+            {
+                case PeerAction.Pause:
+                case PeerAction.Resume:
+                    store.SetSyncPaused(pair, id, action == PeerAction.Pause);
+                    break;
+                case PeerAction.Remove:
+                    var chat = store.ReadChatHeader(id) ?? throw new InvalidOperationException();
+                    store.EvictSync(pair, id, chat.DataChangedAt);
+                    break;
+                case PeerAction.Reopen: store.ReopenSync(pair, id); break;
+                case PeerAction.Copy:
+                case PeerAction.Recover: created = store.SaveSyncCopy(pair, id); break;
+                case PeerAction.Trash: store.TrashSync(pair, id); break;
+                case PeerAction.Restore: created = store.RestoreSync(pair, id); break;
+                case PeerAction.Purge: store.PurgeSync(pair, id); break;
+                case PeerAction.Alternate:
+                case PeerAction.Keep:
+                    Check(item.OtherTitle != null);
+                    store.ResolveSyncTitle(pair, id, action == PeerAction.Keep ? item.Title : item.OtherTitle!);
+                    break;
+                default: throw new ArgumentOutOfRangeException(nameof(action));
+            }
+            if (action is not (PeerAction.Copy or PeerAction.Recover))
+            {
+                if (action is PeerAction.Pause or PeerAction.Remove or PeerAction.Trash or PeerAction.Purge)
+                    Answers?.Revoke(item.Root);
+                delivery.Invalidate(item.Root);
+                lifePending.Add(item.Root);
+                grants.MarkDirty(id);
+                if (Status == "Synced") Status = "Some chats pending";
+            }
+            grants.Refresh(pair);
+        }
+        HistoryChanged?.Invoke();
+        NotifyChanged();
+        return created;
+    });
+
+    private async Task<bool> ExchangeLifecycle(PeerProtocol protocol, string pair, PeerInventory inventory,
+        CancellationToken token)
+    {
+        bool changed = false;
+        await protocol.ReceiveLife((root, json) =>
+        {
+            lock (gate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!store.ApplySyncState(pair, root, json)) return;
+                changed = true;
+                inventory.Receipts.Remove(root);
+            }
+        }, root =>
+        {
+            lock (gate)
+            {
+                token.ThrowIfCancellationRequested();
+                grants.Active.Values.FirstOrDefault(x => x.Root == root)?.Dirty();
+                delivery.Invalidate(root);
+            }
+        });
+        IReadOnlyDictionary<string, string> states;
+        PeerLifeDelivery session;
+        lock (gate)
+        {
+            token.ThrowIfCancellationRequested();
+            session = delivery;
+            states = store.ReadSyncStates(pair);
+            lifePending = states.Where(x => !session.Confirmed(x.Key, x.Value)).Select(x => x.Key).ToHashSet();
+        }
+        if (changed) HistoryChanged?.Invoke();
+        var reopen = store.ReopeningSyncRoots(pair);
+        foreach (var root in reopen) inventory.Receipts.Remove(root);
+        bool complete = await protocol.SendLife(session, states, reopen,
+            root => !token.IsCancellationRequested && store.CanSendSyncState(pair, root, states[root]));
+        bool acknowledged;
+        lock (gate)
+        {
+            token.ThrowIfCancellationRequested();
+            acknowledged = lifePending.RemoveWhere(root => states.TryGetValue(root, out var value) &&
+                session.Confirmed(root, value)) > 0;
+        }
+        if (acknowledged) HistoryChanged?.Invoke();
+        return complete;
+    }
+
+    public bool SyncNewChats => profile?.SyncNewChats == true;
+
+    private void InstallNewChatPolicy()
+    {
+        var current = !disposed && profile?.Roster != null ? profile : null;
+        store.ConfigureNewChatSync(current == null ? new NewChatPolicy(null, null, false, false)
+            : new NewChatPolicy(Hex(Hash(current.Roster!)), "Android · " + PhoneTag,
+                current.Enabled, current.SyncNewChats, current.DraftGeneration));
+    }
+
+    public Task SetSyncNewChatsAsync(bool enabled) => SetSyncNewChatsAsync(enabled, null);
+
+    public Task SetSyncNewChatsAsync(bool enabled, NewChatPolicy? displayed)
+    {
+        var recipient = profile?.Roster ?? throw new InvalidOperationException();
+        return Task.Run(() =>
+        {
+            lock (gate)
+            {
+                Check(!disposed && profile?.Roster == recipient);
+                if (displayed != null && !ReferenceEquals(displayed, store.NewChatSync))
+                    throw new SyncScopeChangedException();
+                Save(profile! with { SyncNewChats = enabled });
+            }
+            NotifyChanged();
+        });
+    }
+
+    public PeerChatDetails? Details(string id) => grants.Details(id);
+
+    public PeerChatChoice ChatChoice(string id) =>
+        grants.DisplayedChoice(id);
+
+    // Desktop is the listener. Retry invalidates this receipt for the next authenticated exchange.
+    public void Retry(string id) => RetryCore(id, null, null);
+
+    internal bool Retry(PeerChatChoice displayed, Action authorize) =>
+        RetryCore(displayed.Id, displayed, authorize);
+
+    private bool RetryCore(string id, PeerChatChoice? displayed, Action? authorize)
+    {
+        lock (gate)
+        {
+            if (disposed || !Enabled || !grants.Active.TryGetValue(id, out var grant) || grant.Paused ||
+                grant.State != "Sync blocked" || grant.Failure == "busy" || Details(id)?.CanRetry != true ||
+                displayed is { } expected && grants.CurrentChoice(id) != expected) return false;
+            authorize?.Invoke();
+            grant.Dirty();
+            if (Status == "Synced") Status = "Some chats pending";
+        }
+        NotifyChanged();
+        return true;
+    }
+
+    public string ChatStatus(string conversationId) => Details(conversationId)?.Status ?? "";
+
+    private void NotifyChanged()
+    {
+        lock (gate) grants.Publish(Status, Enabled, lifePending);
+        Changed?.Invoke();
+    }
+
+    private void OnHistoryWritten(string id)
+    {
+        lock (gate)
+        {
+            if (disposed || profile?.Roster is not { } roster) return;
+            string pair = Hex(Hash(roster));
+            if (!grants.HistoryWritten(pair, id)) return;
+            if (Status == "Synced") Status = "Some chats pending";
+        }
+        NotifyChanged();
+    }
+
+    // Do not let a late receipt mark a newer local edit as delivered.
+    private sealed class ExchangeState(PeerSyncService service, CancellationToken token)
+    {
+        private readonly Dictionary<string, long> versions = new();
+        private readonly HashSet<string> rejected = new();
+
+        public string[] Pending()
+        {
+            foreach (var item in service.grants.Active.Values)
+                if (!item.Paused && (item.Confirmed == 0 || Environment.TickCount64 - item.Confirmed > 300000))
+                    versions[item.Root] = item.Version;
+            return versions.Keys.ToArray();
+        }
+
+        public void RecordExport(string root, Agora.Runtime.Sync.SyncChat? tree, string? reason)
+        {
+            lock (service.gate)
+            {
+                token.ThrowIfCancellationRequested();
+                var item = service.grants.Active.Values.FirstOrDefault(x => x.Root == root);
+                if (item == null || versions.TryGetValue(root, out var version) && item.Version != version) return;
+                if (reason != null || !rejected.Contains(root)) item.Failure = reason;
+                item.Files = tree?.Blobs?.Count;
+                item.Bytes = tree?.Blobs?.Sum(blob => blob.Size);
+            }
+        }
+
+        public void Report(string root, string status)
+        {
+            lock (service.gate)
+            {
+                token.ThrowIfCancellationRequested();
+                var item = service.grants.Active.Values.FirstOrDefault(x => x.Root == root);
+                if (item == null || versions.TryGetValue(root, out var sentVersion) && item.Version != sentVersion) return;
+                var reason = status switch
+                {
+                    "Peer not sharing" => "sharing",
+                    "Peer rejected" => "peer",
+                    "Generation active" => "busy",
+                    "Missing attachment" => "media",
+                    "History limit" => "limit",
+                    "Unsupported history" => "unsupported",
+                    _ => null
+                };
+                if (status == "Sync blocked" || reason != null)
+                {
+                    if (!rejected.Add(root)) return;
+                    if (reason != null) item.Failure = reason;
+                    status = reason == "busy" ? "Some chats pending" : "Sync blocked";
+                    item.Confirmed = 0;
+                }
+                else if (rejected.Contains(root)) return;
+                if (status == "Received")
+                {
+                    if (item.State is "Transferring attachments" or "Syncing")
+                        item.State = item.Confirmed == 0 ? "Some chats pending" : "Synced";
+                    else return;
+                }
+                else if (status == "Synced")
+                {
+                    if (!versions.ContainsKey(root)) return;
+                    item.Confirmed = Environment.TickCount64;
+                    item.LastSynced = DateTimeOffset.UtcNow;
+                    item.Failure = null;
+                    item.State = status;
+                }
+                else item.State = status;
+            }
+            service.NotifyChanged();
+        }
+
+        public void Finish(bool success)
+        {
+            lock (service.gate)
+            {
+                token.ThrowIfCancellationRequested();
+                service.Status = success && service.lifePending.Count == 0 &&
+                    service.grants.Active.Values.All(x => x.Paused || x.State == "Synced")
+                    ? "Synced" : "Some chats pending";
+            }
         }
     }
 }

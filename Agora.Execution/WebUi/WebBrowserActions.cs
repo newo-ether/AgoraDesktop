@@ -1,77 +1,40 @@
+using static Agora.Execution.WebBrowserJson;
 using System.Text.Json;
 using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed partial class WebBrowserSession
+internal sealed class WebBrowserActions(DesktopRuntime runtime)
 {
-    internal object Advanced(DesktopModelReference? model = null)
-    {
-        var defaults = runtime.ReadGenerationDefaults(model);
-        var overrides = runtime.ReadGenerationParameters(Target);
-        // Android WebUiSync.kt: the editor shows and labels the normalized budget, so a legacy
-        // logical-window value must never reach the sheet as it was stored.
-        var shownOverrides = overrides with
-        {
-            ContextWindow = overrides.ContextWindow is { } stored ? GenerationParameters.NormalizeContext(stored) : null
-        };
-        return new
-        {
-            overrides = shownOverrides, defaults, contextPresets = GenerationParameters.ContextPresets,
-            contextLabels = GenerationParameters.ContextPresets.Select(value => ContextUsage.CompactLabel(value)),
-            contextOverrideLabel = shownOverrides.ContextWindow is { } context ? ContextUsage.CompactLabel(context) : null,
-            contextDefaultLabel = ContextUsage.CompactLabel(defaults.ContextWindow!.Value),
-            maxTokensPresets = GenerationParameters.OutputPresets
-        };
-    }
-
-    private object? Compact(ChatModelState models, BrowserMessagePath? page)
-    {
-        if (conversationId == null) return null;
-        var options = runtime.ReadContextOptions();
-        string? model = options.PreserveSystemPrompt ? models.Configuration?.Model : options.Model ?? models.Configuration?.Model;
-        bool compacting = page?.Compacting == true;
-        return new { modelId = model, options.Prompt, options.RetainCount, compacting,
-            preserveContext = options.PreserveSystemPrompt };
-    }
-
-    private object SystemPrompt(DurableGraphSnapshot? graph) => new
-    {
-        selectedId = graph == null ? runtime.ReadConversationSystemPromptId(Target) : Text(graph.Conversation.Payload.Element, "systemPromptId"),
-        activeId = Text(runtime.Settings.Read().Element, "activeSystemPromptId"),
-        items = runtime.ReadSystemPrompts().Select(prompt => new { prompt.Id, prompt.Title })
-    };
-
-    private void InteractionChanged() => Invalidate(Invalidation.Interactions);
-
     private sealed record Approval(long RequestId, long Sequence, string Challenge);
     private Approval? approval;
 
-    private Task InteractionsAsync()
+    internal object Interactions(WebBrowserView view)
     {
+        var seq = view.Sequence;
         var items = new List<object>();
-        if (runtime.ShellConfirmation.Pending is { } pending && pending.ConversationId == Target)
+        if (runtime.ShellConfirmation.Pending is { } pending && pending.ConversationId == view.Target)
         {
             if (approval == null || approval.RequestId != pending.Id || approval.Sequence != seq)
                 approval = new Approval(pending.Id, seq, Guid.NewGuid().ToString("N"));
             items.Add(new { kind = "shell", id = approval.Challenge, pending.Server, pending.Summary });
         }
         else approval = null;
-        foreach (var request in runtime.Questions.Requests.Where(r => r.ConversationId == Target))
+        foreach (var request in runtime.Questions.Requests.Where(r => r.ConversationId == view.Target))
             items.AddRange(request.Questions.Select((question, i) => new
             {
                 kind = "question", id = request.Id + ":" + i, question.Question, question.Options, question.AllowMultiple,
                 blocking = request.Blocking
             }));
-        return EmitAsync(new { type = "interactions", conversationId, seq, actionId, items });
+        return new { type = "interactions", conversationId = view.ConversationId, seq, actionId = view.ActionId, items };
     }
 
     // WebUiSync: every submitted answer must name a waiting question of this conversation
     // and satisfy its options; one bad entry discards the whole submission.
-    private async Task SubmitQuestionsAsync(JsonElement answers)
+    private async Task SubmitQuestionsAsync(string target, JsonElement answers)
     {
         if (answers.ValueKind != JsonValueKind.Object || !answers.EnumerateObject().Any()) return;
-        var visible = runtime.Questions.Requests.Where(request => request.ConversationId == Target).ToArray();
+        var visible = runtime.Questions.Requests.Where(request => request.ConversationId == target).ToArray();
         var parsed = new Dictionary<string, UserAnswer>(StringComparer.Ordinal);
         foreach (var property in answers.EnumerateObject())
         {
@@ -98,27 +61,30 @@ internal sealed partial class WebBrowserSession
             await runtime.Questions.SubmitAsync(request.Id, ids.Select(id => parsed[id]).ToArray());
         }
     }
-    private async Task ExtraAsync(JsonElement command, OpenAiChatConfiguration? configuration, DurableGraphSnapshot? graph)
+
+    internal async Task<object?> ExecuteAsync(WebBrowserView view, BrowserMessageFeed feed, JsonElement command,
+        OpenAiChatConfiguration? configuration, DurableGraphSnapshot? graph)
     {
+        var token = view.Token;
         switch (Text(command, "type"))
         {
             case "system_prompt":
-                await runtime.SetConversationSystemPromptAsync(Target, Text(command, "value"), token);
+                await runtime.SetConversationSystemPromptAsync(view.Target, Text(command, "value"), token);
                 break;
             case "advanced":
                 var parameters = GenerationParameters.Read(Value(command, "parameters"));
                 parameters.Validate();
-                await runtime.SetGenerationParametersAsync(Target, parameters, token);
+                await runtime.SetGenerationParametersAsync(view.Target, parameters, token);
                 break;
-            case "compact" when conversationId != null:
+            case "compact" when view.ConversationId != null:
                 var options = runtime.ReadContextOptions();
                 var config = runtime.CompactConfiguration(configuration ?? throw new InvalidOperationException(),
                     Text(command, "modelId"), options.PreserveSystemPrompt);
-                if (await runtime.CompactAsync(Target, config, checked((int)Number(command, "retainCount")),
+                if (await runtime.CompactAsync(view.Target, config, checked((int)Number(command, "retainCount")),
                     Text(command, "text") ?? options.Prompt, options.PreserveSystemPrompt, token) is null)
-                    await EmitAsync(new { type = "snackbar", message = "No history to compact or conversation busy." });
+                    return new { type = "snackbar", message = "No history to compact or conversation busy." };
                 break;
-            case "recompact" when conversationId != null:
+            case "recompact" when view.ConversationId != null:
                 string row = Text(command, "messageId") ?? throw new InvalidOperationException();
                 if (!row.StartsWith("compact_", StringComparison.Ordinal) ||
                     graph == null ||
@@ -127,24 +93,24 @@ internal sealed partial class WebBrowserSession
                 var defaults = runtime.ReadContextOptions();
                 var chosen = runtime.CompactConfiguration(configuration ?? throw new InvalidOperationException(),
                     defaults.Model, defaults.PreserveSystemPrompt);
-                if (await runtime.CompactAsync(Target, chosen, defaults.RetainCount, defaults.Prompt, defaults.PreserveSystemPrompt,
+                if (await runtime.CompactAsync(view.Target, chosen, defaults.RetainCount, defaults.Prompt, defaults.PreserveSystemPrompt,
                     token, expectedReplacement: target) is null)
-                    await EmitAsync(new { type = "snackbar", message = "Unable to recompact this message." });
+                    return new { type = "snackbar", message = "Unable to recompact this message." };
                 break;
             case "question_submit":
-                await SubmitQuestionsAsync(Value(command, "answers"));
+                await SubmitQuestionsAsync(view.Target, Value(command, "answers"));
                 break;
             case "question_skip":
                 if (Text(command, "requestId") is { } skipped && runtime.Questions.Requests
-                    .FirstOrDefault(request => request.ConversationId == Target &&
+                    .FirstOrDefault(request => request.ConversationId == view.Target &&
                         request.Questions.Select((_, i) => request.Id + ":" + i).Contains(skipped)) is { } dropped)
                     await runtime.Questions.SubmitAsync(dropped.Id,
                         dropped.Questions.Select(_ => new UserAnswer([], null, false)).ToArray());
                 break;
             case "shell_decision":
-                if (runtime.ShellConfirmation.Pending is { } pending && pending.ConversationId == Target &&
-                    approval is { } prompt && prompt.Sequence == seq && prompt.RequestId == pending.Id &&
-                    Text(command, "connectionId") == Id && Text(command, "conversationId") == Target &&
+                if (runtime.ShellConfirmation.Pending is { } pending && pending.ConversationId == view.Target &&
+                    approval is { } prompt && prompt.Sequence == view.Sequence && prompt.RequestId == pending.Id &&
+                    Text(command, "connectionId") == view.Id && Text(command, "conversationId") == view.Target &&
                     prompt.Challenge == Text(command, "requestId"))
                 {
                     token.ThrowIfCancellationRequested();
@@ -156,5 +122,6 @@ internal sealed partial class WebBrowserSession
                 break;
             default: throw new InvalidOperationException();
         }
+        return null;
     }
 }

@@ -1,134 +1,10 @@
+using static Agora.Execution.WebBrowserJson;
 using System.Text.Json;
 using Agora.Storage;
-using Microsoft.AspNetCore.Http;
 
 namespace Agora.Execution;
 
-public sealed partial class WebUiService
-{
-    private async Task MarkdownFileAsync(HttpContext context, string path, CancellationToken token)
-    {
-        context.Response.StatusCode = 404;
-        var query = context.Request.Query;
-        if (path.Split('/') is not [_, _, var route, var chat, var id] || query["link"].Count != 1 ||
-            chat.Length is 0 or > 256 || id.Length is 0 or > 256 || query["document"].Count > 1 ||
-            (query["document"].FirstOrDefault() ?? "answer") != "answer") return;
-        int start = 0;
-        if (query.ContainsKey("start") && !int.TryParse(query["start"], out start)) return;
-        string link = query["link"].ToString();
-        if (query["preview"].Count > 1 || link.Length is 0 or > 8192) return;
-        var preview = query["preview"].FirstOrDefault();
-        var file = await runtime.MarkdownMedia.WebFileAsync(chat, id, link, start, route == "markdown-videos", token, preview);
-        if (file == null) return;
-        string? type;
-        if (preview == "poster")
-        {
-            type = Path.GetExtension(file).ToLowerInvariant() switch
-            {
-                ".jpeg" or ".jpg" => "image/jpeg", ".png" => "image/png", ".webp" => "image/webp", _ => null
-            };
-            if (type == null) return;
-        }
-        else if (MarkdownMedia.IsVideo(link))
-            type = Path.GetExtension(link.Split('?', '#')[0]).ToLowerInvariant() switch
-            {
-                ".webm" => "video/webm", ".mov" => "video/quicktime", ".mkv" => "video/x-matroska",
-                ".avi" => "video/x-msvideo", ".3gp" => "video/3gpp", ".ogv" => "video/ogg", _ => "video/mp4"
-            };
-        else if (!ValidMediaPath(runtime.Paths.Root, file, out type)) return;
-        token.ThrowIfCancellationRequested();
-        context.Response.StatusCode = 200;
-        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
-        context.Response.Headers.CacheControl = "no-store";
-        await Results.File(file, type, enableRangeProcessing: true).ExecuteAsync(context);
-    }
-
-    private async Task MarkdownImageAsync(HttpContext context, string path, CancellationToken token)
-    {
-        context.Response.StatusCode = 404;
-        var query = context.Request.Query;
-        if (path.Split('/') is not [_, _, _, var conversation, var message] ||
-            conversation.Length is 0 or > 256 || message.Length is 0 or > 256 ||
-            query["link"].Count != 1 || query["document"].Count > 1 ||
-            !Number("start", out int start) || !Number("ordinal", out int ordinal)) return;
-
-        bool Number(string name, out int value)
-        {
-            value = 0;
-            return !query.ContainsKey(name) || query[name].Count == 1 &&
-                int.TryParse(query[name][0], System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out value);
-        }
-
-        string? file = await runtime.MarkdownMedia.LoadAsync(conversation, message,
-            query["document"].FirstOrDefault() ?? "answer", start, ordinal, query["link"].ToString(), token).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        if (file == null) return;
-        string? mime = Path.GetExtension(file) switch
-        {
-            ".jpg" => "image/jpeg", ".png" => "image/png", ".gif" => "image/gif",
-            ".webp" => "image/webp", ".bmp" => "image/bmp", _ => null
-        };
-        if (mime == null) return;
-        await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
-        context.Response.StatusCode = 200;
-        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
-        context.Response.ContentType = mime;
-        context.Response.ContentLength = stream.Length;
-        await stream.CopyToAsync(context.Response.Body, token).ConfigureAwait(false);
-    }
-
-    private async Task HistoryMediaAsync(HttpContext context, string path, CancellationToken token)
-    {
-        context.Response.StatusCode = 404;
-        string[] parts = path.Split('/');
-        if (parts.Length is not (6 or 7) || !int.TryParse(parts[^1], out int index) || index < 0 ||
-            parts[3].Length is 0 or > 256 || parts[4].Length is 0 or > 256 ||
-            runtime.Store.ReadSnapshot(parts[3]) is not { } graph) return;
-        var row = DesktopRuntime.SelectedMessages(graph).FirstOrDefault(message => message.Id == parts[4]);
-        if (row == null || !DesktopRuntime.IsVisibleMessage(row)) return;
-        string? file = WebBrowserSession.MediaReference(DesktopRuntime.ResolveDisplayMessage(graph, row), parts, index);
-        if (!ValidMediaPath(runtime.Paths.Root, file, out string? mime)) return;
-        await using var stream = new FileStream(file!, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-        if (stream.Length > 20 * 1024 * 1024) return;
-        context.Response.StatusCode = 200;
-        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
-        context.Response.ContentType = mime;
-        context.Response.ContentLength = stream.Length;
-        await stream.CopyToAsync(context.Response.Body, token);
-    }
-
-    // Neither a request nor an imported message can name an arbitrary local
-    // file. Only app-owned raster assets under the private media tree qualify.
-    internal static bool ValidMediaPath(string root, string? file, out string? mime)
-    {
-        mime = null;
-        if (string.IsNullOrEmpty(file) || !Path.IsPathFullyQualified(file)) return false;
-        string directory = Path.GetFullPath(Path.Combine(root, "media")) + Path.DirectorySeparatorChar;
-        try
-        {
-            string path = Path.GetFullPath(file);
-            if (!path.StartsWith(directory, StringComparison.Ordinal) || path[directory.Length..].Contains(':')) return false;
-            mime = Path.GetExtension(path).ToLowerInvariant() switch
-            {
-                ".jpg" or ".jpeg" => "image/jpeg", ".png" => "image/png", ".webp" => "image/webp",
-                ".gif" => "image/gif", ".bmp" => "image/bmp", _ => null
-            };
-            if (mime == null) return false;
-            string current = directory;
-            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return false;
-            foreach (var part in path[directory.Length..].Split(Path.DirectorySeparatorChar))
-            {
-                current = Path.Combine(current, part);
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
-            }
-            return File.Exists(path);
-        }
-        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
-    }
-}
-
-internal sealed partial class WebBrowserSession
+internal static class WebUiMedia
 {
     private static IEnumerable<JsonElement> Details(StoredMessage row) => ToolCards.Parts(row).Where(ToolCards.IsDetail);
 
@@ -168,7 +44,7 @@ internal sealed partial class WebBrowserSession
                 using var document = JsonDocument.Parse(json);
                 metadata.AddRange(Items(document.RootElement, "items").Take(64).Select(item => item.Clone()));
             }
-            catch (JsonException) { }
+            catch (JsonException) { return metadata; }
         }
         return metadata;
     }

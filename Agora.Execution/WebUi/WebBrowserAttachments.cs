@@ -1,22 +1,12 @@
+using static Agora.Execution.WebBrowserJson;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
-using Microsoft.AspNetCore.Http;
 
 namespace Agora.Execution;
 
-internal sealed partial class WebBrowserSession
+internal static class WebBrowserAttachments
 {
-    private BrowserDraftTarget? current;
-    private void PublishTarget(BrowserDraftTarget? target)
-    {
-        current?.Retire();
-        ObserveQueue(null);
-        Volatile.Write(ref current, target);
-        if (token.IsCancellationRequested) target?.Retire();
-    }
-    private readonly BrowserAttachments transfers = new(runtime);
-
     // Android viewmodel/ComposerAttachmentProjection.kt PDF_EAGER_PAGES: a PDF this long is
     // not pre-rendered and the browser opens the page picker instead.
     private const int PdfEagerPages = 24;
@@ -26,7 +16,7 @@ internal sealed partial class WebBrowserSession
 
     // Android WebUiSync.kt composer attachments: every field the browser's composer reads,
     // with absent values omitted exactly like the phone's serialized frames.
-    internal JsonObject Attachment(DraftAttachment item)
+    internal static JsonObject Project(DraftAttachment item, string browserId)
     {
         bool ready = item.State == "ready";
         int prepared = item.Type switch
@@ -50,7 +40,7 @@ internal sealed partial class WebBrowserSession
         }
         json["lazyPages"] = (item.PageCount ?? 0) > PdfEagerPages;
         if (item.SelectedPages is { } original) json["originalPages"] = Pages(original);
-        json["id"] = current is { } owner ? transfers.BrowserId(owner, item) : item.Id;
+        json["id"] = browserId;
         json["type"] = item.AsFile && item.Type != "image" ? "file" : item.Type;
         json["name"] = item.FileName;
         json["state"] = item.State == "selecting" ? "PROCESSING" : item.State.ToUpperInvariant();
@@ -72,10 +62,7 @@ internal sealed partial class WebBrowserSession
     private static JsonArray Pages(IReadOnlyList<int> pages) =>
         new(pages.Order().Select(page => (JsonNode?)JsonValue.Create(page)).ToArray());
 
-    internal Task AttachmentAsync(HttpContext context, CancellationToken cancellation) =>
-        transfers.HandleAsync(Id, Volatile.Read(ref current), context, cancellation);
-
-    private async Task ChangeAttachmentAsync(JsonElement command)
+    internal static async Task ChangeAsync(DesktopRuntime runtime, BrowserDraftTarget? current, JsonElement command, CancellationToken token)
     {
         if (current is not { Retired: false } owner || Text(command, "attachmentId") is not { } id ||
             owner.Find(id) is not { } item || item.AsFile && Text(command, "type") != "attachment_remove") return;

@@ -1,17 +1,13 @@
+using static Agora.Execution.WebBrowserJson;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed partial class WebBrowserSession
+internal sealed class WebBrowserMessages(Func<string> languageProvider, Func<DesktopAppearanceOptions> appearanceProvider,
+    Func<string, string?> modelLabel, Func<string?, bool> validMedia)
 {
-    private async Task BodiesAsync(BrowserMessagePath page)
-    {
-        foreach (var frame in feed.Frames(page, seq, Message)) await EmitAsync(frame);
-    }
-
-    private string Language() => ToolStrings.Language(Text(runtime.Settings.Read().Element, "appLanguage"));
     // Copy and edit consume the original source; rendered bodies live only in presentation.
     private static object RawText(string raw) =>
         new { markdown = raw, math = Array.Empty<object>(), sourceMap = Array.Empty<object>(), citations = Array.Empty<object>() };
@@ -42,7 +38,7 @@ internal sealed partial class WebBrowserSession
         return new
         {
             row.Id, row.ParentId, participant = row.Role.ToString().ToUpperInvariant(), status = BrowserMessagePath.Status(row), row.Timestamp,
-            row.ModelName, modelDisplay = string.IsNullOrEmpty(row.ModelName) ? null : runtime.ReadModelNames().Label(row.ModelName),
+            row.ModelName, modelDisplay = string.IsNullOrEmpty(row.ModelName) ? null : modelLabel(row.ModelName),
             text = RawText(raw),
             presentation = user ? null : Presentation(row, raw, records, isStreaming), compact,
             // Android WebUiMessagePresentation.kt toWeb: where an automatic user message came from.
@@ -50,7 +46,7 @@ internal sealed partial class WebBrowserSession
             // Android WebUiMessagePresentation.kt toWeb: the phone's own usage projection, absent
             // when no provider ever reported a figure for this row.
             usage = MessageTokenUsage.FromPayload(value),
-            attachments = HistoryAttachments(row), loadTokens = LoadTokens(value, raw)
+            attachments = WebUiMedia.HistoryAttachments(row), loadTokens = LoadTokens(value, raw)
         };
     }
     // Android WebMessageSource: the kind is already the wire spelling, askUser and the compact
@@ -84,18 +80,19 @@ internal sealed partial class WebBrowserSession
     // second renderer. Error copy, retry labels and bars all come from the shared presentation.
     private object Presentation(StoredMessage row, string raw, List<CitationRecord> sources, bool isStreaming)
     {
-        string language = Language();
-        var appearance = runtime.ReadAppearanceOptions();
+        string language = languageProvider();
+        var appearance = appearanceProvider();
         var content = MessagePresentation.Content(row, isStreaming, appearance.ToolDisplay, appearance.ThinkingDisplay,
             ToolStrings.Get(language, "failed_to_generate"));
         string answerBody = content.AnswerBodyText ?? "";
         string? retryText = MessagePresentation.RetryText(row, language);
         var activity = MessagePresentation.InlineActivityPresentation(content, false, retryText);
         string sourcesLabel = ToolStrings.Get(language, "citation_sources");
+        var timeline = new WebBrowserTimeline(row, isStreaming, content, language, validMedia);
         object blocks = content.UseTimelineSegments
-            ? TimelineBlocks(row, isStreaming, content, sources, language) : Array.Empty<object>();
+            ? timeline.TimelineBlocks(sources, appearanceProvider().ParseInlineDollarMath) : Array.Empty<object>();
         object? thinkingCard = content.CompactVisible
-            ? ThinkingCard(row, isStreaming, content, appearance.ParseInlineDollarMath, language) : null;
+            ? timeline.ThinkingCard(appearance.ParseInlineDollarMath) : null;
         object? answer = !content.UseTimelineSegments && answerBody.Length > 0
             ? WebCitationText(answerBody, sources, isStreaming, appearance.ParseInlineDollarMath, language) : null;
         object? inlineActivity = activity.Mode switch
@@ -127,7 +124,7 @@ internal sealed partial class WebBrowserSession
         record.Excerpt ?? record.AnchorsOrEmpty.FirstOrDefault()?.CitedText);
     // Android WebUiMessagePresentation.kt webCitationText: projected markdown with the phone's
     // citation capsules, remapped source positions and markers.
-    private WebTextData WebCitationText(string text, IReadOnlyList<CitationRecord> sources, bool streaming,
+    internal static WebTextData WebCitationText(string text, IReadOnlyList<CitationRecord> sources, bool streaming,
         bool parseInlineDollarMath, string language)
     {
         var projection = CitationMarkdownProjectionRules.Project(text, sources, streaming, includeSourcePositions: true);
