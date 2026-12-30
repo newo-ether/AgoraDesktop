@@ -1,14 +1,18 @@
-using static Agora.Storage.StoredPayloadFields;
-using System.Text.Json;
-using static Agora.Storage.BranchRules;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
+using static Agora.Storage.AgentRows;
+using static Agora.Storage.BranchRules;
+using static Agora.Storage.ConversationRows;
+using static Agora.Storage.GraphWrites;
+using static Agora.Storage.SqliteStatements;
+using static Agora.Storage.StoredPayloadFields;
 
 namespace Agora.Storage;
 
-public sealed partial class SqliteConversationStore
+internal sealed class AdmissionTransactions(ConversationWriter session, DraftTransactions drafts)
 {
-    public DurableGraphSnapshot AdmitGraph(RunEffectIdentity inputIdentity, StoredRun run,
+    internal DurableGraphSnapshot AdmitGraph(RunEffectIdentity inputIdentity, StoredRun run,
         IReadOnlyList<StoredMessage> messages, IReadOnlyList<BranchSelection> messageSelections,
         string? conversationModelId, long at, bool touchConversationOnAdmission,
         StoredConversation? newConversation = null, IReadOnlyList<BranchSelection>? expectedSelections = null,
@@ -18,7 +22,7 @@ public sealed partial class SqliteConversationStore
 
     // Execution already owns the proposed identity. It needs the commit barrier,
     // not a second materialization of the conversation under the writer lock.
-    public void CommitAdmission(RunEffectIdentity inputIdentity, StoredRun run,
+    internal void CommitAdmission(RunEffectIdentity inputIdentity, StoredRun run,
         IReadOnlyList<StoredMessage> messages, IReadOnlyList<BranchSelection> messageSelections,
         string? conversationModelId, long at, bool touchConversationOnAdmission,
         StoredConversation? newConversation, IReadOnlyList<BranchSelection>? expectedSelections,
@@ -45,15 +49,15 @@ public sealed partial class SqliteConversationStore
         if (conversationModelId is not null) ArgumentException.ThrowIfNullOrWhiteSpace(conversationModelId);
         if (newConversation is not null && (newConversation.Id != run.ConversationId || conversationModelId is null))
             throw new ArgumentException("New conversation must match the Run and declare its model.");
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var conversation = ReadConversation(transaction, run.ConversationId);
             if (newConversation is not null)
             {
                 if (conversation is not null) throw new InvalidOperationException("Conversation already exists.");
                 InsertConversation(transaction, newConversation);
-                if (draftConsumption != null) AdmitNewChatScope(transaction, run.ConversationId, draftConsumption);
+                if (draftConsumption != null) drafts.AdmitNewChatScope(transaction, run.ConversationId, draftConsumption);
                 conversation = newConversation;
             }
             if (conversation is null) throw new InvalidOperationException("Conversation does not exist.");
@@ -90,23 +94,23 @@ public sealed partial class SqliteConversationStore
                 UPDATE conversations SET model_id=coalesce($model,model_id), data_changed_at=$at,
                     last_updated=CASE WHEN $touch=1 THEN $at ELSE last_updated END WHERE id=$c
                 """, ("$model", conversationModelId), ("$at", at), ("$touch", touchConversationOnAdmission), ("$c", run.ConversationId));
-            if (draftConsumption is not null) ConsumeComposerDraft(transaction, draftConsumption);
+            if (draftConsumption is not null) drafts.ConsumeComposerDraft(transaction, draftConsumption);
             var receipt = snapshot ? new DurableGraphSnapshot(ReadConversation(transaction, run.ConversationId)!,
                 ReadRuns(transaction, run.ConversationId), ReadMessages(transaction, run.ConversationId),
                 ReadSelections(transaction, SelectionKind.Message, run.ConversationId), ReadSelections(transaction, SelectionKind.Run, run.ConversationId)) : null;
-            CommitChange(transaction, run.ConversationId);
+            session.CommitChange(transaction, run.ConversationId);
             return receipt;
         }
     }
 
     // A caller can reconcile an uncertain commit using the exact proposed durable Run.
-    public StoredRun? FindRun(string conversationId, string runId)
+    internal StoredRun? FindRun(string conversationId, string runId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction(deferred: true);
+            using var transaction = session.Connection.BeginTransaction(deferred: true);
             var result = ReadRun(transaction, conversationId, runId);
             transaction.Commit();
             return result;
@@ -145,37 +149,6 @@ public sealed partial class SqliteConversationStore
         return graph;
     }
 
-    private bool HasLiveRun(SqliteTransaction transaction, string conversationId) =>
-        ScalarLong(transaction, "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=$c AND active_slot=1)",
-            ("$c", conversationId)) != 0;
-
-    private void InsertConversation(SqliteTransaction transaction, StoredConversation conversation) =>
-        Execute(transaction, "INSERT INTO conversations VALUES($id,$title,$model,$updated,$changed,$unread,$payload)",
-            ("$id", conversation.Id), ("$title", conversation.Title), ("$model", conversation.ModelId),
-            ("$updated", conversation.LastUpdated), ("$changed", conversation.DataChangedAt),
-            ("$unread", conversation.HasUnreadGeneration), ("$payload", conversation.Payload.Json));
-
-    private void InsertRun(SqliteTransaction transaction, StoredRun run) =>
-        Execute(transaction, "INSERT INTO runs VALUES($id,$c,$parent,$status,$pass,$started,$checkpoint,$stop,$ended,$reason,$slot,$payload)",
-            ("$id", run.Id), ("$c", run.ConversationId), ("$parent", run.ParentRunId), ("$status", (int)run.Status),
-            ("$pass", run.CurrentPass), ("$started", run.StartedAt), ("$checkpoint", run.LastCheckpointAt),
-            ("$stop", run.StopRequestedAt), ("$ended", run.EndedAt), ("$reason", run.EndReason is null ? null : (int)run.EndReason),
-            ("$slot", run.IsLive ? 1 : null), ("$payload", run.Payload.Json));
-
-    private void InsertMessage(SqliteTransaction transaction, StoredMessage message) =>
-        Execute(transaction, "INSERT INTO messages VALUES($id,$c,$parent,$run,$sequence,$consumed,$role,$status,$at,$model,$payload)",
-            ("$id", message.Id), ("$c", message.ConversationId), ("$parent", message.ParentId), ("$run", message.RunId),
-            ("$sequence", message.RunSequence), ("$consumed", message.ConsumedAtPass), ("$role", (int)message.Role),
-            ("$status", (int)message.Status), ("$at", message.Timestamp), ("$model", message.ModelName), ("$payload", message.Payload.Json));
-
-    private void WriteSelection(SqliteTransaction transaction, SelectionKind kind, string conversationId, BranchSelection selection)
-    {
-        Execute(transaction, $"DELETE FROM {SelectionTable(kind)} WHERE conversation_id=$c AND parent_id IS $parent",
-            ("$c", conversationId), ("$parent", selection.ParentId));
-        Execute(transaction, $"INSERT INTO {SelectionTable(kind)} VALUES($c,$parent,$child)",
-            ("$c", conversationId), ("$parent", selection.ParentId), ("$child", selection.ChildId));
-    }
-
     // Admission already holds the write transaction and has validated the parent chain.
     // Only this new user row may receive a delta. Never amend previously replayed rows.
     private StoredMessage WithInputPlan(SqliteTransaction transaction, StoredConversation owner, StoredMessage input,
@@ -204,94 +177,4 @@ public sealed partial class SqliteConversationStore
         }
         return InputPlanSnapshot.Apply(owner, input, path.Select(id => rows[id]));
     }
-
-    // Old versions removed task history without removing its conversation. Identify
-    // these by the original task message, never by matching text or a title.
-    public HashSet<string> LegacyTaskChats()
-    {
-        lock (gate)
-        {
-            using var transaction = connection.BeginTransaction(deferred: true);
-            using var command = Command(transaction, """
-                SELECT c.id FROM conversations c WHERE json_extract(c.payload,'$.taskId') IS NULL
-                    AND coalesce(json_extract(c.payload,'$.origin'),'') <> 'user'
-                    AND (SELECT json_extract(m.payload,'$.source') FROM messages m
-                         WHERE m.conversation_id=c.id AND m.parent_id IS NULL
-                         ORDER BY m.rowid LIMIT 1)=$source
-                """, ("$source", MessageSource.Encode(MessageSource.Task)!));
-            using var reader = command.ExecuteReader();
-            var result = new HashSet<string>(StringComparer.Ordinal);
-            while (reader.Read()) result.Add(reader.GetString(0));
-            return result;
-        }
-    }
-
-    internal void DeleteTaskHistory(string taskId, HashSet<string> ids, string next)
-    {
-        lock (gate)
-        {
-            using var transaction = connection.BeginTransaction();
-            var cleanup = new List<Action>();
-            var removed = new List<string>();
-            foreach (var id in ids)
-            {
-                if (ReadConversation(transaction, id) is not { } chat) continue;
-                var owner = chat.Payload.Element.TryGetProperty("taskId", out var task) ? task.GetString() : null;
-                if (HasSyncBinding(transaction, id) || AgentParent(chat) != null ||
-                    (owner != null ? owner != taskId : !IsTaskRoot(id)))
-                    throw new InvalidOperationException("Task history changed or is shared.");
-                cleanup.Add(StageConversationDeletion(transaction, id));
-                removed.Add(id);
-            }
-            WriteAutomationState(transaction, next);
-            transaction.Commit();
-            foreach (var id in removed) PublishConversationChange(id);
-            foreach (var finish in cleanup) finish();
-
-            bool IsTaskRoot(string id)
-            {
-                using var command = Command(transaction, """
-                    SELECT json_extract(payload,'$.source') FROM messages
-                    WHERE conversation_id=$id AND parent_id IS NULL ORDER BY rowid LIMIT 1
-                    """, ("$id", id));
-                return MessageSource.Decode(command.ExecuteScalar() as string)?.Kind == MessageSource.TaskKind;
-            }
-        }
-    }
-
-    internal string? ReadAutomationState()
-    {
-        lock (gate)
-        {
-            using var transaction = connection.BeginTransaction(deferred: true);
-            using var command = Command(transaction, "SELECT payload FROM automation_state WHERE id=1");
-            return command.ExecuteScalar() as string;
-        }
-    }
-
-    internal string InitializeAutomationState(string payload)
-    {
-        lock (gate)
-        {
-            using var transaction = connection.BeginTransaction();
-            Execute(transaction, "INSERT OR IGNORE INTO automation_state(id,payload) VALUES(1,$p)", ("$p", payload));
-            using var command = Command(transaction, "SELECT payload FROM automation_state WHERE id=1");
-            var saved = (string)command.ExecuteScalar()!;
-            transaction.Commit();
-            return saved;
-        }
-    }
-
-    internal void WriteAutomationState(string payload)
-    {
-        lock (gate)
-        {
-            using var transaction = connection.BeginTransaction();
-            WriteAutomationState(transaction, payload);
-            transaction.Commit();
-        }
-    }
-
-    private void WriteAutomationState(Microsoft.Data.Sqlite.SqliteTransaction transaction, string payload) =>
-        Execute(transaction, "INSERT INTO automation_state(id,payload) VALUES(1,$p) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", ("$p", payload));
 }

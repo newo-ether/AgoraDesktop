@@ -1,24 +1,27 @@
-using System.IO.Compression;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using static Agora.Storage.BranchMutations;
+using static Agora.Storage.ConversationRows;
+using static Agora.Storage.GraphWrites;
+using static Agora.Storage.SqliteStatements;
 
 namespace Agora.Storage;
 
-public sealed partial class SqliteConversationStore
+internal sealed class ArchiveTransactions(ConversationWriter session, ConversationCatalog catalog)
 {
-    public void CaptureArchiveSnapshot(string destination)
+    internal void CaptureArchiveSnapshot(string destination)
     {
-        lock (gate)
+        lock (session.Gate)
         {
             using var snapshot = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = destination, Pooling = false }.ToString());
             snapshot.Open();
-            connection.BackupDatabase(snapshot);
+            session.Connection.BackupDatabase(snapshot);
         }
     }
 
-    public void StageNativeGraph(NativeArchive archive, CancellationToken token = default) => StageNativeGraph(archive, token, null);
+    internal void StageNativeGraph(NativeArchive archive, CancellationToken token = default) => StageNativeGraph(archive, token, null);
 
     private static JsonElement RewriteNativeRecord(JsonElement value, NativeArchiveMedia? media) => media is null ? value :
         JsonSerializer.SerializeToElement(media.Rewrite(JsonNode.Parse(value.GetRawText())!.AsObject()));
@@ -27,9 +30,9 @@ public sealed partial class SqliteConversationStore
     internal void StageNativeGraph(NativeArchive archive, CancellationToken token, NativeArchiveMedia? media,
         Func<string?, string?>? resolvePromptId = null)
     {
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             Execute(transaction, "PRAGMA defer_foreign_keys=ON");
             if (ScalarLong(transaction, "SELECT count(*) FROM conversations") != 0) throw new InvalidOperationException("Staging store must be empty.");
             foreach (var (kind, value) in archive.GraphRecords(token))
@@ -97,50 +100,18 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private void ValidateNativeGraph(SqliteTransaction transaction)
-    {
-        using (var command = Command(transaction, "PRAGMA foreign_key_check"))
-        using (var reader = command.ExecuteReader())
-            if (reader.Read()) throw new InvalidDataException("Native graph has a missing or foreign parent.");
-        // Reject an orphan, nested or self-owned agent before exposing the imported graph.
-        if (ScalarLong(transaction, """
-            SELECT EXISTS(SELECT 1 FROM conversations c
-              LEFT JOIN conversations p ON p.id=json_extract(c.payload,'$.parentConversationId')
-              WHERE json_extract(c.payload,'$.origin')='subagent'
-                AND (p.id IS NULL OR json_type(c.payload,'$.parentConversationId') IS NOT 'text'
-                     OR json_extract(p.payload,'$.origin')='subagent'))
-            """) != 0) throw new InvalidDataException("Native subagent has a missing or nested parent.");
-        foreach (string table in new[] { "messages", "runs" })
-        {
-            string parent = table == "messages" ? "parent_id" : "parent_run_id";
-            if (ScalarLong(transaction, $"""
-                WITH RECURSIVE ancestry(id,parent) AS (
-                    SELECT id,{parent} FROM {table} WHERE {parent} IS NOT NULL
-                    UNION SELECT a.id,t.{parent} FROM ancestry a JOIN {table} t ON t.id=a.parent WHERE t.{parent} IS NOT NULL
-                ) SELECT count(*) FROM ancestry WHERE id=parent
-                """) != 0) throw new InvalidDataException("Native graph ancestry is cyclic.");
-        }
-        foreach (string table in new[] { "message_selections", "run_selections" })
-        {
-            string rows = table == "message_selections" ? "messages" : "runs";
-            string parent = table == "message_selections" ? "parent_id" : "parent_run_id";
-            if (ScalarLong(transaction, $"SELECT count(*) FROM {table} s JOIN {rows} r ON r.id=s.child_id WHERE r.{parent} IS NOT s.parent_id") != 0)
-                throw new InvalidDataException("Native selection is not a structural edge.");
-        }
-    }
-
-    public void ImportNativeSnapshot(string stagingPath, bool replace, CancellationToken token = default) =>
+    internal void ImportNativeSnapshot(string stagingPath, bool replace, CancellationToken token = default) =>
         ImportNativeSnapshot(stagingPath, replace, token, null);
 
     internal void ImportNativeSnapshot(string stagingPath, bool replace, CancellationToken token, string? automationState)
     {
-        lock (gate)
+        lock (session.Gate)
         {
-            using (var attach = connection.CreateCommand())
+            using (var attach = session.Connection.CreateCommand())
             { attach.CommandText = "ATTACH DATABASE $path AS archive_source"; attach.Parameters.AddWithValue("$path", stagingPath); attach.ExecuteNonQuery(); }
             try
             {
-                using var transaction = connection.BeginTransaction();
+                using var transaction = session.Connection.BeginTransaction();
                 token.ThrowIfCancellationRequested();
                 if (ScalarLong(transaction, "SELECT count(*) FROM runs WHERE active_slot=1") != 0)
                     throw new InvalidOperationException("Conversation import requires all generations to be idle.");
@@ -160,23 +131,23 @@ public sealed partial class SqliteConversationStore
                 Execute(transaction, "DROP TABLE archive_new_ids");
                 if (automationState is not null) WriteAutomationState(transaction, automationState);
                 token.ThrowIfCancellationRequested();
-                CommitChange(transaction, "");
+                session.CommitChange(transaction, "");
             }
             finally
             {
-                using var detach = connection.CreateCommand(); detach.CommandText = "DETACH DATABASE archive_source"; detach.ExecuteNonQuery();
+                using var detach = session.Connection.CreateCommand(); detach.CommandText = "DETACH DATABASE archive_source"; detach.ExecuteNonQuery();
             }
         }
     }
 
-    public void WriteNativeConversation(Utf8JsonWriter writer, string conversationId, CancellationToken token = default) =>
+    internal void WriteNativeConversation(Utf8JsonWriter writer, string conversationId, CancellationToken token = default) =>
         WriteNativeConversation(writer, conversationId, token, null);
 
     internal void WriteNativeConversation(Utf8JsonWriter writer, string conversationId, CancellationToken token, NativeArchiveMedia? media)
     {
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction(deferred: true);
+            using var transaction = session.Connection.BeginTransaction(deferred: true);
             var conversation = ReadConversation(transaction, conversationId) ?? throw new InvalidOperationException("Conversation disappeared from export snapshot.");
             writer.WriteStartObject(); writer.WritePropertyName("conversations"); writer.WriteStartArray();
             var payload = NativeGraphCodec.ExportConversation(conversation, ReadSelections(transaction, SelectionKind.Message, conversationId),
@@ -203,13 +174,13 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public void SetArchivedLoops(IReadOnlyList<JsonElement> loops)
+    internal void SetArchivedLoops(IReadOnlyList<JsonElement> loops)
     {
-        lock (gate)
+        lock (session.Gate)
         {
-            var conversations = ReadConversations();
+            var conversations = catalog.ReadConversations();
             var byConversation = loops.GroupBy(loop => NativeGraphCodec.Required(loop, "conversationId"), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.ToArray());
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             foreach (var conversation in conversations)
             {
                 var payload = JsonNode.Parse(conversation.Payload.Json)!.AsObject();

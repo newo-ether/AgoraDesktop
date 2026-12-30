@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using static Agora.Storage.SqliteStatements;
 
 namespace Agora.Storage;
 
@@ -52,21 +53,21 @@ internal static class ConversationCatalogReader
     }
 }
 
-public sealed partial class SqliteConversationStore
+internal sealed class ConversationCatalog(ConversationWriter session)
 {
-    public IReadOnlyList<StoredConversation> ReadConversations(bool creationOrder = false, bool requireContent = false,
+    internal IReadOnlyList<StoredConversation> ReadConversations(bool creationOrder = false, bool requireContent = false,
         ChatCatalogPage? page = null)
     {
-        lock (gate) return ConversationCatalogReader.Read(connection, creationOrder, requireContent, page);
+        lock (session.Gate) return ConversationCatalogReader.Read(session.Connection, creationOrder, requireContent, page);
     }
 
     // Task history needs a short excerpt from the last message, never the entire conversation graph.
-    public IReadOnlyDictionary<string, (StoredConversation Conversation, string Preview)> ReadTaskPreviews(IEnumerable<string> ids)
+    internal IReadOnlyDictionary<string, (StoredConversation Conversation, string Preview)> ReadTaskPreviews(IEnumerable<string> ids)
     {
         string filter = System.Text.Json.JsonSerializer.Serialize(ids.ToArray());
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction(deferred: true);
+            using var transaction = session.Connection.BeginTransaction(deferred: true);
             using var command = Command(transaction, """
                 SELECT c.id,c.title,c.model_id,c.last_updated,c.data_changed_at,c.unread,c.payload,
                     (SELECT substr(json_extract(m.payload,'$.text'),1,256)
@@ -87,51 +88,28 @@ public sealed partial class SqliteConversationStore
     }
 
     // A delayed acknowledgement must not clear a newer result or reorder the drawer.
-    public bool MarkGenerationRead(StoredConversation presented, CancellationToken token = default)
+    internal bool MarkGenerationRead(StoredConversation presented, CancellationToken token = default)
     {
         if (!presented.HasUnreadGeneration) return false;
-        lock (gate)
+        lock (session.Gate)
         {
             if (token.IsCancellationRequested) return false;
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             if (token.IsCancellationRequested) return false;
             int changed = Execute(transaction,
                 "UPDATE conversations SET unread=0 WHERE id=$id AND unread=1 AND data_changed_at=$seen",
                 ("$id", presented.Id), ("$seen", presented.DataChangedAt));
             // Losing the page while SQL was blocked rolls the uncommitted change back.
             if (token.IsCancellationRequested) return false;
-            if (changed != 0) CommitChange(transaction, presented.Id);
+            if (changed != 0) session.CommitChange(transaction, presented.Id);
             else transaction.Commit();
             return changed != 0;
         }
     }
 
-    // Consumers re-read durable state. A notification never carries an authoritative row snapshot.
-    public event Action<string>? Changed;
-
-    private void CommitChange(Microsoft.Data.Sqlite.SqliteTransaction transaction, string conversationId)
-    {
-        transaction.Commit();
-        PublishConversationChange(conversationId);
-    }
-
-    private void PublishConversationChange(string conversationId)
-    {
-        var observers = Changed;
-        if (observers is null) return;
-        ThreadPool.QueueUserWorkItem(_ =>
-        {
-            foreach (Action<string> observer in observers.GetInvocationList())
-            {
-                try { observer(conversationId); }
-                catch (Exception) { /* A display observer cannot invalidate an already committed transaction. */ }
-            }
-        });
-    }
-
-    public IReadOnlyList<RemoteSessionHead> ReadRemoteSessions(IReadOnlySet<string> tasks, CancellationToken token,
+    internal IReadOnlyList<RemoteSessionHead> ReadRemoteSessions(IReadOnlySet<string> tasks, CancellationToken token,
         RemoteCatalogFilter? page = null, IReadOnlySet<string>? ids = null)
     {
-        lock (gate) return RemoteCatalogReader.Read(connection, tasks, token, page, ids);
+        lock (session.Gate) return RemoteCatalogReader.Read(session.Connection, tasks, token, page, ids);
     }
 }

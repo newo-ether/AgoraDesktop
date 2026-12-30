@@ -1,5 +1,8 @@
+using Microsoft.Data.Sqlite;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using static Agora.Storage.SqliteStatements;
+using static Agora.Storage.SyncHistoryPolicy;
 
 namespace Agora.Storage;
 
@@ -70,17 +73,34 @@ public sealed record DraftConsumption(string Owner, long TextRevision, string Te
     }
 }
 
-public sealed partial class SqliteConversationStore
+internal sealed class DraftTransactions(ConversationWriter session, SyncMetadataRows metadata)
 {
+    internal static bool OwnedDraft(string owner, HashSet<string> ids)
+    {
+        if (owner == "new-chat") return false;
+        if (ids.Contains(owner)) return true;
+        // WebBrowserSession: web-{SHA256 session hex}-{conversationId or draft}.
+        return owner.Length > 69 && owner.StartsWith("web-", StringComparison.Ordinal) && owner[68] == '-'
+            && !owner.AsSpan(4, 64).ContainsAnyExcept("0123456789ABCDEF") && owner[69..] != "draft"
+            && ids.Contains(owner[69..]);
+    }
+
+    internal void ForgetEpochs(HashSet<string> ids)
+    {
+        foreach (string owner in draftEpochs.Keys)
+            if (OwnedDraft(owner, ids)) draftEpochs.TryRemove(owner, out _);
+    }
+
     // A draft can outlive a view. Invalidate only the deleted owners, including
     // writes and uploads queued before their first durable row existed.
     private readonly ConcurrentDictionary<string, long> draftEpochs = new(StringComparer.Ordinal);
+
     private long nextDraftEpoch;
 
-    public long CaptureDraftEpoch(string owner) =>
+    internal long CaptureDraftEpoch(string owner) =>
         draftEpochs.GetOrAdd(owner, _ => Interlocked.Increment(ref nextDraftEpoch));
 
-    public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null,
+    internal ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null,
         CancellationToken token = default) =>
         TryUpdateComposerDraft(owner, epoch, draft =>
         {
@@ -88,31 +108,31 @@ public sealed partial class SqliteConversationStore
             return draft with { Text = text };
         }, initialPair);
 
-    public ComposerDraft? TryUpdateComposerDraft(string owner, long epoch, Func<ComposerDraft, ComposerDraft> edit, string? initialPair = null)
+    internal ComposerDraft? TryUpdateComposerDraft(string owner, long epoch, Func<ComposerDraft, ComposerDraft> edit, string? initialPair = null)
     {
-        lock (gate)
+        lock (session.Gate)
         {
             if (!draftEpochs.TryGetValue(owner, out var current) || current != epoch) return null;
             return UpdateComposerDraft(owner, edit, initialPair);
         }
     }
 
-    public ComposerDraft ReadComposerDraft(string owner)
+    internal ComposerDraft ReadComposerDraft(string owner)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction(deferred:true);
+            using var transaction = session.Connection.BeginTransaction(deferred:true);
             return ReadComposerDraft(transaction,owner);
         }
     }
 
-    public ComposerDraft UpdateComposerDraft(string owner, Func<ComposerDraft,ComposerDraft> edit, string? initialPair = null)
+    internal ComposerDraft UpdateComposerDraft(string owner, Func<ComposerDraft,ComposerDraft> edit, string? initialPair = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner); ArgumentNullException.ThrowIfNull(edit);
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var current = ReadComposerDraft(transaction,owner); var changed = edit(current);
             if (ReferenceEquals(current, changed)) return current;
             if (IsNewChatDraft(owner) && !changed.ExplicitSyncChoice)
@@ -131,14 +151,14 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public void MoveComposerDraft(string source, string destination)
+    internal void MoveComposerDraft(string source, string destination)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(destination);
         if (source == destination) return;
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var draft = ReadComposerDraft(transaction, source);
             var target = ReadComposerDraft(transaction, destination);
             if (target.Text.Length != 0 || target.Attachments.Count != 0)
@@ -150,15 +170,15 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public void ConsumeComposerDraft(DraftConsumption consumption)
+    internal void ConsumeComposerDraft(DraftConsumption consumption)
     {
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction(); ConsumeComposerDraft(transaction,consumption); transaction.Commit();
+            using var transaction = session.Connection.BeginTransaction(); ConsumeComposerDraft(transaction,consumption); transaction.Commit();
         }
     }
 
-    private ComposerDraft ReadComposerDraft(Microsoft.Data.Sqlite.SqliteTransaction transaction, string owner)
+    internal ComposerDraft ReadComposerDraft(Microsoft.Data.Sqlite.SqliteTransaction transaction, string owner)
     {
         using var command = Command(transaction,"SELECT payload FROM composer_drafts WHERE owner=$owner",("$owner",owner));
         if (command.ExecuteScalar() is not string json) return ComposerDraft.Empty;
@@ -169,7 +189,7 @@ public sealed partial class SqliteConversationStore
         return draft with { Attachments = Array.AsReadOnly(draft.Attachments.ToArray()) };
     }
 
-    private void ConsumeComposerDraft(Microsoft.Data.Sqlite.SqliteTransaction transaction, DraftConsumption consumption)
+    internal void ConsumeComposerDraft(Microsoft.Data.Sqlite.SqliteTransaction transaction, DraftConsumption consumption)
     {
         var draft = ReadComposerDraft(transaction, consumption.Owner);
         var next = consumption.Consume(draft, draftEpochs.TryGetValue(consumption.Owner, out var epoch) ? epoch : null);
@@ -179,4 +199,49 @@ public sealed partial class SqliteConversationStore
     private void WriteComposerDraft(Microsoft.Data.Sqlite.SqliteTransaction transaction, string owner, ComposerDraft draft) =>
         Execute(transaction,"INSERT INTO composer_drafts(owner,payload) VALUES($owner,$p) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload",
             ("$owner",owner),("$p",JsonSerializer.Serialize(draft)));
+
+    private volatile NewChatPolicy newChatPolicy = new(null, null, false, false);
+
+    internal NewChatPolicy NewChatSync => newChatPolicy;
+
+    internal event Action? NewChatPolicyChanged;
+
+    internal void ConfigureNewChatSync(NewChatPolicy policy)
+    {
+        if (policy.Pair != null) CheckSyncId(policy.Pair);
+        lock (session.Gate)
+        {
+            if (newChatPolicy == policy) return;
+            newChatPolicy = policy;
+        }
+        NewChatPolicyChanged?.Invoke();
+    }
+
+    // Only ordinary composer owners participate. Imported, scheduled and agent-created
+    // roots cannot inherit a foreground user's sharing preference.
+    internal static bool IsNewChatDraft(string owner) => owner == "new-chat" ||
+        owner.Length == 74 && owner.StartsWith("web-", StringComparison.Ordinal) &&
+        owner.EndsWith("-draft", StringComparison.Ordinal) && owner.AsSpan(4, 64).IndexOfAnyExcept("0123456789ABCDEF") < 0;
+
+    internal ComposerDraft ChooseNewChatSync(string owner, string pair, long? epoch = null, CancellationToken token = default)
+    {
+        if (!IsNewChatDraft(owner)) throw new ArgumentException("Expected a new chat draft.");
+        return UpdateComposerDraft(owner, draft =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (epoch != null && epoch != CaptureDraftEpoch(owner) || !newChatPolicy.Allows(pair))
+                throw new SyncScopeChangedException();
+            return draft with { SyncPair = pair, ExplicitSyncChoice = true };
+        });
+    }
+
+    internal void AdmitNewChatScope(SqliteTransaction tx, string conversationId, DraftConsumption consumption)
+    {
+        if (!IsNewChatDraft(consumption.Owner)) return;
+        var draft = ReadComposerDraft(tx, consumption.Owner);
+        var pair = consumption.SyncPair ?? "";
+        if (!newChatPolicy.Allows(pair) || (draft.SyncPair ?? "") != pair)
+            throw new SyncScopeChangedException();
+        if (pair.Length > 0) metadata.GrantNewSync(tx, newChatPolicy.Pair!, conversationId);
+    }
 }

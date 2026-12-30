@@ -1,12 +1,17 @@
-using System.Text.Json;
-using static Agora.Storage.ToolRoundPolicy;
-using static Agora.Storage.BranchRules;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
+using static Agora.Storage.AgentRows;
+using static Agora.Storage.BranchRules;
+using static Agora.Storage.ConversationRows;
+using static Agora.Storage.GraphWrites;
+using static Agora.Storage.SqliteStatements;
+using static Agora.Storage.SyncDetails;
+using static Agora.Storage.ToolRoundPolicy;
 
 namespace Agora.Storage;
 
-public sealed partial class SqliteConversationStore
+internal sealed class CheckpointTransactions(ConversationWriter session)
 {
     private static readonly HashSet<string> CheckpointFields = new(StringComparer.Ordinal)
     {
@@ -16,7 +21,7 @@ public sealed partial class SqliteConversationStore
         "deepSeekEndpoint", "deepSeekModel", "deepSeekCalls", "deepSeekThought"
     };
 
-    public bool UpdateCheckpoint(RunEffectIdentity identity, string messageId, StoredMessageStatus status,
+    internal bool UpdateCheckpoint(RunEffectIdentity identity, string messageId, StoredMessageStatus status,
         JsonObjectPayload patch, long at)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -24,9 +29,9 @@ public sealed partial class SqliteConversationStore
         ArgumentNullException.ThrowIfNull(patch);
         if (!IsInFlight(status)) throw new ArgumentException("Stream checkpoints must remain in flight.", nameof(status));
         ValidateCheckpointPatch(patch);
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             // Streaming checkpoints run many times per second. Read only the live
             // run and the message being written instead of the whole conversation.
             var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
@@ -37,33 +42,19 @@ public sealed partial class SqliteConversationStore
             ApplyCheckpoint(transaction, message, status, patch);
             Execute(transaction, "UPDATE runs SET checkpoint_at=max(checkpoint_at,$at) WHERE id=$id", ("$at", at), ("$id", run.Id));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$id", ("$at", at), ("$id", run.ConversationId));
-            CommitChange(transaction, identity.ConversationId);
+            session.CommitChange(transaction, identity.ConversationId);
             return true;
         }
     }
 
-    private StoredRun? ReadRun(SqliteTransaction transaction, string conversationId, string runId)
-    {
-        using var command = Command(transaction, "SELECT id,conversation_id,parent_run_id,status,current_pass,started_at,checkpoint_at,stop_at,ended_at,end_reason,payload FROM runs WHERE conversation_id=$c AND id=$id", ("$c", conversationId), ("$id", runId));
-        using var reader = command.ExecuteReader();
-        return reader.Read() ? ReadRunRow(reader) : null;
-    }
-
-    private StoredMessage? ReadMessage(SqliteTransaction transaction, string conversationId, string messageId)
-    {
-        using var command = Command(transaction, MessageSelect + " AND id=$id", ("$c", conversationId), ("$id", messageId));
-        using var reader = command.ExecuteReader();
-        return reader.Read() ? ReadMessageRow(reader) : null;
-    }
-
-    public IReadOnlyList<StoredMessage> CommitToolRound(RunEffectIdentity identity, IReadOnlyList<StoredMessage> messages, long at)
+    internal IReadOnlyList<StoredMessage> CommitToolRound(RunEffectIdentity identity, IReadOnlyList<StoredMessage> messages, long at)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(messages);
         ValidateToolRound(identity, messages);
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var existing = ReadMessages(transaction, identity.ConversationId);
             if (ToolRoundPolicy.Replay(existing, messages) is { } replay)
             {
@@ -82,7 +73,7 @@ public sealed partial class SqliteConversationStore
             foreach (var message in assigned) InsertMessage(transaction, message);
             Execute(transaction, "UPDATE runs SET checkpoint_at=max(checkpoint_at,$at) WHERE id=$id", ("$at", at), ("$id", run.Id));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$c", ("$at", at), ("$c", run.ConversationId));
-            CommitChange(transaction, identity.ConversationId);
+            session.CommitChange(transaction, identity.ConversationId);
             return Array.AsReadOnly(assigned);
         }
     }
@@ -96,6 +87,7 @@ public sealed partial class SqliteConversationStore
             !(completedSummary && field.NameEquals("planSnapshotJson") && field.Value.ValueKind == JsonValueKind.String)))
             throw new ArgumentException("Checkpoint attempts to change a non-streaming payload field.", nameof(patch));
     }
+
     private void ApplyCheckpoint(SqliteTransaction transaction, StoredMessage message, StoredMessageStatus status, JsonObjectPayload patch)
     {
         ValidateCheckpointPatch(patch, status == StoredMessageStatus.Success && message.Id.StartsWith("compact_", StringComparison.Ordinal));
@@ -105,7 +97,7 @@ public sealed partial class SqliteConversationStore
     }
 
     // The caller holds the conversation mailbox boundary; no network work occurs in this transaction.
-    public StoredMessage ContinueToolGeneration(RunEffectIdentity identity, string modelMessageId,
+    internal StoredMessage ContinueToolGeneration(RunEffectIdentity identity, string modelMessageId,
         string toolMessageId, JsonObjectPayload roundPayload, JsonObjectPayload aggregatePatch,
         IReadOnlyList<StoredMessage> results, long at)
     {
@@ -121,9 +113,9 @@ public sealed partial class SqliteConversationStore
             throw new ArgumentException("Tool continuation results require result_ protocol identities.", nameof(results));
         ValidateCheckpointPatch(roundPayload);
         ValidateCheckpointPatch(aggregatePatch);
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
             if (run is null || run.Status != RunStatus.Active || run.CurrentPass != identity.Pass)
                 throw new InvalidOperationException("Tool continuation requires the current live pass.");
@@ -151,12 +143,12 @@ public sealed partial class SqliteConversationStore
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$id", ("$at", at), ("$id", run.ConversationId));
             var updated = ReadMessage(transaction, identity.ConversationId, model.Id)
                 ?? throw new InvalidOperationException("Tool continuation model is missing.");
-            CommitChange(transaction, run.ConversationId);
+            session.CommitChange(transaction, run.ConversationId);
             return updated;
         }
     }
 
-    public void ReplaceOutputGraph(RunEffectIdentity identity, StoredRun run, StoredMessage output,
+    internal void ReplaceOutputGraph(RunEffectIdentity identity, StoredRun run, StoredMessage output,
         StoredMessage expected, IReadOnlyList<BranchSelection> expectedSelections, long at, bool touchConversation)
     {
         ArgumentNullException.ThrowIfNull(expectedSelections);
@@ -166,9 +158,9 @@ public sealed partial class SqliteConversationStore
             expected.ConversationId != run.ConversationId || !expected.Id.StartsWith("compact_", StringComparison.Ordinal) ||
             output.Status != StoredMessageStatus.Sending || output.Role != expected.Role)
             throw new ArgumentException("Replacement requires one fresh pass-zero Run and the exact Compact output target.");
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var target = ReadMessage(transaction, run.ConversationId, expected.Id);
             var oldRun = ReadRun(transaction, run.ConversationId, expected.RunId);
             if (target != expected || oldRun is null || oldRun.IsLive || HasLiveRun(transaction, run.ConversationId) ||
@@ -190,17 +182,17 @@ public sealed partial class SqliteConversationStore
             EraseStaleSyncDetails(transaction, run.ConversationId, expected.Id);
             Execute(transaction, "DELETE FROM runs WHERE id=$id", ("$id", oldRun.Id));
             TouchTree(transaction, run.ConversationId, at, touchConversation);
-            CommitChange(transaction, run.ConversationId);
+            session.CommitChange(transaction, run.ConversationId);
         }
     }
 
-    public bool DeleteCompact(string conversationId, StoredMessage expected, long at)
+    internal bool DeleteCompact(string conversationId, StoredMessage expected, long at)
     {
         if (expected.ConversationId != conversationId || !expected.Id.StartsWith("compact_", StringComparison.Ordinal))
             throw new ArgumentException("Deletion requires an exact Compact identity.");
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var target = ReadMessage(transaction, conversationId, expected.Id);
             if (target is null) return false;
             if (target != expected || HasLiveRun(transaction, conversationId))
@@ -224,7 +216,7 @@ public sealed partial class SqliteConversationStore
                 Execute(transaction, "DELETE FROM runs WHERE id=$id", ("$id", run.Id));
             }
             TouchTree(transaction, conversationId, at, true);
-            CommitChange(transaction, conversationId);
+            session.CommitChange(transaction, conversationId);
             return true;
         }
     }
@@ -256,27 +248,22 @@ public sealed partial class SqliteConversationStore
         return new JsonObjectPayload(payload.ToJsonString());
     }
 
-    private void TouchTree(SqliteTransaction transaction, string conversationId, long at, bool touch) =>
-        Execute(transaction, """
-            UPDATE conversations SET data_changed_at=$at,last_updated=CASE WHEN $touch=1 THEN $at ELSE last_updated END WHERE id=$c
-            """, ("$at", at), ("$touch", touch), ("$c", conversationId));
-
-    public bool MarkStopping(RunEffectIdentity identity, long at)
+    internal bool MarkStopping(RunEffectIdentity identity, long at)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             bool updated = Execute(transaction, """
                 UPDATE runs SET status=1,stop_at=$at,checkpoint_at=max(checkpoint_at,$at)
                 WHERE id=$id AND conversation_id=$c AND current_pass=$pass AND status=0
                 """, ("$at", at), ("$id", identity.RunId), ("$c", identity.ConversationId), ("$pass", identity.Pass)) == 1;
-            CommitChange(transaction, identity.ConversationId);
+            session.CommitChange(transaction, identity.ConversationId);
             return updated;
         }
     }
 
-    public bool FinishRun(RunEffectIdentity identity, RunStatus status, RunEndReason reason,
+    internal bool FinishRun(RunEffectIdentity identity, RunStatus status, RunEndReason reason,
         IReadOnlyList<StoredCheckpoint> checkpoints, long at, bool markConversationUnread, bool intermediate = false)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -287,9 +274,9 @@ public sealed partial class SqliteConversationStore
         foreach (var checkpoint in checkpoints)
             ValidateCheckpointPatch(checkpoint.Patch, status == RunStatus.Completed && checkpoint.Status == StoredMessageStatus.Success &&
                 checkpoint.MessageId.StartsWith("compact_", StringComparison.Ordinal));
-        lock (gate)
+        lock (session.Gate)
         {
-            using var transaction = connection.BeginTransaction();
+            using var transaction = session.Connection.BeginTransaction();
             var run = ReadRun(transaction, identity.ConversationId, identity.RunId);
             if (run is null || run.CurrentPass != identity.Pass) return false;
             var rows = ReadRunMessages(transaction, run);
@@ -335,7 +322,7 @@ public sealed partial class SqliteConversationStore
                 ("$at", at), ("$unread", markConversationUnread), ("$c", run.ConversationId));
             if (!silent)
                 RecordAgentCompletion(transaction, identity.ConversationId, status, after, at);
-            CommitChange(transaction, identity.ConversationId);
+            session.CommitChange(transaction, identity.ConversationId);
             return true;
         }
     }

@@ -1,20 +1,26 @@
-using static Agora.Storage.ConversationMediaReferences;
-using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
+using static Agora.Storage.ConversationMediaReferences;
+using static Agora.Storage.MediaPaths;
+using static Agora.Storage.SqliteStatements;
 
 namespace Agora.Storage;
 
-public sealed partial class SqliteConversationStore
+internal sealed class MediaRetention(ConversationWriter session, DraftTransactions drafts)
 {
-    private static readonly StringComparer MediaComparer =
-        HostFileSystem.Comparer;
-    private string MediaDirectory => Path.Combine(Path.GetDirectoryName(connection.DataSource)!, "media");
+    internal bool HasQueuedInput(string id) => queuedMedia.ContainsKey(id);
+    internal void ForgetQueue(string id) => queuedMedia.Remove(id);
+
+    internal string MediaDirectory => Path.Combine(Path.GetDirectoryName(session.Connection.DataSource)!, "media");
+
     private readonly Dictionary<string, HashSet<string>> queuedMedia = new(StringComparer.Ordinal);
+
     private readonly HashSet<string> activeImports = new(MediaComparer);
+
     private readonly HashSet<string> deferredImports = new(MediaComparer);
 
     // Queue admission consumes the durable draft before the new message is persisted.
-    public void SetQueuedMedia(string conversationId, IEnumerable<JsonObjectPayload> inputs, DraftConsumption? admission = null)
+    internal void SetQueuedMedia(string conversationId, IEnumerable<JsonObjectPayload> inputs, DraftConsumption? admission = null)
     {
         var paths = new HashSet<string>(MediaComparer);
         bool pending = false;
@@ -23,11 +29,11 @@ public sealed partial class SqliteConversationStore
             pending = true;
             ReadMessageMedia(input.Element, paths);
         }
-        lock (gate)
+        lock (session.Gate)
         {
             // No deletion can interleave between transferring ownership of the
             // draft and protecting its files. A failed transaction publishes neither.
-            if (admission != null) ConsumeComposerDraft(admission);
+            if (admission != null) drafts.ConsumeComposerDraft(admission);
             // Text-only queued inputs also fence lifecycle operations.
             if (!pending) queuedMedia.Remove(conversationId);
             else queuedMedia[conversationId] = paths;
@@ -36,22 +42,22 @@ public sealed partial class SqliteConversationStore
 
     // A call frame never belongs to a composer draft. A rejected send or a discarded queue
     // entry can release it, but only after the normal graph, queue and draft reference check.
-    public void ReleaseVoiceFrame(string path)
+    internal void ReleaseVoiceFrame(string path)
     {
         string? id = Path.GetFileName(Path.GetDirectoryName(path));
         if (!Guid.TryParseExact(id, "N", out _) ||
             !MediaComparer.Equals(path, Path.Combine(MediaDirectory, "drafts", id, "ready.jpg"))) return;
-        lock (gate) ReclaimMedia(new HashSet<string>(MediaComparer) { path });
+        lock (session.Gate) ReclaimMedia(new HashSet<string>(MediaComparer) { path });
     }
 
-    public void BeginDraftPreparation(string source)
+    internal void BeginDraftPreparation(string source)
     {
-        lock (gate) activeImports.Add(source);
+        lock (session.Gate) activeImports.Add(source);
     }
 
-    public void EndDraftPreparation(string source)
+    internal void EndDraftPreparation(string source)
     {
-        lock (gate)
+        lock (session.Gate)
         {
             activeImports.Remove(source);
             if (deferredImports.Remove(source)) ReclaimMedia(new HashSet<string>(MediaComparer) { source });
@@ -60,10 +66,10 @@ public sealed partial class SqliteConversationStore
 
     // A remote send has no desktop draft. Recheck the entire import against
     // the admitted graph and mailbox once, including partial failures.
-    public void EndRemotePreparation(IReadOnlyList<string> sources)
+    internal void EndRemotePreparation(IReadOnlyList<string> sources)
     {
         if (sources.Count == 0) return;
-        lock (gate)
+        lock (session.Gate)
         {
             var unused = new HashSet<string>(MediaComparer);
             foreach (var source in sources)
@@ -87,34 +93,24 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private static bool OwnedDraft(string owner, HashSet<string> ids)
-    {
-        if (owner == "new-chat") return false;
-        if (ids.Contains(owner)) return true;
-        // WebBrowserSession: web-{SHA256 session hex}-{conversationId or draft}.
-        return owner.Length > 69 && owner.StartsWith("web-", StringComparison.Ordinal) && owner[68] == '-'
-            && !owner.AsSpan(4, 64).ContainsAnyExcept("0123456789ABCDEF") && owner[69..] != "draft"
-            && ids.Contains(owner[69..]);
-    }
-
-    private HashSet<string> RemoveDrafts(SqliteTransaction transaction, HashSet<string> ids)
+    internal HashSet<string> RemoveDrafts(SqliteTransaction transaction, HashSet<string> ids)
     {
         var owners = new List<string>();
         using (var lookup = Command(transaction, "SELECT owner FROM composer_drafts"))
         using (var reader = lookup.ExecuteReader())
             while (reader.Read())
-                if (OwnedDraft(reader.GetString(0), ids)) owners.Add(reader.GetString(0));
+                if (DraftTransactions.OwnedDraft(reader.GetString(0), ids)) owners.Add(reader.GetString(0));
 
         var paths = new HashSet<string>(MediaComparer);
         foreach (string owner in owners)
         {
-            ReadDraftMedia(ReadComposerDraft(transaction, owner), paths);
+            ReadDraftMedia(drafts.ReadComposerDraft(transaction, owner), paths);
             Execute(transaction, "DELETE FROM composer_drafts WHERE owner=$owner", ("$owner", owner));
         }
         return paths;
     }
 
-    private void CollectMedia(SqliteTransaction transaction, HashSet<string> paths, string? conversation = null)
+    internal static void CollectMedia(SqliteTransaction transaction, HashSet<string> paths, string? conversation = null)
     {
         foreach (string table in new[] { "messages", "conversations", "runs" })
         {
@@ -132,12 +128,12 @@ public sealed partial class SqliteConversationStore
 
     // A second immediate transaction prevents any writer from introducing a new
     // reference between rechecking the committed graph and reclaiming a file.
-    private void ReclaimMedia(HashSet<string> candidates)
+    internal void ReclaimMedia(HashSet<string> candidates)
     {
         if (candidates.Count == 0) return;
         try
         {
-            using var guard = connection.BeginTransaction();
+            using var guard = session.Connection.BeginTransaction();
             var retained = new HashSet<string>(MediaComparer);
             CollectMedia(guard, retained);
             using (var lookup = Command(guard, "SELECT payload FROM composer_drafts"))
@@ -191,41 +187,5 @@ public sealed partial class SqliteConversationStore
             // A post-commit failure must never turn a committed deletion into a retry.
             ReportCleanupError(error);
         }
-    }
-
-    public static bool IsManagedAttachment(string path, string root)
-    {
-        try { CheckMediaPath(path, root); return true; }
-        catch (Exception error) when (error is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            return false;
-        }
-    }
-
-    private static bool IsManagedFile(string path, string root)
-    {
-        var file = new FileInfo(path);
-        if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
-        for (var folder = file.Directory; folder != null; folder = folder.Parent)
-        {
-            if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
-            if (MediaComparer.Equals(folder.FullName, root)) return true;
-        }
-        return false;
-    }
-
-    private static void ReportCleanupError(Exception error) =>
-        System.Diagnostics.Trace.TraceWarning("Media cleanup skipped: {0}", error.GetType().Name);
-
-    private static bool IsGeneratedDraftFile(string folder, string path)
-    {
-        string? parent = Path.GetDirectoryName(path);
-        string name = Path.GetFileNameWithoutExtension(path);
-        if (MediaComparer.Equals(parent, folder)) return name is "source" or "ready";
-        string? subfolder = Path.GetFileName(parent);
-        return subfolder != null && MediaComparer.Equals(Path.GetDirectoryName(parent), folder)
-            && subfolder.StartsWith("prepared-", StringComparison.Ordinal)
-            && Guid.TryParseExact(subfolder.AsSpan(9), "N", out _)
-            && (name.StartsWith("page-", StringComparison.Ordinal) || name.StartsWith("frame-", StringComparison.Ordinal));
     }
 }
