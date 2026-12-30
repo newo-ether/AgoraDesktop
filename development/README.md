@@ -19,6 +19,24 @@ when a milestone describes an earlier shell.
   Review field writes, selection lifetimes and public callers before tightening
   a limit.
 
+### Partial classes
+
+Keep each hand-written class in one file by default. Use `partial class` only
+when a concrete integration requires the same type, such as Avalonia XAML
+code-behind or a source generator. State that requirement in review for each
+new partial type or additional hand-written part. Generated members justify
+the code-behind declaration only. File length, feature grouping and convenient
+access to private fields do not justify another part.
+
+For existing types such as `MainWindow`, `DesktopRuntime` and
+`SqliteConversationStore`, keep fixes with the responsible code. Give new
+independent behavior to a cohesive owner with narrow inputs. Do not spread
+state writes through extension methods or pass the entire runtime to a helper
+just to move lines. Review all parts together, including who writes each field,
+owns cancellation and commits each transaction. Preserve one authority for
+each invariant when extracting behavior. The architecture check measures
+aggregate growth. Reviewers must also verify the need for each split.
+
 ## Windows and Linux
 
 [Desktop platforms and Linux packaging](linux-desktop.md) defines the current
