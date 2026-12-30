@@ -108,6 +108,11 @@ Patch the affected row and preserve extensions and unrelated devices. Keep an
 unreadable Shell credential reference on a compatible rename. Never move it to
 a different target. SSH still requires host-key verification.
 
+Streamable HTTP and SSE accept user-defined headers on both HTTP and HTTPS
+endpoints, including non-loopback hosts. Prefer HTTPS for tokens. HTTP exposes
+headers in transit. McpServerConfiguration validates syntax, rejects control
+characters and reserves transport headers. Do not transfer session headers to
+a different SSE authority or allow HTTP headers for stdio.
 The MCP list omits session headers and environment values. A new executable needs
 explicit enabling. Queue registry changes in catalog order, release the catalog
 lock, then notify observers and await discovery. Cancelling a caller's wait

@@ -85,18 +85,55 @@ public sealed class McpRuntimeTests
     }
 
     [Fact]
-    public void HeadersCannotOverrideSessionOrLeakToPublicCleartext()
+    public void HeadersCannotOverrideSessionOrInjectLines()
     {
         Assert.Throws<ArgumentException>(() => new McpServerConfiguration("s", "name", new Uri("http://127.0.0.1/mcp"), headers:
             new Dictionary<string, string> { ["Mcp-Session-Id"] = "spoofed" }));
         Assert.Throws<ArgumentException>(() => new McpServerConfiguration("s", "name", new Uri("http://example.test/mcp"), headers:
-            new Dictionary<string, string> { ["Authorization"] = "Bearer synthetic" }));
+            new Dictionary<string, string> { ["X-Example"] = "ok\r\nX-Injected: yes" }));
     }
 
-    private sealed class RpcHandler(Func<JsonElement, string?> respond) : HttpMessageHandler
+    [Theory]
+    [InlineData(McpTransport.StreamableHttp)]
+    [InlineData(McpTransport.ServerSentEvents)]
+    public void BothHttpTransportsAcceptCustomHeadersOnNonLoopbackHosts(McpTransport transport)
+    {
+        var config = new McpServerConfiguration("s", "name", new Uri("http://example.test/mcp"), transport,
+            headers: new Dictionary<string, string> { ["Authorization"] = "Bearer synthetic", ["X-Team"] = "demo" });
+        Assert.Equal("demo", config.WithEnabled(true).Headers["x-team"]);
+        Assert.True(config.RequiresHeaders);
+    }
+
+    [Fact]
+    public async Task NonLoopbackHttpSendsConfiguredHeadersToTheSelectedEndpoint()
+    {
+        int seen = 0;
+        var handler = new RpcHandler(root =>
+        {
+            var method = root.GetProperty("method").GetString();
+            if (method == "notifications/initialized") return null;
+            object result = method == "initialize" ? new { protocolVersion = "2025-11-25" } : new { tools = Array.Empty<object>() };
+            return JsonSerializer.Serialize(new { jsonrpc = "2.0", id = root.GetProperty("id").GetInt64(), result });
+        }, request =>
+        {
+            Assert.Equal("http://example.test/mcp", request.RequestUri!.AbsoluteUri);
+            Assert.Equal("Bearer synthetic", request.Headers.Authorization!.ToString());
+            Assert.Equal("demo", Assert.Single(request.Headers.GetValues("X-Team")));
+            seen++;
+        });
+        using var http = new HttpClient(handler);
+        await using var registry = new McpRegistry(http);
+        await registry.ConfigureAsync(new("s", "Synthetic", new Uri("http://example.test/mcp"), enabled: true,
+            headers: new Dictionary<string, string> { ["Authorization"] = "Bearer synthetic", ["X-Team"] = "demo" }),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(3, seen);
+    }
+
+    private sealed class RpcHandler(Func<JsonElement, string?> respond, Action<HttpRequestMessage>? inspect = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            inspect?.Invoke(request);
             using var document = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
             var body = respond(document.RootElement);
             return new(body is null ? System.Net.HttpStatusCode.Accepted : System.Net.HttpStatusCode.OK)

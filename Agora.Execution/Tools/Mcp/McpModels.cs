@@ -55,8 +55,6 @@ public sealed class McpServerConfiguration
                 throw new ArgumentException("Invalid or reserved MCP header.");
             validation.Headers.Add(pair.Key, pair.Value);
         }
-        if (copy.Count != 0 && endpoint is { Scheme: "http", IsLoopback: false })
-            throw new ArgumentException("MCP credentials require HTTPS outside loopback.");
         Id = id; Name = name; Endpoint = endpoint; Transport = transport; Enabled = enabled;
         RequiresHeaders = requiresHeaders || copy.Count != 0;
         Headers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(copy);
