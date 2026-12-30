@@ -5,7 +5,7 @@ namespace Agora.Execution;
 
 public sealed class ConversationRuntime : IAsyncDisposable
 {
-    private readonly SqliteConversationStore store;
+    private readonly IConversationGraph store;
     private readonly RunOwnership turn;
     private readonly ConversationMailbox mailbox;
     private readonly RunAdmission admission;

@@ -7,10 +7,12 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class ChatTitleService(RuntimeHost host, SqliteConversationStore store,
-    Func<bool> automaticEnabled, Func<string?, (OpenAiChatConfiguration Config, string System)> selectModel,
-    Func<OpenAiChatClient> client)
+internal sealed class ChatTitleService(RuntimeHost host, IConversationSnapshots store,
+    Func<string, string, string, long, bool, bool> updateTitle,
+    ChatTitlePreferences preferences, Func<OpenAiChatClient> client)
 {
+    internal ChatTitlePreferences Preferences => preferences;
+
     private static string Excerpt(string text, int limit)
     {
         var runes = text.EnumerateRunes().Take(limit + 1).ToArray();
@@ -45,7 +47,7 @@ internal sealed class ChatTitleService(RuntimeHost host, SqliteConversationStore
 
     public Task<bool> RenameChatAsync(StoredConversation conversation, string title, CancellationToken token = default,
         bool manual = true) =>
-        host.OpenConversation(conversation.Id).InvokeAsync(() => store.TryUpdateTitle(conversation.Id, conversation.Title,
+        host.OpenConversation(conversation.Id).InvokeAsync(() => updateTitle(conversation.Id, conversation.Title,
             title, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), manual), token);
 
     private readonly Dictionary<string, CancellationTokenSource> titleRequests = new(StringComparer.Ordinal);
@@ -86,7 +88,7 @@ internal sealed class ChatTitleService(RuntimeHost host, SqliteConversationStore
             ?? throw new InvalidOperationException("Conversation was deleted.");
         var path = DesktopRuntime.SelectedMessages(graph).SkipWhile(row => row.Role != StoredMessageRole.User).ToArray();
         if (path.Length == 0) throw new InvalidOperationException("Conversation has no user message.");
-        if (automatic && (!automaticEnabled() || graph.Conversation.Title != InitialTitle(
+        if (automatic && (!preferences.AutoGenerateTitle || graph.Conversation.Title != InitialTitle(
                 path[0].Payload.Element.TryGetProperty("text", out var text) ? text.GetString() ?? "" : ""))) return false;
         string source = TitleSource(path[0]);
         var reply = path.Skip(1).FirstOrDefault(row => row.Role == StoredMessageRole.Model && row.Status == StoredMessageStatus.Success);
@@ -95,7 +97,7 @@ internal sealed class ChatTitleService(RuntimeHost host, SqliteConversationStore
             source = (source.Length == 0 ? "" : $"User: {source}\n\n") + "Assistant: " + Excerpt(response, 1200);
         if (source.Length == 0) throw new InvalidOperationException("Conversation has no usable text.");
 
-        var (config, system) = selectModel(graph.Conversation.ModelId ?? reply?.ModelName);
+        var (config, system) = preferences.SelectTitleModel(graph.Conversation.ModelId ?? reply?.ModelName);
         var prompt = "Generate a short title (5 words maximum) for this conversation:\n\n" + source +
             "\n\nRespond with ONLY the title text, no quotes, no punctuation, no explanation.";
         var body = new JsonObject

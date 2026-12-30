@@ -6,7 +6,7 @@ namespace Agora.Execution;
 // One lifetime covers the copy into managed storage and the subsequent
 // preparation. Only the copy belongs to the caller. Once appended, a draft
 // owns its files and can resume preparation when that editor next opens.
-internal sealed class ComposerImports(SqliteConversationStore store, DesktopSettingsStore settings,
+internal sealed class ComposerImports(IDraftMediaStore store, DesktopSettingsStore settings,
     string root, Func<string, string, bool> asFileFor, Action<string> notify)
 {
     private readonly record struct Job(string Owner, long Epoch, string Id, string Path, int? Frames, long? Interval)
@@ -81,11 +81,12 @@ internal sealed class ComposerImports(SqliteConversationStore store, DesktopSett
         }
     }
 
-    internal async Task AddFilesAsync(string owner, IEnumerable<string> sources, string type, CancellationToken caller)
+    internal async Task AddFilesAsync(string owner, IEnumerable<string> sources, string type, CancellationToken caller,
+        long? expectedEpoch = null)
     {
         using var transfer = Begin(caller);
         var token = transfer.Token;
-        long epoch = store.CaptureDraftEpoch(owner);
+        long epoch = expectedEpoch ?? store.CaptureDraftEpoch(owner);
         var initialPair = store.NewChatSync.DefaultPair;
         await Task.Run(async () =>
         {

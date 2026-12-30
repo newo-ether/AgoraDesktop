@@ -9,7 +9,7 @@ namespace Agora.Execution;
 public sealed class OpenAiChatGeneration(SqliteConversationStore store, OpenAiChatClient client)
 {
     internal Func<ExecutionContext, OpenAiChatConfiguration, AgentToolRegistry?, Task>? ToolBoundaryPreparation { get; set; }
-    private readonly SqliteConversationStore store = store ?? throw new ArgumentNullException(nameof(store));
+    private readonly IConversationSnapshots store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly OpenAiChatWorker worker = new(client);
 
     internal PreparedGuidance Prepare(DirectSendRequest request, OpenAiChatConfiguration configuration, AgentToolRegistry? tools = null) =>

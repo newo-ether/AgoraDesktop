@@ -10,7 +10,7 @@ namespace Agora.Execution.Sync;
 
 // Only local display code can publish a source. A request names an occurrence,
 // never a filesystem path, URL or tool invocation.
-internal sealed class AnswerTransfers(SqliteConversationStore store, string home, Func<string?> active)
+internal sealed class AnswerTransfers(IAnswerMedia store, string home, Func<string?> active)
 {
     internal const int Picture = 1, Poster = 2, Video = 3;
     internal static int Limit(int kind) => kind switch

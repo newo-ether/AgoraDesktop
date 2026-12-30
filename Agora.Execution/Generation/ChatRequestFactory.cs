@@ -2,7 +2,7 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class ChatRequestFactory(SqliteConversationStore store, ChatControls controls,
+internal sealed class ChatRequestFactory(IConversationSnapshots store, ChatControls controls,
     GenerationProjection projection, ChatToolCatalog catalog)
 {
     internal IReadOnlySet<string> DisabledGroups(string id) => ChatToolGroups.DisabledGroups(controls.ChatSettings(id));

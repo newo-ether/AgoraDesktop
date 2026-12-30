@@ -3,12 +3,13 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class ChatModelChanges(ProviderPublication state, RuntimeHost host, SqliteConversationStore store)
+internal sealed class ChatModelChanges(ProviderPublication state, RuntimeHost host,
+    Action<string, string?, string, long> select)
 {
     public Task SelectConversationModelAsync(StoredConversation conversation, DesktopModelReference model) =>
         ChangeConversationModelAsync(conversation, model, selecting: true, _ => () =>
         {
-            store.SetConversationModel(conversation.Id, conversation.ModelId, model.Prefixed,
+            select(conversation.Id, conversation.ModelId, model.Prefixed,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             return true;
         });

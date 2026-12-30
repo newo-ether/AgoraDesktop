@@ -9,7 +9,7 @@ namespace Agora.Execution;
 // and handoff after a committed tool batch.
 internal sealed class ContextPreparation
 {
-    private readonly SqliteConversationStore store;
+    private readonly IConversationContent store;
     private readonly DesktopSettingsStore settingsStore;
     private readonly RuntimeHost host;
     private readonly OpenAiChatGeneration generation;
@@ -19,7 +19,7 @@ internal sealed class ContextPreparation
     private readonly Func<string, bool, bool> readSwitch;
     internal CompactCommands Compaction { get; }
 
-    internal ContextPreparation(SqliteConversationStore store, DesktopSettingsStore settings,
+    internal ContextPreparation(ICompactStore store, DesktopSettingsStore settings,
         RuntimeHost host, OpenAiChatGeneration generation, GenerationProjection projection,
         ChatToolCatalog catalog, ModelCatalogOperations models, ChatToolPolicy policy)
     {

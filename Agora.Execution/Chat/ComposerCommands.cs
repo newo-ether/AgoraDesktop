@@ -13,10 +13,11 @@ internal delegate Task<SendReceipt> ComposerAdmission(string id, JsonObjectPaylo
     DraftConsumption consumption, CancellationToken token, VoiceAdmission? voice);
 
 // One owner retains staged files and the frozen draft through the mailbox handoff.
-internal sealed class ComposerCommands(SqliteConversationStore store, DesktopSettingsStore settings,
+internal sealed class ComposerCommands(IComposerStore store, DesktopSettingsStore settings,
     string root, Func<string, bool> asFile, Func<string, bool> canLink, Action<string> notify,
     Func<bool> stopping, ComposerAdmission admit)
 {
+    internal IDraftReader Drafts => store;
     internal ComposerImports Imports { get; } = new(store, settings, root,
         (owner, type) => asFile(type) && canLink(owner), notify);
 

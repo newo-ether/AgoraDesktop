@@ -5,7 +5,8 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 // Application composition owns resources; conversation lifecycle stays in RuntimeHost.
-public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
+public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource, IChatPresentationSource, IComposerEditors,
+    IConversationContextActions, ILoopSignals, IChatSessionTools, IConversationDrawer,
     IArchiveTransfer, IDesktopFeedback, ISystemPromptCatalog, IVoiceProfiles, ISpeechService, ITaskWorkspace,
     IGenerationSettings, IContextSettings, ITitleSettings, IAgentSettings, IImageModels, IAppearanceSettings,
     IProviderCatalogEditor, IProviderAccounts, IProviderModelSync, IModelSettings
@@ -26,6 +27,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
     public BranchCommands Branches { get; }
     internal CompactCommands Compaction => context.Compaction;
     public ComposerTextWriter DraftWriter { get; }
+    internal ComposerCommands Composer => composer;
     internal ComposerImports Imports => composer.Imports;
     public McpRegistry Mcp { get; }
     public LocalShellJobs ShellJobs { get; }
@@ -63,7 +65,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
     private readonly ImageTools imageTools;
     private readonly SubagentToolSet agents;
     private readonly AutomationExecution automation;
-    private readonly HttpClient http;
+    private readonly DesktopNetwork network;
     private readonly PromptLibrary library;
     private readonly ChatToolPolicy policy;
     private readonly ChatToolCatalog catalog;
@@ -71,10 +73,8 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
     private readonly ContextPreparation context;
     private readonly ChatAdmission admission;
     private readonly ComposerCommands composer;
-    private readonly ChatTitlePreferences titlePreferences;
-    private readonly bool ownsHttp;
-    private Task? disposal;
-    private readonly object disposalGate = new();
+    private readonly ChatTitleService titles;
+    private readonly RuntimeShutdown shutdown = new();
 
     // In-flight snapshots for the display thread. Every update carries its conversation id.
     public event Action<StreamingCheckpointUpdate>? StreamingCheckpoint
@@ -93,7 +93,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         RemoteServices = new(this, providerVault is ISystemProviderKeyVault);
         Directory.CreateDirectory(paths.Root);
         Settings = new DesktopSettingsStore(paths);
-        providerState = new(automationGate, providerKeys, Settings, IsExiting);
+        providerState = new(automationGate, providerKeys, Settings, shutdown.Started);
         connections = new(providerState);
         Preferences.MigrateCompactPrompt();
         library = new(paths.Root, ReadSwitch);
@@ -102,20 +102,20 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         Store = new SqliteConversationStore(paths.Database);
         DraftWriter = new ComposerTextWriter(Store);
         composer = new(Store, Settings, paths.Root, AttachmentAsFile, CanLinkAttachments, NotifyDraft,
-            IsExiting, AdmitComposerAsync);
+            shutdown.Started, AdmitComposerAsync);
         Usage = new UsageLedger(paths.Root);
         Host = new RuntimeHost(Store) { AgentSlots = new AgentCapacity(() => SubagentConcurrent) };
         controls = new(Store, Host, Preferences, Prompts, ReadSwitch);
-        policy = new(Settings, Store, controls, ReadSwitch);
-        ownsHttp = httpClient is null;
-        http = httpClient ?? CreateNetworkClient();
+        policy = new(Settings, Store.IsAgent, controls, ReadSwitch);
+        network = new(Settings, providerState.Keys.Vault is ISystemProviderKeyVault, httpClient);
+        var http = network.Client;
         voiceProfiles = new(providerState, connections, http);
         modelCatalog = new(providerState, connections, http);
-        chatModels = new(providerState, Host, Store);
-        titlePreferences = new(Settings, modelCatalog, ReadSwitch);
+        chatModels = new(providerState, Host, Store.SetConversationModel);
+        titles = new(Host, Store, Store.TryUpdateTitle, new ChatTitlePreferences(Settings, modelCatalog, ReadSwitch), MeteredClient);
         agents = new(Host, Store,
             new SubagentPolicy(Settings, modelCatalog, id => !ChatToolGroups.DisabledGroups(controls.ChatSettings(id)).Contains("subagent")),
-            () => TreeDeletion, EnqueueAgentInput, IsExiting);
+            () => TreeDeletion, EnqueueAgentInput, shutdown.Started);
         Filo = new(new FiloModels(modelCatalog, Settings, controls, ChatTools,
                 id => BlockedPrompts.Contains(id), (id, config, token) => EstimateContextAsync(id, config, token)),
             controls, Store, chatModels, RemoteServices.Stopping,
@@ -126,7 +126,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         ShellDevices = new(Settings, new ShellCredentialStore(Settings, paths.Root, LocalProtection), http);
         var shellAccess = new ShellToolAccess(ShellDevices, () => LocalShellEnabled, id => ShellEnabled && ChatSwitch(id, "shellEnabled"));
         var shellTools = new ShellToolSet(shellAccess, ShellJobs, ShellConfirmation,
-            new ShellTransfers(paths.Root, shellAccess, ShellConfirmation), IsExiting);
+            new ShellTransfers(paths.Root, shellAccess, ShellConfirmation), shutdown.Started);
         MarkdownMedia = new(paths.Root, Store, () => ReadAppearanceOptions().ParseInlineDollarMath,
             shellAccess.ReadConchPictureAsync);
         imageTools = new(providerState, connections, http, shellAccess,
@@ -155,8 +155,8 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         var history = new ConversationHistoryTools(Store, policy.CanReadHistory, () => ReadChatCatalog(),
             ReadGeneratingConversations, () => SearchMatchLimit, () => SearchContextWindow);
         var web = new WebSearchTools(() => SearchConfiguration, chat => ChatSwitch(chat, "webSearchEnabled"),
-            () => WebSearchLimit, http, ownsHttp ? publicOnly => CreateNetworkClient(web: true, publicOnly) : null);
-        var plans = new ConversationPlanTools(Host, Store, () => TodoEnabled, () => GoalEnabled,
+            () => WebSearchLimit, network.Client, network.WebClient);
+        var plans = new ConversationPlanTools(Host, Store, Store.SetPlan, () => TodoEnabled, () => GoalEnabled,
             chat => !ChatToolGroups.DisabledGroups(controls.ChatSettings(chat)).Contains("todo"));
         var interactive = new InteractionTools(plans, controls, agents, () => automation, Questions, McpServers, policy,
             (id, input, config) => SendInputOrQueueAsync(id, input, config));
@@ -165,7 +165,6 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
 
     // Delayed callbacks bind the queue after service construction. They may
     // only be invoked once the runtime has published the complete graph.
-    private bool IsExiting() => Volatile.Read(ref exiting) != 0;
     private bool CanLinkAttachments(string id) => policy.CanLinkAttachments(id);
     private bool ActiveLoop(string id) => Automation.Loops.Any(loop => loop.ConversationId == id && loop.Active);
 
@@ -236,24 +235,20 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         catalog.BuildTools(conversationId, configuration, automation, denied);
 
     public const string DefaultTitlePrompt = ChatTitlePreferences.DefaultTitlePrompt;
-    public bool AutoGenerateTitle => titlePreferences.AutoGenerateTitle;
-    public bool TitleNotifications => titlePreferences.TitleNotifications;
-    public string? TitleModel => titlePreferences.TitleModel;
-    public string TitlePrompt => titlePreferences.TitlePrompt;
+    public bool AutoGenerateTitle => titles.Preferences.AutoGenerateTitle;
+    public bool TitleNotifications => titles.Preferences.TitleNotifications;
+    public string? TitleModel => titles.Preferences.TitleModel;
+    public string TitlePrompt => titles.Preferences.TitlePrompt;
     public Task<bool> ToggleChatPinAsync(string id, bool expected) =>
         Host.OpenConversation(id).InvokeAsync(() => Store.TryTogglePin(id, expected, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-
-    private ChatTitleService? titles;
-    private ChatTitleService Titles => LazyInitializer.EnsureInitialized(ref titles,
-        () => new ChatTitleService(Host, Store, () => AutoGenerateTitle, titlePreferences.SelectTitleModel, MeteredClient));
 
     internal static string InitialTitle(string text) => ChatTitleService.InitialTitle(text);
 
     public Task<bool> RenameChatAsync(StoredConversation conversation, string title, CancellationToken token = default,
-        bool manual = true) => Titles.RenameChatAsync(conversation, title, token, manual);
+        bool manual = true) => titles.RenameChatAsync(conversation, title, token, manual);
 
     public Task<bool> GenerateChatTitleAsync(string id, CancellationToken token, bool automatic = false) =>
-        Titles.GenerateChatTitleAsync(id, token, automatic);
+        titles.GenerateChatTitleAsync(id, token, automatic);
 
     public static bool IsVisibleMessage(StoredMessage row) => DisplayMessages.IsVisibleMessage(row);
     internal static bool HasRoundReferences(StoredMessage row) => DisplayMessages.HasRoundReferences(row);
@@ -269,10 +264,17 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
             ?? throw new InvalidOperationException("Conversation is missing."), assistantMessageId);
 
     public UsageLedger Usage { get; }
-    internal OpenAiChatClient MeteredClient() => new(http)
+    internal OpenAiChatClient MeteredClient() => new(network.Client)
     {
         RecordUsage = (model, data) => Usage.Record(UsageStats.FromResponse(model, data, DateTimeOffset.UtcNow))
     };
+
+    ComposerSession IComposerEditors.CreateEditor(string owner) => new(this, owner);
+    event Action<string, Exception>? IComposerEditors.SaveFailed
+    {
+        add => DraftWriter.Failed += value;
+        remove => DraftWriter.Failed -= value;
+    }
 
     public event Action<string>? ComposerDraftChanged;
 
@@ -670,9 +672,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         return true;
     }
 
-    private ProxyConfiguration? proxyConfiguration;
-    public ProxyConfiguration NetworkProxy => LazyInitializer.EnsureInitialized(ref proxyConfiguration,
-        () => new ProxyConfiguration(Settings, providerState.Keys.Vault is ISystemProviderKeyVault));
+    public ProxyConfiguration NetworkProxy => network.Proxy;
 
     public DesktopProxySettings ReadProxySettings() => NetworkProxy.ReadProxySettings();
     public void ConfigureProxy(DesktopProxySettings proxy) => NetworkProxy.ConfigureProxy(proxy);
@@ -680,13 +680,13 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
     public void SaveProxyPassword(DesktopProxySettings proxy, string password) => NetworkProxy.SaveProxyPassword(proxy, password);
 
     internal HttpClient CreateNetworkClient(bool web = false, bool publicOnly = false) =>
-        new(new ProxyHttpHandler(NetworkProxy.Route, web, publicOnly)) { Timeout = Timeout.InfiniteTimeSpan };
+        network.CreateClient(web, publicOnly);
 
     public const int RatingPromptMessages = RatingService.RatingPromptMessages;
     public const int RatingPromptDays = RatingService.RatingPromptDays;
-    private RatingService Feedback => new(Settings, http);
+    private RatingService Feedback => new(Settings, network.Client);
     private ReleaseChecker? releaseChecker;
-    private ReleaseChecker Releases => LazyInitializer.EnsureInitialized(ref releaseChecker, () => new ReleaseChecker(Settings, http));
+    private ReleaseChecker Releases => LazyInitializer.EnsureInitialized(ref releaseChecker, () => new ReleaseChecker(Settings, network.Client));
 
     public bool DesktopAutoUpdate => Releases.DesktopAutoUpdate;
     internal static int CompareVersions(string a, string b) => ReleaseChecker.CompareVersions(a, b);
@@ -710,23 +710,9 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         string packageName, CancellationToken token = default) =>
         Feedback.SubmitCrashReportAsync(reporter, reportJson, packageName, token);
 
-    public ValueTask DisposeAsync()
-    {
-        TaskCompletionSource completion;
-        lock (disposalGate)
-        {
-            if (disposal is not null) return new(disposal);
-            completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            disposal = completion.Task;
-            Interlocked.Exchange(ref exiting, 1);
-        }
-        _ = CloseAsync(completion);
-        return new(completion.Task);
-    }
+    public ValueTask DisposeAsync() => shutdown.Begin(CloseAsync);
 
-    private int exiting;
-
-    private async Task CloseAsync(TaskCompletionSource completion)
+    private async Task<IReadOnlyCollection<Exception>> CloseAsync()
     {
         // Drain in dependency order, even when one service cannot flush its last write.
         List<Exception> failures = [];
@@ -755,11 +741,10 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         await Drain(async () => await Mcp.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         await Drain(DraftWriter.CloseAsync).ConfigureAwait(false);
         await Drain(async () => await Usage.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
-        try { if (ownsHttp) http.Dispose(); }
+        try { network.Dispose(); }
         catch (Exception error) { failures.Add(error); }
         try { Store.Dispose(); }
         catch (Exception error) { failures.Add(error); }
-        if (failures.Count == 0) completion.TrySetResult();
-        else completion.TrySetException(failures);
+        return failures;
     }
 }

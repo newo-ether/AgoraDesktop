@@ -19,7 +19,7 @@ namespace Agora.Execution;
 public sealed class MarkdownMedia : IAsyncDisposable
 {
     private readonly string dataRoot;
-    private readonly SqliteConversationStore store;
+    private readonly IConversationSnapshots store;
     private readonly Func<bool> inlineDollar;
     private readonly Func<string, string, string, CancellationToken, Task<byte[]>> readConchPicture;
     private readonly HttpClient network;
@@ -35,7 +35,7 @@ public sealed class MarkdownMedia : IAsyncDisposable
     internal MarkdownMedia WithTransport(HttpMessageHandler handler) =>
         new(dataRoot, store, inlineDollar, readConchPicture, handler);
 
-    internal MarkdownMedia(string dataRoot, SqliteConversationStore store, Func<bool> inlineDollar,
+    internal MarkdownMedia(string dataRoot, IConversationSnapshots store, Func<bool> inlineDollar,
         Func<string, string, string, CancellationToken, Task<byte[]>> readConchPicture,
         HttpMessageHandler? handler = null)
     {

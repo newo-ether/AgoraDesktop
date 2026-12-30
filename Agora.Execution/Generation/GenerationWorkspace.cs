@@ -5,7 +5,7 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class GenerationWorkspace(SqliteConversationStore store, RuntimeHost host,
+internal sealed class GenerationWorkspace(IConversationSettings store, RuntimeHost host,
     Func<string, JsonObject?> readControls, Func<DesktopModelReference?, GenerationParameters> readDefaults)
 {
     private readonly ConcurrentDictionary<string, GenerationParameters> draftGenerationParameters = new(StringComparer.Ordinal);

@@ -3,7 +3,7 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 // Preserve the distinction between automation sessions, ordinary drafts and child agents.
-internal sealed class AutomationChatCatalog(SqliteConversationStore store, AutomationStore automation)
+internal sealed class AutomationChatCatalog(IAutomationCatalogStore store, AutomationStore automation)
 {
     private readonly Lazy<HashSet<string>> legacyTasks = new(store.LegacyTaskChats);
     private static string? StoredTask(StoredConversation chat) =>

@@ -11,12 +11,12 @@ public sealed class ComposerTextWriter
     private readonly Dictionary<string, Edit> latest = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Edit> pending = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Exception> failures = new(StringComparer.Ordinal);
-    private readonly SqliteConversationStore store;
+    private readonly IDraftTextStore store;
     private Task tail = Task.CompletedTask;
     private bool scheduled, closed;
     public event Action<string, Exception>? Failed;
 
-    internal ComposerTextWriter(SqliteConversationStore store) => this.store = store;
+    internal ComposerTextWriter(IDraftTextStore store) => this.store = store;
 
     public void Queue(string owner, string text, long epoch)
     {

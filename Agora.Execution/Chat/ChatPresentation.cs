@@ -44,12 +44,31 @@ public sealed record ChatFrame(ChatPath? Path, ChatCatalog? Catalog, BranchRepla
 }
 public sealed record ChatReply(string ConversationId, bool First, RunStatus Status, bool Automation, bool InCall);
 
+internal interface IChatPresentationSource
+{
+    event Action<string>? AgentActivityChanged;
+    Task<DurableGraphSnapshot?> OpenAsync(string conversationId, CancellationToken token = default);
+    IReadOnlyList<StoredConversation> ReadChatCatalog(bool creationOrder = false, bool requireContent = false, int? limit = null);
+    IReadOnlySet<string> ReadGeneratingConversations();
+    string? TaskSource(StoredConversation chat);
+    bool IsVoiceCall(string conversationId);
+}
+
+internal interface IChatSignals
+{
+    ComposerQueueWatch WatchQueue(string conversationId, Action<ComposerQueueWatch> schedule);
+    event Action<StreamingCheckpointUpdate>? StreamingCheckpoint;
+    event Action<string, bool, RunStatus, bool>? ReplyFinished;
+}
+
 // One subscription per window. Worker notifications never take the dispatcher lock,
 // wait on SQL, or invoke observers under the gate. A branch can temporarily defer
 // reads without losing notifications that arrive after its snapshot starts.
 public sealed class ChatPresentation : IDisposable
 {
-    private readonly DesktopRuntime runtime;
+    private readonly IChatPresentationStore store;
+    private readonly IChatPresentationSource source;
+    private readonly IChatSignals signals;
     private readonly Action scheduleRead;
     private readonly Action schedulePatch;
     private readonly Action<ChatReply> reply;
@@ -64,14 +83,22 @@ public sealed class ChatPresentation : IDisposable
 
     public ChatPresentation(DesktopRuntime runtime, Action scheduleRead, Action schedulePatch, Action<ChatReply> reply)
     {
-        this.runtime = runtime;
+        store = runtime.Store;
+        source = runtime;
+        signals = runtime.Host;
         this.scheduleRead = scheduleRead;
         this.schedulePatch = schedulePatch;
         this.reply = reply;
-        runtime.Store.Changed += Invalidate;
-        runtime.AgentActivityChanged += Invalidate;
-        runtime.StreamingCheckpoint += Checkpoint;
-        runtime.Host.ReplyFinished += Finished;
+        store.Changed += Invalidate;
+        source.AgentActivityChanged += Invalidate;
+        signals.StreamingCheckpoint += Checkpoint;
+        signals.ReplyFinished += Finished;
+    }
+
+    public ComposerQueueWatch WatchQueue(string conversationId, Action<ComposerQueueWatch> schedule)
+    {
+        lock (gate) ObjectDisposedException.ThrowIf(disposed, this);
+        return signals.WatchQueue(conversationId, schedule);
     }
 
     public void Select(string id)
@@ -173,7 +200,7 @@ public sealed class ChatPresentation : IDisposable
     private void Finished(string id, bool first, RunStatus status, bool automation)
     {
         lock (gate) { if (disposed) return; }
-        reply(new(id, first, status, automation, runtime.IsVoiceCall(id)));
+        reply(new(id, first, status, automation, source.IsVoiceCall(id)));
     }
 
     public async Task<ChatFrame> ReadAsync(string id, bool recover = false, bool liveOnly = false,
@@ -184,33 +211,33 @@ public sealed class ChatPresentation : IDisposable
         if (!liveOnly) lock (gate) dirty.Clear();
         return await Task.Run(async () =>
         {
-            var graph = recover ? await runtime.OpenAsync(id).ConfigureAwait(false) : runtime.Store.ReadSnapshot(id);
+            var graph = recover ? await source.OpenAsync(id).ConfigureAwait(false) : store.ReadSnapshot(id);
             var path = graph == null ? null : new ChatPath(graph);
             if (liveOnly && !recover && replacement == null && graph?.Runs.Any(run => run.IsLive) == true)
                 return new ChatFrame(path, null, null);
-            var catalog = new ChatCatalog(runtime.ReadChatCatalog(creationOrder: true), runtime.ReadGeneratingConversations());
+            var catalog = new ChatCatalog(source.ReadChatCatalog(creationOrder: true), source.ReadGeneratingConversations());
             return new ChatFrame(path, catalog, replacement?.Resolve(graph));
         }).ConfigureAwait(false);
     }
 
     public IReadOnlyList<ConversationFootprint> ReadFootprints(out long mediaBytes, CancellationToken token) =>
-        runtime.Store.ReadFootprints(out mediaBytes, token);
+        store.ReadFootprints(out mediaBytes, token);
 
     public async Task<BranchRemovalConfirmation> ConfirmRemovalAsync(DurableGraphSnapshot displayed, bool shared)
     {
         if (!shared) return new(displayed, null, null);
-        var pair = runtime.Store.NewChatSync.Pair ?? throw new SyncScopeChangedException();
-        var root = await Task.Run(() => runtime.Store.ActiveSyncRoot(pair, displayed.Conversation.Id)).ConfigureAwait(false);
+        var pair = store.NewChatSync.Pair ?? throw new SyncScopeChangedException();
+        var root = await Task.Run(() => store.ActiveSyncRoot(pair, displayed.Conversation.Id)).ConfigureAwait(false);
         return new(displayed, pair, root ?? throw new SyncScopeChangedException());
     }
 
-    public Task<StoredConversation?> FindParentAsync(string id) => Task.Run(() => runtime.Store.ReadChatHeader(id));
+    public Task<StoredConversation?> FindParentAsync(string id) => Task.Run(() => store.ReadChatHeader(id));
 
     public Task<bool?> ClassifyReplyAsync(ChatReply response) => Task.Run<bool?>(() =>
     {
-        var chat = runtime.Store.ReadChatHeader(response.ConversationId);
+        var chat = store.ReadChatHeader(response.ConversationId);
         return chat == null || SqliteConversationStore.AgentParent(chat) != null
-            ? null : response.Automation || runtime.TaskSource(chat) != null;
+            ? null : response.Automation || source.TaskSource(chat) != null;
     });
 
     public Task MarkReadAsync(StoredConversation presented)
@@ -221,7 +248,7 @@ public sealed class ChatPresentation : IDisposable
             if (disposed || selected != presented.Id) return Task.CompletedTask;
             token = (acknowledgement ??= new()).Token;
         }
-        return Task.Run(() => runtime.Store.MarkGenerationRead(presented, token));
+        return Task.Run(() => store.MarkGenerationRead(presented, token));
     }
 
     // Private, polling-only token. No callbacks or SQL run under the presentation lock.
@@ -242,9 +269,9 @@ public sealed class ChatPresentation : IDisposable
             dirty.Clear();
             pending = null;
         }
-        runtime.Store.Changed -= Invalidate;
-        runtime.AgentActivityChanged -= Invalidate;
-        runtime.StreamingCheckpoint -= Checkpoint;
-        runtime.Host.ReplyFinished -= Finished;
+        store.Changed -= Invalidate;
+        source.AgentActivityChanged -= Invalidate;
+        signals.StreamingCheckpoint -= Checkpoint;
+        signals.ReplyFinished -= Finished;
     }
 }

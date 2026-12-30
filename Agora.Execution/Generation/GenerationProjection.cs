@@ -7,7 +7,7 @@ namespace Agora.Execution;
 
 // The request and the context display must resolve the same effective model
 // options, prompt, attachment capabilities and per-conversation overrides.
-internal sealed class GenerationProjection(SqliteConversationStore store, DesktopSettingsStore settingsStore,
+internal sealed class GenerationProjection(IConversationSyncState store, DesktopSettingsStore settingsStore,
     ChatControls controls, PromptLibrary library, ChatToolPolicy policy, ImageTools imageTools, string root)
 {
     internal OpenAiChatConfiguration ResolveInstructions(OpenAiChatConfiguration configuration, string? conversationId = null, string? promptId = null)

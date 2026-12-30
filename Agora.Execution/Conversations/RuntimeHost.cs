@@ -4,7 +4,7 @@ using Agora.Runtime;
 namespace Agora.Execution;
 
 // Bootstrap supplies exactly one host; disposing it never disposes the caller-owned store.
-public sealed class RuntimeHost : IAsyncDisposable
+public sealed class RuntimeHost : IAsyncDisposable, IChatSignals
 {
     private readonly object gate = new();
     private readonly Dictionary<string, ConversationRuntime> sessions = new(StringComparer.Ordinal);
@@ -40,6 +40,9 @@ public sealed class RuntimeHost : IAsyncDisposable
         lock (gate)
             return sessions.TryGetValue(id, out var session) ? session.ReadManualQueueAsync() : Task.FromResult<QueuedMessage[]>([]);
     }
+
+    ComposerQueueWatch IChatSignals.WatchQueue(string conversationId, Action<ComposerQueueWatch> schedule) =>
+        new(OpenConversation(conversationId), schedule);
 
     public ConversationRuntime OpenConversation(string conversationId)
     {

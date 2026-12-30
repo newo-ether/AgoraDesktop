@@ -15,8 +15,11 @@ public sealed class ComposerQueueWatch : IDisposable
     private bool disposed;
 
     public ComposerQueueWatch(DesktopRuntime runtime, string conversationId, Action<ComposerQueueWatch> schedule)
+        : this(runtime.Host.OpenConversation(conversationId), schedule) { }
+
+    internal ComposerQueueWatch(ConversationRuntime owner, Action<ComposerQueueWatch> schedule)
     {
-        owner = runtime.Host.OpenConversation(conversationId);
+        this.owner = owner;
         this.schedule = schedule;
         owner.QueueChanged += Changed;
         Changed();

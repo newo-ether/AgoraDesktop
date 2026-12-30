@@ -5,7 +5,8 @@ using static Agora.Execution.StoredToolPayload;
 
 namespace Agora.Execution;
 
-internal sealed class ConversationPlanTools(RuntimeHost host, SqliteConversationStore store,
+internal sealed class ConversationPlanTools(RuntimeHost host, IConversationHeaders store,
+    Action<RunEffectIdentity, bool, string?> setPlan,
     Func<bool> todosEnabled, Func<bool> goalsEnabled, Func<string, bool> allowed)
 {
     public static ConversationPlan ReadPlan(StoredConversation? chat)
@@ -71,7 +72,7 @@ internal sealed class ConversationPlanTools(RuntimeHost host, SqliteConversation
                 value = items.Length == 0 ? null : JsonSerializer.Serialize(items, ToolJson);
             }
             ct.ThrowIfCancellationRequested();
-            store.SetPlan(owner, goal, value);
+            setPlan(owner, goal, value);
             return new AgentToolResult(value ?? (goal ? "null" : "[]"));
         }, ct);
     }

@@ -2,11 +2,11 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class ChatToolPolicy(DesktopSettingsStore settings, SqliteConversationStore store,
+internal sealed class ChatToolPolicy(DesktopSettingsStore settings, Func<string, bool> isAgent,
     ChatControls controls, Func<string, bool, bool> readSwitch)
 {
     internal bool ReadSwitch(string key, bool fallback) => readSwitch(key, fallback);
-    internal bool IsAgent(string id) => store.IsAgent(id);
+    internal bool IsAgent(string id) => isAgent(id);
     internal bool LocalShellEnabled => readSwitch("localShellEnabled", false);
     internal bool AutomationToolsEnabled => readSwitch("automationToolsEnabled", false);
     internal bool ReplayReasoning => readSwitch("replayReasoningInHistory", false);
@@ -16,7 +16,7 @@ internal sealed class ChatToolPolicy(DesktopSettingsStore settings, SqliteConver
     public int SearchMatchLimit => GenerationPreferences.SettingInt(settings.Read().Element, "searchMatchLimit", 10, 5, 30);
     public int SearchContextWindow => GenerationPreferences.SettingInt(settings.Read().Element, "searchContextWindow", 8, 4, 32);
 
-    internal bool CanReadHistory(string caller) => AccessPastConversations && !store.IsAgent(caller) &&
+    internal bool CanReadHistory(string caller) => AccessPastConversations && !isAgent(caller) &&
         !ChatToolGroups.DisabledGroups(controls.ChatSettings(caller)).Contains(ChatToolGroups.HistoryGroup);
 
     public static IReadOnlyList<int> QuestionTimeouts { get; } = Array.AsReadOnly(new[] { 1, 2, 5, 10, 15, 30, 60 });

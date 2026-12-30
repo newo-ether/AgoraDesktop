@@ -8,7 +8,7 @@ namespace Agora.Execution;
 internal sealed record RemoteCompactTarget(StoredMessage Marker, string Revision, Action CheckOwner);
 
 internal sealed class CompactCommands(
-    SqliteConversationStore store,
+    ICompactStore store,
     RuntimeHost host,
     OpenAiChatGeneration generation,
     Func<OpenAiChatConfiguration, string, OpenAiChatConfiguration> resolveInstructions,

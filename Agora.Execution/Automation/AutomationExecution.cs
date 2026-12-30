@@ -7,7 +7,7 @@ namespace Agora.Execution;
 internal sealed class AutomationExecution
 {
     private readonly RuntimeHost host;
-    private readonly SqliteConversationStore store;
+    private readonly IConversationHeaders store;
     private readonly ProviderPublication providers;
     private readonly AutomationStore automation;
     private readonly TimeProvider clock;
@@ -15,7 +15,7 @@ internal sealed class AutomationExecution
     internal AutomationScheduler Scheduler { get; }
     internal AutomationChatCatalog Catalog { get; }
 
-    internal AutomationExecution(RuntimeHost host, SqliteConversationStore store, ProviderPublication providers,
+    internal AutomationExecution(RuntimeHost host, IAutomationCatalogStore store, ProviderPublication providers,
         AutomationStore automation, TimeProvider clock, AutomationGeneration generation)
     {
         this.host = host;

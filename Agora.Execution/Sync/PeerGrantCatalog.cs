@@ -4,7 +4,7 @@ namespace Agora.Execution.Sync;
 
 // All mutations occur under the owning service's lock. Public reads use the
 // last complete publication, including which authorization the user saw.
-internal sealed class PeerGrantCatalog(SqliteConversationStore store, AnswerTransfers? answers)
+internal sealed class PeerGrantCatalog(ISharedChatCatalog store, AnswerTransfers? answers)
 {
     internal sealed class Grant(string root)
     {

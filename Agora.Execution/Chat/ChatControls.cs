@@ -8,7 +8,7 @@ namespace Agora.Execution;
 // Native drafts and remote previews share the same override keys and cleanup rules.
 internal sealed class ChatControls
 {
-    private readonly SqliteConversationStore store;
+    private readonly IConversationSettings store;
     private readonly RuntimeHost host;
     private readonly Func<string, bool, bool> readSwitch;
     internal GenerationPreferences Preferences { get; }
@@ -17,7 +17,7 @@ internal sealed class ChatControls
     internal bool ShellEnabled => readSwitch("shellEnabled", true);
     internal bool WebSearchEnabled => readSwitch("webSearchEnabled", true);
 
-    internal ChatControls(SqliteConversationStore store, RuntimeHost host, GenerationPreferences preferences,
+    internal ChatControls(IConversationSettings store, RuntimeHost host, GenerationPreferences preferences,
         SystemPromptCatalog prompts, Func<string, bool, bool> readSwitch)
     {
         this.store = store;

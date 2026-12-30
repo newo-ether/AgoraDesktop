@@ -7,7 +7,7 @@ namespace Agora.Execution;
 internal sealed record ComposerAttachmentTarget(string Owner, long Epoch, string Id,
     ComposerSession? Editor = null, DraftAttachment? Expected = null, CancellationToken Lifetime = default)
 {
-    internal ComposerDraft? Apply(SqliteConversationStore store, Func<DraftAttachment, DraftAttachment?> edit,
+    internal ComposerDraft? Apply(IDraftMediaStore store, Func<DraftAttachment, DraftAttachment?> edit,
         CancellationToken token = default, bool removing = false)
     {
         bool changed = false;

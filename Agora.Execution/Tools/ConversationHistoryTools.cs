@@ -5,11 +5,11 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class ConversationHistoryTools(SqliteConversationStore store, Func<string, bool> canReadHistory,
+internal sealed class ConversationHistoryTools(IConversationHistory store, Func<string, bool> canReadHistory,
     Func<IReadOnlyList<StoredConversation>> readCatalog, Func<IReadOnlySet<string>> readGenerating,
     Func<int> matchLimit, Func<int> contextWindow)
 {
-    internal static IReadOnlyList<HistoryHit> HistoryHits(SqliteConversationStore store, string query, int limit,
+    internal static IReadOnlyList<HistoryHit> HistoryHits(IConversationHistory store, string query, int limit,
         HistoryFilter filter, CancellationToken token) =>
         store.SearchHistory(query, limit, filter, payload =>
         {
