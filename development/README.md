@@ -235,3 +235,8 @@ blocking calls, empty broad catches and window access to Store and Host. These a
 checks. Aliased receivers and indirect calls require review. Confirm both release platforms
 because the syntax scan uses default preprocessor symbols. To lower a limit after an extraction,
 use `-- --propose <separate-path>`, inspect the diff, and commit only reviewed reductions.
+
+### Runtime and window changes
+
+Follow [service ownership](runtime-ownership.md), [window lifetimes](voice-drawer-lifetimes.md)
+and the [answer media contract](remote-answer-media.md) when editing these paths.

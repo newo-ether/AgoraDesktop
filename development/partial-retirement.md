@@ -35,15 +35,15 @@ Any remaining oversized aggregate needs further responsibility extraction.
 ## Review on 2026-12-30
 
 The first pass reduced the checked partial declaration count from 336 to 76.
-The next pass reduced it to 39. Four sites support App, ClientWindowFrame,
-TrayMenuWindow and ChatGptResponsesAdapter generation. The other 35 sites
-belong to two owners. The checker aggregates all parts of each owner. A move
+Subsequent passes reduced it to 39, then 14. Four sites support App, ClientWindowFrame,
+TrayMenuWindow and ChatGptResponsesAdapter generation. The other ten sites
+belong to the main window. The checker aggregates all parts of each owner. A move
 between files cannot raise its allowance.
 
 | Owner | Partial sites | Lines in owner | Fields | Next review |
 | --- | ---: | ---: | ---: | --- |
-| MainWindow | 19 | 4,215 | 97 | Review drawer, settings navigation and voice input independently. Preserve focus and voice device ownership. |
-| DesktopRuntime | 16 | 1,410 | 23 | Migrate consumers to [service roles](runtime-ownership.md) while preserving existing public contracts. |
+| MainWindow | 10 | 2,988 | 83 | [Drawer, voice and navigation](voice-drawer-lifetimes.md) own their event lifetimes. Keep selection, paging and close ordered. |
+| DesktopRuntime | 0 | 765 | check separately | Migrate consumers to [service roles](runtime-ownership.md) while preserving existing public contracts. |
 | SqliteConversationStore | 0 | 315 | 16 | Test each [writer operation](storage-boundaries.md) for rollback and post-commit visibility. |
 | ConversationRuntime | 0 | 407 | 8 | Exercise [admission and completion](conversation-ownership.md) with late, repeated and cancelled submissions. |
 

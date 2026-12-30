@@ -117,3 +117,15 @@ to check browser rendering independently of transport and server construction.
   [closeout results](development/operations.md#required-closeout-for-every-task).
   [UI scenarios](development/ui-test-boundaries.md) own setup and disposal
   for each isolated window. Keep the installed application and profile untouched.
+
+## Window and runtime ownership
+
+[Runtime services](development/runtime-ownership.md) own chat, shell, prompt,
+automation and voice policy. DesktopRuntime composes them and retains its
+compatibility API. [Window collaborators](development/voice-drawer-lifetimes.md)
+handle voice leases, navigation and dialogs. ConversationMedia owns viewer focus
+and branch validation. ComposerFileInput samples the draft owner before I/O.
+ScrollAffordances owns motion and masks. Keep the selected branch, mount, stop
+and close transitions coordinated in the window. See
+[Remote answer media](development/remote-answer-media.md) for the separate
+authenticated download path.

@@ -1,4 +1,4 @@
-1	blocking-call Agora.Execution.DesktopRuntime DesktopRuntime.Shell.cs
+1	blocking-call Agora.Execution.ShellToolSet ShellToolSet.cs
 3	blocking-call Agora.Execution.LinuxKeyring LinuxKeyring.cs
 1	blocking-call Agora.Execution.ShellFiles ShellFiles.cs
 1	blocking-call AgoraDesktop.CrossfadeSurface CrossfadeSurface.cs
@@ -25,11 +25,11 @@
 2	empty-catch AgoraDesktop.LinuxHtmlBrowser LinuxHtmlBrowser.cs
 1	empty-catch AgoraDesktop.WindowsHtmlBrowser WindowsHtmlBrowser.cs
 23	fields Agora.Execution.DesktopRuntime
-97	fields AgoraDesktop.MainWindow
+83	fields AgoraDesktop.MainWindow
 1410	lines Agora.Execution.DesktopRuntime
-4215	lines AgoraDesktop.MainWindow
+2988	lines AgoraDesktop.MainWindow
 224	methods Agora.Execution.DesktopRuntime
-235	methods AgoraDesktop.MainWindow
+175	methods AgoraDesktop.MainWindow
 8	other-part-write AgoraDesktop.MainWindow MainWindow.axaml.cs
 246	public Agora.Execution.DesktopRuntime
 2	public AgoraDesktop.MainWindow

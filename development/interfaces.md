@@ -95,3 +95,9 @@ new domain with no interface yet, use [operations](operations.md). Define inputs
 outputs, environment, authority, installation and rollback at the smallest
 responsible entry point. Do not create a general-purpose registry or a new base
 class just to fit this table.
+
+### Remote native media
+
+[Filo answer media](remote-answer-media.md) uses existing artifact slots and
+reopens through the selected native message. An inline link is a presentation
+hint. Only the authenticated reference can request bytes.
