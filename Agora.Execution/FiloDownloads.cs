@@ -18,7 +18,7 @@ internal sealed class FiloDownloads(string mediaHome)
         public List<Entry> Downloads { get; } = [];
     }
 
-    private static string FileMime(string name) => Path.GetExtension(name).ToLowerInvariant() switch
+    internal static string FileMime(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
         ".mp4" or ".m4v" => "video/mp4", ".webm" => "video/webm", ".mov" => "video/quicktime",
         ".mp3" => "audio/mpeg", ".m4a" => "audio/mp4", ".wav" => "audio/wav", ".ogg" => "audio/ogg",
@@ -131,7 +131,7 @@ internal sealed class FiloDownloads(string mediaHome)
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    internal Stream OpenAttachment(JsonElement command, Func<string, DurableGraphSnapshot?> readChatGraph)
+    internal Stream OpenAttachment(JsonElement command, Func<string, DurableGraphSnapshot?> readChatGraph, FiloAnswerMedia? answers = null)
     {
         var id = Text(command, "id") ?? throw new InvalidDataException();
         var message = Text(command, "messageId");
@@ -141,6 +141,8 @@ internal sealed class FiloDownloads(string mediaHome)
         var row = DesktopRuntime.SelectedMessages(graph).FirstOrDefault(m => m.Id == message && DesktopRuntime.IsVisibleMessage(m))
             ?? throw new InvalidDataException();
         var display = DesktopRuntime.ResolveDisplayMessage(graph, row);
+        if (display.Role == StoredMessageRole.Model && reference is { Length: 64 } && answers != null)
+            return answers.Open(display, reference);
         var files = HistoryFiles(display);
         if (reference?.StartsWith("attachment:tool:", StringComparison.Ordinal) == true &&
             display.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array)

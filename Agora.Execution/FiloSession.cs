@@ -20,6 +20,7 @@ internal sealed class FiloSession : IDisposable
     {
         this.runtime = runtime;
         downloads = new(runtime.Paths.Root);
+        answerMedia = new(id => runtime.ShellEnabled && runtime.LocalShellEnabled && runtime.ChatSwitch(id, "shellEnabled"));
         this.uploadDirectory = uploadDirectory;
         runtime.StreamingCheckpoint += Update;
     }
@@ -36,7 +37,8 @@ internal sealed class FiloSession : IDisposable
     }
 
     private readonly FiloDownloads downloads;
-    internal Stream OpenAttachment(JsonElement command) => downloads.OpenAttachment(command, ReadChatGraph);
+    private readonly FiloAnswerMedia answerMedia;
+    internal Stream OpenAttachment(JsonElement command) => downloads.OpenAttachment(command, ReadChatGraph, answerMedia);
 
     // Exact labels from AgoraDesktop/Assets/strings.json. A saved placeholder
     // can predate a language change, so recognize every supported translation.
@@ -325,6 +327,7 @@ internal sealed class FiloSession : IDisposable
     {
         var user = row.Role == StoredMessageRole.User;
         var files = user ? downloads.HistoryFiles(row) : null;
+        var media = answerMedia.Project(row);
         var payload = row.Payload.Element;
         string? compact = row.Id.StartsWith("compact_", StringComparison.Ordinal) ? row.Status switch
         {
@@ -399,7 +402,9 @@ internal sealed class FiloSession : IDisposable
                 retry = i == parts.Count - 1 ? retry : null,
                 attachmentNames = files?.Names,
                 imageLinks = part.ImageReference is { } image ? new[] { image } : files?.Images.Select(f => f.Reference),
-                artifacts = files?.Downloads.Select(f => new { f.Name, f.Mime, f.Reference }),
+                artifacts = files != null ? (object)files.Downloads.Select(f => new { f.Name, f.Mime, f.Reference })
+                    : media.Count == 0 || part.Activity != null || part.Error ? null
+                    : media.Where(f => f.Slot == part.Slot).Select(f => new { f.Name, f.Mime, f.Reference, inlineLink = f.Link }),
                 tokenUsage = i == parts.Count - 1 ? usage : null,
                 actions = i == parts.Count - 1 ? actions : null
             };
