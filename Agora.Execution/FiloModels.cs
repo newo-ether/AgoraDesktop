@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
@@ -145,5 +147,95 @@ public sealed partial class DesktopRuntime
                     model: selecting ? model.Prefixed : null, systemPromptId: prompt);
             };
         }, token, checkOwner);
+    }
+
+    // Stage only this draft's overrides. Both the native estimate and first request
+    // use the normal prompt compiler, tool inventory and per-chat budget.
+    private async Task<T> WithFiloDraftAsync<T>(string id, FiloControlChanges? initial, Func<Task<T>> action)
+    {
+        bool controls = initial is { Settings.Count: > 0 };
+        string? prompt = initial?.SystemPromptId;
+        if (controls && !draftControls.TryAdd(id, initial!.Settings)) throw new InvalidOperationException();
+        try
+        {
+            if (string.IsNullOrEmpty(prompt)) return await action().ConfigureAwait(false);
+            if (!draftSystemPrompts.TryAdd(id, prompt)) throw new InvalidOperationException();
+            try { return await action().ConfigureAwait(false); }
+            finally { draftSystemPrompts.TryRemove(new(id, prompt)); }
+        }
+        finally
+        {
+            if (controls) draftControls.TryRemove(new(id, initial!.Settings));
+        }
+    }
+
+    internal async Task<object> FiloComposerPreviewAsync(OpenAiChatConfiguration config, bool draft,
+        JsonElement command, CancellationToken token)
+    {
+        var prompts = ReadSystemPrompts().Where(item => !BlockedPrompts.Contains(item.Id))
+            .Select(item => new { item.Id, item.Title }).ToArray();
+        var settings = Settings.Read().Element;
+        var active = settings.TryGetProperty("activeSystemPromptId", out var global) ? global.GetString() : null;
+        ContextUsage? sample = null;
+        // A deleted or conflicted prompt must remain replaceable. Return the current
+        // catalog with no estimate. Sending still validates the exact selection.
+        bool stalePrompt = command.TryGetProperty("composer", out var controls) &&
+            controls.TryGetProperty("systemPromptId", out var selected) &&
+            selected.GetString() is { Length: > 0 } promptId && !prompts.Any(p => p.Id == promptId);
+        if (draft && !stalePrompt)
+        {
+            string id = Guid.NewGuid().ToString("N");
+            var changes = FiloControlPatch(id, config, command, draft: true);
+            sample = await WithFiloDraftAsync(id, changes, () => EstimateContextAsync(id, config, token));
+        }
+        return new
+        {
+            model = config.Model, prompts, activeSystemPromptId = active,
+            contextWindow = sample?.TokenBudget, contextTokens = sample?.EstimatedTokens,
+            contextBreakdown = sample == null ? null : new
+            {
+                sample.SystemTokens, sample.ToolTokens, sample.MessageTokens,
+                sample.CompactEnabled, sample.CompactThresholdPercent
+            }
+        };
+    }
+
+    private async Task<JsonObjectPayload> RemoteInputAsync(string conversationId, OpenAiChatConfiguration config,
+        FiloUploads? files, string text, List<string> staged, CancellationToken token)
+    {
+        var input = new JsonObject { ["text"] = text };
+        if (files is not null)
+        {
+            var ready = new List<DraftAttachment>();
+            foreach (var (name, content) in files.Files)
+            {
+                var type = NativeDraftMediaProcessor.FileType(name);
+                bool link = !config.ToolsDisabled && AttachmentAsFile(type) && CanLinkAttachments(conversationId);
+                var id = Guid.NewGuid().ToString("N");
+                var directory = Path.Combine(Paths.Root, "media", "drafts", id);
+                Directory.CreateDirectory(directory);
+                var source = Path.Combine(directory, "source" + Path.GetExtension(name));
+                Store.BeginDraftPreparation(source);
+                staged.Add(source);
+                await ComposerImports.CopySourceAsync(content, source, token).ConfigureAwait(false);
+                var item = new DraftAttachment(id, name, source, link ? source : null,
+                    link ? "ready" : "processing", Type: type, AsFile: link);
+                if (!link) item = await Imports.PrepareAsync(item, token).ConfigureAwait(false);
+                if (item is { State: "selecting", Type: "pdf", Previews: { Count: > 0 } pages })
+                    item = item with { State = "ready", Artifacts = pages, SelectedPages = Enumerable.Range(0, pages.Count).ToArray() };
+                if (item is { State: "selecting", Type: "video", DurationMs: > 0 })
+                {
+                    var ms = item.DurationMs.Value;
+                    var count = NativeDraftMediaProcessor.DefaultFrameCount(ms);
+                    item = await Imports.PrepareAsync(item with { FrameCount = count, IntervalMs = ms / count }, token).ConfigureAwait(false);
+                }
+                if (item.State != "ready" || item.Path == null) throw new InvalidDataException();
+                ready.Add(item);
+            }
+            var (images, metadata) = ComposerAttachmentPayload(conversationId, config, ready);
+            input["images"] = images;
+            input["attachmentMeta"] = new JsonObject { ["items"] = metadata }.ToJsonString();
+        }
+        return new JsonObjectPayload(input.ToJsonString());
     }
 }

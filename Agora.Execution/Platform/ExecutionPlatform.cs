@@ -16,7 +16,7 @@ internal interface IProcessGroup : IDisposable
 
 // Native services selected once, at the edge of the execution layer. Protocol
 // types, model clients and the conversation store have no OS dependencies.
-public abstract partial class ExecutionPlatform
+public abstract class ExecutionPlatform
 {
     private protected ExecutionPlatform() { }
     public static ExecutionPlatform Current { get; } = Create();

@@ -1,10 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using System.Text;
 using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
+public sealed class McpRegistry(HttpClient http) : IAsyncDisposable, IMcpStatus
 {
     private sealed record Entry(McpServerConfiguration Configuration, McpClient Client, IReadOnlyList<AgentTool> Tools, IReadOnlyList<McpRemoteTool> Remote);
     private sealed record Build(McpServerConfiguration Configuration, CancellationTokenSource Cancellation, Task Task);
@@ -179,5 +181,31 @@ public sealed partial class McpRegistry(HttpClient http) : IAsyncDisposable
         }
         if (failures.Count == 0) done.TrySetResult();
         else done.TrySetException(failures);
+    }
+
+    private readonly Dictionary<string, McpServerConfiguration> published = new(StringComparer.Ordinal);
+    internal sealed record Descriptor(string ServerId, string ServerName, McpRemoteTool Remote, AgentTool Tool);
+    internal sealed record Server(string Id, string Name, string Status, Descriptor[] Tools)
+    {
+        internal McpServerEntry? Source { get; init; }
+    }
+
+    // Caller holds the settings lock. Never reconnect, refresh or dispatch while reading this snapshot.
+    internal Server[] Snapshot(IEnumerable<McpServerConfiguration> configurations)
+    {
+        lock (gate)
+        {
+            return configurations.Where(c => c.Enabled).OrderBy(c => c.Id, StringComparer.Ordinal).Select(c =>
+            {
+                var status = published.TryGetValue(c.Id, out var config) && config.SameAs(c)
+                    ? snapshots[c.Id].Status : "idle";
+                var name = string.IsNullOrWhiteSpace(c.Name) ? "MCP server" : c.Name;
+                if (status != "connected" || !entries.TryGetValue(c.Id, out var entry) || !entry.Configuration.SameAs(c))
+                    return new Server(c.Id, name, status == "connected" ? "idle" : status, []);
+                var enabled = entry.Remote.Where(t => !c.DisabledTools.Contains(t.Name));
+                return new Server(c.Id, name, status, enabled.Zip(entry.Tools, (remote, tool) =>
+                    new Descriptor(c.Id, name, remote, tool)).ToArray());
+            }).ToArray();
+        }
     }
 }

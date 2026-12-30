@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -7,7 +9,7 @@ using Agora.Providers;
 namespace Agora.Execution;
 
 // A server owns its serialized JSON-RPC session; Provider generations only consume immutable tools.
-public sealed partial class McpClient(HttpClient http, McpServerConfiguration configuration) : IAsyncDisposable
+public sealed class McpClient(HttpClient http, McpServerConfiguration configuration) : IAsyncDisposable
 {
     private static readonly string[] Versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     private readonly SemaphoreSlim mutex = new(1, 1);
@@ -203,4 +205,272 @@ public sealed partial class McpClient(HttpClient http, McpServerConfiguration co
     }
     private sealed class McpRpcException(bool unsupported) : IOException("MCP JSON-RPC request failed.")
     { public bool UnsupportedVersion { get; } = unsupported; }
+
+    private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> pending = new();
+    private TaskCompletionSource<Uri>? legacyEndpoint;
+    private CancellationTokenSource? legacyCancellation;
+    private Task? legacyReader;
+
+    private async Task EnsureLegacyAsync(CancellationToken token)
+    {
+        if (legacyReader is null || legacyReader.IsCompleted)
+        {
+            legacyCancellation?.Dispose();
+            legacyCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            legacyEndpoint = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            legacyReader = ReadLegacyAsync(legacyEndpoint, legacyCancellation.Token);
+        }
+        await legacyEndpoint!.Task.WaitAsync(token).ConfigureAwait(false);
+    }
+
+    private async Task ReadLegacyAsync(TaskCompletionSource<Uri> endpoint, CancellationToken token)
+    {
+        Exception failure = new IOException("MCP SSE session ended.");
+        try
+        {
+            using var request = Message(HttpMethod.Get, configuration.Endpoint!);
+            request.Headers.Remove("Accept");
+            request.Headers.Add("Accept", "text/event-stream");
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) throw ToolHttpRetry.Status(response);
+            await using var body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            await foreach (var item in ServerSentEvents.ReadAsync(body, cancellationToken: token).ConfigureAwait(false))
+            {
+                if (item.Event == "endpoint")
+                {
+                    var target = new Uri(configuration.Endpoint!, item.Data);
+                    if (target.Scheme != configuration.Endpoint!.Scheme || target.Authority != configuration.Endpoint.Authority ||
+                        target.UserInfo.Length != 0 || target.Fragment.Length != 0 || !endpoint.TrySetResult(target))
+                        throw new InvalidDataException("MCP SSE endpoint must be unique and same-origin.");
+                }
+                else if (item.Event == "message")
+                {
+                    using var document = JsonDocument.Parse(item.Data);
+                    var root = document.RootElement;
+                    if (root.TryGetProperty("id", out var id))
+                    {
+                        if (!id.TryGetInt64(out var number) || !pending.TryRemove(number, out var waiter))
+                            throw new InvalidDataException("MCP SSE response identity is not pending.");
+                        waiter.TrySetResult(root.Clone());
+                    }
+                }
+            }
+        }
+        catch (Exception error) { failure = error; }
+        finally
+        {
+            initialized = false;
+            endpoint.TrySetException(failure);
+            foreach (var item in pending.ToArray())
+                if (pending.TryRemove(item.Key, out var waiter)) waiter.TrySetException(failure);
+        }
+    }
+
+    private async Task<JsonElement?> SendLegacyAsync(JsonObject envelope, long? id, CancellationToken token)
+    {
+        await EnsureLegacyAsync(token).ConfigureAwait(false);
+        var endpoint = await legacyEndpoint!.Task.WaitAsync(token).ConfigureAwait(false);
+        TaskCompletionSource<JsonElement>? waiter = null;
+        if (id is not null)
+        {
+            waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!pending.TryAdd(id.Value, waiter)) throw new InvalidOperationException("Duplicate MCP request identity.");
+        }
+        try
+        {
+            using var request = Message(HttpMethod.Post, endpoint);
+            request.Content = new StringContent(envelope.ToJsonString(), Encoding.UTF8, "application/json");
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) throw ToolHttpRetry.Status(response);
+            if (id is null) return null;
+            if (response.StatusCode != HttpStatusCode.Accepted && response.Content.Headers.ContentLength != 0)
+            {
+                await using var body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+                var bytes = await ReadBoundedAsync(body, 8 * 1024 * 1024, token).ConfigureAwait(false);
+                if (bytes.Length != 0)
+                {
+                    using var document = JsonDocument.Parse(bytes);
+                    return document.RootElement.Clone();
+                }
+            }
+            return await waiter!.Task.WaitAsync(token).ConfigureAwait(false);
+        }
+        finally { if (id is not null) pending.TryRemove(id.Value, out _); }
+    }
+
+    private async Task CloseLegacyAsync()
+    {
+        if (legacyCancellation is null) return;
+        await legacyCancellation.CancelAsync().ConfigureAwait(false);
+        if (legacyReader is not null) await legacyReader.ConfigureAwait(false);
+    }
+
+    private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> stdioPending = new();
+    private readonly SemaphoreSlim stdioWrites = new(1, 1);
+    private readonly SemaphoreSlim stdioClose = new(1, 1);
+    private Process? stdioProcess;
+    private CancellationTokenSource? stdioLifetime;
+    private Task? stdioReader;
+    private Task? stdioErrors;
+
+    private async Task EnsureStdioAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (stdioProcess is { HasExited: false } && stdioReader is { IsCompleted: false }) return;
+        await CloseStdioAsync().ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(configuration.Command!)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false, true),
+            StandardErrorEncoding = new UTF8Encoding(false),
+            WorkingDirectory = configuration.WorkingDirectory ?? Path.GetDirectoryName(configuration.Command!)!
+        };
+        // Do not copy the host's API keys or unrelated session credentials into a tool process.
+        var inherited = start.Environment.ToArray();
+        start.Environment.Clear();
+        foreach (var pair in inherited)
+            if (new[] { "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "COMSPEC" }
+                .Contains(pair.Key, StringComparer.OrdinalIgnoreCase)) start.Environment[pair.Key] = pair.Value;
+        foreach (string argument in configuration.Arguments) start.ArgumentList.Add(argument);
+        foreach (var pair in configuration.Environment) start.Environment[pair.Key] = pair.Value;
+        var process = new Process { StartInfo = start };
+        try { if (!process.Start()) throw new IOException("MCP process did not start."); }
+        catch { process.Dispose(); throw; }
+        stdioProcess = process;
+        stdioLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        stdioReader = ReadStdioAsync(process, stdioLifetime.Token);
+        stdioErrors = DrainStderrAsync(process, stdioLifetime.Token);
+    }
+
+    private async Task ReadStdioAsync(Process process, CancellationToken token)
+    {
+        Exception failure = new IOException("MCP process output ended.");
+        try
+        {
+            var buffer = new char[4096];
+            var line = new StringBuilder();
+            while (true)
+            {
+                int count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+                if (count == 0) break;
+                for (int index = 0; index < count; index++)
+                {
+                    char value = buffer[index];
+                    if (value != '\n')
+                    {
+                        if (line.Length >= 8 * 1024 * 1024) throw new InvalidDataException("MCP stdio message exceeds the limit.");
+                        line.Append(value); continue;
+                    }
+                    if (line.Length > 0 && line[^1] == '\r') line.Length--;
+                    using var document = JsonDocument.Parse(line.ToString()); line.Clear();
+                    var message = document.RootElement;
+                    if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("jsonrpc", out var rpc) || rpc.GetString() != "2.0")
+                        throw new InvalidDataException("Invalid MCP stdio envelope.");
+                    if (message.TryGetProperty("method", out var method))
+                    {
+                        if (message.TryGetProperty("id", out var requestId))
+                        {
+                            var response = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = JsonNode.Parse(requestId.GetRawText()) };
+                            if (method.GetString() == "ping") response["result"] = new JsonObject();
+                            else response["error"] = new JsonObject { ["code"] = -32601, ["message"] = "Client method not supported." };
+                            await WriteStdioAsync(process, response, token).ConfigureAwait(false);
+                        }
+                        continue;
+                    }
+                    if (!message.TryGetProperty("id", out var id) || !id.TryGetInt64(out long number) || !stdioPending.TryRemove(number, out var waiter))
+                        throw new InvalidDataException("MCP stdio response identity is not pending.");
+                    waiter.TrySetResult(message.Clone());
+                }
+            }
+            if (line.Length != 0) failure = new InvalidDataException("MCP stdio ended with an incomplete message.");
+        }
+        catch (Exception error) { failure = error; }
+        finally
+        {
+            initialized = false;
+            foreach (var pair in stdioPending.ToArray())
+                if (stdioPending.TryRemove(pair.Key, out var waiter)) waiter.TrySetException(failure);
+            // A broken stdout session cannot leave an idle owned server running.
+            if (!token.IsCancellationRequested)
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+            }
+        }
+    }
+
+    private static async Task DrainStderrAsync(Process process, CancellationToken token)
+    {
+        try
+        {
+            var buffer = new char[4096];
+            while (await process.StandardError.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false) != 0) { }
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    private async Task WriteStdioAsync(Process process, JsonObject envelope, CancellationToken token)
+    {
+        string text = envelope.ToJsonString();
+        if (Encoding.UTF8.GetByteCount(text) > 8 * 1024 * 1024) throw new InvalidDataException("MCP stdio request exceeds the limit.");
+        await stdioWrites.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await process.StandardInput.WriteLineAsync(text.AsMemory(), token).ConfigureAwait(false);
+            await process.StandardInput.FlushAsync(token).ConfigureAwait(false);
+        }
+        finally { stdioWrites.Release(); }
+    }
+
+    private async Task<JsonElement?> SendStdioAsync(JsonObject envelope, long? id, CancellationToken token)
+    {
+        var process = stdioProcess ?? throw new IOException("MCP process is not connected.");
+        if (process.HasExited || stdioReader!.IsCompleted) throw new IOException("MCP process session ended.");
+        TaskCompletionSource<JsonElement>? waiter = null;
+        if (id is not null)
+        {
+            waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!stdioPending.TryAdd(id.Value, waiter)) throw new InvalidOperationException("Duplicate MCP request identity.");
+        }
+        try
+        {
+            await WriteStdioAsync(process, envelope, token).ConfigureAwait(false);
+            return waiter is null ? null : await waiter.Task.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch
+        {
+            await CloseStdioAsync().ConfigureAwait(false);
+            throw;
+        }
+        finally { if (id is not null) stdioPending.TryRemove(id.Value, out _); }
+    }
+
+    private async Task CloseStdioAsync()
+    {
+        await stdioClose.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (stdioProcess is not { } process) return;
+            initialized = false;
+            process.StandardInput.Close();
+            if (stdioLifetime is not null) await stdioLifetime.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                await process.WaitForExitAsync().ConfigureAwait(false);
+            }
+            if (stdioReader is not null) await stdioReader.ConfigureAwait(false);
+            if (stdioErrors is not null) await stdioErrors.ConfigureAwait(false);
+            process.Dispose(); stdioLifetime?.Dispose();
+            stdioProcess = null; stdioReader = null; stdioErrors = null; stdioLifetime = null;
+        }
+        finally { stdioClose.Release(); }
+    }
 }

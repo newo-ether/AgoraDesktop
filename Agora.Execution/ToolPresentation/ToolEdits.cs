@@ -1,20 +1,21 @@
+using static Agora.Execution.ToolDetailValues;
 using System.Text.Json;
 using Presentation = Agora.Execution.ToolLabels.Presentation;
 
 namespace Agora.Execution;
 
-public static partial class ToolDetails
+internal static class ToolEdits
 {
-    private sealed record DiffLine(string Kind, string Text);
-    private sealed record Hunk(int? Index, bool ReplaceAll, List<DiffLine> Lines);
-    private sealed record EditFile(FilePath Path, string OperationLabel, List<Hunk> Hunks, FilePath? MoveTo);
-    private sealed record EditBody(FilePath? Path, string? EditCount, string ReplaceAllLabel, List<Hunk> Hunks,
+    internal sealed record DiffLine(string Kind, string Text);
+    internal sealed record Hunk(int? Index, bool ReplaceAll, List<DiffLine> Lines);
+    internal sealed record EditFile(FilePath Path, string OperationLabel, List<Hunk> Hunks, FilePath? MoveTo);
+    internal sealed record EditBody(FilePath? Path, string? EditCount, string ReplaceAllLabel, List<Hunk> Hunks,
         string Status, List<EditFile> Files)
     {
         public string Type => "edit";
     }
 
-    private static EditBody? Edit(Presentation p, JsonElement args, string lang)
+    internal static EditBody? Edit(Presentation p, JsonElement args, string lang)
     {
         bool file = p.Kind == "FILE_EDIT";
         bool activeMemory = p.Kind == "MEMORY_UPDATE_ACTIVE";
@@ -68,7 +69,7 @@ public static partial class ToolDetails
     }
 
     // Consume protocol headers once. Incomplete or unknown sections keep their raw document.
-    private static List<EditFile>? Patch(string? patch, string language)
+    internal static List<EditFile>? Patch(string? patch, string language)
     {
         if (patch == null) return null;
         var lines = patch.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
@@ -115,7 +116,7 @@ public static partial class ToolDetails
         return files;
     }
 
-    private static List<EditFile>? Changes(JsonElement changes, string language)
+    internal static List<EditFile>? Changes(JsonElement changes, string language)
     {
         var files = new List<EditFile>();
         foreach (var change in ArrayItems(changes))

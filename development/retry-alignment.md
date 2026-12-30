@@ -12,7 +12,7 @@ An actual token limit or permanent rejection remains terminal.
 
 ## Interface and integration
 
-1. [The transport](../Agora.Providers/OpenAi/OpenAiChatClient.Retry.cs) owns one
+1. [The transport](../Agora.Providers/OpenAi/OpenAiChatClient.cs) owns one
    attempt iterator per request. Retain the account-specific rate limit switch
    and the one-shot 401 refresh. Emit one typed `Retrying` carrying the actual
    failure after disposing the failed attempt and before the cancellable wait.

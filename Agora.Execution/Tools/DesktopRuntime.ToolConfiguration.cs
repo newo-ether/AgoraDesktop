@@ -1,3 +1,4 @@
+using Agora.Runtime;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
@@ -73,4 +74,39 @@ public sealed partial class DesktopRuntime
                 catch (Exception error) { return WebSearch.Failure(envelope, "fetch_error", error); }
             });
     }
+
+    private OpenAiChatConfiguration ConfigurePlan(OpenAiChatConfiguration config, string? id)
+    {
+        if (id != null && PlanAfterCompact && !DisabledGroups(ChatSettings(id)).Contains("todo"))
+            config.Plan = new(TodoEnabled, GoalEnabled);
+        return config;
+    }
+
+    public bool PlanAfterCompact => ReadSwitch("planAfterCompact", true);
+    public bool TodoEnabled => ReadSwitch("todoEnabled", true);
+    public bool GoalEnabled => ReadSwitch("goalEnabled", true);
+
+    public static ConversationPlan ReadPlan(StoredConversation? chat) => ConversationPlanTools.ReadPlan(chat);
+
+    private IEnumerable<AgentTool> PlanTools(string id) =>
+        new ConversationPlanTools(Host, Store, () => TodoEnabled, () => GoalEnabled,
+            chat => !DisabledGroups(ChatSettings(chat)).Contains("todo")).Definitions(id);
+
+    internal static string? StreamingMcpId(string args) => McpToolDiscovery.StreamingMcpId(args);
+    public (string Target, string Name)? McpPresentation(string arguments) =>
+        McpToolDiscovery.Presentation(McpServers, arguments);
+
+    private IEnumerable<AgentTool> McpDirectoryTools(string conversationId) =>
+        new McpToolDiscovery(McpServers, () => !DisabledGroups(ChatSettings(conversationId)).Contains("mcp"))
+            .Definitions();
+
+    public McpServerCatalog McpServers { get; }
+    public IReadOnlyList<McpServerConfiguration> McpConfigurations => McpServers.Configurations;
+    public bool McpToolsEnabled => McpServers.Enabled;
+    public Task SetMcpToolsEnabledAsync(bool enabled) => McpServers.SetEnabledAsync(enabled);
+    public Task SaveMcpAsync(McpServerConfiguration configuration, CancellationToken token = default) =>
+        McpServers.SaveAsync(configuration, token);
+    public Task RemoveMcpAsync(string id, CancellationToken token = default) => McpServers.RemoveAsync(id, token);
+    public Task RefreshMcpServerAsync(string id, CancellationToken token = default) => McpServers.RefreshAsync(id, token);
+    public Task RefreshMcpAsync(CancellationToken token = default) => McpServers.RefreshAllAsync(token);
 }

@@ -6,5 +6,3 @@ public interface IMcpStatus
     IReadOnlyList<McpServerSnapshot> Snapshots { get; }
     IReadOnlyList<McpRemoteTool> RemoteTools(string serverId);
 }
-
-public sealed partial class McpRegistry : IMcpStatus { }

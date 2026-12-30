@@ -5,10 +5,13 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed partial class FiloSession
+internal sealed class FiloDownloads(string mediaHome)
 {
-    private sealed record Entry(string Name, string Mime, string Reference, string? FilePath, string? Body);
-    private sealed class HistoryMedia
+    internal static string? Text(JsonElement element, string key) =>
+        element.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    internal sealed record Entry(string Name, string Mime, string Reference, string? FilePath, string? Body);
+    internal sealed class HistoryMedia
     {
         public List<string> Names { get; } = [];
         public List<Entry> Images { get; } = [];
@@ -29,11 +32,11 @@ internal sealed partial class FiloSession
 
     // A reference identifies a visible occurrence. Local paths and embedded
     // text stay in this process, including when the phone requests history.
-    private HistoryMedia HistoryFiles(StoredMessage row)
+    internal HistoryMedia HistoryFiles(StoredMessage row)
     {
         var result = new HistoryMedia();
         if (row.Role != StoredMessageRole.User) return result;
-        var media = Path.Combine(runtime.Paths.Root, "media");
+        var media = Path.Combine(mediaHome, "media");
         var payload = row.Payload.Element;
         var images = payload.TryGetProperty("images", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Take(512).ToArray() : [];
@@ -54,7 +57,7 @@ internal sealed partial class FiloSession
                 {
                     var info = new FileInfo(file);
                     if (info.Length is <= 0 or > 128 * 1024 * 1024 ||
-                        image && !WebUiService.ValidMediaPath(runtime.Paths.Root, file, out _)) return;
+                        image && !WebUiService.ValidMediaPath(mediaHome, file, out _)) return;
                     stamp = $"{file}\n{info.Length}\n{info.LastWriteTimeUtc.Ticks}";
                     body = null;
                 }
@@ -106,7 +109,7 @@ internal sealed partial class FiloSession
 
     // Only the managed result of a visible View Image call qualifies. Tool arguments
     // and result text may contain arbitrary paths and are never download authorities.
-    private Entry? ViewImage(StoredMessage row, JsonElement segment, int slot)
+    internal Entry? ViewImage(StoredMessage row, JsonElement segment, int slot)
     {
         if (row.Role != StoredMessageRole.Model || row.Id.StartsWith("compact_", StringComparison.Ordinal) ||
             segment.ValueKind != JsonValueKind.Object || Text(segment, "type") is not ("tool" or "hosted_tool") ||
@@ -116,7 +119,7 @@ internal sealed partial class FiloSession
         var image = images[0];
         if (image.TryGetProperty("unavailable", out var missing) && missing.ValueKind == JsonValueKind.True) return null;
         var path = Text(image, "path");
-        if (!WebUiService.ValidMediaPath(runtime.Paths.Root, path, out var mime)) return null;
+        if (!WebUiService.ValidMediaPath(mediaHome, path, out var mime)) return null;
         try
         {
             var file = new FileInfo(path!);
@@ -128,12 +131,12 @@ internal sealed partial class FiloSession
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    internal Stream OpenAttachment(JsonElement command)
+    internal Stream OpenAttachment(JsonElement command, Func<string, DurableGraphSnapshot?> readChatGraph)
     {
         var id = Text(command, "id") ?? throw new InvalidDataException();
         var message = Text(command, "messageId");
         var reference = Text(command, "reference");
-        if (ReadChatGraph(id) is not { } graph)
+        if (readChatGraph(id) is not { } graph)
             throw new InvalidDataException();
         var row = DesktopRuntime.SelectedMessages(graph).FirstOrDefault(m => m.Id == message && DesktopRuntime.IsVisibleMessage(m))
             ?? throw new InvalidDataException();

@@ -4,15 +4,6 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
-{
-    public UsageLedger Usage { get; }
-    internal OpenAiChatClient MeteredClient() => new(http)
-    {
-        RecordUsage = (model, data) => Usage.Record(UsageStats.FromResponse(model, data, DateTimeOffset.UtcNow))
-    };
-}
-
 public sealed record UsageDay(DateOnly Date, long Tokens, long Requests);
 public sealed record UsageModel(string Model, long Tokens, long Requests);
 public sealed record UsageStats(IReadOnlyDictionary<DateOnly, UsageDay> Activity, long Total, long Requests, int Streak, int Longest,

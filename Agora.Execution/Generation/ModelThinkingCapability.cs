@@ -81,7 +81,7 @@ public static class ThinkingResolution
     }
 }
 
-public static partial class ModelThinkingCapabilities
+public static class ModelThinkingCapabilities
 {
     private static readonly string[] AllEfforts = DesktopThinkingOptions.Efforts;
 

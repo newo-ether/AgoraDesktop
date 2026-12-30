@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Agora.Providers;
@@ -215,4 +216,59 @@ public sealed partial class DesktopRuntime
             registry.Hosted.Add(new JsonObject { ["type"] = "deepseek_web_search" });
         return registry;
     }
+
+    public const string DefaultTitlePrompt =
+        "You are a title generator. Output only a short title in the same language as the conversation.";
+    public bool AutoGenerateTitle => ReadSwitch("titleGenerationEnabled", true);
+    public bool TitleNotifications => ReadSwitch("titleGenerationNotificationsEnabled", false);
+
+    public string? TitleModel => TitleSetting(Settings.Read().Element, "titleGenerationModel");
+    public string TitlePrompt => TitleSetting(Settings.Read().Element, "titleGenerationPrompt") ?? DefaultTitlePrompt;
+
+    private static string? TitleSetting(JsonElement settings, string key) =>
+        settings.TryGetProperty(key, out var entry) && entry.ValueKind == JsonValueKind.String &&
+        !string.IsNullOrWhiteSpace(entry.GetString()) ? entry.GetString() : null;
+
+    public Task<bool> ToggleChatPinAsync(string id, bool expected) =>
+        Host.OpenConversation(id).InvokeAsync(() => Store.TryTogglePin(id, expected, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+
+    private ChatTitleService? titles;
+    private ChatTitleService Titles => LazyInitializer.EnsureInitialized(ref titles,
+        () => new ChatTitleService(Host, Store, () => AutoGenerateTitle, SelectTitleModel, MeteredClient));
+
+    private (OpenAiChatConfiguration Config, string System) SelectTitleModel(string? fallback)
+    {
+        var settings = Settings.Read().Element;
+        var config = ReadChatModels(TitleSetting(settings, "titleGenerationModel") ?? fallback).Configuration
+            ?? throw new InvalidOperationException("Select an available title model.");
+        var system = TitleSetting(settings, "titleGenerationPrompt") ?? DefaultTitlePrompt;
+        return (config, system);
+    }
+
+    internal static string InitialTitle(string text) => ChatTitleService.InitialTitle(text);
+
+    public Task<bool> RenameChatAsync(StoredConversation conversation, string title, CancellationToken token = default,
+        bool manual = true) => Titles.RenameChatAsync(conversation, title, token, manual);
+
+    public Task<bool> GenerateChatTitleAsync(string id, CancellationToken token, bool automatic = false) =>
+        Titles.GenerateChatTitleAsync(id, token, automatic);
+
+    public static bool IsVisibleMessage(StoredMessage row) => DisplayMessages.IsVisibleMessage(row);
+    internal static bool HasRoundReferences(StoredMessage row) => DisplayMessages.HasRoundReferences(row);
+
+    public static StoredMessage ResolveDisplayMessage(DurableGraphSnapshot graph, StoredMessage row) =>
+        DisplayMessages.ResolveDisplayMessage(graph, row);
+
+    internal static string FormatShareText(string title, IEnumerable<StoredMessage> rows) =>
+        ConversationShare.FormatShareText(title, rows);
+
+    public string ShareConversation(string conversationId, string? assistantMessageId = null) =>
+        ConversationShare.ShareConversation(Store.ReadSnapshot(conversationId)
+            ?? throw new InvalidOperationException("Conversation is missing."), assistantMessageId);
+
+    public UsageLedger Usage { get; }
+    internal OpenAiChatClient MeteredClient() => new(http)
+    {
+        RecordUsage = (model, data) => Usage.Record(UsageStats.FromResponse(model, data, DateTimeOffset.UtcNow))
+    };
 }

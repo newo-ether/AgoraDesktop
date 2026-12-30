@@ -148,4 +148,123 @@ public sealed partial class ConversationRuntime
         }).ConfigureAwait(false);
         return new ExecutionResult(RunStatus.Stopped, success, failure);
     }
+
+    internal Action? BeforeCheckpointWrite { get; set; }
+
+    public event Action<StreamingCheckpointUpdate>? StreamingCheckpointPublished;
+
+    private async Task<bool> PublishStreamingAsync(AcceptedRun work, StoredMessageStatus status, JsonObjectPayload patch)
+    {
+        ArgumentNullException.ThrowIfNull(patch);
+        var owned = await InvokeOwnedAsync(() =>
+            ReferenceEquals(ownedRun, work) && state is RunState.Active active &&
+            active.Identity == work.CurrentIdentity.RunIdentity() && !active.CoroutineSettled).ConfigureAwait(false);
+        if (!owned) return false;
+        // Raised off the mailbox so a slow display handler never delays a run command.
+        StreamingCheckpointPublished?.Invoke(new StreamingCheckpointUpdate(ConversationId,
+            work.CurrentModelId, status, patch));
+        return true;
+    }
+
+    private async Task<bool> QueueCheckpointAsync(AcceptedRun work, StoredMessageStatus status, JsonObjectPayload patch)
+    {
+        ArgumentNullException.ThrowIfNull(patch);
+        var write = await InvokeOwnedAsync(() =>
+        {
+            if (!ReferenceEquals(ownedRun, work) || state is not RunState.Active active ||
+                active.Identity != work.CurrentIdentity.RunIdentity() || active.CoroutineSettled)
+                return Task.FromResult(false);
+            var identity = work.CurrentIdentity;
+            var modelId = work.CurrentModelId;
+            var previous = work.CheckpointTail;
+            var next = Task.Run(async () =>
+            {
+                try { await previous.ConfigureAwait(false); }
+                catch (Exception) { /* Each failed write is reported to its caller; later checkpoints are independent. */ }
+                BeforeCheckpointWrite?.Invoke();
+                return store.UpdateCheckpoint(identity, modelId, status, patch, Now());
+            });
+            work.CheckpointTail = next;
+            return Track(next);
+        }).ConfigureAwait(false);
+        return await write.ConfigureAwait(false);
+    }
+
+    public async Task<bool> RecoverAsync(RunRecoverySnapshot expected, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        if (expected.ConversationId != ConversationId) throw new ArgumentException("Recovery belongs to another conversation.");
+        var operation = await InvokeAsync(() =>
+        {
+            if (ownedRun is not null || acceptedTasks.Any(task => !task.IsCompleted)) return Task.FromResult(false);
+            var transition = Apply(new ConversationCommand.Recover(expected));
+            var effect = transition.Effects.OfType<RunEffect.RecoverDurableRun>().SingleOrDefault();
+            return effect is null ? Task.FromResult(false) : Track(Task.Run(async () =>
+            {
+                bool success = false;
+                Exception? failure = null;
+                try { success = store.Recovery.RecoverOrphan(expected, Now()); }
+                catch (Exception error) { failure = error; }
+                await InvokeOwnedAsync(() => Apply(new ConversationCommand.RecoveryCompleted(effect.Identity, success))).ConfigureAwait(false);
+                if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+                return success;
+            }));
+        }, cancellationToken).ConfigureAwait(false);
+        return await operation.ConfigureAwait(false);
+    }
+
+    private ExecutionContext CreateContext(AcceptedRun work) => new(work.CurrentIdentity, work.CurrentModelId,
+        work.Cancellation.Token, (status, patch) => QueueCheckpointAsync(work, status, patch),
+        (status, patch) => PublishStreamingAsync(work, status, patch),
+        command => InvokeOwnedAsync(() => Apply(command)),
+        (commit, toolMessageId, roundPayload, aggregatePatch, results) =>
+            ContinueToolsAsync(work, commit, toolMessageId, roundPayload, aggregatePatch, results));
+
+    private async Task<bool> ContinueToolsAsync(AcceptedRun work, RunEffectIdentity commit, string toolMessageId,
+        JsonObjectPayload roundPayload, JsonObjectPayload aggregatePatch, IReadOnlyList<StoredMessage> results)
+    {
+        var operation = await InvokeOwnedAsync(() =>
+        {
+            if (!ReferenceEquals(ownedRun, work) || state is not RunState.Active active ||
+                active.ToolPhase is not RunToolPhase.Committing phase || phase.CommitIdentity != commit)
+                return Task.FromResult(false);
+            var previous = work.CheckpointTail;
+            var next = Task.Run(async () =>
+            {
+                await previous.ConfigureAwait(false);
+                return await InvokeOwnedAsync(() =>
+                {
+                    if (state is not RunState.Active current || current.ToolPhase is not RunToolPhase.Committing pending ||
+                        pending.CommitIdentity != commit) return false;
+                    StoredMessage model;
+                    try
+                    {
+                        // Stop cannot interleave between durable pass advance and its exact reducer bind.
+                        model = store.ContinueToolGeneration(commit, work.CurrentModelId, toolMessageId,
+                            roundPayload, aggregatePatch, results, Now());
+                    }
+                    catch
+                    {
+                        Apply(new ConversationCommand.ToolRoundCommitted(commit, false));
+                        throw;
+                    }
+                    RetireAgentGuidance();
+                    var completed = Apply(new ConversationCommand.ToolRoundCommitted(commit, true));
+                    if (!completed.Effects.OfType<RunEffect.ContinueProviderPass>().Any())
+                        throw new InvalidOperationException("Committed tools lost continuation authority.");
+                    var identity = new RunEffectIdentity(commit.ConversationId, commit.OwnerToken, commit.RunId,
+                        checked(commit.Pass + 1), "pass-" + checked(commit.Pass + 1));
+                    var bound = Apply(new ConversationCommand.BindRun(identity.RunIdentity()));
+                    if (bound.Rejection is not null) throw new InvalidOperationException("Committed pass could not bind.");
+                    work.CurrentIdentity = identity;
+                    work.CurrentModelId = model.Id;
+                    work.Context!.Advance(identity, model.Id);
+                    return true;
+                }).ConfigureAwait(false);
+            });
+            work.CheckpointTail = next;
+            return Track(next);
+        }).ConfigureAwait(false);
+        return await operation.ConfigureAwait(false);
+    }
 }

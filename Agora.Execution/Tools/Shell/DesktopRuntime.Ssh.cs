@@ -8,30 +8,6 @@ namespace Agora.Execution;
 public sealed record SshServerConfiguration(string Id, string Name, string Host, int Port, string Username,
     string HostKey, bool Enabled = false, string Description = "");
 
-public sealed partial class DesktopRuntime
-{
-    public IReadOnlyList<SshServerConfiguration> SshConfigurations =>
-        ShellDevices.Read().Select(entry => entry.Ssh).OfType<SshServerConfiguration>().ToArray();
-    public bool HasSshSession(string id) => ShellDevices.HasSshSession(id);
-    public bool UsesSshPrivateKey(string id) => ShellDevices.Read().Any(entry => entry.Ssh?.Id == id && entry.UsesPrivateKey);
-    public void SaveSsh(SshServerConfiguration server, string? password = null, string? privateKey = null, string? passphrase = null,
-        bool replaceProtocol = false) => ShellDevices.SaveSsh(server, password, privateKey, passphrase, replaceProtocol);
-    public void RemoveSsh(string id) => ShellDevices.Remove(true, id);
-
-    // Capture the key at transport negotiation and reject the connection before authentication.
-    public static async Task<string> ProbeSshFingerprintAsync(string host, int port, CancellationToken token)
-    {
-        using var ssh = new SshClient(host, port, "probe", "");
-        string? fingerprint = null;
-        ssh.HostKeyReceived += (_, e) => { fingerprint = "SHA256:" + e.FingerPrintSHA256; e.CanTrust = false; };
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(15));
-        try { await ssh.ConnectAsync(limit.Token).ConfigureAwait(false); }
-        catch (Exception) when (fingerprint is not null && !limit.IsCancellationRequested) { return fingerprint; }
-        throw new IOException("Could not capture the SSH host key.");
-    }
-}
-
 // A new session always gets fresh trust, even when credentials were restored.
 internal sealed class SshSession(SshServerConfiguration settings, string? password = null,
     string? key = null, string? passphrase = null)
