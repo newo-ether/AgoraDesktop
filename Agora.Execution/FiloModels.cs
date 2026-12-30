@@ -95,8 +95,8 @@ public sealed partial class DesktopRuntime
             return () =>
             {
                 RemoteServices.Stopping.ThrowIfCancellationRequested();
-                return Store.TryPatchConversationSettings(chat.Id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    current, requireIdle: patch.ContainsKey("contextWindow"), expected: chat,
+                return Store.PatchConversationSettings(chat.Id, patch, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    requireIdle: patch.ContainsKey("contextWindow"), expected: chat, expectedSettings: current,
                     model: selecting ? model.Prefixed : null, systemPromptId: prompt);
             };
         }, token, checkOwner);

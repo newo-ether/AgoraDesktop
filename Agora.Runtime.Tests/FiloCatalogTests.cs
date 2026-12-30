@@ -7,6 +7,67 @@ namespace Agora.Runtime.Tests;
 
 public sealed class FiloCatalogTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HeaderActionsDoNotParseOtherChatsOrTheTranscript(bool unrelated)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var writer = SqliteStorageSchemaTests.Open(runtime.Paths.Database);
+        // Valid SQLite JSON beyond the graph decoder's nesting limit. A header
+        // operation must work without deserializing these unrelated documents.
+        var deep = "{\"nested\":" + new string('[', 72) + "0" + new string(']', 72) + "}";
+        SqliteStorageSchemaTests.Sql(writer, $$"""
+            INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload) VALUES
+                ('target','Original',3,3,0,'{}'), ('other','Other',2,2,0,'{{(unrelated ? deep : "{}")}}');
+            INSERT INTO runs VALUES('r','target',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
+            INSERT INTO messages VALUES('m','target',NULL,'r',0,NULL,0,4,1,NULL,'{{(unrelated ? "{}" : deep)}}');
+            """);
+        Assert.ThrowsAny<JsonException>(() => runtime.Store.ReadSnapshot(unrelated ? "other" : "target"));
+        using var session = new FiloSession(runtime);
+        var rename = JsonSerializer.SerializeToElement(new { op = "rename", id = "target", title = "Changed" });
+        await session.DispatchAsync(rename, token);
+        Assert.Equal("Changed", runtime.Store.ReadChatHeader("target")!.Title);
+        var stop = JsonSerializer.SerializeToElement(new { op = "stop", id = "target", turnId = "old" });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.DispatchAsync(stop, token));
+        if (!unrelated)
+        {
+            var page = JsonSerializer.SerializeToElement(new { op = "page", id = "target" });
+            await Assert.ThrowsAnyAsync<JsonException>(() => session.DispatchAsync(page, token));
+        }
+    }
+
+    [Fact]
+    public async Task RejectHiddenAndTaskOwnedChatsBeforeDecodingHistory()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        using var writer = SqliteStorageSchemaTests.Open(runtime.Paths.Database);
+        var deep = "{\"nested\":" + new string('[', 72) + "0" + new string(']', 72) + "}";
+        SqliteStorageSchemaTests.Sql(writer, $$"""
+            INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload) VALUES
+                ('hidden','Hidden',3,3,0,'{}'), ('task','Task',2,2,0,'{"taskId":"owner"}');
+            INSERT INTO sync_roots VALUES(printf('%064x',1),printf('%064x',2),'hidden');
+            INSERT INTO sync_recovery SELECT 'hidden',root FROM sync_roots;
+            INSERT INTO runs VALUES('r','task',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
+            INSERT INTO messages VALUES('m','task',NULL,'r',0,NULL,0,4,1,NULL,'{{deep}}');
+            """);
+        Assert.ThrowsAny<JsonException>(() => runtime.Store.ReadSnapshot("task"));
+        using var session = new FiloSession(runtime);
+        foreach (var id in new[] { "hidden", "task", "missing" })
+        {
+            foreach (var op in new[] { "page", "rename", "stop", "settings", "composer-tools" })
+            {
+                var request = JsonSerializer.SerializeToElement(new { id, op, turnId = "r", title = "Changed" });
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.DispatchAsync(request, token));
+            }
+            var file = JsonSerializer.SerializeToElement(new { id, messageId = "m", reference = "attachment:0" });
+            Assert.Throws<InvalidDataException>(() => session.OpenAttachment(file));
+        }
+        Assert.Equal("Task", runtime.Store.ReadChatHeader("task")!.Title);
+    }
+
     [Fact]
     public void PlaceholderTitlesExactlyMatchTheDesktopCatalog()
     {

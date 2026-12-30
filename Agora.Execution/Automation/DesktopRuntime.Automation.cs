@@ -22,6 +22,13 @@ public sealed partial class DesktopRuntime
 
     private IEnumerable<string> TaskChats() => Automation.History.Where(h => h.Kind == "task").Select(h => h.ConversationId);
 
+    // Both header and full-graph reads exclude sync-hidden rows in SQLite.
+    // Direct access keeps drafts and child sessions, but never automation work.
+    internal bool IsChat(StoredConversation chat) => IsChat(chat, TaskChats());
+
+    private bool IsChat(StoredConversation chat, IEnumerable<string> tasks) =>
+        StoredTask(chat) == null && !legacyTasks.Value.Contains(chat.Id) && !tasks.Contains(chat.Id);
+
     internal IReadOnlyList<RemoteSessionHead> ReadRemoteSessions(CancellationToken token,
         RemoteCatalogFilter? page = null, IReadOnlySet<string>? ids = null)
     {
@@ -39,7 +46,7 @@ public sealed partial class DesktopRuntime
         }
         var chats = Store.ReadConversations(creationOrder, requireContent);
         var tasks = TaskChats().ToHashSet();
-        return chats.Where(chat => StoredTask(chat) == null && !tasks.Contains(chat.Id) && !legacyTasks.Value.Contains(chat.Id)).ToArray();
+        return chats.Where(chat => IsChat(chat, tasks)).ToArray();
     }
 
     public AutomationStore Automation { get; private set; } = null!;

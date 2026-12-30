@@ -133,7 +133,7 @@ internal sealed partial class FiloSession
         var id = Text(command, "id") ?? throw new InvalidDataException();
         var message = Text(command, "messageId");
         var reference = Text(command, "reference");
-        if (!runtime.ReadChatCatalog().Any(c => c.Id == id) || runtime.Store.ReadSnapshot(id) is not { } graph)
+        if (ReadChatGraph(id) is not { } graph)
             throw new InvalidDataException();
         var row = DesktopRuntime.SelectedMessages(graph).FirstOrDefault(m => m.Id == message && DesktopRuntime.IsVisibleMessage(m))
             ?? throw new InvalidDataException();

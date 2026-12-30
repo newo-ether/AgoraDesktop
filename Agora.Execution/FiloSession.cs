@@ -46,6 +46,22 @@ internal sealed partial class FiloSession : IDisposable
         row.Id, row.Title, parentId = SqliteConversationStore.AgentParent(row), cwd = "", updatedAt = row.LastUpdated / 1000
     };
 
+    private StoredConversation? ReadChatHeader(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        var row = runtime.Store.ReadChatHeader(id);
+        return row != null && runtime.IsChat(row) ? row : null;
+    }
+
+    private DurableGraphSnapshot? ReadChatGraph(string id)
+    {
+        // Never decode task history. Check the graph's own header as well,
+        // since a concurrent restore may have replaced the preflight row.
+        if (ReadChatHeader(id) == null) return null;
+        var graph = runtime.Store.ReadSnapshot(id);
+        return graph != null && runtime.IsChat(graph.Conversation) ? graph : null;
+    }
+
     private async Task<object> PageAsync(DurableGraphSnapshot graph, string? cursor, CancellationToken token)
     {
         var rows = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
@@ -123,15 +139,13 @@ internal sealed partial class FiloSession : IDisposable
                 nextCursor = rows.Count > pageSize ? rows[pageSize].Conversation.Id : null };
         }
         string id = Text(command, "id") ?? "";
-        DurableGraphSnapshot Existing()
-        {
-            if (!runtime.ReadChatCatalog().Any(c => c.Id == id)) throw new InvalidOperationException();
-            return runtime.Store.ReadSnapshot(id) ?? throw new InvalidOperationException();
-        }
+        StoredConversation Header() => ReadChatHeader(id) ?? throw new InvalidOperationException();
+        DurableGraphSnapshot Existing() => ReadChatGraph(id) ?? throw new InvalidOperationException();
+
         if (op == "page") return await PageAsync(Existing(), cursor, token);
         if (op is "composer-tools" or "composer-preview")
         {
-            var current = id.Length == 0 ? null : Existing().Conversation;
+            var current = id.Length == 0 ? null : Header();
             var expected = Text(command, "model") ?? throw new InvalidOperationException();
             var resolved = runtime.ReadChatModels(current == null ? expected : current.ModelId, true);
             if (resolved.Selected?.Reference.Prefixed != expected || resolved.Configuration == null)
@@ -154,7 +168,7 @@ internal sealed partial class FiloSession : IDisposable
             if (command.TryGetProperty("uploadIds", out _)) throw new InvalidDataException();
             var turn = Text(command, "turnId");
             if (string.IsNullOrWhiteSpace(turn)) throw new InvalidOperationException();
-            _ = Existing();
+            _ = Header();
             CheckOwner();
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, runtime.RemoteServices.Stopping);
             if (await runtime.Host.OpenConversation(id).StopExpectedAsync(turn, stop.Token) == null)
@@ -175,22 +189,25 @@ internal sealed partial class FiloSession : IDisposable
                 op = op == "create-files" ? "create" : "send";
             }
             else if (command.TryGetProperty("uploadIds", out _)) throw new InvalidDataException();
-            var graph = op == "create" ? null : Existing();
-            if (op == "answer") return await AnswerAsync(graph!, command);
-            if (op == "message-action") return await MessageActionAsync(graph!, command, token);
+            if (op == "answer") return await AnswerAsync(Existing(), command);
+            if (op == "message-action") return await MessageActionAsync(Existing(), command, token);
+            // Sends inspect previous client IDs. Other controls need only the
+            // current header, even when the transcript spans many megabytes.
+            var graph = op == "send" ? Existing() : null;
+            var chat = op == "create" ? null : graph?.Conversation ?? Header();
             if (op == "rename")
             {
-                if (!await runtime.RenameChatAsync(graph!.Conversation, Text(command, "title")!, token))
+                if (!await runtime.RenameChatAsync(chat!, Text(command, "title")!, token))
                     throw new InvalidOperationException();
-                return Row(Existing().Conversation);
+                return Row(Header());
             }
             var selected = Text(command, "model");
-            var models = runtime.ReadChatModels(selected ?? graph?.Conversation.ModelId, true);
+            var models = runtime.ReadChatModels(selected ?? chat?.ModelId, true);
             var config = models.Configuration ?? throw new InvalidOperationException();
             if (selected != null && models.Selected?.Reference.Prefixed != selected) throw new InvalidOperationException();
             if (op == "settings")
             {
-                await runtime.PatchFiloControlsAsync(graph!.Conversation, models.Selected!.Reference, command, token, CheckOwner);
+                await runtime.PatchFiloControlsAsync(chat!, models.Selected!.Reference, command, token, CheckOwner);
                 usage.TryRemove(id, out _);
                 return new { accepted = true };
             }
@@ -221,7 +238,7 @@ internal sealed partial class FiloSession : IDisposable
             var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft, files, stillEnabled);
             if (receipt.Queued) return new { clientId = client, kind = "submitted_observed", state = "submitted",
                 messageId = receipt.QueueId, turnId = "" };
-            return new { clientId = client, turnId = receipt.Run!.Identity.RunId, session = Row(Existing().Conversation) };
+            return new { clientId = client, turnId = receipt.Run!.Identity.RunId, session = Row(Header()) };
         }
         finally { mutations.Release(); }
     }

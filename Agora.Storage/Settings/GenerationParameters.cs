@@ -73,16 +73,11 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public void PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false,
-        StoredConversation? expected = null, string? model = null, string? systemPromptId = null,
-        GenerationParameters? expectedGeneration = null) =>
-        TryPatchConversationSettings(conversationId, patch, at, null, requireIdle, expected, model, systemPromptId, expectedGeneration);
-
     // A prepared compound edit can be recalculated on a different settings
     // document. Refuse it before touching the model or other conversation fields.
-    public bool TryPatchConversationSettings(string conversationId, JsonObject patch, long at, JsonObject? expectedSettings,
-        bool requireIdle = false, StoredConversation? expected = null, string? model = null, string? systemPromptId = null,
-        GenerationParameters? expectedGeneration = null)
+    public bool PatchConversationSettings(string conversationId, JsonObject patch, long at, bool requireIdle = false,
+        StoredConversation? expected = null, string? model = null, string? systemPromptId = null,
+        GenerationParameters? expectedGeneration = null, JsonObject? expectedSettings = null)
     {
         lock (gate)
         {

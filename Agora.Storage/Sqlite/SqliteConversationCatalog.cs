@@ -54,9 +54,7 @@ internal static class ConversationCatalogReader
 
 public sealed partial class SqliteConversationStore
 {
-    public IReadOnlyList<StoredConversation> ReadConversations() => ReadConversations(false);
-
-    public IReadOnlyList<StoredConversation> ReadConversations(bool creationOrder, bool requireContent = false,
+    public IReadOnlyList<StoredConversation> ReadConversations(bool creationOrder = false, bool requireContent = false,
         ChatCatalogPage? page = null)
     {
         lock (gate) return ConversationCatalogReader.Read(connection, creationOrder, requireContent, page);
