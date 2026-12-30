@@ -6719,19 +6719,19 @@
     "ar": "GitHub",
     "vi": "GitHub"
   },
-  "GitHub Sponsors is not available yet.": {
-    "zh": "GitHub Sponsors 暂未开放。",
-    "zh-Hant": "GitHub Sponsors 暫未開放。",
-    "es": "GitHub Sponsors aún no está disponible.",
-    "fr": "GitHub Sponsors est indisponible pour le moment.",
-    "de": "GitHub Sponsors ist noch nicht verfügbar.",
-    "ru": "GitHub Sponsors пока недоступен.",
-    "pt-BR": "O GitHub Sponsors ainda não está disponível.",
-    "ja": "GitHub Sponsors はまだご利用いただけません。",
-    "ko": "아직 GitHub Sponsors를 이용할 수 없습니다.",
-    "pl": "GitHub Sponsors nie jest jeszcze dostępne.",
-    "ar": "خدمة GitHub Sponsors غير متاحة حاليًا.",
-    "vi": "GitHub Sponsors hiện chưa khả dụng."
+  "Afdian (爱发电)": {
+    "zh": "爱发电",
+    "zh-Hant": "愛發電",
+    "es": "Afdian (爱发电)",
+    "fr": "Afdian (爱发电)",
+    "de": "Afdian (爱发电)",
+    "ru": "Afdian (爱发电)",
+    "pt-BR": "Afdian (爱发电)",
+    "ja": "Afdian（愛発電）",
+    "ko": "Afdian (爱发电)",
+    "pl": "Afdian (爱发电)",
+    "ar": "Afdian (爱发电)",
+    "vi": "Afdian (爱发电)"
   },
   "Gives the model a tool to ask you a question and wait for your choice": {
     "zh": "让模型可以用工具向你提问，并等你做出选择",

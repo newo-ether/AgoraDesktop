@@ -70,7 +70,7 @@ internal sealed class AboutSettings(IDesktopFeedback feedback, SettingToggle upd
         page.Body.Children.Add(Page.Group(Get("Links"),
             Link("Website", "Website", "agora.newoether.com", RoundedIcons.Language, "https://agora.newoether.com"),
             Link("GitHub", "GitHub", "", RoundedIcons.Code, project),
-            Page.Information("AboutSponsor", Get("Sponsor"), Get("GitHub Sponsors is not available yet."), SettingsSymbols.FavoriteBorder),
+            Link("Sponsor", "Sponsor", "Afdian (爱发电)", SettingsSymbols.FavoriteBorder, "https://afdian.com/a/newoether"),
             Link("Issues", "Issue Tracker", "", RoundedIcons.BugReport, project + "/issues"),
             Link("Contribute", "Contribute", "", RoundedIcons.VolunteerActivism, project + "/pulls"),
             Link("Privacy", "Privacy Policy", "", RoundedIcons.VerifiedUser, "https://github.com/newo-ether/Agora/blob/master/PRIVACY.md"),

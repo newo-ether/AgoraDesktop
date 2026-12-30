@@ -561,7 +561,7 @@ internal sealed class WindowTests(MainWindow testWindow, FakeProvider testProvid
     {
         await UntilAsync(() => Lookup<Button>("SettingsNavabout") is { IsEffectivelyVisible: true }, "About navigation");
         Click("SettingsNavabout");
-        await UntilAsync(() => Lookup<Border>("AboutSponsor") is { Focusable: false }, "Sponsor has no button semantics");
+        await UntilAsync(() => Lookup<Button>("AboutSponsor") is { IsEffectivelyVisible: true }, "Sponsor opens Afdian");
         await UntilAsync(() => Lookup<Button>("AboutReleases") is { IsEffectivelyVisible: true }, "About update row");
         await UntilAsync(() => Lookup<TextBlock>("AboutUpdateLabel") is { Text: "Check for Updates" }, "About update label");
         await UntilAsync(() => Lookup<Border>("AboutRatingCard") is { IsEffectivelyVisible: true }, "About rating card");
