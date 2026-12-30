@@ -32,9 +32,9 @@ public sealed class WebUiSearchTests
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         string chat = await Import(runtime);
         var store = runtime.Store;
-        var title = Assert.Single(WebBrowserSession.Search(store, "only", null, Token));
+        var title = Assert.Single(WebBrowserSearch.Search(store.ReadSelectedText(null, Token), "only", null, Token));
         Assert.Equal(chat, JsonSerializer.SerializeToElement(title).GetProperty("id").GetString());
-        var hits = WebBrowserSession.Search(store, "FOO", chat, Token);
+        var hits = WebBrowserSearch.Search(store.ReadSelectedText(chat, Token), "FOO", chat, Token);
         Assert.Equal([0, 3, 7], hits.Select(hit => JsonSerializer.SerializeToElement(hit).GetProperty("start").GetInt32()));
         using var stop = new CancellationTokenSource();
         using (var rows = store.ReadSelectedText(chat, stop.Token).GetEnumerator())

@@ -10,7 +10,7 @@ internal sealed record FiloSendRequest(string Id, string Text, string Client,
 internal delegate Task<SendReceipt> FiloAdmission(string id, JsonObjectPayload input,
     OpenAiChatConfiguration configuration, CancellationToken token, RemoteInputIdentity remote);
 
-internal sealed class FiloChat(FiloModels models, ChatControls controls, SqliteConversationStore store,
+internal sealed class FiloChat(FiloModels models, ChatControls controls, IConversationSettings store,
     ChatModelChanges chatModels, CancellationToken stopping, Func<FiloInput> inputFactory, FiloAdmission admit)
 {
     internal FiloModels Models { get; } = models;

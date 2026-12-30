@@ -19,15 +19,15 @@ public sealed class FiloRemoteServer : IAsyncDisposable
 
     // Only the interactive shell opts in to following installer changes.
     // This also picks up atomic replacements, missed watcher events and repair.
-    public static IAsyncDisposable Watch(DesktopRuntime runtime) => new Installation(runtime);
+    public static IAsyncDisposable Watch(DesktopRuntime runtime) => new Installation(runtime.Paths.Root, () => new FiloSession(runtime));
 
     private sealed class Installation : IAsyncDisposable
     {
         private readonly CancellationTokenSource stop = new();
         private readonly Task monitor;
-        internal Installation(DesktopRuntime runtime) => monitor = Task.Run(() => MonitorAsync(runtime, stop.Token));
+        internal Installation(string root, Func<FiloSession> connect) => monitor = Task.Run(() => MonitorAsync(root, connect, stop.Token));
 
-        private static async Task MonitorAsync(DesktopRuntime runtime, CancellationToken stop)
+        private static async Task MonitorAsync(string root, Func<FiloSession> connect, CancellationToken stop)
         {
             FiloRemoteServer? active = null;
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -41,7 +41,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
                         active = null;
                         await previous.DisposeAsync();
                     }
-                    active ??= TryStart(runtime);
+                    active ??= TryStart(root, connect);
                 } while (await timer.WaitForNextTickAsync(stop));
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
@@ -72,9 +72,12 @@ public sealed class FiloRemoteServer : IAsyncDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public static FiloRemoteServer? TryStart(DesktopRuntime runtime)
+    public static FiloRemoteServer? TryStart(DesktopRuntime runtime) =>
+        TryStart(runtime.Paths.Root, () => new FiloSession(runtime));
+
+    private static FiloRemoteServer? TryStart(string root, Func<FiloSession> connect)
     {
-        var path = Path.Combine(runtime.Paths.Root, "filo-remote.key");
+        var path = Path.Combine(root, "filo-remote.key");
         try
         {
             if (!File.Exists(path)) return null;
@@ -82,7 +85,7 @@ public sealed class FiloRemoteServer : IAsyncDisposable
             if (file.Length != 32) return null;
             var key = new byte[32];
             file.ReadExactly(key);
-            var session = new FiloSession(runtime);
+            var session = connect();
             try { return new FiloRemoteServer(session, key, path); }
             catch { session.Dispose(); CryptographicOperations.ZeroMemory(key); throw; }
         }

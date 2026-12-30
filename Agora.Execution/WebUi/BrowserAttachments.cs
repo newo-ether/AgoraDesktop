@@ -6,7 +6,7 @@ namespace Agora.Execution;
 
 // Aliases belong to a connection. Explicit retries after reopening a chat can
 // carry the original upload ID, but no other owner can inherit its file.
-internal sealed class BrowserAttachments(DesktopRuntime runtime)
+internal sealed class BrowserAttachments(IDraftMediaStore drafts, ComposerImports imports, string root)
 {
     private readonly SemaphoreSlim serial = new(1, 1);
     private readonly ConcurrentDictionary<(string Owner, long Epoch, string Id, string Source), string> aliases = new();
@@ -21,14 +21,14 @@ internal sealed class BrowserAttachments(DesktopRuntime runtime)
         try
         {
             if (target.Retired) throw new InvalidOperationException("Upload was retired.");
-            var attachments = runtime.ReadComposerDraft(target.Owner).Attachments;
+            var attachments = drafts.ReadComposerDraft(target.Owner).Attachments;
             foreach (var key in aliases.Keys)
                 if (key.Owner == target.Owner && (key.Epoch != target.Epoch ||
                     !attachments.Any(item => item.Id == key.Id && item.StagedPath == key.Source)))
                     aliases.TryRemove(key, out _);
             if (attachments.Any(item => BrowserId(target, item) == alias)) throw new DuplicateUploadException();
             if (attachments.Count >= BrowserDraftTarget.MaxAttachments) throw new InvalidDataException("Attachment limit exceeded.");
-            return await runtime.Imports.UploadAsync(target.Owner, name, input, asFile ? "file" : NativeDraftMediaProcessor.FileType(name),
+            return await imports.UploadAsync(target.Owner, name, input, asFile ? "file" : NativeDraftMediaProcessor.FileType(name),
                 token, target.Epoch, tryAppend: (item, pair, ct) =>
                 {
                     // A projection can see the commit before the HTTP response.
@@ -36,7 +36,7 @@ internal sealed class BrowserAttachments(DesktopRuntime runtime)
                     var key = (target.Owner, target.Epoch, item.Id, item.StagedPath);
                     bool appended = false;
                     aliases[key] = alias;
-                    try { return appended = target.TryAppend(runtime.Store, item, pair, ct); }
+                    try { return appended = target.TryAppend(drafts, item, pair, ct); }
                     finally { if (!appended) aliases.TryRemove(key, out _); }
                 });
         }
@@ -90,8 +90,8 @@ internal sealed class BrowserAttachments(DesktopRuntime runtime)
         { response.StatusCode = 404; return; }
         var item = owner.Find(browserId);
         if (item == null || item.AsFile && item.Type != "image" || !Guid.TryParseExact(item.Id, "N", out _) ||
-            !runtime.ReadComposerDraft(owner.Owner).Attachments.Any(item.SameVersion) ||
-            runtime.Store.CaptureDraftEpoch(owner.Owner) != owner.Epoch) { response.StatusCode = 404; return; }
+            !drafts.ReadComposerDraft(owner.Owner).Attachments.Any(item.SameVersion) ||
+            drafts.CaptureDraftEpoch(owner.Owner) != owner.Epoch) { response.StatusCode = 404; return; }
         cancellation.ThrowIfCancellationRequested();
         var file = kind switch
         {
@@ -100,7 +100,7 @@ internal sealed class BrowserAttachments(DesktopRuntime runtime)
             "frame" when item.Type == "video" => item.Artifacts?.ElementAtOrDefault(position),
             _ => null
         };
-        string directory = Path.GetFullPath(Path.Combine(runtime.Paths.Root, "media", "drafts", item.Id)) + Path.DirectorySeparatorChar;
+        string directory = Path.GetFullPath(Path.Combine(root, "media", "drafts", item.Id)) + Path.DirectorySeparatorChar;
         if (file == null || !Path.GetFullPath(file).StartsWith(directory, StringComparison.Ordinal) || !File.Exists(file))
         { response.StatusCode = 404; return; }
         string? mime = Path.GetExtension(file).ToLowerInvariant() switch
@@ -142,7 +142,7 @@ internal sealed class BrowserDraftTarget(long sequence, string owner, long epoch
     internal bool Matches(IReadOnlyList<DraftAttachment> items) =>
         DraftAttachment.MatchesSelection(displayed.Select(entry => entry.Item).ToArray(), items);
 
-    internal bool TryAppend(SqliteConversationStore store, DraftAttachment item, string? pair, CancellationToken token)
+    internal bool TryAppend(IDraftMediaStore store, DraftAttachment item, string? pair, CancellationToken token)
     {
         if (Retired) return false;
         bool admitted = false;

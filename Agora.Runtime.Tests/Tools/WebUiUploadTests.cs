@@ -29,7 +29,7 @@ public sealed class WebUiUploadTests
         long epoch = runtime.Store.CaptureDraftEpoch(owner);
         var first = new BrowserDraftTarget(1, owner, epoch, null);
         using var stream = new SlowUpload();
-        var uploads = new BrowserAttachments(runtime);
+        var uploads = new BrowserAttachments(runtime.Store, runtime.Imports, runtime.Paths.Root);
         var upload = uploads.UploadAsync(first, "first.txt", stream, true, "first", token);
         try
         {
@@ -60,7 +60,7 @@ public sealed class WebUiUploadTests
         var target = new BrowserDraftTarget(1, owner, runtime.Store.CaptureDraftEpoch(owner), null);
         using var slow = new SlowUpload();
         using var before = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var uploads = new BrowserAttachments(runtime);
+        var uploads = new BrowserAttachments(runtime.Store, runtime.Imports, runtime.Paths.Root);
         var pending = uploads.UploadAsync(target, "interrupted.txt", slow, true, "first", before.Token);
         await slow.Started.Task.WaitAsync(token);
         before.Cancel();

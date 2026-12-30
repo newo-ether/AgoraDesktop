@@ -62,20 +62,20 @@ internal static class WebBrowserAttachments
     private static JsonArray Pages(IReadOnlyList<int> pages) =>
         new(pages.Order().Select(page => (JsonNode?)JsonValue.Create(page)).ToArray());
 
-    internal static async Task ChangeAsync(DesktopRuntime runtime, BrowserDraftTarget? current, JsonElement command, CancellationToken token)
+    internal static async Task ChangeAsync(ComposerImports imports, BrowserDraftTarget? current, JsonElement command, CancellationToken token)
     {
         if (current is not { Retired: false } owner || Text(command, "attachmentId") is not { } id ||
             owner.Find(id) is not { } item || item.AsFile && Text(command, "type") != "attachment_remove") return;
         var target = new ComposerAttachmentTarget(owner.Owner, owner.Epoch, item.Id, Expected: item, Lifetime: token);
         switch (Text(command, "type"))
         {
-            case "attachment_retry": runtime.Imports.Retry(target); break;
-            case "attachment_remove": runtime.Imports.Remove(target); break;
+            case "attachment_retry": imports.Retry(target); break;
+            case "attachment_remove": imports.Remove(target); break;
             case "attachment_pdf":
-                runtime.Imports.SelectPdf(target, Value(command, "pages").EnumerateArray().Select(page => page.GetInt32()).ToArray());
+                imports.SelectPdf(target, Value(command, "pages").EnumerateArray().Select(page => page.GetInt32()).ToArray());
                 break;
             case "attachment_video":
-                await runtime.Imports.SelectVideoAsync(target, checked((int)Number(command, "frameCount")), Number(command, "intervalMs"), token);
+                await imports.SelectVideoAsync(target, checked((int)Number(command, "frameCount")), Number(command, "intervalMs"), token);
                 break;
         }
     }

@@ -5,7 +5,7 @@ namespace Agora.Execution;
 
 // A remote draft must retain its temporary sources through durable admission.
 // Every exit from the send, including an installation revocation, releases them.
-internal sealed class FiloInput(string root, SqliteConversationStore store, ComposerImports imports,
+internal sealed class FiloInput(string root, IRemoteDraftSources store, ComposerImports imports,
     Func<string, bool> asFile, Func<string, bool> canLink) : IDisposable
 {
     private readonly List<string> staged = [];

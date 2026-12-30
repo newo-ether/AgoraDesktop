@@ -5,7 +5,8 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-internal sealed class WebConversationDeletes(DesktopRuntime runtime)
+internal sealed class WebConversationDeletes(IConversationSyncState store, IConversationSnapshots snapshots,
+    Func<PeerSyncService?> currentPeer, Func<StoredConversation, Task> deleteTree)
 {
     private sealed record DeleteTarget(long Seq, string? Open, StoredConversation Chat, string? Message,
         string? Pair = null, SyncItem? Item = null, string? Device = null);
@@ -19,12 +20,12 @@ internal sealed class WebConversationDeletes(DesktopRuntime runtime)
     {
         if (message != null && (view.ConversationId != id || string.IsNullOrWhiteSpace(message)))
             throw new InvalidOperationException();
-        var chat = runtime.Store.ReadChatHeader(id) ?? throw new InvalidOperationException();
+        var chat = store.ReadChatHeader(id) ?? throw new InvalidOperationException();
         var target = new DeleteTarget(view.Sequence, view.ConversationId, chat, message);
-        if (!runtime.Store.HasSyncBinding(id)) return target;
-        var policy = runtime.Store.NewChatSync;
+        if (!store.HasSyncBinding(id)) return target;
+        var policy = store.NewChatSync;
         if (policy.Pair is not { } pair || string.IsNullOrWhiteSpace(policy.Device) ||
-            runtime.BrowserSync is not { } service) throw new InvalidOperationException();
+            currentPeer() is not { } service) throw new InvalidOperationException();
         var item = (await service.ManagedChatsAsync(pair)).Single(row =>
             row.Id == id && !row.Evicted && !row.Purged && !row.Recovery && row.Deleted == 0);
         return target with { Pair = pair, Item = item, Device = "Desktop · " + policy.Device };
@@ -61,7 +62,7 @@ internal sealed class WebConversationDeletes(DesktopRuntime runtime)
                 BranchRemovalConfirmation? confirmation = null;
                 if (target.Message != null)
                 {
-                    var graph = runtime.Store.ReadSnapshot(id);
+                    var graph = snapshots.ReadSnapshot(id);
                     if (graph == null || graph.Conversation != target.Chat ||
                         !DesktopRuntime.SelectedMessages(graph).Any(row => row.Id == target.Message))
                         throw new InvalidOperationException("The requested branch is no longer selected.");
@@ -73,10 +74,10 @@ internal sealed class WebConversationDeletes(DesktopRuntime runtime)
             {
                 if (target.Item is { } item)
                 {
-                    var service = runtime.BrowserSync ?? throw new InvalidOperationException();
+                    var service = currentPeer() ?? throw new InvalidOperationException();
                     await service.ManageAsync(target.Pair!, item, PeerAction.Trash);
                 }
-                else await runtime.DeleteConversationTreeAsync(target.Chat);
+                else await deleteTree(target.Chat);
                 success = true;
             }
         }

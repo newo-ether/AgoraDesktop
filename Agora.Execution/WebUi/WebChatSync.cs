@@ -7,12 +7,9 @@ namespace Agora.Execution;
 
 // Per socket. The session actor serializes navigation and commands; a disconnect
 // also cancels the token while a grant change is waiting for the peer lock.
-internal sealed class WebChatSync(SqliteConversationStore store, Func<StoredConversation, bool> isChat,
+internal sealed class WebChatSync(IConversationSyncState store, Func<StoredConversation, bool> isChat,
     Func<PeerSyncService?> currentPeer)
 {
-    internal WebChatSync(DesktopRuntime runtime) : this(runtime.Store, runtime.IsChat,
-        () => runtime.RemoteServices.IsClosing ? null : runtime.BrowserSync) { }
-
     private sealed record Target(PeerSyncService Peer, NewChatPolicy Policy, StoredConversation Chat, PeerChatChoice Choice)
     {
         internal bool Shared => Choice.Root != null;

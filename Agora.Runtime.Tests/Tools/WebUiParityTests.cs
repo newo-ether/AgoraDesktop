@@ -183,7 +183,7 @@ public sealed class WebUiParityTests
               {"uuid":"m1","sender":"human","text":"0123456789012345678901234567890123 needle tail"},
               {"uuid":"m2","sender":"assistant","text":"reply with needle inside"}]}]
             """);
-        var rows = WebBrowserSession.Search(runtime.Store, "NEEDLE", null, Token);
+        var rows = WebBrowserSearch.Search(runtime.Store.ReadSelectedText(null, Token), "NEEDLE", null, Token);
         var item = JsonSerializer.SerializeToElement(Assert.Single(rows), JsonSerializerOptions.Web);
         Assert.Equal(chat, item.GetProperty("id").GetString());
         Assert.Equal("Search parity", item.GetProperty("title").GetString());
@@ -210,7 +210,7 @@ public sealed class WebUiParityTests
         var messages = DesktopRuntime.SelectedMessages(runtime.Store.ReadSnapshot(chat)!);
         string user = messages[0].Id, model = messages[1].Id;
 
-        var hits = WebBrowserSession.Search(runtime.Store, "needle", chat, Token)
+        var hits = WebBrowserSearch.Search(runtime.Store.ReadSelectedText(chat, Token), "needle", chat, Token)
             .Select(hit => JsonSerializer.SerializeToElement(hit, JsonSerializerOptions.Web)).ToArray();
         Assert.Equal(2, hits.Length);
         Assert.Equal(user, hits[0].GetProperty("messageId").GetString());
@@ -227,7 +227,7 @@ public sealed class WebUiParityTests
         // A match inside a rendered link destination is hidden, so only the visible occurrence survives.
         const string answer = "See [site](https://example.com) and example";
         int expected = answer.LastIndexOf("example", StringComparison.Ordinal);
-        var visible = Assert.Single(WebBrowserSession.Search(runtime.Store, "example", chat, Token)
+        var visible = Assert.Single(WebBrowserSearch.Search(runtime.Store.ReadSelectedText(chat, Token), "example", chat, Token)
             .Select(hit => JsonSerializer.SerializeToElement(hit, JsonSerializerOptions.Web)));
         Assert.Equal(model, visible.GetProperty("messageId").GetString());
         Assert.Equal(expected, visible.GetProperty("start").GetInt32());

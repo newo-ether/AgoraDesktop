@@ -22,7 +22,12 @@ namespace Agora.Execution;
 
 public sealed class WebUiService
 {
-    private readonly DesktopRuntime runtime;
+    private readonly string root;
+    private readonly IConversationSnapshots snapshots;
+    private readonly MarkdownMedia media;
+    private readonly CancellationToken shutdown;
+    private readonly Func<string> theme;
+    private readonly Func<WebSocket, string, WebBrowserSession> connect;
     private readonly WebUiIdentity identity;
     private readonly SemaphoreSlim lifecycle = new(1, 1);
     private readonly bool lan;
@@ -44,11 +49,17 @@ public sealed class WebUiService
     public IReadOnlyList<string> Addresses { get; private set; } = [];
     public Task SetPasswordAsync(string password) => identity.SetPasswordAsync(password);
 
-    internal WebUiService(DesktopRuntime runtime, bool lan)
+    internal WebUiService(string root, bool lan, IConversationSnapshots snapshots, MarkdownMedia media,
+        CancellationToken shutdown, Func<string> theme, Func<WebSocket, string, WebBrowserSession> connect)
     {
-        this.runtime = runtime;
+        this.root = root;
+        this.snapshots = snapshots;
+        this.media = media;
+        this.shutdown = shutdown;
+        this.theme = theme;
+        this.connect = connect;
         this.lan = lan;
-        identity = new WebUiIdentity(runtime.Paths.Root, lan ? ExecutionPlatform.Current.CreateVault("AgoraDesktop.WebUI.") : null, TimeProvider.System);
+        identity = new WebUiIdentity(root, lan ? ExecutionPlatform.Current.CreateVault("AgoraDesktop.WebUI.") : null, TimeProvider.System);
     }
 
     // WebUiController.ANY_HOST: the listener takes every interface, LAN and tailnet alike.
@@ -90,7 +101,7 @@ public sealed class WebUiService
         await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
-            ObjectDisposedException.ThrowIf(disposed || runtime.RemoteServices.IsClosing, this);
+            ObjectDisposedException.ThrowIf(disposed || shutdown.IsCancellationRequested, this);
             var active = enabled ?? Enabled;
             if (active && !HasPassword) throw new InvalidOperationException("Set a password below to turn on WebUI.");
             if (port is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
@@ -245,7 +256,7 @@ public sealed class WebUiService
         string link = query["link"].ToString();
         if (query["preview"].Count > 1 || link.Length is 0 or > 8192) return;
         var preview = query["preview"].FirstOrDefault();
-        var file = await runtime.MarkdownMedia.WebFileAsync(chat, id, link, start, route == "markdown-videos", token, preview);
+        var file = await media.WebFileAsync(chat, id, link, start, route == "markdown-videos", token, preview);
         if (file == null) return;
         string? type;
         if (preview == "poster")
@@ -262,7 +273,7 @@ public sealed class WebUiService
                 ".webm" => "video/webm", ".mov" => "video/quicktime", ".mkv" => "video/x-matroska",
                 ".avi" => "video/x-msvideo", ".3gp" => "video/3gpp", ".ogv" => "video/ogg", _ => "video/mp4"
             };
-        else if (!ValidMediaPath(runtime.Paths.Root, file, out type)) return;
+        else if (!ValidMediaPath(root, file, out type)) return;
         token.ThrowIfCancellationRequested();
         context.Response.StatusCode = 200;
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
@@ -287,7 +298,7 @@ public sealed class WebUiService
                     System.Globalization.CultureInfo.InvariantCulture, out value);
         }
 
-        string? file = await runtime.MarkdownMedia.LoadAsync(conversation, message,
+        string? file = await media.LoadAsync(conversation, message,
             query["document"].FirstOrDefault() ?? "answer", start, ordinal, query["link"].ToString(), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (file == null) return;
@@ -311,11 +322,11 @@ public sealed class WebUiService
         string[] parts = path.Split('/');
         if (parts.Length is not (6 or 7) || !int.TryParse(parts[^1], out int index) || index < 0 ||
             parts[3].Length is 0 or > 256 || parts[4].Length is 0 or > 256 ||
-            runtime.Store.ReadSnapshot(parts[3]) is not { } graph) return;
+            snapshots.ReadSnapshot(parts[3]) is not { } graph) return;
         var row = DesktopRuntime.SelectedMessages(graph).FirstOrDefault(message => message.Id == parts[4]);
         if (row == null || !DesktopRuntime.IsVisibleMessage(row)) return;
         string? file = WebBrowserSession.MediaReference(DesktopRuntime.ResolveDisplayMessage(graph, row), parts, index);
-        if (!ValidMediaPath(runtime.Paths.Root, file, out string? mime)) return;
+        if (!ValidMediaPath(root, file, out string? mime)) return;
         await using var stream = new FileStream(file!, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
         if (stream.Length > 20 * 1024 * 1024) return;
         context.Response.StatusCode = 200;
@@ -521,7 +532,7 @@ public sealed class WebUiService
         headers["Referrer-Policy"] = "no-referrer";
         headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
             "connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-        if (runtime.RemoteServices.IsClosing)
+        if (shutdown.IsCancellationRequested)
         {
             response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             return;
@@ -579,7 +590,7 @@ public sealed class WebUiService
                 {
                     SetCookie(context, session!);
                     using var socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-                    var client = new WebBrowserSession(runtime, socket, session!);
+                    var client = connect(socket, session!);
                     clients.TryAdd(client.Id, client);
                     try { await client.ServeAsync(linked.Token).ConfigureAwait(false); }
                     finally { clients.TryRemove(client.Id, out _); }
@@ -618,7 +629,7 @@ public sealed class WebUiService
                 .title-canvas .title-content>.bar-button svg{transform:none}
                 .code-header .code-copy{color:var(--md-primary)}
                 """;
-            await response.WriteAsync(runtime.RemoteServices.WebUiThemeCss + desktopStyles, context.RequestAborted).ConfigureAwait(false);
+            await response.WriteAsync(theme() + desktopStyles, context.RequestAborted).ConfigureAwait(false);
             return;
         }
         string? key = path switch

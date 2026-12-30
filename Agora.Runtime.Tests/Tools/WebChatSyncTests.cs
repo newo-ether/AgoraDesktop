@@ -108,7 +108,7 @@ public sealed class WebChatSyncTests
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         Seed(runtime, "drawer");
         Seed(runtime, "open");
-        var handler = new WebChatSync(runtime);
+        var handler = new WebChatSync(runtime.Store, runtime.IsChat, () => runtime.RemoteServices.IsClosing ? null : runtime.BrowserSync);
         Assert.False((await Request(handler, "inspect")).GetProperty("available").GetBoolean());
         await using var peer = Pair(runtime);
         async Task<string> Inspect() => Offer(await Request(handler, "inspect"));
@@ -124,7 +124,7 @@ public sealed class WebChatSyncTests
         await Inspect();
         await Reject(handler, original);
         await Reject(handler, await Inspect(), "open");
-        await Reject(new WebChatSync(runtime), await Inspect(), view: View with { Id = "reconnect" });
+        await Reject(new WebChatSync(runtime.Store, runtime.IsChat, () => runtime.RemoteServices.IsClosing ? null : runtime.BrowserSync), await Inspect(), view: View with { Id = "reconnect" });
         await Reject(handler, await Inspect(), view: View with { Sequence = 8 });
         await Reject(handler, await Inspect(), view: View with { ConversationId = null, Target = "new" });
         var oldGrant = await Inspect();
@@ -178,7 +178,7 @@ public sealed class WebChatSyncTests
                 stop.Token.ThrowIfCancellationRequested();
             }));
         Assert.Empty(peer.Shared());
-        var handler = new WebChatSync(runtime);
+        var handler = new WebChatSync(runtime.Store, runtime.IsChat, () => runtime.RemoteServices.IsClosing ? null : runtime.BrowserSync);
         var offer = Offer(await Request(handler, "inspect"));
         runtime.Store.ShareSync(new string('a', 64), "drawer");
         var rejected = await Request(handler, "start", offer);
@@ -197,7 +197,7 @@ public sealed class WebChatSyncTests
         Seed(runtime, "orphan", """{"origin":"subagent"}""");
         Seed(runtime, "legacy-child", """{"parentConversationId":"drawer"}""");
         await using var peer = Pair(runtime);
-        var handler = new WebChatSync(runtime);
+        var handler = new WebChatSync(runtime.Store, runtime.IsChat, () => runtime.RemoteServices.IsClosing ? null : runtime.BrowserSync);
         foreach (var id in new[] { "missing", "task", "child", "orphan", "legacy-child" })
         {
             var unavailable = await Request(handler, "inspect", id: id);

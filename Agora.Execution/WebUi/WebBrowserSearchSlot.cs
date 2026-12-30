@@ -40,7 +40,8 @@ internal sealed class WebBrowserSearchSlot
         return true;
     }
 
-    internal async Task RunAsync(SqliteConversationStore store, Func<WebBrowserSearchResult, ValueTask> post, CancellationToken token)
+    internal async Task RunAsync(Func<string?, CancellationToken, IEnumerable<SelectedTextRow>> readSelectedText,
+         Func<WebBrowserSearchResult, ValueTask> post, CancellationToken token)
     {
         try
         {
@@ -51,7 +52,7 @@ internal sealed class WebBrowserSearchSlot
                 try
                 {
                     var hits = await Task.Run(() => WebBrowserSearch.Search(
-                        store.ReadSelectedText(request.Chat, request.Cancel), request.Query, request.Chat, request.Cancel),
+                        readSelectedText(request.Chat, request.Cancel), request.Query, request.Chat, request.Cancel),
                         request.Cancel).ConfigureAwait(false);
                     result = new(this, request, hits, false);
                 }

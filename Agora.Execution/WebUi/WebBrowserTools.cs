@@ -3,7 +3,8 @@ using static Agora.Execution.WebBrowserJson;
 
 namespace Agora.Execution;
 
-internal sealed class WebBrowserTools(DesktopRuntime runtime)
+internal sealed class WebBrowserTools(Func<string, OpenAiChatConfiguration, ChatToolGroup[]> readGroups,
+    Func<string, string, bool, Task> toggleGroup)
 {
     private long toolRevision;
     private (string Target, long Sequence, long Revision, ChatToolGroup[] Groups, HashSet<string> Enabled)? toolCatalog;
@@ -42,7 +43,7 @@ internal sealed class WebBrowserTools(DesktopRuntime runtime)
                 catalog.Groups.FirstOrDefault(g => g.Id == id) is not { } group || group.Unavailable is not null)
                 return null;
             bool enabled = Flag(command, "enabled");
-            await runtime.SetChatToolGroupAsync(view.Target, group.Id, enabled);
+            await toggleGroup(view.Target, group.Id, enabled);
             var next = new HashSet<string>(catalog.Enabled, StringComparer.Ordinal);
             if (enabled) next.Add(group.Id); else next.Remove(group.Id);
             toolCatalog = catalog with { Enabled = next };
@@ -52,7 +53,7 @@ internal sealed class WebBrowserTools(DesktopRuntime runtime)
         toolRevision = revision;
         ChatToolGroup[] groups = [];
         bool failed = false;
-        try { groups = runtime.ChatTools(view.Target, config); }
+        try { groups = readGroups(view.Target, config); }
         catch (Exception e) when (e is not OperationCanceledException) { failed = true; }
         HashSet<string> enabledGroups = failed ? [] : groups.Where(g => g.CatalogEnabled).Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
         toolCatalog = failed ? null : (view.Target, view.Sequence, revision, groups, enabledGroups);

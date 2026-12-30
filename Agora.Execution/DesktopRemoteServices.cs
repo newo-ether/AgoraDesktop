@@ -62,7 +62,8 @@ public sealed class DesktopRemoteServices
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(closing != null, this);
-                return webUi ??= new WebUiService(runtime, allowLan);
+                return webUi ??= new WebUiService(runtime.Paths.Root, allowLan, runtime.Store, runtime.MarkdownMedia,
+                    Stopping, () => WebUiThemeCss, (socket, session) => new WebBrowserSession(runtime, socket, session));
             }
         }
     }

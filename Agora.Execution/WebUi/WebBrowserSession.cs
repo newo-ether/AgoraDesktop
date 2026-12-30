@@ -20,9 +20,10 @@ internal sealed class WebBrowserSession(DesktopRuntime runtime, WebSocket socket
     private WebBrowserView View => new(Id, conversationId, Target, seq, actionId, token);
     private readonly WebBrowserState state = new(runtime);
     private readonly WebBrowserActions actions = new(runtime);
-    private readonly WebBrowserTools tools = new(runtime);
-    private readonly WebConversationDeletes deletes = new(runtime);
-    private readonly WebChatSync chatSync = new(runtime);
+    private readonly WebBrowserTools tools = new(runtime.ChatTools, runtime.SetChatToolGroupAsync);
+    private readonly WebConversationDeletes deletes = new(runtime.Store, runtime.Store, () => runtime.BrowserSync, runtime.DeleteConversationTreeAsync);
+    private readonly WebChatSync chatSync = new(runtime.Store, runtime.IsChat,
+        () => runtime.RemoteServices.IsClosing ? null : runtime.BrowserSync);
 
     private readonly Channel<Inbox> commands = Channel.CreateBounded<Inbox>(new BoundedChannelOptions(64)
     {
@@ -417,7 +418,7 @@ internal sealed class WebBrowserSession(DesktopRuntime runtime, WebSocket socket
                 settled = await RowAsync(command, snapshot, type is "edit" or "regenerate" ? Config() : null);
                 break;
             case "attachment_retry": case "attachment_remove": case "attachment_pdf": case "attachment_video":
-                await WebBrowserAttachments.ChangeAsync(runtime, current, command, token); break;
+                await WebBrowserAttachments.ChangeAsync(runtime.Imports, current, command, token); break;
             default:
                 var response = await actions.ExecuteAsync(View, feed, command,
                     type is "compact" or "recompact" ? Config() : null, snapshot);
@@ -503,7 +504,7 @@ internal sealed class WebBrowserSession(DesktopRuntime runtime, WebSocket socket
     private readonly WebBrowserSearchSlot localSearch = new();
     private readonly record struct Inbox(JsonElement Command, WebBrowserSearchResult? Result = null);
     private Task RunSearchAsync(WebBrowserSearchSlot slot) =>
-        slot.RunAsync(runtime.Store, result => commands.Writer.WriteAsync(new(default, result), token), token);
+        slot.RunAsync(runtime.Store.ReadSelectedText, result => commands.Writer.WriteAsync(new(default, result), token), token);
 
     // Android WebUiSync.kt publishes the searching frame on the actor before queued results.
     private async Task StartSearchAsync(WebBrowserSearchSlot slot, JsonElement command, string? chat)
@@ -552,9 +553,6 @@ internal sealed class WebBrowserSession(DesktopRuntime runtime, WebSocket socket
     internal static List<JsonElement> AttachmentMetadata(StoredMessage row) => WebUiMedia.AttachmentMetadata(row);
     internal static object[] HistoryAttachments(StoredMessage row) => WebUiMedia.HistoryAttachments(row);
 
-    internal static List<object> Search(SqliteConversationStore store, string query, string? chat, CancellationToken token) =>
-        WebBrowserSearch.Search(store.ReadSelectedText(chat, token), query, chat, token);
-
     private BrowserDraftTarget? current;
     private void PublishTarget(BrowserDraftTarget? target)
     {
@@ -563,7 +561,7 @@ internal sealed class WebBrowserSession(DesktopRuntime runtime, WebSocket socket
         Volatile.Write(ref current, target);
         if (token.IsCancellationRequested) target?.Retire();
     }
-    private readonly BrowserAttachments transfers = new(runtime);
+    private readonly BrowserAttachments transfers = new(runtime.Store, runtime.Imports, runtime.Paths.Root);
 
     internal Task AttachmentAsync(HttpContext context, CancellationToken cancellation) =>
         transfers.HandleAsync(Id, Volatile.Read(ref current), context, cancellation);
