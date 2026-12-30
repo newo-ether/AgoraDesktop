@@ -137,7 +137,8 @@ public sealed partial class DesktopRuntime
         ConversationLoop loop;
         lock (automationGate)
         {
-            var chat = Store.ReadSnapshot(conversationId)?.Conversation ?? throw new InvalidOperationException("Conversation is missing.");
+            ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+            var chat = Store.ReadChatHeader(conversationId) ?? throw new InvalidOperationException("Conversation is missing.");
             var providers = Automation.TaskProviders;
             var selection = providers.Select(chat.ModelId ?? "");
             if (source != null)
@@ -266,13 +267,13 @@ public sealed partial class DesktopRuntime
         return await session.InvokeAsync(() =>
         {
             if (!session.CanAdmitAutomation) return null;
-            var graph = Store.ReadSnapshot(loop.ConversationId);
-            if (graph is null) { StopLoop(loop.ConversationId); return null; }
+            var chat = Store.ReadChatHeader(loop.ConversationId);
+            if (chat is null) { StopLoop(loop.ConversationId); return null; }
             OpenAiChatConfiguration? configuration;
             ConversationLoop? claimed;
             lock (automationGate)
             {
-                configuration = bindings.ForLoop(loop.ConversationId, graph.Conversation.ModelId, Automation.TaskProviders);
+                configuration = bindings.ForLoop(loop.ConversationId, chat.ModelId, Automation.TaskProviders);
                 if (configuration is null) return null;
                 claimed = Automation.ClaimLoop(loop, now);
                 if (claimed is null) return null;

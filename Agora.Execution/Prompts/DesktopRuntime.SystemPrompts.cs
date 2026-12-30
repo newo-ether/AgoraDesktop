@@ -26,7 +26,8 @@ public sealed partial class DesktopRuntime
 
     public string? ReadConversationSystemPromptId(string conversationId)
     {
-        var conversation = Store.ReadSnapshot(conversationId)?.Conversation;
+        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+        var conversation = Store.ReadChatHeader(conversationId);
         if (conversation is null) return draftSystemPrompts.GetValueOrDefault(conversationId);
         return conversation.Payload.Element.TryGetProperty("systemPromptId", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     }
@@ -36,7 +37,7 @@ public sealed partial class DesktopRuntime
         {
             if (promptId is not null && !ReadSystemPrompts().Any(item => item.Id == promptId))
                 throw new InvalidOperationException("System prompt is no longer available.");
-            var conversation = Store.ReadSnapshot(conversationId)?.Conversation;
+            var conversation = Store.ReadChatHeader(conversationId);
             if (conversation is not null) Store.SetConversationSystemPrompt(conversation, promptId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             else if (promptId is null) draftSystemPrompts.TryRemove(conversationId, out _);
             else draftSystemPrompts[conversationId] = promptId;
