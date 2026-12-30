@@ -15,7 +15,6 @@ public sealed partial class DesktopRuntime
         config.ImagePolicy = () => ModelImagePolicy.From(Settings.Read().Element);
         JsonObject root;
         DesktopModelReference id;
-        OpenAiChatConfiguration? selected;
         long connection;
         string? model;
         lock (automationGate)
@@ -26,29 +25,33 @@ public sealed partial class DesktopRuntime
                 !models.Any(m => m?.GetValue<string>() == config.Model)) return config;
             model = Text(root, "imageTranscriptionModel");
             DesktopModelReference.TryParse(model ?? "", out id);
-            selected = id.Provider.Length == 0 ? null : Catalog(root).Resolve(id, qualified: true);
             connection = providerRevisions.GetValueOrDefault(id.Provider).Connection;
         }
+        var source = Providers(root).FirstOrDefault(p => p.Name == id.Provider);
+        OpenAiChatConfiguration? Resolve() => providerKeys.ReadPublished(Settings, current =>
+        {
+            lock (automationGate)
+                if (Volatile.Read(ref exiting) != 0 || providerRevisions.GetValueOrDefault(id.Provider).Connection != connection)
+                    return null;
+            if (source == null || !ConnectionEdit.Matches(current, source) ||
+                current["imageTranscriptionEnabled"]?.GetValue<bool>() != true ||
+                current["imageTranscriptionEnabledModels"] is not JsonArray enabled ||
+                !enabled.Any(m => m?.GetValue<string>() == config.Model) ||
+                model != Text(current, "imageTranscriptionModel")) return null;
+            return Catalog(current).Resolve(id, qualified: true);
+        });
+        var selected = Resolve();
         var prompt = Text(root, "imageTranscriptionPrompt");
         if (string.IsNullOrWhiteSpace(prompt)) prompt = DefaultTranscriptionPrompt;
         int batchSize = Math.Clamp(root["imageTranscriptionBatchSize"]?.GetValue<int>() ?? 3, 1, 10);
         config.Transcription = context => new ImageTranscription(context, () =>
         {
-            lock (automationGate)
-            {
-                var current = ProviderRoot();
-                if (Volatile.Read(ref exiting) == 0 && providerRevisions.GetValueOrDefault(id.Provider).Connection == connection &&
-                    selected?.AccountTransport?.Current?.Invoke() != false &&
-                    current["imageTranscriptionEnabled"]?.GetValue<bool>() == true &&
-                    current["imageTranscriptionEnabledModels"] is JsonArray enabled &&
-                    enabled.Any(m => m?.GetValue<string>() == config.Model) &&
-                    model == Text(current, "imageTranscriptionModel") &&
-                    selected is not null && Catalog(current).Resolve(id, qualified: true) is { } live &&
-                    selected.Endpoint == live.Endpoint && selected.Protocol == live.Protocol &&
-                    selected.BearerToken == live.BearerToken &&
-                    (selected.AccountTransport is null) == (live.AccountTransport is null)) return selected;
-                return null;
-            }
+            if (selected != null && Resolve() is { } live && Volatile.Read(ref exiting) == 0 &&
+                selected.AccountTransport?.Current?.Invoke() != false &&
+                selected.Endpoint == live.Endpoint && selected.Protocol == live.Protocol &&
+                selected.BearerToken == live.BearerToken &&
+                (selected.AccountTransport is null) == (live.AccountTransport is null)) return selected;
+            return null;
         }, MeteredClient(), prompt, batchSize);
         return config;
     }

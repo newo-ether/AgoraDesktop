@@ -65,7 +65,7 @@ internal sealed class ProviderBindings
     internal void Track(string provider, OpenAiChatConfiguration configuration) =>
         slots[configuration.Model] = new(provider, configuration.ApiModel, configuration);
 
-    internal void Move(string previous, string? name)
+    private static void Move(Dictionary<string, Slot> slots, string previous, string? name)
     {
         foreach (var (model, slot) in slots.ToArray())
         {
@@ -89,7 +89,7 @@ internal sealed class ProviderBindings
     internal delegate bool PreparedRefresh(Func<bool>? commit = null);
 
     internal PreparedRefresh PrepareRefresh(ProviderCatalogSnapshot catalog, string? activeProvider, string? activeModel,
-        object publicationGate)
+        object publicationGate, string? previous = null, string? name = null)
     {
         Dictionary<string, Slot> observed;
         lock (publicationGate) observed = new(slots, StringComparer.Ordinal);
@@ -103,8 +103,14 @@ internal sealed class ProviderBindings
             }
         }
 
+        var proposed = observed;
+        if (previous != null && previous != name)
+        {
+            proposed = new(observed, StringComparer.Ordinal);
+            Move(proposed, previous, name);
+        }
         var next = new Dictionary<string, Slot>(StringComparer.Ordinal);
-        foreach (var (model, slot) in observed)
+        foreach (var (model, slot) in proposed)
         {
             if (slot.Owner is not { } owner)
             {

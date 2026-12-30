@@ -239,6 +239,70 @@ public sealed class ProviderVaultIsolationTests
         else Assert.Equal(operation == "delete" ? null : "next", runtime.ActiveConfiguration?.BearerToken);
     }
 
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("delete")]
+    [InlineData("rename")]
+    [InlineData("save")]
+    [InlineData("models")]
+    [InlineData("built-in")]
+    public async Task RefreshingAnotherProviderMustNotHoldTheSchedulerDuringPublication(string operation)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var vault = new PausedVault(token);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), providerVault: vault);
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        var model = new DesktopModelReference("OpenAI", "x");
+        runtime.SetProviderKey(model.Provider, "selected");
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        runtime.SelectProviderModel(model);
+        if (operation == "built-in") runtime.DeleteProvider("Anthropic");
+        vault.PauseTarget = model.Provider + "\u001flegacy";
+        var write = Task.Run(() =>
+        {
+            switch (operation)
+            {
+                case "draft": runtime.SetProviderKey(Source.Name, "next"); break;
+                case "delete": runtime.DeleteProvider(Source.Name); break;
+                case "rename": runtime.RenameProvider(Source.Name, "Changed"); break;
+                case "models": runtime.SetProviderModels(Source.Name, ["another"]); break;
+                case "built-in": runtime.EnsureBuiltInProviderListed("Anthropic"); break;
+                default: runtime.SaveProvider(Source with { BaseUrl = "https://changed.invalid" }); break;
+            }
+        }, token);
+        Task? scheduler = null;
+        try
+        {
+            await vault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            scheduler = Task.Run(() =>
+            {
+                entered.SetResult();
+                Assert.Equal("selected", runtime.ActiveConfiguration?.BearerToken);
+                Assert.Equal("old", runtime.GetProviderKey(Source.Name));
+                Assert.Equal(Source.BaseUrl, runtime.GetProvider(Source.Name)?.BaseUrl);
+                runtime.Settings.Update(root => root["appLanguage"] = "pl");
+            }, token);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            await scheduler.WaitAsync(TimeSpan.FromSeconds(2), token);
+            Assert.False(write.IsCompleted);
+        }
+        finally
+        {
+            vault.Continue.Set();
+            await Task.WhenAll(write, scheduler ?? Task.CompletedTask);
+        }
+        Assert.Equal("pl", runtime.Settings.Language.Read());
+        Assert.Equal("selected", runtime.ActiveConfiguration?.BearerToken);
+        Assert.Equal(operation switch { "draft" => "next", "rename" or "delete" => null, _ => "old" },
+            runtime.GetProviderKey(Source.Name));
+        if (operation == "rename") Assert.Equal("old", runtime.GetProviderKey("Changed"));
+        if (operation == "save") Assert.Equal("https://changed.invalid", runtime.GetProvider(Source.Name)!.BaseUrl);
+        if (operation == "models") Assert.Equal(["another"], runtime.GetProvider(Source.Name)!.Models);
+        if (operation == "built-in") Assert.NotNull(runtime.GetProvider("Anthropic"));
+    }
+
     [Fact]
     public async Task ShutdownJoinsAVaultWriteAndRejectsFurtherMutations()
     {
@@ -662,13 +726,15 @@ public sealed class ProviderVaultIsolationTests
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal ManualResetEventSlim Continue { get; } = new();
         internal bool PauseNextRead;
+        internal string? PauseTarget;
         internal int ReadCount;
         public string? Get(string provider)
         {
             Interlocked.Increment(ref ReadCount);
             var value = inner.Get(provider);
-            if (PauseNextRead)
+            if (PauseNextRead || PauseTarget == provider)
             {
+                PauseTarget = null;
                 PauseNextRead = false;
                 Entered.TrySetResult();
                 Continue.Wait(token);

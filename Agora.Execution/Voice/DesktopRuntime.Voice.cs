@@ -68,7 +68,9 @@ public sealed record VoiceCallPreferences(bool BargeIn, string Sensitivity, stri
 
 public sealed partial class DesktopRuntime
 {
-    private readonly SettingsRevisionGate<(bool Output, string Id)> voiceGate = new();
+    // Voice and provider revisions are checked under the same publication gate
+    // when copying a key. No credential service runs inside the gate.
+    private readonly Dictionary<(bool Output, string Id), object> voiceVersions = new();
     private volatile Tuple<string, string?>? voiceCall;
 
     public bool IsVoiceCall(string conversationId) => voiceCall?.Item1 == conversationId;
@@ -119,7 +121,8 @@ public sealed partial class DesktopRuntime
         root[VoicePrefix(output) + "ActiveId"] = id;
     });
 
-    public bool HasVoiceKey(bool output, VoiceProfile profile) => profile.Cloud && !string.IsNullOrEmpty(vault.Get(profile.Target(output)));
+    public bool HasVoiceKey(bool output, VoiceProfile profile) =>
+        profile.Cloud && !string.IsNullOrEmpty(providerKeys.ReadScoped(profile.Target(output)));
 
     public void SaveVoice(bool output, VoiceProfile profile, string? credential)
     {
@@ -129,73 +132,75 @@ public sealed partial class DesktopRuntime
 
     public void DeleteVoice(bool output, string id) => ChangeVoice(output, id, null, null);
 
-    SettingsDeletion IVoiceProfiles.PrepareDeletion(bool output, VoiceProfile expected) =>
-        voiceGate.Prepare((output, expected.Id), () =>
+    SettingsDeletion IVoiceProfiles.PrepareDeletion(bool output, VoiceProfile expected)
+    {
+        object? revision;
+        lock (automationGate) revision = voiceVersions.GetValueOrDefault((output, expected.Id));
+        return new(() =>
         {
-            ChangeVoice(output, expected.Id, null, null, expected);
+            ChangeVoice(output, expected.Id, null, null, expected, current: () =>
+                revision == voiceVersions.GetValueOrDefault((output, expected.Id)));
             return Task.CompletedTask;
         });
+    }
 
     private void ChangeVoice(bool output, string id, VoiceProfile? profile, string? credential, VoiceProfile? expected = null,
-        bool create = false)
+        bool create = false, Func<bool>? current = null, string? source = null)
     {
-        lock (voiceGate)
+        VoiceProfile? old;
+        object? revision;
+        lock (automationGate)
         {
-            var old = ReadVoice(output).Profiles.FirstOrDefault(p => p.Id == id);
+            SettingsDeletion.Require(current?.Invoke() != false);
+            old = ReadVoice(output).Profiles.FirstOrDefault(p => p.Id == id);
+            revision = voiceVersions.GetValueOrDefault((output, id));
             if (expected != null) SettingsDeletion.Require(old == expected);
             if (create) SettingsDeletion.Require(old == null);
-            var previous = old?.Cloud == true ? old.Target(output) : null;
-            var next = profile?.Cloud == true ? profile.Target(output) : null;
-            var before = new Dictionary<string, string?>();
-            void Write(string target, string? secret)
-            {
-                before[target] = vault.Get(target);
-                if (string.IsNullOrWhiteSpace(secret)) vault.Delete(target); else vault.Set(target, secret);
-            }
-            try
-            {
-                if (next != null && (next != previous || credential != null)) Write(next, credential);
-                if (previous != null && previous != next) Write(previous, null);
-                Settings.Update(root =>
-                {
-                    var settings = VoiceState(root, output);
-                    var items = settings.Profiles.ToList();
-                    int i = items.FindIndex(p => p.Id == id);
-                    if (expected != null) SettingsDeletion.Require(i >= 0 && items[i] == expected);
-                    if (create) SettingsDeletion.Require(i < 0);
-                    if (profile is null) { if (i >= 0) items.RemoveAt(i); }
-                    else if (i >= 0) items[i] = profile;
-                    else items.Add(profile);
-                    var prefix = VoicePrefix(output);
-                    var configs = root[prefix + "Configs"] as JsonArray ?? [];
-                    var existing = configs.OfType<JsonObject>().FirstOrDefault(item => VoiceProfile.From(item)?.Id == id);
-                    if (profile == null)
-                    {
-                        foreach (var item in configs.OfType<JsonObject>().Where(item => VoiceProfile.From(item)?.Id == id).ToArray())
-                            configs.Remove(item);
-                    }
-                    else if (existing == null) configs.Add(profile.ToJson(output));
-                    else
-                        foreach (var (field, value) in profile.ToJson(output)) existing[field] = value?.DeepClone();
-                    if (root[prefix + "Configs"] != configs) root[prefix + "Configs"] = configs;
-                    if (items.All(p => p.Id != settings.ActiveId))
-                        root[prefix + "ActiveId"] = profile?.Id ?? items.FirstOrDefault()?.Id ?? "";
-                });
-                if (profile == null) voiceGate.Removed((output, id));
-                else voiceGate.Saved((output, id));
-            }
-            catch
-            {
-                foreach (var (target, value) in before)
-                    if (value is null) vault.Delete(target); else vault.Set(target, value);
-                throw;
-            }
         }
+        var previous = old?.Cloud == true ? old.Target(output) : null;
+        var next = profile?.Cloud == true ? profile.Target(output) : null;
+        var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
+        if (next != null && (next != previous || credential != null))
+            changes[next] = string.IsNullOrWhiteSpace(credential) ? null : credential;
+        if (previous != null && previous != next) changes[previous] = null;
+
+        providerKeys.CommitVoice(Settings, output, id, changes, root =>
+        {
+            // A platform key can be replaced independently of settings while
+            // the destination is being written. Check it again outside the gate.
+            if (source != null) SettingsDeletion.Require(ActiveKey(root, source)?.Trim() == credential);
+            var settings = VoiceState(root, output);
+            var items = settings.Profiles.ToList();
+            int i = items.FindIndex(p => p.Id == id);
+            SettingsDeletion.Require((i < 0 ? null : items[i]) == old);
+            if (profile is null) { if (i >= 0) items.RemoveAt(i); }
+            else if (i >= 0) items[i] = profile;
+            else items.Add(profile);
+            var prefix = VoicePrefix(output);
+            var configs = root[prefix + "Configs"] as JsonArray ?? [];
+            var existing = configs.OfType<JsonObject>().FirstOrDefault(item => VoiceProfile.From(item)?.Id == id);
+            if (profile == null)
+            {
+                foreach (var item in configs.OfType<JsonObject>().Where(item => VoiceProfile.From(item)?.Id == id).ToArray())
+                    configs.Remove(item);
+            }
+            else if (existing == null) configs.Add(profile.ToJson(output));
+            else
+                foreach (var (field, value) in profile.ToJson(output)) existing[field] = value?.DeepClone();
+            if (root[prefix + "Configs"] != configs) root[prefix + "Configs"] = configs;
+            if (items.All(p => p.Id != settings.ActiveId))
+                root[prefix + "ActiveId"] = profile?.Id ?? items.FirstOrDefault()?.Id ?? "";
+        }, () =>
+        {
+            if (profile == null) voiceVersions.Remove((output, id));
+            else voiceVersions[(output, id)] = new();
+        }, () => SettingsDeletion.Require(revision == voiceVersions.GetValueOrDefault((output, id)) &&
+            current?.Invoke() != false));
     }
 
     public Task<string> TranscribeSpeechAsync(VoiceProfile profile, byte[] wav, CancellationToken token, string? previewKey = null) =>
-        VoiceTransport.TranscribeAsync(http, profile, previewKey ?? vault.Get(profile.Target(false)), wav, token);
+        VoiceTransport.TranscribeAsync(http, profile, previewKey ?? providerKeys.ReadScoped(profile.Target(false)), wav, token);
 
     public IAsyncEnumerable<byte[]> SynthesizeSpeechAsync(VoiceProfile profile, string text, CancellationToken token, string? previewKey = null) =>
-        VoiceTransport.SynthesizeAsync(http, profile, previewKey ?? vault.Get(profile.Target(true)), text, token);
+        VoiceTransport.SynthesizeAsync(http, profile, previewKey ?? providerKeys.ReadScoped(profile.Target(true)), text, token);
 }

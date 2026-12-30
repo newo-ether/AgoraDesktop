@@ -40,15 +40,23 @@ public sealed partial class DesktopRuntime
     public void SelectProviderModel(DesktopModelReference reference) =>
         ((IModelSettings)this).ReadSelection().SelectDefault(reference);
 
-    private void ProviderEdited(string? previous, string? name, bool connection = true)
+    // Prepare against the proposed catalog, without changing live slots or
+    // their credential owners. Only the validated publication advances them.
+    private ProviderBindings.PreparedRefresh PrepareProviderEdit(JsonObject root, string? previous, string? name,
+        Func<string, string?> key, bool connection = true, bool cancelAccount = false)
     {
-        if (previous is not null && previous != name)
+        var catalog = new ProviderCatalogSnapshot(root, Providers(root), key, BindAccount, connection ? name : null);
+        var apply = bindings.PrepareRefresh(catalog, Text(root, "activeProvider"), Text(root, "activeModel"),
+            automationGate, previous, name);
+        return commit =>
         {
-            providerRevisions[previous] = providerRevisions.GetValueOrDefault(previous).Next(connection);
-            bindings.Move(previous, name);
-        }
-        if (name is not null) providerRevisions[name] = providerRevisions.GetValueOrDefault(name).Next(connection);
-        RefreshProviderBindings();
+            if (!apply(commit)) return false;
+            if (previous is not null && previous != name)
+                providerRevisions[previous] = providerRevisions.GetValueOrDefault(previous).Next(connection);
+            if (name is not null) providerRevisions[name] = providerRevisions.GetValueOrDefault(name).Next(connection);
+            if (cancelAccount) CancelAccountAction(previous!);
+            return true;
+        };
     }
 
     // Bulk replacements also have callers without a retained settings page.

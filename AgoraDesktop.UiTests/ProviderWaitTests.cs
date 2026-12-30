@@ -14,11 +14,12 @@ internal sealed partial class WindowTests
 {
     private sealed class PausedVault : IProviderKeyVault
     {
-        public sealed class Barrier(bool writing) : IDisposable
+        public sealed class Barrier(bool writing, string prefix) : IDisposable
         {
             private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
             private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public bool Writing => writing;
+            public string Prefix => prefix;
             public Task Entered => entered.Task;
             public void Block()
             {
@@ -29,9 +30,9 @@ internal sealed partial class WindowTests
         }
 
         private Barrier? pause;
-        public Barrier Pause(bool writing = false)
+        public Barrier Pause(bool writing = false, string prefix = "OpenAI")
         {
-            var next = new Barrier(writing);
+            var next = new Barrier(writing, prefix);
             if (Interlocked.CompareExchange(ref pause, next, null) != null)
                 throw new InvalidOperationException("Overlapping waits");
             return next;
@@ -46,7 +47,7 @@ internal sealed partial class WindowTests
         public void Verify()
         {
             Console.WriteLine("Observed credential stages " + string.Join(", ", stages.Keys.Order()));
-            Check(new[] { "startup", "chat", "default", "toggle", "catalog", "open", "edit key", "save", "shutdown" }.All(stages.ContainsKey),
+            Check(new[] { "startup", "chat", "default", "toggle", "voice read", "voice save", "catalog", "open", "edit key", "save", "shutdown" }.All(stages.ContainsKey),
                 "All credential paths exercised");
             Check(blocked.IsEmpty, "All credential waits dispatch UI work" +
                 (blocked.IsEmpty ? "" : " (blocked " + string.Join(", ", blocked.Keys.Order()) + ")"));
@@ -55,7 +56,7 @@ internal sealed partial class WindowTests
         private void Visit(string provider, bool writing)
         {
             var gate = Volatile.Read(ref pause);
-            if (gate != null && writing == gate.Writing && provider.StartsWith("OpenAI", StringComparison.Ordinal) &&
+            if (gate != null && writing == gate.Writing && provider.StartsWith(gate.Prefix, StringComparison.Ordinal) &&
                 Interlocked.CompareExchange(ref pause, null, gate) == gate) gate.Block();
             string label = stage;
             if (label.Length == 0) return;
@@ -171,6 +172,7 @@ internal sealed partial class WindowTests
         await writes.Pending.WaitAsync(Limit);
         await UntilAsync(() => Box("Disable") != null &&
             ((IModelSettings)runtime).ReadSelection().Enabled.Contains(Unknown), "latest toggle wins and updates only the current page");
+        await CheckVoiceCredentialWaitsAsync(runtime, vault);
         vault.Stage("catalog");
         Click("SettingsNavprovider");
         bool OpenAiReady() => Ready() && Lookup<TextBlock>("SettingsProviderOpenAIDescription") is { IsLoaded: true } description &&
@@ -225,5 +227,49 @@ internal sealed partial class WindowTests
         }
         await close.WaitAsync(Limit);
         Check(vault.Saved && writes.Pending.IsCompletedSuccessfully, "Editor detachment during exit preserves the committed key");
+    }
+
+    private async Task CheckVoiceCredentialWaitsAsync(DesktopRuntime runtime, PausedVault vault)
+    {
+        bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
+        async Task OpenAsync()
+        {
+            Click("SettingsNavvoice");
+            await UntilAsync(() => Ready() && Lookup<Button>("VoiceInput") is { IsLoaded: true }, "Voice settings ready");
+            Click("VoiceInput");
+            await UntilAsync(() => Ready() && Lookup<Button>("AddVoice") is { IsLoaded: true }, "Recognizer list ready");
+            Click("AddVoice");
+            await UntilAsync(() => Lookup<Button>("VoiceTypeCLOUD") is { IsLoaded: true }, "Cloud recognizer choice available");
+            Click("VoiceTypeCLOUD");
+        }
+        var writes = ((ISettingsSurface)window).Writes;
+        vault.Stage("voice read");
+        using (var hold = vault.Pause())
+        {
+            await OpenAsync();
+            await hold.Entered.WaitAsync(Limit);
+            await UntilAsync(() => Ready() && Lookup<Button>("VoiceSave") is { IsEnabled: false }, "Voice lookup disables only the pending form");
+            Click("SettingsNavmodels");
+            await UntilAsync(() => Ready() && Lookup<Button>("SettingsModelDefault") is { IsLoaded: true }, "Leave during a credential lookup");
+        }
+        await writes.Pending.WaitAsync(Limit);
+        Check(runtime.ReadVoice(false).Profiles.Length == 0, "A detached credential lookup writes nothing");
+        await OpenAsync();
+        await UntilAsync(() => Ready() && Lookup<Button>("VoiceSave") is { IsEnabled: true } &&
+            Lookup<TextBox>("VoiceLabel") is { IsLoaded: true }, "Voice preset and saved key are available");
+        Find<TextBox>("VoiceLabel").Text = "Synthetic cloud";
+        vault.Stage("voice save");
+        using (var hold = vault.Pause(writing: true, prefix: "voice-stt-"))
+        {
+            Click("VoiceSave");
+            await hold.Entered.WaitAsync(Limit);
+            var save = Find<Button>("VoiceSave");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!save.IsEnabled && !writes.Pending.IsCompleted && runtime.ReadVoice(false).Profiles.Length == 0,
+                "The first voice save owns the pending credential write and rejects a second click");
+        }
+        await writes.Pending.WaitAsync(Limit);
+        await UntilAsync(() => Ready() && Lookup<Button>("AddVoice") is { IsLoaded: true }, "Voice save returns to the list");
+        Check(runtime.ReadVoice(false).Profiles is [{ Name: "Synthetic cloud" }], "One accepted save creates exactly one profile");
     }
 }

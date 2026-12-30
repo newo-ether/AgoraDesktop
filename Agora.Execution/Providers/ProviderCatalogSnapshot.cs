@@ -5,7 +5,8 @@ namespace Agora.Execution;
 // One synchronous catalog read. Never retain this cache past
 // the operation: a different login or key must be observed on the next read.
 internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<DesktopProviderInfo> providers,
-    Func<string, string?> readKey, Func<string, DesktopRuntime.AccountBinding?> bindAccount)
+    Func<string, string?> readKey, Func<string, DesktopRuntime.AccountBinding?> bindAccount,
+    string? changingConnection = null)
 {
     private readonly Dictionary<string, DesktopProviderInfo> byName =
         providers.DistinctBy(p => p.Name).ToDictionary(p => p.Name, StringComparer.Ordinal);
@@ -73,6 +74,9 @@ internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<Des
         {
             var binding = Account(provider.Name);
             if (binding is null) return null;
+            // AccountsCurrent checks the live login and old connection. Only
+            // the proposed transport belongs to the revision about to commit.
+            if (provider.Name == changingConnection) binding = binding.ForNextConnection();
             bool isChatGpt = string.Equals(provider.Name, ChatGptAccount.ProviderDisplayName, StringComparison.Ordinal);
             var (baseUrl, protocol) = DesktopProviderCatalog.AccountTarget(provider);
             var accountEndpoint = DesktopProviderCatalog.BuildEndpoint(baseUrl, reference.Model, protocol);

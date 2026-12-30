@@ -195,11 +195,12 @@ public sealed partial class DesktopRuntime
                 };
                 WriteProviders(root, providers, previous, provider.Name);
                 if (previous is not null && previous != provider.Name) MoveReferences(root, previous, provider.Name);
-            }, () => runtime.ProviderEdited(previous, provider.Name), () =>
+            }, (root, key) => runtime.PrepareProviderEdit(root, previous, provider.Name, key), () =>
             {
                 // The reservation has captured all original keys for this address.
-                if (editor != null && previous != null)
-                    SettingsDeletion.Require(editor.Current(before) && editor.SameKeys(runtime.providerKeys.Read(before, previous)));
+                if (editor != null)
+                    SettingsDeletion.Require(editor.Current(before) && (previous == null ||
+                        editor.SameKeys(runtime.providerKeys.Read(before, previous))));
             });
         }
 

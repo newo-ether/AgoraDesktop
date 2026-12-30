@@ -127,7 +127,7 @@ internal sealed class VoiceSettings
                                 var deletion = profiles.PrepareDeletion(output, profile);
                                 var question = SettingsConfirmation.Compact(surface.ReducedMotion, Get(output ? "Delete Synthesizer" : "Delete Recognizer"),
                                         Get("Delete \"%1$s\"?").Replace("%1$s", profile.Name), "Cancel", "Delete");
-                                if (!await surface.Writes.DeleteAsync(surface, page, question, deletion.TryCommitAsync) ||
+                                if (!await surface.Writes.DeleteAsync(surface, page, question, () => Task.Run(deletion.TryCommitAsync)) ||
                                     !surface.IsCurrent(page)) return;
                                 Redraw();
                                 surface.VoiceChanged();

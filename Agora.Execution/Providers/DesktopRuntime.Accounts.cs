@@ -65,32 +65,37 @@ public sealed partial class DesktopRuntime
 
     public void EnsureBuiltInProviderListed(string providerName)
     {
-        lock (automationGate)
-        {
-            var providers = ReadProviders().ToList();
-            if (providers.Any(p => string.Equals(p.Name, providerName, StringComparison.Ordinal))) return;
-            var option = DesktopProviderCatalog.ConfigurableBuiltIns
-                .FirstOrDefault(item => string.Equals(item.Name, providerName, StringComparison.Ordinal));
-            if (string.IsNullOrEmpty(option.Name)) return;
-            providers.Add(new DesktopProviderInfo(option.Name, option.Protocol, option.BaseUrl, true, []));
-            Settings.Update(root => WriteProviders(root, providers));
-            ProviderEdited(providerName, providerName);
-        }
+        var option = DesktopProviderCatalog.ConfigurableBuiltIns
+            .FirstOrDefault(item => string.Equals(item.Name, providerName, StringComparison.Ordinal));
+        if (!string.IsNullOrEmpty(option.Name))
+            EditProvider(providerName, current => current == null
+                ? new DesktopProviderInfo(option.Name, option.Protocol, option.BaseUrl, true, []) : null, prune: false);
     }
 
     public void StartAccountSignIn(string providerName)
     {
         var account = GetAccount(providerName);
         if (account is null || Volatile.Read(ref exiting) != 0) return;
-        EnsureBuiltInProviderListed(providerName);
-        _ = accountActions.Start(providerName, account.SignInAsync);
+        // Register before leaving the caller. Listing and account state events
+        // can both synchronously refresh a platform credential store.
+        _ = accountActions.Start(providerName, token => Task.Run(async () =>
+        {
+            if (!ReferenceEquals(GetAccount(providerName), account)) return;
+            EnsureBuiltInProviderListed(providerName);
+            token.ThrowIfCancellationRequested();
+            if (ReferenceEquals(GetAccount(providerName), account) && GetProvider(providerName)?.IsAccountProvider == true)
+                await account.SignInAsync(token).ConfigureAwait(false);
+        }, token));
     }
 
     public void StartAccountSignOut(string providerName)
     {
         var account = GetAccount(providerName);
         if (account is null || Volatile.Read(ref exiting) != 0) return;
-        _ = accountActions.Start(providerName, account.SignOutAsync);
+        var login = (account as IAccountSession)?.Login;
+        _ = accountActions.Start(providerName, token => Task.Run(() =>
+            ReferenceEquals(GetAccount(providerName), account) && (account as IAccountSession)?.Login == login
+                ? account.SignOutAsync(token) : Task.CompletedTask));
     }
 
     public void CancelAccountAction(string providerName) => accountActions.Cancel(providerName);
@@ -116,6 +121,8 @@ public sealed partial class DesktopRuntime
     internal sealed class AccountBinding(DesktopRuntime runtime, IAccountSession account, AccountLogin login, long connection)
         : IProviderModelSync
     {
+        internal AccountBinding ForNextConnection() => new(runtime, account, login, connection + 1);
+
         Task<DesktopModelFetchResult> IProviderModelSync.SyncProviderModelsAsync(string name, CancellationToken token) =>
             name == account.ProviderName ? runtime.FetchModelsAsync(name, null, null, token, this)
                 : throw new InvalidOperationException("Failed to submit. Please try again.");

@@ -75,23 +75,36 @@ public sealed partial class DesktopRuntime
         catch (Exception error) when (ProviderCatalogSnapshot.Unavailable(error)) { return new(ProviderState.CredentialsUnavailable); }
     }
 
-    public void SaveProvider(DesktopProviderInfo provider)
+    public void SaveProvider(DesktopProviderInfo provider) => EditProvider(provider.Name, _ => provider);
+
+    private void EditProvider(string name, Func<DesktopProviderInfo?, DesktopProviderInfo?> change, bool prune = true)
     {
+        JsonObject before;
+        DesktopProviderInfo? source;
+        DesktopProviderInfo? provider;
+        ProviderRevision revision;
         lock (automationGate)
         {
-            var providers = ReadProviders().ToList();
-            int index = providers.FindIndex(p => p.Name == provider.Name);
+            before = ProviderRoot();
+            source = Providers(before).FirstOrDefault(item => item.Name == name);
+            provider = change(source);
+            if (provider == null) return;
+            revision = providerRevisions.GetValueOrDefault(name);
+        }
+        var connection = source == null || source with { Models = provider.Models } != provider;
+        providerKeys.Commit(Settings, before, name, name, null, null, root =>
+        {
+            var providers = Providers(root);
+            int index = providers.FindIndex(p => p.Name == name);
+            SettingsDeletion.Require(revision == providerRevisions.GetValueOrDefault(name) &&
+                (source == null ? index < 0 : index >= 0 && ConnectionEdit.Matches(root, source) &&
+                    providers[index].Models.SequenceEqual(source.Models)));
             ValidateProvider(providers, provider, index);
-            var connection = index < 0 || providers[index] with { Models = provider.Models } != provider;
             if (index < 0) providers.Add(provider);
             else providers[index] = provider with { PromptCacheEnabled = providers[index].PromptCacheEnabled };
-            Settings.Update(root =>
-            {
-                WriteProviders(root, providers);
-                PruneModels(root, provider);
-            });
-            ProviderEdited(provider.Name, provider.Name, connection);
-        }
+            WriteProviders(root, providers);
+            if (prune) PruneModels(root, provider);
+        }, (root, key) => PrepareProviderEdit(root, name, name, key, connection));
     }
 
     private static void ValidateProvider(List<DesktopProviderInfo> providers, DesktopProviderInfo provider, int index)
@@ -168,11 +181,11 @@ public sealed partial class DesktopRuntime
             var providers = Providers(root);
             SettingsDeletion.Require(providerRevisions.GetValueOrDefault(name).Connection == revision &&
                 ConnectionEdit.Matches(root, source!) && Confirmed(providers.FirstOrDefault(p => p.Name == name)));
-            if (expected?.IsAccountProvider == true) CancelAccountAction(name);
             providers.RemoveAll(p => p.Name == name);
             WriteProviders(root, providers);
             MoveReferences(root, name, null);
-        }, () => ProviderEdited(name, null));
+        }, (root, key) => PrepareProviderEdit(root, name, null, key, cancelAccount: expected?.IsAccountProvider == true),
+            () => SettingsDeletion.Require(current?.Invoke() != false));
     }
 
     private static void MoveReferences(JsonObject root, string oldName, string? name)
@@ -197,11 +210,8 @@ public sealed partial class DesktopRuntime
         }
     }
 
-    public void SetProviderModels(string name, IReadOnlyList<string> models)
-    {
-        lock (automationGate)
-            if (GetProvider(name) is { } provider) SaveProvider(provider with { Models = models });
-    }
+    public void SetProviderModels(string name, IReadOnlyList<string> models) =>
+        EditProvider(name, provider => provider == null ? null : provider with { Models = models });
 
     /// <summary>Display aliases keyed by the "Provider:model" wire format, mirroring the phone's
     /// modelAliases map. Missing or blank entries use the inferred display name.</summary>

@@ -52,6 +52,15 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
             active?.Cancel();
             using var source = current = active = new CancellationTokenSource();
             var token = source.Token;
+            async Task<T> PreviewAsync<T>(Func<Task<T>> run)
+            {
+                if (!profile.Cloud) return await run();
+                // A synchronous platform keyring can outlive the page. Keep
+                // the operation joined to the same window shutdown barrier.
+                T result = default!;
+                await surface.Writes.RunAsync(async () => result = await Task.Run(run, token));
+                return result;
+            }
             try
             {
                 control.Data = StreamGeometry.Parse(VoiceIcons.Stop);
@@ -65,7 +74,7 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
                         "en" => "Hello from Agora. Your text-to-speech voice is ready to read replies aloud.",
                         _ => Get("Hello from Agora. Your text-to-speech voice is ready to read replies aloud.")
                     };
-                    var audio = await CallAudio.SynthesizeAsync(session, profile, sample, token, previewKey);
+                    var audio = await PreviewAsync(() => CallAudio.SynthesizeAsync(session, profile, sample, token, previewKey));
                     token.ThrowIfCancellationRequested();
                     heading.Text = Get("Playing sample");
                     await CallAudio.PlayAsync(audio, token);
@@ -87,7 +96,8 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
                     timer.Stop(); finish = null;
                     heading.Text = Get("Transcribing…");
                     summary.Text = Get("Processing captured audio");
-                    var result = await CallAudio.RecognizeAsync(session, profile, VoiceAudio.Wave(pcm.ToArray()), token, previewKey);
+                    var wave = VoiceAudio.Wave(pcm.ToArray());
+                    var result = await PreviewAsync(() => CallAudio.RecognizeAsync(session, profile, wave, token, previewKey));
                     token.ThrowIfCancellationRequested();
                     summary.Text = result.Length == 0 ? Get("No speech recognized") : Get("Result: %1$s").Replace("%1$s", result);
                 }

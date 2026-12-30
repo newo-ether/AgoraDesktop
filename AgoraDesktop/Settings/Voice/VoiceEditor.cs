@@ -18,10 +18,12 @@ namespace AgoraDesktop;
 internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost surface, VoicePreview preview)
 {
     private Page? active;
+    private Page? committing;
     private Func<bool>? _voiceEditorChanged;
 
     public bool GuardNavigation(Action proceed)
     {
+        if (committing != null && surface.IsCurrent(committing)) return true;
         if (active is not { } page || !surface.IsCurrent(page) || _voiceEditorChanged?.Invoke() != true) return false;
         if (!surface.DialogOpen) _ = ConfirmDiscard();
         return true;
@@ -52,18 +54,8 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
         var draft = original;
         var preset = VoicePreset.Lookup(output, draft.PresetId);
         string? oldSecret = null;
-        bool knownKey;
-        try { knownKey = !create && profiles.HasVoiceKey(output, original); }
-        catch { knownKey = false; }
+        bool knownKey = false, saved = false, useSaved = false, initialSaved = false, loading = false;
         bool SameServer() => draft.BaseUrl.TrimEnd('/') == original.BaseUrl.TrimEnd('/') && draft.Protocol == original.Protocol;
-        bool SavedKey()
-        {
-            try { return original.Cloud && edit.SelectSavedKey(preset.Id); }
-            catch { return false; }
-        }
-        bool saved = SavedKey();
-        bool useSaved = create && saved;
-        bool initialSaved = useSaved;
         string? EffectiveKey() => useSaved ? null : oldSecret;
         bool CanSave() => !draft.Cloud || (Uri.TryCreate(draft.BaseUrl, UriKind.Absolute, out var url)
             && url.Scheme is "http" or "https" && url.UserInfo == "" && url.Query == "" && url.Fragment == ""
@@ -84,30 +76,76 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
             if (ReferenceEquals(_voiceEditorChanged, changed)) _voiceEditorChanged = null;
             if (active == page) active = null;
             oldSecret = null;
-            edit.Dispose();
+            if (committing != page) edit.Dispose();
         };
-        save.Click += (_, _) =>
+        save.Click += async (_, _) =>
         {
-            if (!surface.IsCurrent(page) || active != page || !CanSave()) return;
+            if (loading || committing != null || !surface.IsCurrent(page) || active != page || !CanSave()) return;
+            var profile = Build();
+            var secret = EffectiveKey();
+            var reuse = useSaved;
+            committing = page;
+            save.IsEnabled = page.Body.IsEnabled = false;
             try
             {
-                if (!edit.TrySave(Build(), EffectiveKey(), useSaved))
+                await surface.Writes.RunAsync(async () =>
                 {
-                    surface.Notice(Get("Failed to submit. Please try again."));
-                    return;
-                }
+                    if (!await Task.Run(() => edit.TrySave(profile, secret, reuse)))
+                        throw new InvalidOperationException("Failed to submit. Please try again.");
+                });
+                if (active != page || !surface.IsCurrent(page)) return;
                 _voiceEditorChanged = null;
+                committing = null;
                 surface.VoiceChanged();
                 back();
             }
-            catch (Exception error) { surface.Notice(Get(error.Message)); }
+            catch (Exception error)
+            {
+                if (active == page && surface.IsCurrent(page))
+                    surface.Notice(error is ArgumentException ? Get(error.Message) : Get("Failed to submit. Please try again."));
+            }
+            finally
+            {
+                secret = null;
+                if (committing == page) committing = null;
+                if (active != page || !surface.IsCurrent(page)) edit.Dispose();
+                else page.Body.IsEnabled = save.IsEnabled = true;
+            }
         };
 
         Button? test = null;
         void Validate()
         {
-            save.IsEnabled = CanSave();
+            save.IsEnabled = !loading && committing != page && CanSave();
             if (test is not null) test.IsEnabled = save.IsEnabled;
+        }
+        async Task LoadKeysAsync(bool initial)
+        {
+            if (active != page || !surface.IsCurrent(page)) return;
+            var chosen = preset.Id;
+            loading = true;
+            page.Body.IsEnabled = save.IsEnabled = false;
+            bool existing = knownKey, available = false;
+            try
+            {
+                await surface.Writes.RunAsync(() => Task.Run(() =>
+                {
+                    if (initial && !create)
+                        try { existing = profiles.HasVoiceKey(output, original); }
+                        catch (Exception) { existing = false; }
+                    try { available = edit.SelectSavedKey(chosen); }
+                    catch (Exception) { available = false; }
+                }));
+            }
+            catch (OperationCanceledException) when (surface.Closing) { return; }
+            if (active != page || !surface.IsCurrent(page) || chosen != preset.Id) return;
+            knownKey = existing;
+            saved = available;
+            useSaved = saved && (!initial || create);
+            if (initial) initialSaved = useSaved;
+            loading = false;
+            page.Body.IsEnabled = true;
+            Render();
         }
         Control Field(string id, string label, string icon, string initial, Action<string> changed, string? hint = null,
             (string Id, string Label)[]? presets = null, bool secret = false, string? support = null)
@@ -157,14 +195,13 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
                     VoiceDropdown(surface, page, "VoiceProvider", "Provider", "Presets fill in the endpoint and model", RoundedIcons.Api, preset.Id,
                         VoicePreset.Options(output).Select(p => (p.Id, p.Label)).ToArray(), selected =>
                         {
-                            if (selected == preset.Id) return;
+                            if (loading || committing != null || selected == preset.Id) return;
                             preset = VoicePreset.Lookup(output, selected);
                             draft = draft with { PresetId = selected, Protocol = preset.Protocol, BaseUrl = preset.Url,
                                 Model = preset.Models.FirstOrDefault() ?? "", Voice = preset.Voices.FirstOrDefault().Id ?? "" };
                             oldSecret = null;
-                            saved = SavedKey();
-                            useSaved = saved;
-                            Render();
+                            saved = useSaved = false;
+                            _ = LoadKeysAsync(initial: false);
                         }),
                     Field("VoiceEndpoint", "Base URL", RoundedIcons.Link, draft.BaseUrl, value => draft = draft with { BaseUrl = value.Trim() })
                 };
@@ -219,6 +256,7 @@ internal sealed class VoiceEditor(IVoiceProfiles profiles, IVoiceSettingsHost su
             page.Body.Children.Add(Page.Group(output ? "Playback" : "Recognition", rows.ToArray()));
             Validate();
         }
-        Render();
+        if (original.Cloud) _ = LoadKeysAsync(initial: true);
+        else Render();
     }
 }

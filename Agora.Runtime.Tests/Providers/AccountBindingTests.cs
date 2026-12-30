@@ -84,6 +84,21 @@ public sealed class AccountBindingTests
     }
 
     [Fact]
+    public async Task EditingAnActiveAccountPublishesAnAuthorizedTransportOnItsNextRevisionOnly()
+    {
+        using var client = new HttpClient(new Catalog());
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        SignIn(runtime, client);
+        runtime.SetFetchedModels(DeepSeek, ["m"]);
+        var original = Select(runtime).AccountTransport!;
+        runtime.SaveProvider(runtime.GetProvider(DeepSeek)! with { BaseUrl = OverrideUrl });
+        await Assert.ThrowsAsync<OAuthException>(() => original.ResolveHeadersAsync(Ct));
+        var current = Assert.IsType<OpenAiChatConfiguration>(runtime.ActiveConfiguration);
+        Assert.Equal("api.deepseek.com", current.Endpoint.Host);
+        Assert.Equal("example-deepseek", (await current.AccountTransport!.ResolveHeadersAsync(Ct))[DeepSeekAccount.TokenHeader]);
+    }
+
+    [Fact]
     public async Task RefreshKeepsTheSameConnectionButRecreationAndExitRevokeOldHandles()
     {
         using var client = new HttpClient(new Catalog());

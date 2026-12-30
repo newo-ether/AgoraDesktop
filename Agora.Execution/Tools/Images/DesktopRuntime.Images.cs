@@ -16,6 +16,18 @@ public sealed partial class DesktopRuntime
             .ToArray();
     }
 
+    private (ImageEndpoint? Endpoint, string? Key) ReadImageModel(ImageEndpoint? expected = null)
+    {
+        // A retry may pick up an unrelated preference but must not change
+        // the image target behind an already offered tool.
+        return providerKeys.ReadPublished(Settings, root =>
+        {
+            var candidate = ImageModel(root, out var key);
+            expected ??= candidate;
+            return candidate == expected ? (candidate, key) : default;
+        });
+    }
+
     private ImageEndpoint? ImageModel(JsonObject settings, out string? key)
     {
         key = null;
@@ -24,6 +36,8 @@ public sealed partial class DesktopRuntime
         var provider = Providers(settings).FirstOrDefault(p => p.Name == reference.Provider);
         if (provider is null || !SupportsImageGeneration(provider) ||
             !ProviderCatalogSnapshot.ModelIds(settings, provider).Contains(reference.Model)) return null;
+        long connection;
+        lock (automationGate) connection = providerRevisions.GetValueOrDefault(provider.Name).Connection;
         if (provider.IsAccountProvider)
         {
             if (!ProviderStatus(provider).Configured) return null;
@@ -40,15 +54,13 @@ public sealed partial class DesktopRuntime
             string.IsNullOrWhiteSpace(size) ? "1024x1024" : size)
         {
             Account = provider.IsAccountProvider,
-            Connection = providerRevisions.GetValueOrDefault(provider.Name).Connection
+            Connection = connection
         };
     }
 
     private IEnumerable<AgentTool> ImageGenerationTools(string id)
     {
-        ImageEndpoint? captured;
-        string? key;
-        lock (automationGate) captured = ImageModel(ProviderRoot(), out key);
+        var (captured, key) = ReadImageModel();
         if (captured is null) yield break;
         yield return new AgentTool("image_generate",
             "Generate or edit images. Results are displayed automatically. Pass up to 10 reference images as server/path pairs. " +
@@ -59,12 +71,12 @@ public sealed partial class DesktopRuntime
                 bool LocalAccess() => ShellEnabled && LocalShellEnabled && ChatSwitch(id, "shellEnabled");
                 void RequireCurrent()
                 {
-                    lock (automationGate)
-                    {
-                        if (Volatile.Read(ref exiting) != 0 || ImageModel(ProviderRoot(), out var current) != captured ||
-                            current != key || DisabledGroups(ChatSettings(id)).Contains("image"))
-                            throw new InvalidDataException("Image settings changed. Request the tool again.");
-                    }
+                    token.ThrowIfCancellationRequested();
+                    var live = ReadImageModel(captured);
+                    token.ThrowIfCancellationRequested();
+                    if (Volatile.Read(ref exiting) != 0 || live.Endpoint != captured ||
+                        live.Key != key || DisabledGroups(ChatSettings(id)).Contains("image"))
+                        throw new InvalidDataException("Image settings changed. Request the tool again.");
                 }
                 try
                 {
