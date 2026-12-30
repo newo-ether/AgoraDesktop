@@ -64,8 +64,18 @@ public sealed partial class OpenAiChatClient
             }
             if (retryable is null) yield break;
             var delay = ProviderRetryPolicy.Delay(attempt + 1);
-            yield return new ProviderStreamEvent.Retrying(attempt + 1, ProviderRetryPolicy.MaximumRetries, delay);
-            await RetryWait(delay, token).ConfigureAwait(false);
+            if (retryable.RetryAfter is { } minimum && minimum > delay) delay = minimum;
+            token.ThrowIfCancellationRequested();
+            yield return new ProviderStreamEvent.Retrying(attempt + 1, ProviderRetryPolicy.MaximumRetries, delay)
+                { Failure = retryable };
+            // Task.Delay has a per-wait limit. Preserve a larger server minimum and cancellation.
+            while (delay > TimeSpan.Zero)
+            {
+                token.ThrowIfCancellationRequested();
+                var chunk = delay.TotalMilliseconds > int.MaxValue ? TimeSpan.FromMilliseconds(int.MaxValue) : delay;
+                await RetryWait(chunk, token).ConfigureAwait(false);
+                delay -= chunk;
+            }
         }
     }
 }

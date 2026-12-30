@@ -6,7 +6,11 @@ namespace Agora.Providers;
 public enum ProviderFailureKind { Api, Network, Protocol }
 
 public sealed record ProviderFailure(ProviderFailureKind Kind, string Message, int? HttpStatus = null,
-    bool RetryableTransport = false);
+    bool RetryableTransport = false)
+{
+    internal TimeSpan? RetryAfter { get; init; }
+    internal bool Permanent { get; init; }
+}
 
 public sealed record ProviderToolCall
 {
@@ -34,7 +38,10 @@ public abstract record ProviderStreamEvent
     public sealed record ThoughtDelta(string Text) : ProviderStreamEvent;
     public sealed record ToolCallUpdate(ProviderToolCall Call) : ProviderStreamEvent;
     public sealed record ToolCallsReady(ImmutableArray<ProviderToolCall> Calls) : ProviderStreamEvent;
-    public sealed record Retrying(int Attempt, int Maximum, TimeSpan Delay) : ProviderStreamEvent;
+    public sealed record Retrying(int Attempt, int Maximum, TimeSpan Delay) : ProviderStreamEvent
+    {
+        public ProviderFailure? Failure { get; init; }
+    }
     public sealed record Completed(string FinishReason) : ProviderStreamEvent;
     public sealed record Failed(ProviderFailure Failure) : ProviderStreamEvent;
 

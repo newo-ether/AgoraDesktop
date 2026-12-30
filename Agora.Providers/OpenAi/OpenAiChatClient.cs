@@ -54,7 +54,7 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
         {
             response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (IsTransport(error, cancellationToken)) { failure = NetworkFailure(error, opening: true); }
+        catch (Exception error) when (IsTransport(error, cancellationToken)) { failure = NetworkFailure(error); }
         using var ownedResponse = response;
         cancellationToken.ThrowIfCancellationRequested();
         if (failure is not null) { yield return new ProviderStreamEvent.Failed(failure); yield break; }
@@ -77,7 +77,13 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
             }
             catch (Exception error) when (IsTransport(error, cancellationToken)) { failure = NetworkFailure(error); }
             cancellationToken.ThrowIfCancellationRequested();
-            yield return new ProviderStreamEvent.Failed(failure ?? ProviderHttpError.Parse((int)ownedResponse.StatusCode, body));
+            int status = (int)ownedResponse.StatusCode;
+            var errorResponse = failure is null ? ProviderHttpError.Parse(status, body) : failure with { HttpStatus = status };
+            var retryAfter = ownedResponse.Headers.RetryAfter;
+            yield return new ProviderStreamEvent.Failed(errorResponse with
+            {
+                RetryAfter = retryAfter?.Delta ?? retryAfter?.Date - DateTimeOffset.UtcNow
+            });
             yield break;
         }
         Stream? bodyStream = null;
@@ -142,18 +148,18 @@ public sealed partial class OpenAiChatClient(HttpClient httpClient)
     private static bool IsTransport(Exception error, CancellationToken caller)
         => error is HttpRequestException or IOException || error is OperationCanceledException && !caller.IsCancellationRequested;
 
-    private static ProviderFailure NetworkFailure(Exception error, bool opening = false)
+    private static ProviderFailure NetworkFailure(Exception error)
     {
         var causes = new List<Exception>();
         for (Exception? cause = error; cause is not null && !causes.Contains(cause); cause = cause.InnerException) causes.Add(cause);
-        bool dns = causes.OfType<HttpRequestException>().Any(e => e.HttpRequestError == HttpRequestError.NameResolutionError) ||
-            causes.OfType<System.Net.Sockets.SocketException>().Any(e => e.SocketErrorCode is
-                System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.NoData or System.Net.Sockets.SocketError.TryAgain);
-        bool knownDetail = causes.Any(cause => cause.Message.Contains("the server response could not be read", StringComparison.OrdinalIgnoreCase));
-        bool retry = !dns && (knownDetail || opening && causes.Any(cause => cause is
-            OperationCanceledException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException ||
-            cause is HttpRequestException request && request.HttpRequestError is
-                HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError));
-        return new(ProviderFailureKind.Network, "The Provider connection failed.", RetryableTransport: retry);
+        bool permanent = causes.Any(e => e is System.Security.Authentication.AuthenticationException);
+        bool retry = !permanent && causes.Any(e => e is OperationCanceledException or TimeoutException or
+            EndOfStreamException or System.Net.Sockets.SocketException ||
+            e is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or
+                HttpRequestError.NameResolutionError or HttpRequestError.ResponseEnded } ||
+            e is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded } ||
+            ProviderRetryPolicy.IsInterrupted(e.Message));
+        var status = causes.OfType<HttpRequestException>().FirstOrDefault(e => e.StatusCode.HasValue)?.StatusCode;
+        return new(ProviderFailureKind.Network, "The Provider connection failed.", (int?)status, retry) { Permanent = permanent };
     }
 }

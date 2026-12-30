@@ -34,7 +34,7 @@ public sealed class ProviderRetryTests
     [Theory]
     [InlineData("content", "partial")]
     [InlineData("reasoning_content", "thought")]
-    public async Task CurrentPassOutputPreventsReplay(string field, string value)
+    public async Task TransientFailureAfterOutputUsesTheSameBoundedReplayBudget(string field, string value)
     {
         var token = TestContext.Current.CancellationToken;
         await using var server = new LoopbackProviderServer(async (stream, cancellation) =>
@@ -43,12 +43,12 @@ public sealed class ProviderRetryTests
             await LoopbackProviderServer.WriteAsync(stream, "data: {\"choices\":[{\"delta\":{\"" + field + "\":\"" + value + "\"}}]}\n\ndata: malformed\n\n", cancellation);
         });
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
-        var client = new OpenAiChatClient(http) { RetryWait = (_, _) => throw new InvalidOperationException("Must not replay output") };
+        var client = new OpenAiChatClient(http) { RetryWait = (_, _) => Task.CompletedTask };
         var events = new List<ProviderStreamEvent>();
         await foreach (var item in client.StreamWithRetryAsync(_ => Task.FromResult(Request(server)), token)) events.Add(item);
-        Assert.Equal(1, server.RequestCount);
+        Assert.Equal(6, server.RequestCount);
         Assert.Single(events.OfType<ProviderStreamEvent.Failed>());
-        Assert.Empty(events.OfType<ProviderStreamEvent.Retrying>());
+        Assert.Equal(5, events.OfType<ProviderStreamEvent.Retrying>().Count());
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class ProviderRetryTests
         {
             int request = Interlocked.Increment(ref requestCount);
             await LoopbackProviderServer.HeadersAsync(stream, cancellation);
-            await LoopbackProviderServer.WriteAsync(stream, request == 1 ? "data: malformed\n\n" :
+            await LoopbackProviderServer.WriteAsync(stream, request == 1 ? "data: {\"choices\":[{\"delta\":{\"content\":\"discard\"}}]}\n\ndata: malformed\n\n" :
                 "data: {\"choices\":[{\"delta\":{\"content\":\"success\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", cancellation);
         });
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
@@ -81,6 +81,8 @@ public sealed class ProviderRetryTests
         Assert.Equal("success", output.GetProperty("text").GetString());
         Assert.Equal(0, output.GetProperty("retryAttempt").GetInt32());
         Assert.False(output.TryGetProperty("errorCode", out _));
+        Assert.DoesNotContain("discard", output.GetRawText());
+        Assert.DoesNotContain("error", output.GetRawText());
     }
 
     [Fact]
@@ -99,10 +101,14 @@ public sealed class ProviderRetryTests
         await runtime.Host.OpenConversation("c").StopAsync(token);
         Assert.Equal(RunStatus.Stopped, (await run!.Completion.WaitAsync(token)).Status);
         Assert.Equal(1, server.RequestCount);
+        var stopped = runtime.Store.ReadSnapshot("c")!.Messages.Single(m => m.Role == Agora.Storage.StoredMessageRole.Model);
+        var error = MessagePresentation.Content(stopped, false, "timeline", "card", "fallback").ErrorContent;
+        Assert.Equal("The server response could not be read.", error?.ErrorText);
     }
 
     [Theory]
-    [InlineData(HttpRequestError.NameResolutionError, false)]
+    [InlineData(HttpRequestError.NameResolutionError, true)]
+    [InlineData(HttpRequestError.SecureConnectionError, false)]
     [InlineData(HttpRequestError.ConnectionError, true)]
     public async Task OnlyEligibleOpeningFailuresReplay(HttpRequestError kind, bool expectedRetry)
     {

@@ -130,7 +130,7 @@ public sealed class OpenAiResponsesStream : IProviderStreamDecoder
     }
 
     public IReadOnlyList<ProviderStreamEvent> Complete() => IsClosed ? [] :
-        Fail(new(ProviderFailureKind.Protocol, "The Provider stream ended without a terminal marker."));
+        Fail(new(ProviderFailureKind.Protocol, "The Provider stream ended without a terminal marker.", RetryableTransport: true));
     public IReadOnlyList<ProviderStreamEvent> Fail(ProviderFailure failure)
     {
         if (IsClosed) return [];

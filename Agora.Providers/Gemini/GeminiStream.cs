@@ -107,7 +107,7 @@ public sealed class GeminiStream(bool requiresCallSignature = false) : IProvider
     public IReadOnlyList<ProviderStreamEvent> Complete()
     {
         if (IsClosed) return [];
-        if (!HasSemanticTerminal || pendingCode) return Fail(new(ProviderFailureKind.Protocol, "The Gemini stream ended before semantic completion."));
+        if (!HasSemanticTerminal || pendingCode) return Fail(new(ProviderFailureKind.Protocol, "The Gemini stream ended before semantic completion.", RetryableTransport: true));
         if (finishReason != "STOP") return Fail(new(ProviderFailureKind.Api, "The Gemini output did not complete: " + finishReason));
         IsClosed = true;
         var events = new List<ProviderStreamEvent>();

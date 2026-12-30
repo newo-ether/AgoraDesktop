@@ -106,7 +106,7 @@ public sealed class OpenAiChatStream(bool deepSeekSearch = false) : IProviderStr
     public IReadOnlyList<ProviderStreamEvent> Complete()
     {
         if (closed) return [];
-        if (!HasSemanticTerminal) return Fail(new(ProviderFailureKind.Protocol, "The Provider stream ended without a terminal marker."));
+        if (!HasSemanticTerminal) return Fail(new(ProviderFailureKind.Protocol, "The Provider stream ended without a terminal marker.", RetryableTransport: true));
         if (finishReason is "length" or "max_tokens" or "max_output_tokens")
             return Fail(new(ProviderFailureKind.Protocol, "The Provider output was truncated by its token limit."));
         if (!producedOutput && calls.Count == 0)

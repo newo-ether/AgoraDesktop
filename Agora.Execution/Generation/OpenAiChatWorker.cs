@@ -96,6 +96,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             next = null;
             var item = enumerator.Current;
             if (hideSummary && item is ProviderStreamEvent.ThoughtDelta) continue;
+            bool wasRetrying = output.Retrying;
             output.Accept(item);
             if (item is ProviderStreamEvent.Completed or ProviderStreamEvent.Failed) continue;
             // Raw chunk metadata arrives with every provider payload and is folded into the
@@ -107,7 +108,7 @@ public sealed class OpenAiChatWorker(OpenAiChatClient client)
             bool streaming = item is ProviderStreamEvent.TextDelta or ProviderStreamEvent.ThoughtDelta
                 or ProviderStreamEvent.ToolCallUpdate or ProviderStreamEvent.HostedTool
                 or ProviderStreamEvent.ProtocolItem or ProviderStreamEvent.Usage;
-            if (streaming)
+            if (streaming && !(wasRetrying && !output.Retrying))
             {
                 dirty = true;
                 if (published && Environment.TickCount64 - lastPublishAt < StreamingPublishIntervalMs) continue;
@@ -155,6 +156,8 @@ internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? text
     private JsonElement? metadata;
     private int retryAttempt;
     private int retryMaximum;
+    private ProviderFailure? retryFailure;
+    internal bool Retrying => retryAttempt > 0;
     private long generationFirst;
     private long generationLast;
     private long generationDurationMs;
@@ -180,15 +183,29 @@ internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? text
 
     public void Accept(ProviderStreamEvent item)
     {
+        if (Retrying && item is ProviderStreamEvent.TextDelta { Text.Length: > 0 } or
+            ProviderStreamEvent.ThoughtDelta { Text.Length: > 0 } or ProviderStreamEvent.ToolCallUpdate or
+            ProviderStreamEvent.ToolCallsReady or ProviderStreamEvent.HostedTool or
+            ProviderStreamEvent.Completed or ProviderStreamEvent.Failed)
+        {
+            retryAttempt = retryMaximum = 0;
+            retryFailure = null;
+        }
         switch (item)
         {
             case ProviderStreamEvent.Retrying value:
                 retryAttempt = value.Attempt;
                 retryMaximum = value.Maximum;
+                retryFailure = value.Failure;
                 text.Clear();
                 thoughts.Clear();
                 segments.Clear();
                 responseItems.Clear();
+                tools.Clear();
+                hosted.Clear();
+                ReadyTools = [];
+                Failure = null;
+                Completed = false;
                 Status = StoredMessageStatus.Sending;
                 currentUsage = null;
                 metadata = null;
@@ -198,8 +215,6 @@ internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? text
                 currentThoughtSegment = null;
                 break;
             case ProviderStreamEvent.Metadata value:
-                retryAttempt = 0;
-                retryMaximum = 0;
                 metadata = value.Data;
                 break;
             case ProviderStreamEvent.TextDelta value:
@@ -263,18 +278,13 @@ internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? text
                 PauseGeneration();
                 FinishThoughtSpan();
                 if (Status == StoredMessageStatus.Thinking) Status = StoredMessageStatus.Sending;
-                retryAttempt = 0;
-                retryMaximum = 0;
                 Completed = true;
                 break;
             case ProviderStreamEvent.Failed value:
                 PauseGeneration();
                 FinishThoughtSpan();
-                retryAttempt = 0;
-                retryMaximum = 0;
                 Failure = value.Failure;
-                segments.Add(new JsonObject { ["type"] = "error", ["content"] = value.Failure.Message,
-                    ["errorCode"] = "provider_" + value.Failure.Kind.ToString().ToLowerInvariant() });
+                segments.Add(ErrorSegment(value.Failure));
                 break;
         }
     }
@@ -425,6 +435,12 @@ internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? text
 
     public JsonObjectPayload PassSnapshot() => Snapshot(includePrior: false);
 
+    private static JsonObject ErrorSegment(ProviderFailure failure) => new()
+    {
+        ["type"] = "error", ["content"] = failure.Message,
+        ["errorCode"] = "provider_" + failure.Kind.ToString().ToLowerInvariant()
+    };
+
     public JsonObjectPayload Snapshot(bool includePrior = true, bool success = false)
     {
         SampleLiveThought();
@@ -496,10 +512,12 @@ internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? text
         }
         if (SnapshotUsage() is { } usage) usage.ApplyTo(result);
         if (thoughtTiming.TotalDurationMs is { } thoughtTotal) result["thoughtTimeMs"] = thoughtTotal;
-        if (Failure is not null)
+        // Keep a retry diagnostic out of the speculative segments and the next request.
+        if (retryFailure is not null) result["segments"]!.AsArray().Add(ErrorSegment(retryFailure));
+        if ((Failure ?? retryFailure) is { } problem)
         {
-            result["errorCode"] = "provider_" + Failure.Kind.ToString().ToLowerInvariant();
-            result["statusDetail"] = Failure.Message;
+            result["errorCode"] = "provider_" + problem.Kind.ToString().ToLowerInvariant();
+            result["statusDetail"] = problem.Message;
         }
         return new JsonObjectPayload(result.ToJsonString());
     }

@@ -59,7 +59,7 @@ public sealed class OllamaStream : IProviderStreamDecoder
         catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
         { return Fail(new(ProviderFailureKind.Protocol, "The server response could not be read.")); }
     }
-    public IReadOnlyList<ProviderStreamEvent> Complete() => IsClosed ? [] : Fail(new(ProviderFailureKind.Protocol, "The Ollama stream ended before done=true."));
+    public IReadOnlyList<ProviderStreamEvent> Complete() => IsClosed ? [] : Fail(new(ProviderFailureKind.Protocol, "The Ollama stream ended before done=true.", RetryableTransport: true));
     public IReadOnlyList<ProviderStreamEvent> Fail(ProviderFailure failure)
     {
         if (IsClosed) return [];

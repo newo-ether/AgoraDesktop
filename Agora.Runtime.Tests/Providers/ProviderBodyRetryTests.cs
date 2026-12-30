@@ -14,9 +14,9 @@ public sealed class ProviderBodyRetryTests
     [Theory]
     [InlineData(true, false, false, 6)]
     [InlineData(false, false, false, 1)]
-    [InlineData(true, true, false, 1)]
-    [InlineData(true, false, true, 6)]
-    public async Task BodyCauseChainReplaysOnlyKnownDetailBeforeAnyOutput(bool knownDetail, bool partial, bool apiError, int expected)
+    [InlineData(true, true, false, 6)]
+    [InlineData(true, false, true, 1)]
+    public async Task BodyReadReplayHonorsTransientCausesAndPermanentHttpStatus(bool knownDetail, bool partial, bool apiError, int expected)
     {
         var streams = new List<FailingBody>();
         using var http = new HttpClient(new Handler(() =>
@@ -35,7 +35,7 @@ public sealed class ProviderBodyRetryTests
         Assert.Equal(ProviderFailureKind.Network, failure.Kind);
         Assert.DoesNotContain("unsafe-key", failure.Message);
         Assert.Equal(expected - 1, events.OfType<ProviderStreamEvent.Retrying>().Count());
-        Assert.Equal(partial ? 1 : 0, events.OfType<ProviderStreamEvent.TextDelta>().Count());
+        Assert.Equal(partial ? expected : 0, events.OfType<ProviderStreamEvent.TextDelta>().Count());
     }
 
     [Theory]

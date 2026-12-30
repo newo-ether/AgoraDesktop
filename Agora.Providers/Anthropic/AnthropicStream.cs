@@ -132,7 +132,7 @@ public sealed class AnthropicStream : IProviderStreamDecoder
     {
         if (IsClosed) return [];
         if (!HasSemanticTerminal || blocks.Values.Any(block => !block.Done))
-            return Fail(new(ProviderFailureKind.Protocol, "The Anthropic stream ended before its message or blocks completed."));
+            return Fail(new(ProviderFailureKind.Protocol, "The Anthropic stream ended before its message or blocks completed.", RetryableTransport: true));
         if (stopReason is "max_tokens" or "model_context_window_exceeded")
             return Fail(new(ProviderFailureKind.Api, "The Anthropic output was truncated by its token limit."));
         if (stopReason is "refusal" or "pause_turn")
