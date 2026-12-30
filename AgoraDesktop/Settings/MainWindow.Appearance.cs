@@ -38,7 +38,7 @@ public partial class MainWindow
             var flags = _mounted.FlagsFor(cached.Row.Id);
             cached.Control.Child = null; cached.Control.Child = MessageRow(cached.Row, flags.Continuation, flags.TurnTail);
         }
-        PaintThreadSearch(); ApplyContextRollout();
+        _search.Paint(); ApplyContextRollout();
     }
 
     private void ApplyPalette()
@@ -110,8 +110,8 @@ public partial class MainWindow
         ApplyLanguage();
         RenderConversations();
         UpdateChatTitle();
-        UpdateLoopCountdown();
-        RefreshChatModel(_presentedModel);
+        _loopBackdrop.UpdateLoopCountdown();
+        RefreshChatModel(_models.Presented);
         _settingsNavigation?.Close();
         UnmountSettings(_settingsShell);
         OpenSection(false, "language", preserveFocus: true);

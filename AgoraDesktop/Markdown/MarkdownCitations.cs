@@ -163,12 +163,12 @@ internal sealed class MarkdownCitations(MarkdownView owner)
             text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("CardInk"));
         }
         string context = $"{first.Title}, {label}";
-        var button = MainWindow.SourceButton(group.Length > 1 ? UiText.Format("%1$d Sources, %2$s", group.Length, context) : context, labels);
+        var button = CitationPresenter.SourceButton(group.Length > 1 ? UiText.Format("%1$d Sources, %2$s", group.Length, context) : context, labels);
         button.Name = "InlineCitation";
         button.Tag = new CitationTag($"[{label}{suffix}]");
         button.Height = 22; button.Padding = new Thickness(7, 0); button.Margin = new Thickness(2, 0);
         button.Click += (_, e) => { e.Handled = true; _openSources?.Invoke(group); };
-        MainWindow.FadeSource(button);
+        CitationPresenter.FadeSource(button);
         target.Add(new InlineUIContainer(button) { BaselineAlignment = BaselineAlignment.Center });
         position++;
     }

@@ -98,23 +98,23 @@ public partial class MainWindow
             {
                 var previousPayload = _graph?.Conversation.Payload;
                 _path = data.Path;
-                if (previousPayload != _graph?.Conversation.Payload) RefreshToolsRow();
+                if (previousPayload != _graph?.Conversation.Payload) _capsules.Refresh();
                 _graphCosts = costs;
-                if (_graph is { } live && live.Conversation.ModelId != _presentedModel)
+                if (_graph is { } live && live.Conversation.ModelId != _models.Presented)
                     RefreshChatModel(live.Conversation.ModelId);
                 _voiceCall?.Observe(_graph);
                 RenderGraph();
                 return;
             }
             _catalog = data.Catalog;
-            if (data.Graph == null && _graph?.Conversation.Id == id && _agentParent == null)
+            if (data.Graph == null && _graph?.Conversation.Id == id && _capsules.AgentParent == null)
             {
                 SelectConversation(null);
                 return;
             }
             _path = data.Path;
             _graphCosts = costs;
-            if (_graph == null && _agentParent != null && _catalog.Find(_agentParent) is { } parent)
+            if (_graph == null && _capsules.AgentParent != null && _catalog.Find(_capsules.AgentParent) is { } parent)
             {
                 SelectConversation(parent);
                 Notice(UiText.Get("This subagent was deleted by its parent conversation."));
@@ -122,9 +122,9 @@ public partial class MainWindow
             }
             if (_graph is { } loaded)
             {
-                if (loaded.Conversation.ModelId != _presentedModel) RefreshChatModel(loaded.Conversation.ModelId);
+                if (loaded.Conversation.ModelId != _models.Presented) RefreshChatModel(loaded.Conversation.ModelId);
             }
-            RefreshToolsRow();
+            _capsules.Refresh();
             _voiceCall?.Observe(_graph);
             RenderConversations();
             RenderGraph();
@@ -153,7 +153,7 @@ public partial class MainWindow
         _chatFrameTransition!.Apply(welcome, () =>
         {
             ReconcileMessageRows();
-            RefreshThreadSearch();
+            _search.Refresh();
             SetWelcomeVisible(welcome);
             MessageScroll.IsVisible = !welcome;
         });
@@ -174,7 +174,7 @@ public partial class MainWindow
         if (_windowClosed || ComposerHost?.Session == null) return;
         var actions = ComposerHost.UpdateAvailability(
             ready: !_closingRuntime && !ConversationSwitching && _branchVisual is null && !_loadingConversation,
-            busy: ComposerBusy, transitioning: _composerSends.IsStopping(_conversationId) || _selectingModel,
+            busy: ComposerBusy, transitioning: _composerSends.IsStopping(_conversationId) || _models.Selecting,
             waiting: _composerSends.Pending(ComposerHost.Session.Owner)?.Waiting == true,
             live: _graph?.Runs.Any(run => run.IsLive) == true, queued: QueueHost.HasItems,
             configured: _configuration is not null);
@@ -236,7 +236,7 @@ public partial class MainWindow
             freezing = false;
             if (!Current() || !composer.Current ||
                 spoken != null && !VoiceDraftMatches(spoken, frozen) ||
-                dictation != null && (dictation.Model != _presentedModel ||
+                dictation != null && (dictation.Model != _models.Presented ||
                     !dictation.Matches(frozen.Owner, frozen.Text, frozen.Attachments))) return;
             submission.WaitForImports();
             UpdateCommands();
@@ -322,10 +322,10 @@ public partial class MainWindow
         _context.Dispose();
         ComposerHost.Dispose();
         QueueHost.Disconnect();
-        _threadSearch?.Dispose();
+        _search.Close();
         _presentation.Dispose();
-        _runtime.ShellConfirmation.Changed -= ShellInteractionChanged;
-        _runtime.Questions.Changed -= ShellInteractionChanged;
+        _runtime.ShellConfirmation.Changed -= _prompts.Changed;
+        _runtime.Questions.Changed -= _prompts.Changed;
         _providerSession.Dispose();
         StopSettings();
     }

@@ -43,7 +43,7 @@ public partial class MainWindow
         _messageScrollMotion = new MessageScrollController(MessageScroll, MessageColumn,
             () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, UpdateScrollBottom,
             () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _viewport?.Paging == true ||
-                _composerSends.IsStopping(_conversationId) || _threadSearch?.Filtering == true);
+                _composerSends.IsStopping(_conversationId) || _search?.Filtering == true);
         BottomSurface.Opacity = 0;
         BottomSurface.RenderTransform = _bottomScale;
         BottomSurface.RenderTransformOrigin = RelativePoint.Center;
@@ -151,8 +151,8 @@ public partial class MainWindow
 
     private ReadingPosition CurrentReading() => new(_conversationId, _selectionEpoch, _loadingConversation,
         ConversationSwitching, _branchVisual != null, _viewport.Mount.Active,
-        _threadSearch?.Filtering == true,
-        _threadSearch?.Active?.MessageId,
+        _search?.Filtering == true,
+        _search?.Target,
         _branchVisual?.TargetUser, _switchDestination,
         _switchDestination is { } destination ? CoverScrollTargetId(destination) : null);
 
@@ -162,7 +162,7 @@ public partial class MainWindow
         if (ScrollBottomButton is null) return;
         double remaining = MessageScroll.Extent.Height - MessageScroll.Viewport.Height - MessageScroll.Offset.Y;
         _bottomNear = _viewport?.HasNewer != true && remaining <= (_bottomNear ? 96 : 48);
-        SetScrollBottomVisible(!ConversationSwitching && _threadSearch?.Filtering != true && _graph is not null && _bottomHeading && !_bottomNear &&
+        SetScrollBottomVisible(!ConversationSwitching && _search?.Filtering != true && _graph is not null && _bottomHeading && !_bottomNear &&
             _messageScrollMotion?.OwnsMotion != true && !(_messageScrollMotion?.Pinned == true && _graph.Runs.Any(run => run.IsLive)));
         ScrollBottomSlot.Margin = new Thickness(0, 0, 0, ComposerHost.Bounds.Height + InteractionHost.Lift + 8);
         UpdateMessageMask();

@@ -15,21 +15,25 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow : IPeerConversationActions
+internal sealed class PeerConversationActions(
+    PeerWindowSession Peers, ISettingsSurface surface, ChatComposer ComposerHost,
+    Func<MaterialPageDialog?> currentDialog, Func<bool> composerLocked, Func<string, bool> IsSubmitting,
+    Func<StoredConversation, string?> taskSource, Func<string> selection, Action clearSelection,
+    Func<Task> ReloadAsync, Action UpdateDrawerSyncLabels) : IPeerConversationActions
 {
     private const string TrashAction = "Move to Trash";
     private const string TrashInfo = "This chat will move to Trash on both devices for 30 days. Offline devices will update when they reconnect.\n\n%1$s";
     private const string PurgeInfo = "This permanently deletes the shared chat on both devices. This cannot be undone.\n\n%1$s";
     private const string RemoveInfo = "Remove this chat and its subagents from this device only. Unsynced changes will be lost.";
 
-    private bool IsSharedChat(string? id) => id != null && Peers.Service?.ChatStatus(id).Length > 0;
-    private string ChatDeleteLabel(string? id) => IsSharedChat(id) ? Get(TrashAction) : "Delete";
+    internal bool IsSharedChat(string? id) => id != null && Peers.Service?.ChatStatus(id).Length > 0;
+    internal string ChatDeleteLabel(string? id) => IsSharedChat(id) ? Get(TrashAction) : "Delete";
     private string AffectedDevices => Environment.MachineName + " · " + Peers.Policy.Device;
-    private string SharedBranchWarning() =>
+    internal string SharedBranchWarning() =>
         Get("This change will sync to both devices.\n\n%1$s").Replace("%1$s", AffectedDevices);
 
     private Task<string?> ShowPeerDialogAsync(MaterialPageDialog dialog, Control focus) =>
-        Peers.Actions.ShowAsync(dialog, () => OpenPageDialogAsync(dialog, focus));
+        Peers.Actions.ShowAsync(dialog, () => surface.ShowAsync(dialog, focus));
 
     Task IPeerConversationActions.ShowDetailsAsync(PeerSyncService service, string id) =>
         ShowPeerDetailsAsync(service, id);
@@ -42,9 +46,9 @@ public partial class MainWindow : IPeerConversationActions
     {
         bool Current() => view.Current && service == Peers.Service && view.HasPair(pair);
         string warning = Get("Permanently delete these chats on both devices? Offline devices will update when they reconnect.");
-        if (!Current() || !await ConfirmDestructiveActionAsync("Delete Permanently?",
+        if (!Current() || !await surface.ConfirmAsync("Delete Permanently?",
                 Get("Shared Trash") + " · " + snapshot.Length + "\n\n" + warning + "\n\n" + AffectedDevices,
-                "Empty Trash", "Cancel", ShowPeerDialogAsync)) return;
+                "Empty Trash", ShowPeerDialogAsync)) return;
         try
         {
             await service.EmptyTrashAsync(pair, snapshot);
@@ -53,12 +57,12 @@ public partial class MainWindow : IPeerConversationActions
         catch (Exception) when (!Peers.Actions.Closing)
         {
             if (!Current()) return;
-            Notice(Get("Storage unavailable"));
+            surface.Notice(Get("Storage unavailable"));
             view.RefreshChats?.Invoke();
         }
     });
 
-    private async Task<bool> TryTrashSharedChatAsync(string id)
+    internal async Task<bool> TryTrashSharedChatAsync(string id)
     {
         if (!IsSharedChat(id)) return false;
         if (Peers.Service is not { } peer || Peers.Policy.Pair is not { } pair) return true;
@@ -71,14 +75,14 @@ public partial class MainWindow : IPeerConversationActions
                 if (!Peers.Actions.Closing && peer.ChatChoice(id) == displayed && item.Root == displayed.Root)
                     await ManagePeerChatAsync(peer, pair, item, PeerAction.Trash);
             }
-            catch (Exception) when (!Peers.Actions.Closing) { Notice(Get("Storage unavailable")); }
+            catch (Exception) when (!Peers.Actions.Closing) { surface.Notice(Get("Storage unavailable")); }
         });
         return true;
     }
 
     private async Task ShowManagedItemAsync(PeerSyncService service, string pair, SyncItem item)
     {
-        if (_pageDialog != null || service != Peers.Service || item.Purged || item.Id.Length == 0) return;
+        if (currentDialog() != null || service != Peers.Service || item.Purged || item.Id.Length == 0) return;
         if (!item.Evicted && !item.Recovery && item.Deleted == 0)
         {
             await ShowDetailsCoreAsync(service, item.Id);
@@ -87,7 +91,7 @@ public partial class MainWindow : IPeerConversationActions
         var dialog = PeerSheet(PeerTitle(item));
         var text = new TextBlock { Text = ManagedSummary(item, service),
             TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 21 };
-        text.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
+        text.Bind(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty, ComposerHost.GetResourceObservable("Muted"));
         dialog.Section.Children.Add(PeerCard(text));
         AddPeerActions(dialog, item);
         var close = MaterialControls.DialogAction("Close", "CloseManagedChat");
@@ -106,7 +110,7 @@ public partial class MainWindow : IPeerConversationActions
             bool destructive = action is PeerAction.Purge or PeerAction.Trash or PeerAction.Remove;
             var row = Page.Row("PeerAction" + action, Get(label), description, icon,
                 () => dialog.Dismiss(action.ToString()), iconColor: destructive ? "Error" : "Primary");
-            if (destructive) row.Bind(ForegroundProperty, row.GetResourceObservable("Error"));
+            if (destructive) row.Bind(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty, row.GetResourceObservable("Error"));
             rows.Add(row);
         }
         if (item.Recovery) Add(PeerAction.Recover, "Save a Local Copy", RoundedIcons.ContentCopy);
@@ -145,28 +149,28 @@ public partial class MainWindow : IPeerConversationActions
             PeerAction.Remove => ("Remove from This Device?", RemoveInfo, "Remove from This Device"),
             _ => default
         };
-        if (confirmation.Item1 != null && !await ConfirmDestructiveActionAsync(confirmation.Item1,
-            PeerTitle(item) + "\n\n" + Get(confirmation.Item2).Replace("%1$s", AffectedDevices), confirmation.Item3, "Cancel", ShowPeerDialogAsync))
+        if (confirmation.Item1 != null && !await surface.ConfirmAsync(confirmation.Item1,
+            PeerTitle(item) + "\n\n" + Get(confirmation.Item2).Replace("%1$s", AffectedDevices), confirmation.Item3, ShowPeerDialogAsync))
             return;
         try
         {
             if (IsSubmitting(item.Id)) throw new InvalidOperationException();
             await service.ManageAsync(pair, item, action);
             if (Peers.Actions.Closing) return;
-            if ((action is PeerAction.Trash or PeerAction.Remove) && (_agentParent ?? _conversationId) == item.Id)
-                SelectConversation(null);
+            if ((action is PeerAction.Trash or PeerAction.Remove) && selection() == item.Id)
+                clearSelection();
             await ReloadAsync();
         }
         catch (Exception) when (!Peers.Actions.Closing)
         {
-            Notice(Get(action == PeerAction.Remove ? RemoveInfo :
+            surface.Notice(Get(action == PeerAction.Remove ? RemoveInfo :
                 "Could not update sharing. Check that the chat has finished and all files are available."));
         }
     }
 
     private const string ReviewNewChat = "Review sync";
 
-    private IEnumerable<MaterialMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled, bool drawer = false)
+    internal IEnumerable<MaterialMenuItem> SyncMenuEntries(StoredConversation? chat, bool enabled, bool drawer = false)
     {
         var editor = ComposerHost.Session;
         var policy = editor.Policy;
@@ -179,7 +183,7 @@ public partial class MainWindow : IPeerConversationActions
             yield return new("NewChatSync", Get(policy.Allows(choice) ? "Sync Chat" : "On this device"), SettingsSymbols.SyncDesktop,
                 () =>
                 {
-                    if (!editor.Current || ComposerLocked || Peers.Actions.Closing ||
+                    if (!editor.Current || composerLocked() || Peers.Actions.Closing ||
                         !ReferenceEquals(policy, editor.Policy)) return;
                     try
                     {
@@ -187,8 +191,8 @@ public partial class MainWindow : IPeerConversationActions
                         // again, and the snapshot above would replay the first choice.
                         editor.ChooseSync(policy.Choice(editor.Draft).Length != 0 ? "" : policy.DraftKey!);
                     }
-                    catch (SyncScopeChangedException) { Notice(Get(ReviewNewChat)); }
-                    catch (Exception) { Notice(Get("Storage unavailable")); }
+                    catch (SyncScopeChangedException) { surface.Notice(Get(ReviewNewChat)); }
+                    catch (Exception) { surface.Notice(Get("Storage unavailable")); }
                 }, enabled && (sharing || policy.Enabled),
                 ReadChecked: () => editor.Current &&
                     policy.Choice(editor.Draft).Length != 0 && policy.Allows(policy.Choice(editor.Draft)),
@@ -197,7 +201,7 @@ public partial class MainWindow : IPeerConversationActions
                     : policy.Enabled ? policy.Device! : Get("Paused"));
             yield break;
         }
-        if (policy.Pair == null || Peers.Service is not { } peer || SqliteConversationStore.AgentParent(chat) != null || _runtime.TaskSource(chat) != null) yield break;
+        if (policy.Pair == null || Peers.Service is not { } peer || SqliteConversationStore.AgentParent(chat) != null || taskSource(chat) != null) yield break;
         var displayed = peer.ChatChoice(chat.Id);
         bool shared = displayed.Root != null;
         bool busy = false;
@@ -213,7 +217,7 @@ public partial class MainWindow : IPeerConversationActions
             }
             catch (Exception) when (!Peers.Actions.Closing)
             {
-                Notice(Get("Could not update sharing. Check that the chat has finished and all files are available."));
+                surface.Notice(Get("Could not update sharing. Check that the chat has finished and all files are available."));
             }
             finally
             {
@@ -233,7 +237,7 @@ public partial class MainWindow : IPeerConversationActions
 
     private MaterialBottomSheet PeerSheet(string title)
     {
-        var sheet = new MaterialBottomSheet("Sync Details", ReducedMotion);
+        var sheet = new MaterialBottomSheet("Sync Details", surface.ReducedMotion);
         sheet.Heading.Text = title;
         sheet.Heading.TextWrapping = TextWrapping.Wrap;
         sheet.Heading.MaxLines = 2;
@@ -255,11 +259,11 @@ public partial class MainWindow : IPeerConversationActions
 
     private async Task ShowDetailsCoreAsync(PeerSyncService service, string id)
     {
-        if (Peers.Actions.Closing || _pageDialog != null || service != Peers.Service || ComposerHost.Session.Policy.Pair is not { } pair) return;
+        if (Peers.Actions.Closing || currentDialog() != null || service != Peers.Service || ComposerHost.Session.Policy.Pair is not { } pair) return;
         SyncItem item;
         try { item = (await service.ManagedChatsAsync(pair)).Single(x => x.Id == id); }
-        catch (Exception) { if (!Peers.Actions.Closing) Notice(Get("Storage unavailable")); return; }
-        if (Peers.Actions.Closing || _pageDialog != null || service != Peers.Service || item.Deleted > 0 || item.Evicted ||
+        catch (Exception) { if (!Peers.Actions.Closing) surface.Notice(Get("Storage unavailable")); return; }
+        if (Peers.Actions.Closing || currentDialog() != null || service != Peers.Service || item.Deleted > 0 || item.Evicted ||
             ComposerHost.Session.Policy.Pair != pair || service.Details(id) == null) return;
         var dialog = PeerSheet(PeerTitle(item));
         var device = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
@@ -269,22 +273,22 @@ public partial class MainWindow : IPeerConversationActions
             FontWeight = FontWeight.Medium, LineHeight = 20 });
         var status = new TextBlock { Name = "PeerDelivery", FontSize = 14, LineHeight = 20,
             FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap };
-        var spinner = new MaterialCircularProgress(14, 2, ReducedMotion) { Margin = new Thickness(0, 0, 6, 0) };
-        spinner.Bind(MaterialCircularProgress.ForegroundProperty, this.GetResourceObservable("Primary"));
+        var spinner = new MaterialCircularProgress(14, 2, surface.ReducedMotion) { Margin = new Thickness(0, 0, 6, 0) };
+        spinner.Bind(MaterialCircularProgress.ForegroundProperty, ComposerHost.GetResourceObservable("Primary"));
         var check = SettingsControls.Glyph(RoundedIcons.Check, 16);
-        check.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
+        check.Bind(MaterialIcon.ForegroundProperty, ComposerHost.GetResourceObservable("Primary"));
         check.Margin = new Thickness(0, 0, 4, 0);
         var delivery = new DockPanel { Children = { check, spinner, status } };
         var header = new WrapPanel { Children = { device, delivery } };
         var description = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 20 };
-        description.Bind(ForegroundProperty, this.GetResourceObservable("Muted"));
+        description.Bind(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty, ComposerHost.GetResourceObservable("Muted"));
         dialog.Section.Children.Add(PeerCard(new StackPanel { Spacing = 6, Children = { header, description } }));
         var retry = MaterialControls.DialogAction(Get("Retry"), "RetryPeerChat");
         var done = MaterialControls.DialogAction(Get("Close"), "ClosePeerDetails");
         done.Click += (_, _) => dialog.Dismiss();
         retry.Click += (_, _) =>
         {
-            if (_pageDialog == dialog && !Peers.Actions.Closing && service == Peers.Service &&
+            if (currentDialog() == dialog && !Peers.Actions.Closing && service == Peers.Service &&
                 service.ChatChoice(id).Root == item.Root) service.Retry(id);
         };
         AddPeerActions(dialog, item);
@@ -315,7 +319,7 @@ public partial class MainWindow : IPeerConversationActions
             description.Text = string.Join("\n", lines);
             description.IsVisible = lines.Count > 0;
         }
-        void Changed() => Dispatcher.UIThread.Post(() => { if (_pageDialog == dialog) Refresh(); });
+        void Changed() => Dispatcher.UIThread.Post(() => { if (currentDialog() == dialog) Refresh(); });
         service.Changed += Changed;
         try
         {

@@ -25,6 +25,7 @@ internal sealed class MessageViewport : IDisposable
     private readonly Window window;
     private readonly Grid Shell, ChatBody;
     private readonly StackPanel MessageColumn;
+    internal IEnumerable<MessageEntrance> VisibleRows => MessageColumn.Children.OfType<MessageEntrance>();
     private readonly ScrollViewer MessageScroll;
     private readonly MessageScrollController motion;
     private readonly Func<bool> reduced;

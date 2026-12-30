@@ -15,6 +15,8 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Agora.Storage;
 
+using static AgoraDesktop.MessageFields;
+
 namespace AgoraDesktop;
 
 public partial class MainWindow

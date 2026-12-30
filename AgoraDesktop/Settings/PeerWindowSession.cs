@@ -21,8 +21,9 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal interface IPeerHost : ISettingsSurface, IPeerConversationActions
+internal interface IPeerHost : ISettingsSurface
 {
+    IPeerConversationActions Conversations { get; }
     IClipboard? Clipboard { get; }
     IStorageProvider StorageProvider { get; }
     void PeerHistoryChanged();
@@ -260,7 +261,7 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
                     }))));
             if (service.Libraries is { } libraries && view.Pair is { } pair)
                 page.Body.Children.Add(new PeerLibrarySettings(view, libraries, pair, service.PhoneTag).Build());
-            new PeerConversationList(service, view, host, () => runtime.ReadChatCatalog(creationOrder: true)).Render(page);
+            new PeerConversationList(service, view, host.Conversations, () => runtime.ReadChatCatalog(creationOrder: true)).Render(page);
         }
     }
 

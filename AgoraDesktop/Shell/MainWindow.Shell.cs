@@ -35,6 +35,26 @@ public partial class MainWindow
     internal bool FeedbackReducedMotion => ReducedMotion;
 
 
+    private ThreadSearchPresenter _search = null!;
+    internal Rect HtmlChatBounds()
+    {
+        double top = TopBar.TranslatePoint(new Point(0, TopBar.Bounds.Height), this)?.Y ?? 60;
+        double bottom = ComposerHost.TranslatePoint(default, this)?.Y ?? ClientSize.Height;
+        foreach (var item in new Control[] { InteractionHost, ScrollBottomSlot, Snackbar })
+            if (item.IsEffectivelyVisible && item.Opacity > 0 && item.TranslatePoint(default, this) is { } point)
+                bottom = Math.Min(bottom, point.Y);
+        return new Rect(0, top, ClientSize.Width, Math.Max(0, bottom - top));
+    }
+
+    internal bool HtmlOccluded => (ActiveOverlay != null && ActiveOverlay != _moreMenu) || ConversationSwitching;
+    internal bool HtmlMenuVisible => _moreMenu != null || _viewport?.ReadingOverlayVisible == true;
+    internal void HtmlExportFailed() => Notice(UiText.Get("Could not export HTML"));
+
+    internal void OpenHtmlMenu(Control anchor, Action? reload, string value) =>
+        _htmlActions.OpenMenu(anchor, reload, value);
+
+    internal Task CopyHtmlFileAsync(string value) => _htmlActions.CopyHtmlFileAsync(value);
+
     private void InitializeShellPresentation()
     {
         var settings = _runtime.Settings.Read().Element;
@@ -48,9 +68,12 @@ public partial class MainWindow
         ConfigureShellMotion();
         TitleCapsule.Initialize(TitleContent, TitleLabels, TitlePresentation, ConversationTitle, ConversationSubtitle);
         ConversationList.KeyDown += NavigateDrawer;
-        _topBarTransition = new TopBarTransition(Chat, TopBar);
-        Closed += (_, _) => _topBarTransition.Dispose();
+        var transition = new TopBarTransition(Chat, TopBar);
+        Closed += (_, _) => transition.Dispose();
         InitializeScrollPresentation();
+        _search = new(TopBar, MoreButton, ComposerHost, MessageScroll,
+            transition, _mounted, _viewport, _messageScrollMotion!, () => _path,
+            () => _windowClosed || _closingRuntime, () => ConversationSwitching, () => ReducedMotion);
         InitializeConversationCover();
         MessageScroll.ScrollChanged += (_, _) => TrackScrollBottom();
         InteractionHost.LiftChanged += PositionComposerLayers;

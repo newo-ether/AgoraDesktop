@@ -124,6 +124,7 @@ public sealed class TestApplication : Application
                 bool modelContextOnly = Environment.GetCommandLineArgs().Contains("--model-context");
                 if (modelContextOnly || Environment.GetCommandLineArgs().Length == 1)
                 {
+                    await ChatModelSelectionTests.VerifyOverlappingRequests();
                     await ModelContextTests.CheckModelContextAsync(desktop, 1280);
                     await ModelContextTests.CheckModelContextAsync(desktop, 480);
                     if (modelContextOnly)

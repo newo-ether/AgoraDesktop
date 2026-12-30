@@ -28,7 +28,15 @@ public partial class MainWindow
 
     private void InitializeComposer()
     {
-        InitializeLoopBackdrop();
+        _loopBackdrop.Attach(LoopGlyph, StopLoopGlyph, LoopStop);
+        _runtime.LoopChanged += _loopBackdrop.LoopChanged;
+        _runtime.AutomationFailed += _loopBackdrop.ShowAutomationFailure;
+        Closed += (_, _) =>
+        {
+            _runtime.LoopChanged -= _loopBackdrop.LoopChanged;
+            _runtime.AutomationFailed -= _loopBackdrop.ShowAutomationFailure;
+            _loopBackdrop.Close();
+        };
         ComposerHost.SizeChanged += (_, _) => PositionComposerLayers();
         ComposerAttachmentScroll.SizeChanged += (_, _) => PositionComposerLayers();
         QueueHost.SizeChanged += (_, _) => PositionComposerLayers();
@@ -211,7 +219,7 @@ public partial class MainWindow
     {
         string id = item.Id;
         var draft = ComposerHost.Session.Draft;
-        if (item.State == "selecting") { TryOpenMediaEditor(); return; }
+        if (item.State == "selecting") { _attachmentEditor.TryOpen(); return; }
         if (item is { Type: "file", State: "ready", Text: { } text }) { await OpenAttachmentViewerAsync([new("", item.FileName, "file", false, text)], 0, ""); return; }
         var items = new List<MessageAttachment>(); int index = -1;
         foreach (var attachment in draft.Attachments.Where(value => (!value.AsFile || value.Type == "image") && value.Type != "file" && value.State == "ready" && value.Path is not null))

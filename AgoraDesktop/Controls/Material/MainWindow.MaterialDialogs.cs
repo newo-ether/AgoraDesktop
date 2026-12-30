@@ -16,32 +16,10 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private MaterialPageDialog? _pageDialog;
+    private MaterialPageDialog? _pageDialog => _dialogs.Current;
 
-    private async Task<string?> OpenPageDialogAsync(MaterialPageDialog dialog, Control? initialFocus = null)
-    {
-        if (_pageDialog is not null) return null;
-        var restore = FocusManager?.GetFocusedElement();
-        _pageDialog = dialog;
-        UpdateOverlayInput();
-        dialog.ZIndex = 20;
-        Grid.SetRow(dialog, 1);
-        Shell.Children.Add(dialog);
-        dialog.Focus();
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (ReferenceEquals(_pageDialog, dialog)) (initialFocus ?? dialog.Footer.Children.FirstOrDefault() ?? dialog).Focus();
-        }, DispatcherPriority.Loaded);
-        try { return await dialog.Completion; }
-        finally
-        {
-            Shell.Children.Remove(dialog);
-            _pageDialog = null;
-            UpdateOverlayInput();
-            restore?.Focus();
-            Dispatcher.UIThread.Post(TryOpenMediaEditor, DispatcherPriority.Background);
-        }
-    }
+    private Task<string?> OpenPageDialogAsync(MaterialPageDialog dialog, Control? initialFocus = null) =>
+        _dialogs.OpenAsync(dialog, initialFocus);
 
     private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string action, string cancelText,
         Func<MaterialPageDialog, Control, Task<string?>>? present = null)
@@ -102,15 +80,15 @@ public partial class MainWindow
             cancel.Click += (_, _) => dialog.Dismiss();
             save.Click += async (_, _) =>
             {
-                if (_pageActionBusy) return;
-                _pageActionBusy = true; dialog.CanDismiss = false; save.IsEnabled = cancel.IsEnabled = false;
+                if (_dialogs.Submitting) return;
+                _dialogs.Submitting = true; dialog.CanDismiss = false; save.IsEnabled = cancel.IsEnabled = false;
                 try
                 {
                     await apply(selected);
                     dialog.CanDismiss = true; dialog.Dismiss("saved");
                 }
                 catch (Exception error) { Notice(error.Message); dialog.CanDismiss = true; save.IsEnabled = cancel.IsEnabled = true; }
-                finally { _pageActionBusy = false; }
+                finally { _dialogs.Submitting = false; }
             };
             dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save);
             var create = MaterialControls.DialogAction("Create", "CreateSystemPrompt");

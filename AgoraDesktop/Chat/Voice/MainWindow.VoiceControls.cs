@@ -9,6 +9,8 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using static AgoraDesktop.UiText;
 
+using static AgoraDesktop.MessageFields;
+
 namespace AgoraDesktop;
 
 public partial class MainWindow
@@ -32,7 +34,7 @@ public partial class MainWindow
         VoiceInput.Notice += Notice;
         VoiceInput.Submit += draft =>
         {
-            if (!_windowClosed && !_closingRuntime && draft.Model == _presentedModel && SendButton.IsEnabled && !ShouldStop)
+            if (!_windowClosed && !_closingRuntime && draft.Model == _models.Presented && SendButton.IsEnabled && !ShouldStop)
                 _ = SubmitComposerAsync(dictation: draft);
         };
         _speechReader = new(_runtime, _runtime, _voiceDevices);
@@ -128,7 +130,7 @@ public partial class MainWindow
         }
         if (VoiceInput.Recording)
         {
-            VoiceInput.FinishAndSend(_presentedModel);
+            VoiceInput.FinishAndSend(_models.Presented);
             return true;
         }
         if (sender != SendButton || !_voiceChatEntry) return false;
@@ -212,13 +214,13 @@ public partial class MainWindow
     private VoiceDraft? SnapshotVoiceDraft() =>
         string.IsNullOrWhiteSpace(DraftInput.Text) && !ComposerLocked && !QueueHost.HasItems
             ? new(ComposerHost.Session, ComposerHost.Session.Draft.Attachments.ToArray(),
-                ComposerHost.Session.Owner == "new-chat" ? ComposerHost.Session.Policy.Choice(ComposerHost.Session.Draft) : "", _presentedModel)
+                ComposerHost.Session.Owner == "new-chat" ? ComposerHost.Session.Policy.Choice(ComposerHost.Session.Draft) : "", _models.Presented)
             : null;
 
     private bool VoiceDraftMatches(VoiceCall call, VoiceDraft draft, CancellationToken token) =>
         !token.IsCancellationRequested && _voiceCall == call && !call.Muted && !_windowClosed && !_closingRuntime &&
-        ComposerHost.Session == draft.Editor && draft.Editor.Current && _presentedModel == draft.Model &&
-        !ConversationSwitching && !_selectingModel && !_loadingConversation && _configuration != null &&
+        ComposerHost.Session == draft.Editor && draft.Editor.Current && _models.Presented == draft.Model &&
+        !ConversationSwitching && !_models.Selecting && !_loadingConversation && _configuration != null &&
         !QueueHost.HasItems && string.IsNullOrWhiteSpace(DraftInput.Text) &&
         (ComposerHost.Session.Owner != "new-chat" || ComposerHost.Session.Policy.Choice(ComposerHost.Session.Draft) == draft.Pair) &&
         DraftAttachment.MatchesSelection(draft.Attachments, draft.Editor.Draft.Attachments);

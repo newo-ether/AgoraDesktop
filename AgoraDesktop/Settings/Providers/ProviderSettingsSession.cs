@@ -21,7 +21,17 @@ internal sealed class ProviderSettingsSession : IDisposable
         Models = new(models, sync, host);
         sync.AccountChanged += Catalog.AccountChanged;
         sync.ModelsSynced += Models.ModelsSynced;
-        sync.Start();
+    }
+
+    internal async Task RestoreAsync(Action refresh, ISettingsSurface surface)
+    {
+        Sync.Start();
+        try { await Sync.ReadAsync(() => { refresh(); return true; }); }
+        catch (Exception error)
+        {
+            if (!surface.Closing)
+                surface.Notice(UiText.Detail(UiText.Get("Could not restore the model"), error.GetType().Name));
+        }
     }
 
     public void Detach()

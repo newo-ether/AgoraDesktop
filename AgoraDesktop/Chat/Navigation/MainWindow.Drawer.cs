@@ -78,7 +78,7 @@ public partial class MainWindow
         ConversationList.SetViewport(Math.Max(0, DrawerScroll.Offset.Y - ConversationList.Bounds.Y), DrawerScroll.Viewport.Height);
         foreach (var row in ConversationList.Children.OfType<ConversationRow>())
             if (_catalog.Find(row.Tag as string) is { } conversation)
-                row.Update(conversation.Title, conversation.Id == (_agentParent ?? _conversationId),
+                row.Update(conversation.Title, conversation.Id == (_capsules.AgentParent ?? _conversationId),
                     _catalog.FamilyActive(conversation.Id), conversation.HasUnreadGeneration,
                     _runtime.ShellConfirmation.Pending?.ConversationId == conversation.Id ? UiText.Get("Approval") :
                     _runtime.Questions.Requests.Any(q => q.ConversationId == conversation.Id) ? UiText.Get("Ask User") : null);
@@ -127,9 +127,9 @@ public partial class MainWindow
                 async () => await ChangeConversationAsync(() => _runtime.ToggleChatPinAsync(conversation.Id, IsPinned(conversation))), enabled),
             new("GenerateConversationTitle", UiText.Get("Generate Title"), "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z",
                 async () => await GenerateDrawerTitleAsync(conversation.Id), enabled),
-            .. SyncMenuEntries(conversation, enabled, drawer: true),
+            .. PeerChats.SyncMenuEntries(conversation, enabled, drawer: true),
             new("RenameConversation", UiText.Get("Rename"), EditGeometry, async () => await RenameConversationAsync(conversation), enabled),
-            new("DeleteConversation", ChatDeleteLabel(conversation.Id), DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_catalog.Generating.Contains(conversation.Id), true)
+            new("DeleteConversation", PeerChats.ChatDeleteLabel(conversation.Id), DeleteGeometry, async () => await DeleteConversationAsync(conversation), enabled && !_catalog.Generating.Contains(conversation.Id), true)
         ]);
     }
 
@@ -166,7 +166,7 @@ public partial class MainWindow
 
     private async Task DeleteConversationAsync(StoredConversation conversation)
     {
-        if (await TryTrashSharedChatAsync(conversation.Id)) return;
+        if (await PeerChats.TryTrashSharedChatAsync(conversation.Id)) return;
         var dialog = new MaterialPageDialog(UiText.Get("Delete Chat?"), ReducedMotion);
         var body = new TextBlock { Text = UiText.Get("Are you sure you want to delete this conversation? This action cannot be undone."), FontSize = 13,
             LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily };
@@ -186,8 +186,8 @@ public partial class MainWindow
             confirm.Content = new MaterialCircularProgress(20, 3, ReducedMotion) { Foreground = confirm.Foreground };
             try
             {
-                if (IsSharedChat(conversation.Id)) throw new InvalidOperationException();
-                bool selected = (_agentParent ?? _conversationId) == conversation.Id;
+                if (PeerChats.IsSharedChat(conversation.Id)) throw new InvalidOperationException();
+                bool selected = (_capsules.AgentParent ?? _conversationId) == conversation.Id;
                 if (selected)
                 {
                     // Compose delete: beginTreeMutation(scrollToTarget = false) covers the selected
@@ -221,7 +221,7 @@ public partial class MainWindow
     {
         if (IsSubmitting(conversation.Id)) throw new InvalidOperationException(UiText.Get("A message is being submitted into this chat."));
         await _runtime.DeleteConversationTreeAsync(conversation);
-        if ((_agentParent ?? _conversationId) == conversation.Id) SelectConversation(null);
+        if ((_capsules.AgentParent ?? _conversationId) == conversation.Id) SelectConversation(null);
     }
 
     private CancellationTokenSource? _drawerHistoryStop;

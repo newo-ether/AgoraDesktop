@@ -7,6 +7,12 @@ namespace AgoraDesktop;
 
 public partial class MainWindow : IPeerHost
 {
+    private PeerConversationActions? _peerChats;
+    private PeerConversationActions PeerChats => _peerChats ??= new(Peers, this, ComposerHost,
+        () => _pageDialog, () => ComposerLocked, IsSubmitting, _runtime.TaskSource,
+        () => _capsules.AgentParent ?? _conversationId, () => SelectConversation(null),
+        () => ReloadAsync(), UpdateDrawerSyncLabels);
+    IPeerConversationActions IPeerHost.Conversations => PeerChats;
     private PeerWindowSession? _peers;
     private PeerWindowSession Peers => _peers ??= new(_runtime, this);
     internal Task PendingPeerSettingsActions => Peers.Actions.Pending;

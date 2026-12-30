@@ -1,3 +1,4 @@
+using Agora.Execution;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,39 +9,46 @@ using Avalonia.VisualTree;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class ThreadSearchPresenter(
+    Grid TopBar, Control MoreButton, ChatComposer ComposerHost, ScrollViewer MessageScroll,
+    TopBarTransition transition, MountedMessages mounted, MessageViewport viewport, MessageScrollController motion,
+    Func<ChatPath?> path, Func<bool> closed, Func<bool> switching, Func<bool> reduced)
 {
     private ThreadSearchSession? _threadSearch;
-    private TopBarTransition? _topBarTransition;
+    internal bool IsOpen => _threadSearch != null;
+    internal bool Filtering => _threadSearch?.Filtering == true;
+    internal string? Target => _threadSearch?.Active?.MessageId;
+    internal void Close() => _threadSearch?.Dispose();
 
-    private void OpenThreadSearch()
+    internal void Open()
     {
-        if (_path == null || _windowClosed || _closingRuntime || ConversationSwitching || _threadSearch != null) return;
-        _viewport.CancelPaging();
-        _threadSearch = new ThreadSearchSession(_path, NearestThreadMatch);
-        _threadSearch.Dismissed += DismissThreadSearch;
+        var selected = path();
+        if (selected == null || closed() || switching() || _threadSearch != null) return;
+        viewport.CancelPaging();
+        _threadSearch = new ThreadSearchSession(selected, NearestThreadMatch);
+        _threadSearch.Dismissed += Dismiss;
         _threadSearch.SelectionChanged += ThreadSelectionChanged;
         var search = _threadSearch.Bar;
-        foreach (var markdown in _mounted.Bodies.Values) markdown.HtmlSearchActive = true;
-        _topBarTransition!.Change(true, ReducedMotion, () =>
+        foreach (var markdown in mounted.Bodies.Values) markdown.HtmlSearchActive = true;
+        transition.Change(true, reduced(), () =>
         {
             Grid.SetColumnSpan(search, 3); TopBar.Children.Add(search);
             foreach (var child in TopBar.Children.Where(child => !ReferenceEquals(child, search))) child.IsVisible = false;
         });
     }
 
-    private void DismissThreadSearch()
+    internal void Dismiss()
     {
         if (_threadSearch is not { } session) return;
         var search = session.Bar;
         _threadSearch = null;
         session.Dispose();
-        _messageScrollMotion?.Release();
-        _viewport.RememberReadingAnchor();
-        _viewport.QueueMessageWindow();
-        foreach (var markdown in _mounted.Bodies.Values) markdown.HtmlSearchActive = false;
+        motion.Release();
+        viewport.RememberReadingAnchor();
+        viewport.QueueMessageWindow();
+        foreach (var markdown in mounted.Bodies.Values) markdown.HtmlSearchActive = false;
         PaintThreadMatches(null);
-        _topBarTransition!.Change(false, ReducedMotion, () =>
+        transition.Change(false, reduced(), () =>
         {
             TopBar.Children.Remove(search);
             foreach (var child in TopBar.Children) child.IsVisible = true;
@@ -48,11 +56,11 @@ public partial class MainWindow
         MoreButton.Focus();
     }
 
-    private void RefreshThreadSearch()
+    internal void Refresh()
     {
         if (_threadSearch == null) return;
-        _threadSearch.Refresh(_path);
-        if (_threadSearch != null) PaintThreadSearch();
+        _threadSearch.Refresh(path());
+        if (_threadSearch != null) Paint();
     }
 
     private int NearestThreadMatch(ThreadSearchResults results)
@@ -61,7 +69,7 @@ public partial class MainWindow
         double center = (top + bottom) / 2;
         double best = double.PositiveInfinity;
         int index = -1;
-        foreach (var id in _mounted.Rows.Keys)
+        foreach (var id in mounted.Rows.Keys)
         {
             int cursor = results.FirstIndex(id);
             foreach (var match in results.ForRow(id))
@@ -80,26 +88,26 @@ public partial class MainWindow
         }
         if (index >= 0) return index;
         // Logical distance remains meaningful across unloaded gaps and page boundaries.
-        var nearest = MessageColumn.Children.OfType<MessageEntrance>()
+        var nearest = viewport.VisibleRows
             .MinBy(row => Math.Abs((row.TranslatePoint(default, MessageScroll)?.Y ?? 0) + row.Bounds.Height / 2 - center));
         return nearest?.Tag is string rowId ? results.NearestRow(rowId) : 0;
     }
 
     private void ThreadSelectionChanged(TextSearchMatch? match, TimeSpan delay)
     {
-        if (_threadSearch == null || _closingRuntime || _windowClosed) return;
-        PaintThreadSearch();
+        if (_threadSearch == null || closed()) return;
+        Paint();
         if (match == null)
         {
-            if (_threadSearch?.Filtering == true) _viewport.CancelPaging();
-            _messageScrollMotion?.Release();
+            if (_threadSearch?.Filtering == true) viewport.CancelPaging();
+            motion.Release();
             return;
         }
-        bool Current() => ReferenceEquals(_threadSearch?.Active, match) && !ConversationSwitching && !_closingRuntime && !_windowClosed;
+        bool Current() => ReferenceEquals(_threadSearch?.Active, match) && !switching() && !closed();
         if (!Current()) return;
-        _viewport.SeekMatch(match.MessageId);
+        viewport.SeekMatch(match.MessageId);
         if (!Current()) return;
-        _messageScrollMotion?.SeekSearch(() =>
+        motion.SeekSearch(() =>
         {
             if (!Current()) return null;
             var measured = ThreadMatchBounds(match, true);
@@ -112,7 +120,7 @@ public partial class MainWindow
 
     private IEnumerable<(SearchableTextBlock Text, int Offset)> SearchTextParts(string rowId)
     {
-        if (!_mounted.Rows.TryGetValue(rowId, out var cached) || cached.Row.Id.StartsWith("compact_", StringComparison.Ordinal)) yield break;
+        if (!mounted.Rows.TryGetValue(rowId, out var cached) || cached.Row.Id.StartsWith("compact_", StringComparison.Ordinal)) yield break;
         if (cached.Row.Role == StoredMessageRole.User)
         {
             foreach (var text in cached.Control.GetVisualDescendants().OfType<SearchableTextBlock>().Where(text => text.Name == "SearchableUserBody"))
@@ -120,7 +128,7 @@ public partial class MainWindow
             yield break;
         }
         int offset = 0;
-        foreach (var pair in _mounted.Bodies.Where(pair => pair.Key.Row == rowId && cached.Control.IsVisualAncestorOf(pair.Value)).OrderBy(pair => pair.Key.Segment))
+        foreach (var pair in mounted.Bodies.Where(pair => pair.Key.Row == rowId && cached.Control.IsVisualAncestorOf(pair.Value)).OrderBy(pair => pair.Key.Segment))
         {
             foreach (var text in pair.Value.GetVisualDescendants().OfType<SearchableTextBlock>()) yield return (text, offset);
             offset += pair.Value.Source.Length;
@@ -140,23 +148,23 @@ public partial class MainWindow
                         bounds = bounds?.Union(translated) ?? translated;
                     }
         }
-        else if (_mounted.Rows.TryGetValue(match.MessageId, out var row) && row.Control.TranslatePoint(default, MessageScroll) is { } point)
+        else if (mounted.Rows.TryGetValue(match.MessageId, out var row) && row.Control.TranslatePoint(default, MessageScroll) is { } point)
             bounds = new Rect(point, row.Control.Bounds.Size);
         return bounds;
     }
 
-    private void PaintThreadSearch()
+    internal void Paint()
     {
         // Every Markdown block publication can reach this callback. Dismissal
         // restores the original inlines once, so idle frames have no work here.
-        if (_threadSearch != null && !_closingRuntime && !_windowClosed) PaintThreadMatches(_threadSearch);
+        if (_threadSearch != null && !closed()) PaintThreadMatches(_threadSearch);
     }
 
     private void PaintThreadMatches(ThreadSearchSession? search)
     {
         var selected = search?.Active;
         bool filtering = search?.Filtering == true;
-        foreach (var row in _mounted.Rows.Keys)
+        foreach (var row in mounted.Rows.Keys)
         {
             var active = selected?.MessageId == row ? selected.Key : null;
             var matches = search?.Matches(row) ?? [];

@@ -18,7 +18,7 @@ automation names, resource keys and persisted identifiers stable.
 | Chat history and thread search | `Chat/Messages/`, `Chat/Navigation/ThreadSearchSession.cs`, `Markdown/MarkdownView.cs` | `MessageEntrance`, `UserMessagePanel`, `AssistantActionRow`, `BranchSelector`, `MessageInfoGroup`, `SearchableTextBlock`. Let `MessageScrollController` own scrolling and `MessageLayout` own mounted rows. |
 | Composer, model and context | `Chat/Composer/`, `Chat/ContextUsageMenu.cs` | `ChatComposer`, `ComposerQueue`, `ComposerModelSlot`, `ComposerAttachmentTile`, `MaterialCircularProgress`, `ContextUsageMenu`. Bind the ring, title and menu to [one estimate](context-presentation.md). |
 | Tool choices, questions and voice | `Chat/Interactions/`, `Chat/Voice/`, `Controls/Voice/` | `ComposerToolsRow`, `InteractionCardPanel`, `InteractionPages`, `ChatDetailSheet`, `VoiceSpectrum`. Bind actions to the current question or call. |
-| Media preview | `Media/`, `Chat/Composer/MainWindow.AttachmentEditor.cs` | `AttachmentPreviewImage`, `AttachmentViewer`, `AttachmentVideoPlayer`. Preserve the editor beneath a preview. Release playback when the view closes. |
+| Media preview | `Media/`, `Chat/Composer/AttachmentEditor.cs` | `AttachmentPreviewImage`, `AttachmentViewer`, `AttachmentVideoPlayer`. Preserve the editor beneath a preview. Release playback when the view closes. |
 | Tasks | `Tasks/ScheduledTaskList.cs`, `TaskEditor.cs`, `TaskScheduleEditor.cs` in the same folder | Use the settings page stack, `MaterialPickers` and `MaterialModelChoice`. Keep unsaved scheduling choices in the editor draft. |
 
 Chat follows [desktop chat parity](desktop-parity.md). Settings follows the
@@ -174,3 +174,29 @@ for shared styles. Report physical-input and platform checks separately.
   independent sections to preserve selection, image loading and scrolling.
 - Use [MarkdownView](avalonia-long-traces.md) for streaming responses. Retain
   the same view for a row and segment and release its work on eviction.
+
+## Per-window feature lifetimes
+
+Separate each page presenter from MainWindow. Give it the controls it owns,
+the narrow operation it invokes and a current selection or lifetime check.
+A controller must not reach into a window to read arbitrary private state.
+Retire interaction drafts with their request, stop timers and subscriptions on
+close, preserve modal ordering, and recheck conversation identity after waits.
+Keep application operations in the runtime or command owner. View construction
+and animation remain local to the page. Avoid static mutable window state.
+The history, prompt, approval, settings, overlay and voice window tests must
+continue to observe the same controls, request ordering and navigation.
+
+| Interaction | Owner | What stays stable |
+| --- | --- | --- |
+| Task, goal and subagent controls | ConversationCapsules and LoopBackdrop | Session identity, progress, timer disposal and delayed click guards |
+| Approval, questions and text drafts | ConversationPrompts | Request identity across refresh, dismissal and attachment changes |
+| Tool details, citations and HTML | SegmentDetails, CitationPresenter and HtmlPreviewActions | Reading position, media callbacks, safe URL policy and clipboard ownership |
+| Selecting a model or editing tools | ChatModelSelection and SessionToolPanels | Only the active visit can apply an asynchronous result |
+| Search, attachments and conversation transfer | ThreadSearchPresenter, AttachmentEditor and ConversationTransfers | Reading anchor, editor return path and original conversation identity |
+| Context and message actions | PageMenus, PageDialogs, MessageDialogs and ManualCompaction | Focus, modal order and selected row revision |
+
+Use the [binding guide](interfaces.md#binding-a-new-operation) before introducing
+another callback. Verify at narrow and wide window sizes. Delay a response,
+switch away and reopen the same identity. An old result cannot modify the new
+visit. During streaming, update the selected detail in place.

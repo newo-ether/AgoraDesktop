@@ -13,6 +13,8 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 
+using static AgoraDesktop.MessageFields;
+
 namespace AgoraDesktop;
 
 public partial class MainWindow
@@ -48,11 +50,11 @@ public partial class MainWindow
             actions.Children.Add(regenerate);
             var fork = MessageButton("ForkFromHere", UiText.Get("Fork From Here"), ForkGeometry, iconSize: 18);
             fork.Tag = row.Id; fork.IsEnabled = MessageMutationAllowed(row);
-            fork.Click += async (_, e) => { e.Handled = true; await ForkConversationDialogAsync(row.Id); };
+            fork.Click += async (_, e) => { e.Handled = true; await _transfers.ForkAsync(_conversationId, row.Id); };
             actions.Children.Add(fork);
             var share = MessageButton("ShareRun", UiText.Get("Share"), ShareGeometry, iconSize: 16);
             share.Tag = row.Id; share.IsEnabled = MessageMutationAllowed(row);
-            share.Click += async (_, e) => { e.Handled = true; await ShareConversationDialogAsync(row.Id); };
+            share.Click += async (_, e) => { e.Handled = true; await _transfers.ShareAsync(_conversationId, row.Id); };
             actions.Children.Add(share);
             if (_voiceOutputAvailable && !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text")))
                 actions.Children.Add(ReadAloudButton(row));
@@ -63,7 +65,7 @@ public partial class MainWindow
                 e.Handled = true;
                 OpenMessageMenu(more, new[]
                 {
-                    new MaterialMenuItem("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
+                    new MaterialMenuItem("MessageInfo", UiText.Get("Info"), InfoGeometry, () => _messageDialogs.ShowMessageInfo(row)),
                     new MaterialMenuItem("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
                         async () => await DeleteMessageAsync(row, anchor), MessageMutationAllowed(row), true)
                 });
@@ -88,7 +90,7 @@ public partial class MainWindow
         var epoch = _selectionEpoch;
         try
         {
-            var edited = await EditMessageTextAsync(row);
+            var edited = await _messageDialogs.EditMessageTextAsync(row);
             if (edited is not null && CurrentPage(row.ConversationId, epoch))
                 await RunBranchReplacementAsync(row, edited, configuration);
         }
@@ -115,7 +117,7 @@ public partial class MainWindow
         bool Current() => CurrentPage(row.ConversationId, epoch);
         bool warnsConversation = path.Selected.FirstOrDefault()?.Id == row.Id;
         BranchRemovalConfirmation confirmation;
-        try { confirmation = await _presentation.ConfirmRemovalAsync(graph, IsSharedChat(row.ConversationId)); }
+        try { confirmation = await _presentation.ConfirmRemovalAsync(graph, PeerChats.IsSharedChat(row.ConversationId)); }
         catch (Exception error)
         {
             if (Current()) Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
@@ -123,9 +125,9 @@ public partial class MainWindow
         }
         if (!Current() || _pageDialog != null) return;
         var scope = confirmation.Pair;
-        bool SameScope() => scope == (IsSharedChat(row.ConversationId) ? ComposerHost.Session.Policy.Pair : null);
+        bool SameScope() => scope == (PeerChats.IsSharedChat(row.ConversationId) ? ComposerHost.Session.Policy.Pair : null);
         var dialog = new MaterialPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
-        var body = new TextBlock { Text = scope != null ? SharedBranchWarning() : warnsConversation
+        var body = new TextBlock { Text = scope != null ? PeerChats.SharedBranchWarning() : warnsConversation
             ? UiText.Get("Deleting this message will remove the entire conversation. This action cannot be undone.")
             : UiText.Get("This message and all follow-up replies will be permanently removed."),
             FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily };

@@ -17,10 +17,15 @@ using Agora.Storage;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 
+using static AgoraDesktop.MessageFields;
+
 namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private void DetailBackClick(object? sender, RoutedEventArgs e) { e.Handled = true; _segments.BackDetails(); }
+    internal void RefreshSegmentDetails(StoredMessage[] path) => _segments.RefreshSegmentDetails(path);
+
     private readonly MountedMessages _mounted = new();
     private const int FreshMountThreshold = 6;
 
@@ -90,13 +95,13 @@ public partial class MainWindow
             {
                 AllowHtmlPreview = row.Role == StoredMessageRole.Model,
                 HtmlImages = _viewport.Images.Bind(System.IO.Path.Combine(_runtime.Paths.Root, "media"), row),
-                HtmlSearchActive = _threadSearch is not null
+                HtmlSearchActive = _search.IsOpen
             });
-            view.Rendered += PaintThreadSearch;
+            view.Rendered += _search.Paint;
         }
         if (row.Role == StoredMessageRole.Model) BindMarkdownMedia(view, row, "answer", sourceOffset);
         bool active = row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped);
-        view.SetCitations(CitationSegments.Read(row.Payload.Element).ToArray(), sourceOffset, OpenSources,
+        view.SetCitations(CitationSegments.Read(row.Payload.Element).ToArray(), sourceOffset, _citations.OpenSources,
             active && row.Payload.Json.Contains("deepSeekEndpoint", StringComparison.Ordinal));
         view.Update(answer, streaming);
         return view;
@@ -150,7 +155,7 @@ public partial class MainWindow
             }
         }
         UpdateChatTitle();
-        RefreshLoopBackdrop();
+        _loopBackdrop.Refresh();
         RealizeMessageRows(rows, pageAnchor, viewportOnly: false);
     }
 
@@ -158,7 +163,7 @@ public partial class MainWindow
     {
         var indices = _viewport.UpdateIndices(pageAnchor, viewportOnly);
         if (indices == null) return;
-        _mounted.Retain(rows, indices, _viewport.Layout, PaintThreadSearch);
+        _mounted.Retain(rows, indices, _viewport.Layout, _search.Paint);
         var newestUser = rows.LastOrDefault(row => row.Role == StoredMessageRole.User);
         bool generating = _graph?.Runs.Any(run => run.IsLive) == true;
         bool sent = _composerSends.IsEntering(_conversationId);
@@ -218,7 +223,7 @@ public partial class MainWindow
         ApplyContextRollout();
         if (viewportOnly)
         {
-            if (_threadSearch != null) PaintThreadSearch();
+            if (_search.IsOpen) _search.Paint();
             return;
         }
         _viewport.RestorePageAnchor(pageAnchor);
@@ -239,29 +244,10 @@ public partial class MainWindow
             edit.IsEnabled = MessageCommandsEnabled(row);
     }
 
-    private MaterialMoreMenu? _moreMenu;
+    private MaterialMoreMenu? _moreMenu => _menus.Current;
 
-    private void OpenMessageMenu(Control anchor, IEnumerable<MaterialMenuItem> entries, bool above = false, Action? onClosed = null, Point? at = null)
-    {
-        if (_moreMenu is not null || (_pageDialog is not null && !_pageDialog.IsVisualAncestorOf(anchor))) return;
-        var restore = FocusManager?.GetFocusedElement();
-        MaterialMoreMenu? menu = null;
-        menu = new MaterialMoreMenu(anchor, entries, ReducedMotion, action =>
-        {
-            if (_moreMenu is not { } current || !ReferenceEquals(current, menu)) return;
-            Shell.Children.Remove(current); _moreMenu = null;
-            UpdateOverlayInput();
-            if (anchor.IsAttachedToVisualTree()) anchor.Focus(); else restore?.Focus();
-            onClosed?.Invoke();
-            action?.Invoke();
-        }, above, point: at);
-        _moreMenu = menu; menu.ZIndex = 30;
-        UpdateOverlayInput();
-        Grid.SetRow(menu, 1);
-        menu.Focusable = true;
-        Shell.Children.Add(menu);
-        menu.Focus();
-    }
+    private void OpenMessageMenu(Control anchor, IEnumerable<MaterialMenuItem> entries, bool above = false,
+        Action? onClosed = null, Point? at = null) => _menus.Open(anchor, entries, above, onClosed, at);
 
     private MaterialMenuItem[] UserMenuEntries(StoredMessage row) =>
     [
@@ -271,7 +257,7 @@ public partial class MainWindow
         new("SelectMessageText", UiText.Get("Select Text"), RoundedIcons.SelectAll,
             () => ShowSelectableText(StringValue(row.Payload.Element, "text")),
             !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
-        new("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
+        new("MessageInfo", UiText.Get("Info"), InfoGeometry, () => _messageDialogs.ShowMessageInfo(row)),
         new("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
             async () => await DeleteMessageAsync(row, row), MessageMutationAllowed(row), true)
     ];
@@ -282,73 +268,5 @@ public partial class MainWindow
         var body = Body(text);
         body.FontSize = 14;
         DetailContent.Children.Add(body);
-    }
-
-    private async void ShowMessageInfo(StoredMessage row)
-    {
-        var dialog = new MaterialPageDialog(UiText.Get("Message Info"), ReducedMotion);
-        var lines = new StackPanel { Name = "MessageInfoList", Spacing = 8 };
-        void Line(string text)
-        {
-            var line = new SelectableTextBlock { Text = text, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
-            line.Bind(ForegroundProperty, this.GetResourceObservable("Muted")); lines.Children.Add(line);
-        }
-        Line(UiText.Format("Time: %1$s", DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
-        if (row.Role == StoredMessageRole.Model)
-        {
-            var usage = ProviderTokenUsage.FromPersisted(row.Payload.Element);
-            static long? NonNegative(long value) => value >= 0 ? value : null;
-            long? input = null, output = null, cached = usage?.CachedInputTokenCount;
-            double? speed = null;
-            if (usage != null)
-            {
-                long? derivedInput = cached.HasValue && usage.UncachedInputTokenCount is { } uncached
-                    ? ProviderTokenUsage.AddCounts(cached.Value, uncached)
-                    : usage.OutputTokenCount is { } reported ? NonNegative(usage.TotalTokenCount - reported) : null;
-                input = usage.InputTokenCount ?? derivedInput;
-                output = usage.OutputTokenCount ?? (input is { } count ? NonNegative(usage.TotalTokenCount - count) : null);
-                if (usage.GenerationDurationMs is { } duration && duration > 0 && output is { } tokens && tokens > 0)
-                    speed = tokens * 1000.0 / duration;
-            }
-            string inputText = input is not { } inputValue ? "\u2014"
-                : cached is { } cachedValue ? UiText.Format("%1$d tokens (%2$d cached)", inputValue, cachedValue)
-                : UiText.Format("%1$d tokens", inputValue);
-            string outputText = output is { } outputValue ? UiText.Format("%1$d tokens", outputValue) : "\u2014";
-            Line(UiText.Format("Model: %1$s", (string.IsNullOrEmpty(row.ModelName) ? UiText.Get("Unknown") : _runtime.ReadModelNames().Label(row.ModelName))));
-            Line(UiText.Format("Input: %1$s", inputText));
-            Line(UiText.Format("Output: %1$s", outputText));
-            Line(UiText.Format("Average generation speed: %1$s", (speed is { } rate && double.IsFinite(rate)
-                ? UiText.Format("~%1$s token/s", rate.ToString("F1", CultureInfo.CurrentCulture)) : "\u2014")));
-        }
-        dialog.Section.Children.Add(lines);
-        var close = MaterialControls.DialogAction("Close", "CloseMessageInfo");
-        close.Click += (_, _) => dialog.Dismiss();
-        dialog.Footer.Children.Add(close); dialog.Section.Children.Add(dialog.Footer);
-        await OpenPageDialogAsync(dialog, close);
-    }
-
-    private async Task<string?> EditMessageTextAsync(StoredMessage row)
-    {
-        var dialog = new MaterialPageDialog(UiText.Get("Edit"), ReducedMotion);
-        var input = new MaterialTextField { Name = "MessageEditText", Text = StringValue(row.Payload.Element, "text"),
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-            VerticalContentAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            MinLines = 6, MaxLines = 6, MinHeight = 120, MaxHeight = Math.Max(120, ClientSize.Height * .4),
-            FontSize = 16, LineHeight = 25 };
-        AutomationProperties.SetName(input, UiText.Get("Edit"));
-        dialog.Section.Children.Add(input);
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelMessageEdit");
-        var save = MaterialControls.DialogAction("Save", "SaveMessageEdit");
-        void Validate() => save.IsEnabled = !string.IsNullOrWhiteSpace(input.Text);
-        void Save() { if (save.IsEnabled) dialog.Dismiss(input.Text); }
-        input.TextChanging += (_, _) => Validate(); Validate();
-        input.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (e.Key == Key.Enter && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
-            { Save(); e.Handled = true; }
-        }, RoutingStrategies.Tunnel);
-        cancel.Click += (_, _) => dialog.Dismiss(); save.Click += (_, _) => Save();
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save); dialog.Section.Children.Add(dialog.Footer);
-        return await OpenPageDialogAsync(dialog, input);
     }
 }
