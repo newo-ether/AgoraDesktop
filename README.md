@@ -5,7 +5,9 @@
 
 **Continue a chat between your desktop and Android. Give one AI agent shell access to multiple machines.**
 
-[**Download for Windows and Linux**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Choose a package](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora) · [Support Agora](https://afdian.com/a/newoether)
+[**Download for Windows and Linux**](https://github.com/newo-ether/AgoraDesktop/releases/latest) · [Choose a package](#getting-started) · [Cross-device sync](#cross-device-sync) · [Multi-device shell access](#multi-device-shell-access) · [Build from source](#build-from-source) · [Agora for Android](https://github.com/newo-ether/Agora)
+
+[![Support Agora Desktop on Afdian](https://img.shields.io/badge/Support_Agora_Desktop-Afdian-7651D4?style=for-the-badge)](https://afdian.com/a/newoether)
 
 </div>
 
@@ -208,7 +210,7 @@ The Windows credential integration test is opt-in. Set `AGORA_TEST_WINDOWS_VAULT
 
 ## Support
 
-If Agora Desktop helps you, you can support its development on [Afdian](https://afdian.com/a/newoether).
+**[Support Agora Desktop on Afdian](https://afdian.com/a/newoether)** to help fund development for Windows and Linux.
 
 ## License
 
