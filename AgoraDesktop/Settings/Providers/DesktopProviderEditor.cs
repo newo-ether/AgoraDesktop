@@ -260,9 +260,7 @@ internal sealed class DesktopProviderEditor : IProviderEditor
         fields.Children.Add(new MaterialOutlinedField(UiText.Format("%1$s API Key", KeyDisplayName()), keyGrid, floating: true));
         dialog.Section.Children.Add(fields);
         dialog.Footer.MinHeight = 48;
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderKey");
         var confirm = MaterialControls.DialogAction(isEdit ? "Save" : "Add", "ConfirmProviderKey");
-        cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(nameBox.Text) || string.IsNullOrWhiteSpace(keyBox.Text)) return;
@@ -270,7 +268,7 @@ internal sealed class DesktopProviderEditor : IProviderEditor
             connectionEdit.ChangeKey(existing?.Id, nameBox.Text.Trim(), keyBox.Text.Trim());
             dialog.Dismiss("saved");
         };
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
+        dialog.AddActions("CancelProviderKey", confirm);
         value = null;
         try
         {
@@ -286,17 +284,15 @@ internal sealed class DesktopProviderEditor : IProviderEditor
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
         dialog.Section.Children.Add(text);
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderKeyDelete");
         var confirm = MaterialControls.DialogAction("Delete", "ConfirmProviderKeyDelete");
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
-        cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) =>
         {
             if (detached || !surface.IsCurrent(Page) || !confirm.IsLoaded) return;
             connectionEdit.Remove(key.Id);
             dialog.Dismiss("deleted");
         };
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
+        var cancel = dialog.AddActions("CancelProviderKeyDelete", confirm);
         if (!detached && await surface.ShowAsync(dialog, cancel) == "deleted" && !detached) RenderKeys();
     }
 

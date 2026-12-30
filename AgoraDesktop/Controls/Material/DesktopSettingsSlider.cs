@@ -2,7 +2,6 @@ using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -64,9 +63,7 @@ internal sealed class DesktopSettingsSlider : Border
             if (!pending) return;
             pending = false; commit(Input.Value);
         }
-        Input.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Finish(), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        Input.KeyUp += (_, _) => Finish();
-        Input.LostFocus += (_, _) => Finish();
+        Input.BindCommit(Finish);
         var body = new StackPanel(); body.Children.Add(header); body.Children.Add(summary); body.Children.Add(Input);
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("24,16,*") };
         layout.Children.Add(icon); Grid.SetColumn(body, 2); layout.Children.Add(body); Child = layout;

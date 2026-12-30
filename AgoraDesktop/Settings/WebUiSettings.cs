@@ -121,14 +121,10 @@ internal sealed class WebUiSettings(WebUiService service, ISettingsSurface surfa
             {
                 if (!Current()) return;
                 var dialog = new MaterialPageDialog(Get(title), surface.ReducedMotion);
-                var cancel = MaterialControls.DialogAction("Cancel", "CancelWebUiRegenerate");
                 var confirm = MaterialControls.DialogAction("Regenerate", "ConfirmWebUiRegenerate");
-                cancel.Click += (_, _) => dialog.Dismiss();
                 confirm.Click += (_, _) => dialog.Dismiss("ok");
                 dialog.Section.Children.Add(WebUiDescription(message));
-                dialog.Footer.Children.Add(cancel);
-                dialog.Footer.Children.Add(confirm);
-                dialog.Section.Children.Add(dialog.Footer);
+                var cancel = dialog.AddActions("CancelWebUiRegenerate", confirm);
                 if (await surface.ShowAsync(dialog, cancel) == "ok") await Change(service.RegenerateCertificateAsync);
             }));
             if (service.Fingerprint is null) _ = ShowFingerprintAsync();
@@ -160,9 +156,7 @@ internal sealed class WebUiSettings(WebUiService service, ISettingsSurface surfa
         second.Margin = new Thickness(0, 8, 0, 0);
         var length = WebUiDescription(Get("Use at least %1$d characters.").Replace("%1$d", "8"), true);
         var mismatch = WebUiDescription("The passwords do not match.", true);
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelWebUiPassword");
         var save = MaterialControls.DialogAction("Save", "SaveWebUiPassword");
-        cancel.Click += (_, _) => dialog.Dismiss();
         save.Click += (_, _) => dialog.Dismiss("save");
         void Validate()
         {
@@ -176,10 +170,8 @@ internal sealed class WebUiSettings(WebUiService service, ISettingsSurface surfa
         password.TextChanged += (_, _) => Validate();
         repeat.TextChanged += (_, _) => Validate();
         Validate();
-        dialog.Footer.Children.Add(cancel);
-        dialog.Footer.Children.Add(save);
         dialog.Section.Children.Add(new StackPanel { Spacing = 4, Children = { first, length, second, mismatch } });
-        dialog.Section.Children.Add(dialog.Footer);
+        dialog.AddActions("CancelWebUiPassword", save);
         return await surface.ShowAsync(dialog, password) == "save" ? password.Text : null;
     }
 }

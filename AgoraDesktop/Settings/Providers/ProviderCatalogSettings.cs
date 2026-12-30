@@ -304,10 +304,8 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         var text = new TextBlock { Text = warning,
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelProviderDelete");
         var confirm = MaterialControls.DialogAction(builtIn ? "Remove" : "Delete", "ConfirmProviderDelete");
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
-        cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += async (_, _) =>
         {
             if (!confirm.IsEnabled || !confirm.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
@@ -329,7 +327,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
             }
         };
         dialog.Section.Children.Add(text);
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
+        var cancel = dialog.AddActions("CancelProviderDelete", confirm);
         if (await host.ShowAsync(dialog, cancel) == "deleted" && host.IsCurrent(page)) RenderProvidersSettings();
     }
 }

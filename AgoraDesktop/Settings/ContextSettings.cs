@@ -109,10 +109,9 @@ internal sealed class ContextSettings(IContextSettings settings, IToolSettingsHo
             options.Children.Add(choice);
         }
         Add(null); foreach (string id in models.Order(StringComparer.Ordinal)) Add(id);
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelCompactSettingModel"); cancel.Click += (_, _) => dialog.Dismiss();
         dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, surface.ClientHeight - 240),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        dialog.Footer.Children.Add(cancel); dialog.Section.Children.Add(dialog.Footer);
+        dialog.AddActions("CancelCompactSettingModel");
         await surface.ShowAsync(dialog, dialog);
     }
 }

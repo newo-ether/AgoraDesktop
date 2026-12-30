@@ -6,7 +6,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Fields = AgoraDesktop.MaterialFields;
@@ -111,9 +110,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
             try { preferences.Limit.Save(ref saved, next); surface.ToolsChanged(); }
             catch (Exception error) { input.Value = saved; surface.Notice(error.Message); }
         }
-        input.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Commit(), Avalonia.Interactivity.RoutingStrategies.Bubble, true);
-        input.KeyUp += (_, _) => Commit();
-        input.LostFocus += (_, _) => Commit();
+        input.BindCommit(Commit);
         return Fields.Row("WebSearchLimitField", RoundedIcons.Tune, "Max Results",
             new StackPanel { Children = { label, input } }, 4);
     }
@@ -167,15 +164,12 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
             item.Click += (_, _) => dialog.Dismiss(provider);
             options.Children.Add(item);
         }
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelWebProvider");
-        cancel.Click += (_, _) => dialog.Dismiss();
         var scroll = new ScrollViewer { Content = options, MaxHeight = Math.Clamp(surface.ClientHeight - 240, 112, 480),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         SmoothScroll.Attach(scroll, () => surface.ReducedMotion);
         OverlayScrollBar.Attach(scroll, () => surface.ReducedMotion);
         dialog.Section.Children.Add(scroll);
-        dialog.Footer.Children.Add(cancel);
-        dialog.Section.Children.Add(dialog.Footer);
+        var cancel = dialog.AddActions("CancelWebProvider");
         var selected = await surface.ShowAsync(dialog, cancel);
         if (selected == null || !surface.IsCurrent(page) || current != settings.WebSearchProvider) return;
         try { preferences.Provider.Save(previous, selected); Render(); surface.ToolsChanged(); }

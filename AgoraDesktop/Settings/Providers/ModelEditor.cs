@@ -268,8 +268,6 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         dialog.Section.Children.Add(visibility);
         dialog.Section.Children.Add(context.View);
         dialog.Section.Children.Add(error);
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelRenameModel");
-        cancel.Click += (_, _) => dialog.Dismiss();
         var save = MaterialControls.DialogAction("Save", "ConfirmRenameModel");
         context.Input.TextChanging += (_, _) =>
         {
@@ -285,9 +283,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
             await edits.SaveAsync(page, dialog, () => catalog.SetModelAlias(reference, nextAlias, visible, change),
                 "saved", failure => ShowProviderDialogError(error, failure));
         };
-        dialog.Footer.Children.Add(cancel);
-        dialog.Footer.Children.Add(save);
-        dialog.Section.Children.Add(dialog.Footer);
+        dialog.AddActions("CancelRenameModel", save);
         var outcome = await host.ShowAsync(dialog, dialog);
         if (host.IsCurrent(page) && (outcome == "saved" || error.IsVisible)) refresh();
     }
@@ -299,10 +295,8 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         var text = new TextBlock { Text = UiText.Get("Remove %1$s from custom models?").Replace("%1$s", label),
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
         text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("OnSurface"));
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelModelRemove");
         var confirm = MaterialControls.DialogAction("Delete", "ConfirmModelRemove");
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
-        cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += async (_, _) =>
         {
             if (!confirm.IsLoaded || !dialog.Section.IsHitTestVisible || !host.IsCurrent(page)) return;
@@ -310,7 +304,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
                 "removed", failure => text.Text = UiText.Get(failure.Message), original.Prefixed);
         };
         dialog.Section.Children.Add(text);
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
+        var cancel = dialog.AddActions("CancelModelRemove", confirm);
         await host.ShowAsync(dialog, cancel);
         if (host.IsCurrent(page)) refresh();
     }

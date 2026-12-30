@@ -16,13 +16,11 @@ internal sealed record SettingsConfirmation(MaterialPageDialog Dialog, Control F
         var dialog = new MaterialPageDialog(title, reduced);
         var message = new TextBlock { Text = body, FontSize = 13, LineHeight = 19, LetterSpacing = .25, TextWrapping = TextWrapping.Wrap };
         message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("Muted"));
-        var cancel = MaterialControls.DialogAction(cancelText, "CancelMcp" + confirmText);
         var confirm = MaterialControls.DialogAction(confirmText, "ConfirmMcp" + confirmText);
         confirm.Bind(Button.ForegroundProperty, confirm.GetResourceObservable("Error"));
-        cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += (_, _) => dialog.Dismiss("yes");
-        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm);
-        dialog.Section.Children.Add(message); dialog.Section.Children.Add(dialog.Footer);
+        dialog.Section.Children.Add(message);
+        var cancel = dialog.AddActions("CancelMcp" + confirmText, confirm, cancelText);
         return new(dialog, cancel, "yes");
     }
 
@@ -31,14 +29,10 @@ internal sealed record SettingsConfirmation(MaterialPageDialog Dialog, Control F
     {
         var dialog = new MaterialPageDialog(UiText.Get(title), reduced);
         dialog.Section.Children.Add(new TextBlock { Text = message, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap });
-        var cancel = MaterialControls.DialogAction(UiText.Get(cancelText), "Cancel" + name);
         var accept = MaterialControls.DialogAction(UiText.Get(action), "Confirm" + name);
         accept.Bind(Button.ForegroundProperty, accept.GetResourceObservable("Error"));
-        cancel.Click += (_, _) => dialog.Dismiss();
         accept.Click += (_, _) => dialog.Dismiss("confirm");
-        dialog.Footer.Children.Add(cancel);
-        dialog.Footer.Children.Add(accept);
-        dialog.Section.Children.Add(dialog.Footer);
+        var cancel = dialog.AddActions("Cancel" + name, accept, UiText.Get(cancelText));
         return new(dialog, cancel, "confirm");
     }
 }

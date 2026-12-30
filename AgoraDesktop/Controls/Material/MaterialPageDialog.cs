@@ -64,6 +64,17 @@ public class MaterialPageDialog : Grid
         Surface.MaxHeight = Math.Max(0, Bounds.Height - 48);
     }
 
+    // Mount after the dialog content. The caller owns primary validation and acceptance.
+    internal Button AddActions(string cancelName, Button? primary = null, string cancelText = "Cancel")
+    {
+        var cancel = MaterialControls.DialogAction(cancelText, cancelName);
+        cancel.Click += (_, _) => Dismiss();
+        Footer.Children.Add(cancel);
+        if (primary != null) Footer.Children.Add(primary);
+        Section.Children.Add(Footer);
+        return cancel;
+    }
+
     public void Dismiss(string? result = null)
     {
         if (IsClosing || !CanDismiss) return;

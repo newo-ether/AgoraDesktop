@@ -2,8 +2,6 @@ using System;
 using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using static AgoraDesktop.UiText;
@@ -59,9 +57,7 @@ internal sealed class ConversationSearchSettings(ConversationSearchPreferences p
         }
         Feedback();
         slider.ValueChanged += (_, _) => Feedback();
-        slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Commit(), RoutingStrategies.Bubble, handledEventsToo: true);
-        slider.KeyUp += (_, _) => Commit();
-        slider.LostFocus += (_, _) => Commit();
+        slider.BindCommit(Commit);
         return MaterialFields.FieldGroup(key + "Row", CompareTextPath, new StackPanel
             { Children = { MaterialFields.FieldHeading(title), label, slider } });
     }

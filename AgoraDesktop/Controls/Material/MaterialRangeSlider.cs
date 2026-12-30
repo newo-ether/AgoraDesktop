@@ -77,6 +77,16 @@ public sealed class MaterialRangeSlider : Slider
         });
     }
 
+    // The input layer handles pointer release after applying the final value.
+    // Callers decide whether a changed value still needs committing.
+    internal void BindCommit(Action commit)
+    {
+        AddHandler(PointerReleasedEvent, (_, _) => commit(), Avalonia.Interactivity.RoutingStrategies.Bubble,
+            handledEventsToo: true);
+        KeyUp += (_, _) => commit();
+        LostFocus += (_, _) => commit();
+    }
+
     private sealed class RangePaint : Control
     {
         private readonly Slider owner;

@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop.UiTests;
@@ -64,6 +65,7 @@ internal sealed partial class WindowTests
             {
                 var test = new WindowTests(host, provider);
                 await test.ContextLabelAsync("125K");
+                await CheckSharedControlsAsync();
                 await test.ModelEditorsAsync(runtime, narrow);
                 await test.ContextLabelAsync("77K");
                 await test.SwitchContextAsync(runtime, Custom);
@@ -91,6 +93,35 @@ internal sealed partial class WindowTests
             finally { host.Close(); }
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task CheckSharedControlsAsync()
+    {
+        var dialog = new MaterialPageDialog("Test", reduced: true);
+        var save = MaterialControls.DialogAction("Save", "TestSave");
+        var cancel = dialog.AddActions("TestCancel", save);
+        Check(dialog.Section.Children.Last() == dialog.Footer &&
+            dialog.Footer.Children.SequenceEqual(new Control[] { cancel, save }) &&
+            cancel.Name == "TestCancel" && AutomationProperties.GetName(cancel) == UiText.Get("Cancel") &&
+            !cancel.IsDefault && !save.IsDefault, "dialog keeps localized Cancel first without implicit acceptance");
+        dialog.CanDismiss = false;
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!dialog.Completion.IsCompleted, "busy dialog ignores Cancel");
+        dialog.CanDismiss = true;
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(await dialog.Completion.WaitAsync(TimeSpan.FromSeconds(2)) == null, "Cancel returns no selection");
+
+        var commits = new List<double>();
+        var slider = new DesktopSettingsSlider("TestSlider", "Context Window", null, RoundedIcons.Memory,
+            0, 5, 0, true, true, value => value.ToString(), commits.Add).Input;
+        slider.Value = 1;
+        slider.Value = 2;
+        Check(commits.Count == 0, "slider changes provide feedback before commitment");
+        slider.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Right });
+        slider.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
+        slider.Value = 3;
+        slider.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
+        Check(commits.SequenceEqual(new double[] { 2, 3 }), "keyboard release and focus loss commit each change once");
     }
 
     private Task ContextLabelAsync(string budget) => UntilAsync(
