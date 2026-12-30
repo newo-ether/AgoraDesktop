@@ -1,6 +1,23 @@
 # AgoraDesktop Development Contract
 
-Status: initial scope approved on 2026-10-15; active delivery goal amended at 23:38.
+Current implementation, 2026-12-30. The milestone sections below record
+prior delivery decisions. Use the current ownership and acceptance contracts
+when a milestone describes an earlier shell.
+
+## Current application boundaries
+
+- [Chat, presentation and remote controls](desktop-parity.md#chat-ownership-and-submission)
+  covers selection lifetimes, durable queue handoff and native context projection.
+  The window composes feature controllers and owns their navigation lifetime.
+- [Settings](desktop-settings.md) identifies the state, editor and commit boundary
+  for each setting. Resolve provider credentials off the UI thread and outside the
+  automation gate. Recheck the selected configuration before a request or commit.
+- [Packaging](linux-desktop.md#platform-source-selection) separates Windows
+  and Linux implementations from their shared development build.
+- Run [the baseline](verify-baseline.ps1) with the intended Android source tree.
+  [Architecture limits](Architecture/limits.tsv) apply across all partial files.
+  Review field writes, selection lifetimes and public callers before tightening
+  a limit.
 
 ## Windows and Linux
 
@@ -191,8 +208,8 @@ remotes, push, publication, or deployment.
 
 - `Program` configures Avalonia platform detection and the desktop lifetime.
 - `App` loads the application theme and creates its single main window.
-- `MainWindow` owns only the empty window; it contains no conversation state,
-  sample data, message rendering, service layer, or runtime implementation.
+- At the shell milestone, the main window was empty. The current window owns
+  presentation and routes feature actions. The runtime owns execution and persistence.
 
 Do not introduce runtime architecture or new product behavior without a concrete
 approved phase. Keep future runtime ownership outside presentation types.

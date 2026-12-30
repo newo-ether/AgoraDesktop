@@ -45,6 +45,43 @@ separately. On shutdown, reject new work, cancel callers and drain the work
 before releasing the runtime. `ComposerQueueWatch` observes one conversation
 at a time and disconnects on navigation.
 
+### Native Remote handoff
+
+Use a verified Filo source, session, selected path and current grant. Capture the
+visible manual queue before the graph read. While the mailbox is moving an item
+into a run, keep its preview until that exact run is durable. A claimed item is
+locked. Restore a pending item after failed admission. An idle page must never
+lose both a submitted input and its queued preview.
+
+Only advertise `removable` for an individually removable manual item. The
+`queue-remove` command carries one session ID and one canonical queue ID.
+Recheck admission in the mailbox. Reject duplicates, a different owner and
+already claimed items. A failed removal cannot cancel the run or another item
+with identical text. Keep queued attachments and edits with their own draft.
+
+Project response actions at the same message positions as the native chat,
+including stopped responses. Keep the row visible when a later turn is busy
+and require a current grant before dispatch. Regeneration and sibling changes
+bind the selected message and revision. Loading model choices temporarily
+disables the tool menu so its entries never capture a half-loaded configuration.
+Only the current load may unlock it, including empty choices and failed loads.
+
+Reserve a head request number before reading the graph. The selected path and
+streaming patch feed both the display and the native context estimator. A
+history cursor cannot publish a meter. In the same scope, reuse a sample for
+up to 500 ms during streaming or 30 seconds at rest. Separate run, pass,
+selection, compact state and content, model, settings and idle data changes.
+Coalesce duplicates, bound the cache to 32 chats and run at most two estimates
+at once. Reject a late sample. A displayed compact marker retains the complete
+timeline, while its detail is fetched separately for the matching revision.
+
+Use `ReadChatHeader` for existence and `ReadChatMessage` for a known visible
+conversation and one message. Both rows come from one read transaction. Missing
+or hidden conversations and a missing message have distinct results. Answer
+media still requires the active pair, binding, grant, local ownership and
+offered occurrence. Use the full graph for branch selection, ancestry,
+admission checks and context calculations.
+
 ## Native rendering
 
 The existing turn pager bounds history. Within a page of more than 12 rows the

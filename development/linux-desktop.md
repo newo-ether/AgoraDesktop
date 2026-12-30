@@ -79,6 +79,17 @@ To include an offline Filo installer, supply `--filo-dir` with the official bina
 
 ## Platform boundary
 
+### Platform source selection
+
+Check both `AgoraPackagePlatform` values in separate artifact directories.
+Verify the application, execution and storage assemblies against their portable
+PDBs. Each platform directory contributes its own source documents and types.
+Windows selects WebView2, System.Speech, NAudio.WinMM and ProtectedData. Check
+that Linux excludes these references. NuGet dependencies can still carry
+multiple runtime identifiers in the intermediate directory. Inspect the actual
+RID package and run native host tests before claiming installer or service
+coverage.
+
 Keep platform selection in the factories. The development build compiles both families, so tests can detect drift. Packagers set `AgoraPackagePlatform` to `Linux` or `Windows`. [Directory.Build.targets](../Directory.Build.targets) removes the other family's source and the project files select the matching libraries and resources.
 
 - [DesktopPlatform](../AgoraDesktop/Platform/) owns frame controls, tray, notifications, setup, audio, camera and HTML hosts. The Avalonia chat UI and commands are shared.
