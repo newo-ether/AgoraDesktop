@@ -86,7 +86,9 @@ internal sealed class ProviderBindings
             if (!slot.External) slots[model] = default;
     }
 
-    internal Func<bool> PrepareRefresh(ProviderCatalogSnapshot catalog, string? activeProvider, string? activeModel,
+    internal delegate bool PreparedRefresh(Func<bool>? commit = null);
+
+    internal PreparedRefresh PrepareRefresh(ProviderCatalogSnapshot catalog, string? activeProvider, string? activeModel,
         object publicationGate)
     {
         Dictionary<string, Slot> observed;
@@ -116,10 +118,11 @@ internal sealed class ProviderBindings
         if (active != null) next[active.Model] = new(activeProvider, null, active);
         // Recheck under the same publication gate. A new automation binding
         // or account login cannot be overwritten by a delayed keyring lookup.
-        return () =>
+        return commit =>
         {
             if (!catalog.AccountsCurrent || observed.Count != slots.Count ||
                 observed.Any(pair => !slots.TryGetValue(pair.Key, out var current) || current != pair.Value)) return false;
+            if (commit != null && !commit()) return false;
             slots = next;
             activeConfiguration = active;
             return true;

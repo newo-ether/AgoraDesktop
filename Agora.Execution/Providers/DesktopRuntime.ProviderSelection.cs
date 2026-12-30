@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Agora.Storage;
 
 namespace Agora.Execution;
 
@@ -37,7 +38,7 @@ public sealed partial class DesktopRuntime
         new(root, Providers(root), name => ActiveKey(root, name), BindAccount);
 
     public void SelectProviderModel(DesktopModelReference reference) =>
-        ModelSelection.SelectDefault(this, reference, null);
+        ((IModelSettings)this).ReadSelection().SelectDefault(reference);
 
     private void ProviderEdited(string? previous, string? name, bool connection = true)
     {
@@ -50,10 +51,43 @@ public sealed partial class DesktopRuntime
         RefreshProviderBindings();
     }
 
+    // Bulk replacements also have callers without a retained settings page.
+    // An optimistic retry may merge another preference, never a new connection.
+    private Action CaptureCatalogOwners(IEnumerable<string> providers)
+    {
+        var names = providers.Distinct(StringComparer.Ordinal).ToArray();
+        (ProviderRevision, AccountLogin?) Identity(string name) =>
+            (providerRevisions.GetValueOrDefault(name), (GetAccount(name) as IAccountSession)?.Login);
+        lock (automationGate)
+        {
+            var owners = names.ToDictionary(name => name, Identity, StringComparer.Ordinal);
+            return () =>
+            {
+                if (Volatile.Read(ref exiting) != 0 || owners.Any(pair => Identity(pair.Key) != pair.Value))
+                    throw new InvalidOperationException("Failed to submit. Please try again.");
+            };
+        }
+    }
+
+    private ProviderBindings.PreparedRefresh PrepareBindings(JsonObject root, ProviderCatalogSnapshot? catalog = null) =>
+        bindings.PrepareRefresh(catalog ?? Catalog(root), Text(root, "activeProvider"), Text(root, "activeModel"), automationGate);
+
+    // The vault lookup is finished. Only validated bindings can commit the
+    // same settings document. A failed write leaves all current slots intact.
+    private bool PublishCatalog(JsonObjectPayload expected, JsonObject root, ProviderBindings.PreparedRefresh refresh,
+        params ReadOnlySpan<string> changedProviders)
+    {
+        if (!refresh(() => Settings.TryPublish(expected, root))) return false;
+        foreach (var provider in changedProviders)
+            providerRevisions[provider] = providerRevisions.GetValueOrDefault(provider).Next(connection: false);
+        providerKeys.RetireReads();
+        return true;
+    }
+
     public void RefreshProviderBindings() =>
         providerKeys.ReadPublished(Settings,
-            root => bindings.PrepareRefresh(Catalog(root), Text(root, "activeProvider"), Text(root, "activeModel"), automationGate),
-            apply =>
+            root => PrepareBindings(root),
+            (_, apply) =>
             {
                 if (!apply()) return false;
                 providerKeys.RetireReads();
@@ -101,8 +135,8 @@ public sealed partial class DesktopRuntime
             }
             revision = providerRevisions.GetValueOrDefault(name);
         }
-        bool CurrentConnection() => revision == providerRevisions.GetValueOrDefault(name) &&
-            ConnectionEdit.Matches(ProviderRoot(), provider);
+        bool CurrentConnection(JsonObject root) => revision == providerRevisions.GetValueOrDefault(name) &&
+            ConnectionEdit.Matches(root, provider);
         if (binding == null)
         {
             key = GetProviderKey(name);
@@ -110,7 +144,7 @@ public sealed partial class DesktopRuntime
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (Volatile.Read(ref exiting) != 0) return new(null, "The request was canceled.");
-                if (!CurrentConnection()) return new(null, "Provider changed during sync. Please sync again.");
+                if (!CurrentConnection(ProviderRoot())) return new(null, "Provider changed during sync. Please sync again.");
                 if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key)) return new(null, "Provider is not configured.");
             }
         }
@@ -124,15 +158,15 @@ public sealed partial class DesktopRuntime
             : await DesktopModelSync.FetchAsync(provider, key, client, cancellationToken);
         if (outcome.Models is not { } models) return outcome;
         cancellationToken.ThrowIfCancellationRequested();
-        var currentKey = binding == null ? GetProviderKey(name) : null;
-        lock (automationGate)
+        if (Volatile.Read(ref exiting) != 0) return new(null, "The request was canceled.");
+        bool Current(JsonObject root, string? currentKey)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (Volatile.Read(ref exiting) != 0) return new(null, "The request was canceled.");
-            if (!CurrentConnection() || (binding is not null ? !binding.Current : currentKey != key))
-                return new(null, "Provider changed during sync. Please sync again.");
-            SetFetchedModels(name, models, outcome.Capacities);
-            return outcome;
+            return Volatile.Read(ref exiting) == 0 && CurrentConnection(root) &&
+                (binding != null ? binding.Current : currentKey == key);
         }
+        if (TrySetFetchedModels(name, models, outcome.Capacities, binding == null, Current)) return outcome;
+        return new(null, Volatile.Read(ref exiting) != 0
+            ? "The request was canceled." : "Provider changed during sync. Please sync again.");
     }
 }

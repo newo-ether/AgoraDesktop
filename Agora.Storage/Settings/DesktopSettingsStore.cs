@@ -79,16 +79,30 @@ public sealed class DesktopSettingsStore
         return Edit(root => { edit(root); return true; })!;
     }
 
+    // A proposal prepared outside the writer gate belongs to one specific
+    // document. Never replace a later edit, even if the text looks identical.
+    public bool TryPublish(JsonObjectPayload expected, JsonObject proposal)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(proposal);
+        return Commit(_ => proposal, expected) != null;
+    }
+
+    internal JsonObjectPayload? Edit(Func<JsonObject, bool> edit) =>
+        Commit(root => edit(root) ? root : null);
+
     // A conflicting edit must not publish a new document or touch the disk.
-    internal JsonObjectPayload? Edit(Func<JsonObject, bool> edit)
+    private JsonObjectPayload? Commit(Func<JsonObject, JsonObject?> edit, JsonObjectPayload? expected = null)
     {
         lock (gate)
         {
             var before = ReadCore();
+            if (expected != null && !ReferenceEquals(expected, before)) return null;
             var root = JsonNode.Parse(before.Json)!.AsObject();
             var executionBefore = new[] { "shellEnabled", "automationToolsEnabled" }
                 .ToDictionary(key => key, key => root[key]?.DeepClone(), StringComparer.Ordinal);
-            if (!edit(root)) return null;
+            root = edit(root);
+            if (root == null) return null;
             foreach (var entry in executionBefore)
             {
                 string key = entry.Key;

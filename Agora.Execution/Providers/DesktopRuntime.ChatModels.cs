@@ -25,7 +25,7 @@ public sealed partial class DesktopRuntime
             var snapshot = Catalog(root);
             var state = snapshot.Chats(modelId, webSelector);
             return (snapshot, state, result: project(snapshot, state));
-        }, value =>
+        }, (_, value) =>
         {
             if (!value.snapshot.AccountsCurrent) return false;
             if (value.state.Configuration is { } configuration)

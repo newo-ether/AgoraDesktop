@@ -58,36 +58,32 @@ public sealed partial class DesktopRuntime
             DesktopRuntime.Providers(root).FirstOrDefault(p => p.Name == model.Provider) is { } provider &&
             Current(provider) && ProviderCatalogSnapshot.ModelIds(root, provider).Contains(model.Model);
 
-        public void SelectDefault(DesktopModelReference model) => SelectDefault(owner, model, this);
-
-        internal static void SelectDefault(DesktopRuntime owner, DesktopModelReference model, ModelSelection? origin)
+        public void SelectDefault(DesktopModelReference model)
         {
-            lock (owner.automationGate)
+            Require(Enabled.Contains(model));
+            owner.providerKeys.ReadPublished(owner.Settings, root =>
             {
-                var root = owner.ProviderRoot();
-                if (origin != null)
-                    Require(origin.Enabled.Contains(model) && origin.Current(root, model) && ReadActive(root) == origin.Active);
-                var configuration = owner.Catalog(root).Resolve(model)
+                lock (owner.automationGate)
+                    Require(Current(root, model) && ReadActive(root) == Active);
+                var catalog = owner.Catalog(root);
+                var configuration = catalog.Resolve(model)
                     ?? throw new InvalidOperationException("Configure the provider and enable this model first.");
-                owner.Settings.Update(latest =>
-                {
-                    if (origin != null)
-                        Require(origin.Current(latest, model) && ReadActive(latest) == origin.Active && DesktopRuntime.Enabled(latest, model));
-                    latest["activeProvider"] = model.Provider;
-                    latest["activeModel"] = model.Model;
-                });
-                owner.bindings.Activate(model.Provider, configuration);
-            }
+                root["activeProvider"] = model.Provider;
+                root["activeModel"] = model.Model;
+                return (root, catalog, configuration);
+            }, (expected, edit) =>
+            {
+                Require(Current(edit.root, model) && edit.catalog.AccountsCurrent);
+                if (!owner.Settings.TryPublish(expected, edit.root)) return false;
+                owner.bindings.Activate(model.Provider, edit.configuration);
+                return true;
+            });
         }
 
-        public ModelToggleResult SetEnabled(DesktopModelReference model, bool enabled)
-        {
-            lock (owner.automationGate)
+        public ModelToggleResult SetEnabled(DesktopModelReference model, bool enabled) =>
+            owner.providerKeys.ReadPublished(owner.Settings, root =>
             {
-                var root = owner.ProviderRoot();
-                Require(Current(root, model));
                 var active = ReadActive(root);
-                var before = root["enabledModels"]?.DeepClone();
                 if (root["enabledModels"] is not JsonArray items) root["enabledModels"] = items = new JsonArray();
                 if (enabled)
                 {
@@ -98,28 +94,31 @@ public sealed partial class DesktopRuntime
                         if (items[i] is JsonValue value && value.TryGetValue<string>(out var id) && id == model.Prefixed)
                             items.RemoveAt(i);
 
-                // Preserve first-entry fallback. An unconfigured model may be
-                // enabled but cannot become the default. Never read a system
-                // credential while holding the settings writer lock.
+                // Preserve the first-entry fallback. Resolve it and all tracked
+                // bindings from the same proposed enabled list and credentials.
                 var candidate = enabled && active == null ? model
                     : !enabled && active == model ? ReadEnabled(root).FirstOrDefault() : null;
-                bool select = candidate != null && Current(root, candidate) && owner.Catalog(root).Resolve(candidate) != null;
-                owner.Settings.Update(latest =>
+                bool eligible;
+                lock (owner.automationGate)
                 {
-                    Require(Current(latest, model) && ReadActive(latest) == active &&
-                        JsonNode.DeepEquals(before, latest["enabledModels"]));
-                    latest["enabledModels"] = items.DeepClone();
-                    if (select)
-                    {
-                        Require(Current(latest, candidate!));
-                        latest["activeProvider"] = candidate!.Provider;
-                        latest["activeModel"] = candidate.Model;
-                    }
-                    else if (active != null && !DesktopRuntime.Enabled(latest, active)) ModelCatalogEdit.ClearSelection(latest);
-                });
-                owner.RefreshProviderBindings();
-                return new(select ? candidate : null, candidate != null && !select);
-            }
-        }
+                    Require(Current(root, model));
+                    eligible = candidate != null && Current(root, candidate);
+                }
+                var catalog = owner.Catalog(root);
+                bool select = eligible && catalog.Resolve(candidate!) != null;
+                if (select)
+                {
+                    root["activeProvider"] = candidate!.Provider;
+                    root["activeModel"] = candidate.Model;
+                }
+                else if (active != null && !DesktopRuntime.Enabled(root, active)) ModelCatalogEdit.ClearSelection(root);
+                var result = new ModelToggleResult(select ? candidate : null, candidate != null && !select);
+                return (root, result, refresh: owner.PrepareBindings(root, catalog));
+            }, (expected, edit) =>
+            {
+                Require(Current(edit.root, model));
+                if (edit.result.Selected is { } selected) Require(Current(edit.root, selected));
+                return owner.PublishCatalog(expected, edit.root, edit.refresh);
+            }).result;
     }
 }

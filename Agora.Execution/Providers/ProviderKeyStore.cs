@@ -38,7 +38,7 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
     // excluding automation and publish only if the entire selection survived.
     // A replacement key may retain exactly the same settings and key ID.
     internal T ReadPublished<T>(DesktopSettingsStore settings, Func<JsonObject, T> read,
-        Func<T, bool>? publish = null, Action? revoke = null)
+        Func<JsonObjectPayload, T, bool>? publish = null, Action? revoke = null)
     {
         while (true)
         {
@@ -54,7 +54,7 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
                 lock (publicationGate)
                 {
                     if (observed != Publication || !settings.IsCurrent(document)) continue;
-                    if (publish == null || publish(value)) return value;
+                    if (publish == null || publish(document, value)) return value;
                 }
             }
             catch

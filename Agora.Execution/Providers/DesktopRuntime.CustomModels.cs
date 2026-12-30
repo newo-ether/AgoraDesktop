@@ -20,19 +20,36 @@ public sealed partial class DesktopRuntime
         if (original is null && model is null) throw new ArgumentNullException(nameof(model));
         if (!custom) ArgumentException.ThrowIfNullOrWhiteSpace(model!.Provider);
         if (model is not null) ArgumentException.ThrowIfNullOrWhiteSpace(model.Model);
-        lock (automationGate)
+        void Apply(JsonObject root)
         {
-            Settings.Update(root =>
-            {
-                var providers = custom || view != null ? Providers(root) : [];
-                view?.ValidateEdit(root, providers, original, model, ref alias, ref showProviderName, context, custom);
-                ModelCatalogEdit.Apply(root, providers, original, model, alias, showProviderName, context, custom);
-                if (original != model) WriteProviders(root, providers);
-            });
-            if (original == model) return;
-            if (original is not null && original.Provider != model?.Provider)
-                ProviderEdited(original.Provider, original.Provider, connection: false);
-            if (model is not null) ProviderEdited(model.Provider, model.Provider, connection: false);
+            var providers = custom || view != null ? Providers(root) : [];
+            var display = alias;
+            var show = showProviderName;
+            view?.ValidateEdit(root, providers, original, model, ref display, ref show, context, custom);
+            ModelCatalogEdit.Apply(root, providers, original, model, display, show, context, custom);
+            if (original != model) WriteProviders(root, providers);
         }
+
+        if (original == model)
+        {
+            lock (automationGate) Settings.Update(Apply);
+            return;
+        }
+
+        var affected = new[] { original?.Provider, model?.Provider }.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        var verify = CaptureCatalogOwners(affected);
+        providerKeys.ReadPublished(Settings, root =>
+        {
+            lock (automationGate)
+            {
+                verify();
+                Apply(root);
+            }
+            return (root, refresh: PrepareBindings(root));
+        }, (expected, edit) =>
+        {
+            verify();
+            return PublishCatalog(expected, edit.root, edit.refresh, affected);
+        });
     }
 }

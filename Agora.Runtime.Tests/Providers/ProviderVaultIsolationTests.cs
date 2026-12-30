@@ -465,6 +465,189 @@ public sealed class ProviderVaultIsolationTests
         }
     }
 
+    [Theory]
+    [InlineData("default")]
+    [InlineData("toggle")]
+    [InlineData("enabled")]
+    [InlineData("fetched")]
+    [InlineData("add")]
+    [InlineData("delete")]
+    public async Task ModelPublicationAllowsSchedulingWhileCredentialsArePending(string operation)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var vault = new PausedVault(token);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), providerVault: vault);
+        var one = new DesktopModelReference(Source.Name, "x");
+        var two = one with { Model = "y" };
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        var custom = one with { Model = "custom" };
+        runtime.SetFetchedModels(Source.Name, [one.Model, two.Model]);
+        runtime.SetEnabledModels([one, two]);
+        if (operation == "delete") runtime.SaveCustomModel(null, custom);
+        runtime.SelectProviderModel(one);
+        var view = ((IModelSettings)runtime).ReadSelection();
+        int reads = vault.ReadCount;
+        vault.PauseNextRead = true;
+        var mutation = Task.Run(() =>
+        {
+            switch (operation)
+            {
+                case "default": view.SelectDefault(two); break;
+                case "add": view.SaveCustomModel(null, custom, "alias"); break;
+                case "delete": view.SaveCustomModel(custom, null); break;
+                case "toggle": view.SetEnabled(one, false); break;
+                case "enabled": runtime.SetEnabledModels([one]); break;
+                default: runtime.SetFetchedModels(Source.Name, [one.Model]); break;
+            }
+        }, token);
+        Task? scheduler = null;
+        try
+        {
+            await vault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            scheduler = Task.Run(() =>
+            {
+                Assert.Equal(one.Model, runtime.ActiveConfiguration?.ApiModel);
+                Assert.Equal(one, ((IModelSettings)runtime).ReadSelection().Active);
+                Assert.Equal(view.Enabled, runtime.ReadEnabledModels());
+            }, token);
+            await scheduler.WaitAsync(TimeSpan.FromSeconds(2), token);
+            Assert.False(mutation.IsCompleted);
+        }
+        finally
+        {
+            vault.Continue.Set();
+            await Task.WhenAll(mutation, scheduler ?? Task.CompletedTask);
+        }
+
+        var selected = operation is "default" or "toggle" ? two : one;
+        Assert.Equal(selected.Model, runtime.ActiveConfiguration?.ApiModel);
+        Assert.Equal(selected, ((IModelSettings)runtime).ReadSelection().Active);
+        DesktopModelReference[] expected = operation switch
+        {
+            "default" or "delete" => [one, two],
+            "add" => [one, two, custom],
+            _ => [selected]
+        };
+        Assert.Equal(expected, runtime.ReadEnabledModels());
+        Assert.Equal(1, vault.ReadCount - reads);
+    }
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("toggle")]
+    [InlineData("add")]
+    [InlineData("delete")]
+    [InlineData("enabled")]
+    [InlineData("fetched")]
+    [InlineData("recreate")]
+    [InlineData("catalog")]
+    public async Task AnOutstandingCatalogActionCannotTargetTheReplacementConnection(string operation)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var vault = new PausedVault(token);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), providerVault: vault);
+        var one = new DesktopModelReference(Source.Name, "x");
+        var two = one with { Model = "y" };
+        var custom = one with { Model = "custom" };
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        runtime.SetFetchedModels(Source.Name, [one.Model, two.Model]);
+        runtime.SetEnabledModels([one, two]);
+        if (operation == "delete") runtime.SaveCustomModel(null, custom);
+        runtime.SelectProviderModel(one);
+        var view = ((IModelSettings)runtime).ReadSelection();
+        vault.PauseNextRead = true;
+        var mutation = Task.Run(() =>
+        {
+            switch (operation)
+            {
+                case "recreate":
+                case "default": view.SelectDefault(two); break;
+                case "catalog": view.SaveCustomModel(null, custom); break;
+                case "toggle": view.SetEnabled(one, false); break;
+                case "add": view.SaveCustomModel(null, custom); break;
+                case "delete": view.SaveCustomModel(custom, null); break;
+                case "enabled": runtime.SetEnabledModels([one]); break;
+                default: runtime.SetFetchedModels(Source.Name, [one.Model]); break;
+            }
+        }, token);
+        string saved;
+        try
+        {
+            await vault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            await Task.Run(() =>
+            {
+                if (operation == "recreate")
+                {
+                    runtime.DeleteProvider(Source.Name);
+                    runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+                    runtime.SetFetchedModels(Source.Name, [one.Model, two.Model]);
+                    runtime.SetEnabledModels([one, two]);
+                    runtime.SelectProviderModel(one);
+                }
+                else if (operation == "catalog") runtime.SetFetchedModels(Source.Name, [one.Model, "z"]);
+                else runtime.SetProviderKey(Source.Name, "next");
+            }, token).WaitAsync(TimeSpan.FromSeconds(3), token);
+            saved = runtime.Settings.Read().Json;
+        }
+        finally { vault.Continue.Set(); }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => mutation);
+        Assert.Equal(saved, runtime.Settings.Read().Json);
+        Assert.Equal(operation is "recreate" or "catalog" ? "old" : "next", runtime.ActiveConfiguration?.BearerToken);
+        Assert.Equal(one.Model, runtime.ActiveConfiguration?.ApiModel);
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("replacement")]
+    [InlineData("preferences")]
+    public async Task FetchedModelsRecheckTheirOriginBeforePublishingAndNeverRepeatTheRequest(string scenario)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var vault = new PausedVault(token);
+        using var handler = new FetchedCatalog(vault);
+        using var client = new HttpClient(handler);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), client, providerVault: vault);
+        var model = new DesktopModelReference(Source.Name, "x");
+        runtime.SaveProviderDraft(null, Source, [new("one", "Primary", "old")], "one");
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        runtime.SelectProviderModel(model);
+        var sync = Task.Run(() => runtime.SyncProviderModelsAsync(Source.Name, request.Token), token);
+        try
+        {
+            await vault.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            if (scenario == "cancel") request.Cancel();
+            if (scenario == "replacement") runtime.SetProviderKey(Source.Name, "next");
+            if (scenario == "preferences") runtime.Settings.Update(root => root["appLanguage"] = "pl");
+        }
+        finally { vault.Continue.Set(); }
+        if (scenario == "cancel") await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sync);
+        else if (scenario == "replacement") Assert.Contains("changed", (await sync).Error);
+        else
+        {
+            Assert.Null((await sync).Error);
+            Assert.Equal("pl", runtime.Settings.Language.Read());
+        }
+        Assert.Equal(1, handler.Requests);
+        Assert.Equal(scenario == "replacement" ? "next" : "old", runtime.ActiveConfiguration?.BearerToken);
+        Assert.Equal(scenario == "preferences" ? ["x", "y"] : new[] { "x" }, runtime.ReadFetchedModels()[Source.Name]);
+    }
+
+    private sealed class FetchedCatalog(PausedVault vault) : HttpMessageHandler
+    {
+        internal int Requests;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            vault.PauseNextRead = true;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"data":[{"id":"x"},{"id":"y"}]}""")
+            });
+        }
+    }
+
     private sealed class UnexpectedNetwork : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

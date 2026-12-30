@@ -19,11 +19,14 @@ internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<Des
     internal static bool Unavailable(Exception error) => error is System.ComponentModel.Win32Exception
         or System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException;
 
+    internal string? ReadKey(string name) =>
+        keys.TryGetValue(name, out var key) ? key : keys[name] = readKey(name);
+
     private bool TryKey(string name, out string? key)
     {
-        if (keys.TryGetValue(name, out key)) return true;
+        key = null;
         if (unavailable.Contains(name)) return false;
-        try { keys[name] = key = readKey(name); }
+        try { key = ReadKey(name); }
         catch (Exception failure) when (Unavailable(failure))
         {
             unavailable.Add(name);

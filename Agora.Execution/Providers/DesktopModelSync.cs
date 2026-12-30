@@ -184,18 +184,22 @@ public sealed partial class DesktopRuntime
 
     public void SetEnabledModels(IReadOnlyList<DesktopModelReference> references)
     {
-        lock (automationGate)
+        var selected = references.ToArray();
+        var enabled = selected.Select(r => r.Prefixed).Distinct(StringComparer.Ordinal).ToArray();
+        var verify = CaptureCatalogOwners(selected.Concat(ReadEnabledModels()).Select(r => r.Provider));
+        providerKeys.ReadPublished(Settings, root =>
         {
-            Settings.Update(root =>
-            {
-                var array = new JsonArray();
-                foreach (var text in references.Select(r => r.Prefixed).Distinct(StringComparer.Ordinal)) array.Add(text);
-                root["enabledModels"] = array;
-                if (Text(root, "activeProvider") is { } name && Text(root, "activeModel") is { } model
-                    && !Enabled(root, new(name, model))) ModelCatalogEdit.ClearSelection(root);
-            });
-            RefreshProviderBindings();
-        }
+            var array = new JsonArray();
+            foreach (var text in enabled) array.Add(text);
+            root["enabledModels"] = array;
+            if (Text(root, "activeProvider") is { } name && Text(root, "activeModel") is { } model
+                && !Enabled(root, new(name, model))) ModelCatalogEdit.ClearSelection(root);
+            return (root, refresh: PrepareBindings(root));
+        }, (expected, edit) =>
+        {
+            verify();
+            return PublishCatalog(expected, edit.root, edit.refresh);
+        });
     }
 
     /// <summary>Per-provider model lists captured by "Sync from All Providers". Desktop-only: the
@@ -203,40 +207,50 @@ public sealed partial class DesktopRuntime
     public IReadOnlyDictionary<string, IReadOnlyList<string>> ReadFetchedModels() => ModelCatalogView.ReadFetched(ProviderRoot());
 
     public void SetFetchedModels(string provider, IReadOnlyList<string> models) =>
-        SetFetchedModels(provider, models, null);
+        TrySetFetchedModels(provider, models, null);
 
-    private void SetFetchedModels(string provider, IReadOnlyList<string> models,
-        IReadOnlyDictionary<string, ModelCapacity>? capacities)
+    private bool TrySetFetchedModels(string provider, IReadOnlyList<string> models,
+        IReadOnlyDictionary<string, ModelCapacity>? capacities, bool checkKey = false,
+        Func<JsonObject, string?, bool>? stillCurrent = null)
     {
-        lock (automationGate)
+        var verify = stillCurrent == null ? CaptureCatalogOwners([provider]) : null;
+        bool committed = false;
+        var fetched = models.Distinct(StringComparer.Ordinal).ToArray();
+        providerKeys.ReadPublished(Settings, root =>
         {
-            Settings.Update(root =>
+            if (root["fetchedModels"] is not JsonObject map) root["fetchedModels"] = map = new JsonObject();
+            if (fetched.Length == 0) map.Remove(provider);
+            else
             {
-                if (root["fetchedModels"] is not JsonObject map) root["fetchedModels"] = map = new JsonObject();
-                if (models.Count == 0) map.Remove(provider);
-                else
+                var array = new JsonArray();
+                foreach (var model in fetched) array.Add(model);
+                map[provider] = array;
+            }
+            (root["fetchedModelLimits"] as JsonObject)?.Remove(provider);
+            if (Providers(root).FirstOrDefault(p => p.Name == provider) is { } current)
+            {
+                if (capacities != null)
                 {
-                    var array = new JsonArray();
-                    foreach (var model in models.Distinct(StringComparer.Ordinal)) array.Add(model);
-                    map[provider] = array;
-                }
-                (root["fetchedModelLimits"] as JsonObject)?.Remove(provider);
-                if (Providers(root).FirstOrDefault(p => p.Name == provider) is { } current)
-                {
-                    if (capacities != null)
+                    if (root["fetchedModelLimits"] is not JsonObject limits)
+                        root["fetchedModelLimits"] = limits = new JsonObject();
+                    limits[provider] = new JsonObject
                     {
-                        if (root["fetchedModelLimits"] is not JsonObject limits)
-                            root["fetchedModelLimits"] = limits = new JsonObject();
-                        limits[provider] = new JsonObject
-                        {
-                            ["source"] = ModelCapacity.Source(current),
-                            ["models"] = System.Text.Json.JsonSerializer.SerializeToNode(capacities)
-                        };
-                    }
-                    PruneModels(root, current);
+                        ["source"] = ModelCapacity.Source(current),
+                        ["models"] = System.Text.Json.JsonSerializer.SerializeToNode(capacities)
+                    };
                 }
-            });
-            ProviderEdited(provider, provider, connection: false);
-        }
+                PruneModels(root, current);
+            }
+            var catalog = Catalog(root);
+            string? key = checkKey ? catalog.ReadKey(provider) : null;
+            return (root, key, refresh: PrepareBindings(root, catalog));
+        }, (expected, edit) =>
+        {
+            verify?.Invoke();
+            if (stillCurrent != null && !stillCurrent(edit.root, edit.key)) return true;
+            committed = PublishCatalog(expected, edit.root, edit.refresh, provider);
+            return committed;
+        });
+        return committed;
     }
 }
