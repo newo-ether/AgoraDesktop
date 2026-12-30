@@ -10,11 +10,6 @@ using Agora.Storage;
 
 namespace AgoraDesktop;
 
-public sealed partial class MarkdownView
-{
-    internal HtmlImageSet? HtmlImages { get; init; }
-}
-
 // Publish a complete page at once. A preview may be created off the UI thread.
 // An old mount never consults another selection, even when row IDs are reused.
 internal sealed class HtmlPreviewPage

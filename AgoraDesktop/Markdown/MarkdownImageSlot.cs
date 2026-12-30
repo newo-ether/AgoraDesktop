@@ -1,5 +1,6 @@
+using System.IO;
+using Avalonia.Media;
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,84 +10,23 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
 
 namespace AgoraDesktop;
 
 internal sealed record MarkdownMediaBinding(string Root, string Conversation, string Message,
     string Document, int Start, bool ReducedMotion, Func<int, string, CancellationToken, Task<string?>> Load,
     Func<MessageAttachment[], int, Task> Open, Func<string, CancellationToken, Task<bool>> OpenLocal,
-    Func<string, CancellationToken, Task<string?>>? Poster = null, long Epoch = 0, string? Run = null, string? Parent = null)
+    Func<string, CancellationToken, Task<string?>>? Poster = null)
 {
+    internal long Epoch { get; init; }
+    internal string? Run { get; init; }
+    internal string? Parent { get; init; }
+
     // Timeline chunks can share a gallery, but a reopened page or a replaced
     // run under the same message ID cannot inherit an old loader.
     internal bool SameDocument(MarkdownMediaBinding other) =>
         Root == other.Root && Conversation == other.Conversation && Message == other.Message &&
         Document == other.Document && Epoch == other.Epoch && Run == other.Run && Parent == other.Parent;
-}
-
-public sealed partial class MarkdownView
-{
-    internal MarkdownMediaBinding? Media { get; private set; }
-
-    internal void SetMedia(MarkdownMediaBinding binding)
-    {
-        if (Media is { } current && current.Start == binding.Start && current.ReducedMotion == binding.ReducedMotion &&
-            current.SameDocument(binding)) return;
-        Media = binding;
-        _fade.Settle();
-        _blocks.Clear();
-        _citationsChanged = true;
-    }
-
-    private readonly Dictionary<LinkInline, int> _imageOrdinals = new();
-
-    private int PlanImages(Block block, int ordinal)
-    {
-        if (Media == null) return ordinal;
-        foreach (var leaf in block is LeafBlock single ? [single] : block.Descendants<LeafBlock>())
-        {
-            if (leaf.Inline == null) continue;
-            foreach (var item in leaf.Inline.Descendants<LinkInline>())
-            {
-                var link = item.GetDynamicUrl?.Invoke() ?? item.Url;
-                if (item.IsImage && MarkdownMedia.IsVideo(link))
-                {
-                    _imageOrdinals[item] = -1;
-                    continue;
-                }
-                if (!item.IsImage || !MarkdownMedia.IsImage(link)) continue;
-                _imageOrdinals[item] = ordinal++;
-            }
-        }
-        return ordinal;
-    }
-
-    private static IEnumerable<Inline> Leaves(ContainerInline node)
-    {
-        foreach (var item in node)
-        {
-            if (item is ContainerInline child && item is not LinkInline { IsImage: true })
-            {
-                foreach (var leaf in Leaves(child)) yield return leaf;
-            }
-            else yield return item;
-        }
-    }
-
-    private bool ContainsImages(ContainerInline? inline) =>
-        inline != null && _imageOrdinals.Count > 0 && inline.Descendants<LinkInline>().Any(_imageOrdinals.ContainsKey);
-
-    private Control ImageBlock(LinkInline item)
-    {
-        var media = Media!;
-        var destination = (item.GetDynamicUrl?.Invoke() ?? item.Url)!;
-        int ordinal = _imageOrdinals[item];
-        if (ordinal < 0) return VideoCard(destination);
-        var name = string.Concat(item.Descendants<LiteralInline>().Select(alt => alt.Content.ToString()));
-        return new MarkdownImageSlot(media, destination, ordinal, name.Length > 0 ? name : UiText.Get("Attachments"));
-    }
 }
 
 // Fixed before loading so a decoded image never moves the reading anchor.

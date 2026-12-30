@@ -6,7 +6,7 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed partial class WindowsDesktopPlatform : DesktopPlatform
+internal sealed class WindowsDesktopPlatform : DesktopPlatform
 {
     internal override System.Collections.Generic.IEnumerable<string> ChineseFormulaFonts
     {

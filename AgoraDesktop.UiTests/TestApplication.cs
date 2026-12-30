@@ -77,6 +77,12 @@ public sealed class TestApplication : Application
         {
             try
             {
+                if (Environment.GetCommandLineArgs().Contains("--markdown-long-traces"))
+                {
+                    await MarkdownLongTraceTests.RunAsync();
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--thinking-switch"))
                 {
                     await ThinkingSwitchTests.CheckThinkingSwitchAsync(desktop, 1280);

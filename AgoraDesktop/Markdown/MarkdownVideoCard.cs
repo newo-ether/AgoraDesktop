@@ -9,11 +9,6 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-public sealed partial class MarkdownView
-{
-    private Control VideoCard(string link) => new MarkdownVideoCard(this, Media!, link);
-}
-
 internal sealed class MarkdownVideoCard : Decorator
 {
     private CancellationTokenSource? mount;

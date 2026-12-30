@@ -5,7 +5,7 @@ using Avalonia.Media;
 
 namespace AgoraDesktop;
 
-internal sealed partial class LinuxDesktopPlatform : DesktopPlatform
+internal sealed class LinuxDesktopPlatform : DesktopPlatform
 {
     // GIO, terminals and the desktop launcher can each create a different POSIX session.
     // They share one user's database, tray and installer.

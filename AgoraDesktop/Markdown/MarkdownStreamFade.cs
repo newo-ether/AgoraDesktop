@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 
 namespace AgoraDesktop;
@@ -13,6 +14,8 @@ internal sealed class MarkdownStreamFade
     private bool _pendingStream;
     private readonly Dictionary<SearchableTextBlock, StreamingTextFade> _fading = new();
     private readonly FrameTimer _fadeClock;
+    private Rect? _visible;
+    private long _lastPublish;
 
     private readonly MarkdownView _owner;
 
@@ -20,8 +23,10 @@ internal sealed class MarkdownStreamFade
     {
         _owner = owner;
         _fadeClock = new FrameTimer(owner, PaintStream);
+        owner.EffectiveViewportChanged += (_, e) => _visible = e.EffectiveViewport;
         owner.DetachedFromVisualTree += (_, _) =>
         {
+            _visible = null;
             _fadeClock.Stop();
             owner.LayoutUpdated -= FirstPaint;
         };
@@ -52,7 +57,7 @@ internal sealed class MarkdownStreamFade
         if (publish && source.Length > _births.Length)
             Array.Resize(ref _births, Math.Max(source.Length, _births.Length * 2));
 
-        long now = Stopwatch.GetTimestamp();
+        long now = _lastPublish = Stopwatch.GetTimestamp();
         var expired = new HashSet<SearchableTextBlock>(_fading.Keys);
         foreach (var block in blocks)
         {
@@ -98,8 +103,17 @@ internal sealed class MarkdownStreamFade
     private void PaintStream()
     {
         long now = Stopwatch.GetTimestamp();
+        // Building text-range geometry for every offscreen line every frame
+        // dominates long streams. Timestamps still advance while clipped. Give
+        // every mask a final pass at expiry, even if it never scrolled into view.
+        bool clipping = StreamingTextFade.Progress(_lastPublish, now) < 1;
         foreach (var (text, fade) in _fading)
+        {
+            if (clipping && _visible is Rect visible && text.IsArrangeValid &&
+                text.TranslatePoint(default, _owner) is Point origin && !visible.Intersects(new Rect(origin, text.Bounds.Size)))
+                continue;
             if (!fade.Paint(text, now)) _fading.Remove(text);
+        }
         if (_fading.Count == 0) _fadeClock.Stop();
     }
 }

@@ -1,3 +1,6 @@
+using Avalonia.Automation;
+using Avalonia.Threading;
+using static AgoraDesktop.UiText;
 using System;
 using System.Linq;
 using Agora.Execution;
@@ -30,9 +33,9 @@ public partial class MainWindow
         foreach (var markdown in this.GetVisualDescendants().OfType<MarkdownView>())
             markdown.SetDisplayOptions(options);
         if (!refreshMessages || _graph is null) return;
-        foreach (var cached in _messageRows.Values.ToArray())
+        foreach (var cached in _mounted.Rows.Values.ToArray())
         {
-            var flags = _messageRowFlags.TryGetValue(cached.Row.Id, out var stored) ? stored : (Continuation: false, TurnTail: true);
+            var flags = _mounted.FlagsFor(cached.Row.Id);
             cached.Control.Child = null; cached.Control.Child = MessageRow(cached.Row, flags.Continuation, flags.TurnTail);
         }
         PaintThreadSearch(); ApplyContextRollout();
@@ -65,5 +68,59 @@ public partial class MainWindow
         Brush("BranchSurface", Alpha(variant, .5)); Brush("DetailRowFill", Alpha(variant, .25)); Brush("CompactErrorFill", Alpha(variant, .4));
         Brush("CardInk", Alpha(primary, .7)); Brush("DisabledErrorInk", Alpha(error, .38));
         Brush("ExpandInk", Alpha(primary, .9)); Brush("SoftPrimaryInk", Alpha(primary, .6));
+    }
+
+    private void ApplyLanguage()
+    {
+        UpdateWelcomeLanguage();
+        DrawerTasksLabel.Text = Get("Tasks");
+        DrawerNewChatLabel.Text = Get("New Chat");
+        DrawerSettingsLabel.Text = Get("Settings");
+        AutomationProperties.SetName(SettingsButton, Get("Settings"));
+        AutomationProperties.SetName(NewChatButton, Get("New Chat"));
+        SearchEmpty.Text = Get("No conversations");
+        DraftInput.PlaceholderText = Get("Ask Agora anything...");
+        ConversationSearch.PlaceholderText = Get("Search");
+        AutomationProperties.SetName(LoopStop, Get("Stop loop"));
+        AutomationProperties.SetName(DrawerToggle, Get("Conversations"));
+        AutomationProperties.SetName(MoreButton, Get("More"));
+        AutomationProperties.SetName(ScrollBottomButton, Get("Scroll to bottom"));
+        AutomationProperties.SetName(DraftInput, Get("Message draft"));
+        AutomationProperties.SetName(ExpandComposer, Get("Expand composer"));
+        AutomationProperties.SetName(AttachButton, Get("Attach File"));
+        AutomationProperties.SetName(ModelButton, Get("Select Model"));
+        AutomationProperties.SetName(ContextButton, _context.Usage is { } usage
+            ? UiText.Detail(Get("Context"), UiText.ContextLabel(usage)) : Get("Context"));
+        AutomationProperties.SetName(SendButton, Get(ComposerHost.SendAction));
+        AutomationProperties.SetName(ToolsButton, Get("Tools"));
+        AutomationProperties.SetName(VoiceMic, Get("Voice input"));
+        AutomationProperties.SetName(CollapseComposer, Get("Collapse composer"));
+        AutomationProperties.SetName(DrawerSearchToggle, Get("Search Conversations"));
+        AutomationProperties.SetName(ConversationSearch, Get("Search Conversations"));
+        AutomationProperties.SetName(ClearConversationSearch, Get("Clear search"));
+        AutomationProperties.SetName(DetailHandle, Get("Expand details"));
+        AutomationProperties.SetName(DetailBack, Get("Back"));
+        AutomationProperties.SetName(CloseDetails, Get("Close"));
+    }
+
+    private void RebuildLanguagePage(Vector offset)
+    {
+        if (_settingsShell == null || _closingRuntime || _windowClosed) return;
+        UiText.Initialize(_runtime);
+        ApplyLanguage();
+        RenderConversations();
+        UpdateChatTitle();
+        UpdateLoopCountdown();
+        RefreshChatModel(_presentedModel);
+        _settingsNavigation?.Close();
+        UnmountSettings(_settingsShell);
+        OpenSection(false, "language", preserveFocus: true);
+        var current = _settingsPage;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closingRuntime || _windowClosed || current == null || _settingsPage != current) return;
+            current.Viewport.Offset = offset;
+            current.GetVisualDescendants().OfType<RadioButton>().FirstOrDefault(item => item.IsChecked == true)?.Focus();
+        }, DispatcherPriority.Loaded);
     }
 }

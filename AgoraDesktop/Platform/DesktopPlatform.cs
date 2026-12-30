@@ -31,7 +31,7 @@ internal sealed record TrayActions(Func<ActivationResult> Activate, Action NewCh
 
 // Compose native implementations once. Windows and Linux share the window, all
 // navigation/state and close-to-tray semantics. No native handle escapes here.
-internal abstract partial class DesktopPlatform
+internal abstract class DesktopPlatform
 {
     internal static DesktopPlatform Current { get; } = Create();
 

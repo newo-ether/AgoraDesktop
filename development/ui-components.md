@@ -38,7 +38,7 @@ to `Settings/` and groups pages by what they share.
 | --- | --- | --- |
 | Providers, Models | `Providers/ProviderCatalogSettings.cs`, `DesktopProviderEditor`, `ModelSettings`, `ModelEditor` | Grouped connection rows, named key fields, search and model groups. Keep user aliases literal and identities separate. |
 | System Prompts, Memory, Skills | `Prompts/PromptSettings.cs`, `DesktopPromptEditor`, `InstructionSettings` | Preview rows, guarded editors and explicit Save. Preserve multiline text and insertion order. |
-| Generation, Context, Title Generation, Notifications | `GenerationSettings.cs`, `ThinkingControls.cs`, `ContextSettings.cs`, `TitleSettings.cs`, `../Shell/MainWindow.Notifications.cs` | Labeled sliders, dependent reveals, model radio choices, prompt previews and independent switches. |
+| Generation, Context, Title Generation, Notifications | `GenerationSettings.cs`, `ThinkingControls.cs`, `ContextSettings.cs`, `TitleSettings.cs`, `../Shell/MainWindow.Shell.cs` | Labeled sliders, dependent reveals, model radio choices, prompt previews and independent switches. |
 | Image Transcription, Image Generation, Voice | `ImageSettings.cs`, `SettingsModelPicker.cs`, `Voice/VoiceSettings.cs` | Use the model picker for filtered or multiple models. Keep voice profile edits and preview actions in the voice editor. |
 | Web Search, Conversation Search, Interaction | `WebSearchSettings.cs`, `ConversationSearchSettings.cs`, `InteractionSettings.cs` | Group access controls separately from numeric limits. Show the unit beside each current value. |
 | Shell, MCP, Automation, Plan, Subagents | `ShellSettings.cs`, `McpSettings.cs`, `AutomationSettings.cs`, `AgentSettings.cs` | Distinguish global switches from individual devices, server rows and editable limits. Use the existing navigation guard on dirty editors. |
@@ -159,3 +159,18 @@ for controls and the model editor at 1280 and 480 logical pixels. Use
 `--provider-waits` for credential dialogs, `--task-pickers` for scheduling
 or `--chat-history` for navigation and mounted rows. Run the complete suite
 for shared styles. Report physical-input and platform checks separately.
+
+## Message and interaction ownership
+
+- Use one MountedMessages per chat window. MessageLayout decides what to mount.
+  Retire subscriptions and media when evicting a row, keep expansion history
+  until the conversation changes and transfer row identity on promotion.
+- Build shared question and approval chrome through InteractionCard.Create.
+  Supply the header, content, actions, pending and folded state, motion policy
+  and fold callback. Resolve authorization in the conversation owner.
+- Use MaterialIcon.Create with shared geometry and the requested size. Allow
+  inherited foreground so themes and disabled state work across controls.
+- Give ToolDetailPanel callbacks for media, links and notices. Patch its
+  independent sections to preserve selection, image loading and scrolling.
+- Use [MarkdownView](avalonia-long-traces.md) for streaming responses. Retain
+  the same view for a row and segment and release its work on eviction.

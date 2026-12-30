@@ -1,3 +1,5 @@
+using System.Threading;
+using Avalonia.Threading;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -182,7 +184,7 @@ public partial class MainWindow
     }
     private static Button MessageButton(string name, string label, string geometry, int size = 32, int iconSize = 18)
     {
-        var button = MaterialControls.IconButton(name, label, ChatIcon(geometry, iconSize), size);
+        var button = MaterialControls.IconButton(name, label, MaterialIcon.Create(geometry, iconSize), size);
         button.Classes.Add("rowAction");
         return button;
     }
@@ -192,4 +194,121 @@ public partial class MainWindow
     private const string RefreshGeometry = "M17.65 6.35 C16.02 4.72 13.71 3.78 11.17 4.04 C7.5 4.41 4.48 7.39 4.07 11.06 C3.52 15.91 7.27 20 12 20 C15.19 20 17.93 18.13 19.21 15.44 C19.53 14.77 19.05 14 18.31 14 C17.94 14 17.59 14.2 17.43 14.53 C16.3 16.96 13.59 18.5 10.63 17.84 C8.41 17.35 6.62 15.54 6.15 13.32 C5.31 9.44 8.26 6 12 6 C13.66 6 15.14 6.69 16.22 7.78 L14.71 9.29 C14.08 9.92 14.52 11 15.41 11 H19 C19.55 11 20 10.55 20 10 V6.41 C20 5.52 18.92 5.07 18.29 5.7 L17.65 6.35 z";
     private const string DeleteGeometry = "M6 19 C6 20.1 6.9 21 8 21 H16 C17.1 21 18 20.1 18 19 V9 C18 7.9 17.1 7 16 7 H8 C6.9 7 6 7.9 6 9 V19 z M18 4 H15.5 L14.79 3.29 C14.61 3.11 14.35 3 14.09 3 H9.91 C9.65 3 9.39 3.11 9.21 3.29 L8.5 4 H6 C5.45 4 5 4.45 5 5 C5 5.55 5.45 6 6 6 H18 C18.55 6 19 5.55 19 5 C19 4.45 18.55 4 18 4 z";
     private const string InfoGeometry = "M12 2 C6.48 2 2 6.48 2 12 C2 17.52 6.48 22 12 22 C17.52 22 22 17.52 22 12 C22 6.48 17.52 2 12 2 z M12 17 C11.45 17 11 16.55 11 16 V12 C11 11.45 11.45 11 12 11 C12.55 11 13 11.45 13 12 V16 C13 16.55 12.55 17 12 17 z M13 9 H11 L11 7 H13 V9 z";
+
+    private BranchVisual? _branchVisual;
+    private CancellationTokenSource? _branchDisplay;
+
+    private bool CurrentPage(string id, long epoch) =>
+        !_windowClosed && !_closingRuntime && _conversationId == id && _selectionEpoch == epoch;
+
+    private void CancelBranchDisplay()
+    {
+        _branchDisplay?.Cancel();
+        _branchDisplay = null;
+        if (_branchVisual is not { } visual) return;
+        _branchVisual = null;
+        _messageScrollMotion?.Release();
+        visual.Release();
+    }
+
+    private async Task RunBranchReplacementAsync(StoredMessage source, string? edited, OpenAiChatConfiguration configuration)
+    {
+        if (_windowClosed || _closingRuntime || _path is not { } displayed || !MessageCommandsEnabled(source)) return;
+        var path = displayed.Visible.ToArray();
+        int sourceIndex = Array.FindIndex(path, row => row == source);
+        if (sourceIndex < 0) return;
+        bool editing = edited != null;
+        // A regeneration can replace several assistant/tool rows in one turn.
+        int anchor = editing || sourceIndex == 0 ? -1 : Array.FindLastIndex(path, sourceIndex - 1, row =>
+            row.Role == StoredMessageRole.User);
+        string? target = anchor >= 0 ? path[anchor].Id : null;
+        int outgoingIndex = editing ? sourceIndex + 1 : anchor >= 0 ? anchor + 1 : sourceIndex;
+        var outgoingIds = path.Skip(outgoingIndex).Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+        var visual = new BranchVisual { Conversation = source.ConversationId, Epoch = _selectionEpoch,
+            Offset = MessageScroll.Offset, TargetUser = target,
+            UserVisual = editing && _mounted.Rows.TryGetValue(source.Id, out var sourceVisual) ? sourceVisual : null,
+            Outgoing = MessageColumn.Children.OfType<MessageEntrance>().Where(row => outgoingIds.Contains(row.Tag as string ?? "")).ToArray() };
+        _branchDisplay?.Cancel();
+        using var display = _branchDisplay = new CancellationTokenSource();
+        bool Current() => !display.IsCancellationRequested && CurrentPage(visual.Conversation, visual.Epoch);
+        _viewport.CancelPaging();
+        _branchVisual = visual;
+        InvalidatePendingReload();
+        BranchReplacement? change = null;
+        try
+        {
+            try
+            {
+                _messageScrollMotion?.Release();
+                UpdateCommands();
+                visual.Begin();
+                var scrolling = target is not null && _mounted.Rows.TryGetValue(target, out var targetRow) && _messageScrollMotion is { } scroll
+                    ? scroll.ScrollBranchAsync(targetRow.Control) : null;
+                await visual.FadeAsync(this, false, ReducedMotion, display.Token);
+                if (!Current()) return;
+                change = await Task.Run(() => _runtime.Branches.ReplaceAsync(displayed.Graph, source, edited, configuration));
+                if (!Current()) return;
+                if (change is null) { Notice(UiText.Get("This conversation is busy.")); return; }
+                await change.WaitForAdmissionAsync(display.Token);
+                if (!Current()) return;
+
+                // Consume the same background projection used for ordinary reloads.
+                // No store notification can publish the new path before acceptance.
+                await ReloadAsync(branch: visual, replacement: change);
+                if (!Current() || !visual.Committed) return;
+                if (editing && visual.TargetUser is { } user)
+                {
+                    await MessageLayout.NextLayoutAsync();
+                    if (!Current()) return;
+                    if (_mounted.Rows.TryGetValue(user, out var entered) && _messageScrollMotion is { } actor)
+                        scrolling = actor.ScrollBranchAsync(entered.Control);
+                }
+                if (scrolling is not null) await scrolling.WaitAsync(display.Token);
+                await MessageLayout.NextLayoutAsync();
+            }
+            finally
+            {
+                if (ReferenceEquals(_branchVisual, visual))
+                {
+                    try
+                    {
+                        if (!visual.Committed)
+                        {
+                            _messageScrollMotion?.Release();
+                            MessageScroll.Offset = visual.Offset;
+                            await visual.FadeAsync(this, true, ReducedMotion, display.Token);
+                        }
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(_branchVisual, visual))
+                        {
+                            _branchVisual = null;
+                            if (visual.Committed)
+                                foreach (var outgoing in visual.Outgoing) MessageColumn.Children.Remove(outgoing);
+                            visual.Release();
+                            UpdateCommands();
+                            ReconcileMessageRows();
+                            _presentation.Resume();
+                        }
+                    }
+                    await MessageLayout.NextLayoutAsync();
+                    if (Current()) _messageScrollMotion?.FinishBranch(visual.Committed && !editing);
+                }
+            }
+            if (!Current() || change == null) return;
+            var settlement = await change.Completion.WaitAsync(display.Token);
+            if (!Current() || change.Resolve(_graph) == null) return;
+            ReportSettlement(settlement, UiText.Get("Could not change message"));
+        }
+        catch (OperationCanceledException) when (display.IsCancellationRequested) { /* The page detached. */ }
+        catch (Exception error)
+        {
+            if (Current()) Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
+        }
+        finally
+        {
+            if (ReferenceEquals(_branchDisplay, display)) _branchDisplay = null;
+        }
+    }
 }

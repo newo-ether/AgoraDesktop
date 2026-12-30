@@ -44,7 +44,8 @@ internal sealed class MarkdownDocumentParser
         bool reuse = source.StartsWith(_source, StringComparison.Ordinal) && _inlineDollar == inlineDollar &&
             _wrapCode == wrapCode && _citationRevision == citationRevision && definitions.SequenceEqual(_definitions);
         var next = new Dictionary<(int Start, int End), string>(document.Count);
-        var blocks = document.Where(block => !MetadataOnly(block, metadata)).Select(block =>
+        var blocks = document.Where(block => !MetadataOnly(block, metadata))
+            .SelectMany(MarkdownMathSection.ForPublication).Select(block =>
         {
             // An unfinished fence may only span its opener. Include its body and never cache it.
             bool openFence = block is FencedCodeBlock { ClosingFencedCharCount: 0 };

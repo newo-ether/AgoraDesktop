@@ -68,7 +68,7 @@ public partial class MainWindow
     }
 
     private bool CoverRowMeasured(string id) =>
-        _messageRows.TryGetValue(id, out var row) && row.Control.Parent == MessageColumn &&
+        _mounted.Rows.TryGetValue(id, out var row) && row.Control.Parent == MessageColumn &&
         row.Control.Bounds.Height > 0;
 
     // Compose settleCoveredTransition(scrollToTarget = true): the requested row and its resolved
@@ -81,7 +81,7 @@ public partial class MainWindow
         if (targetMessageId is not null && !CoverRowMeasured(targetMessageId)) return null;
         string? resolvedId = targetMessageId is null ? CoverLastUserId() : CoverScrollTargetId(targetMessageId);
         if (resolvedId is null || !CoverRowMeasured(resolvedId)) return null;
-        var control = _messageRows[resolvedId].Control;
+        var control = _mounted.Rows[resolvedId].Control;
         double max = Math.Max(0, MessageScroll.Extent.Height - MessageScroll.Viewport.Height);
         double top = Math.Clamp(control.Bounds.Top, 0, max);
         if (Math.Abs(MessageScroll.Offset.Y - top) > 2)
@@ -89,7 +89,7 @@ public partial class MainWindow
             MessageScroll.Offset = new Vector(MessageScroll.Offset.X, top);
             return null;
         }
-        double requestedHeight = targetMessageId is null ? 0 : _messageRows[targetMessageId].Control.Bounds.Height;
+        double requestedHeight = targetMessageId is null ? 0 : _mounted.Rows[targetMessageId].Control.Bounds.Height;
         return string.Join('|',
             resolvedId,
             CoverNumber(MessageScroll.Offset.Y),
@@ -177,8 +177,8 @@ public partial class MainWindow
                 await ReloadAsync(recover: true);
                 // Large settled messages publish their blocks across frames. Keep the
                 // cover up until they finish so the reveal shows the complete thread.
-                await Task.WhenAll(_markdownBodies.Where(pair =>
-                    _messageRows.TryGetValue(pair.Key.Row, out var cached) &&
+                await Task.WhenAll(_mounted.Bodies.Where(pair =>
+                    _mounted.Rows.TryGetValue(pair.Key.Row, out var cached) &&
                     cached.Row.Status is StoredMessageStatus.Success or StoredMessageStatus.Stopped or StoredMessageStatus.Error)
                     .Select(pair => pair.Value.RenderCompletion));
             }, CoverBottomSample);
@@ -203,7 +203,7 @@ public partial class MainWindow
                 if (!CurrentPage(row.ConversationId, epoch)) return;
                 await ReloadAsync();
                 if (!CurrentPage(row.ConversationId, epoch)) return;
-                await Task.WhenAll(_markdownBodies.Values.Select(view => view.RenderCompletion));
+                await Task.WhenAll(_mounted.Bodies.Values.Select(view => view.RenderCompletion));
                 await MessageLayout.NextLayoutAsync();
             }, () => CoverTargetSample(destination));
         }

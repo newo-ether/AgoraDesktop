@@ -351,7 +351,7 @@ internal static class MarkdownMediaTests
             button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         var binding = new MarkdownMediaBinding(root, "c", "m", "answer", 0, true,
             (_, _, token) => Begin(images, token), (_, _) => Task.CompletedTask,
-            (_, token) => Begin(plays, token), (_, token) => Begin(posters, token), Epoch: 1, Run: "first");
+            (_, token) => Begin(plays, token), (_, token) => Begin(posters, token)) { Epoch = 1, Run = "first" };
         const string input = "![local](/home/agora/fixture.mp4)\n\n![web](https://example.org/movie.mp4)\n\n![image](https://example.org/p.png)";
         view.SetMedia(binding);
         view.Update(input);

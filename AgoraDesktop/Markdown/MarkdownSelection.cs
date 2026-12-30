@@ -28,6 +28,7 @@ internal sealed class MarkdownSelection
 
     private readonly MarkdownView _owner;
     private readonly List<SelectableTextBlock> _text = new();
+    private readonly List<(Control Block, int TextEnd)> _ranges = new();
 
     internal MarkdownSelection(MarkdownView owner)
     {
@@ -43,9 +44,21 @@ internal sealed class MarkdownSelection
     internal IReadOnlyList<SelectableTextBlock> Rebuild()
     {
         ClearSelection();
-        _text.Clear();
-        CollectText(_owner);
-        UpdateHitTesting();
+        // A retained Markdown block owns the same selectable controls. Keep
+        // their original order without walking an unchanged visual subtree.
+        int prefix = 0;
+        while (prefix < _ranges.Count && prefix < _owner.Children.Count &&
+            ReferenceEquals(_ranges[prefix].Block, _owner.Children[prefix])) prefix++;
+        int start = prefix == 0 ? 0 : _ranges[prefix - 1].TextEnd;
+        _text.RemoveRange(start, _text.Count - start);
+        _ranges.RemoveRange(prefix, _ranges.Count - prefix);
+        for (int i = prefix; i < _owner.Children.Count; i++)
+        {
+            var block = _owner.Children[i];
+            CollectText(block);
+            _ranges.Add((block, _text.Count));
+        }
+        for (int i = start; i < _text.Count; i++) _text[i].IsHitTestVisible = !_owner.IsStreaming;
         return _text;
     }
 

@@ -1,19 +1,26 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
-using Avalonia;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
-using Avalonia.Input;
 using Avalonia.Media;
 using Markdig.Extensions.TaskLists;
 using Markdig.Syntax.Inlines;
 
 namespace AgoraDesktop;
 
-public sealed partial class MarkdownView
+internal sealed class MarkdownInlines(bool thought, MarkdownFormulaPresenter formulas,
+    MarkdownCitations citations, MarkdownLinks navigation)
 {
-    private SearchableTextBlock InlineText(IEnumerable<Markdig.Syntax.Inlines.Inline>? inline, string source, bool restoreParents = false)
+    internal SearchableTextBlock PlainText(string text, int sourceStart = -1)
+    {
+        var body = new SearchableTextBlock { Text = text, FontSize = thought ? 13 : 16,
+            LineHeight = thought ? 20.9 : 26.4, TextWrapping = TextWrapping.Wrap, Classes = { "body" } };
+        if (sourceStart >= 0) body.SetSourcePositions(Enumerable.Range(sourceStart, text.Length).ToArray());
+        return body;
+    }
+
+    internal SearchableTextBlock InlineText(IEnumerable<Markdig.Syntax.Inlines.Inline>? inline, string source, bool restoreParents = false)
     {
         var text = PlainText("");
         var links = new List<MarkdownLink>();
@@ -32,7 +39,7 @@ public sealed partial class MarkdownView
                 {
                     if (ancestor is EmphasisInline emphasis) ApplyEmphasis(section, emphasis);
                     if (ancestor is LinkInline { IsImage: false } link)
-                        AddLink(links, section, start, position, link.GetDynamicUrl?.Invoke() ?? link.Url);
+                        navigation.AddLink(links, section, start, position, link.GetDynamicUrl?.Invoke() ?? link.Url);
                 }
                 text.Inlines.Add(section);
             }
@@ -49,9 +56,9 @@ public sealed partial class MarkdownView
             foreach (var item in collection)
                 if (item is Run run) formulaPosition += run.Text?.Length ?? 0;
                 else if (item is Span span) FormulaSources(span.Inlines);
-                else if (item is InlineUIContainer { Child: Control { Tag: MarkdownMathInline math } })
+                else if (item is InlineUIContainer { Child: Control { Tag: FormulaReference math } })
                 { hasFormula = true; formulaSources.Add((formulaPosition++, math.Original)); }
-                else if (item is InlineUIContainer { Child: Control { Tag: CitationTag alt } })
+                else if (item is InlineUIContainer { Child: Control { Tag: MarkdownCitations.CitationTag alt } })
                 { formulaSources.Add((formulaPosition++, alt.Text)); }
                 else formulaPosition++;
         }
@@ -59,7 +66,7 @@ public sealed partial class MarkdownView
         text.SetFormulaSources(formulaSources);
         // Fixed prose line heights clip embedded formulas and their shared text baseline.
         if (hasFormula) text.LineHeight = double.NaN;
-        BindLinks(text, links);
+        navigation.BindLinks(text, links);
         return text;
     }
 
@@ -71,49 +78,43 @@ public sealed partial class MarkdownView
             switch (item)
             {
                 case MarkdownMathInline math:
-                    var formula = FormulaInline(math);
+                    var formula = formulas.FormulaInline(math);
                     math.Rendered = formula is not null;
-                    if (formula is null) AppendRun(target, math.Original, ref position);
+                    if (formula is null) MarkdownLinks.AppendRun(target, math.Original, ref position);
                     else { target.Add(formula); position++; }
                     break;
                 case LiteralInline literal:
-                    foreach (var part in LiteralParts(literal))
-                        if (part.Chip is { } chip) InsertCitation(target, chip, ref position);
-                        else AppendLiteral(target, literal, part.Text, links, ref position);
+                    foreach (var part in citations.LiteralParts(literal))
+                        if (part.Chip is { } chip) citations.InsertCitation(target, chip, ref position);
+                        else navigation.AppendLiteral(target, literal, part.Text, links, ref position);
                     break;
-                case HtmlEntityInline entity: AppendRun(target, entity.Transcoded.ToString(), ref position); break;
-                case HtmlInline html: AppendRun(target, html.Tag, ref position); break;
-                case LineBreakInline line: AppendRun(target, line.IsHard ? "\n" : " ", ref position); break;
+                case HtmlEntityInline entity: MarkdownLinks.AppendRun(target, entity.Transcoded.ToString(), ref position); break;
+                case HtmlInline html: MarkdownLinks.AppendRun(target, html.Tag, ref position); break;
+                case LineBreakInline line: MarkdownLinks.AppendRun(target, line.IsHard ? "\n" : " ", ref position); break;
                 case CodeInline code:
-                    var run = new Run(code.Content) { FontFamily = AgoraFontCollection.Code, FontSize = _thought ? 12 : 14 };
+                    var run = new Run(code.Content) { FontFamily = AgoraFontCollection.Code, FontSize = thought ? 12 : 14 };
                     target.Add(run); position += code.Content.Length; break;
                 case EmphasisInline emphasis:
                     var span = new Span();
                     ApplyEmphasis(span, emphasis);
                     AddInlines(emphasis, span.Inlines, source, links, ref position); target.Add(span); break;
-                case LinkInline link when _wrappers.TryGetValue(link.Span.Start, out var group):
-                    InsertCitation(target, group, ref position); break;
+                case LinkInline link when citations.TryGetWrapper(link.Span.Start, out var group):
+                    citations.InsertCitation(target, group, ref position); break;
                 case LinkInline link:
                     int start = position;
                     var label = new Span();
                     AddInlines(link, label.Inlines, source, links, ref position);
-                    if (!link.IsImage) AddLink(links, label, start, position, link.GetDynamicUrl?.Invoke() ?? link.Url);
+                    if (!link.IsImage) navigation.AddLink(links, label, start, position, link.GetDynamicUrl?.Invoke() ?? link.Url);
                     target.Add(label); break;
                 case AutolinkInline auto:
                     var autoRun = new Run(auto.Url);
-                    AddLink(links, autoRun, position, position + auto.Url.Length, auto.IsEmail ? "mailto:" + auto.Url : auto.Url);
+                    navigation.AddLink(links, autoRun, position, position + auto.Url.Length, auto.IsEmail ? "mailto:" + auto.Url : auto.Url);
                     target.Add(autoRun); position += auto.Url.Length; break;
-                case TaskList task: AppendRun(target, task.Checked ? "[x] " : "[ ] ", ref position); break;
+                case TaskList task: MarkdownLinks.AppendRun(target, task.Checked ? "[x] " : "[ ] ", ref position); break;
                 case ContainerInline nested: AddInlines(nested, target, source, links, ref position); break;
-                default: AppendRun(target, MarkdownDocumentParser.Slice(source, item.Span.Start, item.Span.End), ref position); break;
+                default: MarkdownLinks.AppendRun(target, MarkdownDocumentParser.Slice(source, item.Span.Start, item.Span.End), ref position); break;
             }
         }
-    }
-
-    private static void AppendRun(InlineCollection target, string value, ref int position)
-    {
-        target.Add(new Run(value));
-        position += value.Length;
     }
 
     private void MapInlineSource(IEnumerable<Markdig.Syntax.Inlines.Inline> container, List<int> positions)
@@ -126,7 +127,7 @@ public sealed partial class MarkdownView
                     if (!math.Rendered) Map(math.Original, math.Span.Start, true);
                     else positions.Add(-1);
                     break;
-                case LinkInline link when _wrappers.TryGetValue(link.Span.Start, out var group):
+                case LinkInline link when citations.TryGetWrapper(link.Span.Start, out var group):
                     if (group.Length > 0) positions.Add(-1);
                     break;
                 case LinkInline { IsImage: true } image:
@@ -135,7 +136,7 @@ public sealed partial class MarkdownView
                     break;
                 case ContainerInline nested: MapInlineSource(nested, positions); break;
                 case LiteralInline literal:
-                    foreach (var part in LiteralParts(literal))
+                    foreach (var part in citations.LiteralParts(literal))
                         if (part.Chip is not null) positions.Add(-1);
                         else Map(part.Text, part.Start, true);
                     break;

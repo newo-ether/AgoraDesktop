@@ -1,3 +1,15 @@
+using System;
+using System.Threading.Tasks;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.IO;
+using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 using System.Linq;
 using System.Text.Json;
 using Agora.Storage;
@@ -159,8 +171,99 @@ public partial class MainWindow
             return;
         }
         if (DetailContent.Children.Count == 0)
-            DetailContent.Children.Add(new ToolDetailPanel(this) { Name = "ToolDetailPanel" });
+            DetailContent.Children.Add(new ToolDetailPanel(
+                System.IO.Path.Combine(_runtime.Paths.Root, "media"), () => ReducedMotion,
+                (items, index, root) => OpenAttachmentViewerAsync(items, index, root, _pageDialog),
+                role => ((Avalonia.Media.ISolidColorBrush)this.FindResource(role)!).Color,
+                uri => Launcher.LaunchUriAsync(uri), message => Notice(message)) { Name = "ToolDetailPanel" });
         var panel = (ToolDetailPanel)DetailContent.Children[0];
         panel.Update(segment, Agora.Execution.ToolDetails.Project(segment, UiText.Language));
+    }
+
+    internal Rect HtmlChatBounds()
+    {
+        double top = TopBar.TranslatePoint(new Point(0, TopBar.Bounds.Height), this)?.Y ?? 60;
+        double bottom = ComposerHost.TranslatePoint(default, this)?.Y ?? ClientSize.Height;
+        foreach (var item in new Control[] { InteractionHost, ScrollBottomSlot, Snackbar })
+            if (item.IsEffectivelyVisible && item.Opacity > 0 && item.TranslatePoint(default, this) is { } point)
+                bottom = Math.Min(bottom, point.Y);
+        return new Rect(0, top, ClientSize.Width, Math.Max(0, bottom - top));
+    }
+
+    internal bool HtmlOccluded => (ActiveOverlay != null && ActiveOverlay != _moreMenu) || ConversationSwitching;
+    internal bool HtmlMenuVisible => _moreMenu != null || _viewport?.ReadingOverlayVisible == true;
+    internal void HtmlExportFailed() => Notice(UiText.Get("Could not export HTML"));
+
+    internal void OpenHtmlMenu(Control anchor, Action? reload, string value)
+    {
+        var share = new MaterialMenuItem("HtmlShare", UiText.Get("Share HTML"), ShareGeometry, async () =>
+        {
+            var dialog = new MaterialPageDialog(UiText.Get("Share HTML"), ReducedMotion);
+            var source = new MaterialPlainTextField { IsReadOnly = true, AcceptsReturn = true, Text = value, MaxHeight = 320 };
+            var close = MaterialControls.DialogAction("Close", "CloseHtmlShare");
+            var copy = MaterialControls.DialogAction("Copy", "CopyHtmlShare");
+            copy.Click += async (_, _) =>
+            {
+                try
+                {
+                    if (Clipboard == null) throw new InvalidOperationException();
+                    await CopyHtmlFileAsync(value);
+                    Notice(UiText.Get("Copied"));
+                }
+                catch (Exception) { Notice(UiText.Get("Copy failed")); }
+            };
+            dialog.Section.Children.Add(source);
+            dialog.Footer.Children.Add(close);
+            dialog.Footer.Children.Add(copy);
+            dialog.Section.Children.Add(dialog.Footer);
+            close.Click += (_, _) => dialog.Dismiss();
+            await OpenPageDialogAsync(dialog, close);
+        });
+        if (reload == null) OpenMessageMenu(anchor, [share]);
+        else OpenMessageMenu(anchor, [new("HtmlReload", UiText.Get("Reload"), RoundedIcons.Refresh, reload), share]);
+    }
+
+    internal async Task CopyHtmlFileAsync(string value)
+    {
+        if (Clipboard is not { } clipboard) throw new InvalidOperationException();
+        var folder = Directory.CreateTempSubdirectory("Agora-HTML-");
+        string path = Path.Combine(folder.FullName, "preview.html");
+        try
+        {
+            await File.WriteAllTextAsync(path, value);
+            var file = await StorageProvider.TryGetFileFromPathAsync(new Uri(path)) ?? throw new IOException();
+            var transfer = new DataTransfer();
+            transfer.Add(DataTransferItem.CreateFile(file));
+            await clipboard.SetDataAsync(transfer);
+            _ = ReleaseHtmlFileAsync(path, folder, clipboard, transfer);
+        }
+        catch { RemoveHtmlFile(path, folder); throw; }
+    }
+
+    private async Task ReleaseHtmlFileAsync(string path, DirectoryInfo folder, IClipboard clipboard, IAsyncDataTransfer transfer)
+    {
+        void Cleanup(object? sender, EventArgs e) => RemoveHtmlFile(path, folder);
+        Closed += Cleanup;
+        try
+        {
+            // Compare only the object we own. Never fetch another application's clipboard.
+            while (IsVisible)
+            {
+                await Task.Delay(1000);
+                if (!ReferenceEquals(transfer, await clipboard.TryGetInProcessDataAsync())) break;
+            }
+        }
+        catch (Exception) { /* Clipboard may become unavailable at log-out. */ }
+        finally
+        {
+            Closed -= Cleanup;
+            RemoveHtmlFile(path, folder);
+        }
+    }
+
+    private static void RemoveHtmlFile(string path, DirectoryInfo folder)
+    {
+        try { File.Delete(path); folder.Delete(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

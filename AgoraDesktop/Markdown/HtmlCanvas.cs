@@ -278,16 +278,3 @@ internal sealed class HtmlCanvas : Grid
         catch (Exception e) { if (_browser == browser) { Failure = browser.Stage + ": " + e.GetType().Name; BrowserFailed(); } }
     }
 }
-
-public partial class MainWindow
-{
-    internal Rect HtmlChatBounds()
-    {
-        double top = TopBar.TranslatePoint(new Point(0, TopBar.Bounds.Height), this)?.Y ?? 60;
-        double bottom = ComposerHost.TranslatePoint(default, this)?.Y ?? ClientSize.Height;
-        foreach (var item in new Control[] { InteractionHost, ScrollBottomSlot, Snackbar })
-            if (item.IsEffectivelyVisible && item.Opacity > 0 && item.TranslatePoint(default, this) is { } point)
-                bottom = Math.Min(bottom, point.Y);
-        return new Rect(0, top, ClientSize.Width, Math.Max(0, bottom - top));
-    }
-}

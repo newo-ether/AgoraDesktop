@@ -364,6 +364,20 @@ internal sealed class MessageViewport : IDisposable
         {
             if (ReferenceEquals(args.Source, MessageScroll)) QueueMessageWindow();
         };
+        // ScrollChanged is delivered after layout. Retire the old reading row
+        // before a pending reflow can apply its delta to an explicit end jump.
+        MessageScroll.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != ScrollViewer.OffsetProperty || _readingAnchor == null) return;
+            double y = MessageScroll.Offset.Y;
+            if (y > change.GetOldValue<Vector>().Y &&
+                MessageScroll.Extent.Height - MessageScroll.Viewport.Height - y <= .5 &&
+                CanPreserveReadingAnchor)
+            {
+                _readingAnchor = null;
+                _readingEnd = y;
+            }
+        };
         MessageScroll.SizeChanged += (_, _) => QueueMessageWindow();
         MessageColumn.LayoutUpdated += (_, _) =>
         {

@@ -1,3 +1,13 @@
+using System.Globalization;
+using System.Threading.Tasks;
+using Avalonia.Automation;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,26 +21,8 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
-    private readonly Dictionary<string, (StoredMessage Row, MessageEntrance Control)> _messageRows = new();
-    private readonly HashSet<string> _knownMessageRows = new(StringComparer.Ordinal);
-    private string? _messageEntranceConversation;
-    private readonly Dictionary<(string Row, int Segment), MarkdownView> _markdownBodies = new();
-    private readonly Dictionary<string, StackPanel> _messageActionHosts = new();
-    private readonly Dictionary<string, (bool Continuation, bool TurnTail)> _messageRowFlags = new();
-    private bool? _messageCommandsReady;
+    private readonly MountedMessages _mounted = new();
     private const int FreshMountThreshold = 6;
-
-    private static bool IsModelTurnRow(StoredMessage row) =>
-        row.Role == StoredMessageRole.Model && !row.Id.StartsWith("compact_", StringComparison.Ordinal);
-
-    // Use full page indices for both the first batch and recycled controls.
-    // A Compact row has model role in storage but separates adjacent turns.
-    private static (bool Continuation, bool TurnTail) TurnFlags(StoredMessage[] rows, int index)
-    {
-        if (!IsModelTurnRow(rows[index])) return (false, false);
-        return (index > 0 && IsModelTurnRow(rows[index - 1]),
-            index == rows.Length - 1 || !IsModelTurnRow(rows[index + 1]));
-    }
 
     private static bool HasToolContent(StoredMessage row) =>
         row.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array &&
@@ -40,8 +32,8 @@ public partial class MainWindow
         bool generating, bool sent)
     {
         var row = rows[index];
-        var flags = TurnFlags(rows, index);
-        bool entering = _knownMessageRows.Add(row.Id) && !_loadingConversation && (row.Role == StoredMessageRole.User
+        var flags = MountedMessages.TurnFlags(rows, index);
+        bool entering = _mounted.FirstAppearance(row.Id) && !_loadingConversation && (row.Role == StoredMessageRole.User
             ? row.Id == newestUser?.Id && (generating || sent)
             : row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or
                 StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling ||
@@ -50,8 +42,8 @@ public partial class MainWindow
         // MessageRow sets up the current actions and edit eligibility once.
         var body = MessageRow(row, flags.Continuation, flags.TurnTail);
         var control = new MessageEntrance(body, entering, HasToolContent(row)) { Tag = row.Id };
-        _messageRows[row.Id] = (row, control);
-        _messageRowFlags[row.Id] = flags;
+        _mounted.Rows[row.Id] = (row, control);
+        _mounted.RememberFlags(row.Id, flags);
         control.SizeChanged += (_, _) => _viewport.QueueMessageWindow();
         _viewport.RestoreHorizontalPositions(row.Id, control);
         return control;
@@ -59,11 +51,11 @@ public partial class MainWindow
 
     private StackPanel MessageActionHost(StoredMessage row)
     {
-        if (!_messageActionHosts.TryGetValue(row.Id, out var host))
+        if (!_mounted.ActionHosts.TryGetValue(row.Id, out var host))
         {
             host = new StackPanel { Name = "MessageActionsHost" };
             if (row.Role == StoredMessageRole.Model) host.Children.Add(new AssistantActionRow());
-            _messageActionHosts.Add(row.Id, host);
+            _mounted.ActionHosts.Add(row.Id, host);
         }
         if (row.Role == StoredMessageRole.User && host.Parent is Panel parent) parent.Children.Remove(host);
         UpdateMessageActions(host, row);
@@ -92,9 +84,9 @@ public partial class MainWindow
     private MarkdownView AnswerMarkdown(StoredMessage row, string answer, int segment, bool streaming, int sourceOffset = 0)
     {
         var key = (row.Id, segment);
-        if (!_markdownBodies.TryGetValue(key, out var view))
+        if (!_mounted.Bodies.TryGetValue(key, out var view))
         {
-            _markdownBodies.Add(key, view = new MarkdownView
+            _mounted.Bodies.Add(key, view = new MarkdownView
             {
                 AllowHtmlPreview = row.Role == StoredMessageRole.Model,
                 HtmlImages = _viewport.Images.Bind(System.IO.Path.Combine(_runtime.Paths.Root, "media"), row),
@@ -144,12 +136,7 @@ public partial class MainWindow
     {
         _viewport.Mount.Cancel();
         if (_windowClosed || _closingRuntime) return;
-        if (_messageEntranceConversation != _conversationId)
-        {
-            _messageEntranceConversation = _conversationId;
-            _knownMessageRows.Clear();
-            _expandedUserMessages.Clear();
-        }
+        _mounted.SwitchTo(_conversationId);
         var pathRows = _path?.Visible.ToArray() ?? [];
         RefreshCompactDetails(pathRows);
         RefreshSegmentDetails(pathRows);
@@ -159,13 +146,7 @@ public partial class MainWindow
             var replacement = rows.FirstOrDefault(row => row.Id == targetUser && row.Role == StoredMessageRole.User && row.RunId == targetRun);
             if (replacement is not null)
             {
-                if (!_messageRows.TryGetValue(replacement.Id, out var transferred) || !ReferenceEquals(transferred.Control, sourceUser.Control))
-                {
-                    _messageRows.Remove(sourceUser.Row.Id);
-                    _messageRows[replacement.Id] = sourceUser;
-                    sourceUser.Control.Tag = replacement.Id;
-                    _knownMessageRows.Add(replacement.Id);
-                }
+                _mounted.Transfer(sourceUser, replacement.Id);
             }
         }
         UpdateChatTitle();
@@ -177,44 +158,15 @@ public partial class MainWindow
     {
         var indices = _viewport.UpdateIndices(pageAnchor, viewportOnly);
         if (indices == null) return;
-        var liveIds = indices.Select(i => rows[i].Id).ToHashSet(StringComparer.Ordinal);
-        // Never bind a cached Markdown control to a different branch's row.
-        foreach (var i in indices)
-        {
-            var row = rows[i];
-            // Editing deliberately transfers the outgoing user's visual to a
-            // new ID. Only test reuse when the durable ID itself stayed fixed.
-            if (_messageRows.TryGetValue(row.Id, out var old) && old.Row.Id == row.Id &&
-                !MessageLayout.SameOwner(old.Row, row))
-                liveIds.Remove(row.Id);
-        }
-        foreach (var stale in _messageRows.Keys.Where(id => !liveIds.Contains(id)).ToArray())
-        {
-            _viewport.Layout.SaveHorizontalPositions(stale, _messageRows[stale].Control);
-            _messageRows.Remove(stale);
-        }
-        foreach (var stale in _markdownBodies.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray())
-        {
-            var view = _markdownBodies[stale];
-            view.HtmlImages?.Retire();
-            view.Rendered -= PaintThreadSearch;
-            _markdownBodies.Remove(stale);
-        }
-        foreach (var stale in _messageActionHosts.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageActionHosts.Remove(stale);
-        foreach (var stale in _messageRowFlags.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _messageRowFlags.Remove(stale);
-        foreach (var stale in _retryActivities.Keys.Where(id => !liveIds.Contains(id)).ToArray()) _retryActivities.Remove(stale);
-        foreach (var stale in _infoGroups.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoGroups.Remove(stale);
-        foreach (var stale in _infoCards.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoCards.Remove(stale);
-        foreach (var stale in _infoItems.Keys.Where(key => !liveIds.Contains(key.Row)).ToArray()) _infoItems.Remove(stale);
+        _mounted.Retain(rows, indices, _viewport.Layout, PaintThreadSearch);
         var newestUser = rows.LastOrDefault(row => row.Role == StoredMessageRole.User);
         bool generating = _graph?.Runs.Any(run => run.IsLive) == true;
         bool sent = _composerSends.IsEntering(_conversationId);
         bool commandsReady = _configuration is not null && !generating && !ConversationSwitching &&
             _branchVisual is null && !IsSubmitting(_conversationId);
-        bool commandsChanged = _messageCommandsReady != commandsReady;
-        _messageCommandsReady = commandsReady;
+        bool commandsChanged = _mounted.UpdateReadiness(commandsReady);
         if (!_viewport.Layout.VirtualPage && _branchVisual is null && rows.Length > FreshMountThreshold &&
-            rows.All(row => !_messageRows.ContainsKey(row.Id)))
+            rows.All(row => !_mounted.Rows.ContainsKey(row.Id)))
         {
             _viewport.Mount.Start(rows.Length, index => MountMessageRow(rows, index, newestUser, generating, sent),
                 () =>
@@ -228,21 +180,21 @@ public partial class MainWindow
         foreach (int index in indices)
         {
             var row = rows[index];
-            if (!_messageRows.TryGetValue(row.Id, out var cached))
+            if (!_mounted.Rows.TryGetValue(row.Id, out var cached))
             {
                 MountMessageRow(rows, index, newestUser, generating, sent);
                 continue;
             }
-            var flags = TurnFlags(rows, index);
+            var flags = MountedMessages.TurnFlags(rows, index);
             bool rowChanged = cached.Row != row;
-            bool flagsChanged = !_messageRowFlags.TryGetValue(row.Id, out var prior) || prior != flags;
+            bool flagsChanged = _mounted.FlagsChanged(row.Id, flags);
             if (rowChanged || flagsChanged)
             {
                 if (!(rowChanged && !flagsChanged &&
                     (UpdateAnswerTail(cached.Control, cached.Row, row) || UpdateCompactTail(cached.Control, row))))
                 {
                     cached.Control.SetForceOpaque(HasToolContent(row));
-                    if (IsModelTurnRow(row) && cached.Control.Child is StackPanel panel)
+                    if (MountedMessages.IsModelTurnRow(row) && cached.Control.Child is StackPanel panel)
                     {
                         panel.Margin = new Avalonia.Thickness(8, flags.Continuation ? 0 : 8, 8, 8);
                         PresentAssistantRow(panel, row, flags.TurnTail);
@@ -253,8 +205,8 @@ public partial class MainWindow
                         cached.Control.Child = MessageRow(row, flags.Continuation, flags.TurnTail);
                     }
                 }
-                _messageRows[row.Id] = (row, cached.Control);
-                _messageRowFlags[row.Id] = flags;
+                _mounted.Rows[row.Id] = (row, cached.Control);
+                _mounted.RememberFlags(row.Id, flags);
             }
             // Actions capture the current graph; preserving text never preserves a stale write target.
             // Rebuilding strips on every stream delta destroys the hovered button and its pointer
@@ -276,7 +228,7 @@ public partial class MainWindow
     private void RefreshMountedMessageCommands()
     {
         if (_branchVisual != null || _closingRuntime || _windowClosed) return;
-        foreach (var row in _messageRows.Values.ToArray()) RefreshMessageCommands(row.Control, row.Row);
+        foreach (var row in _mounted.Rows.Values.ToArray()) RefreshMessageCommands(row.Control, row.Row);
     }
 
     private void RefreshMessageCommands(Control container, StoredMessage row)
@@ -285,5 +237,118 @@ public partial class MainWindow
             UpdateMessageActions(host, row);
         foreach (var edit in container.GetLogicalDescendants().OfType<Button>().Where(control => control.Name == "EditMessage"))
             edit.IsEnabled = MessageCommandsEnabled(row);
+    }
+
+    private MaterialMoreMenu? _moreMenu;
+
+    private void OpenMessageMenu(Control anchor, IEnumerable<MaterialMenuItem> entries, bool above = false, Action? onClosed = null, Point? at = null)
+    {
+        if (_moreMenu is not null || (_pageDialog is not null && !_pageDialog.IsVisualAncestorOf(anchor))) return;
+        var restore = FocusManager?.GetFocusedElement();
+        MaterialMoreMenu? menu = null;
+        menu = new MaterialMoreMenu(anchor, entries, ReducedMotion, action =>
+        {
+            if (_moreMenu is not { } current || !ReferenceEquals(current, menu)) return;
+            Shell.Children.Remove(current); _moreMenu = null;
+            UpdateOverlayInput();
+            if (anchor.IsAttachedToVisualTree()) anchor.Focus(); else restore?.Focus();
+            onClosed?.Invoke();
+            action?.Invoke();
+        }, above, point: at);
+        _moreMenu = menu; menu.ZIndex = 30;
+        UpdateOverlayInput();
+        Grid.SetRow(menu, 1);
+        menu.Focusable = true;
+        Shell.Children.Add(menu);
+        menu.Focus();
+    }
+
+    private MaterialMenuItem[] UserMenuEntries(StoredMessage row) =>
+    [
+        new("CopyMessage", UiText.Get("Copy"), CopyGeometry, async () => await CopyMessageAsync(row),
+            !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
+        new("EditMessage", UiText.Get("Edit"), EditGeometry, async () => await EditRowAsync(row), MessageCommandsEnabled(row)),
+        new("SelectMessageText", UiText.Get("Select Text"), RoundedIcons.SelectAll,
+            () => ShowSelectableText(StringValue(row.Payload.Element, "text")),
+            !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text"))),
+        new("MessageInfo", UiText.Get("Info"), InfoGeometry, () => ShowMessageInfo(row)),
+        new("DeleteMessage", UiText.Get("Delete"), DeleteGeometry,
+            async () => await DeleteMessageAsync(row, row), MessageMutationAllowed(row), true)
+    ];
+
+    private void ShowSelectableText(string text)
+    {
+        DetailLayer.Open(UiText.Get("Select Text"));
+        var body = Body(text);
+        body.FontSize = 14;
+        DetailContent.Children.Add(body);
+    }
+
+    private async void ShowMessageInfo(StoredMessage row)
+    {
+        var dialog = new MaterialPageDialog(UiText.Get("Message Info"), ReducedMotion);
+        var lines = new StackPanel { Name = "MessageInfoList", Spacing = 8 };
+        void Line(string text)
+        {
+            var line = new SelectableTextBlock { Text = text, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+            line.Bind(ForegroundProperty, this.GetResourceObservable("Muted")); lines.Children.Add(line);
+        }
+        Line(UiText.Format("Time: %1$s", DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
+        if (row.Role == StoredMessageRole.Model)
+        {
+            var usage = ProviderTokenUsage.FromPersisted(row.Payload.Element);
+            static long? NonNegative(long value) => value >= 0 ? value : null;
+            long? input = null, output = null, cached = usage?.CachedInputTokenCount;
+            double? speed = null;
+            if (usage != null)
+            {
+                long? derivedInput = cached.HasValue && usage.UncachedInputTokenCount is { } uncached
+                    ? ProviderTokenUsage.AddCounts(cached.Value, uncached)
+                    : usage.OutputTokenCount is { } reported ? NonNegative(usage.TotalTokenCount - reported) : null;
+                input = usage.InputTokenCount ?? derivedInput;
+                output = usage.OutputTokenCount ?? (input is { } count ? NonNegative(usage.TotalTokenCount - count) : null);
+                if (usage.GenerationDurationMs is { } duration && duration > 0 && output is { } tokens && tokens > 0)
+                    speed = tokens * 1000.0 / duration;
+            }
+            string inputText = input is not { } inputValue ? "\u2014"
+                : cached is { } cachedValue ? UiText.Format("%1$d tokens (%2$d cached)", inputValue, cachedValue)
+                : UiText.Format("%1$d tokens", inputValue);
+            string outputText = output is { } outputValue ? UiText.Format("%1$d tokens", outputValue) : "\u2014";
+            Line(UiText.Format("Model: %1$s", (string.IsNullOrEmpty(row.ModelName) ? UiText.Get("Unknown") : _runtime.ReadModelNames().Label(row.ModelName))));
+            Line(UiText.Format("Input: %1$s", inputText));
+            Line(UiText.Format("Output: %1$s", outputText));
+            Line(UiText.Format("Average generation speed: %1$s", (speed is { } rate && double.IsFinite(rate)
+                ? UiText.Format("~%1$s token/s", rate.ToString("F1", CultureInfo.CurrentCulture)) : "\u2014")));
+        }
+        dialog.Section.Children.Add(lines);
+        var close = MaterialControls.DialogAction("Close", "CloseMessageInfo");
+        close.Click += (_, _) => dialog.Dismiss();
+        dialog.Footer.Children.Add(close); dialog.Section.Children.Add(dialog.Footer);
+        await OpenPageDialogAsync(dialog, close);
+    }
+
+    private async Task<string?> EditMessageTextAsync(StoredMessage row)
+    {
+        var dialog = new MaterialPageDialog(UiText.Get("Edit"), ReducedMotion);
+        var input = new MaterialTextField { Name = "MessageEditText", Text = StringValue(row.Payload.Element, "text"),
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            VerticalContentAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            MinLines = 6, MaxLines = 6, MinHeight = 120, MaxHeight = Math.Max(120, ClientSize.Height * .4),
+            FontSize = 16, LineHeight = 25 };
+        AutomationProperties.SetName(input, UiText.Get("Edit"));
+        dialog.Section.Children.Add(input);
+        var cancel = MaterialControls.DialogAction("Cancel", "CancelMessageEdit");
+        var save = MaterialControls.DialogAction("Save", "SaveMessageEdit");
+        void Validate() => save.IsEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        void Save() { if (save.IsEnabled) dialog.Dismiss(input.Text); }
+        input.TextChanging += (_, _) => Validate(); Validate();
+        input.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            { Save(); e.Handled = true; }
+        }, RoutingStrategies.Tunnel);
+        cancel.Click += (_, _) => dialog.Dismiss(); save.Click += (_, _) => Save();
+        dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(save); dialog.Section.Children.Add(dialog.Footer);
+        return await OpenPageDialogAsync(dialog, input);
     }
 }

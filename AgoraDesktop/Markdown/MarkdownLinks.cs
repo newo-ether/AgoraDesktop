@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -14,32 +13,33 @@ using Markdig.Syntax.Inlines;
 
 namespace AgoraDesktop;
 
-public sealed partial class MarkdownView
+internal sealed record MarkdownLink(int Start, int End, string Target, Uri? External, SolidColorBrush Ink);
+
+internal sealed class MarkdownLinks(MarkdownView owner)
 {
-    private sealed record MarkdownLink(int Start, int End, string Target, Uri? External, SolidColorBrush Ink);
     private static readonly Cursor Hand = new(StandardCursorType.Hand);
     private static readonly Regex BarePaths = new(
         @"(?:shell://[^\s/]+/|[a-z]:[/\\]|/(?:home/agora|mnt/shared|storage/emulated/0|storage/self/primary|sdcard)/)[^\s<>\[\](){}""'，。；！？、【】（）]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    private void AddLink(List<MarkdownLink> links, TextElement label, int start, int end, string? target)
+    internal void AddLink(List<MarkdownLink> links, TextElement label, int start, int end, string? target)
     {
         if (end <= start || string.IsNullOrWhiteSpace(target)) return;
         if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             target = target[..MarkdownUrlParser.TrimmedLength(target)];
         var external = MarkdownUrlParser.SafeLink(target);
-        if (external == null && (Media == null || BarePaths.Match(target) is not { Success: true, Index: 0 })) return;
+        if (external == null && (owner.Media == null || BarePaths.Match(target) is not { Success: true, Index: 0 })) return;
         // Replacing an inline's foreground on press invalidates TextLayout before
         // a quick release can hit-test the same glyph. Animate its brush instead.
         var ink = new SolidColorBrush();
-        ink.Bind(SolidColorBrush.ColorProperty, this.GetResourceObservable("Primary",
+        ink.Bind(SolidColorBrush.ColorProperty, owner.GetResourceObservable("Primary",
             brush => brush is ISolidColorBrush color ? color.Color : Colors.Transparent));
         label.Foreground = ink;
         links.Add(new(start, end, target, external, ink));
     }
 
-    private void AppendLiteral(InlineCollection target, LiteralInline literal, string value,
+    internal void AppendLiteral(InlineCollection target, LiteralInline literal, string value,
         List<MarkdownLink> links, ref int position)
     {
         for (var current = literal.Parent; current != null; current = current.Parent)
@@ -52,7 +52,7 @@ public sealed partial class MarkdownView
             position += value.Length;
             return;
         }
-        if (Media == null || !value.Contains('/') && !value.Contains('\\'))
+        if (owner.Media == null || !value.Contains('/') && !value.Contains('\\'))
         { AppendRun(target, value, ref position); return; }
 
         int start = 0;
@@ -73,10 +73,10 @@ public sealed partial class MarkdownView
 
     // Native text selection handles the pointer in the class handler. Observe both
     // events even when handled and open once only for a click on the same glyph run.
-    private void BindLinks(SearchableTextBlock text, List<MarkdownLink> links)
+    internal void BindLinks(SearchableTextBlock text, List<MarkdownLink> links)
     {
         if (links.Count == 0) return;
-        var binding = Media;
+        var binding = owner.Media;
         MarkdownLink? At(Point point, out int character)
         {
             var hit = text.TextLayout.HitTestPoint(point);
@@ -121,7 +121,7 @@ public sealed partial class MarkdownView
             Animate(1);
         }
         text.DetachedFromVisualTree += (_, _) => { press = null; Clear(); };
-        text.AddHandler(PointerPressedEvent, (_, e) =>
+        text.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             Clear();
             var point = e.GetPosition(text);
@@ -134,34 +134,34 @@ public sealed partial class MarkdownView
                 Animate(.72);
             }
         }, RoutingStrategies.Tunnel, true);
-        text.AddHandler(PointerMovedEvent, (sender, e) =>
+        text.AddHandler(InputElement.PointerMovedEvent, (sender, e) =>
         {
             var point = e.GetPosition(text);
             if (press is { } start && (((Vector)(point - start.Point)).Length > 4 ||
                 !e.GetCurrentPoint(text).Properties.IsLeftButtonPressed)) Cancel();
             if (At(point, out _) != null) text.Cursor = Hand;
-            else text.ClearValue(CursorProperty);
+            else text.ClearValue(InputElement.CursorProperty);
         }, RoutingStrategies.Tunnel, true);
-        text.AddHandler(PointerReleasedEvent, async (sender, e) =>
+        text.AddHandler(InputElement.PointerReleasedEvent, async (sender, e) =>
         {
             var down = press;
             Cancel();
             if (down is not { } start || e.Pointer != start.Pointer || e.InitialPressMouseButton != MouseButton.Left ||
-                Selection.Crossing || text.SelectionStart != text.SelectionEnd) return;
+                owner.Selection.Crossing || text.SelectionStart != text.SelectionEnd) return;
             var point = e.GetPosition(text);
             // A caret move can invalidate TextLayout between a fast press and
             // release. The originally pressed glyph is still a valid hit.
             if (((Vector)(point - start.Point)).Length > 4 ||
                 !start.Glyph.Contains(point) && At(point, out _) != start.Link) return;
             e.Handled = true;
-            if (!ReferenceEquals(binding, Media)) return;
+            if (!ReferenceEquals(binding, owner.Media)) return;
             if (start.Link.External is { } uri)
             {
-                if (OpenExternal != null) await OpenExternal(uri);
-                else if (TopLevel.GetTopLevel(this) is { } top)
+                if (owner.OpenExternal != null) await owner.OpenExternal(uri);
+                else if (TopLevel.GetTopLevel(owner) is { } top)
                 {
                     try { await top.Launcher.LaunchUriAsync(uri); }
-                    catch (Exception) { /* Windows may have no registered URI handler. */ }
+                    catch (Exception error) { System.Diagnostics.Debug.WriteLine(error.GetType().Name); }
                 }
             }
             else if (binding != null)
@@ -176,5 +176,9 @@ public sealed partial class MarkdownView
         }, RoutingStrategies.Bubble, true);
     }
 
-    internal Func<Uri, Task>? OpenExternal { get; init; }
+    internal static void AppendRun(InlineCollection target, string value, ref int position)
+    {
+        target.Add(new Run(value));
+        position += value.Length;
+    }
 }

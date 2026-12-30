@@ -18,6 +18,7 @@ public sealed class DesktopFormula : Control
     private readonly float baseline;
     internal double Baseline => baseline;
     private readonly Size size;
+    internal double NaturalWidth => size.Width;
     public string OriginalSource { get; }
     public bool Display { get; }
     public bool HasError { get; }

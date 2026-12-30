@@ -1,3 +1,11 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Agora.Execution;
+using Agora.Storage;
+using Avalonia.Platform.Storage;
+using System.IO;
+using Avalonia.Input.Platform;
+using Avalonia.Media.Imaging;
 using System;
 using System.Linq;
 using Avalonia;
@@ -171,5 +179,131 @@ public partial class MainWindow
         double welcomeTop = Math.Max(0, (Chat.Bounds.Height + 32 - ComposerHost.Bounds.Height) / 2);
         Welcome.Margin = new Thickness(24, welcomeTop, 24, 0);
         UpdateScrollBottom();
+    }
+
+    private void ShowAttachmentMenu(object? sender, RoutedEventArgs e)
+    {
+        var composer = ComposerHost.Session;
+        OpenMessageMenu(sender as Button ?? AttachButton,
+        [new("PickPhotos", UiText.Get("Photos"), ChatIcons.Image, async () => await PickComposerImagesAsync(composer), !ComposerLocked),
+         new("PickVideos", UiText.Get("Videos"), ChatIcons.Video,
+             async () => await PickComposerImagesAsync(composer, video: true), !ComposerLocked),
+         new("PickFiles", UiText.Get("Files"), ChatIcons.AttachFile,
+             async () => await PickComposerImagesAsync(composer, true), !ComposerLocked)], true);
+    }
+    private async Task PickComposerImagesAsync(ComposerSession composer, bool ordinaryFile = false, bool video = false)
+    {
+        if (!composer.Current || ComposerLocked) return;
+        string owner = composer.Owner;
+        bool Current() => composer.Current && !_windowClosed && !_closingRuntime && !ComposerLocked;
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = video ? UiText.Get("Videos") : ordinaryFile ? UiText.Get("Files") : UiText.Get("Photos"), AllowMultiple = true,
+                FileTypeFilter = video ? [new FilePickerFileType(UiText.Get("Videos")) { Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi", "*.3gp"] }] : ordinaryFile ? null : [new FilePickerFileType(UiText.Get("Photos")) { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }] });
+            if (!Current()) return;
+            var sources = files.Select(file => file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select local files.")));
+            if (ordinaryFile || video) await _runtime.AddComposerFilesAsync(owner, sources);
+            else await _runtime.AddComposerImagesAsync(owner, sources);
+        }
+        catch (Exception error) { if (Current()) Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name)); }
+    }
+    private async void PreviewComposerAttachment(DraftAttachment item)
+    {
+        string id = item.Id;
+        var draft = ComposerHost.Session.Draft;
+        if (item.State == "selecting") { TryOpenMediaEditor(); return; }
+        if (item is { Type: "file", State: "ready", Text: { } text }) { await OpenAttachmentViewerAsync([new("", item.FileName, "file", false, text)], 0, ""); return; }
+        var items = new List<MessageAttachment>(); int index = -1;
+        foreach (var attachment in draft.Attachments.Where(value => (!value.AsFile || value.Type == "image") && value.Type != "file" && value.State == "ready" && value.Path is not null))
+        {
+            if (attachment.Id == id) index = items.Count;
+            if (attachment.Type == "video") items.Add(new(attachment.StagedPath, attachment.FileName, "video", false, VideoPath: attachment.StagedPath));
+            else foreach (string path in attachment.Artifacts ?? [attachment.Path!]) items.Add(new(path, attachment.FileName, "image", false));
+        }
+        await OpenAttachmentViewerAsync(items.ToArray(), index, System.IO.Path.Combine(_runtime.Paths.Root, "media"));
+    }
+
+    private void InitializeAttachmentDrop()
+    {
+        // Empty parts of a new chat also need a hit surface. The drawer and dialogs are siblings.
+        Chat.Background ??= Avalonia.Media.Brushes.Transparent;
+        DragDrop.SetAllowDrop(Chat, true);
+        Chat.AddHandler(DragDrop.DragEnterEvent, ComposerFileDrag, handledEventsToo: true);
+        Chat.AddHandler(DragDrop.DragOverEvent, ComposerFileDrag, handledEventsToo: true);
+        Chat.AddHandler(DragDrop.DropEvent, ComposerFileDrag, handledEventsToo: true);
+    }
+
+    private async void ComposerFileDrag(object? sender, DragEventArgs e)
+    {
+        var composer = ComposerHost.Session;
+        bool dropping = e.RoutedEvent == DragDrop.DropEvent;
+        try
+        {
+            bool files = e.DataTransfer.Contains(DataFormat.File);
+            if (!files && !e.DataTransfer.Contains(DataFormat.Bitmap)) return;
+            e.Handled = true;
+            bool allowed = !_closingRuntime && !_windowClosed && ActiveOverlay == null && !ConversationSwitching &&
+                !ComposerLocked && AttachButton.IsEffectivelyEnabled && AttachButton.IsEffectivelyVisible;
+            e.DragEffects = allowed ? e.DragEffects & DragDropEffects.Copy : DragDropEffects.None;
+            if (e.DragEffects == DragDropEffects.None || !dropping) return;
+
+            // Consume the platform transfer before the first await. A file may also advertise a bitmap.
+            string owner = composer.Owner;
+            if (files)
+            {
+                var paths = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>()
+                    .Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+                if (paths is not { Length: > 0 }) { e.DragEffects = DragDropEffects.None; return; }
+                await _runtime.AddComposerFilesAsync(owner, paths);
+            }
+            else if (e.DataTransfer.TryGetValue(DataFormat.Bitmap) is { } image)
+            {
+                using var bytes = new MemoryStream();
+                image.Save(bytes, PngBitmapEncoderOptions.Default);
+                bytes.Position = 0;
+                await _runtime.AddComposerImageAsync(owner, "Image.png", bytes);
+            }
+            else e.DragEffects = DragDropEffects.None;
+        }
+        catch (Exception error)
+        {
+            if (!_windowClosed && !_closingRuntime && dropping && composer?.Current == true)
+                Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name));
+        }
+    }
+
+    private void ComposerPasting(object? sender, RoutedEventArgs e)
+    {
+        if (_windowClosed || ComposerLocked || Clipboard is null) return;
+        _ = PasteComposerImagesAsync(ComposerHost.Session, Clipboard);
+    }
+
+    private async Task PasteComposerImagesAsync(ComposerSession composer, IClipboard clipboard)
+    {
+        bool Current() => composer.Current && !_windowClosed && !_closingRuntime && !ComposerLocked;
+        string owner = composer.Owner;
+        try
+        {
+            using var data = await clipboard.TryGetDataAsync();
+            if (data is null || !Current()) return;
+            var files = await data.TryGetFilesAsync();
+            if (!Current()) return;
+            var paths = files?.OfType<IStorageFile>().Select(file => file.TryGetLocalPath()).Where(path => path is not null &&
+                Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp").ToArray();
+            if (paths is { Length: > 0 })
+            {
+                await _runtime.AddComposerImagesAsync(owner, paths!); return;
+            }
+            var bitmaps = await data.TryGetValuesAsync(DataFormat.Bitmap);
+            if (bitmaps is null) return;
+            foreach (var bitmap in bitmaps)
+            {
+                if (!Current()) return;
+                using var bytes = new MemoryStream();
+                bitmap.Save(bytes, PngBitmapEncoderOptions.Default); bytes.Position = 0;
+                await _runtime.AddComposerImageAsync(owner, "Clipboard.png", bytes);
+            }
+        }
+        catch (Exception error) { if (Current()) Notice(UiText.Detail(UiText.Get("Could not paste image"), error.GetType().Name)); }
     }
 }

@@ -1,3 +1,4 @@
+using Agora.Storage;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -68,7 +69,7 @@ public partial class MainWindow
         {
             if (config.Protocol == ProviderProtocol.Gemini)
             {
-                Setting("codeExecutionEnabled", UiText.Get("Code Execution"), TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"), badge: "Gemini");
+                Setting("codeExecutionEnabled", UiText.Get("Code Execution"), InteractionCard.TerminalGeometry, _runtime.ChatSwitch(id, "codeExecutionEnabled"), badge: "Gemini");
                 Setting("googleSearchEnabled", UiText.Get("Google Search"), ProviderIcons.For("Google"), _runtime.ChatSwitch(id, "googleSearchEnabled"), badge: "Gemini");
             }
             if (config.SupportsDeepSeekSearch)
@@ -87,7 +88,7 @@ public partial class MainWindow
                 Setting("openAiWebSearchEnabled", UiText.Get("OpenAI Search"), ProviderIcons.For("OpenAI"), _runtime.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "OpenAI");
         }
         if (_runtime.WebSearchEnabled) Setting("webSearchEnabled", UiText.Get("Web Search"), RoundedIcons.Language, _runtime.ChatSwitch(id, "webSearchEnabled"));
-        if (_runtime.ShellEnabled) Setting("shellEnabled", UiText.Get("Shell"), TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));
+        if (_runtime.ShellEnabled) Setting("shellEnabled", UiText.Get("Shell"), InteractionCard.TerminalGeometry, _runtime.ChatSwitch(id, "shellEnabled"));
         bool idle = ready && _graph?.Runs.Any(run => run.IsLive) != true;
         entries.Add(new("ChatTools", UiText.Get("Tools"), BuildIcon, () => ShowSessionTools(id), ready && config is not null));
         entries.Add(new("ComposerCompactMenu", UiText.Get("Context Compact"), "M8 19h3v3h2v-3h3l-4-4-4 4zM16 4h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zM4 12h16v2H4z",
@@ -118,7 +119,7 @@ public partial class MainWindow
             bool enabled = tier ? options.ServiceTierEnabled : options.Enabled;
             Control Toggle(string label, string key, string summary, bool value, bool editable)
             {
-                var glyph = ChatIcon(icon, 24);
+                var glyph = MaterialIcon.Create(icon, 24);
                 glyph.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Primary"));
                 var text = new TextBlock { Text = summary, FontSize = 13, LineHeight = 19,
                     TextWrapping = TextWrapping.Wrap, LetterSpacing = .25 };
@@ -192,7 +193,7 @@ public partial class MainWindow
             var reveal = new DesktopSettingsReveal(extra, advanced, ReducedMotion);
             var caption = new TextBlock { Text = advanced ? UiText.Get("Hide advanced") : UiText.Get("Advanced"), FontSize = 13,
                 LineHeight = 18, FontWeight = FontWeight.Medium };
-            var arrow = ChatIcon(advanced ? ChevronUpIcon : ChevronDownIcon, 18);
+            var arrow = MaterialIcon.Create(advanced ? ChevronUpIcon : ChevronDownIcon, 18);
             var button = new MaterialButton { Name = "ThinkingAdvanced", HorizontalAlignment = HorizontalAlignment.Left,
                 Height = 48, CornerRadius = new CornerRadius(20), Padding = new Thickness(12, 0), Content = new StackPanel { Orientation = Orientation.Horizontal,
                     Spacing = 4, Children = { caption, arrow } } };
@@ -268,7 +269,7 @@ public partial class MainWindow
             }
             var tools = new StackPanel { Margin = new Thickness(40, 0, 0, 4), IsEnabled = false };
             var reveal = new DesktopSettingsReveal(tools, false, ReducedMotion);
-            var chevron = ChatIcon(ChevronDownIcon, 22);
+            var chevron = MaterialIcon.Create(ChevronDownIcon, 22);
             chevron.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable("Muted"));
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
             var toggle = SwitchControl("Group_" + group.Id, group.Label, group.Enabled, async enabled =>
@@ -315,5 +316,102 @@ public partial class MainWindow
             }
             DetailContent.Children.Add(reveal);
         }
+    }
+
+    private ChatModelState _chatModels = new([], null, null);
+    private string? _newChatModel, _presentedModel;
+    private bool _selectingModel;
+    private long _modelRequest;
+
+    private void ProviderModelsChanged(string? previous, string? current)
+    {
+        if (_windowClosed || _closingRuntime) return;
+        if (previous != null && _newChatModel == previous) _newChatModel = current;
+        RefreshChatModel(_graph?.Conversation.ModelId ?? _newChatModel);
+    }
+
+    private void RefreshChatModel(string? id) => _ = LoadChatModelAsync(id);
+
+    private async Task<bool> LoadChatModelAsync(string? id, bool menu = false)
+    {
+        if (_windowClosed || _closingRuntime) return false;
+        long request = ++_modelRequest, epoch = _selectionEpoch;
+        bool Current() => request == _modelRequest && epoch == _selectionEpoch && !_windowClosed && !_closingRuntime;
+        _presentedModel = id;
+        bool hadConfiguration = _configuration != null;
+        ToolsButton.IsEnabled = false;
+        if (!menu)
+        {
+            // Never offer Send with a configuration belonging to the previous selection.
+            _chatModels = new([], null, null);
+            UpdateCommands();
+        }
+        try
+        {
+            await _providerRestore;
+            if (!Current()) return false;
+            var state = await _providerSession.Sync.ReadAsync(() => _runtime.ReadChatModels(id, webSelector: true));
+            if (!Current()) return false;
+            _chatModels = state;
+        }
+        catch (Exception error)
+        {
+            if (!Current()) return false;
+            _chatModels = new([], null, null);
+            Notice(UiText.Detail(UiText.Get("Could not load models"), error.GetType().Name));
+        }
+        ModelSlot.ShowLabel(_chatModels.Selected?.Label ?? UiText.Get(_chatModels.Choices.Count > 0 ? "Select Model" : "No model selected"), ReducedMotion);
+        ToolsButton.IsEnabled = true;
+        UpdateCommands();
+        RefreshContextUsage();
+        if (!menu || hadConfiguration != (_configuration != null)) RefreshMountedMessageCommands();
+        return Current();
+    }
+
+    private async void ShowChatModels(object? sender, RoutedEventArgs e)
+    {
+        if (_selectingModel || ConversationSwitching || ComposerLocked || _loadingConversation) return;
+        var owner = _graph?.Conversation;
+        var overlay = ActiveOverlay;
+        long epoch = _selectionEpoch;
+        if (!await LoadChatModelAsync(owner?.ModelId ?? _newChatModel, menu: true) ||
+            _selectingModel || ConversationSwitching || ComposerLocked || _loadingConversation ||
+            ActiveOverlay is { } active && active != overlay || _moreMenu != null) return;
+        var names = _runtime.ReadModelNames();
+        var entries = _chatModels.Choices
+            .Select((choice, index) => MaterialModelChoice.MenuItem(names, choice.Reference.Prefixed, "ChatModel" + index,
+                async () => await SelectChatModelAsync(epoch, owner, choice.Reference),
+                selected: choice == _chatModels.Selected)).ToList();
+        if (entries.Count == 0) entries.Add(new("NoChatModels", UiText.Get("No models added"), "", () => { }, false));
+        OpenMessageMenu(ModelButton, entries, above: true);
+    }
+
+    private async Task SelectChatModelAsync(long epoch, StoredConversation? owner, DesktopModelReference model)
+    {
+        if (_windowClosed || _closingRuntime || epoch != _selectionEpoch || ConversationSwitching || ComposerLocked || _selectingModel) return;
+        _selectingModel = true;
+        UpdateCommands();
+        try
+        {
+            if (owner is null)
+            {
+                _newChatModel = model.Prefixed;
+                await LoadChatModelAsync(_newChatModel);
+                return;
+            }
+            await _settingsWrites.RunAsync(() => _runtime.SelectConversationModelAsync(owner, model));
+            if (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch) await ReloadAsync();
+            if (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch) RefreshContextUsage();
+        }
+        catch (Exception error) { if (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch) Notice(error.Message); }
+        finally { _selectingModel = false; if (!_closingRuntime && !_windowClosed) UpdateCommands(); }
+    }
+
+    private async Task PickSystemPromptAsync()
+    {
+        string conversation = _conversationId;
+        await SystemPromptSelectorAsync(_runtime.ReadConversationSystemPromptId(conversation),
+            selected => _runtime.SetConversationSystemPromptAsync(conversation, selected));
+        RefreshContextUsage();
     }
 }

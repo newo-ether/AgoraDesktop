@@ -8,6 +8,9 @@ namespace AgoraDesktop;
 // SVG paths retain their source viewBox, including its empty space around the drawing.
 public sealed class MaterialIcon : Control
 {
+    internal static MaterialIcon Create(string geometry, int size, double viewport = 24) =>
+        new() { Data = StreamGeometry.Parse(geometry), Width = size, Height = size, Viewport = viewport };
+
     public static readonly StyledProperty<Geometry?> DataProperty =
         AvaloniaProperty.Register<MaterialIcon, Geometry?>(nameof(Data));
     public static readonly StyledProperty<double> ViewportProperty =

@@ -1,3 +1,12 @@
+using System.Threading.Tasks;
+using Agora.Runtime;
+using Agora.Execution;
+using Agora.Storage;
+using Avalonia.Threading;
+using Page = AgoraDesktop.DesktopSettingsPage;
+using static AgoraDesktop.UiText;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using System;
 using System.Linq;
 using Avalonia;
@@ -89,5 +98,107 @@ public partial class MainWindow
     private void ResizeConversationSearch()
     {
         DrawerSearchSurface.Width = _conversationSearchExpanded ? Math.Max(56, Drawer.Width - 32) : 56;
+    }
+
+    private readonly DesktopChatAlerts? _notifications;
+
+    private bool ReadingChat(string id) => IsVisible && IsActive && WindowState != WindowState.Minimized &&
+        _conversationId == id && _settingsNavigation == null;
+
+    private void ClearVisibleNotification()
+    {
+        if (!_windowClosed && ReadingChat(_conversationId)) _notifications?.Clear(_conversationId);
+    }
+
+    private void OnReplyFinished(ChatReply reply)
+    {
+        Dispatcher.UIThread.Post(async () =>
+        {
+            if (_windowClosed || _closingRuntime) return;
+            try
+            {
+                var (id, first, status, _, inCallAtCompletion) = reply;
+                var classification = await _presentation.ClassifyReplyAsync(reply);
+                if (_windowClosed || _closingRuntime || classification is not { } task) return;
+                bool completed = status == RunStatus.Completed;
+                if (first && completed && _runtime.AutoGenerateTitle)
+                    _ = GenerateDrawerTitleAsync(id, automatic: true);
+                _notifications?.Completed(id, task, completed, inCallAtCompletion);
+            }
+            catch (Exception) when (_windowClosed || _closingRuntime) { }
+            catch (Exception) { Notice(Get("Storage unavailable")); }
+        });
+    }
+
+    private void RenderNotifications()
+    {
+        if (_settingsPage is not { } page || _settingsDestination != "notifications") return;
+        page.Body.Children.Clear();
+        Control Toggle(string name, string title, string summary, string icon, SettingToggle preference, bool task) =>
+            SettingsChanges.Switch(name, title, summary, icon, preference, this, page, () =>
+            {
+                if (!preference.Enabled) _notifications?.Mute(task);
+            }, independentSwitch: true);
+        page.Body.Children.Add(Page.Group("Notify me about",
+            Toggle("SettingnotifyReplies", "Local chats", "Approvals, questions and responses in chats on this device",
+                SettingsSymbols.ChatBubbleOutline, _runtime.Settings.ReplyNotifications(), task: false),
+            Toggle("SettingnotifyTasks", "Tasks", "Alerts from scheduled tasks and loops", RoundedIcons.Repeat,
+                _runtime.Settings.TaskNotifications(), task: true)));
+    }
+
+    // A modal owns input only. Keep the underlying controls in their actual command
+    // states, including changes arriving from a stream while the modal is open.
+    private Control? ActiveOverlay
+    {
+        get
+        {
+            if (_attachmentViewer is not null) return _attachmentViewer;
+            if (_moreMenu is not null) return _moreMenu;
+            if (_pageDialog is not null) return _pageDialog;
+            if (_settingsShell is not null) return _settingsShell;
+            if (DetailLayer.IsVisible) return DetailLayer;
+            return Scrim.IsVisible ? Drawer : null;
+        }
+    }
+
+    private bool OutsideInputLayer(object? target)
+    {
+        if (target is not Visual visual) return false;
+        if (ActiveOverlay is { } layer) return !ReferenceEquals(layer, visual) && !layer.IsVisualAncestorOf(visual);
+        return !_drawerOpen && Drawer.IsVisualAncestorOf(visual);
+    }
+
+    private void InitializeOverlayInput()
+    {
+        KeyboardNavigation.SetTabNavigation(DetailLayer, KeyboardNavigationMode.Cycle);
+        AddHandler(GettingFocusEvent, (_, e) =>
+        {
+            if (OutsideInputLayer(e.NewFocusedElement)) e.TryCancel();
+        }, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        // The old focus can survive until a newly mounted dialog gets its first layout.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (OutsideInputLayer(e.Source)) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        AddHandler(TextInputEvent, (_, e) =>
+        {
+            if (OutsideInputLayer(e.Source)) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+    }
+
+    private void UpdateOverlayInput()
+    {
+        var layer = ActiveOverlay;
+        Chat.IsHitTestVisible = layer is null;
+        Drawer.IsHitTestVisible = _drawerOpen && (layer is null || layer == Drawer);
+        KeyboardNavigation.SetTabNavigation(Drawer, !_drawerOpen ? KeyboardNavigationMode.None :
+            layer == Drawer ? KeyboardNavigationMode.Cycle : KeyboardNavigationMode.Continue);
+        DetailLayer.IsHitTestVisible = layer == DetailLayer;
+        if (_settingsShell is { } settings)
+        {
+            KeyboardNavigation.SetTabNavigation(settings, KeyboardNavigationMode.Cycle);
+            settings.IsHitTestVisible = layer == settings;
+        }
+        if (_pageDialog is { } dialog) dialog.IsHitTestVisible = layer == dialog;
     }
 }

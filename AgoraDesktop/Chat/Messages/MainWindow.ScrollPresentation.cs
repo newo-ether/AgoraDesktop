@@ -63,7 +63,7 @@ public partial class MainWindow
         DrawerScroll.SizeChanged += (_, _) => { UpdateDrawerViewport(); UpdateDrawerFade(); };
         MessageScroll.SizeChanged += (_, _) => UpdateMessageMask();
         Closed += (_, _) => { _bottomAppearance?.Stop(); _drawerFade?.Stop(); };
-        _viewport = new(this, _messageScrollMotion, () => ReducedMotion, CurrentReading, _messageRows, _markdownBodies);
+        _viewport = new(this, _messageScrollMotion, () => ReducedMotion, CurrentReading, _mounted.Rows, _mounted.Bodies);
         _viewport.PageChanged += RenderGraph;
         _viewport.VisibleRowsChanged += rows => RealizeMessageRows(rows, null, viewportOnly: true);
         _viewport.ReadFailed += Notice;

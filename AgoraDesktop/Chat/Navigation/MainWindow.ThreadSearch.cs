@@ -21,7 +21,7 @@ public partial class MainWindow
         _threadSearch.Dismissed += DismissThreadSearch;
         _threadSearch.SelectionChanged += ThreadSelectionChanged;
         var search = _threadSearch.Bar;
-        foreach (var markdown in _markdownBodies.Values) markdown.HtmlSearchActive = true;
+        foreach (var markdown in _mounted.Bodies.Values) markdown.HtmlSearchActive = true;
         _topBarTransition!.Change(true, ReducedMotion, () =>
         {
             Grid.SetColumnSpan(search, 3); TopBar.Children.Add(search);
@@ -38,7 +38,7 @@ public partial class MainWindow
         _messageScrollMotion?.Release();
         _viewport.RememberReadingAnchor();
         _viewport.QueueMessageWindow();
-        foreach (var markdown in _markdownBodies.Values) markdown.HtmlSearchActive = false;
+        foreach (var markdown in _mounted.Bodies.Values) markdown.HtmlSearchActive = false;
         PaintThreadMatches(null);
         _topBarTransition!.Change(false, ReducedMotion, () =>
         {
@@ -61,7 +61,7 @@ public partial class MainWindow
         double center = (top + bottom) / 2;
         double best = double.PositiveInfinity;
         int index = -1;
-        foreach (var id in _messageRows.Keys)
+        foreach (var id in _mounted.Rows.Keys)
         {
             int cursor = results.FirstIndex(id);
             foreach (var match in results.ForRow(id))
@@ -112,7 +112,7 @@ public partial class MainWindow
 
     private IEnumerable<(SearchableTextBlock Text, int Offset)> SearchTextParts(string rowId)
     {
-        if (!_messageRows.TryGetValue(rowId, out var cached) || cached.Row.Id.StartsWith("compact_", StringComparison.Ordinal)) yield break;
+        if (!_mounted.Rows.TryGetValue(rowId, out var cached) || cached.Row.Id.StartsWith("compact_", StringComparison.Ordinal)) yield break;
         if (cached.Row.Role == StoredMessageRole.User)
         {
             foreach (var text in cached.Control.GetVisualDescendants().OfType<SearchableTextBlock>().Where(text => text.Name == "SearchableUserBody"))
@@ -120,7 +120,7 @@ public partial class MainWindow
             yield break;
         }
         int offset = 0;
-        foreach (var pair in _markdownBodies.Where(pair => pair.Key.Row == rowId && cached.Control.IsVisualAncestorOf(pair.Value)).OrderBy(pair => pair.Key.Segment))
+        foreach (var pair in _mounted.Bodies.Where(pair => pair.Key.Row == rowId && cached.Control.IsVisualAncestorOf(pair.Value)).OrderBy(pair => pair.Key.Segment))
         {
             foreach (var text in pair.Value.GetVisualDescendants().OfType<SearchableTextBlock>()) yield return (text, offset);
             offset += pair.Value.Source.Length;
@@ -140,7 +140,7 @@ public partial class MainWindow
                         bounds = bounds?.Union(translated) ?? translated;
                     }
         }
-        else if (_messageRows.TryGetValue(match.MessageId, out var row) && row.Control.TranslatePoint(default, MessageScroll) is { } point)
+        else if (_mounted.Rows.TryGetValue(match.MessageId, out var row) && row.Control.TranslatePoint(default, MessageScroll) is { } point)
             bounds = new Rect(point, row.Control.Bounds.Size);
         return bounds;
     }
@@ -156,7 +156,7 @@ public partial class MainWindow
     {
         var selected = search?.Active;
         bool filtering = search?.Filtering == true;
-        foreach (var row in _messageRows.Keys)
+        foreach (var row in _mounted.Rows.Keys)
         {
             var active = selected?.MessageId == row ? selected.Key : null;
             var matches = search?.Matches(row) ?? [];

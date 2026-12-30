@@ -458,6 +458,16 @@ internal sealed class MessageVirtualizationTests(MainWindow testWindow, FakeProv
         Check(Rows().Count() < 65 && Visible("r120"), "resize preserves the reading anchor");
         scroll.ScrollToEnd();
         await UntilAsync(() => Row("r299")?.Bounds.Height > 0 && Bottom(), "tail can be reached after reflow");
+        scroll.Offset = new Vector(0, scroll.Offset.Y * .5);
+        await Task.Delay(200);
+        Check(!Bottom(), "moving away releases the retained end");
+        window.Width = 640;
+        scroll.ScrollToEnd();
+        await Task.Delay(200);
+        await UntilAsync(() => Row("r299")?.Bounds.Height > 0 && Bottom(), "end jump survives pending resize");
+        window.Width = 540;
+        await Task.Delay(200);
+        await UntilAsync(Bottom, "end remains anchored after rows expand again");
         Check(provider.Requests == 0, "Virtualizing history does not start requests");
         await UntilAsync(() => Lookup<Button>("RegenerateMessage") is { IsEffectivelyEnabled: true }, "regenerate enabled");
         Click("RegenerateMessage");

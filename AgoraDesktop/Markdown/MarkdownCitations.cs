@@ -13,34 +13,35 @@ using Markdig.Syntax.Inlines;
 
 namespace AgoraDesktop;
 
-public sealed partial class MarkdownView
+internal sealed class MarkdownCitations(MarkdownView owner)
 {
-    private sealed record CitationTag(string Text);
+    internal sealed record CitationTag(string Text);
     private readonly Dictionary<int, CitationRecord[]> _afterClaim = new();
     private readonly Dictionary<int, CitationRecord[]> _wrappers = new();
     private readonly HashSet<int> _parentheses = new();
     private CitationRecord[] _sources = [];
-    private int _sourceOffset, _citationRevision;
-    private bool _citationsChanged, _withholdWrapper;
+    private int _sourceOffset;
+    internal int Revision { get; private set; }
+    internal bool WithholdWrapper { get; private set; }
     private string _citationKey = "";
     private Action<CitationRecord[]>? _openSources;
 
-    internal void SetCitations(CitationRecord[] sources, int offset, Action<CitationRecord[]> click, bool withholdWrapper = false)
+    internal bool SetCitations(CitationRecord[] sources, int offset, Action<CitationRecord[]> click, bool withholdWrapper = false)
     {
         _openSources = click;
         var key = sources.Length == 0 ? "" : offset + JsonSerializer.Serialize(sources, JsonSerializerOptions.Web);
-        if (key == _citationKey && _withholdWrapper == withholdWrapper) return;
+        if (key == _citationKey && WithholdWrapper == withholdWrapper) return false;
         _sources = sources;
-        _withholdWrapper = withholdWrapper;
+        WithholdWrapper = withholdWrapper;
         _sourceOffset = offset;
         _citationKey = key;
-        _citationsChanged = true;
-        _citationRevision++;
+        Revision++;
+        return true;
     }
 
     // Withhold only a possible final ([label](url)) during an active DeepSeek answer.
     // Source and search offsets always refer to the original message.
-    private static string StreamingPrefix(string text)
+    internal static string StreamingPrefix(string text)
     {
         if (text.EndsWith('(')) return text[..^1];
         int start = text.LastIndexOf("([", StringComparison.Ordinal);
@@ -62,7 +63,9 @@ public sealed partial class MarkdownView
         return text[..start];
     }
 
-    private void PlanCitations(IEnumerable<Block> blocks, string text)
+    internal bool TryGetWrapper(int start, out CitationRecord[] group) => _wrappers.TryGetValue(start, out group!);
+
+    internal void PlanCitations(IEnumerable<Block> blocks, string text)
     {
         _wrappers.Clear(); _afterClaim.Clear(); _parentheses.Clear();
         if (_sources.Length == 0) return;
@@ -73,7 +76,7 @@ public sealed partial class MarkdownView
                 _parentheses.Add(run.Start); _parentheses.Add(run.End - 1);
                 _wrappers[run.Start + 1] = [];
             }
-        if (_withholdWrapper) return;
+        if (WithholdWrapper) return;
         for (int i = 0; i < ordered.Length;)
         {
             var first = ordered[i++];
@@ -116,12 +119,12 @@ public sealed partial class MarkdownView
     }
 
     // Both the renderer and the selection/search map consume the same literal slices.
-    private IEnumerable<(string Text, int Start, CitationRecord[]? Chip)> LiteralParts(LiteralInline literal)
+    internal IEnumerable<(string Text, int Start, CitationRecord[]? Chip)> LiteralParts(LiteralInline literal)
     {
         string value = literal.Content.ToString();
         int start = literal.Span.Start;
         if (_sources.Length == 0 || literal.Span.Length != value.Length ||
-            start < 0 || start + value.Length > _source.Length || !_source.AsSpan(start, value.Length).SequenceEqual(value))
+            start < 0 || start + value.Length > owner.Source.Length || !owner.Source.AsSpan(start, value.Length).SequenceEqual(value))
         {
             yield return (value, start, null);
             yield break;
@@ -145,7 +148,7 @@ public sealed partial class MarkdownView
         if (from < value.Length) yield return (value[from..], start + from, null);
     }
 
-    private void InsertCitation(InlineCollection target, CitationRecord[] group, ref int position)
+    internal void InsertCitation(InlineCollection target, CitationRecord[] group, ref int position)
     {
         if (group.Length == 0) return;
         var first = group[0];

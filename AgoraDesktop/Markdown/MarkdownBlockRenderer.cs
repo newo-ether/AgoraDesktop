@@ -12,8 +12,67 @@ using Markdig.Syntax;
 
 namespace AgoraDesktop;
 
-public sealed partial class MarkdownView
+internal sealed class MarkdownBlockRenderer(MarkdownView owner, bool thought,
+    MarkdownParagraph paragraphs, MarkdownInlines inlines)
 {
+    internal int CodeSize { get; set; } = 14;
+    internal bool WrapCode { get; set; } = true;
+    internal LinkReferenceDefinition[] Definitions { get; set; } = [];
+
+    internal Control BlockControl(Block block, string source)
+    {
+        switch (block)
+        {
+            case HeadingBlock heading:
+                if (heading.IsSetext)
+                {
+                    // A delta ending just after a line-leading "=" or "-" inside
+                    // unfinished display math is not a Markdown heading.
+                    string raw = MarkdownDocumentParser.Slice(source, heading.Span.Start, heading.Span.End);
+                    if (MarkdownFormulaPresenter.HasOpenDisplayMath(raw))
+                        return inlines.PlainText(raw.Replace('\r', ' ').Replace('\n', ' '), heading.Span.Start);
+                }
+                if (paragraphs.ContainsImages(heading.Inline)) return paragraphs.Render(heading.Inline, source);
+                var title = inlines.InlineText(heading.Inline, source);
+                int level = Math.Clamp(heading.Level, 1, 6) - 1;
+                title.Name = "MarkdownHeading";
+                title.FontSize = (thought ? new double[] { 18, 16, 15, 14, 13, 13 } : new double[] { 22, 19, 17, 16, 15, 15 })[level];
+                title.LineHeight = (thought ? new double[] { 25.3, 23.1, 22, 20.9, 20.9, 20.9 } : new double[] { 30.8, 27.5, 25.3, 24.2, 24.2, 24.2 })[level];
+                title.FontWeight = level < 4 ? FontWeight.Bold : FontWeight.Medium;
+                return title;
+            case MarkdownMathSection section: return paragraphs.Render(section.Inline, source);
+            case ParagraphBlock { Inline.FirstChild: Markdig.Syntax.Inlines.LinkInline { IsImage: false, NextSibling: null } link }
+                when owner.Media != null && Agora.Execution.MarkdownMedia.IsVideo(link.Url):
+                return paragraphs.VideoCard(link.Url!);
+            case ParagraphBlock or HtmlBlock when owner.Media != null && block.Span.Start >= 0 &&
+                block.Span.End < source.Length && Agora.Execution.MarkdownMedia.VideoBlock(
+                    source[block.Span.Start..(block.Span.End + 1)]) is { } video:
+                return paragraphs.VideoCard(video);
+            case ParagraphBlock paragraph: return paragraphs.Render(paragraph.Inline, source);
+            case CodeBlock code: return CodeControl(code);
+            case ListBlock list: return ListControl(list, source);
+            case QuoteBlock quote:
+                var quoted = new Grid { ColumnDefinitions = new ColumnDefinitions("2,11,*"), Margin = new Thickness(3, 2, 0, 2) };
+                var rule = new Border(); rule.Bind(Border.BackgroundProperty, owner.GetResourceObservable("OnSurface")); quoted.Children.Add(rule);
+                var inside = ContainerControl(quote, source); inside.Margin = new Thickness(0, 4, 16, 4);
+                Grid.SetColumn(inside, 2); quoted.Children.Add(inside); return quoted;
+            case ThematicBreakBlock:
+                var line = new Border { Height = 1 }; line.Bind(Border.BackgroundProperty, owner.GetResourceObservable("OutlineVariant")); return line;
+            case Markdig.Extensions.Tables.Table table: return TableControl(table, source);
+            case HtmlBlock html: return inlines.PlainText(html.Lines.ToString(), html.Span.Start);
+            case ContainerBlock container: return ContainerControl(container, source);
+            default: return inlines.PlainText(MarkdownDocumentParser.Slice(source, block.Span.Start, block.Span.End), block.Span.Start);
+        }
+    }
+
+    private StackPanel ContainerControl(ContainerBlock container, string source)
+    {
+        var panel = new StackPanel { Spacing = thought ? 5 : 8 };
+        foreach (var child in container)
+            if (!MarkdownDocumentParser.MetadataOnly(child, Definitions)) panel.Children.Add(BlockControl(child, source));
+        return panel;
+    }
+
     private static (int Size, double Height) CodeMetrics(int size, bool thought)
     {
         if (thought) size = Math.Max(9, size - 2);
@@ -38,20 +97,20 @@ public sealed partial class MarkdownView
         var label = new TextBlock { Text = language, FontSize = 12, LineHeight = 16, FontWeight = FontWeight.Medium, LetterSpacing = .5,
             Margin = new Thickness(8, 0, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center };
-        label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Muted")); header.Children.Add(label);
+        label.Bind(TextBlock.ForegroundProperty, owner.GetResourceObservable("Muted")); header.Children.Add(label);
         var copy = new MaterialButton { Name = "CopyCode", Width = 40, Height = 40, Padding = default, CornerRadius = new CornerRadius(20),
             Content = new MaterialIcon { Width = 16, Height = 16, Data = StreamGeometry.Parse("M15 20 H5 V7 C5 6.45 4.55 6 4 6 H4 C3.45 6 3 6.45 3 7 V20 C3 21.1 3.9 22 5 22 H15 C15.55 22 16 21.55 16 21 V21 C16 20.45 15.55 20 15 20 z M20 16 V4 C20 2.9 19.1 2 18 2 H9 C7.9 2 7 2.9 7 4 V16 C7 17.1 7.9 18 9 18 H18 C19.1 18 20 17.1 20 16 z M18 16 H9 V4 H18 V16 z") } };
-        copy.Bind(Button.ForegroundProperty, this.GetResourceObservable("Muted"));
+        copy.Bind(Button.ForegroundProperty, owner.GetResourceObservable("Muted"));
         Avalonia.Automation.AutomationProperties.SetName(copy, UiText.Get("Copy code"));
         copy.Click += async (_, e) =>
         {
             e.Handled = true;
-            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            var clipboard = TopLevel.GetTopLevel(owner)?.Clipboard;
             if (clipboard is not null) await clipboard.SetTextAsync(value);
         };
         Grid.SetColumn(copy, 1); header.Children.Add(copy);
-        var body = PlainText(value);
-        body.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("OnSurface"));
+        var body = inlines.PlainText(value);
+        body.Bind(TextBlock.ForegroundProperty, owner.GetResourceObservable("OnSurface"));
         // Indentation and fences are absent from the displayed code.
         var positions = new int[value.Length];
         int at = 0;
@@ -64,22 +123,22 @@ public sealed partial class MarkdownView
         }
         body.SetSourcePositions(positions);
         body.Name = "MarkdownCode"; body.FontFamily = AgoraFontCollection.Code;
-        (body.FontSize, body.LineHeight) = CodeMetrics(_codeSize, _thought);
-        body.TextWrapping = _wrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        (body.FontSize, body.LineHeight) = CodeMetrics(CodeSize, thought);
+        body.TextWrapping = WrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap;
         var scroll = new ScrollViewer { Content = body, Padding = new Thickness(8),
-            HorizontalScrollBarVisibility = _wrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        if (!_wrapCode) HorizontalGestures.Track(scroll);
-        if (AllowHtmlPreview && language is "HTML" or "HTML-PREVIEW" &&
+            HorizontalScrollBarVisibility = WrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        if (!WrapCode) owner.HorizontalGestures.Track(scroll);
+        if (owner.AllowHtmlPreview && language is "HTML" or "HTML-PREVIEW" &&
             code is FencedCodeBlock { ClosingFencedCharCount: > 0 } complete &&
             complete.ClosingFencedCharCount >= complete.OpeningFencedCharCount)
         {
             header.Children.Clear();
-            return new HtmlCodeCard(this, complete.Span.End, language == "HTML-PREVIEW", value, label, copy, scroll);
+            return new HtmlCodeCard(owner, complete.Span.End, language == "HTML-PREVIEW", value, label, copy, scroll);
         }
         var stack = new StackPanel { Children = { header, scroll } };
         var surface = new Border { Name = "MarkdownCodeBlock", CornerRadius = new CornerRadius(24), Child = stack,
             Margin = new Thickness(0, 8) };
-        surface.Bind(BackgroundProperty, this.GetResourceObservable("SurfaceContainerLow"));
+        surface.Bind(Border.BackgroundProperty, owner.GetResourceObservable("SurfaceContainerLow"));
         return surface;
     }
 
@@ -89,9 +148,9 @@ public sealed partial class MarkdownView
         int number = int.TryParse(list.OrderedStart, NumberStyles.None, CultureInfo.InvariantCulture, out var start) ? start : 1;
         foreach (var item in list.OfType<ListItemBlock>())
         {
-            if (MarkdownDocumentParser.MetadataOnly(item, _publishedDefinitions)) continue;
+            if (MarkdownDocumentParser.MetadataOnly(item, Definitions)) continue;
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 4) };
-            var marker = PlainText(list.IsOrdered ? (number++).ToString(CultureInfo.InvariantCulture) + ". " : "\u2022 ");
+            var marker = inlines.PlainText(list.IsOrdered ? (number++).ToString(CultureInfo.InvariantCulture) + ". " : "\u2022 ");
             if (!list.IsOrdered) marker.Margin = new Thickness(0, 0, 0, 4);
             row.Children.Add(marker);
             var content = ContainerControl(item, source);
@@ -121,9 +180,9 @@ public sealed partial class MarkdownView
         }
         var viewport = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        HorizontalGestures.Track(viewport);
+        owner.HorizontalGestures.Track(viewport);
         var border = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = viewport };
-        border.Bind(BackgroundProperty, this.GetResourceObservable("TableSurface"));
+        border.Bind(Border.BackgroundProperty, owner.GetResourceObservable("TableSurface"));
         return border;
     }
 }
