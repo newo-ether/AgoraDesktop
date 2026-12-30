@@ -67,10 +67,36 @@ public sealed partial class DesktopRuntime
         return generation.Prepare(request, output, definitions);
     }
 
+    internal async Task<ExecutionRun?> RecompactRemoteAsync(StoredMessage target, OpenAiChatConfiguration configuration,
+        string revision, CancellationToken token, Action checkOwner)
+    {
+        var options = ReadContextOptions();
+        var compact = CompactConfiguration(configuration, options.Model, options.PreserveSystemPrompt);
+        var id = target.ConversationId;
+        var prepared = await PrepareCompactAsync(id, compact, options.RetainCount, options.Prompt,
+            options.PreserveSystemPrompt, token, target).ConfigureAwait(false);
+        if (prepared == null) return null;
+        var session = Host.OpenConversation(id);
+        // Preparation may suspend. Recheck inside the mailbox, then hand off
+        // the admitted run independently of the lifetime of the HTTP request.
+        return await session.MutateIdleGraphAsync(() =>
+        {
+            ChatPath.CheckRevision(Store.ReadSnapshot(id), revision);
+            checkOwner();
+            return session.StartGraphGeneration(prepared, CancellationToken.None);
+        }, token).ConfigureAwait(false);
+    }
+
     public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default,
         StoredMessage? expected = null) =>
+        DeleteCompactAsync(conversationId, messageId, token, expected, null, null);
+
+    internal Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token,
+        StoredMessage? expected, string? revision, Action? checkOwner) =>
         Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
         {
+            if (revision != null) ChatPath.CheckRevision(Store.ReadSnapshot(conversationId), revision);
+            checkOwner?.Invoke();
             // Recompact retains the ID but replaces the run. The exact row
             // selected by the caller must survive the wait for this mailbox.
             if (expected != null && expected.Id != messageId) throw new InvalidOperationException("Compact target changed.");

@@ -109,6 +109,12 @@ together only while idle. Draft choices take effect on the first request and are
 stored only with the admitted conversation. Publish context parts and the Compact
 reserve policy from one native estimate, including while reusing a running sample.
 
+For a selected terminal Compact marker, expose only the existing message
+actions for regeneration and deletion. Regeneration on this row means
+Recompact with the saved Compact options and the exact replacement target.
+Deletion removes only the marker. Check the grant revision and connection
+again in the idle mailbox before either mutation. Do not offer branch actions.
+
 The Filo session list filters before taking each 50-row page and building its
 status list. Omit blank titles, titles equal to the session ID and exact New
 Chat labels in every desktop language. Ignore extra whitespace and casing

@@ -17,6 +17,14 @@ internal sealed partial class FiloSession
     private static Actions? Describe(ChatPath path, StoredMessage row, string? version, bool configured)
     {
         if (row.Role is not (StoredMessageRole.Model or StoredMessageRole.User)) return null;
+        string Revision() => Convert.ToHexStringLower(SHA256.HashData(
+            Encoding.UTF8.GetBytes(version + "/" + row.Id + "/" + row.Payload.Json)));
+        // A summary is a standalone output, never a branch anchor. Regeneration
+        // replaces it at the same ID and deletion must preserve its descendants.
+        if (row.Id.StartsWith("compact_", StringComparison.Ordinal))
+            return version != null && row.Role == StoredMessageRole.Model &&
+                row.Status is StoredMessageStatus.Success or StoredMessageStatus.Stopped or StoredMessageStatus.Error
+                ? new(row.Id, Revision(), configured, false, false, true, 0, 1, false) : null;
         var anchor = path.ActionAnchor(row);
         if (anchor == null) return null;
         var branches = path.Siblings(anchor);
@@ -27,9 +35,8 @@ internal sealed partial class FiloSession
         if (version == null) return branches.Count > 1
             ? new(row.Id, "", false, false, false, false, index, branches.Count, false) : null;
         var user = row.Role == StoredMessageRole.User;
-        var revision = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(version + "/" + row.Id + "/" + row.Payload.Json)));
         bool canDelete = anchor.ParentId != null || !ChatPath.BranchDeletesConversation(path.Graph, anchor.Id);
-        return new(row.Id, revision, !user && configured, !user, user && configured, canDelete, index, branches.Count, path.Visible[^1].Id == row.Id);
+        return new(row.Id, Revision(), !user && configured, !user, user && configured, canDelete, index, branches.Count, path.Visible[^1].Id == row.Id);
     }
 
     private async Task<object> MessageActionAsync(DurableGraphSnapshot graph, JsonElement command, CancellationToken token,
@@ -45,7 +52,20 @@ internal sealed partial class FiloSession
         checkOwner();
         var grant = Describe(path, target, version, config != null);
         if (grant == null || grant.Revision != Text(command, "revision")) throw new InvalidOperationException();
-        var anchor = path.ActionAnchor(target)!;
+        if (target.Id.StartsWith("compact_", StringComparison.Ordinal))
+        {
+            if (action == "regenerate" && grant.Regenerate)
+            {
+                var replacement = await runtime.RecompactRemoteAsync(target, config!, version, token, checkOwner);
+                var admitted = await ExecutionRun.RequireAdmissionAsync(replacement);
+                return new { accepted = true, turnId = admitted.Identity.RunId };
+            }
+            if (action == "delete" && grant.Delete &&
+                await runtime.DeleteCompactAsync(id, target.Id, token, target, version, checkOwner))
+                return new { accepted = true };
+            throw new InvalidOperationException();
+        }
+        var anchor = path.ActionAnchor(target) ?? throw new InvalidOperationException();
         switch (action)
         {
             case "fork" when grant.Fork:

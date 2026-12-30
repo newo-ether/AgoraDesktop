@@ -93,8 +93,41 @@ public sealed class FiloModelActionsTests
         var history = stopped.Single(row => row.GetProperty("id").GetString() == id);
         Assert.True(Grant(history).GetProperty("regenerate").GetBoolean());
         Assert.NotEqual(Grant(sibling).GetProperty("revision").GetString(), Grant(history).GetProperty("revision").GetString());
-        if (compact) Assert.Equal(JsonValueKind.Null, Grant(stopped[^1]).ValueKind);
-        else Assert.True(Grant(stopped[^1]).GetProperty("regenerate").GetBoolean());
+        Assert.True(Grant(stopped[^1]).GetProperty("regenerate").GetBoolean());
+        if (compact)
+        {
+            var marker = stopped[^1];
+            Assert.True(Grant(marker).GetProperty("delete").GetBoolean());
+            Assert.False(Grant(marker).GetProperty("fork").GetBoolean());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Act(marker, "fork"));
+            int approvals = 0;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Act(marker, "regenerate", () => ++approvals < 3));
+            var replacement = await Act(marker, "regenerate");
+            await Idle();
+            var renewed = (await Rows())[^1];
+            Assert.Equal(marker.GetProperty("id").GetString(), renewed.GetProperty("id").GetString());
+            Assert.NotEqual(marker.GetProperty("turnId").GetString(), renewed.GetProperty("turnId").GetString());
+            Assert.Equal(replacement.GetProperty("turnId").GetString(), renewed.GetProperty("turnId").GetString());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Act(marker, "delete"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Act(marker, "regenerate"));
+            await (await runtime.SendAsync("c", "suffix", config, token: token))!.Completion.WaitAsync(token);
+            await Idle();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Act(renewed, "delete"));
+            var beforeDelete = await Rows();
+            var current = beforeDelete[^3];
+            runtime.SetEnabledModels([]);
+            var noModel = (await Rows())[^3];
+            Assert.False(Grant(noModel).GetProperty("regenerate").GetBoolean());
+            Assert.True(Grant(noModel).GetProperty("delete").GetBoolean());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Act(current, "regenerate"));
+            approvals = 0;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Act(noModel, "delete", () => ++approvals < 3));
+            Assert.True((await Act(noModel, "delete")).GetProperty("accepted").GetBoolean());
+            static string Key(JsonElement row) => row.GetProperty("id").GetString()!;
+            Assert.Equal(beforeDelete.Select(Key).Where(key => key != Key(marker)), (await Rows()).Select(Key));
+            runtime.SetEnabledModels([model]);
+            history = (await Rows()).Single(row => Key(row) == id);
+        }
         await Assert.ThrowsAsync<InvalidOperationException>(() => Act(live, "previous"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Act(sibling, "regenerate"));
         int checks = 0;
