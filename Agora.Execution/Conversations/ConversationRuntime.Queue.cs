@@ -6,10 +6,30 @@ namespace Agora.Execution;
 
 internal sealed record RemoteInputIdentity(string ClientId, bool Existing);
 
+// A page may straddle a mailbox handoff. Share only the proposed run ID,
+// never the worker, input payload, or a mutable queue outside the mailbox.
+internal sealed class QueueClaim
+{
+    internal volatile string? RunId;
+}
+
 public sealed record QueuedMessage(string Id, string Text, int AttachmentCount)
 {
     internal string? ClientId { get; init; }
     internal bool Removable { get; init; }
+    internal QueueClaim? Claim { get; init; }
+
+    internal static IEnumerable<QueuedMessage> AtSnapshot(QueuedMessage[] captured, DurableGraphSnapshot graph)
+    {
+        HashSet<string>? durable = null;
+        foreach (var item in captured)
+        {
+            var runId = item.Claim?.RunId;
+            if (runId == null) yield return item;
+            else if (!(durable ??= graph.Runs.Select(r => r.Id).ToHashSet(StringComparer.Ordinal)).Contains(runId))
+                yield return item with { Removable = false };
+        }
+    }
 }
 
 public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
@@ -35,6 +55,41 @@ internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload,
     // idle send never flashes through the queue UI before the run starts.
     public bool Preparing { get; set; }
     public bool ManualInput { get; init; }
+    public QueueClaim Claim { get; } = new();
+
+    public static QueuedMessage[] CaptureManual(IEnumerable<Guidance> waiting, Guidance? protectedHead, Guidance[]? admitting) =>
+        (admitting ?? []).Concat(waiting).Where(item => item.VisibleToRemote)
+            .Select(item => item.Preview(item.CanRecall(protectedHead)) with { Claim = item.Claim }).ToArray();
+
+    // Publish the proposed ID before dispatching persistence. The same claim
+    // covers merged local input and every individual remote acknowledgement.
+    public static StoredMessage[] ClaimBatch(Guidance[] batch, StoredMessage[] original, string conversationId,
+        DirectSendRequest request, string runId, long at, string modelId)
+    {
+        foreach (var item in batch) item.Claim.RunId = runId;
+        if (!batch.Any(g => g.HasSource || g.RemoteClientId != null)) return original;
+        // Android QueuedGuidanceDrainExecutor: every queued send keeps its own bubble, so a
+        // message keeps its origin and its remote acknowledgement across a merged batch.
+        var parent = request.ParentMessageId;
+        var rows = new List<StoredMessage>();
+        foreach (var item in batch)
+        {
+            var id = Guid.NewGuid().ToString("N");
+            rows.Add(new StoredMessage(id, conversationId, parent, runId, rows.Count, StoredMessageRole.User,
+                StoredMessageStatus.Success, at, consumedAtPass: 0, payload: item.Input));
+            parent = id;
+        }
+        rows.Add(new StoredMessage(modelId, conversationId, parent, runId, rows.Count, StoredMessageRole.Model,
+            StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}")));
+        return rows.ToArray();
+    }
+
+    public static void Restore(List<Guidance> waiting, Guidance[] failed)
+    {
+        foreach (var item in failed) item.Claim.RunId = null;
+        waiting.InsertRange(0, failed);
+    }
+
     public bool Visible => !Preparing && !SkipPreparation;
     public bool VisibleToRemote => Visible && ManualInput;
     public bool CanRecall(Guidance? protectedHead) => VisibleToRemote && Voice == null && !ReferenceEquals(this, protectedHead);
@@ -84,8 +139,8 @@ public sealed partial class ConversationRuntime
         guidance.Where(item => item.Visible).Select(item => item.Preview()).ToArray());
 
     internal Task<QueuedMessage[]> ReadManualQueueAsync() => InvokeAsync(() =>
-        guidance.Where(item => item.VisibleToRemote)
-            .Select(item => item.Preview(item.CanRecall(ProtectedHead))).ToArray());
+        Guidance.CaptureManual(guidance, ProtectedHead, ownedRun is { } work && !work.Acceptance.Task.IsCompletedSuccessfully
+            ? work.ClaimedGuidance : null));
 
     // A queued item stays visible as it enters preparation. Protect the exact
     // owner, not its successor if the local UI discards it before completion.
@@ -350,7 +405,6 @@ public sealed partial class ConversationRuntime
             var run = StartSend(request, worker, CancellationToken.None, claimedBatch: true, batch: batch);
             if (run is null) return;
             guidance.RemoveRange(0, batch.Length);
-            ownedRun!.ClaimedGuidance = batch;
             foreach (var item in batch) item.Voice?.Claim.TrySetResult(run);
             PendingGuidanceError = null;
             NotifyQueue();

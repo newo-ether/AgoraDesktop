@@ -38,6 +38,77 @@ public sealed class FiloQueueTests
         return run!;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClaimedInputRemainsVisibleUntilDurableAcceptanceOrRestoration(bool fail)
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        SqliteStorageAdmissionTests.SeedConversation(runtime.Paths.Database);
+        using var session = new FiloSession(runtime);
+        var chat = runtime.Host.OpenConversation("c");
+        var finish = Signal();
+        var previous = await HoldRun(chat, finish.Task);
+        var claimed = Signal();
+        var commit = Signal();
+        var persisted = Signal();
+        var settled = Signal();
+        try
+        {
+            var message = await chat.SendOrQueueBatchAsync(Input, (value, _) => new(new("c", value, "m"),
+                _ => Task.FromResult(new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted,
+                    JsonObjectPayload.Empty))), null, Token, remote: new("client-a", true));
+            chat.BeforeAdmissionCommit = () =>
+            {
+                claimed.TrySetResult();
+                commit.Task.WaitAsync(Timeout, Token).GetAwaiter().GetResult();
+                if (fail) throw new IOException("test admission rollback");
+            };
+            chat.AfterAdmissionCommit = () =>
+            {
+                persisted.TrySetResult();
+                settled.Task.WaitAsync(Timeout, Token).GetAwaiter().GetResult();
+            };
+            finish.TrySetResult();
+            await claimed.Task.WaitAsync(Timeout, Token);
+            Assert.Empty(await chat.ReadQueueAsync());
+            var pending = Assert.Single(await Rows(session));
+            Assert.Equal(message.QueueId, pending.GetProperty("id").GetString());
+            Assert.False(pending.GetProperty("removable").GetBoolean());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.DispatchAsync(Remove(message.QueueId), Token));
+            if (fail)
+            {
+                commit.TrySetResult();
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                deadline.CancelAfter(Timeout);
+                while ((await chat.ReadQueueAsync().WaitAsync(deadline.Token)).Length == 0) await Task.Yield();
+                var restored = Assert.Single(await Rows(session));
+                Assert.Equal(message.QueueId, restored.GetProperty("id").GetString());
+                Assert.True(restored.GetProperty("removable").GetBoolean());
+                await session.DispatchAsync(Remove(message.QueueId), Token);
+                return;
+            }
+            // Admission commits between the mailbox capture and the SQLite read.
+            var page = await session.PageAsync("c", null, Token, id =>
+            {
+                commit.TrySetResult();
+                persisted.Task.WaitAsync(Timeout, Token).GetAwaiter().GetResult();
+                return runtime.Store.ReadSnapshot(id);
+            });
+            var json = JsonSerializer.SerializeToElement(page, JsonSerializerOptions.Web);
+            Assert.Empty(json.GetProperty("queued").EnumerateArray());
+            Assert.Single(json.GetProperty("messages").EnumerateArray(),
+                row => row.GetProperty("clientId").GetString() == "client-a");
+        }
+        finally
+        {
+            finish.TrySetResult();
+            commit.TrySetResult();
+            settled.TrySetResult();
+            await previous.Completion.WaitAsync(Timeout, Token);
+        }
+    }
+
     [Fact]
     public async Task SameTextAndAttachmentsUseOnlyTheQueueIdAndOnlyOneRemovalWins()
     {

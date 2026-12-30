@@ -72,7 +72,7 @@ public sealed partial class ConversationRuntime
             var work = new AcceptedRun
             {
                 Identity = identity, CurrentIdentity = identity, CurrentModelId = modelId,
-                Request = request, Worker = worker, CallerCancellation = cancellationToken,
+                Request = request, Worker = worker, CallerCancellation = cancellationToken, ClaimedGuidance = batch,
                 Run = new StoredRun(runId, ConversationId, request.ParentRunId, RunStatus.Active, 0, at, at),
                 Messages = request.PersistInput
                     ? [new StoredMessage(userId, ConversationId, request.ParentMessageId, runId, 0,
@@ -82,23 +82,8 @@ public sealed partial class ConversationRuntime
                     : [new StoredMessage(modelId, ConversationId, request.ParentMessageId, runId, 0, StoredMessageRole.Model,
                         StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}"))]
             };
-            if (batch != null && batch.Any(g => g.HasSource || g.RemoteClientId != null))
-            {
-                // Android QueuedGuidanceDrainExecutor: every queued send keeps its own bubble, so a
-                // message keeps its origin and its remote acknowledgement across a merged batch.
-                var parent = request.ParentMessageId;
-                var rows = new List<StoredMessage>();
-                foreach (var item in batch)
-                {
-                    var id = Guid.NewGuid().ToString("N");
-                    rows.Add(new StoredMessage(id, ConversationId, parent, runId, rows.Count, StoredMessageRole.User,
-                        StoredMessageStatus.Success, at, consumedAtPass: 0, payload: item.Input));
-                    parent = id;
-                }
-                rows.Add(new StoredMessage(modelId, ConversationId, parent, runId, rows.Count, StoredMessageRole.Model,
-                    StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}")));
-                work.Messages = rows.ToArray();
-            }
+            if (batch != null)
+                work.Messages = Guidance.ClaimBatch(batch, work.Messages, ConversationId, request, runId, at, modelId);
             ownedRun = work;
             work.CallerRegistration = cancellationToken.UnsafeRegister(ignored =>
             {
@@ -145,7 +130,7 @@ public sealed partial class ConversationRuntime
                         Apply(new ConversationCommand.CoroutineSettled(stopping.Identity));
                     work.ExecutionSettled.TrySetResult();
                     if (ReferenceEquals(ownedRun, work)) ownedRun = null;
-                    if (work.ClaimedGuidance is not null) { guidance.InsertRange(0, work.ClaimedGuidance); NotifyQueue(); }
+                    if (work.ClaimedGuidance is not null) { Guidance.Restore(guidance, work.ClaimedGuidance); NotifyQueue(); }
                     ReleaseAgentWhenIdle();
                     if (work.AutomaticCompact) { blockAutomaticGuidance = true; afterCompact = null; skipGuidancePreparation = false; }
                     work.Completion.TrySetException(admissionError ?? new InvalidOperationException("Admission did not commit."));

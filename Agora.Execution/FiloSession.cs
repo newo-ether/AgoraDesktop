@@ -72,6 +72,11 @@ internal sealed partial class FiloSession : IDisposable
         // Reserve the head's position before reading any graph content. History
         // pages never participate in live context sampling.
         var sampleRequest = string.IsNullOrEmpty(cursor) ? usage.Begin(id) : default;
+        // A claimed batch disappears from the local queue before the write.
+        // Capture previews first, then resolve their run IDs against this exact
+        // graph so a page contains either the preview or its durable input.
+        var pending = string.IsNullOrEmpty(cursor) ? await runtime.Host.ReadManualQueueAsync(id) : null;
+        token.ThrowIfCancellationRequested();
         var graph = VerifiedGraph(id, readSnapshot(id)) ?? throw new InvalidOperationException();
         token.ThrowIfCancellationRequested();
         var path = new ChatPath(graph);
@@ -102,8 +107,8 @@ internal sealed partial class FiloSession : IDisposable
         return new
         {
             agents = string.IsNullOrEmpty(cursor) ? Agents(id) : null,
-            queued = string.IsNullOrEmpty(cursor) ? (await runtime.Host.ReadManualQueueAsync(id))
-                .Select(item => new { item.Id, clientId = item.ClientId ?? "", item.Text, item.AttachmentCount, item.Removable }).ToArray() : null,
+            queued = pending == null ? null : QueuedMessage.AtSnapshot(pending, graph)
+                .Select(item => new { item.Id, clientId = item.ClientId ?? "", item.Text, item.AttachmentCount, item.Removable }).ToArray(),
             nextCursor = start > 0 ? rows[start].Id : null,
             messages = rows.Skip(start).Take(end - start).SelectMany(row =>
             {
