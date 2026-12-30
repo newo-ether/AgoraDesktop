@@ -9,6 +9,7 @@ internal sealed record RemoteInputIdentity(string ClientId, bool Existing);
 public sealed record QueuedMessage(string Id, string Text, int AttachmentCount)
 {
     internal string? ClientId { get; init; }
+    internal bool Removable { get; init; }
 }
 
 public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
@@ -33,6 +34,10 @@ internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload,
     // Hidden while its preparation decides whether a compact run is needed, so a normal
     // idle send never flashes through the queue UI before the run starts.
     public bool Preparing { get; set; }
+    public bool ManualInput { get; init; }
+    public bool Visible => !Preparing && !SkipPreparation;
+    public bool VisibleToRemote => Visible && ManualInput;
+    public bool CanRecall(Guidance? protectedHead) => VisibleToRemote && Voice == null && !ReferenceEquals(this, protectedHead);
     public VoiceAdmission? Voice { get; init; }
     public string? SourceKind => InputSourceKind(Input);
     public string? RemoteClientId => ClientOf(Input);
@@ -40,7 +45,7 @@ internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload,
     public bool IsAgentInput => SourceKind == MessageSource.SubagentKind;
     public string? ChildId { get; init; }
     public string? ResultId { get; init; }
-    public QueuedMessage Preview()
+    public QueuedMessage Preview(bool removable = false)
     {
         var input = Input.Element;
         int count = input.TryGetProperty("images", out var images) ? images.GetArrayLength() : 0;
@@ -50,7 +55,7 @@ internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload,
             int items = document.RootElement.GetProperty("items").GetArrayLength();
             if (items > 0) count = items;
         }
-        return new(Id, input.GetProperty("text").GetString() ?? "", count) { ClientId = RemoteClientId };
+        return new(Id, input.GetProperty("text").GetString() ?? "", count) { ClientId = RemoteClientId, Removable = removable };
     }
 }
 
@@ -76,15 +81,24 @@ public sealed partial class ConversationRuntime
     }
 
     public Task<QueuedMessage[]> ReadQueueAsync() => InvokeAsync(() =>
-        guidance.Where(item => !item.SkipPreparation && !item.Preparing).Select(item => item.Preview()).ToArray());
+        guidance.Where(item => item.Visible).Select(item => item.Preview()).ToArray());
 
     internal Task<QueuedMessage[]> ReadManualQueueAsync() => InvokeAsync(() =>
-        guidance.Where(item => !item.SkipPreparation && !item.Preparing && !item.HasSource)
-            .Select(item => item.Preview()).ToArray());
+        guidance.Where(item => item.VisibleToRemote)
+            .Select(item => item.Preview(item.CanRecall(ProtectedHead))).ToArray());
 
-    public Task<bool> RemoveQueuedAsync(string id) => InvokeAsync(() =>
+    // A queued item stays visible as it enters preparation. Protect the exact
+    // owner, not its successor if the local UI discards it before completion.
+    private Guidance? ProtectedHead => preparingHead ?? (PendingGuidanceError == null ? null : guidance.FirstOrDefault());
+
+    public Task<bool> RemoveQueuedAsync(string id) => InvokeAsync(() => RemoveQueued(id, manualOnly: false));
+
+    internal Task<bool> RemoveManualQueuedAsync(string id, CancellationToken token) =>
+        InvokeAsync(() => RemoveQueued(id, manualOnly: true), token);
+
+    private bool RemoveQueued(string id, bool manualOnly)
     {
-        int index = guidance.FindIndex(item => item.Id == id && !item.SkipPreparation && !item.Preparing);
+        int index = guidance.FindIndex(item => item.Id == id && (manualOnly ? item.CanRecall(ProtectedHead) : item.Visible));
         if (index < 0) return false;
         if (guidance[index] is { ChildId: { } child, ResultId: { } receipt })
             store.DismissAgentResult(ConversationId, child, receipt);
@@ -96,11 +110,12 @@ public sealed partial class ConversationRuntime
         voice?.Claim.TrySetResult(null);
         if (voice?.FramePath is { } path) store.ReleaseVoiceFrame(path);
         return true;
-    });
+    }
 
     public Exception? PendingGuidanceError { get; private set; }
     public Task RetryGuidanceAsync() => InvokeAsync(() => { blockAutomaticGuidance = false; PendingGuidanceError = null; DrainGuidance(); return true; });
-    private bool preparingGuidance;
+    private Guidance? preparingHead;
+    private bool preparingGuidance => preparingHead != null;
     private bool skipGuidancePreparation;
     private readonly List<Guidance> guidance = [];
     public Task<int> PendingGuidanceCountAsync() => InvokeAsync(() => guidance.Count);
@@ -174,7 +189,8 @@ public sealed partial class ConversationRuntime
             }
             // Queue acceptance transfers the draft once. Building the eventual
             // merged request must never consume whatever the editor now owns.
-            var queued = new Guidance(input, batch => build(batch, null), prepare) { Preparing = preparing, Voice = voice };
+            var queued = new Guidance(input, batch => build(batch, null), prepare)
+                { ManualInput = !input.Element.TryGetProperty("source", out _), Preparing = preparing, Voice = voice };
             guidance.Add(queued);
             try
             {
@@ -285,7 +301,7 @@ public sealed partial class ConversationRuntime
         if (!skipGuidancePreparation && !guidance[0].SkipPreparation && guidance[0].Prepare is { } prepare)
         {
             var head = guidance[0];
-            preparingGuidance = true;
+            preparingHead = head;
             Track(Task.Run(async () =>
             {
                 PreparedGuidance? prepared = null;
@@ -294,26 +310,25 @@ public sealed partial class ConversationRuntime
                 catch (Exception error) { failure = error; }
                 await InvokeOwnedAsync(() =>
                 {
-                    preparingGuidance = false;
+                    preparingHead = null;
                     if (guidance.Count == 0 || !ReferenceEquals(head, guidance[0]))
                     {
                         DrainGuidance();
                         return false;
                     }
-                    if (failure is not null) { head.Preparing = false; PendingGuidanceError = failure; NotifyQueue(); return false; }
-                    if (graphMaintenance || Volatile.Read(ref closing) != 0) { head.Preparing = false; NotifyQueue(); return false; }
+                    head.Preparing = false;
+                    if (failure is not null) { PendingGuidanceError = failure; NotifyQueue(); return false; }
+                    if (graphMaintenance || Volatile.Read(ref closing) != 0) { NotifyQueue(); return false; }
                     PendingGuidanceError = null;
                     if (prepared is not null)
                     {
                         var compact = StartSend(prepared.Request, prepared.Worker, CancellationToken.None, claimedBatch: true);
-                        if (compact is null) { head.Preparing = false; NotifyQueue(); return false; }
-                        head.Preparing = false;
+                        if (compact is null) { NotifyQueue(); return false; }
                         skipGuidancePreparation = true;
                         NotifyQueue();
                     }
                     else
                     {
-                        head.Preparing = false;
                         skipGuidancePreparation = true;
                         DrainGuidance();
                         if (guidance.Contains(head)) NotifyQueue();

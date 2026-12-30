@@ -58,37 +58,56 @@ internal sealed partial class FiloSession : IDisposable
         // Never decode task history. Check the graph's own header as well,
         // since a concurrent restore may have replaced the preflight row.
         if (ReadChatHeader(id) == null) return null;
-        var graph = runtime.Store.ReadSnapshot(id);
-        return graph != null && runtime.IsChat(graph.Conversation) ? graph : null;
+        return VerifiedGraph(id, runtime.Store.ReadSnapshot(id));
     }
 
-    private async Task<object> PageAsync(DurableGraphSnapshot graph, string? cursor, CancellationToken token)
+    private DurableGraphSnapshot? VerifiedGraph(string id, DurableGraphSnapshot? graph) =>
+        graph != null && graph.Conversation.Id == id && runtime.IsChat(graph.Conversation) ? graph : null;
+
+    internal async Task<object> PageAsync(string id, string? cursor, CancellationToken token,
+        Func<string, DurableGraphSnapshot?> readSnapshot)
     {
+        if (ReadChatHeader(id) == null) throw new InvalidOperationException();
+        // A slow snapshot may finish after a later page or a settings mutation.
+        // Reserve the head's position before reading any graph content. History
+        // pages never participate in live context sampling.
+        var sampleRequest = string.IsNullOrEmpty(cursor) ? usage.Begin(id) : default;
+        var graph = VerifiedGraph(id, readSnapshot(id)) ?? throw new InvalidOperationException();
+        token.ThrowIfCancellationRequested();
         var path = new ChatPath(graph);
+        var run = graph.Runs.LastOrDefault(r => r.IsLive);
+        if (streaming.TryGetValue(id, out var update))
+        {
+            // Use the same in-flight projection as the desktop window for both
+            // the displayed body and the context meter. Never patch another run.
+            var row = graph.Messages.FirstOrDefault(m => m.Id == update.MessageId);
+            if (row != null && run != null && row.RunId == run.Id && path.Patch(update, out _) is { } live)
+            {
+                path = live;
+                graph = live.Graph;
+            }
+            else if (row != null && row.Status is StoredMessageStatus.Success or StoredMessageStatus.Stopped or StoredMessageStatus.Error)
+                streaming.TryRemove(new(id, update));
+        }
         var rows = path.Visible;
         int end = string.IsNullOrEmpty(cursor) ? rows.Count : rows.ToList().FindIndex(m => m.Id == cursor);
         if (end < 0) throw new InvalidOperationException();
         var start = Math.Max(0, end - 48);
-        var run = graph.Runs.LastOrDefault(r => r.IsLive);
-        var id = graph.Conversation.Id;
-        streaming.TryGetValue(id, out var update);
-        if (run == null && update != null) streaming.TryRemove(new(id, update));
         var model = runtime.ReadChatModels(graph.Conversation.ModelId, true);
         var version = ActionVersion(graph);
         var names = runtime.ReadModelNames();
         var plan = DesktopRuntime.ReadPlan(graph.Conversation);
-        var sample = string.IsNullOrEmpty(cursor) ? await EstimateAsync(graph, model.Configuration, run != null, token) : null;
+        var sample = string.IsNullOrEmpty(cursor) ? await EstimateAsync(path, model.Configuration, run != null, token, sampleRequest) : null;
         var (options, composer) = runtime.FiloControls(model.Configuration, graph.Conversation, string.IsNullOrEmpty(cursor));
         return new
         {
             agents = string.IsNullOrEmpty(cursor) ? Agents(id) : null,
             queued = string.IsNullOrEmpty(cursor) ? (await runtime.Host.ReadManualQueueAsync(id))
-                .Select(item => new { item.Id, clientId = item.ClientId ?? "", item.Text, item.AttachmentCount }).ToArray() : null,
+                .Select(item => new { item.Id, clientId = item.ClientId ?? "", item.Text, item.AttachmentCount, item.Removable }).ToArray() : null,
             nextCursor = start > 0 ? rows[start].Id : null,
             messages = rows.Skip(start).Take(end - start).SelectMany(row =>
             {
-                var current = run?.Id == row.RunId ? update?.ApplyTo(row) ?? row : row;
-                return Project(DesktopRuntime.ResolveDisplayMessage(graph, current),
+                return Project(DesktopRuntime.ResolveDisplayMessage(graph, row),
                     Describe(path, row, version, model.Configuration != null),
                     row.ModelName == null ? null : names.Label(row.ModelName));
             }).ToArray(),
@@ -143,7 +162,7 @@ internal sealed partial class FiloSession : IDisposable
         StoredConversation Header() => ReadChatHeader(id) ?? throw new InvalidOperationException();
         DurableGraphSnapshot Existing() => ReadChatGraph(id) ?? throw new InvalidOperationException();
 
-        if (op == "page") return await PageAsync(Existing(), cursor, token);
+        if (op == "page") return await PageAsync(id, cursor, token, runtime.Store.ReadSnapshot);
         if (op is "composer-tools" or "composer-preview")
         {
             var current = id.Length == 0 ? null : Header();
@@ -161,6 +180,7 @@ internal sealed partial class FiloSession : IDisposable
             runtime.RemoteServices.Stopping.ThrowIfCancellationRequested();
             if (stillEnabled != null && !stillEnabled()) throw new UnauthorizedAccessException();
         }
+        if (op == "queue-remove") return await RemoveQueuedAsync(id, command, token, CheckOwner);
         if (op == "stop")
         {
             // The conversation mailbox owns run identity. A blocked credential
@@ -209,7 +229,7 @@ internal sealed partial class FiloSession : IDisposable
             if (op == "settings")
             {
                 await runtime.PatchFiloControlsAsync(chat!, models.Selected!.Reference, command, token, CheckOwner);
-                usage.TryRemove(id, out _);
+                usage.Remove(id);
                 return new { accepted = true };
             }
             if (op == "compact")

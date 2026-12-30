@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Agora.Storage;
 
@@ -6,32 +5,15 @@ namespace Agora.Execution;
 
 internal sealed partial class FiloSession
 {
-    private sealed record Reading(string Revision, long Captured, ContextUsage? Usage);
-    private readonly ConcurrentDictionary<string, Reading> usage = new();
+    private readonly FiloContextSamples usage = new();
 
-    private async Task<ContextUsage?> EstimateAsync(DurableGraphSnapshot graph, OpenAiChatConfiguration? config,
-        bool generating, CancellationToken token)
+    private Task<ContextUsage?> EstimateAsync(ChatPath path, OpenAiChatConfiguration? config,
+        bool generating, CancellationToken token, long request)
     {
-        if (config == null) return null;
-        var chat = graph.Conversation;
-        var cached = usage.GetValueOrDefault(chat.Id);
-        // Follow the native conversation UI. During a turn keep the last
-        // estimate, and re-price the committed selection once the turn settles.
-        if (generating && cached != null) return cached.Usage;
-        var revision = $"{chat.DataChangedAt}/{config.Model}/{graph.Messages.Count}/{graph.Runs.LastOrDefault()?.Id}";
-        if (cached?.Revision == revision && Environment.TickCount64 - cached.Captured < 30000) return cached.Usage;
-        ContextUsage? sample = null;
-        try
-        {
-            sample = await runtime.EstimateContextAsync(chat.Id, config, token, graph);
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            // A missing historical media file can fail estimation independently of chat access.
-        }
-        if (usage.Count >= 32 && cached == null) usage.Clear();
-        usage[chat.Id] = new(revision, Environment.TickCount64, sample);
-        return sample;
+        var graph = path.Graph;
+        var id = graph.Conversation.Id;
+        var scope = config == null ? null : FiloContextScope.Capture(path, config, generating, runtime.Settings.Read());
+        return usage.ReadAsync(id, request, scope, () => runtime.EstimateContextAsync(id, config!, token, graph), token);
     }
 
     private object[] Statuses(IEnumerable<RemoteSessionHead> sessions, CancellationToken token)
