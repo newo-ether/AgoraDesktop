@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using static ConsumerSurfaces;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -7,6 +8,7 @@ var root = Directory.GetCurrentDirectory();
 if (!File.Exists(Path.Combine(root, "AgoraDesktop.slnx")))
     throw new InvalidOperationException("Run this check from the AgoraDesktop repository root.");
 var baseline = Path.Combine(root, "development", "Architecture", "limits.tsv");
+var selfTest = args is ["--self-test"];
 var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
 var dependencies = new Dictionary<string, string[]>(StringComparer.Ordinal)
 {
@@ -21,8 +23,18 @@ var inventory = new SortedDictionary<string, int>(StringComparer.Ordinal);
 const int maxLines = 200;
 const int maxParameters = 12;
 var routineCount = 0;
-var declarations = new List<TypeDeclarationSyntax>();
-foreach (var project in dependencies.Keys.Concat(["Agora.Runtime.Tests", "AgoraDesktop.UiTests"]))
+var sourceFiles = new List<SyntaxTree>();
+if (selfTest)
+{
+    foreach (var (path, source) in ScannerCases.Files)
+    {
+        var syntax = CSharpSyntaxTree.ParseText(source, path: path).GetRoot();
+        issues.AddRange(syntax.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
+        InspectDeclarations(syntax, path, true);
+        sourceFiles.Add(syntax.SyntaxTree);
+    }
+}
+else foreach (var project in dependencies.Keys.Concat(["Agora.Runtime.Tests", "AgoraDesktop.UiTests"]))
 {
     var production = dependencies.TryGetValue(project, out var allowed);
     var file = Path.Combine(project, project + ".csproj");
@@ -45,10 +57,10 @@ foreach (var project in dependencies.Keys.Concat(["Agora.Runtime.Tests", "AgoraD
                 issues.Add($"Move conditional partial declarations into an unconditional source file: {relative}");
         }
         InspectDeclarations(syntax, relative, production);
-        if (production) declarations.AddRange(syntax.DescendantNodes().OfType<TypeDeclarationSyntax>());
+        if (production) sourceFiles.Add(syntax.SyntaxTree);
     }
 }
-if (declarations.Count == 0) throw new InvalidOperationException("No source files found.");
+if (sourceFiles.Count == 0) throw new InvalidOperationException("No source files found.");
 
 void InspectDeclarations(SyntaxNode rootNode, string file, bool production)
 {
@@ -84,7 +96,17 @@ void InspectDeclarations(SyntaxNode rootNode, string file, bool production)
 
 void Count(string key) => counts[key] = counts.GetValueOrDefault(key) + 1;
 
-foreach (var group in declarations.GroupBy(FullName).OrderBy(g => g.Key, StringComparer.Ordinal))
+// Watch owners by identity. Crossing 800 lines discovers additional aggregates.
+var groups = sourceFiles.SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+    .ToLookup(FullName, StringComparer.Ordinal);
+// A global alias can live in a file without any declaring type.
+var surfaces = new ConsumerSurfaces(sourceFiles, Count);
+surfaces.Inspect();
+if (!selfTest)
+    foreach (var owner in ConsumerSurfaces.Watched)
+        if (!groups.Contains(owner)) issues.Add($"Missing tracked owner {owner}. Review its replacement explicitly.");
+
+foreach (var group in groups.OrderBy(g => g.Key, StringComparer.Ordinal))
 {
     var parts = group.ToArray();
     var members = parts.SelectMany(t => t.Members).ToArray();
@@ -95,13 +117,27 @@ foreach (var group in declarations.GroupBy(FullName).OrderBy(g => g.Key, StringC
         var span = t.GetLocation().GetLineSpan();
         return span.EndLinePosition.Line - span.StartLinePosition.Line + 1;
     });
-    if (lines > 800)
+    if (lines > 800 || ConsumerSurfaces.Watched.Contains(group.Key))
     {
         counts[$"lines {group.Key}"] = lines;
         counts[$"fields {group.Key}"] = fields.Length;
-        counts[$"public {group.Key}"] = members.Count(m => m.Modifiers.Any(SyntaxKind.PublicKeyword));
+        counts[$"public {group.Key}"] = members.Where(m => m.Modifiers.Any(SyntaxKind.PublicKeyword))
+            .Sum(m => m is BaseFieldDeclarationSyntax field ? field.Declaration.Variables.Count : 1);
+        foreach (var part in parts)
+            foreach (var _ in part.ParameterList?.Parameters ?? default) Count("primary " + group.Key);
+        foreach (var member in members)
+        {
+            if (member is PropertyDeclarationSyntax property && property.AccessorList is { } list &&
+                list.Accessors.Any(a => a.Body is null && a.ExpressionBody is null))
+                Count("auto-property " + group.Key);
+            if (member is MethodDeclarationSyntax { ExplicitInterfaceSpecifier: not null }
+                or BasePropertyDeclarationSyntax { ExplicitInterfaceSpecifier: not null })
+                Count("explicit-interface " + group.Key);
+        }
         counts[$"methods {group.Key}"] = members.OfType<MethodDeclarationSyntax>().Count();
-        Console.WriteLine($"{group.Key}  {parts.Length} parts  {lines} lines  {fields.Length} fields");
+        int baseEntries = parts.Sum(p => p.BaseList?.Types.Count ?? 0);
+        Console.WriteLine($"{group.Key}  {parts.Length} parts  {lines} lines  {fields.Length} fields  " +
+            $"{counts["methods " + group.Key]} methods  {counts["public " + group.Key]} public  {baseEntries} base entries");
     }
 
     var owners = fields.ToLookup(f => f.Identifier.ValueText, f => f.SyntaxTree.FilePath);
@@ -118,8 +154,14 @@ foreach (var group in declarations.GroupBy(FullName).OrderBy(g => g.Key, StringC
                     Count("empty-catch " + key);
                     break;
                 case MemberAccessExpressionSyntax access when group.Key == "AgoraDesktop.MainWindow" &&
-                    access.Expression.ToString() == "_runtime" && access.Name.Identifier.ValueText is "Store" or "Host":
+                    access.Name.Identifier.ValueText is "Store" or "Host" && surfaces.IsRuntime(access.Expression):
                     Count("window-" + access.Name.Identifier.ValueText + " " + key);
+                    break;
+                case MemberBindingExpressionSyntax binding when group.Key == "AgoraDesktop.MainWindow" &&
+                    binding.Name.Identifier.ValueText is "Store" or "Host" &&
+                    binding.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>() is { } conditional &&
+                    surfaces.IsRuntime(conditional.Expression):
+                    Count("window-" + binding.Name.Identifier.ValueText + " " + key);
                     break;
                 case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax call }
                     when call.Name.Identifier.ValueText is "Wait" or "WaitAll" or "WaitAny" or "GetResult":
@@ -127,11 +169,12 @@ foreach (var group in declarations.GroupBy(FullName).OrderBy(g => g.Key, StringC
                     break;
                 case AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax subscribed } handler
                     when handler.IsKind(SyntaxKind.AddAssignmentExpression) &&
-                         subscribed.Expression.ToString().StartsWith("_runtime", StringComparison.Ordinal):
+                         (subscribed.Expression.ToString().StartsWith("_runtime", StringComparison.Ordinal) ||
+                          surfaces.IsRuntime(subscribed.Expression)):
                     Count("runtime-subscription " + key);
                     break;
-                case AssignmentExpressionSyntax assignment when parts.Length > 1:
-                    var target = assignment.Left switch
+                case ExpressionSyntax mutation when parts.Length > 1 && WrittenField(mutation) is { } field:
+                    var target = field switch
                     {
                         IdentifierNameSyntax id => id.Identifier.ValueText,
                         MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } member => member.Name.Identifier.ValueText,
@@ -143,6 +186,24 @@ foreach (var group in declarations.GroupBy(FullName).OrderBy(g => g.Key, StringC
             }
         }
     }
+}
+
+static ExpressionSyntax? WrittenField(ExpressionSyntax expression) => expression switch
+{
+    AssignmentExpressionSyntax write => write.Left,
+    PrefixUnaryExpressionSyntax prefix when prefix.Kind() is SyntaxKind.PreIncrementExpression or
+        SyntaxKind.PreDecrementExpression => prefix.Operand,
+    PostfixUnaryExpressionSyntax postfix when postfix.Kind() is SyntaxKind.PostIncrementExpression or
+        SyntaxKind.PostDecrementExpression => postfix.Operand,
+    _ when expression.Parent is ArgumentSyntax arg && arg.RefKindKeyword.Kind() is
+        SyntaxKind.RefKeyword or SyntaxKind.OutKeyword => expression,
+    _ => null
+};
+
+if (selfTest)
+{
+    ScannerCases.Verify(counts, inventory, issues);
+    return 0;
 }
 
 var inventoryPath = Path.Combine(root, "development", "Architecture", "declarations.tsv");
@@ -180,24 +241,9 @@ else
 {
     var limits = File.ReadLines(baseline).Select(line => line.Split('\t'))
         .ToDictionary(row => row[1], row => int.Parse(row[0]), StringComparer.Ordinal);
-    foreach (var (key, value) in counts)
-    {
-        var max = limits.GetValueOrDefault(key);
-        if (value > max) issues.Add($"{key} increased from {max} to {value}");
-    }
+    issues.AddRange(ConsumerSurfaces.Growth(counts, limits));
     foreach (var (key, limit) in limits)
         if (counts.GetValueOrDefault(key) < limit) Console.WriteLine($"Can tighten {key} to {counts.GetValueOrDefault(key)}");
 }
 foreach (var issue in issues) Console.Error.WriteLine(issue);
 return issues.Count == 0 ? 0 : 1;
-
-static string FullName(TypeDeclarationSyntax type)
-{
-    var names = type.AncestorsAndSelf().Reverse().Select(node => node switch
-    {
-        BaseNamespaceDeclarationSyntax ns => ns.Name.ToString(),
-        TypeDeclarationSyntax t => t.Identifier.ValueText + (t.Arity == 0 ? "" : "`" + t.Arity),
-        _ => null
-    });
-    return string.Join(".", names.Where(n => n != null));
-}
