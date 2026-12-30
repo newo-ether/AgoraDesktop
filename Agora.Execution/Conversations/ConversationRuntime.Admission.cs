@@ -14,6 +14,7 @@ public sealed partial class ConversationRuntime
         public required string CurrentModelId { get; set; }
         public bool Handoff { get; set; }
         public bool AutomaticCompact { get; set; }
+        public bool IsCompact => CurrentModelId.StartsWith("compact_", StringComparison.Ordinal);
         public ExecutionContext? Context { get; set; }
         public required DirectSendRequest Request { get; init; }
         public Guidance[]? ClaimedGuidance { get; set; }
@@ -165,7 +166,7 @@ public sealed partial class ConversationRuntime
                 ContinueAfterRun(work, result);
                 ReleaseAgentWhenIdle();
                 work.Completion.TrySetResult(result);
-                if (result.Persisted && !work.Handoff && !work.AutomaticCompact &&
+                if (result.Persisted && !work.Handoff && !work.AutomaticCompact && !work.IsCompact &&
                     result.Status is RunStatus.Completed or RunStatus.Failed)
                     ReplyFinished?.Invoke(ConversationId, work.Request.NewConversation != null, result.Status,
                         Guidance.InputSourceKind(work.Request.Input) is MessageSource.TaskKind or MessageSource.LoopKind);

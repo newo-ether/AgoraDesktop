@@ -7,6 +7,34 @@ namespace Agora.Runtime.Tests;
 
 public sealed class SqliteStorageSettlementTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompletionDispositionIsAtomicAndSurvivesReopenAndReplay(bool intermediate)
+    {
+        var path = SqliteStorageSchemaTests.DatabasePath();
+        var checkpoint = new StoredCheckpoint("model", StoredMessageStatus.Success, new JsonObjectPayload("{\"text\":\"final\"}"));
+        using (var store = SqliteStorageCheckpointTests.Create(path))
+        {
+            using (var setup = SqliteStorageSchemaTests.Open(path))
+                SqliteStorageSchemaTests.Sql(setup, """UPDATE runs SET payload='{"future":{"nested":42}}' WHERE id='r'""");
+            Assert.True(store.FinishRun(Identity(), RunStatus.Completed, RunEndReason.ModelCompleted, [checkpoint], 20,
+                markConversationUnread: true, intermediate: intermediate));
+            Assert.True(store.FinishRun(Identity(), RunStatus.Completed, RunEndReason.ModelCompleted, [checkpoint], 25,
+                markConversationUnread: false, intermediate: !intermediate));
+        }
+        using var reopened = new SqliteConversationStore(path);
+        var row = Assert.Single(reopened.ReadRemoteSessions(new HashSet<string>(), TestContext.Current.CancellationToken,
+            ids: new HashSet<string> { "c" }));
+        Assert.Equal("r", row.Completed);
+        Assert.Equal(intermediate, row.SilentCompletion);
+        Assert.True(row.Conversation.HasUnreadGeneration);
+        var run = Assert.Single(reopened.ReadSnapshot("c")!.Runs);
+        Assert.Equal(20, run.EndedAt);
+        Assert.Equal(42, run.Payload.Element.GetProperty("future").GetProperty("nested").GetInt32());
+        Assert.Equal(intermediate, run.Payload.Element.TryGetProperty("silentCompletion", out _));
+    }
+
     [Fact]
     public void AcknowledgingTheDisplayedResultPreservesOrderAndRejectsOlderSnapshots()
     {

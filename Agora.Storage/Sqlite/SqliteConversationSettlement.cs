@@ -72,14 +72,12 @@ public sealed partial class SqliteConversationStore
                     ("$status", (int)(IsInFlight(row.Status) ? StoredMessageStatus.Stopped : row.Status)),
                     ("$payload", payload.Json), ("$id", row.Id));
             }
-            Execute(transaction, """
-                UPDATE runs SET status=$status,active_slot=NULL,checkpoint_at=max(checkpoint_at,$at),ended_at=$at,end_reason=$reason
-                WHERE id=$id AND conversation_id=$c AND current_pass=$pass AND active_slot=1
-                """, ("$status", (int)status), ("$at", at), ("$reason", (int)reason),
-                ("$id", run.Id), ("$c", run.ConversationId), ("$pass", run.CurrentPass));
+            bool silent = intermediate || after.Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal));
+            Execute(transaction, RunCompletionSql.Finish, ("$status", (int)status), ("$at", at), ("$reason", (int)reason),
+                ("$id", run.Id), ("$c", run.ConversationId), ("$pass", run.CurrentPass), ("$silent", silent));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at,unread=CASE WHEN $unread=1 THEN 1 ELSE unread END WHERE id=$c",
                 ("$at", at), ("$unread", markConversationUnread), ("$c", run.ConversationId));
-            if (!intermediate && !after.Any(row => row.Id.StartsWith("compact_", StringComparison.Ordinal)))
+            if (!silent)
                 RecordAgentCompletion(transaction, identity.ConversationId, status, after, at);
             CommitChange(transaction, identity.ConversationId);
             return true;

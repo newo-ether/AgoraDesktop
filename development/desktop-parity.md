@@ -259,3 +259,14 @@ inspect and copy the exact JSON body. Include the app and OS versions,
 architecture, known event tags and timestamps, and available CPU model,
 logical core count and total physical RAM. Never backfill hardware on old
 reports. Send only after the user explicitly chooses to submit.
+
+## Completion notifications
+
+A compact, a replacement summary and an intermediate tool handoff settle their
+own run. Only a user-facing reply reaches the native completion notification path.
+The same settlement transaction records `silentCompletion` in the run payload
+when applicable, retaining other fields. The Remote list and status endpoints read
+it with that completed run ID in one snapshot. The next turn may already be active.
+Ordinary and older records default to normal notification handling. Keep question
+and approval alerts, unread markers, the stop receipt, scheduler wakeup and queue
+drain independent of this flag.

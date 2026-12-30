@@ -27,7 +27,8 @@ internal sealed partial class FiloSession
             return (object)new
             {
                 chat.Id, status = active != null || running.Contains(chat.Id) ? "active" : "idle",
-                activeTurnId = active, completedTurnId = completed, hasUnreadTurn = chat.HasUnreadGeneration,
+                activeTurnId = active, completedTurnId = completed, silentCompletion = session.SilentCompletion,
+                hasUnreadTurn = chat.HasUnreadGeneration,
                 requestId = prompt?.Id, approval = prompt?.Shell != null
             };
         }).ToArray();

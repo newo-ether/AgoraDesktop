@@ -123,6 +123,9 @@ public sealed class ToolBoundaryTests
         if (outcome != "launch")
         {
             await compactReady.Task.WaitAsync(Token);
+            var partial = Assert.Single(runtime.ReadRemoteSessions(Token, ids: new HashSet<string> { "c" }));
+            Assert.Equal(origin.Identity.RunId, partial.Completed);
+            Assert.True(partial.SilentCompletion);
             var compactWire = (await server.NextRequestAsync(Token)).Body;
             Assert.DoesNotContain("FIFO input", compactWire);
             if (preserve) Assert.Contains("\"memory_create\"", compactWire);

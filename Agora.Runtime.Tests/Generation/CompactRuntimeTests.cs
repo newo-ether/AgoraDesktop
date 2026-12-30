@@ -45,6 +45,9 @@ public sealed class CompactRuntimeTests
         else release.TrySetResult();
         var result = await run!.Completion.WaitAsync(token);
         Assert.Equal(stop ? RunStatus.Stopped : RunStatus.Failed, result.Status);
+        var settled = Assert.Single(runtime.ReadRemoteSessions(token, ids: new HashSet<string> { "c" }));
+        Assert.Equal(run.Identity.RunId, settled.Completed);
+        Assert.True(settled.SilentCompletion);
         Assert.Equal(1, await session.PendingGuidanceCountAsync());
         var graph = runtime.Store.ReadSnapshot("c")!;
         var capsule = Assert.Single(graph.Messages, m => m.Id.StartsWith("compact_", StringComparison.Ordinal));

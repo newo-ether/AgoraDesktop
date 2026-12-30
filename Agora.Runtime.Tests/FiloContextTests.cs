@@ -279,6 +279,12 @@ public sealed class FiloContextTests
             var after = await Page();
             Assert.Equal("active", after.GetProperty("status").GetString());
             Assert.False(after.GetProperty("compacting").GetBoolean());
+            var statuses = JsonSerializer.SerializeToElement(await session.DispatchAsync(
+                JsonSerializer.SerializeToElement(new { op = "statuses", ids = new[] { "c" } }), token), JsonSerializerOptions.Web);
+            var row = Assert.Single(statuses.GetProperty("statuses").EnumerateArray());
+            Assert.Equal(before.GetProperty("activeTurnId").GetString(), row.GetProperty("completedTurnId").GetString());
+            Assert.Equal(after.GetProperty("activeTurnId").GetString(), row.GetProperty("activeTurnId").GetString());
+            Assert.True(row.GetProperty("silentCompletion").GetBoolean());
             var graph = runtime.Store.ReadSnapshot("c")!;
             var expected = await runtime.EstimateContextAsync("c", config, token, new ChatPath(graph).Graph);
             Assert.True(expected.EstimatedTokens < before.GetProperty("contextTokens").GetInt64());

@@ -14,7 +14,10 @@ public sealed record RemoteCatalogFilter(int Count, string? Cursor, IReadOnlySet
     }
 }
 
-public sealed record RemoteSessionHead(StoredConversation Conversation, string? Active, string? Completed);
+public sealed record RemoteSessionHead(StoredConversation Conversation, string? Active, string? Completed)
+{
+    public bool SilentCompletion { get; init; }
+}
 
 public sealed partial class SqliteConversationStore
 {
@@ -45,13 +48,7 @@ internal static class RemoteCatalogReader
         token.ThrowIfCancellationRequested();
         command.Parameters.Clear();
         command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(rows.Select(row => row.Id)));
-        command.CommandText = """
-            SELECT i.key,
-                (SELECT id FROM runs WHERE conversation_id=i.value AND active_slot=1),
-                (SELECT id FROM runs WHERE conversation_id=i.value AND active_slot IS NULL
-                    ORDER BY started_at DESC,id DESC LIMIT 1)
-            FROM json_each($ids) i
-            """;
+        command.CommandText = RunCompletionSql.ReadHeads;
         using var reader = command.ExecuteReader();
         var result = new RemoteSessionHead[rows.Count];
         while (reader.Read())
@@ -59,7 +56,7 @@ internal static class RemoteCatalogReader
             token.ThrowIfCancellationRequested();
             int index = reader.GetInt32(0);
             result[index] = new(rows[index], reader.IsDBNull(1) ? null : reader.GetString(1),
-                reader.IsDBNull(2) ? null : reader.GetString(2));
+                reader.IsDBNull(2) ? null : reader.GetString(2)) { SilentCompletion = reader.GetBoolean(3) };
         }
         reader.Close();
         token.ThrowIfCancellationRequested();

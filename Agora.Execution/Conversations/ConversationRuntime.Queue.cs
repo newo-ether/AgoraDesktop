@@ -294,7 +294,6 @@ public sealed partial class ConversationRuntime
 
     private void ContinueAfterRun(AcceptedRun work, ExecutionResult result)
     {
-        bool compact = work.CurrentModelId.StartsWith("compact_", StringComparison.Ordinal);
         if (Volatile.Read(ref closing) != 0) { afterRun = null; afterCompact = null; return; }
         if (work.Handoff && (!result.Persisted || result.Status != RunStatus.Completed))
         { afterRun = null; afterCompact = null; }
@@ -319,7 +318,7 @@ public sealed partial class ConversationRuntime
             afterCompact = null;
             if (guidance.Count == 0 && continuation is not null) guidance.Add(continuation);
         }
-        if (result.Persisted && (!compact || result.Status == RunStatus.Completed)) DrainGuidance();
+        if (result.Persisted && (!work.IsCompact || result.Status == RunStatus.Completed)) DrainGuidance();
     }
 
     internal bool CanAdmitAutomation => !blockAutomaticGuidance && afterCompact is null && state is RunState.Idle && ownedRun is null && guidance.Count == 0 && !preparingGuidance && Volatile.Read(ref closing) == 0;
