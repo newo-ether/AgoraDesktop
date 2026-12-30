@@ -24,7 +24,7 @@ public sealed partial class SqliteConversationStore
     private void RequireIdleSync(SqliteTransaction tx, string id, bool guardDraft = false)
     {
         var ids = SyncFamilyIds(tx, id).ToHashSet();
-        if (ids.Any(owner => queuedMedia.ContainsKey(owner) || ReadRuns(tx, owner).Any(r => r.IsLive)) ||
+        if (ids.Any(owner => queuedMedia.ContainsKey(owner) || HasLiveRun(tx, owner)) ||
             ScalarLong(tx, """
                 SELECT EXISTS(SELECT 1 FROM automation_state AS a, json_each(a.payload,'$.Loops') AS l
                     WHERE json_extract(l.value,'$.ConversationId')=$id AND json_extract(l.value,'$.Active')=1)
@@ -55,7 +55,7 @@ public sealed partial class SqliteConversationStore
             using var tx = connection.BeginTransaction();
             var item = OwnedSync(tx, pair, id);
             var chat = ReadConversation(tx, id);
-            if (chat == null || item.Paused || chat.DataChangedAt != expectedDataChangedAt || ReadRuns(tx, id).Any(r => r.IsLive))
+            if (chat == null || item.Paused || chat.DataChangedAt != expectedDataChangedAt || HasLiveRun(tx, id))
                 throw new InvalidOperationException("Conversation changed during removal.");
             RequireIdleSync(tx, id, guardDraft: true);
             var media = new HashSet<string>(MediaComparer);

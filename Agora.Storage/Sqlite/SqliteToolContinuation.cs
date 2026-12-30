@@ -49,7 +49,8 @@ public sealed partial class SqliteConversationStore
             Execute(transaction, "UPDATE runs SET current_pass=$pass,checkpoint_at=max(checkpoint_at,$at) WHERE id=$id",
                 ("$pass", checked(identity.Pass + 1)), ("$at", at), ("$id", run.Id));
             Execute(transaction, "UPDATE conversations SET data_changed_at=$at WHERE id=$id", ("$at", at), ("$id", run.ConversationId));
-            var updated = ReadMessages(transaction, identity.ConversationId).Single(m => m.Id == model.Id);
+            var updated = ReadMessage(transaction, identity.ConversationId, model.Id)
+                ?? throw new InvalidOperationException("Tool continuation model is missing.");
             CommitChange(transaction, run.ConversationId);
             return updated;
         }
