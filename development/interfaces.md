@@ -101,3 +101,10 @@ class just to fit this table.
 [Filo answer media](remote-answer-media.md) uses existing artifact slots and
 reopens through the selected native message. An inline link is a presentation
 hint. Only the authenticated reference can request bytes.
+
+## Scope of access
+
+Bind at the window constructor and [feature editors](desktop-consumers.md).
+Use [browser and remote integration rules](remote-consumers.md) for connections,
+draft uploads and grants. Review the [architecture gate](architecture-enforcement.md)
+when a consumer gains access, even if no public signature changes.

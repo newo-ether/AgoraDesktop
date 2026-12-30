@@ -42,14 +42,13 @@ between files cannot raise its allowance.
 
 | Owner | Partial sites | Lines in owner | Fields | Next review |
 | --- | ---: | ---: | ---: | --- |
-| MainWindow | 10 | 2,988 | 83 | [Drawer, voice and navigation](voice-drawer-lifetimes.md) own their event lifetimes. Keep selection, paging and close ordered. |
-| DesktopRuntime | 0 | 765 | check separately | Migrate consumers to [service roles](runtime-ownership.md) while preserving existing public contracts. |
-| SqliteConversationStore | 0 | 315 | 16 | Test each [writer operation](storage-boundaries.md) for rollback and post-commit visibility. |
+| MainWindow | 10 | 2,935 | 82 | [Drawer, voice and navigation](voice-drawer-lifetimes.md) own their event lifetimes. Keep selection, paging and close ordered. |
+| DesktopRuntime | 0 | 743 | 22 | Migrate consumers to [service roles](runtime-ownership.md) while preserving existing public contracts. |
+| SqliteConversationStore | 0 | 305 | 16 | Test each [writer operation](storage-boundaries.md) for rollback and post-commit visibility. |
 | ConversationRuntime | 0 | 407 | 8 | Exercise [admission and completion](conversation-ownership.md) with late, repeated and cancelled submissions. |
 
 Cross-part field writes decreased from 25 to 8. These are all attributed to
-the window initialization file. The two loop subscriptions moved with composer
-initialization. The close path removes them. No new subscription allowance
+the window initialization file. LoopBackdrop owns its subscriptions and removes them on close. No new subscription allowance
 was added to the window total. Re-run the analyzer, compare the identities
 of all exceptions and lower both ledgers after each extraction. Do not treat
 the current ceilings as a size target for new types.

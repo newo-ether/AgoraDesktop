@@ -170,3 +170,30 @@ file enumeration. Run it with the runtime test project and an isolated artifacts
 directory. The real-window groups include voice-drawer, peer-list, thinking-switch,
 task-pickers, languages, model-context, settings-workflows, branch-admission and
 notifications. The root verification record tracks the final integrated run.
+
+## Compatibility and assembly visibility
+
+Treat the public APIs on DesktopRuntime and SqliteConversationStore as
+compatibility surfaces for existing callers. In particular keep legacy
+constructors on ChatPresentation, ComposerSession and ComposerQueueWatch and
+the Filo start methods. Public visibility also permits calls from another
+project in the solution. It does not define a public wire format or a plugin
+API. Do not grant a friend assembly general access just to hide a single role.
+
+| Role | Binding and reason for access |
+| --- | --- |
+| IComposerEditors, IChatSessionTools, IConversationDrawer, IConversationContextActions, ILoopSignals | The Avalonia project binds these to editors, menus, drawer, context actions and loop display at startup. They do not own process lifetime. |
+| IChatPresentationSource and IChatSignals | Execution-only subscriptions and graph reads. The presentation and mailbox each detach their own callbacks. |
+| IConversationSnapshots, IConversationHeaders, IConversationMessages, IConversationHistory | Choose the projection a consumer reads. Use IConversationGraph or IConversationContent only where both inherited reads are required together. |
+| IConversationSyncState, IChatPresentationStore, IAutomationCatalogStore | Distinct sync policy, visible graph and task catalog queries. Avoid exposing these combined surfaces to pure row rendering. |
+| IConversationSettings, ICompactStore | Settings patches and compression removal must keep expected-value checks inside the writer. |
+| ISharedChatCatalog and IAnswerMedia | Grant and attachment lookups in Execution. Neither reader grants sync permission. |
+| IDraftReader, IDraftTextStore, IDraftMediaStore, IComposerStore, IRemoteDraftSources | Text batch, prepared media, full draft transition and temporary source retention have distinct write authorities. |
+| WindowPreferences | The Avalonia shell reads layout, message presentation and alert choices and can update drawer pinning. |
+
+These roles are application contracts across projects. The compatibility
+surface retains 246 and 111 public declarations respectively. A reference
+through a role can still retain the underlying instance. Avoid casting back,
+storing a page callback past disposal or re-exporting a role collection.
+A new implementation is justified when it owns state or a transaction, not
+simply to forward calls from another service.

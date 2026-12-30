@@ -129,3 +129,14 @@ ScrollAffordances owns motion and masks. Keep the selected branch, mount, stop
 and close transitions coordinated in the window. See
 [Remote answer media](development/remote-answer-media.md) for the separate
 authenticated download path.
+
+## Composition and authority
+
+[Window and editor capabilities](development/desktop-consumers.md) are bound in
+MainWindow.axaml.cs. The shell keeps the profile lifetime and the selected visit.
+Presentation, drafts, peer navigation and settings bind to their own operations.
+A stored delegate may still keep its target alive. Unsubscribe or revoke it
+when the corresponding visit or service ends. Never pass a runtime through a
+page options object. See [remote consumers](development/remote-consumers.md) for
+HTTP, socket and Filo boundaries. Check [durable type and consumer limits](development/architecture-enforcement.md)
+on every change, including reductions below discovery size.

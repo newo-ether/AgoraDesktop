@@ -240,3 +240,10 @@ use `-- --propose <separate-path>`, inspect the diff, and commit only reviewed r
 
 Follow [service ownership](runtime-ownership.md), [window lifetimes](voice-drawer-lifetimes.md)
 and the [answer media contract](remote-answer-media.md) when editing these paths.
+
+## Choosing a consumer boundary
+
+Bind at the window constructor and [feature editors](desktop-consumers.md).
+Use [browser and remote integration rules](remote-consumers.md) for connections,
+draft uploads and grants. Review the [architecture gate](architecture-enforcement.md)
+when a consumer gains access, even if no public signature changes.
