@@ -195,7 +195,7 @@ See [Linux setup, native features and verification](development/linux-desktop.md
 | [Agora.Runtime.Tests](Agora.Runtime.Tests/) | Runtime, provider, storage and integration tests |
 | [AgoraDesktop.UiTests](AgoraDesktop.UiTests/) | Desktop UI and interaction tests |
 
-Start with [the development guide](development/README.md) for ownership and [the library sync implementation notes](development/sync-library-implementation.md) for cross-device behavior. The desktop project groups `MainWindow` partials by feature under `Shell/`, `Chat/`, `Settings/` and `Tasks/`. Shared controls live in `Controls/`.
+Start with [architecture](ARCHITECTURE.md) and [the development guide](development/README.md) for ownership and [the library sync implementation notes](development/sync-library-implementation.md) for cross-device behavior. The desktop project groups `MainWindow` partials by feature under `Shell/`, `Chat/`, `Settings/` and `Tasks/`. Shared controls live in `Controls/`.
 
 Run the tests after building the solution. The UI suite requires an interactive desktop. On Linux, use a graphical session with X11 or XWayland and the [media dependencies](development/linux-desktop.md#runtime).
 

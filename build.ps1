@@ -180,6 +180,7 @@ try {
         $nsis = "$work\tools\nsis-3.13\makensis.exe"
     }
     Write-BuildStage "Building $base"
+    Invoke-BuildTool $dotnet @('run','--project','development/Architecture','-c','Release')
     Invoke-BuildTool $dotnet @('restore','AgoraDesktop.slnx')
     Invoke-BuildTool $dotnet @('build','AgoraDesktop.slnx','-c','Release','--no-restore')
     if (!$SkipTests) {

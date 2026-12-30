@@ -37,23 +37,23 @@
 0	fields Agora.Execution.ToolLabels
 30	fields Agora.Execution.WebBrowserSession
 24	fields Agora.Storage.SqliteConversationStore
-128	fields AgoraDesktop.MainWindow
+123	fields AgoraDesktop.MainWindow
 28	fields AgoraDesktop.MarkdownView
 990	lines Agora.Execution.ConversationRuntime
-6002	lines Agora.Execution.DesktopRuntime
+5943	lines Agora.Execution.DesktopRuntime
 857	lines Agora.Execution.ToolDetails
 804	lines Agora.Execution.ToolLabels
 1772	lines Agora.Execution.WebBrowserSession
-6327	lines Agora.Storage.SqliteConversationStore
-7063	lines AgoraDesktop.MainWindow
+6072	lines Agora.Storage.SqliteConversationStore
+7016	lines AgoraDesktop.MainWindow
 1110	lines AgoraDesktop.MarkdownView
 58	methods Agora.Execution.ConversationRuntime
-354	methods Agora.Execution.DesktopRuntime
+353	methods Agora.Execution.DesktopRuntime
 38	methods Agora.Execution.ToolDetails
 38	methods Agora.Execution.ToolLabels
 81	methods Agora.Execution.WebBrowserSession
-290	methods Agora.Storage.SqliteConversationStore
-312	methods AgoraDesktop.MainWindow
+286	methods Agora.Storage.SqliteConversationStore
+311	methods AgoraDesktop.MainWindow
 43	methods AgoraDesktop.MarkdownView
 3	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.Admission.cs
 2	other-part-write Agora.Execution.ConversationRuntime ConversationRuntime.Archive.cs
@@ -65,6 +65,7 @@
 3	other-part-write Agora.Execution.WebBrowserSession WebBrowserSession.cs
 3	other-part-write Agora.Execution.WebUiService WebUiRoutes.cs
 1	other-part-write Agora.Storage.SqliteConversationStore SqliteConversationStore.cs
+1	other-part-write AgoraDesktop.AttachmentViewer AttachmentViewer.Gallery.cs
 2	other-part-write AgoraDesktop.MainWindow MainWindow.Context.cs
 1	other-part-write AgoraDesktop.MainWindow MainWindow.Drawer.cs
 1	other-part-write AgoraDesktop.MainWindow MainWindow.Shell.cs
@@ -72,7 +73,6 @@
 9	other-part-write AgoraDesktop.MainWindow MainWindow.axaml.cs
 1	other-part-write AgoraDesktop.MarkdownView MarkdownView.Images.cs
 1	other-part-write AgoraDesktop.MarkdownView MarkdownView.cs
-1	other-part-write AgoraDesktop.AttachmentViewer AttachmentViewer.Gallery.cs
 17	public Agora.Execution.ConversationRuntime
 246	public Agora.Execution.DesktopRuntime
 1	public Agora.Execution.ToolDetails
@@ -83,4 +83,3 @@
 7	public AgoraDesktop.MarkdownView
 2	runtime-subscription AgoraDesktop.MainWindow MainWindow.Loop.cs
 2	runtime-subscription AgoraDesktop.MainWindow MainWindow.axaml.cs
-1	window-Store AgoraDesktop.MainWindow MainWindow.StorageSettings.cs

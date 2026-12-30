@@ -1,0 +1,19 @@
+name: Architecture
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  declarations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check dependencies, partial declarations and routine budgets
+        run: dotnet run --project development/Architecture -c Release
+      - name: Check development contracts and architecture links
+        shell: pwsh
+        run: ./development/verify-docs.ps1

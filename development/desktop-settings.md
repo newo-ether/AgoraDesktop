@@ -1,7 +1,7 @@
 # Desktop settings, accounts and tools
 
-See the [desktop development contract](README.md) for [backup retention](README.md#desktop-backup-default),
-[Shell ownership](README.md#shell-ownership-and-verification) and [baseline verification](README.md#engineering-checks).
+See the [desktop development contract](README.md) for [backup retention](native-integration.md#desktop-backup-default),
+[Shell ownership](native-integration.md#shell-ownership-and-verification) and [baseline verification](README.md#engineering-checks).
 
 ## Navigation and editor lifetime
 

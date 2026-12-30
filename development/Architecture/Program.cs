@@ -17,14 +17,19 @@ var dependencies = new Dictionary<string, string[]>(StringComparer.Ordinal)
     ["Agora.Runtime"] = []
 };
 var issues = new List<string>();
+var inventory = new SortedDictionary<string, int>(StringComparer.Ordinal);
+const int maxLines = 200;
+const int maxParameters = 12;
+var routineCount = 0;
 var declarations = new List<TypeDeclarationSyntax>();
-foreach (var (project, allowed) in dependencies)
+foreach (var project in dependencies.Keys.Concat(["Agora.Runtime.Tests", "AgoraDesktop.UiTests"]))
 {
+    var production = dependencies.TryGetValue(project, out var allowed);
     var file = Path.Combine(project, project + ".csproj");
     foreach (var reference in XDocument.Load(file).Descendants("ProjectReference"))
     {
         var name = Path.GetFileNameWithoutExtension(reference.Attribute("Include")!.Value.Replace('\\', '/'));
-        if (!allowed.Contains(name, StringComparer.Ordinal)) issues.Add($"{project} references {name}");
+        if (production && !allowed!.Contains(name, StringComparer.Ordinal)) issues.Add($"{project} references {name}");
     }
     foreach (var path in Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories))
     {
@@ -32,10 +37,50 @@ foreach (var (project, allowed) in dependencies)
         if (relative.Split('/').Any(p => p is "bin" or "obj" or "generated" or "vendor" or "thirdparty")) continue;
         var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: relative);
         issues.AddRange(tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
-        declarations.AddRange(tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>());
+        var syntax = tree.GetRoot();
+        // Conditional compilation must not hide an extra partial declaration.
+        foreach (var inactive in syntax.DescendantTrivia().Where(t => t.IsKind(SyntaxKind.DisabledTextTrivia)))
+        {
+            if (SyntaxFactory.ParseTokens(inactive.ToString()).Any(t => t.ValueText == "partial"))
+                issues.Add($"Move conditional partial declarations into an unconditional source file: {relative}");
+        }
+        InspectDeclarations(syntax, relative, production);
+        if (production) declarations.AddRange(syntax.DescendantNodes().OfType<TypeDeclarationSyntax>());
     }
 }
 if (declarations.Count == 0) throw new InvalidOperationException("No source files found.");
+
+void InspectDeclarations(SyntaxNode rootNode, string file, bool production)
+{
+    var ordinals = new Dictionary<string, int>(StringComparer.Ordinal);
+    foreach (var node in rootNode.DescendantNodes())
+    {
+        if (node is TypeDeclarationSyntax type && type.Modifiers.Any(SyntaxKind.PartialKeyword))
+        {
+            var part = $"partial {FullName(type)} {file}";
+            inventory[part] = inventory.GetValueOrDefault(part) + 1;
+        }
+        if (!production) continue;
+        var (name, parameters) = node switch
+        {
+            MethodDeclarationSyntax m => (m.Identifier.ValueText, m.ParameterList.Parameters.Count),
+            ConstructorDeclarationSyntax c => (".ctor", c.ParameterList.Parameters.Count),
+            TypeDeclarationSyntax { ParameterList: { } list } => (".primary", list.Parameters.Count),
+            LocalFunctionStatementSyntax f => (f.Identifier.ValueText, f.ParameterList.Parameters.Count),
+            DelegateDeclarationSyntax d => (d.Identifier.ValueText, d.ParameterList.Parameters.Count),
+            _ => ("", -1)
+        };
+        if (parameters < 0) continue;
+        routineCount++;
+        var owner = node.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+        var id = $"{file} {(owner == null ? "" : FullName(owner))}.{name}";
+        int ordinal = ordinals[id] = ordinals.GetValueOrDefault(id) + 1;
+        var span = node.GetLocation().GetLineSpan();
+        var lines = span.EndLinePosition.Line - span.StartLinePosition.Line + 1;
+        if (node is not TypeDeclarationSyntax && lines > maxLines) inventory[$"length {id}#{ordinal}"] = lines;
+        if (parameters > maxParameters) inventory[$"parameters {id}#{ordinal}"] = parameters;
+    }
+}
 
 void Count(string key) => counts[key] = counts.GetValueOrDefault(key) + 1;
 
@@ -100,12 +145,37 @@ foreach (var group in declarations.GroupBy(FullName).OrderBy(g => g.Key, StringC
     }
 }
 
+var inventoryPath = Path.Combine(root, "development", "Architecture", "declarations.tsv");
+Console.WriteLine($"Checked {routineCount} routines and {inventory.Keys.Count(k => k.StartsWith("partial "))} partial declaration sites.");
+if (args is ["--propose-declarations", var proposal])
+{
+    if (File.Exists(proposal)) throw new InvalidOperationException("Choose a new proposal path.");
+    File.WriteAllLines(proposal, inventory.Select(pair => $"{pair.Value}\t{pair.Key}"));
+    return issues.Count == 0 ? 0 : 1;
+}
+var reviewed = File.ReadLines(inventoryPath).Select(line => line.Split('\t'))
+    .ToDictionary(row => row[1], row => int.Parse(row[0]), StringComparer.Ordinal);
+foreach (var (key, actual) in inventory)
+{
+    if (actual <= reviewed.GetValueOrDefault(key)) continue;
+    var advice = key.StartsWith("partial ", StringComparison.Ordinal)
+        ? "Keep one hand-written owner. A generator exception needs explicit review."
+        : "Split the responsibility or narrow the interface.";
+    issues.Add($"{key} = {actual}. {advice}");
+}
+foreach (var (key, limit) in reviewed)
+{
+    if (inventory.GetValueOrDefault(key) >= limit) continue;
+    if (key.StartsWith("partial ", StringComparison.Ordinal)) issues.Add($"Remove retired allowance: {key}");
+    else Console.WriteLine($"Can tighten {key} to {inventory.GetValueOrDefault(key)}");
+}
+
 if (args is ["--propose", var output])
 {
-    if (Path.GetFullPath(output) == baseline) throw new InvalidOperationException("Review a separate proposal first.");
+    if (File.Exists(output)) throw new InvalidOperationException("Review a separate proposal first.");
     File.WriteAllLines(output, counts.Select(pair => $"{pair.Value}\t{pair.Key}"));
 }
-else if (args.Length != 0) throw new ArgumentException("Expected no arguments or --propose <file>.");
+else if (args.Length != 0) throw new ArgumentException("Expected no arguments, --propose <file> or --propose-declarations <file>.");
 else
 {
     var limits = File.ReadLines(baseline).Select(line => line.Split('\t'))

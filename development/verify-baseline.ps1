@@ -9,6 +9,7 @@ function Invoke-VerifiedDotnet {
 $previousWeb = $env:AGORA_ANDROID_WEBUI
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
+    & ./development/verify-docs.ps1 -PeerRoot $AndroidRoot
     if ($AndroidRoot) {
         $android = (Resolve-Path -LiteralPath $AndroidRoot).Path
         $env:AGORA_ANDROID_WEBUI = (Resolve-Path -LiteralPath (Join-Path $android 'app/src/main/assets/webui')).Path
