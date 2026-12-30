@@ -29,14 +29,7 @@ public partial class MainWindow
     private void InitializeComposer()
     {
         _loopBackdrop.Attach(LoopGlyph, StopLoopGlyph, LoopStop);
-        _runtime.LoopChanged += _loopBackdrop.LoopChanged;
-        _runtime.AutomationFailed += _loopBackdrop.ShowAutomationFailure;
-        Closed += (_, _) =>
-        {
-            _runtime.LoopChanged -= _loopBackdrop.LoopChanged;
-            _runtime.AutomationFailed -= _loopBackdrop.ShowAutomationFailure;
-            _loopBackdrop.Close();
-        };
+        Closed += (_, _) => _loopBackdrop.Close();
         ComposerHost.SizeChanged += (_, _) => PositionComposerLayers();
         ComposerAttachmentScroll.SizeChanged += (_, _) => PositionComposerLayers();
         QueueHost.SizeChanged += (_, _) => PositionComposerLayers();

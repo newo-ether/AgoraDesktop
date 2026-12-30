@@ -30,12 +30,10 @@ internal static class UiText
         return JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(stream)!;
     }
 
-    public static void Initialize(DesktopRuntime runtime)
+    internal static void Initialize(Agora.Storage.SettingValue<string?> selection)
     {
-        var settings = runtime.Settings.Read().Element;
-        string? code = settings.TryGetProperty("appLanguage", out var saved) && saved.ValueKind == JsonValueKind.String
-            ? saved.GetString() : null;
-        InitializeLanguage(code);
+        try { InitializeLanguage(selection.Read()); }
+        catch (JsonException) { InitializeLanguage(); } // Non-string legacy values follow system language.
     }
 
     // Setup uses the system language and never opens the chat database.

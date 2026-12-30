@@ -20,9 +20,7 @@ namespace AgoraDesktop;
 
 internal sealed class ComposerFileInput(
     ChatComposer ComposerHost, ConversationMedia media, AttachmentEditor editor, string dataRoot,
-    Func<bool> locked, Func<bool> closed, Func<bool> closing, Func<bool> acceptsDrop, Action<string> Notice,
-    Func<string, IEnumerable<string>, Task> addFiles, Func<string, IEnumerable<string>, Task> addImages,
-    Func<string, string, Stream, Task> addBitmap)
+    Func<bool> locked, Func<bool> closed, Func<bool> closing, Func<bool> acceptsDrop, Action<string> Notice)
 {
     private bool ComposerLocked => locked();
     private IClipboard? Clipboard => TopLevel.GetTopLevel(ComposerHost)?.Clipboard;
@@ -31,7 +29,6 @@ internal sealed class ComposerFileInput(
     internal async Task PickComposerImagesAsync(ComposerSession composer, bool ordinaryFile = false, bool video = false)
     {
         if (!composer.Current || ComposerLocked) return;
-        string owner = composer.Owner;
         bool Current() => composer.Current && !closed() && !closing() && !ComposerLocked;
         try
         {
@@ -39,8 +36,7 @@ internal sealed class ComposerFileInput(
                 FileTypeFilter = video ? [new FilePickerFileType(UiText.Get("Videos")) { Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi", "*.3gp"] }] : ordinaryFile ? null : [new FilePickerFileType(UiText.Get("Photos")) { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }] });
             if (!Current()) return;
             var sources = files.Select(file => file.TryGetLocalPath() ?? throw new NotSupportedException(UiText.Get("Select local files.")));
-            if (ordinaryFile || video) await addFiles(owner, sources);
-            else await addImages(owner, sources);
+            await composer.ImportFilesAsync(sources, images: !ordinaryFile && !video);
         }
         catch (Exception error) { if (Current()) Notice(UiText.Detail(UiText.Get("Could not import attachment"), error.GetType().Name)); }
     }
@@ -84,20 +80,19 @@ internal sealed class ComposerFileInput(
             if (e.DragEffects == DragDropEffects.None || !dropping) return;
 
             // Consume the platform transfer before the first await. A file may also advertise a bitmap.
-            string owner = composer.Owner;
             if (files)
             {
                 var paths = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>()
                     .Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
                 if (paths is not { Length: > 0 }) { e.DragEffects = DragDropEffects.None; return; }
-                await addFiles(owner, paths);
+                await composer.ImportFilesAsync(paths, images: false);
             }
             else if (e.DataTransfer.TryGetValue(DataFormat.Bitmap) is { } image)
             {
                 using var bytes = new MemoryStream();
                 image.Save(bytes, PngBitmapEncoderOptions.Default);
                 bytes.Position = 0;
-                await addBitmap(owner, "Image.png", bytes);
+                await composer.ImportBitmapAsync("Image.png", bytes);
             }
             else e.DragEffects = DragDropEffects.None;
         }
@@ -117,7 +112,6 @@ internal sealed class ComposerFileInput(
     private async Task PasteComposerImagesAsync(ComposerSession composer, IClipboard clipboard)
     {
         bool Current() => composer.Current && !closed() && !closing() && !ComposerLocked;
-        string owner = composer.Owner;
         try
         {
             using var data = await clipboard.TryGetDataAsync();
@@ -128,7 +122,7 @@ internal sealed class ComposerFileInput(
                 Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp").ToArray();
             if (paths is { Length: > 0 })
             {
-                await addImages(owner, paths!); return;
+                await composer.ImportFilesAsync(paths!, images: true); return;
             }
             var bitmaps = await data.TryGetValuesAsync(DataFormat.Bitmap);
             if (bitmaps is null) return;
@@ -137,7 +131,7 @@ internal sealed class ComposerFileInput(
                 if (!Current()) return;
                 using var bytes = new MemoryStream();
                 bitmap.Save(bytes, PngBitmapEncoderOptions.Default); bytes.Position = 0;
-                await addBitmap(owner, "Clipboard.png", bytes);
+                await composer.ImportBitmapAsync("Clipboard.png", bytes);
             }
         }
         catch (Exception error) { if (Current()) Notice(UiText.Detail(UiText.Get("Could not paste image"), error.GetType().Name)); }

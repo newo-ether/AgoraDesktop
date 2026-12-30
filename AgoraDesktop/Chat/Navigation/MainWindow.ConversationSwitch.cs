@@ -199,7 +199,7 @@ public partial class MainWindow
                 _messageScrollMotion?.Release();
                 _switchDestination = destination;
                 _viewport.BeginSwitch();
-                await _runtime.Branches.SelectAsync(row.ConversationId, anchor, destination, graph.MessageSelections);
+                await _branches.SelectAsync(row.ConversationId, anchor, destination, graph.MessageSelections);
                 if (!CurrentPage(row.ConversationId, epoch)) return;
                 await ReloadAsync();
                 if (!CurrentPage(row.ConversationId, epoch)) return;

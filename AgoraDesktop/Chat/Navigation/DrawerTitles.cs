@@ -6,7 +6,7 @@ namespace AgoraDesktop;
 
 internal sealed class DrawerTitles(
     Func<string, CancellationToken, bool, Task<bool>> generate, Func<bool> notifications,
-    Action<string> notice) : IDisposable
+    Action<string> notice, Func<bool> automaticEnabled) : IDisposable
 {
     private readonly CancellationTokenSource titles = new();
     private bool disposed;
@@ -17,6 +17,11 @@ internal sealed class DrawerTitles(
         disposed = true;
         titles.Cancel();
         titles.Dispose();
+    }
+
+    internal void FirstReplyCompleted(string id)
+    {
+        if (automaticEnabled()) _ = GenerateTitleAsync(id, automatic: true);
     }
 
     internal async Task GenerateTitleAsync(string id, bool automatic = false)

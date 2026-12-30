@@ -93,7 +93,7 @@ internal sealed class LanguageTests(MainWindow testWindow, FakeProvider testProv
                 finally { app.Close(); }
             }
             await using var reopened = new DesktopRuntime(paths);
-            UiText.Initialize(reopened);
+            UiText.Initialize(reopened.Settings.Language);
             Check(UiText.Selection == code && UiText.Get("Providers") == providers &&
                 UiText.DocumentationPrefix == code + "/", $"Language {code} persists after restart");
         }

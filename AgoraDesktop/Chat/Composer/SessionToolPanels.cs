@@ -15,18 +15,9 @@ using static AgoraDesktop.ThinkingControls;
 
 namespace AgoraDesktop;
 
-internal sealed record SessionToolCommands(
-    Func<string, DesktopThinkingOptions> ReadChatThinking,
-    Func<string, string, bool, Task> SetChatSwitchAsync,
-    Func<string, string, string, Task> SetChatLevelAsync,
-    Func<string, OpenAiChatConfiguration, ChatToolGroup[]> ChatTools,
-    Func<string, string, bool, Task> SetChatToolGroupAsync,
-    Func<string, string, bool> ChatSwitch,
-    Func<bool> WebSearchEnabled, Func<bool> ShellEnabled);
-
 internal sealed class SessionToolPanels(
     ChatDetailSheet DetailLayer, ScrollViewer DetailScroll, StackPanel DetailContent,
-    TextBlock DetailStats, TextBlock DetailTitle, SessionToolCommands commands,
+    TextBlock DetailStats, TextBlock DetailTitle, IChatSessionTools commands,
     Func<string> conversation, Func<OpenAiChatConfiguration?> configuration, Func<bool> reduced,
     Action RefreshContextUsage, Action<string> Notice)
 {

@@ -30,7 +30,22 @@ internal sealed class ConversationPrompts(
     private bool _interactionPageChanged;
     private InteractionAppearance? _interactionAppearance;
 
-    internal void Changed() => Dispatcher.UIThread.Post(() =>
+    internal void Attach()
+    {
+        confirmation.Changed += Changed;
+        questions.Changed += Changed;
+    }
+
+    internal void Detach()
+    {
+        confirmation.Changed -= Changed;
+        questions.Changed -= Changed;
+    }
+
+    internal string? Indicator(string id) => confirmation.Pending?.ConversationId == id ? UiText.Get("Approval") :
+        questions.Requests.Any(q => q.ConversationId == id) ? UiText.Get("Ask User") : null;
+
+    private void Changed() => Dispatcher.UIThread.Post(() =>
     {
         if (closing()) return;
         promptsChanged();

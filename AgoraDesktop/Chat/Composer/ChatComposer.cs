@@ -16,7 +16,8 @@ namespace AgoraDesktop;
 // The text field, attachment tiles and media prompts belong to that exact mount.
 internal sealed class ChatComposer : Border, IDisposable
 {
-    private DesktopRuntime runtime = null!;
+    private IComposerEditors editors = null!;
+    private string mediaRoot = null!;
     private Func<bool> reducedMotion = null!;
     private TextBox input = null!;
     private ScrollViewer scroll = null!;
@@ -34,9 +35,10 @@ internal sealed class ChatComposer : Border, IDisposable
     internal event Action? SelectionRequested;
     internal event Action<DraftAttachment>? PreviewRequested;
 
-    internal void Initialize(Window host, DesktopRuntime runtime, Func<bool> reducedMotion)
+    internal void Initialize(Window host, IComposerEditors editors, string mediaRoot, Func<bool> reducedMotion)
     {
-        this.runtime = runtime;
+        this.editors = editors;
+        this.mediaRoot = mediaRoot;
         this.reducedMotion = reducedMotion;
         input = host.FindControl<TextBox>("DraftInput")!;
         scroll = host.FindControl<ScrollViewer>("ComposerAttachmentScroll")!;
@@ -51,9 +53,8 @@ internal sealed class ChatComposer : Border, IDisposable
         endGlyph = host.FindControl<Control>("CallEndGlyph")!;
         HorizontalEdgeFade.Attach(scroll);
         input.TextChanging += InputChanged;
-        runtime.ConfigureImagePreparer(runtime.PrepareDraftImageAsync);
-        runtime.ComposerDraftChanged += OnDraftChanged;
-        runtime.DraftWriter.Failed += OnSaveFailure;
+        editors.ComposerDraftChanged += OnDraftChanged;
+        editors.SaveFailed += OnSaveFailure;
     }
 
     private void InputChanged(object? sender, TextChangingEventArgs e)
@@ -67,7 +68,7 @@ internal sealed class ChatComposer : Border, IDisposable
     {
         if (disposed) return;
         mounted?.Detach();
-        var next = new ComposerSession(runtime, owner);
+        var next = editors.CreateEditor(owner);
         mounted = next;
         strip.Children.Clear();
         tiles.Clear();
@@ -127,7 +128,7 @@ internal sealed class ChatComposer : Border, IDisposable
         ComposerAttachmentTile? tile = null;
         DraftAttachment? Current() => !disposed && session == mounted && session.Current &&
             tiles.TryGetValue(id, out var visible) && visible == tile ? visible.Item : null;
-        tile = new ComposerAttachmentTile(id, System.IO.Path.Combine(runtime.Paths.Root, "media"), reducedMotion(),
+        tile = new ComposerAttachmentTile(id, mediaRoot, reducedMotion(),
             () => { if (Current() is { } item) PreviewRequested?.Invoke(item); },
             () => { if (attach.IsEnabled && Current() is { } item) session.Retry(item); },
             () => { if (attach.IsEnabled && Current() is { } item) session.Remove(item); });
@@ -256,8 +257,8 @@ internal sealed class ChatComposer : Border, IDisposable
         if (disposed) return;
         disposed = true;
         mounted?.Detach();
-        runtime.ComposerDraftChanged -= OnDraftChanged;
-        runtime.DraftWriter.Failed -= OnSaveFailure;
+        editors.ComposerDraftChanged -= OnDraftChanged;
+        editors.SaveFailed -= OnSaveFailure;
         input.TextChanging -= InputChanged;
         modelInk?.Dispose();
         sendInk?.Dispose();

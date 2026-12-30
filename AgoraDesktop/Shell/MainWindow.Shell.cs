@@ -77,14 +77,7 @@ public partial class MainWindow
     private bool _drawerPinned = true;
     private bool? _previousWide;
 
-    private bool ReducedMotion
-    {
-        get
-        {
-            var settings = _runtime.Settings.Read().Element;
-            return settings.TryGetProperty("reduceMotion", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.True;
-        }
-    }
+    private bool ReducedMotion => _preferences.ReducedMotion;
 
     internal bool FeedbackReducedMotion => ReducedMotion;
 
@@ -111,9 +104,7 @@ public partial class MainWindow
 
     private void InitializeShellPresentation()
     {
-        var settings = _runtime.Settings.Read().Element;
-        _drawerPinned = !settings.TryGetProperty("drawerPinned", out var pinned) || pinned.GetBoolean();
-        TopBlur.IsVisible = !settings.TryGetProperty("blurEffectsEnabled", out var blur) || blur.ValueKind == System.Text.Json.JsonValueKind.True;
+        (_drawerPinned, TopBlur.IsVisible) = _preferences.ReadLayout();
         DrawerSearchSurface.SizeChanged += (_, _) =>
         {
             if (!_conversationSearchExpanded && DrawerSearchSurface.Bounds.Width <= 56.01) DrawerTitle.IsVisible = true;
@@ -198,8 +189,7 @@ public partial class MainWindow
                 var classification = await _presentation.ClassifyReplyAsync(reply);
                 if (_windowClosed || _closingRuntime || classification is not { } task) return;
                 bool completed = status == RunStatus.Completed;
-                if (first && completed && _runtime.AutoGenerateTitle)
-                    _ = _chatDialogs.Titles.GenerateTitleAsync(id, automatic: true);
+                if (first && completed) _chatDialogs.Titles.FirstReplyCompleted(id);
                 _notifications?.Completed(id, task, completed, inCallAtCompletion);
             }
             catch (Exception) when (_windowClosed || _closingRuntime) { }
@@ -218,9 +208,9 @@ public partial class MainWindow
             }, independentSwitch: true);
         page.Body.Children.Add(Page.Group("Notify me about",
             Toggle("SettingnotifyReplies", "Local chats", "Approvals, questions and responses in chats on this device",
-                SettingsSymbols.ChatBubbleOutline, _runtime.Settings.ReplyNotifications(), task: false),
+                SettingsSymbols.ChatBubbleOutline, _preferences.Replies, task: false),
             Toggle("SettingnotifyTasks", "Tasks", "Alerts from scheduled tasks and loops", RoundedIcons.Repeat,
-                _runtime.Settings.TaskNotifications(), task: true)));
+                _preferences.Tasks, task: true)));
     }
 
     // A modal owns input only. Keep the underlying controls in their actual command

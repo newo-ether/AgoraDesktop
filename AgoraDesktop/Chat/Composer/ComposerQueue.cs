@@ -161,6 +161,11 @@ public sealed class ComposerQueue : Panel
     }
 
     private ComposerQueueWatch? watch;
+    private Func<string, Action<ComposerQueueWatch>, ComposerQueueWatch> watchQueue = null!;
+
+    internal void Initialize(Func<string, Action<ComposerQueueWatch>, ComposerQueueWatch> subscribe) =>
+        watchQueue = subscribe;
+
     internal bool HasItems => watch?.HasItems == true;
     internal event Action? ItemsChanged;
     internal event Action<string>? Notice;
@@ -174,11 +179,11 @@ public sealed class ComposerQueue : Panel
 
     // A selection starts a new subscription even for the same conversation.
     // Admission of a first message starts observing a new chat lazily.
-    internal ComposerQueueWatch Observe(DesktopRuntime runtime, string conversationId)
+    internal ComposerQueueWatch Observe(string conversationId)
     {
         if (watch?.ConversationId == conversationId) return watch;
         Disconnect();
-        return watch = new ComposerQueueWatch(runtime, conversationId, OnInvalidated);
+        return watch = watchQueue(conversationId, OnInvalidated);
     }
 
     private void OnInvalidated(ComposerQueueWatch owner) => Dispatcher.UIThread.Post(async () =>

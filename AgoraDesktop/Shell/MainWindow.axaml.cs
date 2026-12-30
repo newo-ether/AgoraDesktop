@@ -47,7 +47,14 @@ public partial class MainWindow : Window
     private readonly VoiceReadActions _reading;
     internal VoiceCallBar CallBar => _voice.CallBar;
     internal VoiceInputBar VoiceInput => _voice.Input;
-    private readonly DesktopRuntime _runtime;
+    private readonly IAsyncDisposable _profile;
+    private readonly SettingsPanels _panels;
+    private readonly DataSettings _dataSettings;
+    private readonly DesktopRemoteServices _remoteServices;
+    private readonly BranchCommands _branches;
+    private readonly IConversationContextActions _contextActions;
+    private readonly WindowPreferences _preferences;
+    private readonly string _dataRoot;
     private readonly ProviderSettingsSession _providerSession;
     private readonly ChatModelSelection _models;
     private readonly ChatPresentation _presentation;
@@ -60,25 +67,30 @@ public partial class MainWindow : Window
     private bool _windowClosed;
     private readonly MaterialTextFieldMenu _textFieldMenu;
 
-    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(), providerVault: ExecutionPlatform.Current.CreateVault())) {
-        _notifications = new(_runtime, DesktopPlatform.Current.Notifications(_runtime.IsVoiceCall), ReadingChat);
-        _runtime.RemoteServices.WatchFilo();
-    }
+    public MainWindow() : this(new DesktopRuntime(DesktopDataPaths.ForCurrentUser(),
+        providerVault: ExecutionPlatform.Current.CreateVault()), interactive: true) { }
 
     internal MainWindow(DesktopRuntime runtime, IDesktopNotifications native) : this(runtime)
     {
         _notifications = new(runtime, native, ReadingChat);
     }
 
-    public MainWindow(DesktopRuntime runtime)
+    public MainWindow(DesktopRuntime runtime) : this(runtime, interactive: false) { }
+
+    private MainWindow(DesktopRuntime runtime, bool interactive)
     {
-        _runtime = runtime;
+        _profile = runtime;
+        _remoteServices = runtime.RemoteServices;
+        _contextActions = runtime;
+        _branches = runtime.Branches;
+        _dataRoot = runtime.Paths.Root;
+        _preferences = new(runtime.Settings);
         _context = new(runtime.EstimateContextAsync, runtime.ReadContextOptions,
             runtime.RetainedContextMessageIdsAsync, ApplyContextUsage);
         runtime.InitializeDefaultSystemPrompt();
-        UiText.Initialize(runtime);
+        UiText.Initialize(runtime.Settings.Language);
         InitializeComponent();
-        _providerSession = new(new ProviderModelSync(_runtime), _runtime, _runtime, this, DeleteGeometry);
+        _providerSession = new(new ProviderModelSync(runtime), runtime, runtime, this, DeleteGeometry);
         Task restored = Task.CompletedTask;
         _models = new(() => restored,
             id => _providerSession.Sync.ReadAsync(() => runtime.ReadChatModels(id, webSelector: true)),
@@ -91,18 +103,15 @@ public partial class MainWindow : Window
             }, UpdateCommands, RefreshContextUsage,
             RefreshMountedMessageCommands, Notice);
         _dialogs = new(Shell, UpdateOverlayInput, () => _attachmentEditor?.TryOpen());
-        _media = new(Shell, runtime.Paths.Root, runtime.MarkdownMedia, _dialogs, () => ReducedMotion,
+        _media = new(Shell, _dataRoot, runtime.MarkdownMedia, _dialogs, () => ReducedMotion,
             () => _selectionEpoch, CurrentPage, () => _path, AssistantBlocks, UpdateOverlayInput, UpdateDrawer, Notice);
-        _attachmentEditor = new(ComposerHost, System.IO.Path.Combine(runtime.Paths.Root, "media"),
+        _attachmentEditor = new(ComposerHost, System.IO.Path.Combine(_dataRoot, "media"),
             () => _windowClosed || _dialogs.Current != null || _media.Viewer != null || ComposerLocked,
             () => _windowClosed || _closingRuntime, () => ReducedMotion, Notice, _dialogs.OpenAsync,
             (items, index, media, dialog) => _media.OpenAttachmentViewerAsync(items, index, media, dialog));
-        _fileInput = new(ComposerHost, _media, _attachmentEditor, runtime.Paths.Root, () => ComposerLocked,
+        _fileInput = new(ComposerHost, _media, _attachmentEditor, _dataRoot, () => ComposerLocked,
             () => _windowClosed, () => _closingRuntime, () => ActiveOverlay == null && !ConversationSwitching &&
-                !ComposerLocked && AttachButton.IsEffectivelyEnabled && AttachButton.IsEffectivelyVisible, Notice,
-            (owner, files) => runtime.AddComposerFilesAsync(owner, files),
-            (owner, files) => runtime.AddComposerImagesAsync(owner, files),
-            (owner, name, stream) => runtime.AddComposerImageAsync(owner, name, stream));
+                !ComposerLocked && AttachButton.IsEffectivelyEnabled && AttachButton.IsEffectivelyVisible, Notice);
         _menus = new(Shell, _dialogs, () => ReducedMotion, UpdateOverlayInput);
         _messageDialogs = new(_dialogs, () => ReducedMotion, () => ClientSize.Height,
             model => runtime.ReadModelNames().Label(model));
@@ -110,20 +119,20 @@ public partial class MainWindow : Window
             (anchor, items) => OpenMessageMenu(anchor, items));
         _segments = new(DetailLayer, DetailBack, CloseDetails, DetailScroll, DetailTitle, DetailContent,
             () => ReducedMotion, AssistantBlocks, _media.BindMarkdownMedia,
-            () => new ToolDetailPanel(System.IO.Path.Combine(runtime.Paths.Root, "media"), () => ReducedMotion,
+            () => new ToolDetailPanel(System.IO.Path.Combine(_dataRoot, "media"), () => ReducedMotion,
                 (items, index, root) => _media.OpenAttachmentViewerAsync(items, index, root, _dialogs.Current),
                 role => ((ISolidColorBrush)this.FindResource(role)!).Color,
                 uri => Launcher.LaunchUriAsync(uri), Notice) { Name = "ToolDetailPanel" });
         _citations = new(uri => Launcher.LaunchUriAsync(uri), DetailLayer, DetailContent);
         _transfers = new(_dialogs, () => ClientSize.Height, () => Clipboard, () => StorageProvider,
             () => ReducedMotion, Notice,
-            (source, row) => runtime.Branches.ForkAsync(source, row), runtime.ShareConversation,
+            (source, row) => _branches.ForkAsync(source, row), runtime.ShareConversation,
             async created => { await ReloadAsync(); SelectConversation(created); });
         _compact = new(this, Shell, runtime, () => _selectionEpoch, CurrentPage,
             () => _graph?.Messages.Count > 0, () => ReloadAsync(), runtime.CompactConfiguration,
             runtime.SaveCompactDialog, (id, options, replace) => runtime.CompactAsync(id, options.Configuration,
                 options.Retain, options.Prompt, options.Preserve, expectedReplacement: replace));
-        _loopBackdrop = new(LoopRise, LoopLabel, runtime.Automation, runtime.StopLoop,
+        _loopBackdrop = new(LoopRise, LoopLabel, runtime.Automation, runtime, runtime.StopLoop,
             () => _conversationId, () => ReducedMotion, Notice);
         _prompts = new(InteractionHost, runtime.Questions, runtime.ShellConfirmation,
             () => _conversationId, () => _windowClosed || _closingRuntime, () => ReducedMotion,
@@ -135,13 +144,15 @@ public partial class MainWindow : Window
         _drawerEdge = new(this, DrawerScroll);
         _scrollFeedback = new(this, MessageScroll, BottomSurface, ScrollBottomSlot, ScrollBottomButton,
             () => ReducedMotion, () => (ComposerHost.Bounds.Height, InteractionHost.Lift, _composerExpanded), ReadScrollContext);
-        _peerNavigation = CreatePeerNavigation();
-        (_drawer, _chatDialogs) = CreateDrawer();
+        _peerNavigation = CreatePeerNavigation(service => runtime.BrowserSync = service,
+            () => runtime.ReadChatCatalog(creationOrder: true), runtime.TaskSource);
+        (_drawer, _chatDialogs) = CreateDrawer(runtime, runtime);
         _promptPicker = new(runtime, runtime.Settings.ReadActivePromptId, _dialogs, _menus,
             () => _windowClosed, () => ReducedMotion, () => ClientSize.Height, Notice);
         _taskNavigation = new(runtime, this, () => _settingsDestination == "tasks" ? _settingsPage : null,
             _promptPicker.SelectAsync, CloseSettings, OpenConversationAsync, _chatDialogs.DeleteConversationAsync);
-        _language = CreateLanguage();
+        _language = CreateLanguage(runtime.Settings.Language);
+        _panels = CreateSettingsPanels(runtime);
         _language.Apply();
         AddHandler(PointerPressedEvent, ClearTextFocusOutside, RoutingStrategies.Tunnel, handledEventsToo: true);
         DesktopPlatform.Current.AttachFrame(this);
@@ -150,7 +161,7 @@ public partial class MainWindow : Window
             _windowClosed = true;
             CancelBranchDisplay();
             _notifications?.Close();
-            CloseRemoteSettings();
+            _panels.CloseRemote();
             _ = _peerNavigation.Session.CloseAsync();
             DetachRuntimeObservers();
             _ = _voice?.CloseAsync(action => action());
@@ -171,7 +182,8 @@ public partial class MainWindow : Window
             sticky => _messageScrollMotion?.SetStickToBottom(sticky), ConfigureShellMotion, RefreshAppearanceRows);
         _appearance.Initialize();
         InitializeComposer();
-        ComposerHost.Initialize(this, runtime, () => ReducedMotion);
+        runtime.ConfigureImagePreparer(runtime.PrepareDraftImageAsync);
+        ComposerHost.Initialize(this, runtime, System.IO.Path.Combine(_dataRoot, "media"), () => ReducedMotion);
         ComposerHost.Changed += UpdateCommands;
         ComposerHost.Notice += Notice;
         ComposerHost.SelectionRequested += _attachmentEditor.TryOpen;
@@ -180,7 +192,7 @@ public partial class MainWindow : Window
         QueueHost.Notice += Notice;
         DraftInput.PastingFromClipboard += _fileInput.ComposerPasting;
         _fileInput.InitializeAttachmentDrop(Chat);
-        (_voice, _reading) = CreateVoiceControls();
+        (_voice, _reading) = CreateVoiceControls(runtime, runtime, runtime.SetVoiceCall);
         _voice.Refresh();
         InitializeContextPresentation();
         Closed += (_, _) => _welcome.Dispose();
@@ -193,11 +205,13 @@ public partial class MainWindow : Window
         KeyDown += HandleKey;
         _presentation = new(runtime, () => Dispatcher.UIThread.Post(DrainStoreChanges),
             () => Dispatcher.UIThread.Post(DrainStreamingCheckpoints), OnReplyFinished);
+        QueueHost.Initialize(_presentation.WatchQueue);
+        _dataSettings = new(runtime, runtime.BackupSettings, this, _dataRoot, () => StorageProvider,
+            _presentation.ReadFootprints, () => (FocusManager?.GetFocusedElement() as Control)?.Name);
         Activated += (_, _) => ClearVisibleNotification();
-        _runtime.ShellConfirmation.Changed += _prompts.Changed;
-        _runtime.Questions.Changed += _prompts.Changed;
+        _prompts.Attach();
         restored = _providerSession.RestoreAsync(runtime.RefreshProviderBindings, this);
-        InitializeComposerMenus();
+        InitializeComposerMenus(runtime, runtime.EditGenerationParameters, runtime.ReadModelNames);
         Opened += async (_, _) =>
         {
             await ReloadAsync();
@@ -205,30 +219,53 @@ public partial class MainWindow : Window
             if (_windowClosed || _closingRuntime) return;
             _ = RestoreWebUiAsync();
             CrashReports.Note("Window.opened");
-            await new FeedbackDialogs(_runtime, this).RunStartupDialogsAsync(_runtime.Paths.Root);
+            await new FeedbackDialogs(runtime, this).RunStartupDialogsAsync(_dataRoot);
         };
         SelectConversation(null);
         UpdateDrawer();
+        if (interactive)
+        {
+            _notifications = new(runtime, DesktopPlatform.Current.Notifications(runtime.IsVoiceCall), ReadingChat);
+            _remoteServices.WatchFilo();
+        }
     }
 
-    private void InitializeComposerMenus()
+    private SettingsPanels CreateSettingsPanels(DesktopRuntime runtime)
+    {
+        var settings = runtime.Settings;
+        var panels = new SettingsPanels(this, settings.Documentation, _dataRoot);
+        panels.BindGeneral(runtime, () => _appearance.Apply(), settings.Language, _language.Rebuild,
+            runtime, settings.AutoUpdate, settings.ConversationSearch);
+        panels.BindAgent(runtime, settings.Agents, _capsules.Refresh, settings.Automation, settings.AskUser,
+            settings.QuestionTimeout, () => runtime.QuestionTimeoutMinutes);
+        panels.BindModels(runtime, settings.Images, runtime, settings.ReplayReasoning, runtime, runtime, settings.Titles);
+        panels.BindVoice(this, runtime, runtime, settings.Voice);
+        panels.BindPrompts(this, runtime, settings.ReadActivePromptId, settings.Instructions, runtime.Skills,
+            runtime.Memories, runtime.ActiveMemory);
+        panels.BindEditors(runtime.ShellDevices, runtime.McpServers, runtime.Mcp,
+            () => RemoteServiceManager ?? new Agora.Execution.FiloManagement.FiloManager(runtime));
+        panels.BindServices(() => runtime.SearchConfiguration, runtime.NetworkProxy, () => _remoteServices.WebUi,
+            runtime.Usage, runtime.ReadModelNames);
+        return panels;
+    }
+
+    private void InitializeComposerMenus(IChatSessionTools commands,
+        Func<string, DesktopModelReference?, GenerationParameterEdit> edit, Func<DesktopModelNames> names)
     {
         ComposerMenuState Current() => new(_conversationId, _selectionEpoch, _graph?.Conversation,
             _models.State.Selected?.Reference, _configuration, ConversationSwitching || ComposerLocked || _loadingConversation,
             _graph?.Runs.Any(run => run.IsLive) == true, _windowClosed || _closingRuntime);
-        var commands = new SessionToolCommands(_runtime.ReadChatThinking, _runtime.SetChatSwitchAsync,
-            _runtime.SetChatLevelAsync, _runtime.ChatTools, _runtime.SetChatToolGroupAsync, _runtime.ChatSwitch,
-            () => _runtime.WebSearchEnabled, () => _runtime.ShellEnabled);
         var panels = new SessionToolPanels(DetailLayer, DetailScroll, DetailContent, DetailStats, DetailTitle,
             commands, () => _conversationId, () => _configuration, () => ReducedMotion, RefreshContextUsage, Notice);
         var tools = new ComposerToolMenu(Current, panels, commands, this, _menus, _compact,
-            _runtime.EditGenerationParameters, RefreshContextUsage);
-        var models = new ComposerModelMenu(Current, _models, _menus, () => ActiveOverlay, _runtime.ReadModelNames);
+            edit, RefreshContextUsage);
+        var models = new ComposerModelMenu(Current, _models, _menus, () => ActiveOverlay, names);
         ToolsButton.Click += (_, _) => tools.Show(ToolsButton);
         ModelButton.Click += async (_, _) => await models.ShowAsync(ModelButton);
     }
 
-    private WindowLanguage CreateLanguage() => new(this, _welcome, _context, () => UiText.Initialize(_runtime),
+    private WindowLanguage CreateLanguage(SettingValue<string?> language) => new(this, _welcome, _context,
+        () => UiText.Initialize(language),
         () => _settingsShell == null || _closingRuntime || _windowClosed ? null : _settingsPage,
         () =>
         {
@@ -254,53 +291,56 @@ public partial class MainWindow : Window
         ApplyContextRollout();
     }
 
-    private PeerNavigation CreatePeerNavigation() => new(this, this, ConversationList,
+    private PeerNavigation CreatePeerNavigation(Action<Agora.Execution.Sync.PeerSyncService?> publish,
+        Func<IReadOnlyList<StoredConversation>> catalog, Func<StoredConversation, string?> taskSource) =>
+        new(this, this, ConversationList,
         () => _settingsDestination == "sync" ? _settingsPage : null, () => OnStoreChanged(""),
-        navigation => new(_runtime, this, navigation),
+        navigation => new(this, navigation, () => _remoteServices.NewChatPolicy,
+            _remoteServices.CreatePeerService, publish, catalog),
         (session, refresh) => new(session, this, ComposerHost, () => _dialogs.Current,
-            () => ComposerLocked, IsSubmitting, _runtime.TaskSource, () => _capsules.AgentParent ?? _conversationId,
+            () => ComposerLocked, IsSubmitting, taskSource, () => _capsules.AgentParent ?? _conversationId,
             () => SelectConversation(null), () => ReloadAsync(), refresh));
 
-    private (ConversationDrawer, DrawerDialogs) CreateDrawer()
+    private (ConversationDrawer, DrawerDialogs) CreateDrawer(IConversationDrawer actions, ITitleSettings titleSettings)
     {
         string Selected() => _capsules.AgentParent ?? _conversationId;
         DrawerPage Current() => new(_catalog, Selected(), _conversationSearchExpanded, ReducedMotion,
             _loadingConversation || ConversationSwitching);
         var view = new DrawerView(this, ConversationList, DrawerScroll, ConversationSearch, SearchEmpty, Current);
-        var titles = new DrawerTitles(_runtime.GenerateChatTitleAsync, () => _runtime.TitleNotifications, Notice);
-        var commands = new DrawerCommands(_runtime.ToggleChatPinAsync,
-            (chat, title) => _runtime.RenameChatAsync(chat, title), _runtime.DeleteConversationTreeAsync,
+        var titles = new DrawerTitles(actions.GenerateChatTitleAsync, () => titleSettings.TitleNotifications, Notice,
+            () => titleSettings.AutoGenerateTitle);
+        var commands = new DrawerCommands(actions.ToggleChatPinAsync,
+            (chat, title) => actions.RenameChatAsync(chat, title), actions.DeleteConversationTreeAsync,
             IsSubmitting, Selected, () => SelectConversation(null), () => ReloadAsync(), Notice);
         var dialogs = new DrawerDialogs(view, _dialogs, _menus, () => PeerChats, commands, titles,
             (EditGeometry, DeleteGeometry),
             change => CoverConversationMutationAsync(change, CoverLayoutSample));
-        var history = new DrawerHistory(view, _runtime.SearchDrawerMessages, SelectConversation, CloseDrawer, Notice);
-        string? Indicator(string id) => _runtime.ShellConfirmation.Pending?.ConversationId == id ? UiText.Get("Approval") :
-            _runtime.Questions.Requests.Any(q => q.ConversationId == id) ? UiText.Get("Ask User") : null;
+        var history = new DrawerHistory(view, actions.SearchDrawerMessages, SelectConversation, CloseDrawer, Notice);
         void ViewportChanged()
         {
             _peerNavigation.RefreshRows();
             if (_moreMenu is { } menu && !menu.HasAttachedAnchor) menu.Close();
         }
         var drawer = new ConversationDrawer(view, history, SelectConversation, dialogs.OpenMenu,
-            Indicator, ViewportChanged, _drawerEdge.Update);
+            _prompts.Indicator, ViewportChanged, _drawerEdge.Update);
         return (drawer, dialogs);
     }
 
-    private (VoiceControls, VoiceReadActions) CreateVoiceControls()
+    private (VoiceControls, VoiceReadActions) CreateVoiceControls(IVoiceProfiles profiles,
+        ISpeechService speech, Action<string?, string?> setVoiceCall)
     {
         VoicePage Current() => new(
             new(ComposerHost.Session, _models.Presented, QueueHost.HasItems, string.IsNullOrWhiteSpace(DraftInput.Text)),
             _conversationId, _graph?.Runs.FirstOrDefault(run => run.IsLive)?.Id, ComposerLocked,
             ConversationSwitching || _models.Selecting || _loadingConversation,
             _configuration != null, _closingRuntime, _windowClosed);
-        var call = new VoiceConversation(Current, () => FillerAudio,
-            _runtime.SetVoiceCall, id => _notifications?.Clear(id),
-            (id, run) => QueueHost.Observe(_runtime, id).StopAsync(run),
+        var call = new VoiceConversation(Current, () => _panels.FillerAudio,
+            setVoiceCall, id => _notifications?.Clear(id),
+            (id, run) => QueueHost.Observe(id).StopAsync(run),
             () => ReloadAsync(), SubmitComposerAsync);
-        var controls = new VoiceControls(this, _runtime, _runtime, call, () => ReducedMotion,
+        var controls = new VoiceControls(this, profiles, speech, call, () => ReducedMotion,
             UpdateCommands, Notice);
-        controls.StopPreview += () => _voiceSettings?.StopPreview();
+        controls.StopPreview += _panels.StopPreview;
         controls.CallBar.Attach += ShowAttachmentMenu;
         controls.CallBar.Menu += (button, items) => OpenMessageMenu(button, items, above: true);
         var reading = new VoiceReadActions(controls.Reader, _mounted, () => _windowClosed || _closingRuntime,
@@ -341,7 +381,7 @@ public partial class MainWindow : Window
     {
         if (_capsules.TaskSource != null)
         {
-            var task = _runtime.Automation.Tasks.FirstOrDefault(item => item.Id == _capsules.TaskSource);
+            var task = _taskNavigation.Find(_capsules.TaskSource);
             SelectConversation(null);
             OpenSection(true);
             if (task != null) _taskNavigation.Edit(task);
@@ -367,7 +407,7 @@ public partial class MainWindow : Window
         if (ClientSize.Width > 960)
         {
             _drawerPinned = _drawerOpen;
-            _runtime.Settings.Update(settings => settings["drawerPinned"] = _drawerPinned);
+            _preferences.PinDrawer(_drawerPinned);
         }
         UpdateDrawer();
         if (_drawerOpen) DrawerSearchToggle.Focus();
@@ -480,7 +520,7 @@ public partial class MainWindow : Window
         _models.Draft = null;
         _ = _models.LoadChatModelAsync(conversation?.ModelId);
         QueueHost.Disconnect();
-        if (conversation != null) QueueHost.Observe(_runtime, _conversationId);
+        if (conversation != null) QueueHost.Observe(_conversationId);
         UpdateChatTitle();
         ComposerHost.Mount(conversation?.Id ?? "new-chat");
         RenderGraph();

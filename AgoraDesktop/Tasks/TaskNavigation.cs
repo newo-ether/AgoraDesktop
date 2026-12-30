@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Agora.Storage;
@@ -10,6 +11,9 @@ internal sealed class TaskNavigation(
     Func<string?, Func<string?, Task>, Task> selectPrompt, Action closeSettings,
     Func<StoredConversation, Task> openChat, Func<StoredConversation, Task> deleteChat)
 {
+    internal ScheduledAgentTask? Find(string id) =>
+        workspace.Automation.Tasks.FirstOrDefault(item => item.Id == id);
+
     internal void Render()
     {
         if (tasksPage() is { } page)

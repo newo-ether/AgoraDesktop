@@ -209,7 +209,7 @@ public partial class MainWindow
             UpdateCommands();
             try
             {
-                var queue = QueueHost.Observe(_runtime, id);
+                var queue = QueueHost.Observe(id);
                 if (target != null) await queue.StopAsync(target.Id);
                 else await queue.RetryAsync();
                 if (Current()) await ReloadAsync();
@@ -222,7 +222,7 @@ public partial class MainWindow
             return;
         }
         if (!ComposerHost.Session.Current || _configuration is not { } configuration) return;
-        QueueHost.Observe(_runtime, id);
+        QueueHost.Observe(id);
         var composer = ComposerHost.Session;
         string draftOwner = composer.Owner;
         var submission = _composerSends.Begin(draftOwner, id);
@@ -324,8 +324,7 @@ public partial class MainWindow
         QueueHost.Disconnect();
         _search.Close();
         _presentation.Dispose();
-        _runtime.ShellConfirmation.Changed -= _prompts.Changed;
-        _runtime.Questions.Changed -= _prompts.Changed;
+        _prompts.Detach();
         _providerSession.Dispose();
         StopSettings();
     }
@@ -346,16 +345,16 @@ public partial class MainWindow
         try
         {
             // Runtime disposal joins this task and reports any listener failure after local writes drain.
-            _ = _runtime.RemoteServices.CloseAsync();
+            _ = _remoteServices.CloseAsync();
             Release(DetachRuntimeObservers);
             Release(_viewport.Dispose);
             Release(() => _conversationCover?.Cancel());
             Release(CancelBranchDisplay);
-            Release(CloseRemoteSettings);
+            Release(_panels.CloseRemote);
             var audio = _voice.CloseAsync(Release);
             Release(UpdateCommands);
             var peerActions = _peerNavigation.Session.CloseAsync();
-            var archives = _archiveActivity.CloseAsync();
+            var archives = _dataSettings.Activity.CloseAsync();
             try { await PendingSettingsWork; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
             try { await audio; }
@@ -364,7 +363,7 @@ public partial class MainWindow
             catch (Exception error) { failures.Add(error.GetType().Name); }
             try { await peerActions; }
             catch (Exception error) { failures.Add(error.GetType().Name); }
-            await Drain(_runtime);
+            await Drain(_profile);
             if (failures.Count > 0 && !_windowClosed)
                 Notice(UiText.Detail(UiText.Get("Exit could not settle all writes"), string.Join(", ", failures)));
             completion.TrySetResult();

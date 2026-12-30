@@ -91,7 +91,7 @@ internal static class VoiceDrawerTests
         var title = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken titleToken = default;
         using var titles = new DrawerTitles((_, token, _) => { titleToken = token; return title.Task; },
-            () => true, _ => events.Add("notice"));
+            () => true, _ => events.Add("notice"), () => false);
         var commands = new DrawerCommands(
             (_, expected) => Task.FromResult(expectedPin = expected), (_, _) => Task.FromResult(true),
             _ => { events.Add("delete"); return finish.Task; },

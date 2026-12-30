@@ -23,12 +23,14 @@ namespace AgoraDesktop;
 
 // One window owns one transport. Settings navigation replaces only the page.
 // Accepted operations finish before the transport or its backing store closes.
-internal sealed class PeerWindowSession(DesktopRuntime runtime, ISettingsSurface host, PeerNavigation navigation)
+internal sealed class PeerWindowSession(
+    ISettingsSurface host, PeerNavigation navigation, Func<NewChatPolicy> policy,
+    Func<PeerSyncService> create, Action<PeerSyncService?> publish, Func<IReadOnlyList<StoredConversation>> catalog)
 {
     internal PeerSyncService? Service { get; private set; }
     internal PeerSettingsPresentation? View { get; private set; }
     internal PeerSettingsActions Actions { get; } = new();
-    internal NewChatPolicy Policy => runtime.RemoteServices.NewChatPolicy;
+    internal NewChatPolicy Policy => policy();
     private string? addressDraft;
     private Task? restoration;
     private Task? closing;
@@ -38,14 +40,14 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, ISettingsSurface
         if (host.Closing) return;
         try
         {
-            var service = await Task.Run(runtime.RemoteServices.CreatePeerService);
+            var service = await Task.Run(create);
             if (host.Closing || Actions.Closing)
             {
                 await service.DisposeAsync();
                 return;
             }
             Service = service;
-            runtime.BrowserSync = service;
+            publish(service);
             service.Changed += navigation.StatusChanged;
             service.HistoryChanged += navigation.HistoryChanged;
             navigation.StatusChanged();
@@ -67,7 +69,7 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, ISettingsSurface
                 Service = null;
                 service.Changed -= navigation.StatusChanged;
                 service.HistoryChanged -= navigation.HistoryChanged;
-                try { runtime.BrowserSync = null; }
+                try { publish(null); }
                 finally { await service.DisposeAsync(); }
             }
         }
@@ -252,7 +254,7 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, ISettingsSurface
                     }))));
             if (service.Libraries is { } libraries && view.Pair is { } pair)
                 page.Body.Children.Add(new PeerLibrarySettings(view, libraries, pair, service.PhoneTag).Build());
-            new PeerConversationList(service, view, navigation.Chats, () => runtime.ReadChatCatalog(creationOrder: true)).Render(page);
+            new PeerConversationList(service, view, navigation.Chats, catalog).Render(page);
         }
     }
 

@@ -16,7 +16,7 @@ internal readonly record struct ComposerMenuState(
     OpenAiChatConfiguration? Configuration, bool Blocked, bool Live, bool Closed);
 
 internal sealed class ComposerToolMenu(
-    Func<ComposerMenuState> current, SessionToolPanels panels, SessionToolCommands commands,
+    Func<ComposerMenuState> current, SessionToolPanels panels, IChatSessionTools commands,
     ISettingsSurface surface, PageMenus menus, ManualCompaction compact,
     Func<string, DesktopModelReference?, GenerationParameterEdit> editParameters, Action refreshContext)
 {
@@ -91,8 +91,8 @@ internal sealed class ComposerToolMenu(
             if (config.ResponsesApi)
                 Setting("openAiWebSearchEnabled", UiText.Get("OpenAI Search"), ProviderIcons.For("OpenAI"), commands.ChatSwitch(id, "openAiWebSearchEnabled"), badge: "OpenAI");
         }
-        if (commands.WebSearchEnabled()) Setting("webSearchEnabled", UiText.Get("Web Search"), RoundedIcons.Language, commands.ChatSwitch(id, "webSearchEnabled"));
-        if (commands.ShellEnabled()) Setting("shellEnabled", UiText.Get("Shell"), InteractionCard.TerminalGeometry, commands.ChatSwitch(id, "shellEnabled"));
+        if (commands.WebSearchEnabled) Setting("webSearchEnabled", UiText.Get("Web Search"), RoundedIcons.Language, commands.ChatSwitch(id, "webSearchEnabled"));
+        if (commands.ShellEnabled) Setting("shellEnabled", UiText.Get("Shell"), InteractionCard.TerminalGeometry, commands.ChatSwitch(id, "shellEnabled"));
         bool idle = ready && !page.Live;
         entries.Add(new("ChatTools", UiText.Get("Tools"), ChatIcons.Build, () => panels.ShowSessionTools(id), ready && config is not null));
         entries.Add(new("ComposerCompactMenu", UiText.Get("Context Compact"), "M8 19h3v3h2v-3h3l-4-4-4 4zM16 4h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zM4 12h16v2H4z",

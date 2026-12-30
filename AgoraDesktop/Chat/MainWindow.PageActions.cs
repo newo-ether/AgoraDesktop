@@ -29,8 +29,8 @@ public partial class MainWindow
     private async Task PickSystemPromptAsync()
     {
         string conversation = _conversationId;
-        await _promptPicker.SelectAsync(_runtime.ReadConversationSystemPromptId(conversation),
-            selected => _runtime.SetConversationSystemPromptAsync(conversation, selected));
+        await _promptPicker.SelectAsync(_contextActions.ReadConversationSystemPromptId(conversation),
+            selected => _contextActions.SetConversationSystemPromptAsync(conversation, selected));
         RefreshContextUsage();
     }
 
@@ -79,7 +79,7 @@ public partial class MainWindow
                 // layout signature to stabilize.
                 await CoverConversationMutationAsync(async () =>
                 {
-                    await _runtime.DeleteCompactAsync(row.ConversationId, row.Id, expected: row);
+                    await _contextActions.DeleteCompactAsync(row.ConversationId, row.Id, expected: row);
                     dialog.CanDismiss = true; dialog.Dismiss();
                     if (CurrentPage(row.ConversationId, epoch)) await ReloadAsync();
                 }, CoverLayoutSample);
@@ -210,7 +210,7 @@ public partial class MainWindow
     }
 
     private void ShowContext(object? sender, RoutedEventArgs e) =>
-        _menus.ShowContext(ContextButton, () => _context.Usage ?? _runtime.EmptyContextUsage());
+        _menus.ShowContext(ContextButton, () => _context.Usage ?? _contextActions.EmptyContextUsage());
 
     private Control? AnswerActions(StoredMessage row)
     {

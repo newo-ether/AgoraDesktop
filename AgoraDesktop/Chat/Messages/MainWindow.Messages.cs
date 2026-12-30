@@ -102,9 +102,9 @@ public partial class MainWindow
         bool loading = icon == "LOADING";
         string geometry = icon switch { "TOOL" => BuildGeometry, "IMAGE" => MessageInfoItem.ImageGeometry, _ => ThoughtGeometry };
         int viewport = icon == "THINKING" ? 960 : 24;
-        var display = _runtime.Settings.Read().Element;
-        bool sheet = StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet" &&
-            StringValue(display, "toolCallDisplayMode") != "timeline";
+        var display = _preferences.ReadMessageDisplay();
+        bool sheet = display.Thinking == "bottom_sheet" &&
+            display.Tools != "timeline";
         var items = segments.Select((segment, segmentIndex) => SegmentOption(row, segment, index + segmentIndex,
             streamItems && segmentIndex == segments.Length - 1, segments, segmentIndex)).ToArray();
         foreach (var item in items) ((MessageInfoItem)((SegmentAppearance)item).Child!).SetCompact(true, new CornerRadius(18));
@@ -164,12 +164,12 @@ public partial class MainWindow
     private void AddGenerationActivity(List<Control> content, StoredMessage row, List<JsonElement> blocks, StackPanel mounted)
     {
         string language = UiText.Language;
-        var display = _runtime.Settings.Read().Element;
-        string mode = MessagePresentation.NormalizeToolCallDisplayMode(StringValue(display, "toolCallDisplayMode"));
+        var display = _preferences.ReadMessageDisplay();
+        string mode = MessagePresentation.NormalizeToolCallDisplayMode(display.Tools);
         bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         var presented = _graph is null ? row : DesktopRuntime.ResolveDisplayMessage(_graph, row);
         var presentation = MessagePresentation.Content(presented, live, mode,
-            StringValue(display, "thinkingSegmentDisplayMode"), ToolStrings.Get(language, "failed_to_generate"));
+            display.Thinking, ToolStrings.Get(language, "failed_to_generate"));
         string? retryText = MessagePresentation.RetryText(row, language);
         bool stopping = _composerSends.IsStopping(_conversationId);
         var inline = MessagePresentation.InlineActivityPresentation(presentation, stopping, retryText);
@@ -185,7 +185,7 @@ public partial class MainWindow
                 : null;
             var slot = retained ?? InlineActivitySlot(row, presentation, inline, stopping, retryText, terminal, language, top);
             // Compose draws the slot after the timeline block and before the compact answer body.
-            bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
+            bool sheet = mode != "timeline" && display.Thinking == "bottom_sheet";
             bool compactBody = sheet && !blocks.Any(ToolCards.IsImage);
             if (compactBody && content.Count > 0 && content[^1] is MarkdownView)
                 content.Insert(content.Count - 1, slot);
@@ -263,18 +263,18 @@ public partial class MainWindow
 
     private void RenderAssistantBlocks(List<Control> content, StoredMessage row, List<JsonElement> blocks)
     {
-        var display = _runtime.Settings.Read().Element;
-        string mode = MessagePresentation.NormalizeToolCallDisplayMode(StringValue(display, "toolCallDisplayMode"));
-        bool sheet = mode != "timeline" && StringValue(display, "thinkingSegmentDisplayMode") == "bottom_sheet";
+        var display = _preferences.ReadMessageDisplay();
+        string mode = MessagePresentation.NormalizeToolCallDisplayMode(display.Tools);
+        bool sheet = mode != "timeline" && display.Thinking == "bottom_sheet";
         bool live = row.Status is StoredMessageStatus.Transcribing or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling;
         bool autoExpand = mode == "grouped_timeline" && !sheet &&
-            (!display.TryGetProperty("autoExpandActiveGroup", out var auto) || auto.ValueKind == JsonValueKind.True);
+            display.AutoExpand;
         var visible = blocks.Where(segment => IsInfoSegment(segment) || ToolCards.IsVisibleAnswer(segment)).ToArray();
         if (sheet && !visible.Any(ToolCards.IsImage))
         {
             var details = visible.Where(IsInfoSegment).ToArray();
             var presentation = MessagePresentation.Content(row, live, mode,
-                StringValue(display, "thinkingSegmentDisplayMode"), ToolStrings.Get(UiText.Language, "failed_to_generate"));
+                display.Thinking, ToolStrings.Get(UiText.Language, "failed_to_generate"));
             if (details.Length > 0) content.Add(ThinkingGroup(row, details, 0, !presentation.HasAnswerContent, live, false, false, false));
             string answer = string.Concat(visible.Where(ToolCards.IsVisibleAnswer)
                 .Select(segment => StringValue(segment, "content")));

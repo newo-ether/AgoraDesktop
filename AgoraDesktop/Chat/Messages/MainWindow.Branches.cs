@@ -162,7 +162,7 @@ public partial class MainWindow
                 {
                     if (!Current() || !SameScope())
                         throw new InvalidOperationException();
-                    await _runtime.Branches.DeleteAsync(row.ConversationId, anchor, graph.MessageSelections, confirmation: confirmation);
+                    await _branches.DeleteAsync(row.ConversationId, anchor, graph.MessageSelections, confirmation: confirmation);
                     dialog.CanDismiss = true; dialog.Dismiss();
                     if (!Current()) return;
                     await ReloadAsync();
@@ -248,7 +248,7 @@ public partial class MainWindow
                     ? scroll.ScrollBranchAsync(targetRow.Control) : null;
                 await visual.FadeAsync(this, false, ReducedMotion, display.Token);
                 if (!Current()) return;
-                change = await Task.Run(() => _runtime.Branches.ReplaceAsync(displayed.Graph, source, edited, configuration));
+                change = await Task.Run(() => _branches.ReplaceAsync(displayed.Graph, source, edited, configuration));
                 if (!Current()) return;
                 if (change is null) { Notice(UiText.Get("This conversation is busy.")); return; }
                 await change.WaitForAdmissionAsync(display.Token);

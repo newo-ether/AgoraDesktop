@@ -94,7 +94,7 @@ public partial class MainWindow
             _mounted.Bodies.Add(key, view = new MarkdownView
             {
                 AllowHtmlPreview = row.Role == StoredMessageRole.Model,
-                HtmlImages = _viewport.Images.Bind(System.IO.Path.Combine(_runtime.Paths.Root, "media"), row),
+                HtmlImages = _viewport.Images.Bind(System.IO.Path.Combine(_dataRoot, "media"), row),
                 HtmlSearchActive = _search.IsOpen
             });
             view.Rendered += _search.Paint;

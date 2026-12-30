@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Agora.Storage;
+using Agora.Execution;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -10,7 +11,7 @@ using Avalonia.Threading;
 namespace AgoraDesktop;
 
 internal sealed class LoopBackdrop(
-    Grid rise, TextBlock label, AutomationStore automation, Action<string> stop,
+    Grid rise, TextBlock label, AutomationStore automation, ILoopSignals signals, Action<string> stop,
     Func<string> current, Func<bool> reducedMotion, Action<string> notice)
 {
     private bool _closed;
@@ -32,10 +33,14 @@ internal sealed class LoopBackdrop(
             catch (Exception error) { notice(error.Message); }
         };
         _loopCountdown.Tick += (_, _) => UpdateLoopCountdown();
+        signals.LoopChanged += LoopChanged;
+        signals.AutomationFailed += ShowAutomationFailure;
     }
 
     internal void Close()
     {
+        signals.LoopChanged -= LoopChanged;
+        signals.AutomationFailed -= ShowAutomationFailure;
         _closed = true;
         ++_loopRequest;
         _loopMotion?.Stop();
