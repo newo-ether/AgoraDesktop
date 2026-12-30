@@ -64,8 +64,9 @@ internal sealed partial class FiloSession : IDisposable
 
     private async Task<object> PageAsync(DurableGraphSnapshot graph, string? cursor, CancellationToken token)
     {
-        var rows = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
-        int end = string.IsNullOrEmpty(cursor) ? rows.Length : rows.ToList().FindIndex(m => m.Id == cursor);
+        var path = new ChatPath(graph);
+        var rows = path.Visible;
+        int end = string.IsNullOrEmpty(cursor) ? rows.Count : rows.ToList().FindIndex(m => m.Id == cursor);
         if (end < 0) throw new InvalidOperationException();
         var start = Math.Max(0, end - 48);
         var run = graph.Runs.LastOrDefault(r => r.IsLive);
@@ -88,7 +89,7 @@ internal sealed partial class FiloSession : IDisposable
             {
                 var current = run?.Id == row.RunId ? update?.ApplyTo(row) ?? row : row;
                 return Project(DesktopRuntime.ResolveDisplayMessage(graph, current),
-                    Describe(graph, rows, row, version, model.Configuration != null),
+                    Describe(path, row, version, model.Configuration != null),
                     row.ModelName == null ? null : names.Label(row.ModelName));
             }).ToArray(),
             runtime = new
@@ -190,7 +191,7 @@ internal sealed partial class FiloSession : IDisposable
             }
             else if (command.TryGetProperty("uploadIds", out _)) throw new InvalidDataException();
             if (op == "answer") return await AnswerAsync(Existing(), command);
-            if (op == "message-action") return await MessageActionAsync(Existing(), command, token);
+            if (op == "message-action") return await MessageActionAsync(Existing(), command, token, CheckOwner);
             // Sends inspect previous client IDs. Other controls need only the
             // current header, even when the transcript spans many megabytes.
             var graph = op == "send" ? Existing() : null;

@@ -14,32 +14,38 @@ internal sealed partial class FiloSession
     private static string? ActionVersion(DurableGraphSnapshot graph) =>
         graph.Runs.Any(run => run.IsLive) ? null : ChatPath.GraphRevision(graph);
 
-    private static Actions? Describe(DurableGraphSnapshot graph, IReadOnlyList<StoredMessage> selected,
-        StoredMessage row, string? version, bool configured)
+    private static Actions? Describe(ChatPath path, StoredMessage row, string? version, bool configured)
     {
-        if (version == null || row.Role is not (StoredMessageRole.Model or StoredMessageRole.User)) return null;
-        var anchor = ChatPath.MessageActionAnchor(selected, row);
+        if (row.Role is not (StoredMessageRole.Model or StoredMessageRole.User)) return null;
+        var anchor = path.ActionAnchor(row);
         if (anchor == null) return null;
-        var branches = ChatPath.MessageBranches(graph, anchor);
+        var branches = path.Siblings(anchor);
         int index = branches.ToList().FindIndex(item => item.Id == anchor.Id);
         if (index < 0) return null;
+        // A live path can display its sibling position but grants no mutation.
+        // Both old and new clients reject an empty revision for dispatch.
+        if (version == null) return branches.Count > 1
+            ? new(row.Id, "", false, false, false, false, index, branches.Count, false) : null;
         var user = row.Role == StoredMessageRole.User;
         var revision = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(version + "/" + row.Id + "/" + row.Payload.Json)));
-        bool canDelete = anchor.ParentId != null || !ChatPath.BranchDeletesConversation(graph, anchor.Id);
-        return new(row.Id, revision, !user && configured, !user, user && configured, canDelete, index, branches.Count, selected[^1].Id == row.Id);
+        bool canDelete = anchor.ParentId != null || !ChatPath.BranchDeletesConversation(path.Graph, anchor.Id);
+        return new(row.Id, revision, !user && configured, !user, user && configured, canDelete, index, branches.Count, path.Visible[^1].Id == row.Id);
     }
 
-    private async Task<object> MessageActionAsync(DurableGraphSnapshot graph, JsonElement command, CancellationToken token)
+    private async Task<object> MessageActionAsync(DurableGraphSnapshot graph, JsonElement command, CancellationToken token,
+        Action checkOwner)
     {
         var id = graph.Conversation.Id;
         var version = ActionVersion(graph) ?? throw new InvalidOperationException();
-        var selected = DesktopRuntime.SelectedMessages(graph).Where(DesktopRuntime.IsVisibleMessage).ToArray();
-        var target = selected.Single(row => row.Id == Text(command, "messageId"));
-        var config = runtime.ReadChatModels(graph.Conversation.ModelId, true).Configuration;
-        var grant = Describe(graph, selected, target, version, config != null);
-        if (grant == null || grant.Revision != Text(command, "revision")) throw new InvalidOperationException();
-        var anchor = ChatPath.MessageActionAnchor(selected, target)!;
+        var path = new ChatPath(graph);
+        var target = path.Visible.Single(row => row.Id == Text(command, "messageId"));
         var action = Text(command, "action");
+        var config = action is "edit" or "regenerate"
+            ? runtime.ReadChatModels(graph.Conversation.ModelId, true).Configuration : null;
+        checkOwner();
+        var grant = Describe(path, target, version, config != null);
+        if (grant == null || grant.Revision != Text(command, "revision")) throw new InvalidOperationException();
+        var anchor = path.ActionAnchor(target)!;
         switch (action)
         {
             case "fork" when grant.Fork:
@@ -63,7 +69,7 @@ internal sealed partial class FiloSession
             case "previous":
                 var index = grant.BranchIndex + (action == "next" ? 1 : -1);
                 if (index < 0 || index >= grant.BranchCount) break;
-                var sibling = ChatPath.MessageBranches(graph, anchor)[index];
+                var sibling = path.Siblings(anchor)[index];
                 if (await runtime.Branches.SelectAsync(id, anchor, sibling.Id, graph.MessageSelections, token, version))
                     return new { accepted = true, targetMessageId = sibling.Id };
                 break;

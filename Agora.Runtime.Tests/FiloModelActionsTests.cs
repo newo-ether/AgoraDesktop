@@ -1,0 +1,113 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Agora.Execution;
+using Agora.Providers;
+using Xunit;
+
+namespace Agora.Runtime.Tests;
+
+public sealed class FiloModelActionsTests
+{
+    private sealed class Provider : HttpMessageHandler
+    {
+        internal bool Hold;
+        internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (Hold)
+            {
+                Entered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            const string body = """{"choices":[{"delta":{"content":"reply"},"finish_reason":"stop"}]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data: " + body + "\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
+            };
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistoryKeepsReadOnlySiblingPositionsUntilStopRenewsTheExactRevision(bool compact)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(25));
+        var token = limit.Token;
+        using var provider = new Provider();
+        using var http = new HttpClient(provider);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        var model = new DesktopModelReference("Fixture", "m");
+        runtime.SaveProvider(new(model.Provider, ProviderProtocol.OpenAiChat, "https://test.invalid", false, [model.Model]));
+        runtime.SetEnabledModels([model]);
+        var config = runtime.ReadChatModels(model.Prefixed).Configuration!;
+        using var session = new FiloSession(runtime);
+        async Task<JsonElement> Dispatch(object command, Func<bool>? access = null) => JsonSerializer.SerializeToElement(
+            await session.DispatchAsync(JsonSerializer.SerializeToElement(command), token, access), JsonSerializerOptions.Web);
+        async Task<JsonElement[]> Rows() => (await Dispatch(new { op = "page", id = "c" }))
+            .GetProperty("messages").EnumerateArray().ToArray();
+        static JsonElement Grant(JsonElement row) => row.GetProperty("actions");
+        Task<JsonElement> Act(JsonElement row, string action, Func<bool>? access = null) =>
+            Dispatch(new { op = "message-action", id = "c", action,
+                messageId = Grant(row).GetProperty("messageId").GetString(),
+                revision = Grant(row).GetProperty("revision").GetString() }, access);
+        async Task Idle()
+        {
+            while (runtime.ReadGeneratingConversations().Contains("c")) await Task.Delay(10, token);
+        }
+
+        await (await runtime.SendAsync("c", "first", config, token: token))!.Completion.WaitAsync(token);
+        var original = (await Rows())[^1];
+        Assert.True(Grant(original).GetProperty("regenerate").GetBoolean());
+        Assert.True((await Act(original, "regenerate")).GetProperty("accepted").GetBoolean());
+        await Idle();
+        var sibling = (await Rows())[^1];
+        var id = sibling.GetProperty("id").GetString();
+        Assert.Equal(2, Grant(sibling).GetProperty("branchCount").GetInt32());
+
+        provider.Hold = true;
+        var running = compact ? await runtime.CompactAsync("c", config, token: token)
+            : await runtime.SendAsync("c", "second", config, token: token);
+        Assert.NotNull(running);
+        await provider.Entered.Task.WaitAsync(token);
+        var page = await Dispatch(new { op = "page", id = "c" });
+        Assert.Equal(compact, page.GetProperty("runtime").GetProperty("compacting").GetBoolean());
+        var liveRows = page.GetProperty("messages").EnumerateArray().ToArray();
+        if (compact) Assert.Equal(JsonValueKind.Null, Grant(liveRows[^1]).ValueKind);
+        var live = liveRows.Single(row => row.GetProperty("id").GetString() == id);
+        Assert.Equal(2, Grant(live).GetProperty("branchCount").GetInt32());
+        Assert.Equal(Grant(sibling).GetProperty("branchIndex").GetInt32(), Grant(live).GetProperty("branchIndex").GetInt32());
+        Assert.Empty(Grant(live).GetProperty("revision").GetString()!);
+        foreach (string key in new[] { "regenerate", "fork", "delete", "edit", "forkConversation" })
+            Assert.False(Grant(live).GetProperty(key).GetBoolean());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(live, "previous"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(sibling, "regenerate"));
+        await Dispatch(new { op = "stop", id = "c", turnId = running.Identity.RunId });
+        await running.Completion.WaitAsync(token);
+        await Idle();
+        provider.Hold = false;
+
+        var stopped = await Rows();
+        var history = stopped.Single(row => row.GetProperty("id").GetString() == id);
+        Assert.True(Grant(history).GetProperty("regenerate").GetBoolean());
+        Assert.NotEqual(Grant(sibling).GetProperty("revision").GetString(), Grant(history).GetProperty("revision").GetString());
+        if (compact) Assert.Equal(JsonValueKind.Null, Grant(stopped[^1]).ValueKind);
+        else Assert.True(Grant(stopped[^1]).GetProperty("regenerate").GetBoolean());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(live, "previous"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(sibling, "regenerate"));
+        int checks = 0;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Act(history, "regenerate", () => ++checks == 1));
+        Assert.Empty(runtime.ReadGeneratingConversations());
+        Assert.True((await Act(history, "regenerate")).GetProperty("accepted").GetBoolean());
+        await Idle();
+        var latest = (await Rows())[^1];
+        Assert.Equal(3, Grant(latest).GetProperty("branchCount").GetInt32());
+        runtime.SetEnabledModels([]);
+        var missing = (await Rows())[^1];
+        Assert.False(Grant(missing).GetProperty("regenerate").GetBoolean());
+        Assert.True(Grant(missing).GetProperty("fork").GetBoolean());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Act(latest, "regenerate"));
+    }
+}
