@@ -63,7 +63,6 @@ public sealed partial class ConversationRuntime
         Guidance[]? batch = null)
     {
             var runId = Guid.NewGuid().ToString("N");
-            var userId = Guid.NewGuid().ToString("N");
             var modelId = request.OutputMessageId ?? Guid.NewGuid().ToString("N");
             var identity = new RunEffectIdentity(ConversationId, NextOwnerToken(), runId, 0, "input-" + runId);
             var transition = Apply(new ConversationCommand.SendRequested(identity, directOnly: true,
@@ -75,16 +74,8 @@ public sealed partial class ConversationRuntime
                 Identity = identity, CurrentIdentity = identity, CurrentModelId = modelId,
                 Request = request, Worker = worker, CallerCancellation = cancellationToken, ClaimedGuidance = batch,
                 Run = new StoredRun(runId, ConversationId, request.ParentRunId, RunStatus.Active, 0, at, at),
-                Messages = request.PersistInput
-                    ? [new StoredMessage(userId, ConversationId, request.ParentMessageId, runId, 0,
-                        StoredMessageRole.User, StoredMessageStatus.Success, at, consumedAtPass: 0, payload: request.Input),
-                        new StoredMessage(modelId, ConversationId, userId, runId, 1, StoredMessageRole.Model,
-                            StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}"))]
-                    : [new StoredMessage(modelId, ConversationId, request.ParentMessageId, runId, 0, StoredMessageRole.Model,
-                        StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}"))]
+                Messages = Guidance.AdmissionRows(request, batch, runId, at, modelId)
             };
-            if (batch != null)
-                work.Messages = Guidance.ClaimBatch(batch, work.Messages, ConversationId, request, runId, at, modelId);
             ownedRun = work;
             work.CallerRegistration = cancellationToken.UnsafeRegister(ignored =>
             {

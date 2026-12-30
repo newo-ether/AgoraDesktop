@@ -37,6 +37,7 @@ public sealed class GuidanceQueueTests
             return Answer();
         }, TestContext.Current.CancellationToken);
         await entered.Task.WaitAsync(TestContext.Current.CancellationToken);
+        var queued = new List<string>();
         foreach (var text in new[] { "one", "two" })
         {
             var receipt = await session.SendOrQueueAsync(Input(text), input => Build(store, input), _ =>
@@ -45,6 +46,7 @@ public sealed class GuidanceQueueTests
                 return Task.FromResult(Answer());
             }, TestContext.Current.CancellationToken);
             Assert.True(receipt.Queued);
+            queued.Add(receipt.QueueId!);
             Assert.Null(receipt.Run);
         }
         Assert.Equal(2, await session.PendingGuidanceCountAsync());
@@ -55,10 +57,23 @@ public sealed class GuidanceQueueTests
         await continued.Task.WaitAsync(TestContext.Current.CancellationToken);
         var graph = store.ReadSnapshot("c")!;
         Assert.Equal(2, graph.Runs.Count);
-        Assert.Equal(new[] { "first", "one\n\ntwo" }, graph.Messages.Where(m => m.Role == StoredMessageRole.User)
-            .OrderBy(m => m.Timestamp).Select(m => m.Payload.Element.GetProperty("text").GetString()));
+        var rows = AssertBatch(graph, first.Run.Identity.RunId);
+        Assert.Equal(queued, rows.Select(m => m.Id));
         Assert.Equal(0, await session.PendingGuidanceCountAsync());
-        Assert.NotEqual(first.Run.Identity.RunId, graph.Messages.Single(m => m.Payload.Element.GetProperty("text").GetString() == "one\n\ntwo").RunId);
+    }
+
+    private static StoredMessage[] AssertBatch(DurableGraphSnapshot graph, string initial)
+    {
+        var run = Assert.Single(graph.Runs, r => r.Id != initial);
+        var rows = graph.Messages.Where(m => m.RunId == run.Id).OrderBy(m => m.RunSequence).ToArray();
+        Assert.Equal(3, rows.Length);
+        var inputs = rows[..2];
+        Assert.All(inputs, row => Assert.Equal(StoredMessageRole.User, row.Role));
+        Assert.Equal(new[] { "one", "two" }, inputs.Select(m => m.Payload.Element.GetProperty("text").GetString()));
+        Assert.Equal(StoredMessageRole.Model, rows[2].Role);
+        Assert.Equal(rows[0].Id, rows[1].ParentId);
+        Assert.Equal(rows[1].Id, rows[2].ParentId);
+        return inputs;
     }
 
     [Fact]
@@ -87,11 +102,10 @@ public sealed class GuidanceQueueTests
         Assert.Single(store.ReadSnapshot("c")!.Runs);
         Assert.Null(await session.SendAsync(Build(store, Input("direct must not overtake")), _ => Task.FromResult(Answer()), TestContext.Current.CancellationToken));
         session.BeforeAdmissionCommit = null;
-        var continued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await session.SendOrQueueAsync(Input("two"), input => Build(store, input), _ => Task.FromResult(Answer()), TestContext.Current.CancellationToken);
         while (store.ReadSnapshot("c")!.Runs.Count != 2) await Task.Yield();
         await host.DisposeAsync();
-        Assert.Equal("one\n\ntwo", store.ReadSnapshot("c")!.Messages.Single(m => m.Role == StoredMessageRole.User && m.RunId != first.Run.Identity.RunId).Payload.Element.GetProperty("text").GetString());
+        AssertBatch(store.ReadSnapshot("c")!, first.Run.Identity.RunId);
     }
 
     [Fact]
@@ -125,7 +139,7 @@ public sealed class GuidanceQueueTests
         Assert.Equal(0, await session.PendingGuidanceCountAsync());
         await host.DisposeAsync();
         var graph = store.ReadSnapshot("c")!;
-        Assert.Equal("one\n\ntwo", graph.Messages.Single(m => m.Role == StoredMessageRole.User && m.RunId != first.Run.Identity.RunId).Payload.Element.GetProperty("text").GetString());
+        AssertBatch(graph, first.Run.Identity.RunId);
     }
 
     [Fact]
@@ -144,17 +158,15 @@ public sealed class GuidanceQueueTests
             return Answer();
         }, TestContext.Current.CancellationToken);
         await entered.Task.WaitAsync(TestContext.Current.CancellationToken);
-        Assert.True((await session.SendOrQueueAsync(Input("typed"), input => Build(store, input), _ =>
-        {
-            continued.TrySetResult();
-            return Task.FromResult(Answer());
-        }, TestContext.Current.CancellationToken)).Queued);
+        Assert.True((await session.SendOrQueueAsync(Input("typed"), input => Build(store, input),
+            _ => Task.FromResult(Answer()), TestContext.Current.CancellationToken)).Queued);
         var answer = new JsonObjectPayload(new JsonObject
         {
             ["text"] = "pick\nchosen",
             ["source"] = MessageSource.Encode(MessageSource.AskUserAnswers([new MessageSourceAskUser("pick", "chosen")]))!
         }.ToJsonString());
-        Assert.True((await session.SendOrQueueAsync(answer, input => Build(store, input), _ => Task.FromResult(Answer()),
+        Assert.True((await session.SendOrQueueAsync(answer, input => Build(store, input), _ =>
+            { continued.TrySetResult(); return Task.FromResult(Answer()); },
             TestContext.Current.CancellationToken)).Queued);
         release.TrySetResult();
         await continued.Task.WaitAsync(TestContext.Current.CancellationToken);

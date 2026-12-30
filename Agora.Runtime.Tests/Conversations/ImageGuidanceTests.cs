@@ -22,7 +22,7 @@ public sealed class ImageGuidanceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task QueuedImagesKeepOrderDuplicatesAndMetadataOffsetsAfterCompletionOrStop(bool stop)
+    public async Task QueuedImagesKeepOrderDuplicatesAndRowLocalMetadataAfterCompletionOrStop(bool stop)
     {
         using var store = new SqliteConversationStore(SqliteStorageSchemaTests.DatabasePath()); await using var host = new RuntimeHost(store);
         var session = host.OpenConversation("c");
@@ -34,16 +34,15 @@ public sealed class ImageGuidanceTests
         await entered.Task.WaitAsync(Token);
         var one = Input("one",["owned-a","owned-a"],[new { type="image",file_name="first",image_index=0 },new { type="pdf",file_name="page",image_index=1,page_count=1 }]);
         var two = Input("",["owned-b"],[new { type="image",file_name="second",image_index=0 }]);
-        Assert.True((await session.SendOrQueueAsync(one,input=>Build(store,input),_=>{ continued.SetResult(); return Task.FromResult(Answer()); },Token)).Queued);
-        Assert.True((await session.SendOrQueueAsync(two,input=>Build(store,input),_=>Task.FromResult(Answer()),Token)).Queued);
+        Assert.True((await session.SendOrQueueAsync(one,input=>Build(store,input),_=>Task.FromResult(Answer()),Token)).Queued);
+        Assert.True((await session.SendOrQueueAsync(two,input=>Build(store,input),_=>{ continued.SetResult(); return Task.FromResult(Answer()); },Token)).Queued);
         Assert.Equal(2,store.ReadSnapshot("c")!.Messages.Count);
         if (stop) await session.StopAsync(Token); else release.SetResult();
         await first.Run!.Completion.WaitAsync(Token); await continued.Task.WaitAsync(Token);
-        var payload = store.ReadSnapshot("c")!.Messages.Single(row=>row.Role==StoredMessageRole.User&&row.RunId!=first.Run.Identity.RunId).Payload.Element;
-        Assert.Equal("one\n\n",payload.GetProperty("text").GetString());
-        Assert.Equal(new[] { "owned-a","owned-a","owned-b" },payload.GetProperty("images").EnumerateArray().Select(value=>value.GetString()));
-        using var meta = JsonDocument.Parse(payload.GetProperty("attachmentMeta").GetString()!);
-        Assert.Equal(new[] { 0,1,2 },meta.RootElement.GetProperty("items").EnumerateArray().Select(item=>item.GetProperty("image_index").GetInt32()));
+        var inputs = store.ReadSnapshot("c")!.Messages
+            .Where(row => row.Role == StoredMessageRole.User && row.RunId != first.Run.Identity.RunId)
+            .OrderBy(row => row.RunSequence).Select(row => row.Payload).ToArray();
+        Assert.Equal(new[] { one, two }, inputs);
         Assert.Equal(0,await session.PendingGuidanceCountAsync());
     }
 

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Agora.Storage;
 
 namespace Agora.Execution;
@@ -52,45 +51,5 @@ internal static class UserInputPayload
         }
         if (string.IsNullOrWhiteSpace(text.GetString()) && !hasImages && !hasFile)
             throw new ArgumentException("Input requires text or an attachment.", nameof(input));
-    }
-
-    public static JsonObjectPayload Merge(IEnumerable<JsonObjectPayload> inputs)
-    {
-        var batch = inputs.ToArray();
-        var merged = new JsonObject { ["text"] = string.Join("\n\n", batch.Select(input => input.Element.GetProperty("text").GetString())) };
-        // A merged message has no single origin once several sends combine; only a one-item batch
-        // keeps its source.
-        if (batch.Length == 1 && batch[0].Element.TryGetProperty("source", out var only) && only.ValueKind == JsonValueKind.String)
-            merged["source"] = only.GetString();
-        var images = new JsonArray(); var items = new JsonArray();
-        foreach (var input in batch)
-        {
-            int offset = images.Count;
-            var payload = JsonNode.Parse(input.Json)!.AsObject();
-            var local = payload["images"] as JsonArray;
-            if (local is not null) foreach (var image in local) images.Add(image?.DeepClone());
-            var claimed = new HashSet<int>();
-            if (payload["attachmentMeta"] is JsonValue raw)
-            {
-                var metadata = JsonNode.Parse(raw.GetValue<string>())!.AsObject();
-                foreach (var item in metadata["items"]!.AsArray().OfType<JsonObject>())
-                {
-                    if (item["image_index"] is JsonValue index)
-                    {
-                        int start = index.GetValue<int>(), count = Math.Max(1, item["page_count"]?.GetValue<int>() ?? 1);
-                        for (int i = start; local is not null && i < local.Count && (long)i - start < count; i++) claimed.Add(i);
-                        item["image_index"] = checked(start + offset);
-                    }
-                    items.Add(item.DeepClone());
-                }
-            }
-            if (local is not null)
-                for (int i = 0; i < local.Count; i++)
-                    if (!claimed.Contains(i)) items.Add(new JsonObject { ["type"] = "image", ["image_index"] = offset + i,
-                        ["file_name"] = Path.GetFileName(local[i]!.GetValue<string>()) });
-        }
-        if (images.Count > 0) merged["images"] = images;
-        if (items.Count > 0) merged["attachmentMeta"] = new JsonObject { ["items"] = items }.ToJsonString();
-        return new JsonObjectPayload(merged.ToJsonString());
     }
 }

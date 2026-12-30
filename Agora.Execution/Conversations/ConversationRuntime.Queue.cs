@@ -39,7 +39,9 @@ public sealed record SendReceipt(ExecutionRun? Run, bool Queued)
     public Task<ExecutionRun?>? QueuedVoiceRun { get; internal init; }
 }
 
-internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload, PreparedGuidance> Build,
+internal delegate PreparedGuidance BuildGuidance(JsonObjectPayload input, DraftConsumption? draft, IReadOnlySet<string>? deniedGroups);
+
+internal sealed record Guidance(JsonObjectPayload Input, BuildGuidance Build,
     Func<Task<PreparedGuidance?>>? Prepare = null, bool SkipPreparation = false)
 {
     internal static string? InputSourceKind(JsonObjectPayload input) =>
@@ -57,31 +59,52 @@ internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload,
     public bool ManualInput { get; init; }
     public QueueClaim Claim { get; } = new();
 
-    public static QueuedMessage[] CaptureManual(IEnumerable<Guidance> waiting, Guidance? protectedHead, Guidance[]? admitting) =>
+    public static QueuedMessage[] CaptureManual(IEnumerable<Guidance> waiting, Guidance? protectedItem, Guidance[]? admitting) =>
         (admitting ?? []).Concat(waiting).Where(item => item.VisibleToRemote)
-            .Select(item => item.Preview(item.CanRecall(protectedHead)) with { Claim = item.Claim }).ToArray();
+            .Select(item => item.Preview(item.CanRecall(protectedItem)) with { Claim = item.Claim }).ToArray();
 
-    // Publish the proposed ID before dispatching persistence. The same claim
-    // covers merged local input and every individual remote acknowledgement.
-    public static StoredMessage[] ClaimBatch(Guidance[] batch, StoredMessage[] original, string conversationId,
-        DirectSendRequest request, string runId, long at, string modelId)
+    internal IReadOnlySet<string>? DeniedGroups { get; init; }
+
+    internal static PreparedGuidance PrepareBatch(Guidance[] batch)
     {
-        foreach (var item in batch) item.Claim.RunId = runId;
-        if (!batch.Any(g => g.HasSource || g.RemoteClientId != null)) return original;
-        // Android QueuedGuidanceDrainExecutor: every queued send keeps its own bubble, so a
-        // message keeps its origin and its remote acknowledgement across a merged batch.
+        var selected = batch[^1];
+        var denied = batch.SelectMany(item => item.DeniedGroups ?? Enumerable.Empty<string>())
+            .ToHashSet(StringComparer.Ordinal);
+        return selected.Build(selected.Input, null, denied);
+    }
+
+    // One admission path for direct input, every retained FIFO entry and no-input continuations.
+    // Publish the proposed Run to Remote before dispatching the transaction.
+    internal static StoredMessage[] AdmissionRows(DirectSendRequest request, Guidance[]? batch,
+        string runId, long at, string modelId)
+    {
+        int count = request.PersistInput ? batch?.Length ?? 1 : 0;
+        var rows = new StoredMessage[count + 1];
         var parent = request.ParentMessageId;
-        var rows = new List<StoredMessage>();
-        foreach (var item in batch)
+        for (var i = 0; i < count; i++)
         {
-            var id = Guid.NewGuid().ToString("N");
-            rows.Add(new StoredMessage(id, conversationId, parent, runId, rows.Count, StoredMessageRole.User,
-                StoredMessageStatus.Success, at, consumedAtPass: 0, payload: item.Input));
+            var item = batch?[i];
+            if (item != null) item.Claim.RunId = runId;
+            var id = item?.Id ?? Guid.NewGuid().ToString("N");
+            rows[i] = new StoredMessage(id, request.ConversationId, parent, runId, i, StoredMessageRole.User,
+                StoredMessageStatus.Success, at, consumedAtPass: 0, payload: item?.Input ?? request.Input);
             parent = id;
         }
-        rows.Add(new StoredMessage(modelId, conversationId, parent, runId, rows.Count, StoredMessageRole.Model,
-            StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}")));
-        return rows.ToArray();
+        rows[count] = new StoredMessage(modelId, request.ConversationId, parent, runId, count, StoredMessageRole.Model,
+            StoredMessageStatus.Sending, at, request.ModelName, payload: new JsonObjectPayload("{\"text\":\"\"}"));
+        return rows;
+    }
+
+    internal static OpenAiChatConfiguration ResolveSelection(OpenAiChatConfiguration selected,
+        Func<string, ChatModelState> resolve)
+    {
+        if (selected.Model == selected.ApiModel) return selected;
+        var current = resolve(selected.Model).Configuration;
+        if (current == null || current.Model != selected.Model || current.ApiModel != selected.ApiModel ||
+            current.Endpoint != selected.Endpoint || current.Protocol != selected.Protocol ||
+            selected.AccountTransport?.Current?.Invoke() == false)
+            throw new InvalidOperationException("The queued model is no longer available.");
+        return current;
     }
 
     public static void Restore(List<Guidance> waiting, Guidance[] failed)
@@ -92,12 +115,9 @@ internal sealed record Guidance(JsonObjectPayload Input, Func<JsonObjectPayload,
 
     public bool Visible => !Preparing && !SkipPreparation;
     public bool VisibleToRemote => Visible && ManualInput;
-    public bool CanRecall(Guidance? protectedHead) => VisibleToRemote && Voice == null && !ReferenceEquals(this, protectedHead);
+    public bool CanRecall(Guidance? protectedItem) => VisibleToRemote && Voice == null && !ReferenceEquals(this, protectedItem);
     public VoiceAdmission? Voice { get; init; }
-    public string? SourceKind => InputSourceKind(Input);
     public string? RemoteClientId => ClientOf(Input);
-    public bool HasSource => SourceKind is not null;
-    public bool IsAgentInput => SourceKind == MessageSource.SubagentKind;
     public string? ChildId { get; init; }
     public string? ResultId { get; init; }
     public QueuedMessage Preview(bool removable = false)
@@ -139,12 +159,12 @@ public sealed partial class ConversationRuntime
         guidance.Where(item => item.Visible).Select(item => item.Preview()).ToArray());
 
     internal Task<QueuedMessage[]> ReadManualQueueAsync() => InvokeAsync(() =>
-        Guidance.CaptureManual(guidance, ProtectedHead, ownedRun is { } work && !work.Acceptance.Task.IsCompletedSuccessfully
+        Guidance.CaptureManual(guidance, ProtectedItem, ownedRun is { } work && !work.Acceptance.Task.IsCompletedSuccessfully
             ? work.ClaimedGuidance : null));
 
     // A queued item stays visible as it enters preparation. Protect the exact
     // owner, not its successor if the local UI discards it before completion.
-    private Guidance? ProtectedHead => preparingHead ?? (PendingGuidanceError == null ? null : guidance.FirstOrDefault());
+    private Guidance? ProtectedItem => preparingItem ?? (PendingGuidanceError == null ? null : guidance.LastOrDefault());
 
     public Task<bool> RemoveQueuedAsync(string id) => InvokeAsync(() => RemoveQueued(id, manualOnly: false));
 
@@ -153,14 +173,14 @@ public sealed partial class ConversationRuntime
 
     private bool RemoveQueued(string id, bool manualOnly)
     {
-        int index = guidance.FindIndex(item => item.Id == id && (manualOnly ? item.CanRecall(ProtectedHead) : item.Visible));
+        int index = guidance.FindIndex(item => item.Id == id && (manualOnly ? item.CanRecall(ProtectedItem) : item.Visible));
         if (index < 0) return false;
         if (guidance[index] is { ChildId: { } child, ResultId: { } receipt })
             store.DismissAgentResult(ConversationId, child, receipt);
         var voice = guidance[index].Voice;
         guidance.RemoveAt(index);
         ReleaseAgentWhenIdle();
-        if (index == 0) { skipGuidancePreparation = false; PendingGuidanceError = null; }
+        if (index == guidance.Count) { skipGuidancePreparation = false; PendingGuidanceError = null; }
         NotifyQueue();
         voice?.Claim.TrySetResult(null);
         if (voice?.FramePath is { } path) store.ReleaseVoiceFrame(path);
@@ -169,8 +189,8 @@ public sealed partial class ConversationRuntime
 
     public Exception? PendingGuidanceError { get; private set; }
     public Task RetryGuidanceAsync() => InvokeAsync(() => { blockAutomaticGuidance = false; PendingGuidanceError = null; DrainGuidance(); return true; });
-    private Guidance? preparingHead;
-    private bool preparingGuidance => preparingHead != null;
+    private Guidance? preparingItem;
+    private bool preparingGuidance => preparingItem != null;
     private bool skipGuidancePreparation;
     private readonly List<Guidance> guidance = [];
     public Task<int> PendingGuidanceCountAsync() => InvokeAsync(() => guidance.Count);
@@ -185,13 +205,14 @@ public sealed partial class ConversationRuntime
     {
         ArgumentNullException.ThrowIfNull(buildRequest);
         ArgumentNullException.ThrowIfNull(worker);
-        return SendOrQueueBatchAsync(input, (value, _) => new(buildRequest(value), worker), prepare, token);
+        return SendOrQueueBatchAsync(input, (value, _, _) => new(buildRequest(value), worker), prepare, token);
     }
 
     internal Task<SendReceipt> SendOrQueueBatchAsync(JsonObjectPayload input,
-        Func<JsonObjectPayload, DraftConsumption?, PreparedGuidance> build, Func<Task<PreparedGuidance?>>? prepare,
+        BuildGuidance build, Func<Task<PreparedGuidance?>>? prepare,
         CancellationToken token, bool requiresExistingHistory = false, VoiceAdmission? voice = null,
-        RemoteInputIdentity? remote = null, DraftConsumption? draft = null, CancellationToken admissionClosed = default)
+        RemoteInputIdentity? remote = null, DraftConsumption? draft = null, CancellationToken admissionClosed = default,
+        Func<IReadOnlySet<string>>? deniedGroups = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(build);
@@ -223,7 +244,7 @@ public sealed partial class ConversationRuntime
             if (remote != null) token.ThrowIfCancellationRequested();
             if (direct)
             {
-                var (request, worker) = build(input, draft);
+                var (request, worker) = build(input, draft, null);
                 ValidateGuidanceRequest(request);
                 // A remote installation owns admission through the mailbox wait.
                 // Once admitted, the desktop owns the turn across disconnects.
@@ -243,9 +264,9 @@ public sealed partial class ConversationRuntime
                     RunEffect.AwaitRunRelease or RunEffect.DrainGuidanceFirst)) return new SendReceipt(null, false);
             }
             // Queue acceptance transfers the draft once. Building the eventual
-            // merged request must never consume whatever the editor now owns.
-            var queued = new Guidance(input, batch => build(batch, null), prepare)
-                { ManualInput = !input.Element.TryGetProperty("source", out _), Preparing = preparing, Voice = voice };
+            // batch must never consume whatever the editor now owns.
+            var queued = new Guidance(input, build, prepare)
+                { DeniedGroups = deniedGroups?.Invoke(), ManualInput = !input.Element.TryGetProperty("source", out _), Preparing = preparing, Voice = voice };
             guidance.Add(queued);
             try
             {
@@ -285,7 +306,7 @@ public sealed partial class ConversationRuntime
             if (compact is null && guidance.All(item => item.ChildId != null)) return false;
             if (compact is not null) afterRun = compact;
             else blockAutomaticGuidance = false;
-            afterCompact = new Guidance(new JsonObjectPayload("{\"text\":\"Continue.\"}"), value => new(build(value), worker), SkipPreparation: true);
+            afterCompact = new Guidance(new JsonObjectPayload("{\"text\":\"Continue.\"}"), (value, _, _) => new(build(value), worker), SkipPreparation: true);
             ownedRun.Handoff = true;
             return true;
         }).ConfigureAwait(false);
@@ -325,15 +346,15 @@ public sealed partial class ConversationRuntime
     internal ExecutionRun? StartAutomation(DirectSendRequest request, Func<ExecutionContext, Task<ExecutionOutcome>> worker, CancellationToken token) =>
         CanAdmitAutomation ? StartSend(request, worker, token) : null;
 
-    internal string? QueueAgentInput(JsonObjectPayload input, Func<JsonObjectPayload, PreparedGuidance> build,
-        Func<Task<PreparedGuidance?>>? prepare, string? child = null, string? result = null)
+    internal string? QueueAgentInput(JsonObjectPayload input, BuildGuidance build,
+        Func<Task<PreparedGuidance?>>? prepare, string? child = null, string? result = null, IReadOnlySet<string>? deniedGroups = null)
     {
         if (child != null)
         {
             if (guidance.Concat(ownedRun?.ClaimedGuidance ?? []).Any(g => g.ChildId == child && g.ResultId == result)) return null;
             guidance.RemoveAll(g => g.ChildId == child);
         }
-        var entry = new Guidance(input, build, prepare) { ChildId = child, ResultId = result };
+        var entry = new Guidance(input, build, prepare) { ChildId = child, ResultId = result, DeniedGroups = deniedGroups };
         guidance.Add(entry);
         NotifyQueue();
         return entry.Id;
@@ -352,10 +373,10 @@ public sealed partial class ConversationRuntime
         if (graphMaintenance || blockAutomaticGuidance || Volatile.Read(ref closing) != 0 || state is not RunState.Idle || ownedRun is not null || guidance.Count == 0 || preparingGuidance) return;
         RetireAgentGuidance();
         if (guidance.Count == 0) return;
-        if (!skipGuidancePreparation && !guidance[0].SkipPreparation && guidance[0].Prepare is { } prepare)
+        var selected = guidance[^1];
+        if (!skipGuidancePreparation && !selected.SkipPreparation && selected.Prepare is { } prepare)
         {
-            var head = guidance[0];
-            preparingHead = head;
+            preparingItem = selected;
             Track(Task.Run(async () =>
             {
                 PreparedGuidance? prepared = null;
@@ -364,13 +385,14 @@ public sealed partial class ConversationRuntime
                 catch (Exception error) { failure = error; }
                 await InvokeOwnedAsync(() =>
                 {
-                    preparingHead = null;
-                    if (guidance.Count == 0 || !ReferenceEquals(head, guidance[0]))
+                    preparingItem = null;
+                    selected.Preparing = false;
+                    RetireAgentGuidance();
+                    if (!ReferenceEquals(selected, guidance.LastOrDefault()))
                     {
                         DrainGuidance();
                         return false;
                     }
-                    head.Preparing = false;
                     if (failure is not null) { PendingGuidanceError = failure; NotifyQueue(); return false; }
                     if (graphMaintenance || Volatile.Read(ref closing) != 0) { NotifyQueue(); return false; }
                     PendingGuidanceError = null;
@@ -385,7 +407,7 @@ public sealed partial class ConversationRuntime
                     {
                         skipGuidancePreparation = true;
                         DrainGuidance();
-                        if (guidance.Contains(head)) NotifyQueue();
+                        if (guidance.Contains(selected)) NotifyQueue();
                     }
                     return true;
                 }).ConfigureAwait(false);
@@ -398,8 +420,7 @@ public sealed partial class ConversationRuntime
         var batch = guidance.ToArray();
         try
         {
-            var merged = UserInputPayload.Merge(batch.Select(item => item.Input));
-            var (request, worker) = batch[0].Build(merged);
+            var (request, worker) = Guidance.PrepareBatch(batch);
             ValidateGuidanceRequest(request);
             var run = StartSend(request, worker, CancellationToken.None, claimedBatch: true, batch: batch);
             if (run is null) return;

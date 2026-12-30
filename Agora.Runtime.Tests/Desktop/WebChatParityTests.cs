@@ -70,8 +70,10 @@ public sealed class WebChatParityTests
         Assert.Contains(reopened.BuildTools("another", selected, false).Entries, t => t.Name == "memory_create");
     }
 
-    [Fact]
-    public async Task QueueClaimUsesLatestSessionModelAndToolsWhileFirstRequestKeepsItsSnapshot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueueClaimUsesLastRetainedSendModelAndCannotWidenToolRestrictions(bool withdrawLast)
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -95,17 +97,31 @@ public sealed class WebChatParityTests
             Assert.Contains("memory_create", sent.Body);
             Assert.True(await runtime.ToggleChatPinAsync("c", false));
             Assert.False(await runtime.ToggleChatPinAsync("c", false));
+            await runtime.SetChatToolGroupAsync("c", "memory", false);
             runtime.WriteComposerText("c", "next");
             Assert.True((await runtime.SendComposerInputAsync(runtime.FreezeComposerInput("c"), "c", initial, Token)).Queued);
             await runtime.SelectConversationModelAsync(runtime.Store.ReadSnapshot("c")!.Conversation, new("Relay", "b"));
-            await runtime.SetChatToolGroupAsync("c", "memory", false);
+            await runtime.SetChatToolGroupAsync("c", "memory", true);
+            var selected = runtime.ReadChatModels("Relay:b").Configuration!;
+            Assert.True((await runtime.SendOrQueueAsync("c", "next", selected, Token)).Queued);
+            await runtime.SelectConversationModelAsync(runtime.Store.ReadSnapshot("c")!.Conversation, new("Relay", "a"));
+            var lastSend = await runtime.SendOrQueueAsync("c", "final", initial, Token);
+            Assert.True(lastSend.Queued);
+            if (withdrawLast)
+                Assert.True(await runtime.Host.OpenConversation("c").RemoveQueuedAsync(lastSend.QueueId!));
         }
         finally { release.TrySetResult(); }
         await first.Run!.Completion.WaitAsync(timeout.Token);
         var second = await server.NextRequestAsync(timeout.Token);
-        Assert.Equal("b", JsonDocument.Parse(second.Body).RootElement.GetProperty("model").GetString());
+        var expectedModel = withdrawLast ? "b" : "a";
         Assert.DoesNotContain("memory_create", second.Body);
-        Assert.Equal("Relay:b", runtime.Store.ReadConversationModel("c"));
+        using var wire = JsonDocument.Parse(second.Body);
+        Assert.Equal(expectedModel, wire.RootElement.GetProperty("model").GetString());
+        var last = wire.RootElement.GetProperty("messages").EnumerateArray()
+            .Where(message => message.GetProperty("role").GetString() == "user").Skip(1).ToArray();
+        Assert.Equal(withdrawLast ? new[] { "next", "next" } : new[] { "next", "next", "final" },
+            last.Select(m => m.GetProperty("content").GetString()));
+        Assert.Equal("Relay:" + expectedModel, runtime.Store.ReadConversationModel("c"));
         Assert.Empty(await runtime.Host.OpenConversation("c").ReadQueueAsync());
     }
 

@@ -201,11 +201,11 @@ public sealed partial class DesktopRuntime
         }).ToArray();
     }
 
-    internal AgentToolRegistry BuildTools(string conversationId, OpenAiChatConfiguration configuration, bool automation)
+    internal AgentToolRegistry BuildTools(string conversationId, OpenAiChatConfiguration configuration, bool automation, IReadOnlySet<string>? denied = null)
     {
         var settings = ChatSettings(conversationId);
         var registry = new AgentToolRegistry(ToolGroups(conversationId, configuration, automation, settings)
-            .Where(group => group.Enabled).SelectMany(group => group.Entries));
+            .Where(g => g.Enabled && (g.Id is "web" or "terminal" || denied?.Contains(g.Id) != true)).SelectMany(g => g.Entries));
         bool On(string key) => settings[key]?.GetValue<bool>() ?? ReadSwitch(key, key == "shellEnabled");
         if (configuration.Protocol == ProviderProtocol.Gemini)
         {

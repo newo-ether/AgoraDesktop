@@ -22,7 +22,7 @@ public sealed class FiloQueueTests
 
     private static Task<SendReceipt> Enqueue(ConversationRuntime chat, JsonObjectPayload? input = null,
         Func<Task<PreparedGuidance?>>? prepare = null, VoiceAdmission? voice = null, string? client = null) =>
-        chat.SendOrQueueBatchAsync(input ?? Input, (_, _) => throw new InvalidOperationException(), prepare, Token,
+        chat.SendOrQueueBatchAsync(input ?? Input, (_, _, _) => throw new InvalidOperationException(), prepare, Token,
             voice: voice, remote: client == null ? null : new(client, true));
 
     private static async Task<ExecutionRun> HoldRun(ConversationRuntime chat, Task release)
@@ -55,7 +55,7 @@ public sealed class FiloQueueTests
         var settled = Signal();
         try
         {
-            var message = await chat.SendOrQueueBatchAsync(Input, (value, _) => new(new("c", value, "m"),
+            var message = await chat.SendOrQueueBatchAsync(Input, (value, _, _) => new(new("c", value, "m"),
                 _ => Task.FromResult(new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted,
                     JsonObjectPayload.Empty))), null, Token, remote: new("client-a", true));
             chat.BeforeAdmissionCommit = () =>
@@ -201,7 +201,7 @@ public sealed class FiloQueueTests
             foreach (var source in new[] { MessageSource.Task, MessageSource.Loop, MessageSource.Subagent,
                 MessageSource.AskUserAnswers([new("x", "y")]) })
                 await Enqueue(chat, new JsonObjectPayload(JsonSerializer.Serialize(new { text = "x", source = MessageSource.Encode(source) })));
-            await chat.InvokeAsync(() => chat.QueueAgentInput(Input, _ => throw new InvalidOperationException(), null), Token);
+            await chat.InvokeAsync(() => chat.QueueAgentInput(Input, (_, _, _) => throw new InvalidOperationException(), null), Token);
             var row = Assert.Single(await Rows(session));
             Assert.Equal(spoken.QueueId, row.GetProperty("id").GetString());
             Assert.False(row.GetProperty("removable").GetBoolean());
@@ -222,8 +222,10 @@ public sealed class FiloQueueTests
         }
     }
 
-    [Fact]
-    public async Task PreparingAndFailedHeadsCannotBeRecalledAndALocalRemovalDoesNotGuardTheNextItem()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreparationGuardsOnlyItsExactItemAndIgnoresSupersededFailures(bool superseded)
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         SqliteStorageAdmissionTests.SeedConversation(runtime.Paths.Database);
@@ -246,6 +248,14 @@ public sealed class FiloQueueTests
             await entered.Task.WaitAsync(Timeout, Token);
             Assert.Empty(await Rows(session));
             await Assert.ThrowsAsync<InvalidOperationException>(() => session.DispatchAsync(Remove(hidden.QueueId), Token));
+            if (!superseded)
+            {
+                finish.TrySetResult();
+                await failed.Task.WaitAsync(Timeout, Token);
+                Assert.False(Assert.Single(await Rows(session)).GetProperty("removable").GetBoolean());
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.DispatchAsync(Remove(hidden.QueueId), Token));
+                Assert.IsType<IOException>(chat.PendingGuidanceError);
+            }
             var visible = await Enqueue(chat, prepare: async () =>
             {
                 next.SetResult();
@@ -253,16 +263,16 @@ public sealed class FiloQueueTests
                 return null;
             });
             var stale = Remove(visible.QueueId);
-            Assert.True(Assert.Single(await Rows(session)).GetProperty("removable").GetBoolean());
-            var tail = await Enqueue(chat);
+            if (superseded) Assert.True(Assert.Single(await Rows(session)).GetProperty("removable").GetBoolean());
             finish.TrySetResult();
-            await failed.Task.WaitAsync(Timeout, Token);
-            Assert.False((await Rows(session))[0].GetProperty("removable").GetBoolean());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => session.DispatchAsync(Remove(hidden.QueueId), Token));
-            Assert.IsType<IOException>(chat.PendingGuidanceError);
-            Assert.True(await chat.RemoveQueuedAsync(hidden.QueueId!));
-            await chat.RetryGuidanceAsync();
             await next.Task.WaitAsync(Timeout, Token);
+            if (superseded)
+            {
+                Assert.False(failed.Task.IsCompleted);
+                Assert.Null(chat.PendingGuidanceError);
+            }
+            Assert.True(await chat.RemoveQueuedAsync(hidden.QueueId!));
+            var tail = await Enqueue(chat);
             var during = await Rows(session);
             Assert.False(during[0].GetProperty("removable").GetBoolean());
             Assert.True(during[1].GetProperty("removable").GetBoolean());

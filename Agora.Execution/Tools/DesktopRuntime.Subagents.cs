@@ -287,16 +287,15 @@ public sealed partial class DesktopRuntime
         string? child = null, string? result = null)
     {
         var id = session.ConversationId;
-        OpenAiChatConfiguration Current() => ReadChatModels(Store.ReadConversationModel(id) ?? selected.Model).Configuration
-            ?? throw new InvalidOperationException("The conversation model is unavailable.");
-        PreparedGuidance Prepare(JsonObjectPayload value)
+        OpenAiChatConfiguration Current() => Guidance.ResolveSelection(selected, model => ReadChatModels(model));
+        PreparedGuidance Prepare(JsonObjectPayload value, DraftConsumption? _, IReadOnlySet<string>? denied)
         {
             var config = Current();
-            return generation.Prepare(BuildRequest(id, value, config, null), ResolveInstructions(config, id), Tools(id, config));
+            return generation.Prepare(BuildRequest(id, value, config, null), ResolveInstructions(config, id), BuildTools(id, config, false, denied));
         }
         return session.QueueAgentInput(input, Prepare,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null,
-            child, result);
+            child, result, DisabledGroups(ChatSettings(id)));
     }
 
     // Both the parent and child signal on release. The parent's mailbox serializes

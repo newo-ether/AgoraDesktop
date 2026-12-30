@@ -170,28 +170,21 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         DraftConsumption? consumption, CancellationToken token, VoiceAdmission? voice = null,
         RemoteInputIdentity? remote = null)
     {
-        // Queue items carry input. Resolve the request and its worker together at mailbox claim,
-        // so changing model or tools never redirects an in-flight Run or reuses an old key.
-        OpenAiChatConfiguration Current()
-        {
-            if (selected.Model == selected.ApiModel) return selected;
-            var model = Store.ReadConversationModel(id) ?? selected.Model;
-            return ReadChatModels(model).Configuration
-                ?? throw new InvalidOperationException("Select an available model to send this message.");
-        }
+        OpenAiChatConfiguration Current() => Guidance.ResolveSelection(selected, model => ReadChatModels(model));
 
-        PreparedGuidance Build(JsonObjectPayload batch, DraftConsumption? direct)
+        PreparedGuidance Build(JsonObjectPayload batch, DraftConsumption? direct, IReadOnlySet<string>? denied)
         {
             var config = Current();
             var request = BuildRequest(id, batch, config, null, direct);
             if (remote != null && remote.Existing != (request.NewConversation == null)) throw new InvalidOperationException();
-            return generation.Prepare(request, ResolveInstructions(config, id), Tools(id, config));
+            return generation.Prepare(request, ResolveInstructions(config, id), BuildTools(id, config, false, denied));
         }
 
         var receipt = await Host.OpenConversation(id).SendOrQueueBatchAsync(input, Build,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
             requiresExistingHistory: true, voice: voice, remote: remote, draft: consumption,
-            admissionClosed: remote == null && consumption == null ? default : RemoteServices.Stopping).ConfigureAwait(false);
+            admissionClosed: remote == null && consumption == null ? default : RemoteServices.Stopping,
+            deniedGroups: () => DisabledGroups(ChatSettings(id))).ConfigureAwait(false);
         // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
         // user input increments the sent-message counter that gates the rating prompt.
         if (receipt.Run is not null || receipt.Queued)
