@@ -10,7 +10,9 @@ internal enum SelectionKind { Run, Message }
 
 // Public profile lifetime and stable API. Each operation has one typed owner.
 // No collaborator receives the store or can resolve arbitrary services through it.
-public sealed class SqliteConversationStore : IDisposable
+public sealed class SqliteConversationStore : IDisposable, IComposerStore, IRemoteDraftSources, IConversationHistory,
+    IChatPresentationStore, IAutomationCatalogStore, ICompactStore, IConversationSettings,
+    ISharedChatCatalog, IAnswerMedia
 {
     private readonly ConversationWriter session;
     private readonly ConversationCatalog catalog;
