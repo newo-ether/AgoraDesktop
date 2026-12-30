@@ -88,7 +88,13 @@ internal sealed partial class FiloSession
                 }
             }
         }
+        // A compact marker has zero ordinary text on every gateway version.
+        // Export only the same visible summary and error as the native detail sheet.
         var text = compact == null ? Text(payload, "text") ?? "" : "";
+        var compactDetail = compact == null || user ? null : Text(payload, "text");
+        if (!user && compact == "failed" &&
+            (Text(payload, "statusDetail") ?? Text(payload, "error")) is { Length: > 0 } failure)
+            compactDetail = string.IsNullOrWhiteSpace(compactDetail) ? failure : compactDetail + "\n\n" + failure;
         // A successful tool or a partial answer says nothing about how the reply ended.
         // The terminal marker belongs to the final display part, even if it has no text.
         var terminal = user || compact != null ? null :
@@ -113,7 +119,7 @@ internal sealed partial class FiloSession
                 askUserReply = user && MessageSource.Decode(Text(payload, "source")) is
                     { Kind: MessageSource.AskUserKind, AskUser.Count: > 0 },
                 clientId = user ? Text(payload, "filoClientId") : null,
-                part.Text, part.Activity, part.ErrorCode, compaction = compact,
+                part.Text, part.Activity, part.ErrorCode, compaction = compact, compactDetail,
                 generationStatus = i == parts.Count - 1 ? terminal : null,
                 retry = i == parts.Count - 1 ? retry : null,
                 attachmentNames = files?.Names,

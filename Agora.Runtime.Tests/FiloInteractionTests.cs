@@ -84,6 +84,22 @@ public sealed class FiloInteractionTests
         var compact = Assert.Single(Display(StoredMessageStatus.Stopped, retry, "compact_c"));
         Assert.Equal(JsonValueKind.Null, compact.GetProperty("generationStatus").ValueKind);
         Assert.Equal("stopped", compact.GetProperty("compaction").GetString());
+        Assert.Equal(JsonValueKind.Null, stopped.GetProperty("compactDetail").ValueKind);
+        foreach (var (status, state) in new[] {
+            (StoredMessageStatus.Sending, "running"), (StoredMessageStatus.Success, "completed"),
+            (StoredMessageStatus.Stopped, "stopped"), (StoredMessageStatus.Error, "failed") })
+        {
+            var marker = Assert.Single(Display(status, new {
+                text = "visible summary", statusDetail = "visible failure", error = "unused",
+                segments = new[] { shell }, responseOutputItems = "private",
+            }, "compact_abc"));
+            Assert.Equal(state, marker.GetProperty("compaction").GetString());
+            Assert.Equal("", marker.GetProperty("text").GetString());
+            Assert.Equal(state == "failed" ? "visible summary\n\nvisible failure" : "visible summary",
+                marker.GetProperty("compactDetail").GetString());
+            Assert.DoesNotContain("private", marker.GetRawText());
+            Assert.DoesNotContain("unused", marker.GetRawText());
+        }
     }
 
     [Theory]
