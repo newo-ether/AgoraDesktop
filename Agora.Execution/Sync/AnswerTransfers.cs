@@ -139,7 +139,8 @@ internal sealed class AnswerTransfers(SqliteConversationStore store, string home
         try
         {
             var owner = store.AnswerMediaBinding(pair, wire, grant);
-            if (active() != pair || owner == null || owner.Imported || store.ReadAnswer(owner) is not { } row ||
+            if (active() != pair || owner == null || owner.Imported ||
+                store.ReadChatMessage(owner.Conversation, owner.Local)?.Message is not { } row ||
                 !MarkdownMedia.OfferedOccurrence(row, home, slot, kind, out var historical)) return null;
             var path = historical ?? Read(owner.Local, slot, kind, false);
             if (path == null || !Safe(path) || new FileInfo(path).Length > Limit(kind)) return null;

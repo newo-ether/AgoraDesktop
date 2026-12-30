@@ -4,15 +4,6 @@ public sealed partial class SqliteConversationStore
 {
     public sealed record AnswerBinding(string Root, string Wire, string Local, string Conversation, bool Imported, bool UserVideo = false);
 
-    public StoredMessage? ReadAnswer(AnswerBinding owner)
-    {
-        lock (gate)
-        {
-            using var tx = connection.BeginTransaction(deferred: true);
-            return ReadMessage(tx, owner.Conversation, owner.Local);
-        }
-    }
-
     // Resolve the exact active message, never a peer-supplied path or an entire history snapshot.
     public AnswerBinding? AnswerMediaBinding(string pair, string message, string? root = null, bool userVideo = false)
     {

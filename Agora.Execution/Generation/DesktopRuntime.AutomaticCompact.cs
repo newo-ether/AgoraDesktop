@@ -34,14 +34,14 @@ public sealed partial class DesktopRuntime
 
     private async Task PrepareAfterToolsAsync(ExecutionContext context, OpenAiChatConfiguration configuration, AgentToolRegistry? tools)
     {
-        var session = Host.OpenConversation(context.Identity.ConversationId);
-        var graph = Store.ReadSnapshot(context.Identity.ConversationId) ?? throw new InvalidDataException("Tool graph is missing.");
-        var model = graph.Messages.Single(value => value.Id == context.ModelMessageId);
+        var id = context.Identity.ConversationId;
+        var session = Host.OpenConversation(id);
+        var source = Store.ReadChatMessage(id, context.ModelMessageId) ?? throw new InvalidDataException("Tool graph is missing.");
+        var model = source.Message ?? throw new InvalidOperationException("Tool model is missing.");
         PreparedGuidance? compact;
         try
         {
-            compact = await PrepareAutomaticCompactAsync(context.Identity.ConversationId, configuration,
-                model.Id, allowLiveRun: true).ConfigureAwait(false);
+            compact = await PrepareAutomaticCompactAsync(id, configuration, model.Id, allowLiveRun: true).ConfigureAwait(false);
         }
         catch
         {
@@ -51,9 +51,9 @@ public sealed partial class DesktopRuntime
         context.CancellationToken.ThrowIfCancellationRequested();
         await session.HandoffToolBoundaryAsync(context, compact, _ =>
         {
-            var current = Store.ReadSnapshot(context.Identity.ConversationId)!;
+            var current = Store.ReadSnapshot(id)!;
             var parent = SelectedMessages(current).Last();
-            return new DirectSendRequest(context.Identity.ConversationId, Agora.Storage.JsonObjectPayload.Empty, configuration.Model,
+            return new DirectSendRequest(id, Agora.Storage.JsonObjectPayload.Empty, configuration.Model,
                 parent.Id, parent.RunId, expectedSelections: current.MessageSelections, persistInput: false, touchConversation: false);
         }, next => generation.ExecuteAutomationAsync(next, configuration, tools)).ConfigureAwait(false);
     }

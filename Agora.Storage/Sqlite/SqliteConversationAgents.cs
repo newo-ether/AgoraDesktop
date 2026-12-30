@@ -24,12 +24,18 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public StoredConversation? ReadChatHeader(string id)
+    public StoredConversation? ReadChatHeader(string id) => ReadChatMessage(id, null)?.Chat;
+
+    // Outer null means the chat is absent or hidden. A visible chat can lack
+    // the requested row. Check both against the same SQLite read snapshot.
+    public (StoredConversation Chat, StoredMessage? Message)? ReadChatMessage(string id, string? messageId)
     {
         lock (gate)
         {
             using var tx = connection.BeginTransaction(deferred: true);
-            return ReadConversation(tx, id);
+            var chat = ReadConversation(tx, id);
+            if (chat == null) return null;
+            return (chat, messageId == null ? null : ReadMessage(tx, id, messageId));
         }
     }
 

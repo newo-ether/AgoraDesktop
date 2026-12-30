@@ -308,7 +308,7 @@ public sealed partial class ConversationRuntime
         }
         if (work.AutomaticCompact)
         {
-            var row = store.ReadSnapshot(ConversationId)?.Messages.SingleOrDefault(value => value.Id == work.CurrentModelId);
+            var row = store.ReadChatMessage(ConversationId, work.CurrentModelId)?.Message;
             if (!result.Persisted || result.Error is not null || result.Status != RunStatus.Completed || row?.Status != StoredMessageStatus.Success)
             { blockAutomaticGuidance = true; afterCompact = null; return; }
             skipGuidancePreparation = true;

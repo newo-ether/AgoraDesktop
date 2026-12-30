@@ -74,7 +74,7 @@ public sealed partial class DesktopRuntime
             // Recompact retains the ID but replaces the run. The exact row
             // selected by the caller must survive the wait for this mailbox.
             if (expected != null && expected.Id != messageId) throw new InvalidOperationException("Compact target changed.");
-            var target = expected ?? Store.ReadSnapshot(conversationId)?.Messages.SingleOrDefault(m => m.Id == messageId);
+            var target = expected ?? Store.ReadChatMessage(conversationId, messageId)?.Message;
             return target is not null && Store.DeleteCompact(conversationId, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }, token);
 }

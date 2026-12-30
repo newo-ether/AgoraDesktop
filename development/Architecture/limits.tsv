@@ -44,7 +44,7 @@
 857	lines Agora.Execution.ToolDetails
 804	lines Agora.Execution.ToolLabels
 1772	lines Agora.Execution.WebBrowserSession
-6330	lines Agora.Storage.SqliteConversationStore
+6327	lines Agora.Storage.SqliteConversationStore
 7063	lines AgoraDesktop.MainWindow
 1110	lines AgoraDesktop.MarkdownView
 58	methods Agora.Execution.ConversationRuntime
