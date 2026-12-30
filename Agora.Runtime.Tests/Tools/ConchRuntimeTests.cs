@@ -30,8 +30,7 @@ public sealed class ConchRuntimeTests
         // Provider sockets remain real; only the remote Conch transport is injected.
         using var providerHttp = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         var generation = new OpenAiChatGeneration(runtime.Store, new OpenAiChatClient(providerHttp));
-        var tools = (AgentToolRegistry)typeof(DesktopRuntime).GetMethod("Tools", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(runtime, ["c", new OpenAiChatConfiguration(provider.Endpoint, "model")])!;
+        var tools = runtime.BuildTools("c", new OpenAiChatConfiguration(provider.Endpoint, "model"), false);
         var run = await generation.SendAsync(runtime.Host.OpenConversation("c"), new DirectSendRequest("c", new Agora.Storage.JsonObjectPayload("{\"text\":\"remote question\"}"),
             "model", newConversation: new Agora.Storage.StoredConversation("c", "Synthetic", null, 1, 1), conversationModelId: "model"), new(provider.Endpoint, "model"), TestContext.Current.CancellationToken, tools);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken); deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -68,8 +67,7 @@ public sealed class ConchRuntimeTests
         try
         {
             var configuration = new OpenAiChatConfiguration(new Uri("http://127.0.0.1:1/"), "model");
-            var tools = (AgentToolRegistry)typeof(DesktopRuntime).GetMethod("Tools", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .Invoke(runtime, ["c", configuration])!;
+            var tools = runtime.BuildTools("c", configuration, false);
             var request = new DirectSendRequest("c", new Agora.Storage.JsonObjectPayload("{\"text\":\"remote\"}"), "model",
                 newConversation: new Agora.Storage.StoredConversation("c", "Synthetic", null, 1, 1), conversationModelId: "model");
             var run = await runtime.Host.OpenConversation("c").SendAsync(request, async context =>
@@ -95,8 +93,7 @@ public sealed class ConchRuntimeTests
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
         runtime.Settings.Update(root => { root["shellEnabled"] = true; root["shellConfirmEnabled"] = false; });
         runtime.SaveConch(new("s", "Synthetic Conch", new Uri("http://127.0.0.1:1/"), true), ConchFixture.Credential);
-        var tools = (AgentToolRegistry)typeof(DesktopRuntime).GetMethod("Tools", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(runtime, ["c", new OpenAiChatConfiguration(new Uri("http://127.0.0.1:1/"), "model")])!;
+        var tools = runtime.BuildTools("c", new OpenAiChatConfiguration(new Uri("http://127.0.0.1:1/"), "model"), false);
         var started = await tools.ExecuteAsync(new ProviderToolCall("call", "call", "shell_exec", JsonSerializer.Serialize(new {
             server = "Synthetic Conch", command = "synthetic command", workdir = "remote", timeout_ms = 1 }), JsonSerializer.SerializeToElement(new { })), TestContext.Current.CancellationToken);
         Assert.False(started.IsError);

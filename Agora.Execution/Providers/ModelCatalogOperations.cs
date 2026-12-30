@@ -19,6 +19,14 @@ internal sealed class ModelCatalogOperations : IModelSettings
         Sync = new(state, http);
     }
 
+    internal int? CompactInputCapacity(OpenAiChatConfiguration config)
+    {
+        if (config.CatalogProvider is null) return null;
+        var root = state.ReadRoot();
+        var current = ProviderCatalogJson.Read(root).FirstOrDefault(candidate => candidate.Name == config.CatalogProvider);
+        return current == null ? null : ModelCapacity.AvailableInput(root, current, config);
+    }
+
     public IModelSelection ReadSelection()
     {
         lock (state.Gate) return new ModelSelection(this, state.ReadRoot());

@@ -73,18 +73,3 @@ public sealed record DesktopProxySettings(bool Enabled = false, string Type = "h
         return true;
     }
 }
-
-public sealed partial class DesktopRuntime
-{
-    private ProxyConfiguration? proxyConfiguration;
-    public ProxyConfiguration NetworkProxy => LazyInitializer.EnsureInitialized(ref proxyConfiguration,
-        () => new ProxyConfiguration(Settings, providerState.Keys.Vault is ISystemProviderKeyVault));
-
-    public DesktopProxySettings ReadProxySettings() => NetworkProxy.ReadProxySettings();
-    public void ConfigureProxy(DesktopProxySettings proxy) => NetworkProxy.ConfigureProxy(proxy);
-    public string ReadProxyPassword(DesktopProxySettings proxy) => NetworkProxy.ReadProxyPassword(proxy);
-    public void SaveProxyPassword(DesktopProxySettings proxy, string password) => NetworkProxy.SaveProxyPassword(proxy, password);
-
-    internal HttpClient CreateNetworkClient(bool web = false, bool publicOnly = false) =>
-        new(new ProxyHttpHandler(NetworkProxy.Route, web, publicOnly)) { Timeout = Timeout.InfiniteTimeSpan };
-}

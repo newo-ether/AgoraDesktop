@@ -9,47 +9,44 @@ public sealed record FrozenComposerInput(string Owner, long TextRevision, string
     internal long? Epoch { get; init; }
 }
 
-public sealed partial class DesktopRuntime
+internal delegate Task<SendReceipt> ComposerAdmission(string id, JsonObjectPayload input, OpenAiChatConfiguration selected,
+    DraftConsumption consumption, CancellationToken token, VoiceAdmission? voice);
+
+// One owner retains staged files and the frozen draft through the mailbox handoff.
+internal sealed class ComposerCommands(SqliteConversationStore store, DesktopSettingsStore settings,
+    string root, Func<string, bool> asFile, Func<string, bool> canLink, Action<string> notify,
+    Func<bool> stopping, ComposerAdmission admit)
 {
-    public event Action<string>? ComposerDraftChanged;
+    internal ComposerImports Imports { get; } = new(store, settings, root,
+        (owner, type) => asFile(type) && canLink(owner), notify);
 
     public void ConfigureImagePreparer(Func<string, string, CancellationToken, Task<PreparedDraftImage>> prepare) =>
         Imports.Configure(prepare);
 
-    public ComposerDraft ReadComposerDraft(string owner) => Store.ReadComposerDraft(owner);
+    public ComposerDraft ReadComposerDraft(string owner) => store.ReadComposerDraft(owner);
     public void MoveComposerDraft(string source, string destination)
     {
-        Store.MoveComposerDraft(source, destination); NotifyDraft(source); NotifyDraft(destination);
+        store.MoveComposerDraft(source, destination); notify(source); notify(destination);
     }
     public ComposerDraft ChooseNewChatSync(string owner, string pair, long? epoch = null, CancellationToken token = default)
     {
-        var draft = Store.ChooseNewChatSync(owner, pair, epoch, token);
-        NotifyDraft(owner);
+        var draft = store.ChooseNewChatSync(owner, pair, epoch, token);
+        notify(owner);
         return draft;
     }
     public ComposerDraft WriteComposerText(string owner, string text)
     {
-        var draft = Store.UpdateComposerDraft(owner,current=>current with { Text=text }); NotifyDraft(owner); return draft;
+        var draft = store.UpdateComposerDraft(owner, current => current with { Text = text });
+        notify(owner);
+        return draft;
     }
     public ComposerDraft? TryWriteComposerText(string owner, string text, long epoch, string? initialPair = null,
         CancellationToken token = default)
     {
-        var draft = Store.TryWriteComposerText(owner, text, epoch, initialPair, token);
-        if (draft != null) NotifyDraft(owner);
+        var draft = store.TryWriteComposerText(owner, text, epoch, initialPair, token);
+        if (draft != null) notify(owner);
         return draft;
     }
-    private void NotifyDraft(string owner)
-    {
-        foreach (var observer in Delegate.EnumerateInvocationList(ComposerDraftChanged))
-        {
-            try { observer(owner); }
-            catch (Exception error)
-            {
-                System.Diagnostics.Trace.TraceWarning("Draft observer failed ({0})", error.GetType().Name);
-            }
-        }
-    }
-
     public Task AddComposerImagesAsync(string owner, IEnumerable<string> sources, CancellationToken token = default) =>
         Imports.AddFilesAsync(owner, sources, "image", token);
 
@@ -63,31 +60,31 @@ public sealed partial class DesktopRuntime
 
     public FrozenComposerInput FreezeComposerInput(string owner)
     {
-        long epoch = Store.CaptureDraftEpoch(owner);
+        long epoch = store.CaptureDraftEpoch(owner);
         var draft = ReadComposerDraft(owner);
-        if (epoch != Store.CaptureDraftEpoch(owner)) throw new InvalidOperationException("Composer owner changed.");
+        if (epoch != store.CaptureDraftEpoch(owner)) throw new InvalidOperationException("Composer owner changed.");
         return new(owner, draft.TextRevision, draft.Text, draft.Attachments, draft.SyncPair) { Epoch = epoch };
     }
-    public async Task<SendReceipt> SendComposerInputAsync(FrozenComposerInput frozen,string conversationId,OpenAiChatConfiguration configuration,
+    public async Task<SendReceipt> SendComposerInputAsync(FrozenComposerInput frozen, string conversationId, OpenAiChatConfiguration configuration,
         CancellationToken token = default, Action? submitting = null, VoiceTurnInput? voice = null)
     {
         token.ThrowIfCancellationRequested();
-        long epoch = Store.CaptureDraftEpoch(frozen.Owner);
+        long epoch = store.CaptureDraftEpoch(frozen.Owner);
         if (frozen.Epoch != null && frozen.Epoch != epoch) throw new InvalidOperationException("Composer owner changed.");
         var linked = frozen.Attachments.Where(item => item.AsFile).ToArray();
-        if (linked.Length != 0 && (configuration.ToolsDisabled || !CanLinkAttachments(conversationId)))
+        if (linked.Length != 0 && (configuration.ToolsDisabled || !canLink(conversationId)))
         {
             token.ThrowIfCancellationRequested();
             if (!Imports.ImagesConfigured && linked.Any(item => item.Type == "image"))
                 throw new InvalidOperationException("Image import is not configured.");
             var ids = linked.Select(item => item.Id).ToHashSet();
-            var fallback = Store.TryUpdateComposerDraft(frozen.Owner, epoch, draft =>
+            var fallback = store.TryUpdateComposerDraft(frozen.Owner, epoch, draft =>
             {
                 foreach (var item in linked)
                 {
                     if (!draft.Attachments.Any(item.SameVersion))
                         throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
-                    if (!SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(Paths.Root, "media")))
+                    if (!SqliteConversationStore.IsManagedAttachment(item.StagedPath, Path.Combine(root, "media")))
                         throw new InvalidOperationException("Attachment file unavailable.");
                 }
                 return draft with
@@ -99,7 +96,7 @@ public sealed partial class DesktopRuntime
             // Follow only the fallback that this send initiated.
             frozen = frozen with { Attachments = frozen.Attachments.Select(item => item.AsFile
                 ? fallback.Attachments.Single(value => value.Id == item.Id) : item).ToArray() };
-            NotifyDraft(frozen.Owner);
+            notify(frozen.Owner);
             foreach (var item in fallback.Attachments.Where(item => ids.Contains(item.Id) && item.State == "processing"))
                 Imports.Start(frozen.Owner, item, epoch);
         }
@@ -116,7 +113,7 @@ public sealed partial class DesktopRuntime
                 throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
             return prepared;
         }).ToArray();
-        var (images, metadata) = ComposerAttachments.Build(conversationId, configuration, ready, CanLinkAttachments, Paths.Root);
+        var (images, metadata) = ComposerAttachments.Build(conversationId, configuration, ready, canLink, root);
         if (voice is not null)
         {
             if (string.IsNullOrWhiteSpace(voice.Transcript) || !string.IsNullOrWhiteSpace(frozen.Text))
@@ -129,7 +126,7 @@ public sealed partial class DesktopRuntime
         if (voice?.Jpeg is { } jpeg)
         {
             token.ThrowIfCancellationRequested();
-            await admission!.StageFrameAsync(jpeg, Paths.Root, Store.ReleaseVoiceFrame, token).ConfigureAwait(false);
+            await admission!.StageFrameAsync(jpeg, root, store.ReleaseVoiceFrame, token).ConfigureAwait(false);
             metadata.Add(new JsonObject { ["type"] = "image", ["file_name"] = "voice-frame.jpg",
                 ["storage"] = "app_private", ["image_index"] = images.Count });
             images.Add(admission.FramePath);
@@ -144,9 +141,9 @@ public sealed partial class DesktopRuntime
                 ready.Select(item => item.Id).ToArray(), frozen.SyncPair)
                 { Epoch = epoch, Prepared = ready, Voice = voice != null };
             token.ThrowIfCancellationRequested();
-            if (Volatile.Read(ref exiting) != 0) throw new OperationCanceledException("Application is closing.");
+            if (stopping()) throw new OperationCanceledException("Application is closing.");
             submitting?.Invoke();
-            var receipt = await SendChatInputAsync(conversationId, input, configuration, consume, CancellationToken.None, admission)
+            var receipt = await admit(conversationId, input, configuration, consume, CancellationToken.None, admission)
                 .ConfigureAwait(false);
             if (receipt.Queued) handedOff = true;
             else if (receipt.Run is not null)
@@ -154,20 +151,20 @@ public sealed partial class DesktopRuntime
                 handedOff = await receipt.Run.Acceptance.ConfigureAwait(false);
                 if (!handedOff) await receipt.Run.Completion.ConfigureAwait(false);
             }
-            NotifyDraft(frozen.Owner);
+            notify(frozen.Owner);
             return receipt;
         }
         finally
         {
-            if (!handedOff && admission?.FramePath is { } path) Store.ReleaseVoiceFrame(path);
+            if (!handedOff && admission?.FramePath is { } path) store.ReleaseVoiceFrame(path);
         }
     }
 
     public async Task<PreparedDraftImage> PrepareDraftImageAsync(string source, string directory, CancellationToken token) =>
-        await ModelImagePolicy.From(Settings.Read().Element).PrepareDraftAsync(source, directory, token).ConfigureAwait(false);
+        await ModelImagePolicy.From(settings.Read().Element).PrepareDraftAsync(source, directory, token).ConfigureAwait(false);
 
     private ComposerAttachmentTarget AttachmentTarget(string owner, string id) =>
-        new(owner, Store.CaptureDraftEpoch(owner), id);
+        new(owner, store.CaptureDraftEpoch(owner), id);
 
     public void RetryComposerImage(string owner, string id) => Imports.Retry(AttachmentTarget(owner, id));
 
@@ -178,7 +175,4 @@ public sealed partial class DesktopRuntime
 
     public Task SelectComposerVideoFramesAsync(string owner, string id, int frameCount, long intervalMs, CancellationToken token = default) =>
         Imports.SelectVideoAsync(AttachmentTarget(owner, id), frameCount, intervalMs, token);
-
-    private bool CanLinkAttachments(string conversationId) =>
-        ShellEnabled && LocalShellEnabled && ChatSwitch(conversationId, "shellEnabled");
 }

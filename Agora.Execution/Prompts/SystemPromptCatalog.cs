@@ -4,6 +4,8 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
+public sealed record SystemPromptChoice(string Id, string Title, string Content);
+
 internal sealed class SystemPromptCatalog(DesktopSettingsStore store) : ISystemPromptCatalog
 {
     public IReadOnlyList<SystemPromptChoice> ReadSystemPrompts()

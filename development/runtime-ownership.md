@@ -85,6 +85,39 @@ the same effective values and validates requested changes. FiloChat performs
 conditional chat edits and first-turn admission with the installation lifetime
 and the original model identity. Both services are internal to execution.
 
+## Retire the remaining runtime declarations
+
+The public contract at `0a55c64` is the compatibility boundary. Keep the sealed
+type, implemented interfaces, optional arguments, events and constants. Use one
+declaration for composition, ordered shutdown and delegation. The constructor
+must finish the service graph before enabling the automation pump. Preserve
+the startup order of settings migration, instruction stores, shell and
+conversation storage, model bindings, automation recovery, backups and account
+registration. Remote listeners remain opt-in. No new implementation accepts
+a DesktopRuntime reference. Keep command handlers off the public façade.
+
+| Responsibility | New owner and contract | Invariant |
+| --- | --- | --- |
+| Selected path | ChatPath reads one durable graph | Preserve branch fallback, visible tool-only turns, missing selections and cycle errors. |
+| Instructions | PromptLibrary owns files, conflict checks, voice prompt and shared grants | Evaluate the call state after resolving the prompt. Freeze shared library content per prepared run. |
+| Request policy | GenerationProjection applies protocol overrides, context defaults and image and plan policy | The effective context budget and pricing use the same settings as the next send. |
+| Tool catalog | ChatToolCatalog combines feature offers and hosted tools | Preserve order, per-chat overrides, child and automation exclusions, live permission checks and the distinction between unavailable and disabled tools. |
+| Context | ContextPreparation prices retained input, prepares compaction and handles the tool boundary | Preserve threshold rounding, the exact branch, failure blocking and the final cancellation check before handoff. |
+| Message admission | ChatAdmission prepares new messages, drafts and child guidance | Re-resolve the current model for each drain. Keep the receipt, rating counter and validation order. |
+| Composer | ComposerCommands owns attachment preparation, draft snapshots and voice-frame cleanup | Resolve the same frozen revisions, recheck ownership and release an unaccepted frame. Never cancel a transferred send. |
+| Foreground tool lifetime | ShellToolSet registers cancellation for an accepted foreground job | Explicit Stop waits for the bounded stop request even after a poll expires. Application shutdown leaves the remote job running. |
+
+Keep the five-second synchronous stop barrier as long as the run drains
+cancellation callbacks. A fire-and-forget stop would report completion before
+the remote acknowledgement. No provider operation may execute under this
+callback. Keep account rotation and vault reads outside the publication gate.
+
+Before accepting the change compare semantic public signatures, event types,
+default arguments, constant values and string literals. Exercise failed and
+late admission, explicit Stop versus shutdown, context pricing, prompt changes,
+tool availability and composer cancellation. Reverse each change together
+with its constructor wiring and tests. There is no storage migration.
+
 ## Adding a capability
 
 Add the operation and its tests to the owner above. Inject its narrow dependency
@@ -111,7 +144,7 @@ $output = Join-Path $env:TEMP ("agora-runtime-" + [guid]::NewGuid())
 dotnet test Agora.Runtime.Tests -c Release --artifacts-path $output --filter FullyQualifiedName~RuntimeOwnershipTests
 ```
 
-RuntimeOwnershipTests exercises three failure boundaries.
+RuntimeOwnershipTests exercises four failure boundaries.
 
 1. A provider key changes twice during a delayed model request. Returning to the
    first key still retires the original request.
@@ -120,9 +153,14 @@ RuntimeOwnershipTests exercises three failure boundaries.
    ConchRuntimeTests. Failed stop and transfer aborts log only the exception type.
 3. A remote preview and another draft compete for one chat. Failed admission
    cannot remove the first patch. Cancellation preserves later local changes.
+4. The catalog retains the prior ordering and dispatch rechecks current
+   permissions even after a tool was listed for the current turn.
 
-The extraction from `1cbfc9e` reduced DesktopRuntime from 27 declarations and
-4,056 lines to 16 declarations and 1,410 lines. The 224 remaining methods
-include compatibility adapters. The existing public surface limits further
-reduction until consumers migrate to narrower interfaces. Compare against the
-current architecture gate for subsequent changes.
+The first extraction from `1cbfc9e` reduced DesktopRuntime from 27 declarations
+and 4,056 lines to 16 declarations and 1,410 lines. The second, from `0a55c64`,
+retires all handwritten partials. One composition root remains with public
+compatibility adapters. Migrate consumers to narrower interfaces before removing
+those entry points. Verification compared all 348 public surface entries with
+the previous build (including accessors and default values) and ran the full
+runtime suite. All 2,038 enabled checks passed, with six environment-specific
+checks skipped.

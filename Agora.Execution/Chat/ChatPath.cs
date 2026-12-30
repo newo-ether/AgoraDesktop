@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
-using static Agora.Execution.DesktopRuntime;
+using static Agora.Execution.DisplayMessages;
 
 namespace Agora.Execution;
 
@@ -17,7 +17,7 @@ public sealed class ChatPath
     private readonly Lazy<ILookup<(string?, StoredMessageRole), StoredMessage>> siblings;
     private readonly Lazy<Dictionary<string, int>> positions;
 
-    public ChatPath(DurableGraphSnapshot graph) : this(graph, SelectedMessages(graph)) { }
+    public ChatPath(DurableGraphSnapshot graph) : this(graph, SelectBranch(graph)) { }
 
     private ChatPath(DurableGraphSnapshot graph, IReadOnlyList<StoredMessage> selected)
     {
@@ -27,6 +27,58 @@ public sealed class ChatPath
         siblings = new(() => graph.Messages.ToLookup(message => (message.ParentId, message.Role)));
         positions = new(() => Visible.Select((row, index) => (row.Id, index))
             .ToDictionary(entry => entry.Id, entry => entry.index, StringComparer.Ordinal));
+    }
+
+    internal static IReadOnlyList<StoredMessage> SelectBranch(DurableGraphSnapshot graph)
+    {
+        var byId = new Dictionary<string, StoredMessage>(graph.Messages.Count, StringComparer.Ordinal);
+        var childrenByParent = new Dictionary<string, List<StoredMessage>>(graph.Messages.Count, StringComparer.Ordinal);
+        foreach (var row in graph.Messages)
+        {
+            byId[row.Id] = row;
+            string key = row.ParentId ?? "";
+            if (!childrenByParent.TryGetValue(key, out var siblings)) childrenByParent[key] = siblings = [];
+            siblings.Add(row);
+        }
+        var branchBearing = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in graph.Messages)
+        {
+            if (!IsVisibleMessage(row)) continue;
+            string? cursor = row.Id;
+            while (cursor is not null && branchBearing.Add(cursor))
+                cursor = byId.TryGetValue(cursor, out var current) ? current.ParentId : null;
+        }
+        var selectionsByParent = new Dictionary<string, BranchSelection>(StringComparer.Ordinal);
+        foreach (var selection in graph.MessageSelections)
+        {
+            string key = selection.ParentId ?? "";
+            if (!selectionsByParent.TryAdd(key, selection))
+                throw new InvalidOperationException("Sequence contains more than one matching element.");
+        }
+        var result = new List<StoredMessage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string parent = "";
+        while (true)
+        {
+            if (!childrenByParent.TryGetValue(parent, out var children) || children.Count == 0) break;
+            var candidates = children.Where(m => branchBearing.Contains(m.Id)).ToArray();
+            if (candidates.Length == 0) break;
+            selectionsByParent.TryGetValue(parent, out var selection);
+            StoredMessage child;
+            if (selection is null)
+                child = candidates.OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).First();
+            else
+            {
+                var matched = children.SingleOrDefault(m => m.Id == selection.ChildId)
+                    ?? throw new InvalidDataException("Selected message edge is missing.");
+                child = branchBearing.Contains(matched.Id) ? matched
+                    : candidates.OrderBy(m => m.Timestamp).ThenBy(m => m.Id, StringComparer.Ordinal).First();
+            }
+            if (!seen.Add(child.Id)) throw new InvalidDataException("Selected message path is cyclic.");
+            result.Add(child);
+            parent = child.Id;
+        }
+        return result.AsReadOnly();
     }
 
     // Version the selected graph, not the page a particular reader has loaded.
@@ -94,7 +146,7 @@ public sealed class ChatPath
             .OrderBy(row => row.Timestamp).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
 
     internal static StoredMessage? MessageActionAnchor(DurableGraphSnapshot graph, StoredMessage target) =>
-        MessageActionAnchor(SelectedMessages(graph).Where(IsVisibleMessage).ToArray(), target);
+        MessageActionAnchor(SelectBranch(graph).Where(IsVisibleMessage).ToArray(), target);
 
     internal static StoredMessage? MessageActionAnchor(IReadOnlyList<StoredMessage> selected, StoredMessage target, int index = 0)
     {
@@ -145,7 +197,7 @@ public sealed class ChatPath
     }
 
     private static bool IsRealUserRow(StoredMessage row) =>
-        row.Role == StoredMessageRole.User && DesktopRuntime.IsVisibleMessage(row) &&
+        row.Role == StoredMessageRole.User && IsVisibleMessage(row) &&
         !row.Id.StartsWith("compact_", StringComparison.Ordinal);
 
     // Compose deleteSettlementTargetMessageId: deleting one USER edit branch stays at that

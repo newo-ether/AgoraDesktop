@@ -76,27 +76,3 @@ public interface IAppearanceSettings
     DesktopAppearanceOptions ReadAppearanceOptions();
     bool TryConfigure(DesktopAppearanceOptions displayed, DesktopAppearanceOptions next);
 }
-
-public sealed partial class DesktopRuntime : IAppearanceSettings
-{
-    public static IReadOnlyList<string> AppearancePresets => DesktopAppearanceOptions.AppearancePresets;
-    public static IReadOnlyList<string> AppearanceStyles => DesktopAppearanceOptions.AppearanceStyles;
-    public DesktopAppearanceOptions ReadAppearanceOptions() => DesktopAppearanceOptions.Read(Settings.Read().Element);
-
-    internal event Action? AppearanceChanged;
-
-    public void ConfigureAppearance(DesktopAppearanceOptions value)
-    {
-        DesktopAppearanceOptions.Apply(Settings, null, value);
-        AppearanceChanged?.Invoke();
-    }
-
-    bool IAppearanceSettings.TryConfigure(DesktopAppearanceOptions displayed, DesktopAppearanceOptions next)
-    {
-        ArgumentNullException.ThrowIfNull(displayed);
-        if (displayed == next) return true;
-        if (!DesktopAppearanceOptions.Apply(Settings, displayed, next)) return false;
-        AppearanceChanged?.Invoke();
-        return true;
-    }
-}

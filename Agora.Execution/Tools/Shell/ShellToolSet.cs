@@ -9,8 +9,22 @@ namespace Agora.Execution;
 
 internal sealed class ShellToolSet(ShellToolAccess access, LocalShellJobs jobs,
     ShellConfirmationController confirmation, ShellTransfers transfers,
-    Action<ConchClient, string, CancellationToken> ownForeground)
+    Func<bool> stopping)
 {
+    // The run owns a foreground job beyond individual poll timeouts. Stop
+    // waits for cancellation callbacks, while application exit leaves the
+    // remote job intact. This synchronous callback is the run drain barrier.
+    private void OwnForegroundJob(ConchClient client, string jobId, CancellationToken token)
+    {
+        token.UnsafeRegister(_ =>
+        {
+            if (stopping()) return;
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try { client.PostAsync("/jobs/stop", new(JsonSerializer.Serialize(new { job_id = jobId })), stop.Token).GetAwaiter().GetResult(); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Remote stop outcome unknown ({0})", error.GetType().Name); }
+        }, null);
+    }
+
     internal AgentToolRegistry Definitions(string conversationId, bool automation)
     {
         var targets = access.Targets();
@@ -198,7 +212,7 @@ internal sealed class ShellToolSet(ShellToolAccess access, LocalShellJobs jobs,
             string jobId = started.Element.TryGetProperty("job_id", out var job) && job.ValueKind == JsonValueKind.String ? job.GetString()! :
                 throw new InvalidDataException("Conch job start did not return an identity; execution outcome is unknown.");
             if (background) return new(started.Json);
-            ownForeground(client, jobId, token);
+            OwnForegroundJob(client, jobId, token);
             return new((await WaitConchAsync(client, jobId, wait, token, progress).ConfigureAwait(false)).Json);
         }
         if (tool == "shell_job_wait") return new((await WaitConchAsync(client, payload["job_id"]!.GetValue<string>(), payload["timeout_ms"]!.GetValue<int>(), token, progress).ConfigureAwait(false)).Json);

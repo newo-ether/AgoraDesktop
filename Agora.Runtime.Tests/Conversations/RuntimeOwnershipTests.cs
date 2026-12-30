@@ -115,6 +115,37 @@ public sealed class RuntimeOwnershipTests
         Assert.Null(store.ReadChatHeader("draft"));
     }
 
+    [Fact]
+    public async Task CatalogAndDispatchRetainTheSameOrderingAndRecheckLivePermissions()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
+        runtime.Settings.Update(root =>
+        {
+            root["webSearchEnabled"] = true;
+            root["automationToolsEnabled"] = true;
+            root["subagentToolsEnabled"] = true;
+        });
+        var config = new OpenAiChatConfiguration(new Uri("https://example.invalid"), "model");
+        var catalog = runtime.ChatTools("c", config);
+        var offered = runtime.BuildTools("c", config, false);
+        Assert.Equal(["memory", "skills", "past_conversations", "web", "terminal", "image", "todo",
+            "subagent", "automation", "ask_user", "mcp"], catalog.Select(group => group.Id));
+        Assert.Equal(catalog.Where(group => group.Enabled).SelectMany(group => group.Tools).Select(tool => tool.Name),
+            offered.Entries.Select(tool => tool.Name));
+        var manual = catalog.Where(group => group.Id is "automation" or "subagent")
+            .SelectMany(group => group.Tools).Select(tool => tool.Name).ToHashSet();
+        Assert.Contains("agent_spawn", manual);
+        Assert.DoesNotContain(runtime.BuildTools("c", config, true).Entries, tool => manual.Contains(tool.Name));
+
+        await runtime.SetChatSwitchAsync("c", "webSearchEnabled", false);
+        var result = await offered.ExecuteAsync(new ProviderToolCall("call", "call", "web_search",
+            "{}", JsonSerializer.SerializeToElement(new { })), TestContext.Current.CancellationToken);
+        Assert.True(result.IsError);
+        Assert.Equal("Web Search is disabled.", result.Content);
+        Assert.DoesNotContain(runtime.BuildTools("c", config, false).Entries, tool => tool.Name == "web_search");
+        Assert.False(runtime.ChatTools("c", config).Single(group => group.Id == "web").Enabled);
+    }
+
     private sealed class PauseTransport(string path, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         internal TaskCompletionSource Arrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

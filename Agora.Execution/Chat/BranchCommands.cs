@@ -27,25 +27,40 @@ internal sealed record BranchDeletion(StoredMessage Target, IReadOnlyList<Branch
 // snapshots and replacements are validated inside the same idle mutation.
 public sealed class BranchCommands
 {
-    private readonly DesktopRuntime runtime;
-    internal BranchCommands(DesktopRuntime runtime) => this.runtime = runtime;
+    private readonly RuntimeHost host;
+    private readonly SqliteConversationStore store;
+    private readonly string root;
+    private readonly ChatAdmission admission;
+    private readonly Func<ConversationTreeDeletion> treeDeletion;
+    private readonly Func<string, bool> activeLoop;
+
+    internal BranchCommands(RuntimeHost host, SqliteConversationStore store, string root, ChatAdmission admission,
+        Func<ConversationTreeDeletion> treeDeletion, Func<string, bool> activeLoop)
+    {
+        this.host = host;
+        this.store = store;
+        this.root = root;
+        this.admission = admission;
+        this.treeDeletion = treeDeletion;
+        this.activeLoop = activeLoop;
+    }
 
     public Task<StoredConversation> ForkAsync(string conversationId, string? throughMessageId = null,
         CancellationToken token = default, string? expectedRevision = null) =>
-        runtime.Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
+        host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
         {
-            var source = runtime.Store.ReadSnapshot(conversationId) ?? throw new InvalidOperationException("Conversation is missing.");
+            var source = store.ReadSnapshot(conversationId) ?? throw new InvalidOperationException("Conversation is missing.");
             CheckRevision(source, expectedRevision);
             var fork = ConversationFork.Build(source, throughMessageId);
-            return runtime.Store.CreateForkGraphWithMedia(source, fork, Path.Combine(runtime.Paths.Root, "media"), token);
+            return store.CreateForkGraphWithMedia(source, fork, Path.Combine(root, "media"), token);
         }, token);
 
     public Task<bool> SelectAsync(string conversationId, StoredMessage expected, string siblingId,
         IReadOnlyList<BranchSelection> selections, CancellationToken token = default, string? expectedRevision = null) =>
-        runtime.Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
+        host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
         {
-            if (expectedRevision != null) CheckRevision(runtime.Store.ReadSnapshot(conversationId), expectedRevision);
-            return runtime.Store.SelectMessageBranch(conversationId, expected, siblingId, selections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            if (expectedRevision != null) CheckRevision(store.ReadSnapshot(conversationId), expectedRevision);
+            return store.SelectMessageBranch(conversationId, expected, siblingId, selections, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }, token);
 
     public async Task<bool> DeleteAsync(string conversationId, StoredMessage expected,
@@ -54,17 +69,17 @@ public sealed class BranchCommands
     {
         if (expected.ConversationId != conversationId)
             throw new InvalidOperationException("Deletion target belongs to another conversation.");
-        var session = runtime.Host.OpenConversation(conversationId);
+        var session = host.OpenConversation(conversationId);
         StoredConversation? root = null;
         var deletion = new BranchDeletion(expected, selections, confirmation);
         bool removed = await session.MutateIdleGraphAsync(() =>
         {
-            var graph = runtime.Store.ReadSnapshot(conversationId);
+            var graph = store.ReadSnapshot(conversationId);
             CheckRevision(graph, expectedRevision);
             if (confirmation != null && graph != null) confirmation.Verify(conversationId, graph.Messages, graph.Runs);
-            if (graph is null || !BranchDeletesConversation(graph, expected.Id)) return deletion.Commit(runtime.Store);
+            if (graph is null || !BranchDeletesConversation(graph, expected.Id)) return deletion.Commit(store);
             if (expectedRevision != null) throw new InvalidOperationException("A message action cannot delete a conversation.");
-            if (runtime.Automation.Loops.Any(loop => loop.ConversationId == conversationId && loop.Active))
+            if (activeLoop(conversationId))
                 throw new InvalidOperationException("Stop the conversation Loop before deleting this chat.");
             if (!graph.Messages.Contains(expected) || !graph.MessageSelections.ToHashSet().SetEquals(selections))
                 throw new InvalidOperationException("Deletion target changed.");
@@ -73,7 +88,7 @@ public sealed class BranchCommands
         }, token).ConfigureAwait(false);
         if (root is null) return removed;
         token.ThrowIfCancellationRequested();
-        await runtime.DeleteTreeAsync(root, deletion).ConfigureAwait(false);
+        await treeDeletion().DeleteTreeAsync(root, deletion).ConfigureAwait(false);
         return true;
     }
 
@@ -91,7 +106,7 @@ public sealed class BranchCommands
         OpenAiChatConfiguration configuration, CancellationToken token = default, string? expectedRevision = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var session = runtime.Host.OpenConversation(conversationId);
+        var session = host.OpenConversation(conversationId);
         return session.MutateIdleGraphAsync(() =>
         {
             var path = RequireActionTarget(conversationId, expected);
@@ -103,14 +118,14 @@ public sealed class BranchCommands
             var request = new DirectSendRequest(conversationId, new JsonObjectPayload(JsonSerializer.Serialize(new { text })),
                 configuration.Model, parent?.Id, parent?.RunId, conversationModelId: configuration.Model,
                 expectedSelections: graph.MessageSelections);
-            return session.StartGraphGeneration(runtime.PrepareBranchInput(request, configuration), token);
+            return session.StartGraphGeneration(admission.PrepareBranchInput(request, configuration), token);
         }, token);
     }
 
     internal Task<ExecutionRun?> RegenerateAsync(string conversationId, StoredMessage expected,
         OpenAiChatConfiguration configuration, CancellationToken token = default, string? expectedRevision = null)
     {
-        var session = runtime.Host.OpenConversation(conversationId);
+        var session = host.OpenConversation(conversationId);
         return session.MutateIdleGraphAsync(() =>
         {
             var path = RequireActionTarget(conversationId, expected);
@@ -128,13 +143,13 @@ public sealed class BranchCommands
             var parent = graph.Messages.Single(row => row.Id == parentId);
             var request = new DirectSendRequest(conversationId, JsonObjectPayload.Empty, configuration.Model, parent.Id, parent.RunId,
                 expectedSelections: graph.MessageSelections, persistInput: false);
-            return session.StartGraphGeneration(runtime.PrepareBranchInput(request, configuration), token);
+            return session.StartGraphGeneration(admission.PrepareBranchInput(request, configuration), token);
         }, token);
     }
 
     private ChatPath RequireActionTarget(string conversation, StoredMessage expected)
     {
-        var graph = runtime.Store.ReadSnapshot(conversation) ?? throw new InvalidOperationException("Conversation is missing.");
+        var graph = store.ReadSnapshot(conversation) ?? throw new InvalidOperationException("Conversation is missing.");
         var path = new ChatPath(graph);
         if (expected.ConversationId != conversation || graph.Messages.SingleOrDefault(row => row.Id == expected.Id) != expected ||
             !path.Selected.Any(row => row.Id == expected.Id) || graph.Runs.Any(run => run.IsLive))

@@ -1,3 +1,4 @@
+using Renci.SshNet;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
@@ -53,6 +54,19 @@ public sealed class ShellDeviceEdit
 
 public sealed class ShellDeviceCatalog
 {
+    // Capture the key at transport negotiation and reject the connection before authentication.
+    internal static async Task<string> ProbeSshFingerprintAsync(string host, int port, CancellationToken token)
+    {
+        using var ssh = new SshClient(host, port, "probe", "");
+        string? fingerprint = null;
+        ssh.HostKeyReceived += (_, e) => { fingerprint = "SHA256:" + e.FingerPrintSHA256; e.CanTrust = false; };
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(15));
+        try { await ssh.ConnectAsync(limit.Token).ConfigureAwait(false); }
+        catch (Exception) when (fingerprint is not null && !limit.IsCancellationRequested) { return fingerprint; }
+        throw new IOException("Could not capture the SSH host key.");
+    }
+
     private sealed class Device(ShellDeviceEntry entry, ServerRecord record, ConchClient? client = null, SshSession? session = null)
     {
         public ShellDeviceEntry Entry => entry;
