@@ -383,7 +383,12 @@ public partial class MainWindow : IToolSettingsHost, IVoiceSettingsHost, IArchiv
             DesktopSettingsPage.Row("SettingsImport", UiText.Get("Import Data"), UiText.Get("Restore from a previous .agora export file."), ImportIcon, async () => await Archives.ImportArchivePickerAsync(page)),
             DesktopSettingsPage.Row("SettingsExport", UiText.Get("Export Data"), UiText.Get("Save conversations, memories, prompts, and settings to a file."), ExportIcon, async () => await Archives.ExportArchivePickerAsync(page)),
             DesktopSettingsPage.Row("SettingsStorage", UiText.Get("Storage"), UiText.Get("See what uses space and clean up conversations"),
-                ContentIcon, () => OpenStorageSettings(page))));
+                ContentIcon, async () =>
+                {
+                    if (_settingsDestination != "data" || _archiveActivity.Busy || !((ISettingsSurface)this).IsCurrent(page)) return;
+                    var storage = new StorageSettings(_runtime.Paths.Root, _presentation.ReadFootprints, this, _archiveActivity, Archives);
+                    await storage.OpenAsync();
+                })));
         body.Children.Add(DesktopSettingsPage.Group("Third-Party Import",
             DesktopSettingsPage.Row("SettingsImportChatGPT", UiText.Get("Import from ChatGPT"), UiText.Get("Import conversations from a ChatGPT export .zip file."),
                 ImportIcon, async () => await Archives.PickExternalHistoryAsync(page, false)),

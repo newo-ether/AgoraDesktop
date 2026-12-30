@@ -36,7 +36,7 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
     internal PeerSyncService? Service { get; private set; }
     internal PeerSettingsPresentation? View { get; private set; }
     internal PeerSettingsActions Actions { get; } = new();
-    internal NewChatPolicy Policy => runtime.Store.NewChatSync;
+    internal NewChatPolicy Policy => runtime.RemoteServices.NewChatPolicy;
     private string? addressDraft;
     private Task? restoration;
     private Task? closing;
@@ -46,8 +46,7 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
         if (host.Closing) return;
         try
         {
-            var directory = Path.Combine(runtime.Paths.Root, "peer-sync");
-            var service = await Task.Run(() => new PeerSyncService(runtime.Store, directory, runtime));
+            var service = await Task.Run(runtime.RemoteServices.CreatePeerService);
             if (host.Closing || Actions.Closing)
             {
                 await service.DisposeAsync();

@@ -25,6 +25,12 @@ public sealed class DesktopRemoteServices
     internal CancellationToken Stopping { get; }
     internal bool IsClosing => Stopping.IsCancellationRequested;
 
+    public Agora.Storage.NewChatPolicy NewChatPolicy => runtime.Store.NewChatSync;
+
+    // The window owns the resulting service and drains it on close.
+    public Sync.PeerSyncService CreatePeerService() =>
+        new(runtime.Store, Path.Combine(runtime.Paths.Root, "peer-sync"), runtime);
+
     public WebUiService WebUi
     {
         get

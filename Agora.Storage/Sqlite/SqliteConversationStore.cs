@@ -230,6 +230,11 @@ public sealed partial class SqliteConversationStore : IDisposable
             throw new InvalidDataException("Agora storage schema does not match its version.");
     }
 
+    public IReadOnlyList<ConversationFootprint> ReadFootprints() => ReadFootprints(out _, CancellationToken.None);
+
+    public IReadOnlyList<ConversationFootprint> ReadFootprints(out long mediaBytes, CancellationToken token) =>
+        new ConversationFootprintReader(connection.DataSource, MediaDirectory).Read(out mediaBytes, token);
+
     public DurableGraphSnapshot? ReadSnapshot(string conversationId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);

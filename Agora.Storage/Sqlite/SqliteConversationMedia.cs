@@ -1,3 +1,4 @@
+using static Agora.Storage.ConversationMediaReferences;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -75,77 +76,6 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    private static void AddPath(HashSet<string> paths, string? path)
-    {
-        if (path is not null && Path.IsPathFullyQualified(path))
-            paths.Add(path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar));
-    }
-
-    private static void AddToolImage(HashSet<string> paths, string? source, bool preview)
-    {
-        AddPath(paths, source);
-        // Generated previews have an app-owned twin with the same generated name.
-        if (preview && Path.GetDirectoryName(source) is { } folder && Path.GetFileName(folder) == "tool-media"
-            && Guid.TryParseExact(Path.GetFileNameWithoutExtension(source), "N", out _)
-            && Path.GetDirectoryName(folder) is { } root)
-            AddPath(paths, Path.Combine(root, "generated", Path.GetFileName(source)!));
-    }
-
-    private static void ReadMessageMedia(JsonElement payload, HashSet<string> paths, string scope = "row")
-    {
-        // Only typed attachment fields establish ownership. Arbitrary tool arguments,
-        // user text and remote URLs must never become deletion candidates.
-        static void Visit(JsonElement node, HashSet<string> paths, string scope)
-        {
-            if (node.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in node.EnumerateArray()) Visit(item, paths, scope);
-                return;
-            }
-            if (node.ValueKind != JsonValueKind.Object) return;
-            foreach (var field in node.EnumerateObject())
-            {
-                var value = field.Value;
-                switch (scope, field.Name)
-                {
-                    case ("row", "images") or ("draftAttachments", "processedFrames" or "preRenderedPaths")
-                        when value.ValueKind == JsonValueKind.Array:
-                        foreach (var image in value.EnumerateArray())
-                            if (image.ValueKind == JsonValueKind.String) AddPath(paths, image.GetString());
-                        break;
-                    case ("segments" or "toolCallJson", "toolImages") when value.ValueKind == JsonValueKind.Array:
-                        foreach (var image in value.EnumerateArray())
-                        {
-                            if (image.ValueKind != JsonValueKind.Object || !image.TryGetProperty("path", out var path)
-                                || path.ValueKind != JsonValueKind.String) continue;
-                            AddToolImage(paths, path.GetString(), image.TryGetProperty("previewOnly", out var preview)
-                                && preview.ValueKind == JsonValueKind.True);
-                        }
-                        break;
-                    case ("items", "originalUri") or ("imageArtifacts", "path") or ("draftAttachments", "localPath" or "uri")
-                        when value.ValueKind == JsonValueKind.String:
-                        AddPath(paths, value.GetString());
-                        break;
-                    case ("row", "attachmentMeta" or "toolCallJson" or "draftAttachments")
-                        when value.ValueKind == JsonValueKind.String:
-                        try
-                        {
-                            using var embedded = JsonDocument.Parse(value.GetString()!);
-                            Visit(embedded.RootElement, paths, field.Name);
-                        }
-                        catch (JsonException) { /* Legacy text without structured attachment references. */ }
-                        break;
-                    case ("row", "segments" or "attachmentMeta" or "draftAttachments" or "toolCallJson"):
-                    case ("attachmentMeta", "items"):
-                    case ("items", "imageArtifacts"):
-                        Visit(value, paths, field.Name);
-                        break;
-                }
-            }
-        }
-        Visit(payload, paths, scope);
-    }
-
     private static void ReadDraftMedia(ComposerDraft draft, HashSet<string> paths)
     {
         foreach (var item in draft.Attachments)
@@ -220,7 +150,7 @@ public sealed partial class SqliteConversationStore
                 }
             foreach (var queue in queuedMedia.Values) retained.UnionWith(queue);
             var root = MediaDirectory;
-            var files = MediaSizes(CancellationToken.None);
+            var files = MediaSizes(root, CancellationToken.None);
             candidates.IntersectWith(files.Keys);
             foreach (string source in activeImports)
             {

@@ -1,3 +1,4 @@
+using static Agora.Storage.ConversationMediaReferences;
 using System.Text;
 using System.Text.Json;
 
@@ -9,30 +10,12 @@ public sealed record ConversationFootprint(StoredConversation Chat, long Message
     public long Bytes => Text + Tools + Metadata + Attachments + Embeddings;
 }
 
-public sealed partial class SqliteConversationStore
+internal sealed class ConversationFootprintReader(string databasePath, string mediaDirectory)
 {
-    // Only files in the managed media directory are eligible. A message cannot trigger a
-    // filesystem lookup of an imported path, network share or external file.
-    private Dictionary<string, long> MediaSizes(CancellationToken token)
-    {
-        var root = new DirectoryInfo(MediaDirectory);
-        var result = new Dictionary<string, long>(MediaComparer);
-        if (!root.Exists || root.Attributes.HasFlag(FileAttributes.ReparsePoint)) return result;
-        foreach (var file in root.EnumerateFiles("*", new EnumerationOptions
-        {
-            RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint
-        }))
-        {
-            token.ThrowIfCancellationRequested();
-            if (file.Exists) result[file.FullName] = file.Length;
-        }
-        return result;
-    }
-
     private sealed class MessageSize
     {
         internal long Count, Bytes, Text, Tools, Embeddings;
-        internal HashSet<string> Files { get; } = new(MediaComparer);
+        internal HashSet<string> Files { get; } = new(HostFileSystem.Comparer);
 
         private static long ReadSize(ref Utf8JsonReader reader)
         {
@@ -138,19 +121,17 @@ public sealed partial class SqliteConversationStore
         }
     }
 
-    public IReadOnlyList<ConversationFootprint> ReadFootprints() => ReadFootprints(out _, CancellationToken.None);
-
     // Stream each message exactly once from the same snapshot as its conversation.
     // No SQLite json_tree joins or per-file reads of paths from imported content.
-    public IReadOnlyList<ConversationFootprint> ReadFootprints(out long mediaBytes, CancellationToken token)
+    internal IReadOnlyList<ConversationFootprint> Read(out long mediaBytes, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         {
-            DataSource = connection.DataSource, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false
+            DataSource = databasePath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false
         }.ToString());
         db.Open();
-        var media = MediaSizes(token);
+        var media = MediaSizes(mediaDirectory, token);
         mediaBytes = media.Values.Sum();
         var sizes = new Dictionary<string, MessageSize>(StringComparer.Ordinal);
         using var snapshot = db.BeginTransaction(deferred: true);
@@ -178,14 +159,14 @@ public sealed partial class SqliteConversationStore
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
-            var chat = new StoredConversation(reader.GetString(0), reader.GetString(1), Text(reader, 2),
+            var chat = new StoredConversation(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
                 reader.GetInt64(3), reader.GetInt64(4), reader.GetBoolean(5), new JsonObjectPayload(reader.GetString(6)));
             var entry = sizes.GetValueOrDefault(chat.Id) ?? new MessageSize();
             entries.Add(new(chat, entry.Count, entry.Text, entry.Tools,
                 Math.Max(0, reader.GetInt64(7) + entry.Bytes - entry.Text - entry.Tools - entry.Embeddings), Embeddings: entry.Embeddings));
         }
-        var families = entries.ToLookup(x => AgentParent(x.Chat) ?? x.Chat.Id);
-        return entries.Where(x => AgentParent(x.Chat) is null).Select(root =>
+        var families = entries.ToLookup(x => SqliteConversationStore.AgentParent(x.Chat) ?? x.Chat.Id);
+        return entries.Where(x => SqliteConversationStore.AgentParent(x.Chat) is null).Select(root =>
         {
             token.ThrowIfCancellationRequested();
             var family = families[root.Chat.Id];

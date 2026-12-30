@@ -193,6 +193,9 @@ public sealed class ChatPresentation : IDisposable
         }).ConfigureAwait(false);
     }
 
+    public IReadOnlyList<ConversationFootprint> ReadFootprints(out long mediaBytes, CancellationToken token) =>
+        runtime.Store.ReadFootprints(out mediaBytes, token);
+
     public async Task<BranchRemovalConfirmation> ConfirmRemovalAsync(DurableGraphSnapshot displayed, bool shared)
     {
         if (!shared) return new(displayed, null, null);

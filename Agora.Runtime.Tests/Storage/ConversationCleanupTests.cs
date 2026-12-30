@@ -114,9 +114,15 @@ public sealed class ConversationCleanupTests
         var rows = runtime.Store.ReadFootprints(out long total, Token);
         Assert.Equal(302, Assert.Single(rows, row => row.Chat.Id == chat.Id).Attachments);
         Assert.Equal(313, total);
+        using var presentation = new ChatPresentation(runtime, () => { }, () => { }, _ => { });
+        var report = presentation.ReadFootprints(out long scanned, Token);
+        Assert.Equal(total, scanned);
+        Assert.Equal(rows.Select(row => (row.Chat.Id, row.Messages, row.Bytes)),
+            report.Select(row => (row.Chat.Id, row.Messages, row.Bytes)));
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
         Assert.Throws<OperationCanceledException>(() => runtime.Store.ReadFootprints(out _, cancel.Token));
+        Assert.Throws<OperationCanceledException>(() => presentation.ReadFootprints(out _, cancel.Token));
         await runtime.DeleteConversationTreeAsync(chat);
         foreach (string path in new[] { image, tool, video }) Assert.False(File.Exists(path), path);
         foreach (string path in new[] { unused, external, draft, shared, queued }) Assert.True(File.Exists(path), path);

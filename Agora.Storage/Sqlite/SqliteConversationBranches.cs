@@ -1,3 +1,4 @@
+using static Agora.Storage.ConversationMediaReferences;
 using Agora.Runtime;
 using Microsoft.Data.Sqlite;
 
