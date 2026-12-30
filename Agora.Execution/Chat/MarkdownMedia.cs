@@ -14,28 +14,14 @@ using Markdig.Syntax.Inlines;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
-{
-    public MarkdownMedia MarkdownMedia { get; }
-
-    // The normal tool reader also accepts local paths. Markdown may only read a
-    // named, enabled Conch target after the conversation's shell gate succeeds.
-    internal async Task<byte[]> ReadConchPictureAsync(string id, string server, string path, CancellationToken token)
-    {
-        var target = SelectTarget(Targets(), server, true);
-        if (target.Client is null) throw new InvalidDataException();
-        CheckShellTarget(id, target, token);
-        var bytes = await LoadShellImageAsync(target, path, token).ConfigureAwait(false);
-        CheckShellTarget(id, target, token);
-        return bytes;
-    }
-}
-
 // A durable display-only sidecar shared by the native renderer and the authenticated WebUI.
 // Individual reads outlive virtualized rows and re-parses, but never the runtime.
 public sealed class MarkdownMedia : IAsyncDisposable
 {
-    private readonly DesktopRuntime runtime;
+    private readonly string dataRoot;
+    private readonly SqliteConversationStore store;
+    private readonly Func<bool> inlineDollar;
+    private readonly Func<string, string, string, CancellationToken, Task<byte[]>> readConchPicture;
     private readonly HttpClient network;
     private readonly SemaphoreSlim permits = new(4);
     private readonly CancellationTokenSource lifetime = new();
@@ -46,9 +32,17 @@ public sealed class MarkdownMedia : IAsyncDisposable
     private readonly ConditionalWeakTable<string, Lazy<Occurrence[]>> normal = new(), dollar = new();
     private sealed record Occurrence(int Start, Target Image, string Link);
 
-    internal MarkdownMedia(DesktopRuntime runtime, HttpMessageHandler? handler = null)
+    internal MarkdownMedia WithTransport(HttpMessageHandler handler) =>
+        new(dataRoot, store, inlineDollar, readConchPicture, handler);
+
+    internal MarkdownMedia(string dataRoot, SqliteConversationStore store, Func<bool> inlineDollar,
+        Func<string, string, string, CancellationToken, Task<byte[]>> readConchPicture,
+        HttpMessageHandler? handler = null)
     {
-        this.runtime = runtime;
+        this.dataRoot = dataRoot;
+        this.store = store;
+        this.inlineDollar = inlineDollar;
+        this.readConchPicture = readConchPicture;
         network = new HttpClient(handler ?? new SocketsHttpHandler
         {
             UseCookies = false, UseProxy = false, AllowAutoRedirect = false,
@@ -72,14 +66,14 @@ public sealed class MarkdownMedia : IAsyncDisposable
                 if (lifetime.IsCancellationRequested) return null;
                 if (source == null)
                 {
-                    if (runtime.Store.ReadSnapshot(conversationId) is not { } graph) return null;
+                    if (store.ReadSnapshot(conversationId) is not { } graph) return null;
                     branch = DesktopRuntime.SelectedMessages(graph).ToArray();
                     var row = branch.FirstOrDefault(r => r.Id == messageId);
                     if (row?.Role != StoredMessageRole.Model || !DesktopRuntime.IsVisibleMessage(row)) return null;
                     source = Document(DesktopRuntime.ResolveDisplayMessage(graph, row), document);
                 }
                 if (source == null || start > source.Length) return null;
-                bool parseDollar = runtime.ReadAppearanceOptions().ParseInlineDollarMath;
+                bool parseDollar = inlineDollar();
                 var occurrences = (parseDollar ? dollar : normal).GetValue(source,
                     value => new Lazy<Occurrence[]>(() => ParseImages(value, parseDollar))).Value;
                 int first = Array.FindIndex(occurrences, item => item.Start >= start);
@@ -101,7 +95,7 @@ public sealed class MarkdownMedia : IAsyncDisposable
                         current = Task.Run(async () =>
                         {
                             var files = document == "answer" ? Transfers : null;
-                            if (files != null && !File.Exists(Path.Combine(runtime.Paths.Root, "markdown-media", key + ".json")) &&
+                            if (files != null && !File.Exists(Path.Combine(dataRoot, "markdown-media", key + ".json")) &&
                                 await files.Pull(messageId, destination, 1, index, lifetime.Token) is { } received)
                                 return received;
                             var path = await ResolveAsync(key, conversationId, messageId, image, branch, lifetime.Token);
@@ -212,7 +206,7 @@ public sealed class MarkdownMedia : IAsyncDisposable
             await permits.WaitAsync(lifetimeToken).ConfigureAwait(false);
             try
             {
-                string root = Path.Combine(runtime.Paths.Root, "markdown-media");
+                string root = Path.Combine(dataRoot, "markdown-media");
                 Directory.CreateDirectory(root);
                 if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return null;
                 string receipt = Path.Combine(root, key + ".json");
@@ -293,13 +287,13 @@ public sealed class MarkdownMedia : IAsyncDisposable
     {
         if (branch == null)
         {
-            if (runtime.Store.ReadSnapshot(conversationId) is not { } graph) return null;
+            if (store.ReadSnapshot(conversationId) is not { } graph) return null;
             branch = DesktopRuntime.SelectedMessages(graph).ToArray();
         }
         int index = Array.FindIndex(branch, row => row.Id == messageId && row.ConversationId == conversationId);
         if (index < 0) return null;
         var visible = branch.Take(index + 1).Where(row => row.ConversationId == conversationId);
-        if (FindCopy(runtime.Paths.Root, image, visible) is { } copy)
+        if (FindCopy(dataRoot, image, visible) is { } copy)
         {
             await using var stream = new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
             if (stream.Length is <= 0 or > MaxBytes) return null;
@@ -309,7 +303,7 @@ public sealed class MarkdownMedia : IAsyncDisposable
         }
         if (image.Server == "LOCAL SANDBOX" ||
             image.Server.Equals(LocalShellTools.ServerName, StringComparison.OrdinalIgnoreCase)) return null;
-        return await runtime.ReadConchPictureAsync(conversationId, image.Server, image.Path, token).ConfigureAwait(false);
+        return await readConchPicture(conversationId, image.Server, image.Path, token).ConfigureAwait(false);
     }
 
     private async Task<byte[]?> DownloadAsync(string address, CancellationToken token)
@@ -547,7 +541,7 @@ public sealed class MarkdownMedia : IAsyncDisposable
         {
             return await Task.Run(async () =>
             {
-                if (AttachedVideo(runtime.Paths.Root, link, branch) is { } local)
+                if (AttachedVideo(dataRoot, link, branch) is { } local)
                 {
                     Transfers?.Publish(message, link, AnswerTransfers.Video, 0, local.Video);
                     if (local.Poster != null) Transfers?.Publish(message, link, AnswerTransfers.Poster, 0, local.Poster);
@@ -565,7 +559,7 @@ public sealed class MarkdownMedia : IAsyncDisposable
         CancellationToken token, string? preview = null)
     {
         if (preview is not (null or "poster" or "local") || (preview != null && !videoOnly)) return null;
-        var graph = runtime.Store.ReadSnapshot(conversation);
+        var graph = store.ReadSnapshot(conversation);
         if (graph == null) return null;
         var path = DesktopRuntime.SelectedMessages(graph).ToArray();
         int pos = Array.FindIndex(path, row => row.Id == id);
@@ -581,9 +575,9 @@ public sealed class MarkdownMedia : IAsyncDisposable
         if (!match) return null;
         if (IsVideo(link))
         {
-            if (preview == "local") return AttachedVideo(runtime.Paths.Root, link, path[..(pos + 1)])?.Video;
+            if (preview == "local") return AttachedVideo(dataRoot, link, path[..(pos + 1)])?.Video;
             return await LoadVideoAsync(id, link, preview == "poster", path[..(pos + 1)], token);
         }
-        return videoOnly ? null : ManagedCopy(runtime.Paths.Root, link, path[..(pos + 1)]);
+        return videoOnly ? null : ManagedCopy(dataRoot, link, path[..(pos + 1)]);
     }
 }

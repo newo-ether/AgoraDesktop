@@ -131,7 +131,7 @@ public sealed class FiloUploadTests
             if (busy)
             {
                 using var session = CancellationTokenSource.CreateLinkedTokenSource(token);
-                first = (await runtime.SendRemoteAsync("x", "x1", "a", model, false, session.Token)).Run!;
+                first = (await runtime.Filo.SendAsync(new("x", "x1", "a", model, false), session.Token)).Run!;
                 await session.CancelAsync();
                 await server.NextRequestAsync(token);
                 Assert.False(first.Completion.IsCompleted);
@@ -147,7 +147,7 @@ public sealed class FiloUploadTests
             Task<SendReceipt> stale;
             using (var installation = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                stale = runtime.SendRemoteAsync("x", "x2", "b", model, busy, installation.Token);
+                stale = runtime.Filo.SendAsync(new("x", "x2", "b", model, busy), installation.Token);
                 Assert.False(stale.IsCompleted);
                 if (closeServices) await runtime.RemoteServices.CloseAsync().WaitAsync(token);
                 else await installation.CancelAsync();
@@ -163,7 +163,7 @@ public sealed class FiloUploadTests
             {
                 // Retirement after the queue receipt cannot revoke accepted input.
                 using var later = CancellationTokenSource.CreateLinkedTokenSource(token);
-                var accepted = await runtime.SendRemoteAsync("x", "x2", "b", model, true, later.Token);
+                var accepted = await runtime.Filo.SendAsync(new("x", "x2", "b", model, true), later.Token);
                 await later.CancelAsync();
                 Assert.Equal(accepted.QueueId, Assert.Single(await mailbox.ReadQueueAsync()).Id);
                 Assert.True(await mailbox.RemoveQueuedAsync(accepted.QueueId!));

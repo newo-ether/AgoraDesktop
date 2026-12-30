@@ -14,6 +14,9 @@ public sealed record DesktopModelReference(string Provider, string Model)
 {
     public string Prefixed => Provider + ":" + Model;
 
+    internal static DesktopModelReference FromConfiguration(OpenAiChatConfiguration config) =>
+        new(config.CatalogProvider ?? "", config.ApiModel);
+
     public static bool TryParse(string value, out DesktopModelReference reference)
     {
         int separator = value.IndexOf(':');
@@ -174,83 +177,5 @@ public static class DesktopModelSync
                 return new(ids, null) { Capacities = capacities.Count == 0 ? null : capacities };
             }
         }
-    }
-}
-
-public sealed partial class DesktopRuntime
-{
-    /// <summary>Models the user enabled, in provider order; drives the default-model picker.</summary>
-    public IReadOnlyList<DesktopModelReference> ReadEnabledModels() => ModelCatalogView.ReadEnabled(ProviderRoot());
-
-    public void SetEnabledModels(IReadOnlyList<DesktopModelReference> references)
-    {
-        var selected = references.ToArray();
-        var enabled = selected.Select(r => r.Prefixed).Distinct(StringComparer.Ordinal).ToArray();
-        var verify = CaptureCatalogOwners(selected.Concat(ReadEnabledModels()).Select(r => r.Provider));
-        providerKeys.ReadPublished(Settings, root =>
-        {
-            var array = new JsonArray();
-            foreach (var text in enabled) array.Add(text);
-            root["enabledModels"] = array;
-            if (Text(root, "activeProvider") is { } name && Text(root, "activeModel") is { } model
-                && !Enabled(root, new(name, model))) ModelCatalogEdit.ClearSelection(root);
-            return (root, refresh: PrepareBindings(root));
-        }, (expected, edit) =>
-        {
-            verify();
-            return PublishCatalog(expected, edit.root, edit.refresh);
-        });
-    }
-
-    /// <summary>Per-provider model lists captured by "Sync from All Providers". Desktop-only: the
-    /// portable archive never carries fetchedModels, so it stays out of phone round trips.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> ReadFetchedModels() => ModelCatalogView.ReadFetched(ProviderRoot());
-
-    public void SetFetchedModels(string provider, IReadOnlyList<string> models) =>
-        TrySetFetchedModels(provider, models, null);
-
-    private bool TrySetFetchedModels(string provider, IReadOnlyList<string> models,
-        IReadOnlyDictionary<string, ModelCapacity>? capacities, bool checkKey = false,
-        Func<JsonObject, string?, bool>? stillCurrent = null)
-    {
-        var verify = stillCurrent == null ? CaptureCatalogOwners([provider]) : null;
-        bool committed = false;
-        var fetched = models.Distinct(StringComparer.Ordinal).ToArray();
-        providerKeys.ReadPublished(Settings, root =>
-        {
-            if (root["fetchedModels"] is not JsonObject map) root["fetchedModels"] = map = new JsonObject();
-            if (fetched.Length == 0) map.Remove(provider);
-            else
-            {
-                var array = new JsonArray();
-                foreach (var model in fetched) array.Add(model);
-                map[provider] = array;
-            }
-            (root["fetchedModelLimits"] as JsonObject)?.Remove(provider);
-            if (Providers(root).FirstOrDefault(p => p.Name == provider) is { } current)
-            {
-                if (capacities != null)
-                {
-                    if (root["fetchedModelLimits"] is not JsonObject limits)
-                        root["fetchedModelLimits"] = limits = new JsonObject();
-                    limits[provider] = new JsonObject
-                    {
-                        ["source"] = ModelCapacity.Source(current),
-                        ["models"] = System.Text.Json.JsonSerializer.SerializeToNode(capacities)
-                    };
-                }
-                PruneModels(root, current);
-            }
-            var catalog = Catalog(root);
-            string? key = checkKey ? catalog.ReadKey(provider) : null;
-            return (root, key, refresh: PrepareBindings(root, catalog));
-        }, (expected, edit) =>
-        {
-            verify?.Invoke();
-            if (stillCurrent != null && !stillCurrent(edit.root, edit.key)) return true;
-            committed = PublishCatalog(expected, edit.root, edit.refresh, provider);
-            return committed;
-        });
-        return committed;
     }
 }

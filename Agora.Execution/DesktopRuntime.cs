@@ -14,6 +14,14 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
     public SqliteConversationStore Store { get; }
     public RuntimeHost Host { get; }
     public DesktopRemoteServices RemoteServices { get; }
+    public Sync.PeerSyncService? BrowserSync
+    {
+        get => RemoteServices.BrowserSync;
+        set => RemoteServices.BrowserSync = value;
+    }
+
+    public void PublishWebUiTheme(string css) => RemoteServices.PublishWebUiTheme(css);
+
     public BranchCommands Branches { get; }
     internal CompactCommands Compaction { get; }
     public ComposerTextWriter DraftWriter { get; }
@@ -21,7 +29,9 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
     public McpRegistry Mcp { get; }
     public LocalShellJobs ShellJobs { get; }
     public ShellConfirmationController ShellConfirmation { get; }
-    public bool ShellEnabled => ReadSwitch("shellEnabled", true);
+    public MarkdownMedia MarkdownMedia { get; }
+
+    public bool ShellEnabled => controls.ShellEnabled;
     public bool ShellConfirmEnabled => ReadSwitch("shellConfirmEnabled", true);
     public bool NotifyReplies => ReadSwitch(NotificationPreferences.Replies, NotificationPreferences.EnabledByDefault);
     public bool NotifyTasks => ReadSwitch(NotificationPreferences.Tasks, NotificationPreferences.EnabledByDefault);
@@ -40,6 +50,17 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         var settings = Settings.Read().Element;
         return settings.TryGetProperty(name, out var value) ? value.GetBoolean() : fallback;
     }
+    private readonly ProviderPublication providerState;
+    private readonly ProviderConnections connections;
+    private readonly ModelCatalogOperations modelCatalog;
+    private readonly ChatModelChanges chatModels;
+    private readonly ChatControls controls;
+    internal FiloChat Filo { get; }
+    private readonly VoiceProfiles voiceProfiles;
+    private readonly ShellToolSet shellTools;
+    private readonly ImageTools imageTools;
+    private readonly SubagentToolSet agents;
+    private readonly AutomationExecution automation;
     private readonly HttpClient http;
     private readonly OpenAiChatGeneration generation;
     private readonly bool ownsHttp;
@@ -56,36 +77,63 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
     public DesktopRuntime(DesktopDataPaths paths, HttpClient? httpClient = null, TimeProvider? clock = null,
         IProviderKeyVault? providerVault = null)
     {
-        providerKeys = new(providerVault ?? new MemoryProviderKeyVault(), automationGate);
+        var automationGate = new object();
+        var providerKeys = new ProviderKeyStore(providerVault ?? new MemoryProviderKeyVault(), automationGate);
         Paths = paths ?? throw new ArgumentNullException(nameof(paths));
         // Only the system vault composition can enable LAN binding and OS credentials.
         RemoteServices = new(this, providerVault is ISystemProviderKeyVault);
         Directory.CreateDirectory(paths.Root);
         Settings = new DesktopSettingsStore(paths);
-        MigrateCompactPrompt();
+        providerState = new(automationGate, providerKeys, Settings, () => Volatile.Read(ref exiting) != 0);
+        connections = new(providerState);
+        Preferences.MigrateCompactPrompt();
         InitializeInstructions();
         ShellJobs = new LocalShellJobs(paths.Root);
         ShellConfirmation = new ShellConfirmationController(() => ShellConfirmEnabled);
         Store = new SqliteConversationStore(paths.Database);
-        MarkdownMedia = new MarkdownMedia(this);
         DraftWriter = new ComposerTextWriter(Store);
         Imports = new ComposerImports(Store, Settings, paths.Root,
             (owner, type) => AttachmentAsFile(type) && CanLinkAttachments(owner), NotifyDraft);
         Usage = new UsageLedger(paths.Root);
         Host = new RuntimeHost(Store) { AgentSlots = new AgentCapacity(() => SubagentConcurrent) };
+        controls = new(Store, Host, Preferences, Prompts, ReadSwitch);
         ownsHttp = httpClient is null;
         http = httpClient ?? CreateNetworkClient();
+        voiceProfiles = new(providerState, connections, http);
+        modelCatalog = new(providerState, connections, http);
+        chatModels = new(providerState, Host, Store);
+        agents = new(Host, Store,
+            new SubagentPolicy(Settings, modelCatalog, id => !ChatToolGroups.DisabledGroups(controls.ChatSettings(id)).Contains("subagent")),
+            () => TreeDeletion, EnqueueAgentInput, () => Volatile.Read(ref exiting) != 0);
+        Filo = new(new FiloModels(modelCatalog, Settings, controls, ChatTools,
+                id => BlockedPrompts.Contains(id), (id, config, token) => EstimateContextAsync(id, config, token)),
+            controls, Store, chatModels, RemoteServices.Stopping,
+            () => new FiloInput(Paths.Root, Store, Imports, AttachmentAsFile, CanLinkAttachments),
+            (id, input, config, token, remote) => SendChatInputAsync(id, input, config, null, token, remote: remote));
         Mcp = new McpRegistry(http);
         McpServers = new(Settings, Mcp);
         ShellDevices = new(Settings, new ShellCredentialStore(Settings, paths.Root, LocalProtection), http);
+        var shellAccess = new ShellToolAccess(ShellDevices, () => LocalShellEnabled, id => ShellEnabled && ChatSwitch(id, "shellEnabled"));
+        shellTools = new(shellAccess, ShellJobs, ShellConfirmation,
+            new ShellTransfers(paths.Root, shellAccess, ShellConfirmation), OwnForegroundJob);
+        MarkdownMedia = new(paths.Root, Store, () => ReadAppearanceOptions().ParseInlineDollarMath,
+            shellAccess.ReadConchPictureAsync);
+        imageTools = new(providerState, connections, http, shellAccess,
+            id => ShellEnabled && LocalShellEnabled && ChatSwitch(id, "shellEnabled"),
+            id => ChatToolGroups.DisabledGroups(controls.ChatSettings(id)).Contains("image"), MeteredClient);
         generation = new OpenAiChatGeneration(Store, MeteredClient());
         generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
         Branches = new BranchCommands(this);
         Compaction = new(Store, Host, generation, (config, id) => ResolveInstructions(config, id),
             Tools, CompactInputCapacity, ReadContextOptions, CompactConfiguration);
-        InitializeAutomation(clock);
+        Automation = new(paths.Root, Store, () => new TaskProviderMap(providerState.ReadRoot()));
+        automation = new(Host, Store, providerState, Automation, clock ?? TimeProvider.System,
+            new AutomationGeneration(generation,
+                (id, input, model, task) => BuildRequest(id, input, model, null, taskId: task),
+                ResolveInstructions, (id, config) => BuildTools(id, config, automation: true)));
+        automation.Scheduler.Start();
         Backups = new DesktopBackupScheduler(Settings, ExportArchiveAsync, clock);
-        InitializeAccounts(clock);
+        providerState.Accounts.Initialize(Paths.Root, LocalProtection, http, clock);
     }
 
     public async Task<DurableGraphSnapshot?> OpenAsync(string conversationId, CancellationToken token = default)
@@ -94,7 +142,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         token.ThrowIfCancellationRequested();
         var graph = Store.ReadSnapshot(conversationId);
         if (SqliteConversationStore.AgentParent(graph?.Conversation) is { } parent)
-            Host.OpenConversation(conversationId).OnSettled = _ => QueueAgentDelivery(parent);
+            Host.OpenConversation(conversationId).OnSettled = _ => agents.QueueAgentDelivery(parent);
         return graph;
     }
 
@@ -153,7 +201,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
             CompactEnabledByDefaultOrSetting ? () => PrepareAutomaticCompactAsync(id, Current()) : null, token,
             requiresExistingHistory: true, voice: voice, remote: remote, draft: consumption,
             admissionClosed: remote == null && consumption == null ? default : RemoteServices.Stopping,
-            deniedGroups: () => DisabledGroups(ChatSettings(id))).ConfigureAwait(false);
+            deniedGroups: () => ChatToolGroups.DisabledGroups(controls.ChatSettings(id))).ConfigureAwait(false);
         // Android DirectAcceptedInputEffectExecutor / QueuedGuidanceDrainExecutor: every accepted
         // user input increments the sent-message counter that gates the rating prompt.
         if (receipt.Run is not null || receipt.Queued)
@@ -183,7 +231,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         return new DirectSendRequest(conversationId,
             input, configuration.Model, parent?.Id, parent?.RunId,
-            graph is null ? new StoredConversation(conversationId, InitialTitle(text), null, now, now, payload: NewConversationPrompt(conversationId, taskId)) : null,
+            graph is null ? new StoredConversation(conversationId, InitialTitle(text), null, now, now, payload: controls.NewConversationPrompt(conversationId, taskId)) : null,
             graph?.Conversation.ModelId == configuration.Model ? null : configuration.Model, expectedSelections: graph?.MessageSelections, draftConsumption: consumption);
     }
 
@@ -266,8 +314,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         }
 
         var remote = RemoteServices.CloseAsync();
-        var accounts = accountActions.CloseAsync();
-        var credentials = providerKeys.CloseAsync();
+        var accounts = providerState.Accounts.CloseAsync();
+        var credentials = providerState.Keys.CloseAsync();
         var imports = Imports.CloseAsync();
         await Drain(() => remote).ConfigureAwait(false);
         await Drain(async () => await MarkdownMedia.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
@@ -275,9 +323,9 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
         await Drain(() => credentials).ConfigureAwait(false);
         await Drain(Backups.StopAsync).ConfigureAwait(false);
         await Drain(() => imports).ConfigureAwait(false);
-        await Drain(StopAutomationPumpAsync).ConfigureAwait(false);
+        await Drain(automation.Scheduler.StopAutomationPumpAsync).ConfigureAwait(false);
         await Drain(async () => await Host.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
-        await Drain(AwaitAutomationAsync).ConfigureAwait(false);
+        await Drain(automation.Scheduler.AwaitAutomationAsync).ConfigureAwait(false);
         await Drain(async () => await ShellJobs.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
         ShellDevices.Close();
         McpServers.Close();

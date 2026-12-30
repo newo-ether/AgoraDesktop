@@ -135,7 +135,7 @@ internal sealed class WebBrowserSession(DesktopRuntime runtime, WebSocket socket
         runtime.Store.NewChatPolicyChanged += SyncPolicyChanged;
         runtime.ComposerDraftChanged += DraftChanged;
         runtime.AppearanceChanged += AppearanceChanged;
-        runtime.BrowserSyncChanged += DeliveryChanged;
+        runtime.RemoteServices.BrowserSyncChanged += DeliveryChanged;
         runtime.AgentActivityChanged += Changed;
         runtime.Questions.Changed += InteractionChanged;
         runtime.ShellConfirmation.Changed += InteractionChanged;
@@ -174,7 +174,7 @@ internal sealed class WebBrowserSession(DesktopRuntime runtime, WebSocket socket
             runtime.Store.NewChatPolicyChanged -= SyncPolicyChanged;
             runtime.ComposerDraftChanged -= DraftChanged;
             runtime.AppearanceChanged -= AppearanceChanged;
-            runtime.BrowserSyncChanged -= DeliveryChanged;
+            runtime.RemoteServices.BrowserSyncChanged -= DeliveryChanged;
             runtime.AgentActivityChanged -= Changed;
             runtime.Questions.Changed -= InteractionChanged;
             runtime.ShellConfirmation.Changed -= InteractionChanged;

@@ -20,14 +20,6 @@ using Microsoft.Extensions.Logging;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
-{
-    private volatile string webUiThemeCss = "";
-    /// <summary>The shell writes its resolved palette here; the browser reads it from /theme.css.</summary>
-    public void PublishWebUiTheme(string css) => webUiThemeCss = css ?? "";
-    internal string WebUiThemeCss => webUiThemeCss;
-}
-
 public sealed class WebUiService
 {
     private readonly DesktopRuntime runtime;
@@ -626,7 +618,7 @@ public sealed class WebUiService
                 .title-canvas .title-content>.bar-button svg{transform:none}
                 .code-header .code-copy{color:var(--md-primary)}
                 """;
-            await response.WriteAsync(runtime.WebUiThemeCss + desktopStyles, context.RequestAborted).ConfigureAwait(false);
+            await response.WriteAsync(runtime.RemoteServices.WebUiThemeCss + desktopStyles, context.RequestAborted).ConfigureAwait(false);
             return;
         }
         string? key = path switch

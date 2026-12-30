@@ -108,7 +108,7 @@ internal sealed class FiloSession : IDisposable
         var names = runtime.ReadModelNames();
         var plan = DesktopRuntime.ReadPlan(graph.Conversation);
         var sample = string.IsNullOrEmpty(cursor) ? await EstimateAsync(path, model.Configuration, run != null, token, sampleRequest) : null;
-        var (options, composer) = runtime.FiloControls(model.Configuration, graph.Conversation, string.IsNullOrEmpty(cursor));
+        var (options, composer) = runtime.Filo.Models.Project(model.Configuration, graph.Conversation, string.IsNullOrEmpty(cursor));
         return new
         {
             agents = string.IsNullOrEmpty(cursor) ? Agents(id) : null,
@@ -156,7 +156,7 @@ internal sealed class FiloSession : IDisposable
                 return new { version = 1, statuses = PendingInteractions(token) };
             return new { version = 1 };
         }
-        if (op == "models") return runtime.FiloModels();
+        if (op == "models") return runtime.Filo.Models.Read();
         if (op == "statuses") return QueryStatuses(command, token);
         if (op == "list")
         {
@@ -186,8 +186,8 @@ internal sealed class FiloSession : IDisposable
             if (resolved.Selected?.Reference.Prefixed != expected || resolved.Configuration == null)
                 throw new InvalidOperationException();
             if (op == "composer-preview")
-                return await runtime.FiloComposerPreviewAsync(resolved.Configuration, current == null, command, token);
-            return runtime.FiloTools(current?.Id, resolved.Configuration);
+                return await runtime.Filo.Models.PreviewAsync(resolved.Configuration, current == null, command, token);
+            return runtime.Filo.Models.Tools(current?.Id, resolved.Configuration);
         }
         void CheckOwner()
         {
@@ -243,7 +243,7 @@ internal sealed class FiloSession : IDisposable
             if (selected != null && models.Selected?.Reference.Prefixed != selected) throw new InvalidOperationException();
             if (op == "settings")
             {
-                await runtime.PatchFiloControlsAsync(chat!, models.Selected!.Reference, command, token, CheckOwner);
+                await runtime.Filo.PatchControlsAsync(chat!, models.Selected!.Reference, command, token, CheckOwner);
                 usage.Remove(id);
                 return new { accepted = true };
             }
@@ -270,8 +270,9 @@ internal sealed class FiloSession : IDisposable
             }
             if (graph?.Messages.Any(m => m.Role == StoredMessageRole.User &&
                 Text(m.Payload.Element, "filoClientId") == client) == true) throw new InvalidOperationException();
-            var patchForDraft = graph == null ? runtime.FiloControlPatch(id, config, command, draft: true) : null;
-            var receipt = await runtime.SendRemoteAsync(id, text, client, config, graph != null, token, patchForDraft, files, stillEnabled);
+            var patchForDraft = graph == null ? runtime.Filo.Models.Patch(id, config, command, draft: true) : null;
+            var receipt = await runtime.Filo.SendAsync(
+                new(id, text, client, config, graph != null, patchForDraft, files), token, stillEnabled);
             if (receipt.Queued) return new { clientId = client, kind = "submitted_observed", state = "submitted",
                 messageId = receipt.QueueId, turnId = "" };
             return new { clientId = client, turnId = receipt.Run!.Identity.RunId, session = Row(Header()) };
@@ -633,37 +634,4 @@ internal sealed class FiloSession : IDisposable
         {
             c.Id, name = c.Title.Length <= 192 ? c.Title : c.Title[..(char.IsHighSurrogate(c.Title[191]) ? 191 : 192)]
         }).ToArray();
-}
-
-public sealed partial class DesktopRuntime
-{
-    internal async Task<SendReceipt> SendRemoteAsync(string id, string text, string client,
-        OpenAiChatConfiguration config, bool existing, CancellationToken token, FiloControlChanges? initial = null,
-        FiloUploads? files = null, Func<bool>? stillEnabled = null)
-    {
-        if (files == null) ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var staged = new List<string>();
-        if (existing && initial != null) throw new InvalidOperationException();
-        return await WithFiloDraftAsync(id, initial, SendAsync);
-        async Task<SendReceipt> SendAsync()
-        {
-            try
-            {
-                var input = await RemoteInputAsync(id, config, files, text, staged, token);
-                token.ThrowIfCancellationRequested();
-                // Recheck the installation after potentially slow media preparation.
-                // The mailbox only needs the lifetime token, never a filesystem lookup.
-                if (stillEnabled != null && !stillEnabled()) throw new UnauthorizedAccessException();
-                RemoteServices.Stopping.ThrowIfCancellationRequested();
-                var receipt = await SendChatInputAsync(id, input, config, null, token, remote: new(client, existing));
-                if (receipt.Queued)
-                {
-                    if (!existing || string.IsNullOrEmpty(receipt.QueueId)) throw new InvalidOperationException();
-                }
-                else await ExecutionRun.RequireAdmissionAsync(receipt.Run);
-                return receipt;
-            }
-            finally { Store.EndRemotePreparation(staged); }
-        }
-    }
 }

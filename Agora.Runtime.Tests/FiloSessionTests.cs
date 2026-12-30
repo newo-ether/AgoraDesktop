@@ -322,7 +322,7 @@ public sealed class FiloSessionTests
         Assert.Null(FiloRemoteServer.TryStart(runtime));
         using var session = new FiloSession(runtime);
         var model = new OpenAiChatConfiguration(server.Endpoint, "qwen3.8-max");
-        var turn = (await runtime.SendRemoteAsync("c", "hello", "client", model, false, token)).Run!.Identity.RunId;
+        var turn = (await runtime.Filo.SendAsync(new("c", "hello", "client", model, false), token)).Run!.Identity.RunId;
         try
         {
             await server.NextRequestAsync(token);

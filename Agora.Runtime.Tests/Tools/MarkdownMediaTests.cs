@@ -66,7 +66,7 @@ public sealed class MarkdownMediaTests
         await using (var runtime = new DesktopRuntime(paths))
         {
             using var handler = new Handler();
-            await using var scope = new MarkdownMedia(runtime, handler);
+            await using var scope = runtime.MarkdownMedia.WithTransport(handler);
             first = Assert.IsType<string>(await scope.LoadAsync("c", "m", "answer", 0, 0, Url, Token, body));
             second = Assert.IsType<string>(await scope.LoadAsync("c", "m", "answer", 0, 1, Url, Token, body));
             Assert.NotEqual(first, second);
@@ -79,7 +79,7 @@ public sealed class MarkdownMediaTests
         }
         await using var reopened = new DesktopRuntime(paths);
         using var next = new Handler();
-        await using var cache = new MarkdownMedia(reopened, next);
+        await using var cache = reopened.MarkdownMedia.WithTransport(next);
         Assert.Equal(first, await cache.LoadAsync("c", "m", "answer", 0, 0, Url, Token, body));
         Assert.Null(await cache.LoadAsync("c", "m", "answer", 0, 1, Url, Token, body));
         Assert.Equal(0, next.Count);
@@ -92,7 +92,7 @@ public sealed class MarkdownMediaTests
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         using var handler = new Handler { Gate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
-        await using var scope = new MarkdownMedia(runtime, handler);
+        await using var scope = runtime.MarkdownMedia.WithTransport(handler);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var first = scope.LoadAsync("c", "m", "answer", 0, 0, Url, cancel.Token, Image);
         await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
@@ -109,7 +109,7 @@ public sealed class MarkdownMediaTests
     {
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths());
         using var handler = new Handler { Gate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
-        var scope = new MarkdownMedia(runtime, handler);
+        var scope = runtime.MarkdownMedia.WithTransport(handler);
         var read = scope.LoadAsync("c", "m", "answer", 0, 0, Url, Token, Image);
         try { await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Token); }
         finally { await scope.DisposeAsync(); }
@@ -131,7 +131,7 @@ public sealed class MarkdownMediaTests
                 _ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Pixels(SKColors.Red)) }
             }
         };
-        await using var scope = new MarkdownMedia(runtime, handler);
+        await using var scope = runtime.MarkdownMedia.WithTransport(handler);
         Task<string?> Read(string body, string url = Url) => scope.LoadAsync("c", "m", "answer", 0, 0, url, Token, body);
         foreach (var source in new[] { Url, "~~~markdown\n" + Image + "\n~~~", "$$" + Image + "$$",
             "[" + Url + "](" + Url + ")", "!" + "[wrong](https://other.test)", "\u0060" + Image + "\u0060" })

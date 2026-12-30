@@ -5,28 +5,6 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
-{
-    private volatile PeerSyncService? browserSync;
-    internal event Action? BrowserSyncChanged;
-
-    // The native window restores the pairing asynchronously, possibly after the browser connects.
-    public PeerSyncService? BrowserSync
-    {
-        get => browserSync;
-        set
-        {
-            if (ReferenceEquals(browserSync, value)) return;
-            if (browserSync is { } old) old.Changed -= ReportBrowserSync;
-            browserSync = value;
-            if (value != null) value.Changed += ReportBrowserSync;
-            ReportBrowserSync();
-        }
-    }
-
-    private void ReportBrowserSync() => BrowserSyncChanged?.Invoke();
-}
-
 internal sealed class WebConversationDeletes(DesktopRuntime runtime)
 {
     private sealed record DeleteTarget(long Seq, string? Open, StoredConversation Chat, string? Message,

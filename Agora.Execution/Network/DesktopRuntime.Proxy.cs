@@ -78,7 +78,7 @@ public sealed partial class DesktopRuntime
 {
     private ProxyConfiguration? proxyConfiguration;
     public ProxyConfiguration NetworkProxy => LazyInitializer.EnsureInitialized(ref proxyConfiguration,
-        () => new ProxyConfiguration(Settings, vault is ISystemProviderKeyVault));
+        () => new ProxyConfiguration(Settings, providerState.Keys.Vault is ISystemProviderKeyVault));
 
     public DesktopProxySettings ReadProxySettings() => NetworkProxy.ReadProxySettings();
     public void ConfigureProxy(DesktopProxySettings proxy) => NetworkProxy.ConfigureProxy(proxy);

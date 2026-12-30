@@ -5,7 +5,7 @@ namespace Agora.Execution;
 // One synchronous catalog read. Never retain this cache past
 // the operation: a different login or key must be observed on the next read.
 internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<DesktopProviderInfo> providers,
-    Func<string, string?> readKey, Func<string, DesktopRuntime.AccountBinding?> bindAccount,
+    Func<string, string?> readKey, Func<string, AccountBinding?> bindAccount,
     string? changingConnection = null)
 {
     private readonly Dictionary<string, DesktopProviderInfo> byName =
@@ -13,7 +13,7 @@ internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<Des
     private readonly HashSet<string> enabled = (root["enabledModels"] as JsonArray)?.OfType<JsonValue>()
         .Select(item => item.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
     private readonly Dictionary<string, HashSet<string>> modelsByProvider = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DesktopRuntime.AccountBinding?> accounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AccountBinding?> accounts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> keys = new(StringComparer.Ordinal);
     private readonly HashSet<string> unavailable = new(StringComparer.Ordinal);
 
@@ -36,7 +36,7 @@ internal sealed class ProviderCatalogSnapshot(JsonObject root, IReadOnlyList<Des
         return true;
     }
 
-    private DesktopRuntime.AccountBinding? Account(string name)
+    private AccountBinding? Account(string name)
     {
         if (!accounts.TryGetValue(name, out var account)) accounts[name] = account = bindAccount(name);
         return account;

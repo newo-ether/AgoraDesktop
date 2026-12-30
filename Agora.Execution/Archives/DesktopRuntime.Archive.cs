@@ -22,7 +22,7 @@ public sealed partial class DesktopRuntime
     private ArchiveTransfer Archives => LazyInitializer.EnsureInitialized(ref archiveTransfer, () =>
         new ArchiveTransfer(Paths, Settings, Store, Automation,
             new(Memories, Skills, ActiveMemory, () => InstructionGrants),
-            new(Host, automationGate, () => scheduler.HasRuns)));
+            new(Host, providerState.Gate, () => automation.Scheduler.HasRuns)));
 
     public Task<NativeArchiveResult> ExportConversationsAsync(string destination, CancellationToken token = default) =>
         ExportArchiveAsync(destination, new(true, false, false), token);

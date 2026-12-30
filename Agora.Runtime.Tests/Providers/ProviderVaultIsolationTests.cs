@@ -150,7 +150,7 @@ public sealed class ProviderVaultIsolationTests
             "refresh" => Refresh(),
             "chat" => runtime.ReadChatModels(model.Prefixed).Configuration?.BearerToken,
             "keys" => runtime.ReadProviderKeys(model.Provider).Single().Secret,
-            "remote" => System.Text.Json.JsonSerializer.Serialize(runtime.FiloModels()),
+            "remote" => System.Text.Json.JsonSerializer.Serialize(runtime.Filo.Models.Read()),
             _ => runtime.GetProviderKey(model.Provider)
         }, token);
         Task? mutation = null;
@@ -351,7 +351,7 @@ public sealed class ProviderVaultIsolationTests
         var command = System.Text.Json.JsonSerializer.SerializeToElement(new { model = model.Prefixed });
         var mailbox = runtime.Host.OpenConversation(chat.Id);
         vault.PauseNextRead = true;
-        Task change = remote ? runtime.PatchFiloControlsAsync(chat, model, command, token, () => token.ThrowIfCancellationRequested())
+        Task change = remote ? runtime.Filo.PatchControlsAsync(chat, model, command, token, () => token.ThrowIfCancellationRequested())
             : runtime.SelectConversationModelAsync(chat, model);
         try
         {
@@ -427,7 +427,7 @@ public sealed class ProviderVaultIsolationTests
         using var release = new ManualResetEventSlim();
         var mailbox = runtime.Host.OpenConversation(chat.Id);
         var held = mailbox.InvokeAsync(() => { release.Wait(token); return true; }, token);
-        Task change = runtime.PatchFiloControlsAsync(chat, model, command, request.Token, () =>
+        Task change = runtime.Filo.PatchControlsAsync(chat, model, command, request.Token, () =>
         {
             request.Token.ThrowIfCancellationRequested();
             if (Interlocked.Increment(ref checks) == 2) prepared.TrySetResult();
@@ -477,7 +477,7 @@ public sealed class ProviderVaultIsolationTests
         runtime.SetEnabledModels([model]);
         using var session = new FiloSession(runtime);
         var config = runtime.ReadChatModels(model.Prefixed).Configuration!;
-        var run = (await runtime.SendRemoteAsync("c", "x", "first", config, false, token)).Run!;
+        var run = (await runtime.Filo.SendAsync(new("c", "x", "first", config, false), token)).Run!;
         await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
 
         Task<object> Dispatch(object action, Func<bool>? enabled = null) =>
@@ -507,7 +507,7 @@ public sealed class ProviderVaultIsolationTests
             await editing;
             if (stopping != null) await stopping;
         }
-        await runtime.SendRemoteAsync("c", "y", "second", config, true, token);
+        await runtime.Filo.SendAsync(new("c", "y", "second", config, true), token);
         await handler.Restarted.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
         string CurrentRun() => Assert.Single(runtime.Store.ReadSnapshot("c")!.Runs, run => run.IsLive).Id;
         var second = CurrentRun();

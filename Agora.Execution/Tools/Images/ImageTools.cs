@@ -3,53 +3,55 @@ using Agora.Providers;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+internal sealed class ImageTools(ProviderPublication state, IProviderCatalogReader connections, HttpClient http,
+    ShellToolAccess shell, Func<string, bool> localAccess, Func<string, bool> imageDenied,
+    Func<OpenAiChatClient> meteredClient)
 {
     public const string DefaultTranscriptionPrompt = "Please describe this image in detail. Include all visible text, data, charts, layout, and visual elements. Preserve the original language of any text shown.";
 
-    private OpenAiChatConfiguration ConfigureImages(OpenAiChatConfiguration config)
+    internal OpenAiChatConfiguration ConfigureImages(OpenAiChatConfiguration config)
     {
-        config.ImagePolicy = () => ModelImagePolicy.From(Settings.Read().Element);
+        config.ImagePolicy = () => ModelImagePolicy.From(state.Settings.Read().Element);
         JsonObject root;
         DesktopModelReference id;
         long connection;
         string? model;
-        lock (automationGate)
+        lock (state.Gate)
         {
-            root = ProviderRoot();
+            root = state.ReadRoot();
             if (root["imageTranscriptionEnabled"]?.GetValue<bool>() != true ||
                 root["imageTranscriptionEnabledModels"] is not JsonArray models ||
                 !models.Any(m => m?.GetValue<string>() == config.Model)) return config;
-            model = Text(root, "imageTranscriptionModel");
+            model = ProviderCatalogJson.Text(root, "imageTranscriptionModel");
             DesktopModelReference.TryParse(model ?? "", out id);
-            connection = providerRevisions.GetValueOrDefault(id.Provider).Connection;
+            connection = state.Revision(id.Provider).Connection;
         }
-        var source = Providers(root).FirstOrDefault(p => p.Name == id.Provider);
-        OpenAiChatConfiguration? Resolve() => providerKeys.ReadPublished(Settings, current =>
+        var source = ProviderCatalogJson.Read(root).FirstOrDefault(p => p.Name == id.Provider);
+        OpenAiChatConfiguration? Resolve() => state.Keys.ReadPublished(state.Settings, current =>
         {
-            lock (automationGate)
-                if (Volatile.Read(ref exiting) != 0 || providerRevisions.GetValueOrDefault(id.Provider).Connection != connection)
+            lock (state.Gate)
+                if (state.Stopping || state.Revision(id.Provider).Connection != connection)
                     return null;
             if (source == null || !ConnectionEdit.Matches(current, source) ||
                 current["imageTranscriptionEnabled"]?.GetValue<bool>() != true ||
                 current["imageTranscriptionEnabledModels"] is not JsonArray enabled ||
                 !enabled.Any(m => m?.GetValue<string>() == config.Model) ||
-                model != Text(current, "imageTranscriptionModel")) return null;
-            return Catalog(current).Resolve(id, qualified: true);
+                model != ProviderCatalogJson.Text(current, "imageTranscriptionModel")) return null;
+            return state.Catalog(current).Resolve(id, qualified: true);
         });
         var selected = Resolve();
-        var prompt = Text(root, "imageTranscriptionPrompt");
+        var prompt = ProviderCatalogJson.Text(root, "imageTranscriptionPrompt");
         if (string.IsNullOrWhiteSpace(prompt)) prompt = DefaultTranscriptionPrompt;
         int batchSize = Math.Clamp(root["imageTranscriptionBatchSize"]?.GetValue<int>() ?? 3, 1, 10);
         config.Transcription = context => new ImageTranscription(context, () =>
         {
-            if (selected != null && Resolve() is { } live && Volatile.Read(ref exiting) == 0 &&
+            if (selected != null && Resolve() is { } live && !state.Stopping &&
                 selected.AccountTransport?.Current?.Invoke() != false &&
                 selected.Endpoint == live.Endpoint && selected.Protocol == live.Protocol &&
                 selected.BearerToken == live.BearerToken &&
                 (selected.AccountTransport is null) == (live.AccountTransport is null)) return selected;
             return null;
-        }, MeteredClient(), prompt, batchSize);
+        }, meteredClient(), prompt, batchSize);
         return config;
     }
 
@@ -58,8 +60,8 @@ public sealed partial class DesktopRuntime
 
     public IReadOnlyList<DesktopModelReference> ImageGenerationModels()
     {
-        var root = ProviderRoot();
-        return Providers(root).Where(SupportsImageGeneration)
+        var root = state.ReadRoot();
+        return ProviderCatalogJson.Read(root).Where(SupportsImageGeneration)
             .SelectMany(p => ProviderCatalogSnapshot.ModelIds(root, p).Order(StringComparer.OrdinalIgnoreCase).Select(m => new DesktopModelReference(p.Name, m)))
             .ToArray();
     }
@@ -68,7 +70,7 @@ public sealed partial class DesktopRuntime
     {
         // A retry may pick up an unrelated preference but must not change
         // the image target behind an already offered tool.
-        return providerKeys.ReadPublished(Settings, root =>
+        return state.Keys.ReadPublished(state.Settings, root =>
         {
             var candidate = ImageModel(root, out var key);
             expected ??= candidate;
@@ -80,24 +82,24 @@ public sealed partial class DesktopRuntime
     {
         key = null;
         if (settings["imageGenEnabled"]?.GetValue<bool>() != true ||
-            !DesktopModelReference.TryParse(Text(settings, "imageGenModel") ?? "", out var reference)) return null;
-        var provider = Providers(settings).FirstOrDefault(p => p.Name == reference.Provider);
+            !DesktopModelReference.TryParse(ProviderCatalogJson.Text(settings, "imageGenModel") ?? "", out var reference)) return null;
+        var provider = ProviderCatalogJson.Read(settings).FirstOrDefault(p => p.Name == reference.Provider);
         if (provider is null || !SupportsImageGeneration(provider) ||
             !ProviderCatalogSnapshot.ModelIds(settings, provider).Contains(reference.Model)) return null;
         long connection;
-        lock (automationGate) connection = providerRevisions.GetValueOrDefault(provider.Name).Connection;
+        lock (state.Gate) connection = state.Revision(provider.Name).Connection;
         if (provider.IsAccountProvider)
         {
-            if (!ProviderStatus(provider).Configured) return null;
+            if (!connections.ProviderStatus(provider).Configured) return null;
         }
         else
         {
             if (string.IsNullOrWhiteSpace(provider.BaseUrl)) return null;
-            try { key = ActiveKey(settings, provider.Name); }
+            try { key = state.Keys.Active(settings, provider.Name); }
             catch (Exception error) when (ProviderCatalogSnapshot.Unavailable(error)) { return null; }
             if (!provider.IsUrlConfigured && string.IsNullOrEmpty(key)) return null;
         }
-        var size = Text(settings, "imageGenSize");
+        var size = ProviderCatalogJson.Text(settings, "imageGenSize");
         return new(provider.Name, provider.BaseUrl, reference.Model, provider.Protocol == ProviderProtocol.Gemini,
             string.IsNullOrWhiteSpace(size) ? "1024x1024" : size)
         {
@@ -106,7 +108,7 @@ public sealed partial class DesktopRuntime
         };
     }
 
-    private IEnumerable<AgentTool> ImageGenerationTools(string id)
+    internal IEnumerable<AgentTool> Definitions(string id)
     {
         var (captured, key) = ReadImageModel();
         if (captured is null) yield break;
@@ -116,21 +118,21 @@ public sealed partial class DesktopRuntime
                 "OpenAI compatible images API. Use size, n (1–4), quality and optional edit mask."),
             ImageGenerationApi.Schema(captured.Google), async (args, token) =>
             {
-                bool LocalAccess() => ShellEnabled && LocalShellEnabled && ChatSwitch(id, "shellEnabled");
+                bool LocalAccess() => localAccess(id);
                 void RequireCurrent()
                 {
                     token.ThrowIfCancellationRequested();
                     var live = ReadImageModel(captured);
                     token.ThrowIfCancellationRequested();
-                    if (Volatile.Read(ref exiting) != 0 || live.Endpoint != captured ||
-                        live.Key != key || DisabledGroups(ChatSettings(id)).Contains("image"))
+                    if (state.Stopping || live.Endpoint != captured ||
+                        live.Key != key || imageDenied(id))
                         throw new InvalidDataException("Image settings changed. Request the tool again.");
                 }
                 try
                 {
                     RequireCurrent();
-                    return await ImageGenerationApi.GenerateAsync(http, captured, key, args, ModelImagePolicy.From(Settings.Read().Element),
-                        (server, path, cancellation) => ReadImageSourceAsync(id, server, path, cancellation),
+                    return await ImageGenerationApi.GenerateAsync(http, captured, key, args, ModelImagePolicy.From(state.Settings.Read().Element),
+                        (server, path, cancellation) => shell.ReadImageSourceAsync(id, server, path, cancellation),
                         LocalAccess, token, RequireCurrent).ConfigureAwait(false);
                 }
                 catch (InvalidDataException error) { return new(error.Message, true); }

@@ -5,18 +5,18 @@ using System.Text.Json.Nodes;
 
 namespace Agora.Execution;
 
-public sealed partial class DesktopRuntime
+internal sealed class ShellTransfers(string root, ShellToolAccess access, ShellConfirmationController confirmation)
 {
     private const int TransferChunk = 256 * 1024;
     private const long TransferMax = 1024L * 1024 * 1024;
 
-    private async Task<AgentToolResult> TransferAsync(string conversation, Target[] devices, JsonObject args,
+    internal async Task<AgentToolResult> TransferAsync(string conversation, Target[] devices, JsonObject args,
         CancellationToken token, ToolProgress? progress, bool automation)
     {
         string Required(string key) => args[key]?.GetValue<string>() is { } value && !string.IsNullOrWhiteSpace(value)
             ? value : throw new ArgumentException(key + " is required.");
-        var source = SelectTarget(devices, Required("source_server"), true);
-        var destination = SelectTarget(devices, Required("destination_server"), true);
+        var source = ShellToolAccess.SelectTarget(devices, Required("source_server"), true);
+        var destination = ShellToolAccess.SelectTarget(devices, Required("destination_server"), true);
         string from = Required("source_path"), to = Required("destination_path");
         bool overwrite = args["overwrite"]?.GetValue<bool>() ?? false;
         if (source.Client is null) from = ShellFiles.LocalPath(from);
@@ -24,8 +24,8 @@ public sealed partial class DesktopRuntime
         void Check()
         {
             token.ThrowIfCancellationRequested();
-            var current = Targets();
-            if (!ShellEnabled || !ChatSwitch(conversation, "shellEnabled") || !current.Contains(source) || !current.Contains(destination))
+            var current = access.Targets();
+            if (!access.Enabled(conversation) || !current.Contains(source) || !current.Contains(destination))
                 throw new IOException("A transfer endpoint changed or Shell access was disabled.");
         }
         long checkedAt = 0;
@@ -39,7 +39,7 @@ public sealed partial class DesktopRuntime
         }
         Check();
         string summary = $"Copy {source.Name}:{from}\nto {destination.Name}:{to}" + (overwrite ? "\nOverwrite existing file" : "");
-        if (!await ShellConfirmation.ConfirmAsync(conversation, destination.Name, summary, token, destination.TrustKey,
+        if (!await confirmation.ConfirmAsync(conversation, destination.Name, summary, token, destination.TrustKey,
                 preview: null, automation: automation).ConfigureAwait(false))
             return new("File transfer was refused.", true);
         int last = -1;
@@ -93,7 +93,7 @@ public sealed partial class DesktopRuntime
             }
             catch (Exception) when (!token.IsCancellationRequested) { /* Only preflight may fall back to relay. */ }
         }
-        string spool = Path.Combine(Paths.Root, ".transfer-" + Guid.NewGuid().ToString("N"));
+        string spool = Path.Combine(root, ".transfer-" + Guid.NewGuid().ToString("N"));
         await using var staged = direct ? null : new FileStream(spool, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
             TransferChunk, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
         if (staged is not null)
@@ -151,7 +151,7 @@ public sealed partial class DesktopRuntime
         }
         else
         {
-            var receipt = await PublishRemoteAsync(destination.Client, to, overwrite, size, hash, staged, source.Client, from,
+            var receipt = await PublishRemoteAsync(new(destination.Client, to, overwrite, size, hash), new(staged, source.Client, from),
                 Check, CheckChunk, ReportAsync, token).ConfigureAwait(false);
             if (receipt["size"]!.GetValue<long>() != size || !hash.Equals(receipt["sha256"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Invalid committed destination receipt. Inspect the destination before retrying.");
@@ -178,9 +178,14 @@ public sealed partial class DesktopRuntime
         file.Position = 0;
     }
 
-    private static async Task<JsonObject> PublishRemoteAsync(ConchClient remote, string path, bool overwrite,
-        long size, string hash, Stream? spool, ConchClient? source, string from, Action check, Action checkChunk, Func<int, Task> report, CancellationToken token)
+    private sealed record RemoteUpload(ConchClient Remote, string Path, bool Overwrite, long Size, string Hash);
+    private sealed record TransferInput(Stream? Spool, ConchClient? Source, string From);
+
+    private static async Task<JsonObject> PublishRemoteAsync(RemoteUpload upload, TransferInput input,
+        Action check, Action checkChunk, Func<int, Task> report, CancellationToken token)
     {
+        var (remote, path, overwrite, size, hash) = upload;
+        var (spool, source, from) = input;
         string id = Guid.NewGuid().ToString("N");
         bool committed = false;
         try
@@ -233,7 +238,7 @@ public sealed partial class DesktopRuntime
             {
                 using var abort = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 try { await remote.TransferAsync("abort", new { id }, abort.Token).ConfigureAwait(false); }
-                catch { /* Never replay a possibly accepted mutation. */ }
+                catch (Exception error) { System.Diagnostics.Trace.TraceWarning("Transfer abort outcome unknown ({0})", error.GetType().Name); }
             }
         }
     }

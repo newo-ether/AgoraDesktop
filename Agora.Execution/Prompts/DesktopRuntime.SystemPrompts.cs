@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Storage;
@@ -22,34 +21,10 @@ public sealed partial class DesktopRuntime
         bool builtIn = false, string? language = null) =>
         SystemPromptCatalog.CreateSystemPromptDraft(source, duplicate, builtIn, language);
 
-    private readonly ConcurrentDictionary<string, string> draftSystemPrompts = new(StringComparer.Ordinal);
-
-    public string? ReadConversationSystemPromptId(string conversationId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
-        var conversation = Store.ReadChatHeader(conversationId);
-        if (conversation is null) return draftSystemPrompts.GetValueOrDefault(conversationId);
-        return conversation.Payload.Element.TryGetProperty("systemPromptId", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-    }
-
+    public string? ReadConversationSystemPromptId(string conversationId) =>
+        controls.ReadConversationSystemPromptId(conversationId);
     public Task SetConversationSystemPromptAsync(string conversationId, string? promptId, CancellationToken token = default) =>
-        Host.OpenConversation(conversationId).MutateIdleGraphAsync(() =>
-        {
-            if (promptId is not null && !ReadSystemPrompts().Any(item => item.Id == promptId))
-                throw new InvalidOperationException("System prompt is no longer available.");
-            var conversation = Store.ReadChatHeader(conversationId);
-            if (conversation is not null) Store.SetConversationSystemPrompt(conversation, promptId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            else if (promptId is null) draftSystemPrompts.TryRemove(conversationId, out _);
-            else draftSystemPrompts[conversationId] = promptId;
-            return true;
-        }, token);
-
-    private JsonObjectPayload NewConversationPrompt(string conversationId, string? taskId) => new(new JsonObject
-    {
-        ["taskId"] = taskId,
-        ["systemPromptId"] = draftSystemPrompts.GetValueOrDefault(conversationId),
-        ["conversationSettings"] = InitialChatSettings(conversationId)
-    }.ToJsonString());
+        controls.SetConversationSystemPromptAsync(conversationId, promptId, token);
 
     internal volatile HashSet<string> BlockedPrompts = [];
     private async ValueTask<CompiledPrompt> ResolveConversationPromptAsync(OpenAiChatConfiguration configuration, string? conversationId,
@@ -105,7 +80,7 @@ public sealed partial class DesktopRuntime
             lock (promptGate)
                 return new(frozen ??= ResolveVoicePromptAsync(configuration, conversationId, token, promptId).AsTask());
         }
-        var result = ConfigurePlan(ConfigureImages(ResolveGenerationParameters(configuration, conversationId)
+        var result = ConfigurePlan(imageTools.ConfigureImages(ResolveGenerationParameters(configuration, conversationId)
             .WithPromptProjection(Freeze)
             .WithMediaRoot(Path.Combine(Paths.Root, "media"))), conversationId);
         result.ReplayReasoning = ReplayReasoning;
@@ -131,6 +106,6 @@ public sealed partial class DesktopRuntime
         return PromptTemplate.Values(DateTimeOffset.Now, model, active,
             variables.Contains("skill_catalog") && SkillReadEnabled ? Skills.SkillCatalog() : "",
             variables.Contains("memory_catalog") && ReadSwitch("accessSavedMemories", true) &&
-                (conversationId == null || !DisabledGroups(ChatSettings(conversationId)).Contains("memory")) ? Memories.Catalog() : "");
+                (conversationId == null || !ChatToolGroups.DisabledGroups(controls.ChatSettings(conversationId)).Contains("memory")) ? Memories.Catalog() : "");
     }
 }

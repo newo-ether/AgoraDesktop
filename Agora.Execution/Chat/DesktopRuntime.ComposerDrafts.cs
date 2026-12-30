@@ -116,7 +116,7 @@ public sealed partial class DesktopRuntime
                 throw new InvalidOperationException("Attachment preparation failed or was cancelled.");
             return prepared;
         }).ToArray();
-        var (images, metadata) = ComposerAttachmentPayload(conversationId, configuration, ready);
+        var (images, metadata) = ComposerAttachments.Build(conversationId, configuration, ready, CanLinkAttachments, Paths.Root);
         if (voice is not null)
         {
             if (string.IsNullOrWhiteSpace(voice.Transcript) || !string.IsNullOrWhiteSpace(frozen.Text))
@@ -181,8 +181,4 @@ public sealed partial class DesktopRuntime
 
     private bool CanLinkAttachments(string conversationId) =>
         ShellEnabled && LocalShellEnabled && ChatSwitch(conversationId, "shellEnabled");
-
-    private (JsonArray Images, JsonArray Metadata) ComposerAttachmentPayload(
-        string conversationId, OpenAiChatConfiguration configuration, IEnumerable<DraftAttachment> ready) =>
-        ComposerAttachments.Build(conversationId, configuration, ready, CanLinkAttachments, Paths.Root);
 }

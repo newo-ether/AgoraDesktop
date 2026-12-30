@@ -25,6 +25,30 @@ public sealed class DesktopRemoteServices
     internal CancellationToken Stopping { get; }
     internal bool IsClosing => Stopping.IsCancellationRequested;
 
+    private volatile string webUiThemeCss = "";
+    /// <summary>The shell writes its resolved palette here; the browser reads it from /theme.css.</summary>
+    internal void PublishWebUiTheme(string css) => webUiThemeCss = css ?? "";
+    internal string WebUiThemeCss => webUiThemeCss;
+
+    private volatile Sync.PeerSyncService? browserSync;
+    internal event Action? BrowserSyncChanged;
+
+    // The native window restores the pairing asynchronously, possibly after the browser connects.
+    internal Sync.PeerSyncService? BrowserSync
+    {
+        get => browserSync;
+        set
+        {
+            if (ReferenceEquals(browserSync, value)) return;
+            if (browserSync is { } old) old.Changed -= ReportBrowserSync;
+            browserSync = value;
+            if (value != null) value.Changed += ReportBrowserSync;
+            ReportBrowserSync();
+        }
+    }
+
+    private void ReportBrowserSync() => BrowserSyncChanged?.Invoke();
+
     public Agora.Storage.NewChatPolicy NewChatPolicy => runtime.Store.NewChatSync;
 
     // The window owns the resulting service and drains it on close.

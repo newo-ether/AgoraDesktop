@@ -62,7 +62,7 @@ public sealed class ModelContextDefaultsTests
         Assert.Equal(2_000_123, await Price(one));
         Assert.Equal(262144, await Price(two));
         Assert.Null(runtime.ModelContextOverride(new("Other", first.Model)));
-        var catalog = JsonSerializer.SerializeToElement(runtime.FiloModels(), JsonSerializerOptions.Web);
+        var catalog = JsonSerializer.SerializeToElement(runtime.Filo.Models.Read(), JsonSerializerOptions.Web);
         var entry = catalog.GetProperty("models").EnumerateArray().Single(m => m.GetProperty("id").GetString() == first.Prefixed);
         Assert.Equal(2_000_123, entry.GetProperty("composer").GetProperty("defaults").GetProperty("contextWindow").GetInt32());
         await runtime.SetGenerationParametersAsync("draft", new(8192), token);

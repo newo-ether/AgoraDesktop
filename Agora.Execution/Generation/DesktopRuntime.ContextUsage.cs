@@ -96,7 +96,7 @@ public sealed partial class DesktopRuntime
         var definitions = Tools(conversationId, configuration).PricingDefinitions(configuration);
         var estimate = ContextTokenEstimate.Measure(payload, definitions, resolved.ApiModel, resolved.InitialUserPrompt != null);
         return new ContextUsage(resolved.RequestTokenBudget!.Value, estimate.System, estimate.Tools, estimate.Messages,
-            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting)
+            GenerationPreferences.SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting)
             { ImageEstimates = estimate.Images };
     }
 
@@ -106,7 +106,7 @@ public sealed partial class DesktopRuntime
     {
         var settings = Settings.Read().Element;
         return new ContextUsage(EffectiveContextWindow(null), 0, 0, 0,
-            SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting);
+            GenerationPreferences.SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100), CompactEnabledByDefaultOrSetting);
     }
 
     private bool CompactEnabledByDefaultOrSetting => ReadSwitch("contextCompactEnabled", true);
@@ -121,8 +121,8 @@ public sealed partial class DesktopRuntime
     private int? CompactInputCapacity(OpenAiChatConfiguration config)
     {
         if (config.CatalogProvider is null) return null;
-        var root = ProviderRoot();
-        var current = Providers(root).FirstOrDefault(candidate => candidate.Name == config.CatalogProvider);
+        var root = providerState.ReadRoot();
+        var current = ProviderCatalogJson.Read(root).FirstOrDefault(candidate => candidate.Name == config.CatalogProvider);
         return current == null ? null : ModelCapacity.AvailableInput(root, current, config);
     }
 
@@ -135,8 +135,8 @@ public sealed partial class DesktopRuntime
         var selected = boundaryMessageId is null ? SelectedMessages(graph) : ChatPath.Ancestors(graph, boundaryMessageId);
         if (selected.Count == 0) return null;
         var settings = Settings.Read().Element;
-        int threshold = SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100);
-        int retain = SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue);
+        int threshold = GenerationPreferences.SettingInt(settings, "contextCompactThresholdPercent", 90, 50, 100);
+        int retain = GenerationPreferences.SettingInt(settings, "contextCompactRetainCount", DesktopContextOptions.DefaultRetainCount, 0, int.MaxValue);
         var resolved = ResolveInstructions(configuration, conversationId);
         int budget = resolved.RequestTokenBudget!.Value;
         var messages = await OpenAiChatContext.CompileMessagesAsync(graph, selected[^1].Id, resolved,
@@ -179,7 +179,4 @@ public sealed partial class DesktopRuntime
                 parent.Id, parent.RunId, expectedSelections: current.MessageSelections, persistInput: false, touchConversation: false);
         }, next => generation.ExecuteAutomationAsync(next, configuration, tools)).ConfigureAwait(false);
     }
-
-    private static int SettingInt(JsonElement settings, string name, int fallback, int minimum, int maximum) =>
-        GenerationPreferences.SettingInt(settings, name, fallback, minimum, maximum);
 }
