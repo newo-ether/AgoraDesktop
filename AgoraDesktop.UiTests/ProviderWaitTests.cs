@@ -70,7 +70,13 @@ internal sealed partial class WindowTests
             Console.WriteLine($"Credential stage {label} UI={onUI} dispatched={acknowledged.Task.IsCompleted}");
         }
 
-        public string? Get(string provider) { Visit(provider, false); return keys.GetValueOrDefault(provider); }
+        public volatile bool FailReads;
+        public string? Get(string provider)
+        {
+            Visit(provider, false);
+            if (FailReads) throw new InvalidOperationException("Synthetic credential read failure");
+            return keys.GetValueOrDefault(provider);
+        }
         public void Set(string provider, string? key)
         {
             Visit(provider, true);

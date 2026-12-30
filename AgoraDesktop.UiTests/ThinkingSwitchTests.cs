@@ -1,9 +1,11 @@
 using Agora.Execution;
 using Agora.Storage;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 
@@ -18,27 +20,40 @@ internal sealed partial class WindowTests
         {
             using var provider = new FakeProvider();
             using var client = new HttpClient(provider);
-            await using var runtime = new DesktopRuntime(new DesktopDataPaths(dir.FullName), client);
+            var vault = new PausedVault();
+            await using var runtime = new DesktopRuntime(new DesktopDataPaths(dir.FullName), client, providerVault: vault);
             const string model = "gpt-6.3-astra";
             runtime.SetProviderKey("OpenAI", "test-only-fake-key");
-            runtime.SetFetchedModels("OpenAI", [model]);
-            runtime.SetEnabledModels([new("OpenAI", model)]);
+            runtime.SetFetchedModels("OpenAI", [model, Fetched.Model]);
+            runtime.SetEnabledModels([new("OpenAI", model), Fetched]);
             runtime.Settings.Update(root =>
             {
                 root["activeProvider"] = "OpenAI";
                 root["activeModel"] = model;
                 root["thinkingEnabled"] = false;
+                root["titleGenerationEnabled"] = false;
                 root["themeMode"] = width == 480 ? "DARK" : "LIGHT";
                 root["desktopAutoUpdateCheck"] = false;
             });
-            var host = new MainWindow(runtime) { Width = width, MinWidth = width, Height = 760 };
+            using var hold = vault.Pause();
+            var host = new MainWindow(runtime)
+            {
+                Width = width, MinWidth = width, Height = 760, ShowActivated = false, ShowInTaskbar = false
+            };
             desktop.MainWindow = host;
             host.Show();
             try
             {
                 var test = new WindowTests(host, provider);
+                await hold.Entered.WaitAsync(Limit);
+                await test.UntilAsync(() => test.Lookup<Button>("ModelButton") is
+                    { IsEffectivelyEnabled: true, Bounds.Height: > 0 }, "model picker available during credential lookup");
+                Check(!test.Find<Button>("ToolsButton").IsEffectivelyEnabled,
+                    "tools cannot capture an unresolved model");
+                hold.Dispose();
                 await test.UntilAsync(() => test.Lookup<Button>("ToolsButton") is
                     { IsEffectivelyEnabled: true, Bounds.Height: > 0 }, "composer ready");
+                Check(test.Find<TextBlock>("ModelLabel").Text == Model, "tools are available with the loaded model");
                 test.Click("ToolsButton");
                 var menu = await test.MenuAsync("tools menu");
                 await test.UntilAsync(() => menu.Surface.Opacity > .99, "tools menu settled");
@@ -50,10 +65,91 @@ internal sealed partial class WindowTests
                     .OfType<MaterialSwitch>().Any(s => s.Bounds.Height > 0) == true, "effort sheet opened");
                 CheckThinkingColors(test.Details);
                 Check(test.Find<Control>("Panel_thinkingLevel").IsEffectivelyEnabled, "effort slider remains editable");
+                test.Find<Button>("DetailHandle").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await test.UntilAsync(() => !test.Find<Control>("DetailLayer").IsVisible, "effort sheet dismissed");
+                await test.CheckToolsModelReloadAsync(runtime, vault);
+                Check(provider.Requests == 0, "tools and model refreshes never send a generation");
+                if (width == 1280) await test.CheckStopDuringToolsReloadAsync(runtime, vault);
             }
-            finally { host.Close(); }
+            finally
+            {
+                hold.Dispose();
+                await host.CloseRuntimeAsync();
+                host.Close();
+            }
         }
         finally { dir.Delete(recursive: true); }
+    }
+
+    private async Task CheckToolsModelReloadAsync(DesktopRuntime runtime, PausedVault vault)
+    {
+        var tools = Find<Button>("ToolsButton");
+        var label = Find<TextBlock>("ModelLabel");
+        using (var pending = vault.Pause())
+        {
+            Click("ModelButton");
+            await pending.Entered.WaitAsync(Limit);
+            Check(!tools.IsEffectivelyEnabled, "manual reload cannot publish a stale tools menu");
+            window.StartNewChat();
+            await UntilAsync(() => tools.IsEffectivelyEnabled && label.Text == Model,
+                "a new chat can load its model before the old reload returns");
+            Click("ToolsButton");
+            var current = await MenuAsync("current tools menu");
+            pending.Dispose();
+            await UntilAsync(() => current.Surface.Opacity > .99, "new tools menu settled");
+            Check(current.IsAttachedToVisualTree() && Find<Button>("Chat_thinkingEnabled").IsEffectivelyEnabled,
+                "old picker cannot replace current tools");
+            current.Close();
+            await UntilAsync(() => !current.IsAttachedToVisualTree(), "tools dismissed");
+        }
+        vault.FailReads = true;
+        window.StartNewChat();
+        await UntilAsync(() => tools.IsEffectivelyEnabled && label.Text == UiText.Get("No model selected"),
+            "credential failure releases the tools button");
+        vault.FailReads = false;
+        Click("ModelButton");
+        var reloaded = await MenuAsync("recovered model menu");
+        Check(label.Text == Model && tools.IsEnabled, "successful reload restores the selected model");
+        var choices = runtime.ReadChatModels(null, webSelector: true).Choices.ToList();
+        int next = choices.FindIndex(choice => choice.Reference == Fetched);
+        ClickMenuItem(reloaded, "ChatModel" + next);
+        await UntilAsync(() => !reloaded.IsAttachedToVisualTree() && tools.IsEffectivelyEnabled && label.Text == choices[next].Label,
+            "draft selection reloads model and tools");
+        await ContextLabelAsync("125K");
+        runtime.SetEnabledModels([]);
+        window.StartNewChat();
+        await UntilAsync(() => tools.IsEffectivelyEnabled && label.Text == UiText.Get("No model selected"),
+            "tools available without any configured model");
+        Click("ToolsButton");
+        var empty = await MenuAsync("tools without model");
+        await UntilAsync(() => empty.Surface.Opacity > .99, "empty tools menu settled");
+        Check(!Find<Button>("Chat_thinkingEnabled").IsEffectivelyEnabled &&
+            Find<Button>("ComposerAdvancedMenu").IsEffectivelyEnabled, "only model-dependent settings are unavailable");
+        empty.Close();
+        await UntilAsync(() => !empty.IsAttachedToVisualTree(), "empty tools dismissed");
+    }
+
+    private async Task CheckStopDuringToolsReloadAsync(DesktopRuntime runtime, PausedVault vault)
+    {
+        // The streaming fixture accepts only its exact, synthetic model ID.
+        DesktopModelReference model = new("OpenAI", Model);
+        runtime.SetFetchedModels(model.Provider, [model.Model]);
+        runtime.SetEnabledModels([model]);
+        runtime.SelectProviderModel(model);
+        window.StartNewChat();
+        var tools = Find<Button>("ToolsButton");
+        await UntilAsync(() => tools.IsEffectivelyEnabled && Find<TextBlock>("ModelLabel").Text == Model, "stream model loaded");
+        await using var response = await SendAsync();
+        var send = Find<Button>("SendButton");
+        await UntilAsync(() => tools.IsEffectivelyEnabled && send.IsEffectivelyEnabled &&
+            AutomationProperties.GetName(send) == UiText.Get("Stop"), "stream ready to stop");
+        using var pending = vault.Pause();
+        Click("ModelButton");
+        await pending.Entered.WaitAsync(Limit);
+        Check(!tools.IsEffectivelyEnabled && send.IsEffectivelyEnabled &&
+            AutomationProperties.GetName(send) == UiText.Get("Stop"), "model reload leaves stop available");
+        Click("SendButton");
+        await UntilAsync(() => runtime.Store.ReadGeneratingConversations().Count == 0, "stop completes while the vault is waiting");
     }
 
     private static void CheckThinkingColors(Control container)

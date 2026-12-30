@@ -71,6 +71,13 @@ public sealed class TestApplication : Application
         {
             try
             {
+                if (Environment.GetCommandLineArgs().Contains("--thinking-switch"))
+                {
+                    await WindowTests.CheckThinkingSwitchAsync(desktop, 1280);
+                    await WindowTests.CheckThinkingSwitchAsync(desktop, 480);
+                    desktop.Shutdown(0);
+                    return;
+                }
                 bool backupOnly = Environment.GetCommandLineArgs().Contains("--backup-retention");
                 if (backupOnly || Environment.GetCommandLineArgs().Length == 1)
                 {

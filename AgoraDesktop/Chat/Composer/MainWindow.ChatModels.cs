@@ -30,6 +30,7 @@ public partial class MainWindow
         bool Current() => request == _modelRequest && epoch == _selectionEpoch && !_windowClosed && !_closingRuntime;
         _presentedModel = id;
         bool hadConfiguration = _configuration != null;
+        ToolsButton.IsEnabled = false;
         if (!menu)
         {
             // Never offer Send with a configuration belonging to the previous selection.
@@ -51,6 +52,7 @@ public partial class MainWindow
             Notice(UiText.Detail(UiText.Get("Could not load models"), error.GetType().Name));
         }
         ModelSlot.ShowLabel(_chatModels.Selected?.Label ?? UiText.Get(_chatModels.Choices.Count > 0 ? "Select Model" : "No model selected"), ReducedMotion);
+        ToolsButton.IsEnabled = true;
         UpdateCommands();
         RefreshContextUsage();
         if (!menu || hadConfiguration != (_configuration != null)) RefreshMountedMessageCommands();
@@ -86,12 +88,10 @@ public partial class MainWindow
             {
                 _newChatModel = model.Prefixed;
                 await LoadChatModelAsync(_newChatModel);
+                return;
             }
-            else
-            {
-                await _settingsWrites.RunAsync(() => _runtime.SelectConversationModelAsync(owner, model));
-                if (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch) await ReloadAsync();
-            }
+            await _settingsWrites.RunAsync(() => _runtime.SelectConversationModelAsync(owner, model));
+            if (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch) await ReloadAsync();
             if (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch) RefreshContextUsage();
         }
         catch (Exception error) { if (!_closingRuntime && !_windowClosed && epoch == _selectionEpoch) Notice(error.Message); }
