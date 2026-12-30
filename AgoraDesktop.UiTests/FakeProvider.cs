@@ -27,7 +27,7 @@ internal sealed class FakeProvider : HttpMessageHandler
             };
         }
         using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
-        if (body.RootElement.GetProperty("model").GetString() != WindowTests.Model)
+        if (body.RootElement.GetProperty("model").GetString() != WindowChecks.Model)
             throw new InvalidOperationException("Unexpected model");
         var response = new Response();
         Interlocked.Increment(ref requests);

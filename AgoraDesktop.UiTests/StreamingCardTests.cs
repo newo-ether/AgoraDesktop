@@ -7,14 +7,15 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class StreamingCardTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     // Keep the press down across several real presenter updates, including a second,
     // simultaneously changing tool. A cache hit after a detach is still a failure.
-    private async Task StreamingCardsAsync(DesktopRuntime runtime)
+    internal async Task StreamingCardsAsync(DesktopRuntime runtime)
     {
         var shell = Find<Grid>("Shell");
         var panel = new StackPanel { ZIndex = 6, MaxWidth = 410, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 80) };

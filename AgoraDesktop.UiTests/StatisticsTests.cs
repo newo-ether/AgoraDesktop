@@ -9,12 +9,13 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class StatisticsTests
 {
-    private static void CheckCatalog()
+    internal static void CheckCatalog()
     {
         using var stream = typeof(UiText).Assembly.GetManifestResourceStream("AgoraDesktop.strings.json")!;
         using var catalog = JsonDocument.Parse(stream);

@@ -2,12 +2,13 @@ using Agora.Execution.Sync;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Avalonia.Controls.Primitives;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class LibraryReviewTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task VerifyLibraryReviewAsync(bool narrow)
+    internal async Task VerifyLibraryReviewAsync(bool narrow)
     {
         string shared = narrow ? "团队协作规范" : "Team writing guide";
         string prefix = string.Concat(Enumerable.Repeat("Shared notes\n", 250));

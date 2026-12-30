@@ -1,12 +1,13 @@
 using Agora.Execution;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class SearchPreferencesTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task SearchPreferencesAsync(DesktopRuntime runtime)
+    internal async Task SearchPreferencesAsync(DesktopRuntime runtime)
     {
         bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
         var original = runtime.ReadProxySettings();

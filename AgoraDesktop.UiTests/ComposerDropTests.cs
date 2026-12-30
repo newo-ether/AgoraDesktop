@@ -5,12 +5,13 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ComposerDropTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task ComposerDropAsync(DesktopRuntime runtime)
+    internal async Task ComposerDropAsync(DesktopRuntime runtime)
     {
         var chat = Find<Grid>("Chat");
         var input = Find<TextBox>("DraftInput");

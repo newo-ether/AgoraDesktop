@@ -3,12 +3,13 @@ using Agora.Providers;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ProviderConnectionEditTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task ProviderConnectionEditAsync(DesktopRuntime runtime)
+    internal async Task ProviderConnectionEditAsync(DesktopRuntime runtime)
     {
         const string name = "EditorFixture", row = "SettingsProviderEditorFixture";
         bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };

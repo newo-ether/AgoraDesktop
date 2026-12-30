@@ -1,15 +1,16 @@
 using System.Runtime.InteropServices;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class PreviewShape
 {
     [DllImport("libX11.so.6")] private static extern nint XOpenDisplay(nint name);
     [DllImport("libX11.so.6")] private static extern int XCloseDisplay(nint display);
     [DllImport("libX11.so.6")] private static extern int XFree(nint p);
     [DllImport("libXext.so.6")] private static extern nint XShapeGetRectangles(nint display, nint window,
         int kind, out int count, out int ordering);
-    private static void CheckPreviewShape(HtmlCanvas canvas, Avalonia.Controls.Window window)
+    internal static void CheckPreviewShape(HtmlCanvas canvas, Avalonia.Controls.Window window)
     {
         var display = XOpenDisplay(0);
         if (display == 0 || canvas.BrowserHost == 0) throw new InvalidOperationException();

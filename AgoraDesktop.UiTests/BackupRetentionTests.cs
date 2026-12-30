@@ -4,14 +4,15 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class BackupRetentionTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     public static async Task CheckBackupRetentionAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
-        if (width == 1280) await CheckArchiveActivityAsync();
+        if (width == 1280) await SettingsWorkflowTests.CheckArchiveActivityAsync();
         var directory = Directory.CreateTempSubdirectory("Agora-BackupRetention-");
         try
         {
@@ -36,7 +37,7 @@ internal sealed partial class WindowTests
             };
             desktop.MainWindow = host;
             host.Show();
-            try { await new WindowTests(host, provider).ExerciseRetentionAsync(runtime, narrow); }
+            try { await new BackupRetentionTests(host, provider).ExerciseRetentionAsync(runtime, narrow); }
             finally { host.Close(); }
         }
         finally { directory.Delete(recursive: true); }

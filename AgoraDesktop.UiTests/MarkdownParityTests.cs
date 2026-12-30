@@ -2,10 +2,11 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class MarkdownParityTests
 {
     public static async Task CheckMarkdownParityAsync()
     {

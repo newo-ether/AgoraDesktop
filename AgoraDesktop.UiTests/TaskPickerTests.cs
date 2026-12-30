@@ -7,10 +7,11 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class TaskPickerTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     public static async Task CheckTaskPickersAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
@@ -36,7 +37,7 @@ internal sealed partial class WindowTests
             host.Show();
             try
             {
-                var test = new WindowTests(host, provider);
+                var test = new TaskPickerTests(host, provider);
                 await test.UntilAsync(() => test.Lookup<Button>("ToolsButton") is { Bounds.Height: > 0 }, "composer ready");
                 test.CheckTaskDraft(runtime.Automation);
                 await test.TaskDateAsync();

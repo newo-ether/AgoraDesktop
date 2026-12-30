@@ -1,3 +1,4 @@
+using static AgoraDesktop.UiTests.ModelContextTests;
 using System.Collections.Concurrent;
 using Agora.Execution;
 using Agora.Storage;
@@ -7,12 +8,13 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ProviderWaitTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private sealed class PausedVault : IProviderKeyVault
+    internal sealed class PausedVault : IProviderKeyVault
     {
         public sealed class Barrier(bool writing, string prefix) : IDisposable
         {
@@ -114,7 +116,7 @@ internal sealed partial class WindowTests
             host.Show();
             try
             {
-                var test = new WindowTests(host, provider);
+                var test = new ProviderWaitTests(host, provider);
                 await test.ContextLabelAsync("125K");
                 await test.CheckModelWaitsAsync(runtime, vault);
                 Check(provider.Requests == 0, "Credentials remain inside the synthetic provider fixture");

@@ -7,13 +7,14 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ToolDetailsTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     // Seed a completed historical tool with a synthetic image, entirely in this window's own store.
-    private static void SeedImageTool(DesktopDataPaths paths)
+    internal static void SeedImageTool(DesktopDataPaths paths)
     {
         var dir = Directory.CreateDirectory(Path.Combine(paths.Root, "media"));
         string path = Path.Combine(dir.FullName, "preview.png");
@@ -52,7 +53,7 @@ internal sealed partial class WindowTests
         cmd.ExecuteNonQuery();
     }
 
-    private async Task ImageToolAsync(bool narrow)
+    internal async Task ImageToolAsync(bool narrow)
     {
         if (narrow) Click("DrawerToggle");
         Button? Row() => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "ConversationRow" && b.Tag is "art");

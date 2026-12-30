@@ -7,10 +7,11 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class BranchAdmissionTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     private sealed class FailingRemote : IAsyncDisposable
     {
@@ -62,11 +63,11 @@ internal sealed partial class WindowTests
             window.Show();
             try
             {
-                var test = new WindowTests(window, provider);
+                var test = new BranchAdmissionTests(window, provider);
                 await test.ExerciseBranchAdmissionAsync(runtime);
                 await test.CompactDeletionRaceAsync(runtime);
                 await CheckVisionOwnershipAsync(window);
-                await CheckVoiceCaptureAsync(runtime);
+                await VoiceLifecycleTests.CheckVoiceCaptureAsync(runtime);
                 var archive = Path.Combine(directory.FullName, "branch.agora");
                 await runtime.ExportArchiveAsync(archive, new(true, false, false));
                 var preview = window.ImportArchiveDialogAsync(archive);
@@ -135,7 +136,7 @@ internal sealed partial class WindowTests
             host.Show();
             try
             {
-                var test = new WindowTests(host, provider);
+                var test = new BranchAdmissionTests(host, provider);
                 Button? Row() => host.GetVisualDescendants().OfType<Button>()
                     .FirstOrDefault(b => b.Name == "ConversationRow" && b.Tag is "fresh");
                 await test.UntilAsync(() => Row() is { IsEffectivelyVisible: true }, "unread conversation ready");

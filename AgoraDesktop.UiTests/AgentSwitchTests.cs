@@ -2,12 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class AgentSwitchTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task CheckAgentSwitchesAsync(bool narrow)
+    internal async Task CheckAgentSwitchesAsync(bool narrow)
     {
         if (narrow) Click("DrawerToggle");
         Button? Entry() => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b =>

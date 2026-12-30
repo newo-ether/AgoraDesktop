@@ -4,34 +4,12 @@ using System.Text.Json.Nodes;
 using Agora.Execution;
 using Agora.Providers;
 using Xunit;
+using static Agora.Runtime.Tests.ShellToolFixture;
 
 namespace Agora.Runtime.Tests;
 
-public sealed partial class ShellParityTests
+public sealed class ShellParityTests
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
-    private static readonly OpenAiChatConfiguration Config = new(new Uri("https://example.invalid/v1/chat/completions"), "model");
-    private static AgentToolRegistry Tools(DesktopRuntime runtime, bool confirm = false)
-    {
-        runtime.Settings.Update(root =>
-        {
-            root["shellEnabled"] = true;
-            root["localShellEnabled"] = true;
-            root["shellConfirmEnabled"] = confirm;
-        });
-        return runtime.BuildTools("c", Config, false);
-    }
-
-    private static Task<AgentToolResult> Run(AgentToolRegistry registry, string tool, object args) =>
-        registry.ExecuteAsync(new ProviderToolCall("c1", "c1", tool, JsonSerializer.Serialize(args), JsonSerializer.SerializeToElement(new { })), Token);
-
-    private static async Task<JsonNode> Success(AgentToolRegistry registry, string tool, object args)
-    {
-        var result = await Run(registry, tool, args);
-        Assert.False(result.IsError, result.Content);
-        return JsonNode.Parse(result.Content)!;
-    }
-
     [Fact]
     public async Task LocalShellIsIndependentAndTrustCannotCrossADeviceReplacement()
     {

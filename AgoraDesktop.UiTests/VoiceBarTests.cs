@@ -3,12 +3,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task VoiceBarAsync()
+    internal async Task VoiceBarAsync()
     {
         DraftAttachment photo = new("a", "file.png", "stage", "image", "ready");
         var snapshot = new VoiceSendDraft("owner", "draft", [photo]);

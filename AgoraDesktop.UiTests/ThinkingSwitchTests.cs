@@ -1,3 +1,4 @@
+using static AgoraDesktop.UiTests.ModelContextTests;
 using Agora.Execution;
 using Agora.Storage;
 using Avalonia;
@@ -8,10 +9,11 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ThinkingSwitchTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     public static async Task CheckThinkingSwitchAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
@@ -20,7 +22,7 @@ internal sealed partial class WindowTests
         {
             using var provider = new FakeProvider();
             using var client = new HttpClient(provider);
-            var vault = new PausedVault();
+            var vault = new ProviderWaitTests.PausedVault();
             await using var runtime = new DesktopRuntime(new DesktopDataPaths(dir.FullName), client, providerVault: vault);
             const string model = "gpt-6.3-astra";
             runtime.SetProviderKey("OpenAI", "test-only-fake-key");
@@ -44,7 +46,7 @@ internal sealed partial class WindowTests
             host.Show();
             try
             {
-                var test = new WindowTests(host, provider);
+                var test = new ThinkingSwitchTests(host, provider);
                 await hold.Entered.WaitAsync(Limit);
                 await test.UntilAsync(() => test.Lookup<Button>("ModelButton") is
                     { IsEffectivelyEnabled: true, Bounds.Height: > 0 }, "model picker available during credential lookup");
@@ -81,7 +83,7 @@ internal sealed partial class WindowTests
         finally { dir.Delete(recursive: true); }
     }
 
-    private async Task CheckToolsModelReloadAsync(DesktopRuntime runtime, PausedVault vault)
+    private async Task CheckToolsModelReloadAsync(DesktopRuntime runtime, ProviderWaitTests.PausedVault vault)
     {
         var tools = Find<Button>("ToolsButton");
         var label = Find<TextBlock>("ModelLabel");
@@ -129,7 +131,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => !empty.IsAttachedToVisualTree(), "empty tools dismissed");
     }
 
-    private async Task CheckStopDuringToolsReloadAsync(DesktopRuntime runtime, PausedVault vault)
+    private async Task CheckStopDuringToolsReloadAsync(DesktopRuntime runtime, ProviderWaitTests.PausedVault vault)
     {
         // The streaming fixture accepts only its exact, synthetic model ID.
         DesktopModelReference model = new("OpenAI", Model);
@@ -162,7 +164,7 @@ internal sealed partial class WindowTests
         Color Pixel(double x)
         {
             var size = PixelSize.FromSize(mark.Bounds.Size, 1.25);
-            var bytes = Sample(mark, 1.25);
+            var bytes = CrossfadeTests.Sample(mark, 1.25);
             int offset = (size.Height / 2 * size.Width + (int)(size.Width * x)) * 4;
             return Color.FromArgb(bytes[offset + 3], bytes[offset + 2], bytes[offset + 1], bytes[offset]);
         }

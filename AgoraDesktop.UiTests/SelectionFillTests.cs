@@ -7,10 +7,11 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class SelectionFillTests
 {
     // Every full-row choice in a dialog or the Ask User bar must take the
     // content width, so the ripple and hit area span the whole row.

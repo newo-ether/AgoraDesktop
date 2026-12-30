@@ -7,10 +7,11 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class HtmlPreviewTests
 {
     [DllImport("user32.dll")] private static extern int GetWindowRgn(nint hwnd, nint region);
     [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int l, int t, int r, int b);
@@ -19,7 +20,7 @@ internal sealed partial class WindowTests
 
     private static void CheckPreviewClip(HtmlCanvas canvas, Window window)
     {
-        if (OperatingSystem.IsLinux()) { CheckPreviewShape(canvas, window); return; }
+        if (OperatingSystem.IsLinux()) { PreviewShape.CheckPreviewShape(canvas, window); return; }
         var region = CreateRectRgn(0, 0, 1, 1);
         try
         {

@@ -1,12 +1,13 @@
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class LinuxClipboardTest
 {
     // Runs only on a private Xvfb display. Never replace the operator's clipboard.
-    private static async Task CheckPrivateClipboardAsync(MainWindow window)
+    internal static async Task CheckPrivateClipboardAsync(MainWindow window)
     {
         var clipboard = window.Clipboard ?? throw new InvalidOperationException();
         const string html = "<main>Hello, 你好</main>";

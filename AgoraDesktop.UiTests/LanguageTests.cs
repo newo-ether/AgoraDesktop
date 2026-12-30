@@ -6,10 +6,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class LanguageTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     internal static async Task CheckLanguagesAsync(IClassicDesktopStyleApplicationLifetime desktop)
     {
@@ -45,7 +46,7 @@ internal sealed partial class WindowTests
                     $"Interface, tool cards and help agree for {code}");
             }
             UiText.InitializeLanguage("en");
-            CheckCatalog();
+            StatisticsTests.CheckCatalog();
             Check(UiText.Languages.Count(pair => pair.Code == "pl" && pair.Label == "Polski") == 1,
                 "One native Polish option");
             Check(ProviderProtocolNames.Label(ProviderProtocol.OpenAiResponses) == "OpenAI Responses" &&
@@ -87,7 +88,7 @@ internal sealed partial class WindowTests
                 app.Show();
                 try
                 {
-                    await new WindowTests(app, provider).SelectLanguageAsync(runtime, width < 840, code, providers);
+                    await new LanguageTests(app, provider).SelectLanguageAsync(runtime, width < 840, code, providers);
                 }
                 finally { app.Close(); }
             }

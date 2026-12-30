@@ -2,12 +2,13 @@ using System.Text.Json.Nodes;
 using Agora.Execution;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ImageSettingsTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task ImageSettingsAsync(DesktopRuntime runtime)
+    internal async Task ImageSettingsAsync(DesktopRuntime runtime)
     {
         JsonObject Options() => JsonNode.Parse(runtime.Settings.Read().Json)!.AsObject();
         async Task Open(string name)

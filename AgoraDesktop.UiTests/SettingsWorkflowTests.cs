@@ -2,12 +2,13 @@ using Agora.Execution;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task PromptNavigationAsync(DesktopRuntime runtime)
+    internal async Task PromptNavigationAsync(DesktopRuntime runtime)
     {
         bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
         async Task<TextBox> NewDraft()
@@ -54,7 +55,7 @@ internal sealed partial class WindowTests
         runtime.DeleteSystemPrompt(saved.Id, runtime.ReadSystemPromptDefinition(saved.Id));
     }
 
-    private async Task VoiceSettingsAsync(DesktopRuntime runtime)
+    internal async Task VoiceSettingsAsync(DesktopRuntime runtime)
     {
         bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };
         var old = runtime.ReadVoice(false);
@@ -147,7 +148,7 @@ internal sealed partial class WindowTests
         Check(await accepted && writes == 1 && !surface.DialogOpen, "One successful deletion releases both exit requests");
     }
 
-    private async Task StorageSettingsAsync()
+    internal async Task StorageSettingsAsync()
     {
         Click("SettingsNavdata");
         await UntilAsync(() => Lookup<Button>("SettingsStorage") is { IsLoaded: true }, "Storage action mounted");
@@ -162,7 +163,7 @@ internal sealed partial class WindowTests
         Check(Lookup<Button>("DeleteSelectedChats") == null, "An obsolete storage row cannot reopen the page");
     }
 
-    private static async Task CheckArchiveActivityAsync()
+    internal static async Task CheckArchiveActivityAsync()
     {
         var activity = new ArchiveActivity();
         using var picker = activity.TryPick();

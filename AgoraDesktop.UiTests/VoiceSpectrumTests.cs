@@ -2,10 +2,11 @@ using System.Buffers.Binary;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class VoiceSpectrumTests
 {
     internal static async Task CheckVoiceSpectrumAsync()
     {

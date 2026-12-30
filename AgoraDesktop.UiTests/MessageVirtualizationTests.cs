@@ -9,10 +9,11 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class MessageVirtualizationTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     // A pagination window containing one user turn still needs bounded visuals.
     public static async Task CheckMessageVirtualizationAsync(IClassicDesktopStyleApplicationLifetime desktop)
@@ -48,14 +49,14 @@ internal sealed partial class WindowTests
             window.Show();
             try
             {
-                var tests = new WindowTests(window, provider);
+                var tests = new MessageVirtualizationTests(window, provider);
                 if (width == 1280)
                 {
-                    await tests.CheckMessageMountAsync();
-                    await tests.CheckThreadSearchAsync(runtime);
+                    await new MessageMountTests(window, provider).CheckMessageMountAsync();
+                    await new ThreadSearchTests(window, provider).CheckThreadSearchAsync(runtime);
                 }
-                await tests.CheckAgentSwitchesAsync(width == 480);
-                if (width == 1280) await tests.SearchBeforeSwitchAsync();
+                await new AgentSwitchTests(window, provider).CheckAgentSwitchesAsync(width == 480);
+                if (width == 1280) await new ThreadSearchTests(window, provider).SearchBeforeSwitchAsync();
                 else tests.Click("DrawerToggle");
                 await tests.CheckHistoryPagesAsync();
                 Check(provider.Requests == 0, "paging never starts requests");
@@ -66,7 +67,7 @@ internal sealed partial class WindowTests
                     window.Width = width;
                 }
                 await tests.NewChatAsync();
-                await tests.CheckQueueMotionAsync();
+                await new ComposerQueueTests(window, provider).CheckQueueMotionAsync();
                 await tests.NewChatAsync();
                 await tests.CheckLivePlanAsync();
             }

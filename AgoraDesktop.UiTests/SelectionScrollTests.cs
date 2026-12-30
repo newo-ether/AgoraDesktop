@@ -5,10 +5,11 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class SelectionScrollTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     public static async Task CheckMarkdownEdgesAsync()
     {
@@ -46,7 +47,7 @@ internal sealed partial class WindowTests
         finally { host.Close(); }
     }
 
-    private void CheckComposerEdges()
+    internal void CheckComposerEdges()
     {
         var scroll = Find<ScrollViewer>("ComposerAttachmentScroll");
         var strip = (StackPanel)scroll.Content!;
@@ -81,7 +82,7 @@ internal sealed partial class WindowTests
         }
     }
 
-    private static async Task CheckDragSelectionAsync(Window host, ScrollViewer viewer, MarkdownView view)
+    internal static async Task CheckDragSelectionAsync(Window host, ScrollViewer viewer, MarkdownView view)
     {
         // Real pointer input activates the window. Synthetic events skip that OS step.
         if (!host.IsActive) host.Activate();

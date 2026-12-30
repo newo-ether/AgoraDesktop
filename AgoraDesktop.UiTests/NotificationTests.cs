@@ -6,19 +6,20 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class RecordingAlerts : IDesktopNotifications
 {
-    private sealed class RecordingAlerts : IDesktopNotifications
-    {
-        public readonly Dictionary<string, string> Visible = new();
-        public int Shown { get; private set; }
-        public void Show(string chat, string message) { Shown++; Visible[chat] = message; }
-        public void Clear(string chat) => Visible.Remove(chat);
-    }
+    public readonly Dictionary<string, string> Visible = new();
+    public int Shown { get; private set; }
+    public void Show(string chat, string message) { Shown++; Visible[chat] = message; }
+    public void Clear(string chat) => Visible.Remove(chat);
+}
 
+internal sealed class NotificationTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
+{
     internal static async Task CheckNotificationsAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
         var directory = Directory.CreateTempSubdirectory("Agora-Notifications-");
@@ -41,7 +42,7 @@ internal sealed partial class WindowTests
             };
             desktop.MainWindow = window;
             window.Show();
-            try { await new WindowTests(window, provider).NotificationPageAsync(runtime, native, narrow); }
+            try { await new NotificationTests(window, provider).NotificationPageAsync(runtime, native, narrow); }
             finally { await window.CloseRuntimeAsync(); window.Close(); }
         }
         finally { directory.Delete(recursive: true); }

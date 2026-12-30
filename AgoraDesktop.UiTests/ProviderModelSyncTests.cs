@@ -1,9 +1,10 @@
 using Agora.Execution;
 using Avalonia.Threading;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class ProviderModelSyncTests
 {
     private sealed class AccountDetailsFixture : IProviderAccountStatus
     {
@@ -51,7 +52,7 @@ internal sealed partial class WindowTests
         }
     }
 
-    private static async Task CheckProviderSyncAsync()
+    internal static async Task CheckProviderSyncAsync()
     {
         var fixture = new ModelSyncFixture();
         using var owner = new ProviderModelSync(fixture);

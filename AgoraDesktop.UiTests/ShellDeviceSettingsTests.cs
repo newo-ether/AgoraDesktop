@@ -3,12 +3,13 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ShellDeviceSettingsTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task ShellDevicesAsync(DesktopRuntime runtime)
+    internal async Task ShellDevicesAsync(DesktopRuntime runtime)
     {
         Check(ProviderKeySummary.Mask("") == "" && ProviderKeySummary.Mask("tiny") == "••••••••" &&
             ProviderKeySummary.Mask("abcd-hidden-wxyz") == "abcd••••••••wxyz",

@@ -3,12 +3,13 @@ using Agora.Execution;
 using Agora.Storage;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ThreadSearchTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task SearchBeforeSwitchAsync()
+    internal async Task SearchBeforeSwitchAsync()
     {
         Click("MoreButton");
         ClickMenuItem(await MenuAsync("open the parent conversation menu"), "ThreadSearchMenu");
@@ -17,7 +18,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Find<TextBlock>("ThreadSearchCount").Text == "1/1", "parent user text is searchable");
     }
 
-    private async Task CheckThreadSearchAsync(DesktopRuntime runtime)
+    internal async Task CheckThreadSearchAsync(DesktopRuntime runtime)
     {
         var field = new SearchableTextBlock { Text = "Cat and dog" };
         field.PaintSearch([new("test", 0, 3)], "test:0:3");

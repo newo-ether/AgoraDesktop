@@ -6,10 +6,11 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class MarkdownMediaTests
 {
     private static async Task CheckUserVideoTileAsync(string root)
     {

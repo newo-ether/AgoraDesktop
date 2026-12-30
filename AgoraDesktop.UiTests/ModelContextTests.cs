@@ -7,18 +7,19 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ModelContextTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private static readonly DesktopModelReference Fetched = new("OpenAI", "gpt-4o");
+    internal static readonly DesktopModelReference Fetched = new("OpenAI", "gpt-4o");
     private static readonly DesktopModelReference Custom = new("OpenAI", "fixture-private");
-    private static readonly DesktopModelReference Unknown = new("OpenAI", "fixture-unknown");
+    internal static readonly DesktopModelReference Unknown = new("OpenAI", "fixture-unknown");
 
     public static async Task CheckModelContextAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
-        if (width == 1280) await CheckProviderSyncAsync();
+        if (width == 1280) await ProviderModelSyncTests.CheckProviderSyncAsync();
         var directory = Directory.CreateTempSubdirectory("Agora-ModelContext-");
         try
         {
@@ -63,7 +64,7 @@ internal sealed partial class WindowTests
             host.Show();
             try
             {
-                var test = new WindowTests(host, provider);
+                var test = new ModelContextTests(host, provider);
                 await test.ContextLabelAsync("125K");
                 await CheckSharedControlsAsync();
                 await test.ModelEditorsAsync(runtime, narrow);
@@ -123,11 +124,6 @@ internal sealed partial class WindowTests
         slider.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
         Check(commits.SequenceEqual(new double[] { 2, 3 }), "keyboard release and focus loss commit each change once");
     }
-
-    private Task ContextLabelAsync(string budget) => UntilAsync(
-        () => Lookup<Button>("ContextButton") is { } button &&
-            AutomationProperties.GetName(button)?.Contains("/ " + budget, StringComparison.Ordinal) == true,
-        "composer context updates to " + budget);
 
     private async Task ModelEditorsAsync(DesktopRuntime runtime, bool narrow)
     {

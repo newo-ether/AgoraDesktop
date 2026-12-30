@@ -11,14 +11,12 @@ using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests(MainWindow window, FakeProvider provider)
+internal sealed class WindowTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    internal const string Model = "GPT 6.3 Astra";
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
-
     public static async Task RunAsync(IClassicDesktopStyleApplicationLifetime desktop, int width, bool settingsOnly = false)
     {
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-UiTest-");
@@ -43,7 +41,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                 root["titleGenerationEnabled"] = false;
                 root["desktopAutoUpdateCheck"] = false;
             });
-            SeedImageTool(runtime.Paths);
+            ToolDetailsTests.SeedImageTool(runtime.Paths);
             var reporter = new DesktopCrashReporter(runtime.Paths.Root);
             reporter.TryWrite(new InvalidOperationException("private crash fixture"));
             var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
@@ -65,18 +63,18 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
                     await tests.IdleSpinnersAsync();
                     await tests.DialogMotionAsync();
                 }
-                await tests.VoiceBarAsync();
-                if (!narrow) await tests.StreamingCardsAsync(runtime);
+                await new VoiceBarTests(window, provider).VoiceBarAsync();
+                if (!narrow) await new StreamingCardTests(window, provider).StreamingCardsAsync(runtime);
                 await tests.ComposerAsync();
-                tests.CheckComposerEdges();
-                await tests.ComposerDropAsync(runtime);
+                new SelectionScrollTests(window, provider).CheckComposerEdges();
+                await new ComposerDropTests(window, provider).ComposerDropAsync(runtime);
                 await tests.TextFieldMenuAsync();
                 await tests.ThoughtAsync();
                 await tests.CompactAsync(narrow);
                 await tests.NewChatAsync();
                 if (narrow) runtime.Settings.Update(root => root["toolCallDisplayMode"] = "timeline");
                 await tests.ToolAsync(narrow);
-                await tests.ImageToolAsync(narrow);
+                await new ToolDetailsTests(window, provider).ImageToolAsync(narrow);
                 if (!narrow) await tests.SettingsWorkflowsAsync(runtime);
                 Check(provider.Requests == 4, "only the expected model requests were made");
                 if (!narrow)
@@ -105,37 +103,6 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
             finally { window.Close(); }
         }
         finally { directory.Delete(recursive: true); }
-    }
-
-    private T? Lookup<T>(string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
-
-    private T Find<T>(string name) where T : Control =>
-        Lookup<T>(name) ?? throw new InvalidOperationException($"Missing {name}");
-
-    private void Click(string name)
-    {
-        var button = Find<Button>(name);
-        if (!button.IsEffectivelyEnabled || !button.IsEffectivelyVisible)
-            throw new InvalidOperationException($"Unavailable button {name}");
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    }
-
-    private static void Check(bool passed, string label)
-    {
-        if (!passed) throw new InvalidOperationException(label);
-        Console.WriteLine("PASS " + label);
-    }
-
-    private async Task UntilAsync(Func<bool> condition, string label)
-    {
-        var timer = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (timer.Elapsed > Limit) throw new TimeoutException($"{label} at {window.Width}px");
-            await Task.Delay(12);
-        }
-        Console.WriteLine($"PASS {window.Width}px {label}");
     }
 
     private async Task CrashPreviewAsync(DesktopCrashReporter reporter)
@@ -280,39 +247,12 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         }
         finally { shell.Children.Remove(probe); }
     }
-    private async Task<MaterialMoreMenu> MenuAsync(string label)
-    {
-        MaterialMoreMenu? menu = null;
-        await UntilAsync(() => (menu = window.GetVisualDescendants().OfType<MaterialMoreMenu>().FirstOrDefault()) is not null, label);
-        return menu!;
-    }
-    private static void ClickMenuItem(MaterialMoreMenu menu, string name)
-    {
-        var button = menu.Items.FirstOrDefault(item => item.Name == name) ?? throw new InvalidOperationException($"Missing menu item {name}");
-        if (!button.IsEffectivelyEnabled) throw new InvalidOperationException($"Disabled menu item {name}");
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    }
     private ContextRequestedEventArgs ContextAt(Control target, Point local)
     {
         var windowPoint = target.TranslatePoint(local, window) ?? local;
         var pointerArgs = new PointerEventArgs(null, target, new Pointer(1, PointerType.Mouse, true), window, windowPoint, 0,
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None);
         return new ContextRequestedEventArgs(pointerArgs);
-    }
-
-    private async Task<FakeProvider.Response> SendAsync()
-    {
-        Find<TextBox>("DraftInput").Text = "Review this example.";
-        await UntilAsync(() => Find<Button>("SendButton").IsEffectivelyEnabled, "send enabled");
-        Click("SendButton");
-        return await provider.NextAsync().WaitAsync(Limit);
-    }
-
-    private StackPanel Details => Find<StackPanel>("DetailContent");
-    private async Task CloseDetailsAsync()
-    {
-        Click("CloseDetails");
-        await UntilAsync(() => !Find<Control>("DetailLayer").IsVisible, "details closed");
     }
 
     private async Task ThoughtAsync()
@@ -343,7 +283,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await markdown.RenderCompletion;
         await UntilAsync(() => Math.Abs(Find<Control>("DetailSurface").Height - window.ClientSize.Height * .45) < .01,
             "detail viewport reached its resting height");
-        await CheckDragSelectionAsync(window, scroll, markdown);
+        await SelectionScrollTests.CheckDragSelectionAsync(window, scroll, markdown);
         Click("DetailBack");
         await UntilAsync(() => Lookup<Button>("DetailListItem") != null, "returned to the group");
         await CloseDetailsAsync();
@@ -353,7 +293,7 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => Answer() != null && !Find<Control>("DetailLayer").IsVisible, "answer settled");
         var body = Answer()!;
         await body.RenderCompletion;
-        await CheckDragSelectionAsync(window, messages, body);
+        await SelectionScrollTests.CheckDragSelectionAsync(window, messages, body);
     }
 
     private async Task CompactAsync(bool narrow)
@@ -376,17 +316,6 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         await UntilAsync(() => pending.IsLoaded && pending.Opacity < .01 && Details.GetVisualDescendants()
             .OfType<MarkdownView>().Any(view => !view.IsStreaming && view.Source.Contains("Compact summary.")), "summary replaced the hint");
         await CloseDetailsAsync();
-    }
-
-    private async Task NewChatAsync()
-    {
-        var welcome = Find<Control>("Welcome");
-        Click("NewChatButton");
-        await UntilAsync(() => welcome.IsVisible && welcome.RenderTransform is ScaleTransform { ScaleX: > .6 and < 1 },
-            "welcome scaling");
-        await UntilAsync(() => welcome.Opacity == 1 && welcome.RenderTransform is ScaleTransform { ScaleX: 1 },
-            "welcome settled");
-        Check(Find<TextBlock>("ModelLabel").Text == Model, "built-in model label");
     }
 
     private async Task ToolAsync(bool timeline)
@@ -488,17 +417,17 @@ internal sealed partial class WindowTests(MainWindow window, FakeProvider provid
         runtime.Settings.Update(root => root["localShellEnabled"] = true);
         await AttachmentDefaultsAsync(runtime);
         await ModelInputStabilityAsync();
-        await ImageSettingsAsync(runtime);
-        await SearchPreferencesAsync(runtime);
-        await ProviderConnectionEditAsync(runtime);
-        await PromptNavigationAsync(runtime);
-        await VoiceSettingsAsync(runtime);
-        await StorageSettingsAsync();
-        await ShellDevicesAsync(runtime);
+        await new ImageSettingsTests(window, provider).ImageSettingsAsync(runtime);
+        await new SearchPreferencesTests(window, provider).SearchPreferencesAsync(runtime);
+        await new ProviderConnectionEditTests(window, provider).ProviderConnectionEditAsync(runtime);
+        await new SettingsWorkflowTests(window, provider).PromptNavigationAsync(runtime);
+        await new SettingsWorkflowTests(window, provider).VoiceSettingsAsync(runtime);
+        await new SettingsWorkflowTests(window, provider).StorageSettingsAsync();
+        await new ShellDeviceSettingsTests(window, provider).ShellDevicesAsync(runtime);
         await runtime.SetMcpToolsEnabledAsync(true);
         await McpTransportAsync(runtime);
         await runtime.SetMcpToolsEnabledAsync(false);
-        await OpenCodeAsync(runtime);
+        await new OpenCodeAccountTests(window, provider).OpenCodeAsync(runtime);
         await AboutAsync();
     }
 

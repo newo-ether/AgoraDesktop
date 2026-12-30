@@ -3,12 +3,13 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class ComposerQueueTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task CheckQueueMotionAsync()
+    internal async Task CheckQueueMotionAsync()
     {
         await using var response = await SendAsync();
         await response.PushAsync(new { content = "Working" });

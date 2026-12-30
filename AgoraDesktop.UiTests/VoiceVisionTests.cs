@@ -5,10 +5,11 @@ using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using Agora.Execution;
 using Avalonia.Media.Imaging;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class VoiceVisionTests
 {
     internal static async Task CheckVisionAsync()
     {

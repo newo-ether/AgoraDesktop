@@ -4,12 +4,13 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class RemoteRefreshTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task CheckRemoteRefreshAsync(RecordingManager service)
+    internal async Task CheckRemoteRefreshAsync(RemoteSettingsTests.RecordingManager service)
     {
         var button = Find<Button>("FiloRefresh");
         var viewport = button.GetVisualAncestors().OfType<ScrollViewer>().First();

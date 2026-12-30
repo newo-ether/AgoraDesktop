@@ -6,12 +6,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private sealed class RecordingManager : IFiloManager
+    internal sealed class RecordingManager : IFiloManager
     {
         private static readonly string First = new('a', 40);
         private static readonly string Second = new('b', 40);
@@ -58,8 +59,6 @@ internal sealed partial class WindowTests
             Task.FromResult(new FiloPairing(BindAddress, 7435, new('c', 64)));
     }
 
-    private static int SettingsTestHeight(int width) => width switch { 480 => 720, 800 => 700, _ => 800 };
-
     internal static async Task CheckRemoteSettingsAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-RemoteTest-");
@@ -81,8 +80,8 @@ internal sealed partial class WindowTests
             try
             {
                 if (width == 1280 && OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("AGORA_XVFB_FIXTURE") == "1")
-                    await CheckPrivateClipboardAsync(window);
-                var tests = new WindowTests(window, provider);
+                    await LinuxClipboardTest.CheckPrivateClipboardAsync(window);
+                var tests = new RemoteSettingsTests(window, provider);
                 await tests.RemotePageAsync(service, width < 840);
             }
             finally { window.Close(); }
@@ -181,7 +180,7 @@ internal sealed partial class WindowTests
         }
         CheckAgentCount(1);
         CheckFiloRows("FiloPair", "FiloConfigure", "FiloRefresh", "FiloRestart", "FiloStop", "FiloUpgrade", "FiloUninstall");
-        await CheckRemoteRefreshAsync(service);
+        await new RemoteRefreshTests(window, provider).CheckRemoteRefreshAsync(service);
         await Next("FiloConfigure");
         await UntilAsync(() => Lookup<MaterialCheckBox>("FiloClient2") is { IsLoaded: true }, "client settings are editable");
         await Snapshot("remote-agents");

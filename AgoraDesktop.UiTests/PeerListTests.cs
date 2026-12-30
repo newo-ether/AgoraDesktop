@@ -9,10 +9,11 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class PeerListTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     public static async Task RunPeerListAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
     {
@@ -23,7 +24,7 @@ internal sealed partial class WindowTests
     }
 
     private static async Task RunPeerWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, int width,
-        Func<WindowTests, DesktopRuntime, Task> verify)
+        Func<PeerListTests, DesktopRuntime, Task> verify)
     {
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-PeerUiTest-");
         try
@@ -43,7 +44,7 @@ internal sealed partial class WindowTests
             var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
             desktop.MainWindow = window;
             window.Show();
-            try { await verify(new WindowTests(window, provider), runtime); }
+            try { await verify(new PeerListTests(window, provider), runtime); }
             finally
             {
                 // A timed-out assertion must not turn cleanup into a second
@@ -196,7 +197,7 @@ internal sealed partial class WindowTests
             Find<Button>("PeerEnabled").GetVisualDescendants().OfType<TextBlock>()
                 .Any(text => text.Text?.StartsWith("Android · ") == true), "Devices identify the local PC and paired phone");
         Check(Find<Border>("Welcome").Child == Find<TextBlock>("WelcomeText"), "New Chat contains only the greeting");
-        await VerifyLibraryReviewAsync(narrow);
+        await new LibraryReviewTests(window, provider).VerifyLibraryReviewAsync(narrow);
         var library = Find<Button>("LibraryRow2");
         double libraryHeight = library.Bounds.Height;
         Click("LibraryRow2");
@@ -340,7 +341,7 @@ internal sealed partial class WindowTests
         await UntilAsync(() => Lookup<Button>("PeerEmptyTrash") == null && Lookup<Button>("PeerManagedtest-0") == null,
             "Empty trash removes its section without a deleted placeholder while offline");
         Check(provider.Requests == 0, "Sync list made no model requests");
-        await WebUiPasswordAsync(narrow);
+        await new WebUiPasswordTests(window, provider).WebUiPasswordAsync(narrow);
         var detachedPassword = Find<Button>("WebUiPassword");
         var detachedHttps = Find<Button>("WebUiHttps");
         var https = runtime.RemoteServices.WebUi.Https;

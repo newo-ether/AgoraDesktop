@@ -1,10 +1,11 @@
 using Agora.Execution;
 using Avalonia.Threading;
 using NAudio.Wave;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class VoiceLifecycleTests
 {
     // Use synthetic frames only. No audio device or speech provider is opened.
     private sealed class DelayedAudio : ICallAudio
@@ -34,7 +35,7 @@ internal sealed partial class WindowTests
             throw new NotSupportedException();
     }
 
-    private static async Task CheckVoiceCaptureAsync(DesktopRuntime runtime)
+    internal static async Task CheckVoiceCaptureAsync(DesktopRuntime runtime)
     {
         var profile = new VoiceProfile("test", "test", "SYSTEM", Language: "en");
         var devices = new VoiceDeviceSession();

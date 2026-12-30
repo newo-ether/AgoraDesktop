@@ -3,10 +3,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class CrossfadeTests
 {
     internal static async Task CheckCrossfadeAsync()
     {
@@ -81,7 +82,7 @@ internal sealed partial class WindowTests
         finally { host.Close(); }
     }
 
-    private static byte[] Sample(Control target, double scale)
+    internal static byte[] Sample(Control target, double scale)
     {
         var size = PixelSize.FromSize(target.Bounds.Size, scale);
         using var frame = new RenderTargetBitmap(size, new Vector(96 * scale, 96 * scale));

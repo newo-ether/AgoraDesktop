@@ -2,12 +2,13 @@ using Agora.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class MessageMountTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task CheckMessageMountAsync()
+    internal async Task CheckMessageMountAsync()
     {
         var shell = Find<Grid>("Shell");
         var column = new StackPanel { Width = 240, IsHitTestVisible = false, Opacity = 0 };

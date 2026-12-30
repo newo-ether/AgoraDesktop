@@ -5,10 +5,11 @@ using Agora.Storage;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal static class HtmlImageTests
 {
     public static async Task CheckPreviewImagesAsync()
     {

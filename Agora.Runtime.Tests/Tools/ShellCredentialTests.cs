@@ -2,10 +2,11 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Agora.Execution;
 using Xunit;
+using static Agora.Runtime.Tests.ShellToolFixture;
 
 namespace Agora.Runtime.Tests;
 
-public sealed partial class ShellParityTests
+public sealed class ShellCredentialTests
 {
     [Fact]
     public async Task RestoredTargetsIncludeAllFiveConchHostsAndLocalWithoutExposingCredentials()

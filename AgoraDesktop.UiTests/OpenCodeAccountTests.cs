@@ -2,12 +2,13 @@ using Agora.Execution;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
-internal sealed partial class WindowTests
+internal sealed class OpenCodeAccountTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    private async Task OpenCodeAsync(DesktopRuntime runtime)
+    internal async Task OpenCodeAsync(DesktopRuntime runtime)
     {
         using var client = new HttpClient(new DeviceGrant());
         var grant = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
