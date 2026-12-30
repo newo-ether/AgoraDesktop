@@ -6,7 +6,7 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 // Application composition owns resources; conversation lifecycle stays in RuntimeHost.
-public sealed partial class DesktopRuntime : IAsyncDisposable
+public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource
 {
     public DesktopDataPaths Paths { get; }
     public DesktopSettingsStore Settings { get; }
@@ -21,8 +21,18 @@ public sealed partial class DesktopRuntime : IAsyncDisposable
     public ShellConfirmationController ShellConfirmation { get; }
     public bool ShellEnabled => ReadSwitch("shellEnabled", true);
     public bool ShellConfirmEnabled => ReadSwitch("shellConfirmEnabled", true);
-    public bool NotifyReplies => ReadSwitch("notifyReplies", true);
-    public bool NotifyTasks => ReadSwitch("notifyTasks", true);
+    public bool NotifyReplies => ReadSwitch(NotificationPreferences.Replies, NotificationPreferences.EnabledByDefault);
+    public bool NotifyTasks => ReadSwitch(NotificationPreferences.Tasks, NotificationPreferences.EnabledByDefault);
+    IEnumerable<(string ChatId, bool FromAutomation, string RequestId, bool Approval)> IChatAlertSource.PendingAlerts
+    {
+        get
+        {
+            if (ShellConfirmation.Pending is { } approval)
+                yield return (approval.ConversationId, approval.FromAutomation, "shell:" + approval.Id, true);
+            foreach (var set in Questions.Requests)
+                yield return (set.ConversationId, set.FromAutomation, "question:" + set.Id, false);
+        }
+    }
     private bool ReadSwitch(string name, bool fallback)
     {
         var settings = Settings.Read().Element;

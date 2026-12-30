@@ -4,6 +4,7 @@ using Agora.Storage;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace AgoraDesktop.UiTests;
@@ -34,11 +35,14 @@ internal sealed partial class WindowTests
                 settings["desktopAutoUpdateCheck"] = false;
             });
             var native = new RecordingAlerts();
-            var window = new MainWindow(runtime, native) { Width = width, MinWidth = width, Height = SettingsTestHeight(width) };
+            var window = new MainWindow(runtime, native)
+            {
+                Width = width, MinWidth = width, Height = SettingsTestHeight(width), ShowInTaskbar = false, ShowActivated = false
+            };
             desktop.MainWindow = window;
             window.Show();
             try { await new WindowTests(window, provider).NotificationPageAsync(runtime, native, narrow); }
-            finally { window.Close(); }
+            finally { await window.CloseRuntimeAsync(); window.Close(); }
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -105,5 +109,51 @@ internal sealed partial class WindowTests
         direct.Clear("chat");
         direct.Mute(true);
         Check(native.Visible.Count == 0, "read chat and disabled task remove their notifications");
+
+        // Simulate another editor revoking each preference after the row was
+        // rendered. The first click still asks for "off", never a fresh grant.
+        var scheduled = Find<ToggleButton>(tasks);
+        var chatPrompt = await Ask("concurrent-chat");
+        var taskPrompt = await Ask("concurrent-task", true);
+        await UntilAsync(() => native.Visible.Count == 2, "both notification categories are active before external changes");
+        runtime.Settings.Update(root =>
+        {
+            root["notifyReplies"] = false;
+            root["futureNotificationOption"] = "preserve";
+        });
+        var chatOff = runtime.Settings.Read();
+        Click(chats);
+        bool repliesSafe = runtime.Settings.IsCurrent(chatOff) && !runtime.NotifyReplies && runtime.NotifyTasks &&
+            local.IsChecked == false && native.Visible.Keys.SequenceEqual(["concurrent-task"]);
+        runtime.Settings.Update(root => root["notifyTasks"] = false);
+        var tasksOff = runtime.Settings.Read();
+        Click(tasks);
+        bool tasksSafe = runtime.Settings.IsCurrent(tasksOff) && !runtime.NotifyTasks &&
+            scheduled.IsChecked == false && native.Visible.Count == 0;
+        await Skip(chatPrompt);
+        await Skip(taskPrompt);
+        await UntilAsync(() => native.Visible.Count == 0, "resolved prompts are cleared");
+        if (local.IsChecked == false) Click(chats);
+        if (scheduled.IsChecked == false) Click(tasks);
+        Check(runtime.NotifyReplies && runtime.NotifyTasks &&
+            runtime.Settings.Read().Element.GetProperty("futureNotificationOption").GetString() == "preserve",
+            "fresh clicks can enable both categories and preserve unrelated settings");
+
+        var leaveChat = await Ask("leaving-chat");
+        var leaveTask = await Ask("leaving-task", true);
+        await UntilAsync(() => native.Visible.Count == 2, "both prompts visible before leaving notifications");
+        var beforeLeaving = runtime.Settings.Read();
+        Click(narrow ? "SettingsBack" : "SettingsNavBack");
+        void LateClick(ToggleButton row) => row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        LateClick(local);
+        bool leavingSafe = runtime.Settings.IsCurrent(beforeLeaving) && native.Visible.Count == 2;
+        await UntilAsync(() => !local.IsLoaded && !scheduled.IsLoaded, "notification controls detached");
+        var afterLeaving = runtime.Settings.Read();
+        LateClick(scheduled);
+        bool detachedSafe = runtime.Settings.IsCurrent(afterLeaving) && native.Visible.Count == 2;
+        await Skip(leaveChat);
+        await Skip(leaveTask);
+        Check(repliesSafe && tasksSafe && leavingSafe && detachedSafe,
+            $"Notification permissions survive stale clicks: replies={repliesSafe}, tasks={tasksSafe}, leaving={leavingSafe}, detached={detachedSafe}");
     }
 }

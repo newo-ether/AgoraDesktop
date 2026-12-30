@@ -46,20 +46,15 @@ public partial class MainWindow
     {
         if (_settingsPage is not { } page || _settingsDestination != "notifications") return;
         page.Body.Children.Clear();
-        Control Toggle(string key, string title, string summary, string icon, Func<bool> read) =>
-            Page.Switch("Setting" + key, title, summary, icon, read, () =>
+        Control Toggle(string name, string title, string summary, string icon, SettingToggle preference, bool task) =>
+            SettingsChanges.Switch(name, title, summary, icon, preference, this, page, () =>
             {
-                try
-                {
-                    bool next = !read();
-                    _runtime.Settings.Update(settings => settings[key] = next);
-                    if (!next) _notifications?.Mute(task: key == "notifyTasks");
-                }
-                catch (Exception error) { Notice(error.Message); }
+                if (!preference.Enabled) _notifications?.Mute(task);
             }, independentSwitch: true);
         page.Body.Children.Add(Page.Group("Notify me about",
-            Toggle("notifyReplies", "Local chats", "Approvals, questions and responses in chats on this device",
-                SettingsSymbols.ChatBubbleOutline, () => _runtime.NotifyReplies),
-            Toggle("notifyTasks", "Tasks", "Alerts from scheduled tasks and loops", RoundedIcons.Repeat, () => _runtime.NotifyTasks)));
+            Toggle("SettingnotifyReplies", "Local chats", "Approvals, questions and responses in chats on this device",
+                SettingsSymbols.ChatBubbleOutline, _runtime.Settings.ReplyNotifications(), task: false),
+            Toggle("SettingnotifyTasks", "Tasks", "Alerts from scheduled tasks and loops", RoundedIcons.Repeat,
+                _runtime.Settings.TaskNotifications(), task: true)));
     }
 }

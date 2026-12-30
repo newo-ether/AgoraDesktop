@@ -8,7 +8,7 @@ namespace AgoraDesktop;
 
 // The native backends own one notification per chat. Keep unanswered requests ahead
 // of generic completions, even when a nonblocking question outlives its turn.
-internal sealed class DesktopChatAlerts(DesktopRuntime runtime, IDesktopNotifications native, Func<string, bool> reading)
+internal sealed class DesktopChatAlerts(IChatAlertSource source, IDesktopNotifications native, Func<string, bool> reading)
 {
     private sealed record Alert(string Chat, bool Task, string? Request = null, bool Approval = false);
     private readonly Dictionary<string, Alert> displayed = new();
@@ -18,17 +18,12 @@ internal sealed class DesktopChatAlerts(DesktopRuntime runtime, IDesktopNotifica
     internal void RefreshPrompts()
     {
         var live = new HashSet<string>();
-        void Observe(Alert alert)
+        foreach (var (chat, task, key, approval) in source.PendingAlerts)
         {
-            string key = alert.Request!;
             live.Add(key);
-            if (!observed.Add(key) || reading(alert.Chat) || runtime.IsVoiceCall(alert.Chat)) return;
-            if (alert.Task ? runtime.NotifyTasks : runtime.NotifyReplies) waiting.Add(key, alert);
+            if (!observed.Add(key) || reading(chat) || source.IsVoiceCall(chat)) continue;
+            if (task ? source.NotifyTasks : source.NotifyReplies) waiting.Add(key, new(chat, task, key, approval));
         }
-        if (runtime.ShellConfirmation.Pending is { } approval)
-            Observe(new(approval.ConversationId, approval.FromAutomation, "shell:" + approval.Id, true));
-        foreach (var set in runtime.Questions.Requests)
-            Observe(new(set.ConversationId, set.FromAutomation, "question:" + set.Id));
         observed.IntersectWith(live);
         foreach (string key in waiting.Keys.Where(key => !live.Contains(key)).ToArray()) waiting.Remove(key);
         PresentPrompts();
@@ -42,7 +37,7 @@ internal sealed class DesktopChatAlerts(DesktopRuntime runtime, IDesktopNotifica
         {
             var alert = group.FirstOrDefault(a => a.Approval) ?? group.First();
             if (displayed.GetValueOrDefault(alert.Chat) == alert) continue;
-            if (reading(alert.Chat) || runtime.IsVoiceCall(alert.Chat)) { Clear(alert.Chat); continue; }
+            if (reading(alert.Chat) || source.IsVoiceCall(alert.Chat)) { Clear(alert.Chat); continue; }
             displayed[alert.Chat] = alert;
             native.Show(alert.Chat, Get(alert.Approval ? "Waiting for approval" : "Question from Agora"));
         }
@@ -52,7 +47,7 @@ internal sealed class DesktopChatAlerts(DesktopRuntime runtime, IDesktopNotifica
     {
         if (reading(chat)) { Clear(chat); return; }
         if (displayed.GetValueOrDefault(chat)?.Request != null ||
-            !runtime.ShouldNotifyCompletion(chat, task, completed, inCallAtCompletion)) return;
+            !source.ShouldNotifyCompletion(chat, task, completed, inCallAtCompletion)) return;
         displayed[chat] = new(chat, task);
         native.Show(chat, Get(task ? completed ? "Task completed" : "Task failed" : "Response ready"));
     }
