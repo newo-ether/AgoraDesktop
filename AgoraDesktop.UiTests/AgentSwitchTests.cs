@@ -20,6 +20,11 @@ internal sealed class AgentSwitchTests(MainWindow testWindow, FakeProvider testP
         await UntilAsync(() => Lookup<Button>("SubagentCapsule") is { IsEffectivelyVisible: true },
             "parent and agent capsule loaded");
         var capsule = Find<Button>("SubagentCapsule");
+        var row = Find<ComposerToolsRow>("InteractionHost");
+        IEnumerable<ToolCapsule> Todos() => row.Children.OfType<ToolCapsule>().Where(c => c.Child?.Name == "TodoCapsule");
+        bool Ready(string progress) => Todos().Any(c => c.Opacity == 1 && c.IsHitTestVisible &&
+            c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == progress));
+        await UntilAsync(() => Ready("0 / 1"), "parent Todo settled");
         var detachments = 0;
         capsule.DetachedFromVisualTree += (_, _) => detachments++;
         await ObserveAsync("SubagentCapsule", "child-user");
@@ -42,6 +47,10 @@ internal sealed class AgentSwitchTests(MainWindow testWindow, FakeProvider testP
             {
                 if (args.Property == Visual.OpacityProperty) opacity.Add(cover.Opacity);
             }
+            int peakTodos = 0;
+            void TrackTodos(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+                => peakTodos = Math.Max(peakTodos, Todos().Count());
+            row.Children.CollectionChanged += TrackTodos;
             cover.Changed += Edge;
             cover.PropertyChanged += Record;
             try
@@ -49,9 +58,12 @@ internal sealed class AgentSwitchTests(MainWindow testWindow, FakeProvider testP
                 Click(button);
                 await UntilAsync(() => !cover.Active && Lookup<Border>("UserBubble")?.Tag as string == destination,
                     "settled " + destination);
+                await UntilAsync(() => Ready(destination == "child-user" ? "1 / 1" : "0 / 1"), "Todo for " + destination);
+                Check(peakTodos == 1, $"only one Todo mounted during switch to {destination}, peak {peakTodos}");
             }
             finally
             {
+                row.Children.CollectionChanged -= TrackTodos;
                 cover.PropertyChanged -= Record;
                 cover.Changed -= Edge;
             }

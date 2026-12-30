@@ -13,10 +13,12 @@ namespace AgoraDesktop;
 // tool-item.js visuals fade linearly. Interactions own their own fold geometry.
 public sealed class ComposerToolsRow : Panel
 {
-    internal sealed record Capsule(string Key, string Revision, Func<Control> Create);
-    private sealed class Item(string key, string revision, Control visual)
+    internal enum PlanSlot { Todo, Goal }
+    internal sealed record Capsule(string Key, string Revision, Func<Control> Create, PlanSlot? Slot = null);
+    private sealed class Item(string key, string revision, Control visual, PlanSlot? slot)
     {
         public readonly string Key = key;
+        public readonly PlanSlot? Slot = slot;
         public string Revision = revision;
         public Control Visual = visual;
         public double Progress, From, Target = 1;
@@ -35,6 +37,7 @@ public sealed class ComposerToolsRow : Panel
     private bool _opening;
     private long _entrance;
     private Capsule[]? _waiting;
+    private Capsule[]? _pendingPlans;
     private Point? _press;
     private double _pressedOffset;
     private bool _drag;
@@ -69,6 +72,15 @@ public sealed class ComposerToolsRow : Panel
             _waiting = latest;
             latest = [];
         }
+        // A plan has one visual slot across owners. Keep its old payload through
+        // exit, then reconcile the latest request without delaying retained agents.
+        _pendingPlans = null;
+        bool Blocked(Capsule c) => c.Slot != null && _items.Any(i => i.Slot == c.Slot && i.Key != c.Key);
+        if (latest.Any(Blocked))
+        {
+            _pendingPlans = latest;
+            latest = latest.Where(c => !Blocked(c)).ToArray();
+        }
         // tools-row.js reserves all slots before the first frame of a new family.
         // Keep the outgoing track in place until the last item finishes leaving.
         bool enter = _opening && _waiting == null;
@@ -97,7 +109,7 @@ public sealed class ComposerToolsRow : Panel
             var next = data.Create();
             if (item == null)
             {
-                item = new Item(data.Key, data.Revision, next);
+                item = new Item(data.Key, data.Revision, next, data.Slot);
                 if (enter) item.Progress = 1;
                 var previousKey = i > 0 ? latest[i - 1].Key : null;
                 _items.Insert(_items.FindIndex(x => x.Key == previousKey) + 1, item);
@@ -148,6 +160,7 @@ public sealed class ComposerToolsRow : Panel
             if (t >= 1) _entrance = 0;
             else running = true;
         }
+        bool planExited = false;
         foreach (var item in _items.ToArray())
         {
             if (item.Progress != item.Target || item.Target == 0)
@@ -159,12 +172,18 @@ public sealed class ComposerToolsRow : Panel
                 item.Visual.RenderTransform = new ScaleTransform(scale, scale);
                 if (item.Progress == 0 && item.Target == 0)
                 {
+                    planExited |= item.Slot != null;
                     Children.Remove(item.Visual); _items.Remove(item); _arrangeChanged = true;
                     continue;
                 }
                 running |= t < 1;
             }
             running |= item.Shift != 0 && Time(item.Shift, 180) < 1;
+        }
+        if (planExited && _pendingPlans is { } plans)
+        {
+            Update(_family!, plans, _reduce);
+            running = true;
         }
         if (_items.Count == 0 && _waiting is { } next)
         {

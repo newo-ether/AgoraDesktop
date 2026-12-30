@@ -86,8 +86,8 @@ internal sealed class MessageVirtualizationTests(MainWindow testWindow, FakeProv
         cmd.CommandText = """
             INSERT INTO conversations(id,title,last_updated,data_changed_at,unread,payload)
             VALUES('long','Long turn',2,2,0,'{}'),
-                ('parent','Agent family',3,3,0,'{}'),
-                ('child','Review',4,4,0,'{"origin":"subagent","parentConversationId":"parent"}');
+                ('parent','Agent family',3,3,0,'{"todoJson":"[{\"content\":\"Parent\"}]"}'),
+                ('child','Review',4,4,0,'{"origin":"subagent","parentConversationId":"parent","todoJson":"[{\"content\":\"Child\",\"status\":\"completed\"}]"}');
             INSERT INTO runs VALUES('p','parent',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
             INSERT INTO runs VALUES('c','child',NULL,2,0,1,1,NULL,2,0,NULL,'{}');
             INSERT INTO messages VALUES('parent-user','parent',NULL,'p',0,NULL,0,4,1,NULL,'{"text":"Parent question"}');

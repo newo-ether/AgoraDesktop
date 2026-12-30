@@ -56,12 +56,12 @@ internal sealed class ConversationCapsules(
         if (plan.Todos.Length > 0)
         {
             var progress = TodoProgress(plan);
-            items.Add(new("todo:" + owner, progress, () => MakePlanButton(false, progress)));
+            items.Add(new("todo:" + owner, progress, () => MakePlanButton(false, progress), ComposerToolsRow.PlanSlot.Todo));
         }
         if (plan.Goal != null)
         {
             var status = StatusText(plan.Goal.Status);
-            items.Add(new("goal:" + owner, status, () => MakePlanButton(true, status)));
+            items.Add(new("goal:" + owner, status, () => MakePlanButton(true, status), ComposerToolsRow.PlanSlot.Goal));
         }
         var agents = DesktopRuntime.AgentSummaries(family, _catalog.Agents, _catalog.Generating);
         if (agents.Length > 0)

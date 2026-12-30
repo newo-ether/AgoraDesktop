@@ -189,7 +189,7 @@ continue to observe the same controls, request ordering and navigation.
 
 | Interaction | Owner | What stays stable |
 | --- | --- | --- |
-| Task, goal and subagent controls | ConversationCapsules and LoopBackdrop | Session identity, progress, timer disposal and delayed click guards |
+| Task, goal and subagent controls | ConversationCapsules and LoopBackdrop | Keep one slot each for Todo and Goal. Disable the outgoing plan immediately and finish its 180 ms fade before mounting the latest owner. Retain keyed Subagents across family navigation. Preserve progress, timer disposal and delayed click guards. |
 | Approval, questions and text drafts | ConversationPrompts | Request identity across refresh, dismissal and attachment changes |
 | Tool details, citations and HTML | SegmentDetails, CitationPresenter and HtmlPreviewActions | Reading position, media callbacks, safe URL policy and clipboard ownership |
 | Selecting a model or editing tools | ChatModelSelection and SessionToolPanels | Only the active visit can apply an asynchronous result |
