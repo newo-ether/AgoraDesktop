@@ -1,126 +1,12 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agora.Providers;
+using Agora.Runtime;
 using Agora.Storage;
 
 namespace Agora.Execution;
 
-// Only recognized catalog entries can opt a conversation into a provider cache.
-// ChatGPT Account derives this directly from its authenticated transport.
-internal enum OpenAiPromptCache { None, Official, Custom }
-
-internal sealed record AccountTransportOptions(
-    Uri Endpoint,
-    Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> ResolveHeadersAsync,
-    Func<CancellationToken, Task<bool>> ReauthorizeAsync,
-    bool IsChatGptAccount,
-    bool RetryRateLimit,
-    bool IsOpenCodeAccount = false,
-    Func<bool>? Current = null);
-
-public sealed partial class OpenAiChatConfiguration
-{
-    public Uri Endpoint { get; }
-    public string Model { get; }
-    public string ApiModel { get; }
-    public JsonObjectPayload Options { get; }
-    internal string? BearerToken { get; }
-    internal IReadOnlyDictionary<string, string> Headers { get; }
-    public ProviderProtocol Protocol { get; }
-    internal string? MediaRoot { get; private init; }
-    internal AccountTransportOptions? AccountTransport { get; init; }
-    internal OpenAiPromptCache PromptCache { get; init; }
-
-    public OpenAiChatConfiguration WithMediaRoot(string root)
-    {
-        if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Media root must be absolute.");
-        return new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = Path.GetFullPath(root), InitialUserPrompt = InitialUserPrompt,
-            ToolsDisabled = ToolsDisabled, OutputTextProjection = OutputTextProjection, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
-    }
-
-    internal string ErrorLanguage { get; set; } = "en";
-    internal bool ReplayReasoning { get; set; }
-    public bool ResponsesApi => Protocol == ProviderProtocol.OpenAiResponses;
-    private readonly Func<CancellationToken, ValueTask<string?>> systemPrompt;
-    internal Func<CancellationToken, ValueTask<CompiledPrompt>>? PromptProjection { get; private init; }
-
-    public OpenAiChatConfiguration(Uri endpoint, string model, string? bearerToken = null,
-        JsonObjectPayload? options = null, Func<CancellationToken, ValueTask<string?>>? systemPrompt = null,
-        IReadOnlyDictionary<string, string>? headers = null, bool responsesApi = false, ProviderProtocol? protocol = null,
-        string? apiModel = null)
-    {
-        ArgumentNullException.ThrowIfNull(endpoint);
-        ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        Protocol = protocol ?? (responsesApi ? ProviderProtocol.OpenAiResponses : ProviderProtocol.OpenAiChat);
-        if (!Enum.IsDefined(Protocol)) throw new ArgumentException("Unknown Provider protocol.", nameof(protocol));
-        Endpoint = endpoint;
-        Model = model;
-        ApiModel = apiModel ?? model;
-        ArgumentException.ThrowIfNullOrWhiteSpace(ApiModel);
-        Options = options ?? JsonObjectPayload.Empty;
-        if (Options.Element.EnumerateObject().Any(p => p.Name is "model" or "messages" or "stream" or "input" or "system" or "contents" or "systemInstruction"))
-            throw new ArgumentException("Provider options cannot replace compiled model, context or stream.", nameof(options));
-        BearerToken = bearerToken;
-        Headers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(
-            new Dictionary<string, string>(headers ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase));
-        this.systemPrompt = systemPrompt ?? (_ => ValueTask.FromResult<string?>(null));
-        var validation = JsonNode.Parse(Options.Json)!.AsObject();
-        validation["model"] = ApiModel;
-        validation["stream"] = true;
-        validation["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "validation" });
-        _ = new OpenAiChatRequest(Endpoint, CompilePayload(JsonSerializer.SerializeToElement(validation)), BearerToken, Headers, protocol: Protocol);
-    }
-
-    internal JsonElement CompilePayload(JsonElement chat) => Protocol switch
-    {
-        ProviderProtocol.OpenAiResponses => OpenAiResponsesRequest.Compile(chat),
-        ProviderProtocol.Anthropic => AnthropicRequest.Compile(chat),
-        ProviderProtocol.Gemini => GeminiRequest.Compile(chat),
-        ProviderProtocol.Ollama => OllamaRequest.Compile(chat),
-        ProviderProtocol.OpenAiChat => chat,
-        _ => throw new ArgumentOutOfRangeException(nameof(Protocol))
-    };
-
-    public OpenAiChatConfiguration WithConnection(Uri endpoint, string model, string? replacementCredential,
-        Func<CancellationToken, ValueTask<string?>> promptResolver) =>
-        new(endpoint, model, replacementCredential ??
-            (Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? BearerToken : null),
-            Options, promptResolver, Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? Headers : null, protocol: Protocol,
-            apiModel: model == Model ? ApiModel : model)
-        {
-            CatalogProvider = model == Model && endpoint == Endpoint ? CatalogProvider : null,
-            PromptCache = model == Model && endpoint == Endpoint ? PromptCache : OpenAiPromptCache.None,
-            AccountTransport = replacementCredential is null && Endpoint.Scheme == endpoint.Scheme && Endpoint.Authority == endpoint.Authority ? AccountTransport : null,
-            MediaRoot = MediaRoot
-        };
-
-    public OpenAiChatConfiguration WithOptions(JsonObjectPayload options, bool responsesApi) =>
-        WithProtocolOptions(options, responsesApi ? ProviderProtocol.OpenAiResponses : ProviderProtocol.OpenAiChat);
-
-    public OpenAiChatConfiguration WithProtocolOptions(JsonObjectPayload options, ProviderProtocol protocol) =>
-        new(Endpoint, Model, BearerToken, options, systemPrompt, Headers, protocol: protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = PromptProjection, RequestTokenBudget = RequestTokenBudget };
-
-    public OpenAiChatConfiguration WithResponsesApi(bool enabled) => WithOptions(Options, enabled);
-
-    public OpenAiChatConfiguration WithSystemPrompt(Func<CancellationToken, ValueTask<string?>> resolver) =>
-        new(Endpoint, Model, BearerToken, Options, resolver, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot };
-
-    internal OpenAiChatConfiguration WithPromptProjection(Func<CancellationToken, ValueTask<CompiledPrompt>> resolver) =>
-        new(Endpoint, Model, BearerToken, Options, systemPrompt, Headers, protocol: Protocol, apiModel: ApiModel)
-        { CatalogProvider = CatalogProvider, PromptCache = PromptCache, AccountTransport = AccountTransport, MediaRoot = MediaRoot, PromptProjection = resolver, RequestTokenBudget = RequestTokenBudget };
-
-    internal async ValueTask<CompiledPrompt> ResolvePromptAsync(CancellationToken token) => PromptProjection is { } resolver
-        ? await resolver(token).ConfigureAwait(false) : new(await systemPrompt(token).ConfigureAwait(false));
-
-    public async ValueTask<string?> ResolveSystemPromptAsync(CancellationToken token = default) =>
-        (await ResolvePromptAsync(token).ConfigureAwait(false)).System;
-}
-
 // Context is rebuilt from one immutable graph for each dispatch, never from UI grouping.
-public sealed partial class OpenAiChatGeneration(SqliteConversationStore store, OpenAiChatClient client)
+public sealed class OpenAiChatGeneration(SqliteConversationStore store, OpenAiChatClient client)
 {
     internal Func<ExecutionContext, OpenAiChatConfiguration, AgentToolRegistry?, Task>? ToolBoundaryPreparation { get; set; }
     private readonly SqliteConversationStore store = store ?? throw new ArgumentNullException(nameof(store));
@@ -146,5 +32,246 @@ public sealed partial class OpenAiChatGeneration(SqliteConversationStore store, 
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(configuration);
         return conversation.SendAsync(request, context => ExecuteAsync(context, configuration, tools), cancellationToken);
+    }
+
+    internal Task<ExecutionOutcome> ExecuteAutomationAsync(ExecutionContext context, OpenAiChatConfiguration configuration, AgentToolRegistry? tools) =>
+        ExecuteAsync(context, configuration, tools);
+
+    private async Task<ExecutionOutcome> ExecuteAsync(ExecutionContext context, OpenAiChatConfiguration configuration,
+        AgentToolRegistry? tools)
+    {
+        var committedSegments = new JsonArray();
+        ProviderTokenUsage? completedUsage = null;
+        long? priorThoughtTimeMs = null;
+        while (true)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            var identity = context.Identity;
+            var effect = new RunEffectIdentity(identity.ConversationId, identity.OwnerToken, identity.RunId, identity.Pass,
+                "provider-" + identity.Pass);
+            var admission = await context.DispatchAsync(new ConversationCommand.ProviderPassRequested(effect)).ConfigureAwait(false);
+            RequireEffect<RunEffect.StartProviderPass>(admission, context);
+            var imagePass = configuration.BeginImagePass(context);
+            if (imagePass.PassTranscription is { } transcription) transcription.PriorSegments = committedSegments;
+            JsonArray? refusedMessages = null;
+            Task<OpenAiChatRequest> Compile(CancellationToken token) =>
+                CompilePassAsync(identity.ConversationId, context.ModelMessageId, imagePass, tools, refusedMessages, token);
+
+            // Refusals are protocol-only continuations of this pass. They never open a tool batch,
+            // advance the durable pass, or drain queued guidance between requests.
+            ProviderOutputAccumulator output;
+            for (int round = 1; ; round++)
+            {
+                OpenAiChatRequest initial;
+                try { initial = await Compile(context.CancellationToken).ConfigureAwait(false); }
+                catch (Exception error) when (error is TranscriptionException or CompactCapacityException or IOException)
+                {
+                    output = new ProviderOutputAccumulator(priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs)
+                        { PriorSegments = committedSegments, Transcriptions = imagePass.PassTranscription?.Segments };
+                    var kind = error is IOException ? ProviderFailureKind.Api : ProviderFailureKind.Protocol;
+                    output.Accept(new ProviderStreamEvent.Failed(new(kind, error.Message)));
+                    break;
+                }
+                bool first = true;
+                Task<OpenAiChatRequest> Recompile(CancellationToken token)
+                {
+                    if (first) { first = false; return Task.FromResult(initial); }
+                    return Compile(token);
+                }
+                output = await worker.ReadPassAsync(context, initial, configuration.OutputTextProjection,
+                    retry: true, recompile: Recompile, transcriptions: imagePass.PassTranscription?.Segments,
+                    reauthorize: imagePass.AccountTransport?.ReauthorizeAsync, priorSegments: committedSegments,
+                    priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs).ConfigureAwait(false);
+                completedUsage = output.AggregateUsage;
+                priorThoughtTimeMs = output.ThoughtTimeMs;
+                if (!configuration.ToolsDisabled || tools is null || !output.Completed || output.Failure is not null || !output.HasTools) break;
+                if (round >= MaxRefusedToolRounds || !AppendRefusal(refusedMessages ??= new(), output, configuration))
+                {
+                    output.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, CompactToolRejected)));
+                    break;
+                }
+            }
+            var snapshot = output.Snapshot().Element;
+            var hasText = snapshot.TryGetProperty("text", out var text) && !string.IsNullOrWhiteSpace(text.GetString());
+            var hasThought = snapshot.TryGetProperty("thoughts", out var thought) && !string.IsNullOrWhiteSpace(thought.GetString());
+            if (output.Completed && !output.HasTools && !hasText && !output.HasHostedOutput && (configuration.ToolsDisabled || !hasThought))
+                output.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, "The Provider completed without output.")));
+            var result = output.Failure is not null ? ProviderPassResult.Failed : output.HasTools
+                ? ProviderPassResult.CompletedToolCalls : ProviderPassResult.CompletedText;
+            var accepted = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(effect, result)).ConfigureAwait(false);
+            RequireEffect<RunEffect.ProviderPassAccepted>(accepted, context);
+            if (output.Failure is not null || !output.Completed)
+                return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, output.Snapshot());
+            if (!output.HasTools)
+            {
+                var payload = output.Snapshot(success: true);
+                if (configuration.CompactPlanJson is { } planJson)
+                {
+                    var summary = JsonNode.Parse(payload.Json)!.AsObject();
+                    summary["planSnapshotJson"] = planJson;
+                    payload = new JsonObjectPayload(summary.ToJsonString());
+                }
+                return new ExecutionOutcome(RunStatus.Completed, RunEndReason.ModelCompleted, payload);
+            }
+            if (tools is null || configuration.ToolsDisabled)
+            {
+                output.Accept(new ProviderStreamEvent.Failed(new(ProviderFailureKind.Protocol, "Tool execution is not installed.")));
+                return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError, output.Snapshot());
+            }
+            committedSegments = await ExecuteToolRoundAsync(context, configuration, tools, effect, output,
+                committedSegments).ConfigureAwait(false);
+            // Tool rows are durable before Compact/FIFO evaluation. The next pass still owns Stop.
+            if (ToolBoundaryPreparation is { } prepare)
+                await prepare(context, configuration, tools).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<OpenAiChatRequest> CompilePassAsync(string conversationId, string modelMessageId, OpenAiChatConfiguration imagePass,
+        AgentToolRegistry? tools, JsonArray? refusedMessages, CancellationToken token)
+    {
+        var graph = store.ReadSnapshot(conversationId) ?? throw new InvalidDataException("Generation graph is missing.");
+        var model = graph.Messages.Single(m => m.Id == modelMessageId);
+        var contextParentId = graph.Messages.Any(m => m.ParentId == model.Id && m.RunId == model.RunId &&
+            m.Id.StartsWith("tool_", StringComparison.Ordinal)) ? model.Id : model.ParentId!;
+        var payload = await OpenAiChatContext.CompileBodyAsync(graph, contextParentId, imagePass, token,
+            tools?.PricingDefinitions(imagePass), refusedMessages).ConfigureAwait(false);
+        if (tools is not null)
+        {
+            var definitions = !tools.Entries.Any() ? new JsonArray() : imagePass.Protocol switch
+            {
+                ProviderProtocol.OpenAiResponses => OpenAiResponsesRequest.CompileTools(tools.Definitions()),
+                ProviderProtocol.Anthropic => AnthropicRequest.CompileTools(tools.Definitions()),
+                ProviderProtocol.Gemini => GeminiRequest.CompileTools(tools.Definitions()),
+                _ => tools.Definitions()
+            };
+            foreach (var hosted in tools.Hosted)
+            {
+                if (imagePass.ToolsDisabled) break; // Hosted tools could execute at the provider.
+                if (hosted?["type"]?.GetValue<string>() == "deepseek_web_search" && definitions.Count != 0 &&
+                    (payload["thinking"] as JsonObject)?["type"]?.GetValue<string>() != "enabled") continue;
+                definitions.Add(hosted?.DeepClone());
+            }
+            if (definitions.Count != 0) payload["tools"] = definitions;
+            else payload.Remove("tools");
+        }
+        return await OpenAiChatContext.FinalizeRequestAsync(imagePass, payload, conversationId, token).ConfigureAwait(false);
+    }
+
+    private static async Task<JsonArray> ExecuteToolRoundAsync(ExecutionContext context,
+        OpenAiChatConfiguration configuration, AgentToolRegistry tools, RunEffectIdentity effect,
+        ProviderOutputAccumulator output, JsonArray committedSegments)
+    {
+        var batch = RequireEffect<RunEffect.ExecuteToolBatch>(
+            await context.DispatchAsync(new ConversationCommand.ToolBatchRequested(effect)).ConfigureAwait(false), context);
+        var toolId = "tool_" + Guid.NewGuid().ToString("N");
+        var rows = new List<StoredMessage>();
+        var acknowledgements = new HashSet<ShellAcknowledgement>();
+        foreach (var call in output.ReadyTools)
+        {
+            async Task Progress(string? text, int? percent, string? target)
+            {
+                context.CancellationToken.ThrowIfCancellationRequested();
+                if (target is not null) output.ToolTarget(call.StreamKey, target);
+                if (text is not null) output.ToolProgress(call.StreamKey, text, percent);
+                if (!await context.CheckpointAsync(StoredMessageStatus.ToolCalling, output.Snapshot()).ConfigureAwait(false))
+                    throw new OperationCanceledException("Tool progress lost its execution owner.", context.CancellationToken);
+            }
+            var value = await tools.ExecuteAsync(call, context.CancellationToken, batch.Identity, Progress).ConfigureAwait(false);
+            context.CancellationToken.ThrowIfCancellationRequested();
+            using var artifacts = new ToolImageBatch();
+            value = await artifacts.PrepareAsync(value, configuration, call.Name is "image_generate" or "generate_image",
+                context.CancellationToken).ConfigureAwait(false);
+            output.CompleteTool(call.StreamKey, value, artifacts.Metadata);
+            if (!await context.CheckpointAsync(StoredMessageStatus.ToolCalling, output.Snapshot()).ConfigureAwait(false))
+                throw new OperationCanceledException("Tool output lost its execution owner.", context.CancellationToken);
+            artifacts.Accept();
+            if (value.ShellReceipt is { } receipt) acknowledgements.Add(receipt);
+            var payload = new JsonObject { ["text"] = "", ["segments"] = new JsonArray(new JsonObject
+            {
+                ["type"] = "tool", ["toolCallId"] = call.Id, ["toolName"] = call.Name, ["toolRoundId"] = toolId,
+                ["toolResult"] = ShellToolText.Render(call.Name, call.Arguments, value.Content), ["toolState"] = value.IsError ? "failed" : "succeeded"
+            }) };
+            rows.Add(new StoredMessage("result_" + Guid.NewGuid().ToString("N"), effect.ConversationId, toolId,
+                effect.RunId, 0, StoredMessageRole.User, StoredMessageStatus.Success,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), payload: new JsonObjectPayload(payload.ToJsonString())));
+        }
+        var roundPayload = output.PassSnapshot();
+        var nextCommitted = AppendCommittedRound(committedSegments, roundPayload, toolId);
+        var aggregate = new JsonObject
+        {
+            ["text"] = "",
+            ["thoughts"] = "",
+            ["retryAttempt"] = 0,
+            ["retryMaximum"] = 0,
+            ["segments"] = nextCommitted.DeepClone(),
+            ["responseItems"] = new JsonArray(),
+            ["anthropicBlocks"] = new JsonArray(),
+            ["geminiParts"] = new JsonArray(),
+            ["deepSeekCalls"] = null,
+            ["deepSeekThought"] = ""
+        };
+        if (output.AggregateUsage is { } aggregateUsage) aggregateUsage.ApplyTo(aggregate);
+        if (output.ThoughtTimeMs is { } aggregateThoughtTime) aggregate["thoughtTimeMs"] = aggregateThoughtTime;
+        var aggregatePatch = new JsonObjectPayload(aggregate.ToJsonString());
+        var commit = RequireEffect<RunEffect.CommitToolRound>(
+            await context.DispatchAsync(new ConversationCommand.ToolBatchCompleted(batch.Identity)).ConfigureAwait(false), context);
+        if (!await context.ContinueToolsAsync(commit.Identity, toolId, roundPayload, aggregatePatch, rows).ConfigureAwait(false))
+            throw new OperationCanceledException("Tool continuation lost its execution owner.", context.CancellationToken);
+        // Acknowledge only after the full structured result crossed the durable tool boundary.
+        if (acknowledgements.Count > 0)
+            await Task.WhenAll(acknowledgements.Select(a => a.SendAsync(context.CancellationToken))).ConfigureAwait(false);
+        return nextCommitted;
+    }
+
+    private const int MaxRefusedToolRounds = 4;
+    private const string CompactToolRejected = "Tool calls are disabled while the conversation is being compacted. " +
+        "This call was not executed. Do not call tools; write the summary now.";
+    private static bool AppendRefusal(JsonArray messages, ProviderOutputAccumulator output, OpenAiChatConfiguration configuration)
+    {
+        var calls = new JsonArray();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var call in output.ReadyTools)
+        {
+            if (string.IsNullOrWhiteSpace(call.Id) || !ids.Add(call.Id) || string.IsNullOrWhiteSpace(call.Name)) return false;
+            calls.Add(new JsonObject { ["id"] = call.Id, ["type"] = "function", ["function"] = new JsonObject
+                { ["name"] = call.Name, ["arguments"] = call.Arguments } });
+        }
+        if (calls.Count == 0) return false;
+        var pass = output.PassSnapshot().Element;
+        var assistant = new JsonObject { ["role"] = "assistant", ["content"] = pass.GetProperty("text").GetString(), ["tool_calls"] = calls };
+        OpenAiChatContext.AttachProtocolHistory(assistant, pass, configuration);
+        messages.Add(assistant);
+        foreach (var call in output.ReadyTools)
+            messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = CompactToolRejected });
+        return true;
+    }
+
+    private static JsonArray AppendCommittedRound(JsonArray prior, JsonObjectPayload roundPayload, string toolRoundId)
+    {
+        var result = new JsonArray();
+        foreach (var item in prior) result.Add(item?.DeepClone());
+        if (JsonNode.Parse(roundPayload.Json)?["segments"] is JsonArray roundSegments)
+        {
+            foreach (var item in roundSegments.OfType<JsonObject>())
+            {
+                if (item["type"]?.GetValue<string>() == "tool")
+                {
+                    var stub = new JsonObject { ["type"] = "tool", ["toolRoundId"] = toolRoundId };
+                    foreach (var field in new[] { "toolCallId", "toolName", "toolDisplayName", "toolTarget", "toolState", "durationMs" })
+                        if (item[field] is { } value) stub[field] = value.DeepClone();
+                    result.Add(stub);
+                }
+                else result.Add(item.DeepClone());
+            }
+        }
+        return result;
+    }
+
+    private static T RequireEffect<T>(Transition transition, ExecutionContext context) where T : RunEffect
+    {
+        var effect = transition.Effects.OfType<T>().SingleOrDefault();
+        if (effect is not null) return effect;
+        context.CancellationToken.ThrowIfCancellationRequested();
+        throw new InvalidOperationException("Generation lifecycle effect was rejected.");
     }
 }

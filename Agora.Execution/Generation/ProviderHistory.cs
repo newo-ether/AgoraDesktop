@@ -4,12 +4,20 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
-public static partial class OpenAiChatContext
+// Validate pairings before emitting protocol history. Broken rounds remain inert text.
+internal static class ProviderHistory
 {
+    internal static bool IsCompact(StoredMessage message) => message.Id.StartsWith("compact_", StringComparison.Ordinal);
+    internal static string Text(JsonElement value, string name) => value.TryGetProperty(name, out var field) &&
+        field.ValueKind == JsonValueKind.String ? field.GetString()! : "";
+    internal static IEnumerable<JsonElement> ToolSegments(JsonElement payload) =>
+        payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
+            ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object && Text(s, "type") == "tool").ToArray() : [];
+
     private static readonly JsonSerializerOptions ArchiveJson = new()
         { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private static (string Visible, string Notice) TerminalProjection(StoredMessage row, string language)
+    internal static (string Visible, string Notice) TerminalProjection(StoredMessage row, string language)
     {
         var payload = row.Payload.Element;
         bool error = row.Role == StoredMessageRole.Error || row.Status == StoredMessageStatus.Error;
@@ -33,7 +41,7 @@ public static partial class OpenAiChatContext
         row.Payload.Element.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
             ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object) : [];
 
-    private static string ArchivedActivity(StoredMessage row, StoredMessage[] children, bool stripCommittedTools, string reason)
+    internal static string ArchivedActivity(StoredMessage row, StoredMessage[] children, bool stripCommittedTools, string reason)
     {
         static IEnumerable<JsonElement> Activity(StoredMessage m) =>
             Segments(m).Where(s => Text(s, "type") is "tool" or "hosted_tool");
@@ -100,5 +108,61 @@ public static partial class OpenAiChatContext
             if (current.Role == StoredMessageRole.User) AppendOutput(Text(current.Payload.Element, "text"));
         }
         return builder.ToString().TrimEnd();
+    }
+
+    internal static bool IsSyncedHistory(StoredMessage row) =>
+        row.Payload.Element.TryGetProperty("syncHistory", out var flag) && flag.ValueKind == JsonValueKind.True;
+
+    internal static bool HasHostedTool(JsonElement payload) =>
+        payload.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array &&
+        segments.EnumerateArray().Any(s => s.ValueKind == JsonValueKind.Object && Text(s, "type") == "hosted_tool");
+
+    // The peer only supplies historical data. Never infer a call from a visible
+    // checkpoint, synthesize a result, or send unpaired provider messages.
+    internal static StoredMessage[]? MatchRound(StoredMessage row, JsonElement[] tools, StoredMessage[] children,
+        HashSet<string> reservedIds)
+    {
+        if (tools.Length == 0 || children.Length != tools.Length || row.Role != StoredMessageRole.Model ||
+            row.Status != StoredMessageStatus.Success || (IsSyncedHistory(row) && !row.Id.StartsWith("tool_", StringComparison.Ordinal)) ||
+            HasHostedTool(row.Payload.Element)) return null;
+
+        var results = new Dictionary<string, (StoredMessage Row, JsonElement Segment)>(StringComparer.Ordinal);
+        foreach (var child in children)
+        {
+            if (child.Role != StoredMessageRole.User || child.Status != StoredMessageStatus.Success ||
+                HasHostedTool(child.Payload.Element)) return null;
+            var segments = ToolSegments(child.Payload.Element).ToArray();
+            if (segments.Length != 1) return null;
+            var result = segments[0];
+            if (!result.TryGetProperty("toolResult", out var output) || output.ValueKind != JsonValueKind.String ||
+                !results.TryAdd(Text(result, "toolCallId"), (child, result))) return null;
+        }
+
+        var ordered = new StoredMessage[tools.Length];
+        for (var i = 0; i < tools.Length; i++)
+        {
+            var tool = tools[i];
+            var id = Text(tool, "toolCallId");
+            var name = Text(tool, "toolName");
+            if (!ValidIdentifier(id, 128) || !ValidIdentifier(name, 64) || reservedIds.Contains(id) ||
+                !results.Remove(id, out var match) ||
+                Text(match.Segment, "toolName") is { Length: > 0 } resultName && name != resultName ||
+                !BelongsToRound(tool) || !BelongsToRound(match.Segment)) return null;
+            try
+            {
+                using var args = JsonDocument.Parse(Text(tool, "toolArgs"), new() { AllowDuplicateProperties = false });
+                if (args.RootElement.ValueKind != JsonValueKind.Object) return null;
+            }
+            catch (JsonException) { return null; }
+            ordered[i] = match.Row;
+        }
+        foreach (var tool in tools) reservedIds.Add(Text(tool, "toolCallId"));
+        return ordered;
+
+        // Match OpenAiChatRequest's validation before any part of the batch is emitted.
+        static bool ValidIdentifier(string value, int limit) => value.Length > 0 && value.Length <= limit &&
+            value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+        bool BelongsToRound(JsonElement segment) => Text(segment, "toolState") is "" or "succeeded" or "empty" or "failed" &&
+            (Text(segment, "toolRoundId") is not { Length: > 0 } round || round == row.Id);
     }
 }
