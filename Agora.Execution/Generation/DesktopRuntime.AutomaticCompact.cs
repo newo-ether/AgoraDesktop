@@ -27,7 +27,7 @@ public sealed partial class DesktopRuntime
             && !string.IsNullOrWhiteSpace(compactModel.GetString()) ? compactModel.GetString()! : configuration.Model;
         var preserve = ReadSwitch("contextCompactPreserveSystemPrompt", true);
         var compact = CompactConfiguration(configuration, model, preserve);
-        return await PrepareCompactAsync(conversationId, compact, retain, prompt,
+        return await Compaction.PrepareAsync(conversationId, compact, retain, prompt,
             preserve, CancellationToken.None, automatic: true,
             boundaryMessageId: boundaryMessageId, allowLiveRun: allowLiveRun).ConfigureAwait(false);
     }

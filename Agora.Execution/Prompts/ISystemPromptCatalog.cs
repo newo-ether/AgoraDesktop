@@ -10,5 +10,3 @@ public interface ISystemPromptCatalog
     void SaveSystemPromptDefinition(JsonObjectPayload definition, JsonObjectPayload? expected = null);
     void DeleteSystemPrompt(string id, JsonObjectPayload expected);
 }
-
-public sealed partial class DesktopRuntime : ISystemPromptCatalog { }

@@ -51,6 +51,12 @@ public sealed class CompactRuntimeTests
         Assert.Equal(1, await session.PendingGuidanceCountAsync());
         var graph = runtime.Store.ReadSnapshot("c")!;
         var capsule = Assert.Single(graph.Messages, m => m.Id.StartsWith("compact_", StringComparison.Ordinal));
+        var pending = new RemoteCompactTarget(capsule, ChatPath.GraphRevision(graph),
+            () => Assert.Fail("Pending guidance must reject a marker edit before its admission callback."));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.Compaction.DeleteRemoteAsync(pending, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.Compaction.RecompactRemoteAsync(pending, configuration, token));
+        Assert.Equal(receipt.QueueId, Assert.Single(await session.ReadQueueAsync()).Id);
+        Assert.Equal(graph.Messages, runtime.Store.ReadSnapshot("c")!.Messages);
         var raw = capsule.Payload.Element.GetProperty("text").GetString();
         Assert.DoesNotContain("<context_summary>", raw);
         Assert.DoesNotContain("</context_", raw);

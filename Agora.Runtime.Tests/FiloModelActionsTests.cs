@@ -13,12 +13,13 @@ public sealed class FiloModelActionsTests
     {
         internal bool Hold;
         internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (Hold)
             {
                 Entered.TrySetResult();
-                await Task.Delay(Timeout.Infinite, token);
+                await Release.Task.WaitAsync(token);
             }
             const string body = """{"choices":[{"delta":{"content":"reply"},"finish_reason":"stop"}]}""";
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -26,6 +27,87 @@ public sealed class FiloModelActionsTests
                 Content = new StringContent("data: " + body + "\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
             };
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemoteCompactRechecksRevisionAndCancellationAfterWaitingForTheMailbox(bool cancel)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(25));
+        var token = limit.Token;
+        using var provider = new Provider();
+        using var http = new HttpClient(provider);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        var config = new OpenAiChatConfiguration(new Uri("https://test.invalid"), "model");
+        SqliteConversationSyncTests.Send(runtime.Store, "c", "first");
+        await (await runtime.CompactAsync("c", config, token: token))!.Completion.WaitAsync(token);
+        var before = runtime.Store.ReadSnapshot("c")!;
+        var marker = Assert.Single(before.Messages, row => row.Id.StartsWith("compact_", StringComparison.Ordinal));
+        var target = new RemoteCompactTarget(marker, ChatPath.GraphRevision(before),
+            () => Assert.Fail("Cancelled and stale actions must fail before mutation."));
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var barrier = runtime.Host.OpenConversation("c").InvokeAsync(() =>
+        {
+            entered.SetResult();
+            release.Wait(token);
+            return true;
+        }, token);
+        Task[] commands;
+        try
+        {
+            await entered.Task.WaitAsync(token);
+            commands = [runtime.Compaction.RecompactRemoteAsync(target, config, request.Token),
+                runtime.Compaction.DeleteRemoteAsync(target, request.Token)];
+            Assert.All(commands, command => Assert.False(command.IsCompleted));
+            if (cancel) await request.CancelAsync();
+            else runtime.Store.RenameConversation(before.Conversation, "new title", before.Conversation.DataChangedAt + 1);
+        }
+        finally
+        {
+            release.Set();
+            await barrier.WaitAsync(token);
+        }
+        foreach (var command in commands)
+        {
+            if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => command);
+            else await Assert.ThrowsAsync<InvalidOperationException>(() => command);
+        }
+        var after = runtime.Store.ReadSnapshot("c")!;
+        Assert.Equal(before.Messages, after.Messages);
+        Assert.Equal(before.Runs, after.Runs);
+        Assert.Equal(before.MessageSelections, after.MessageSelections);
+    }
+
+    [Fact]
+    public async Task AdmittedRemoteRecompactOutlivesTheRequest()
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(25));
+        var token = limit.Token;
+        using var provider = new Provider();
+        using var http = new HttpClient(provider);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        var config = new OpenAiChatConfiguration(new Uri("https://test.invalid"), "model");
+        SqliteConversationSyncTests.Send(runtime.Store, "c", "first");
+        await (await runtime.CompactAsync("c", config, token: token))!.Completion.WaitAsync(token);
+        var before = runtime.Store.ReadSnapshot("c")!;
+        var marker = Assert.Single(before.Messages, row => row.Id.StartsWith("compact_", StringComparison.Ordinal));
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var target = new RemoteCompactTarget(marker, ChatPath.GraphRevision(before), request.Token.ThrowIfCancellationRequested);
+        provider.Hold = true;
+        var run = await ExecutionRun.RequireAdmissionAsync(
+            await runtime.Compaction.RecompactRemoteAsync(target, config, request.Token), token);
+        await provider.Entered.Task.WaitAsync(token);
+        await request.CancelAsync();
+        provider.Release.SetResult();
+        Assert.Equal(RunStatus.Completed, (await run.Completion.WaitAsync(token)).Status);
+        var replacement = Assert.Single(runtime.Store.ReadSnapshot("c")!.Messages, row => row.Id == marker.Id);
+        Assert.Equal(run.Identity.RunId, replacement.RunId);
+        Assert.NotEqual(marker.RunId, replacement.RunId);
     }
 
     [Theory]

@@ -25,5 +25,3 @@ public interface ISpeechService
     IAsyncEnumerable<byte[]> SynthesizeSpeechAsync(VoiceProfile profile, string text, CancellationToken token,
         string? previewKey = null);
 }
-
-public sealed partial class DesktopRuntime : IVoiceProfiles, ISpeechService { }

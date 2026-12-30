@@ -6,7 +6,8 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 // Application composition owns resources; conversation lifecycle stays in RuntimeHost.
-public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource
+public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource,
+    IArchiveTransfer, IDesktopFeedback, ISystemPromptCatalog, IVoiceProfiles, ISpeechService
 {
     public DesktopDataPaths Paths { get; }
     public DesktopSettingsStore Settings { get; }
@@ -14,6 +15,7 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource
     public RuntimeHost Host { get; }
     public DesktopRemoteServices RemoteServices { get; }
     public BranchCommands Branches { get; }
+    internal CompactCommands Compaction { get; }
     public ComposerTextWriter DraftWriter { get; }
     internal ComposerImports Imports { get; }
     public McpRegistry Mcp { get; }
@@ -79,6 +81,8 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource
         generation = new OpenAiChatGeneration(Store, MeteredClient());
         generation.ToolBoundaryPreparation = PrepareAfterToolsAsync;
         Branches = new BranchCommands(this);
+        Compaction = new(Store, Host, generation, (config, id) => ResolveInstructions(config, id),
+            Tools, CompactInputCapacity, ReadContextOptions, CompactConfiguration);
         // Nothing in this process owns a run yet, so every durable live row belongs to a
         // process that is gone. Settle them before automation or the UI can read them.
         RecoverOrphanedRuns();
@@ -135,6 +139,21 @@ public sealed partial class DesktopRuntime : IAsyncDisposable, IChatAlertSource
         var request = BuildRequest(conversationId, new JsonObjectPayload(JsonSerializer.Serialize(new { text })), configuration, parentMessageId);
         return generation.SendAsync(Host.OpenConversation(conversationId), request, ResolveInstructions(configuration, conversationId), token, Tools(conversationId, configuration));
     }
+
+    public async Task<ExecutionRun?> CompactAsync(string conversationId, OpenAiChatConfiguration configuration,
+        int retainCount = DesktopContextOptions.DefaultRetainCount, string compactPrompt = CompactDefaults.Prompt,
+        bool preserveSystemPrompt = true, CancellationToken token = default, StoredMessage? expectedReplacement = null,
+        bool automatic = false)
+    {
+        var prepared = await Compaction.PrepareAsync(conversationId, configuration, retainCount, compactPrompt,
+            preserveSystemPrompt, token, expectedReplacement, automatic).ConfigureAwait(false);
+        return prepared is null ? null : await Host.OpenConversation(conversationId)
+            .SendAsync(prepared.Request, prepared.Worker, token).ConfigureAwait(false);
+    }
+
+    public Task<bool> DeleteCompactAsync(string conversationId, string messageId, CancellationToken token = default,
+        StoredMessage? expected = null) =>
+        Compaction.DeleteAsync(conversationId, messageId, expected, token);
 
     public Task<SendReceipt> SendOrQueueAsync(string conversationId, string text, OpenAiChatConfiguration configuration,
         CancellationToken token = default) => SendInputOrQueueAsync(conversationId,

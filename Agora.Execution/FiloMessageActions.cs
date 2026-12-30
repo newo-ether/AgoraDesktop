@@ -54,14 +54,14 @@ internal sealed partial class FiloSession
         if (grant == null || grant.Revision != Text(command, "revision")) throw new InvalidOperationException();
         if (target.Id.StartsWith("compact_", StringComparison.Ordinal))
         {
+            var marker = new RemoteCompactTarget(target, version, checkOwner);
             if (action == "regenerate" && grant.Regenerate)
             {
-                var replacement = await runtime.RecompactRemoteAsync(target, config!, version, token, checkOwner);
+                var replacement = await runtime.Compaction.RecompactRemoteAsync(marker, config!, token);
                 var admitted = await ExecutionRun.RequireAdmissionAsync(replacement);
                 return new { accepted = true, turnId = admitted.Identity.RunId };
             }
-            if (action == "delete" && grant.Delete &&
-                await runtime.DeleteCompactAsync(id, target.Id, token, target, version, checkOwner))
+            if (action == "delete" && grant.Delete && await runtime.Compaction.DeleteRemoteAsync(marker, token))
                 return new { accepted = true };
             throw new InvalidOperationException();
         }

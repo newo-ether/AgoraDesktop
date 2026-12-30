@@ -18,5 +18,3 @@ public interface IDesktopFeedback : IRatingService
     Task<SubmissionResponse> SubmitCrashReportAsync(DesktopCrashReporter reporter, string reportJson,
         string packageName, CancellationToken token = default);
 }
-
-public sealed partial class DesktopRuntime : IDesktopFeedback { }

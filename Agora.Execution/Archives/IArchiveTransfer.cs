@@ -10,5 +10,3 @@ public interface IArchiveTransfer
     Task<NativeArchiveResult> ExportArchiveAsync(string destination, NativeExportSelection selection,
         CancellationToken token = default);
 }
-
-public sealed partial class DesktopRuntime : IArchiveTransfer { }
