@@ -77,6 +77,13 @@ public sealed class TestApplication : Application
         {
             try
             {
+                if (Environment.GetCommandLineArgs().Contains("--voice-drawer"))
+                {
+                    await WindowTests.RunAsync(desktop, 1280, voiceDrawerOnly: true);
+                    await WindowTests.RunAsync(desktop, 480, voiceDrawerOnly: true);
+                    desktop.Shutdown(0);
+                    return;
+                }
                 if (Environment.GetCommandLineArgs().Contains("--markdown-long-traces"))
                 {
                     await MarkdownLongTraceTests.RunAsync();

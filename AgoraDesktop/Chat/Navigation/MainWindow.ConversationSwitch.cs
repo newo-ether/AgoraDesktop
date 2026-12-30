@@ -38,7 +38,7 @@ public partial class MainWindow
                 _pendingConversationId = null;
                 ReconcileMessageRows();
             }
-            UpdateCommands(); UpdateScrollBottom();
+            UpdateCommands(); _scrollFeedback.Update();
         };
         ComposerHost.SizeChanged += (_, _) => UpdateCoverRange();
         UpdateCoverRange();

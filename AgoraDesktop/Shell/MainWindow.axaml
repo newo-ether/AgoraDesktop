@@ -134,8 +134,7 @@
                       <Border />
                     </local:MaterialButton>
                     <local:MaterialButton x:Name="ModelButton" Grid.Column="1" Height="38" MinHeight="0" MinWidth="64"
-                            CornerRadius="19" Padding="8,0" HorizontalContentAlignment="Left"
-                            Click="ShowChatModels">
+                            CornerRadius="19" Padding="8,0" HorizontalContentAlignment="Left">
                       <local:CrossfadeSurface>
                         <local:ComposerModelSlot x:Name="ModelSlot" ClipToBounds="True">
                           <TextBlock x:Name="ModelLabel" FontSize="13" LineHeight="15" LetterSpacing="0.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
@@ -144,7 +143,7 @@
                     </local:MaterialButton>
                     <local:MaterialButton x:Name="ContextButton" Grid.Column="2" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center"
                             Click="ShowContext" />
-                    <local:MaterialButton x:Name="ToolsButton" Grid.Column="3" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center" Click="ShowTools">
+                    <local:MaterialButton x:Name="ToolsButton" Grid.Column="3" Width="32" Height="32" MinHeight="0" VerticalAlignment="Center">
                       <local:MaterialIcon Data="{StaticResource MoreIcon}" Width="18" Height="18" />
                     </local:MaterialButton>
                   </Grid>

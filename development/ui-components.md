@@ -42,7 +42,7 @@ to `Settings/` and groups pages by what they share.
 | Image Transcription, Image Generation, Voice | `ImageSettings.cs`, `SettingsModelPicker.cs`, `Voice/VoiceSettings.cs` | Use the model picker for filtered or multiple models. Keep voice profile edits and preview actions in the voice editor. |
 | Web Search, Conversation Search, Interaction | `WebSearchSettings.cs`, `ConversationSearchSettings.cs`, `InteractionSettings.cs` | Group access controls separately from numeric limits. Show the unit beside each current value. |
 | Shell, MCP, Automation, Plan, Subagents | `ShellSettings.cs`, `McpSettings.cs`, `AutomationSettings.cs`, `AgentSettings.cs` | Distinguish global switches from individual devices, server rows and editable limits. Use the existing navigation guard on dirty editors. |
-| Proxy, WebUI, Remote, Device Sync | `ProxySettings.cs`, `WebUiSettings.cs`, `Remote/RemoteSettings.cs`, `MainWindow.PeerSync.cs` | Use masked fields for secrets, a status row for a service and separate controls for connection, pairing and permission. |
+| Proxy, WebUI, Remote, Device Sync | `ProxySettings.cs`, `WebUiSettings.cs`, `Remote/RemoteSettings.cs`, `PeerNavigation.cs` and `PeerWindowSession.cs` | Use masked fields for secrets, a status row for a service and separate controls for connection, pairing and permission. |
 | Data Control, Usage | `StorageSettings.cs`, `BackupSettingsSection.cs`, `UsageSettings.cs`, `UsageCharts.cs` | Keep file pickers and progress with the archive owner. Distinguish loading, empty reports and failures. |
 | Appearance, Language, About | `AppearanceSettings.cs`, `LanguageSettings.cs`, `AboutSettings.cs` | Apply immediate preferences on selection. Rebuild localized content on a language change. Use the live-headline row for update status. |
 
@@ -200,3 +200,27 @@ Use the [binding guide](interfaces.md#binding-a-new-operation) before introducin
 another callback. Verify at narrow and wide window sizes. Delay a response,
 switch away and reopen the same identity. An old result cannot modify the new
 visit. During streaming, update the selected detail in place.
+
+## Attachment, input and overlay ownership
+
+The media presenter owns the active viewer and restores its parent dialog after
+release. Opening a Markdown link must check the current visit, source binding,
+message lineage and cancellation before and after asynchronous work. Preserve
+the document offset for videos and streamed answers. Input import captures the
+composer owner before a file picker, drop or clipboard read. Revalidate on
+completion. Never forward a stale paste to the newly selected conversation.
+Dialogs own submission and focus, including prompt selection. Preserve the
+original release order, insertion points, motion settings and keyboard access.
+Keep XAML bindings in the generated view and place stateful features behind
+narrow presenters. Verify both widths and actions after navigation and closure.
+
+### Reading position and timeline
+
+Keep page selection, branch transitions and the viewport lifetime together at
+window composition. Scroll affordances own their timers, direction hysteresis
+and visual masks. Sample the live conversation and motion flags at event time,
+never at construction. Drawer fades are independent of message paging.
+Message rows read the selected branch and current appearance at render time.
+Keep disclosure keys, retry reuse and stream-tail updates scoped to a window.
+Validate navigation, inherited focus, expanded composer insets, switching
+during a stream, release on close and scroll-to-bottom at both window widths.

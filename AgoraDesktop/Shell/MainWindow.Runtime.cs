@@ -62,7 +62,7 @@ public partial class MainWindow
         _path = path;
         _graphCosts = MessagePages.EstimateCosts(path.Visible.Where(row => row.Status is StoredMessageStatus.Transcribing
             or StoredMessageStatus.Sending or StoredMessageStatus.Thinking or StoredMessageStatus.ToolCalling));
-        _voiceCall?.Observe(_graph, merged);
+        _voice.Conversation.Call?.Observe(_graph, merged);
         RenderGraph();
         UpdateCommands();
     }
@@ -101,8 +101,8 @@ public partial class MainWindow
                 if (previousPayload != _graph?.Conversation.Payload) _capsules.Refresh();
                 _graphCosts = costs;
                 if (_graph is { } live && live.Conversation.ModelId != _models.Presented)
-                    RefreshChatModel(live.Conversation.ModelId);
-                _voiceCall?.Observe(_graph);
+                    _ = _models.LoadChatModelAsync(live.Conversation.ModelId);
+                _voice.Conversation.Call?.Observe(_graph);
                 RenderGraph();
                 return;
             }
@@ -122,11 +122,11 @@ public partial class MainWindow
             }
             if (_graph is { } loaded)
             {
-                if (loaded.Conversation.ModelId != _models.Presented) RefreshChatModel(loaded.Conversation.ModelId);
+                if (loaded.Conversation.ModelId != _models.Presented) _ = _models.LoadChatModelAsync(loaded.Conversation.ModelId);
             }
             _capsules.Refresh();
-            _voiceCall?.Observe(_graph);
-            RenderConversations();
+            _voice.Conversation.Call?.Observe(_graph);
+            _drawer.Render();
             RenderGraph();
             bool mounted = await _viewport.Mount.Completion;
             if (!CurrentPage(id, epoch) || version != _reloadVersion) return;
@@ -154,12 +154,12 @@ public partial class MainWindow
         {
             ReconcileMessageRows();
             _search.Refresh();
-            SetWelcomeVisible(welcome);
+            _welcome.Show(welcome);
             MessageScroll.IsVisible = !welcome;
         });
         RefreshContextUsage();
         UpdateCommands();
-        UpdateScrollBottom();
+        _scrollFeedback.Update();
     }
 
     // Pending admission and stop leases survive editor replacement.
@@ -178,14 +178,14 @@ public partial class MainWindow
             waiting: _composerSends.Pending(ComposerHost.Session.Owner)?.Waiting == true,
             live: _graph?.Runs.Any(run => run.IsLive) == true, queued: QueueHost.HasItems,
             configured: _configuration is not null);
-        var send = ResolveSendButton(actions);
+        var send = _voice.Resolve(actions, _configuration != null, ComposerHost.Empty, QueueHost.HasItems);
         ComposerHost.PresentSend(send, _configuration is not null, _closingRuntime);
-        UpdateVoiceActions(actions.VoiceReady);
+        if (!_closingRuntime) _voice.Present(actions.VoiceReady, _composerExpanded, () => SetComposerExpanded(false));
     }
 
     private async void SendOrStop(object? sender, RoutedEventArgs e)
     {
-        if (_closingRuntime || InterceptVoiceSend(sender) || !SendButton.IsEnabled) return;
+        if (_closingRuntime || _voice.Intercept(sender, _models.Presented) || !SendButton.IsEnabled) return;
         await SubmitComposerAsync();
     }
 
@@ -235,7 +235,7 @@ public partial class MainWindow
             var frozen = await composer.FreezeAsync();
             freezing = false;
             if (!Current() || !composer.Current ||
-                spoken != null && !VoiceDraftMatches(spoken, frozen) ||
+                spoken != null && !_voice.Conversation.Matches(spoken, frozen) ||
                 dictation != null && (dictation.Model != _models.Presented ||
                     !dictation.Matches(frozen.Owner, frozen.Text, frozen.Attachments))) return;
             submission.WaitForImports();
@@ -252,7 +252,7 @@ public partial class MainWindow
                 return;
             }
             var completion = receipt.Run?.ObserveCompletionAsync();
-            if (spoken != null && _voiceCall == spoken.Call)
+            if (spoken != null && _voice.Conversation.Call == spoken.Call)
                 _ = spoken.Call.FollowReplyAsync(receipt, () => _graph, () => ReloadAsync());
             if (await composer.AfterAdmissionAsync(id) is { } destination && Current())
                 ComposerHost.Mount(destination);
@@ -352,12 +352,9 @@ public partial class MainWindow
             Release(() => _conversationCover?.Cancel());
             Release(CancelBranchDisplay);
             Release(CloseRemoteSettings);
-            Release(StopVoiceSession);
-            var audio = _voiceDevices.CloseAsync();
-            Release(CallBar.Dispose);
-            Release(VoiceInput.Dispose);
+            var audio = _voice.CloseAsync(Release);
             Release(UpdateCommands);
-            var peerActions = Peers.CloseAsync();
+            var peerActions = _peerNavigation.Session.CloseAsync();
             var archives = _archiveActivity.CloseAsync();
             try { await PendingSettingsWork; }
             catch (Exception error) { failures.Add(error.GetType().Name); }

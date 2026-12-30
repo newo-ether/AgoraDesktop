@@ -19,17 +19,22 @@ using static AgoraDesktop.MessageFields;
 
 namespace AgoraDesktop;
 
-public partial class MainWindow
+internal sealed class ConversationMedia(
+    Panel shell, string dataRoot, MarkdownMedia mediaSource, PageDialogs dialogs,
+    Func<bool> reduced, Func<long> visit, Func<string, long, bool> CurrentPage,
+    Func<ChatPath?> currentBranch, Func<StoredMessage, List<JsonElement>> AssistantBlocks,
+    Action UpdateOverlayInput, Action UpdateDrawer, Action<string> Notice)
 {
-    private AttachmentViewer? _attachmentViewer;
+    internal AttachmentViewer? Viewer { get; private set; }
+    private bool ReducedMotion => reduced();
 
-    private Control? UserAttachments(StoredMessage row, bool hasText)
+    internal Control? UserAttachments(StoredMessage row, bool hasText)
         => AttachmentStrip(MessageAttachments.Read(row), hasText, row.Id);
 
     private Control? AttachmentStrip(IReadOnlyList<MessageAttachment> attachments, bool hasText, string message, MaterialPageDialog? parent = null)
     {
         if (attachments.Count == 0) return null;
-        string root = System.IO.Path.Combine(_runtime.Paths.Root, "media");
+        string root = System.IO.Path.Combine(dataRoot, "media");
         static bool StandaloneVideo(MessageAttachment item) => item.Type == "video" && item.Path.Length == 0 &&
             (item.VideoSlot >= 0 || item.VideoPath is { Length: > 0 });
         var media = attachments.Where(item => !item.Unavailable && item.Type != "file" && !StandaloneVideo(item)).ToArray();
@@ -39,10 +44,10 @@ public partial class MainWindow
         {
             if (StandaloneVideo(item))
             {
-                var folder = item.VideoSlot >= 0 ? System.IO.Path.Combine(_runtime.Paths.Root, "markdown-media") : root;
+                var folder = item.VideoSlot >= 0 ? System.IO.Path.Combine(dataRoot, "markdown-media") : root;
                 var tile = new UserVideoTile(item.Name, folder, ReducedMotion,
                     (cachedOnly, token) => item.VideoSlot >= 0
-                        ? _runtime.MarkdownMedia.UserVideoAsync(message, item.VideoSlot, cachedOnly, token)
+                        ? mediaSource.UserVideoAsync(message, item.VideoSlot, cachedOnly, token)
                         : Task.FromResult(item.VideoPath),
                     path => OpenAttachmentViewerAsync([item with { VideoPath = path, Unavailable = false }], 0, folder, parent));
                 tile.Failed += () => Notice(UiText.Get("Attachment unavailable"));
@@ -56,10 +61,10 @@ public partial class MainWindow
                 MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(15),
                 Classes = { "attachmentThumbnail" }, IsEnabled = !item.Unavailable && (index >= 0 || item.Type == "file" && item.Text is not null),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-            thumbnail.Bind(ForegroundProperty, this.GetResourceObservable("OnPrimaryContainer"));
+            thumbnail.Bind(MaterialButton.ForegroundProperty, shell.GetResourceObservable("OnPrimaryContainer"));
             AutomationProperties.SetName(thumbnail, item.Name.Length == 0 ? UiText.Get("Attachments") : item.Name);
             var frame = new Border { CornerRadius = new CornerRadius(15), ClipToBounds = true };
-            frame.Bind(BackgroundProperty, this.GetResourceObservable("Selection"));
+            frame.Bind(Border.BackgroundProperty, shell.GetResourceObservable("Selection"));
             if (!item.Unavailable && item.Type == "file")
             {
                 string extension = System.IO.Path.GetExtension(item.Name).TrimStart('.').ToUpperInvariant();
@@ -88,7 +93,7 @@ public partial class MainWindow
             var caption = new TextBlock { Name = "UserAttachmentName", Text = item.Name, MaxWidth = 72, FontSize = 11,
                 LineHeight = 16, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
                 HorizontalAlignment = HorizontalAlignment.Center };
-            caption.Bind(ForegroundProperty, this.GetResourceObservable("OnPrimaryContainer"));
+            caption.Bind(TextBlock.ForegroundProperty, shell.GetResourceObservable("OnPrimaryContainer"));
             column.Children.Add(caption); strip.Children.Add(column);
         }
         var viewport = new ScrollViewer { Name = "UserAttachments", Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -97,26 +102,26 @@ public partial class MainWindow
         return viewport;
     }
 
-    private async Task OpenAttachmentViewerAsync(MessageAttachment[] items, int index, string root,
+    internal async Task OpenAttachmentViewerAsync(MessageAttachment[] items, int index, string root,
         MaterialPageDialog? parentDialog = null, bool pictureGallery = false)
     {
-        if (_attachmentViewer is not null || !ReferenceEquals(_pageDialog, parentDialog) || index < 0 || index >= items.Length) return;
-        var restore = FocusManager?.GetFocusedElement();
+        if (Viewer is not null || !ReferenceEquals(dialogs.Current, parentDialog) || index < 0 || index >= items.Length) return;
+        var restore = TopLevel.GetTopLevel(shell)?.FocusManager?.GetFocusedElement();
         var viewer = new AttachmentViewer(items.Select(MessageAttachments.ForViewer).ToArray(), index, root, ReducedMotion, pictureGallery) { ZIndex = 30 };
-        _attachmentViewer = viewer;
+        Viewer = viewer;
         bool parentDismiss = parentDialog?.CanDismiss ?? false;
         if (parentDialog is not null) parentDialog.CanDismiss = false;
         UpdateOverlayInput();
         Grid.SetRow(viewer, 1);
-        Shell.Children.Add(viewer); viewer.CloseButton.Focus();
+        shell.Children.Add(viewer); viewer.CloseButton.Focus();
         try { await viewer.Completion; }
         finally
         {
-            Shell.Children.Remove(viewer);
+            shell.Children.Remove(viewer);
             try { await viewer.Release; }
             finally
             {
-                _attachmentViewer = null;
+                Viewer = null;
                 if (parentDialog is not null) parentDialog.CanDismiss = parentDismiss;
                 UpdateDrawer();
                 restore?.Focus();
@@ -124,21 +129,21 @@ public partial class MainWindow
         }
     }
 
-    private void BindMarkdownMedia(MarkdownView view, StoredMessage row, string document, int start)
+    internal void BindMarkdownMedia(MarkdownView view, StoredMessage row, string document, int start)
     {
         string messageId = row.Id, conversation = row.ConversationId, run = row.RunId;
         string? parent = row.ParentId;
-        long epoch = _selectionEpoch;
+        long epoch = visit();
         MarkdownMediaBinding? binding = null;
         bool Current() => CurrentPage(conversation, epoch) && ReferenceEquals(view.Media, binding) &&
             view.IsAttachedToVisualTree();
-        string home = _runtime.Paths.Root;
+        string home = dataRoot;
         string root = Path.Combine(home, "markdown-media");
 
         StoredMessage[] Branch()
         {
-            if (_path == null || !Current()) return [];
-            var path = _path.Selected;
+            if (currentBranch() is not { } branch || !Current()) return [];
+            var path = branch.Selected;
             for (int index = 0; index < path.Count; index++)
                 if (path[index].Id == messageId && path[index].RunId == run && path[index].ParentId == parent)
                     return path.Take(index + 1).ToArray();
@@ -162,7 +167,7 @@ public partial class MainWindow
                 if (full.Length < start) return null;
                 source = full[..start] + source;
             }
-            return await _runtime.MarkdownMedia.LoadAsync(conversation, messageId, document, start,
+            return await mediaSource.LoadAsync(conversation, messageId, document, start,
                 ordinal, destination, token, source: source, branch: path);
         }
 
@@ -180,25 +185,25 @@ public partial class MainWindow
             }
             if (document == "answer" && MarkdownMedia.IsVideo(link))
             {
-                var video = await _runtime.MarkdownMedia.LoadVideoAsync(messageId, link, false, path, token);
+                var video = await mediaSource.LoadVideoAsync(messageId, link, false, path, token);
                 if (!StillVisible()) return false;
                 if (video == null) { Notice(UiText.Get("Attachment unavailable")); return false; }
                 var folder = video.StartsWith(root + Path.DirectorySeparatorChar, ExecutionPlatform.Current.PathComparison)
                     ? root : Path.Combine(home, "media");
-                await OpenAttachmentViewerAsync([new(video, Path.GetFileName(video), "video", false, VideoPath: video)], 0, folder, _pageDialog);
+                await OpenAttachmentViewerAsync([new(video, Path.GetFileName(video), "video", false, VideoPath: video)], 0, folder, dialogs.Current);
                 return true;
             }
             var item = await Task.Run(() => MessageAttachments.FindMarkdownAttachment(home, link, path), token);
             if (!StillVisible()) return false;
             if (item == null) { Notice(UiText.Get("Attachment unavailable")); return false; }
-            await OpenAttachmentViewerAsync([item], 0, Path.Combine(home, "media"), _pageDialog);
+            await OpenAttachmentViewerAsync([item], 0, Path.Combine(home, "media"), dialogs.Current);
             return true;
         }
 
         binding = new MarkdownMediaBinding(root, conversation, messageId, document, start, ReducedMotion, Load,
-            (items, index) => Current() ? OpenAttachmentViewerAsync(items, index, root, _pageDialog, pictureGallery: true)
+            (items, index) => Current() ? OpenAttachmentViewerAsync(items, index, root, dialogs.Current, pictureGallery: true)
                 : Task.CompletedTask, OpenLocal,
-            document == "answer" ? (link, token) => _runtime.MarkdownMedia.LoadVideoAsync(messageId, link, true, Branch(), token)
+            document == "answer" ? (link, token) => mediaSource.LoadVideoAsync(messageId, link, true, Branch(), token)
                 : null) { Epoch = epoch, Run = run, Parent = parent };
         view.SetMedia(binding);
     }

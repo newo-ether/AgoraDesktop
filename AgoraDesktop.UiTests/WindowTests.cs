@@ -17,7 +17,7 @@ namespace AgoraDesktop.UiTests;
 
 internal sealed class WindowTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
-    public static async Task RunAsync(IClassicDesktopStyleApplicationLifetime desktop, int width, bool settingsOnly = false)
+    public static async Task RunAsync(IClassicDesktopStyleApplicationLifetime desktop, int width, bool settingsOnly = false, bool voiceDrawerOnly = false)
     {
         var directory = Directory.CreateTempSubdirectory("AgoraDesktop-UiTest-");
         try
@@ -64,6 +64,14 @@ internal sealed class WindowTests(MainWindow testWindow, FakeProvider testProvid
                     await tests.DialogMotionAsync();
                 }
                 await new VoiceBarTests(window, provider).VoiceBarAsync();
+                await VoiceDrawerTests.RunAsync(window);
+                await new SystemPromptPickerTests(window, provider).RunAsync(runtime);
+                if (voiceDrawerOnly)
+                {
+                    await VoiceLifecycleTests.CheckVoiceCaptureAsync(runtime);
+                    Check(provider.Requests == 0, "Voice and drawer fixtures never send a generation");
+                    return;
+                }
                 if (!narrow) await new StreamingCardTests(window, provider).StreamingCardsAsync(runtime);
                 await tests.ComposerAsync();
                 new SelectionScrollTests(window, provider).CheckComposerEdges();

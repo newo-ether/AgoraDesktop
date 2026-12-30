@@ -26,6 +26,14 @@ public partial class MainWindow
     private const string ShareGeometry = "M18 16.08 C17.24 16.08 16.56 16.38 16.04 16.85 L8.91 12.7 C8.96 12.47 9 12.24 9 12 C9 11.76 8.96 11.53 8.91 11.3 L15.96 7.19 C16.5 7.69 17.21 8 18 8 C19.66 8 21 6.66 21 5 C21 3.34 19.66 2 18 2 C16.34 2 15 3.34 15 5 C15 5.24 15.04 5.47 15.09 5.7 L8.04 9.81 C7.5 9.31 6.79 9 6 9 C4.34 9 3 10.34 3 12 C3 13.66 4.34 15 6 15 C6.79 15 7.5 14.69 8.04 14.19 L15.16 18.35 C15.11 18.56 15.08 18.78 15.08 19 C15.08 20.61 16.39 21.92 18 21.92 C19.61 21.92 20.92 20.61 20.92 19 C20.92 17.39 19.61 16.08 18 16.08 z";
     private const string PromptGeometry = RoundedIcons.Psychology;
 
+    private async Task PickSystemPromptAsync()
+    {
+        string conversation = _conversationId;
+        await _promptPicker.SelectAsync(_runtime.ReadConversationSystemPromptId(conversation),
+            selected => _runtime.SetConversationSystemPromptAsync(conversation, selected));
+        RefreshContextUsage();
+    }
+
     private void OpenPageActions()
     {
         bool ready = _graph is not null && !ConversationSwitching && !_dialogs.Submitting && !IsSubmitting(_conversationId);
@@ -38,8 +46,8 @@ public partial class MainWindow
             .. PeerChats.SyncMenuEntries(current, !ConversationSwitching && !_dialogs.Submitting && !ComposerLocked),
             new("ForkConversationMenu", UiText.Get("Fork Conversation"), ForkGeometry, async () => await _transfers.ForkAsync(_conversationId), enabled),
             new("ShareConversationMenu", UiText.Get("Share"), ShareGeometry, async () => await _transfers.ShareAsync(_conversationId), enabled),
-            new("RenameChatMenu", UiText.Get("Rename"), EditGeometry, async () => await RenameConversationAsync(current!), ready),
-            new("DeleteChatMenu", PeerChats.ChatDeleteLabel(current?.Id), DeleteGeometry, async () => await DeleteConversationAsync(current!), enabled, true)
+            new("RenameChatMenu", UiText.Get("Rename"), EditGeometry, async () => await _chatDialogs.RenameConversationAsync(current!), ready),
+            new("DeleteChatMenu", PeerChats.ChatDeleteLabel(current?.Id), DeleteGeometry, async () => await _chatDialogs.DeleteConversationAsync(current!), enabled, true)
         ]);
     }
 
@@ -59,7 +67,7 @@ public partial class MainWindow
         cancel.Click += (_, _) => dialog.Dismiss();
         confirm.Click += async (_, _) =>
         {
-            if (!dialog.CanDismiss || !dialog.Section.IsHitTestVisible || _pageDialog != dialog ||
+            if (!dialog.CanDismiss || !dialog.Section.IsHitTestVisible || _dialogs.Current != dialog ||
                 !CurrentPage(row.ConversationId, epoch)) return;
             dialog.CanDismiss = false; cancel.IsEnabled = confirm.IsEnabled = false;
             failure.IsVisible = false;
@@ -78,7 +86,7 @@ public partial class MainWindow
             }
             catch
             {
-                if (_pageDialog != dialog) return;
+                if (_dialogs.Current != dialog) return;
                 dialog.CanDismiss = true;
                 if (!CurrentPage(row.ConversationId, epoch)) { dialog.Dismiss(); return; }
                 cancel.IsEnabled = confirm.IsEnabled = true;
@@ -89,7 +97,7 @@ public partial class MainWindow
             }
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
-        await OpenPageDialogAsync(dialog, cancel);
+        await _dialogs.OpenAsync(dialog, cancel);
     }
 
     private Control CompactRow(StoredMessage row)

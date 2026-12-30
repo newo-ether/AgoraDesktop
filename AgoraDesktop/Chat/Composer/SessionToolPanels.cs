@@ -20,7 +20,9 @@ internal sealed record SessionToolCommands(
     Func<string, string, bool, Task> SetChatSwitchAsync,
     Func<string, string, string, Task> SetChatLevelAsync,
     Func<string, OpenAiChatConfiguration, ChatToolGroup[]> ChatTools,
-    Func<string, string, bool, Task> SetChatToolGroupAsync);
+    Func<string, string, bool, Task> SetChatToolGroupAsync,
+    Func<string, string, bool> ChatSwitch,
+    Func<bool> WebSearchEnabled, Func<bool> ShellEnabled);
 
 internal sealed class SessionToolPanels(
     ChatDetailSheet DetailLayer, ScrollViewer DetailScroll, StackPanel DetailContent,

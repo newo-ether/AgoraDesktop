@@ -19,6 +19,60 @@ namespace AgoraDesktop;
 
 public partial class MainWindow
 {
+    private MessageScrollController? _messageScrollMotion;
+    private MessageViewport _viewport = null!;
+
+    private ScrollAffordances.ScrollContext ReadScrollContext() => new(_conversationId,
+        ConversationSwitching || _search?.Filtering == true || _graph is null, _viewport?.HasNewer == true,
+        _messageScrollMotion?.OwnsMotion == true,
+        _messageScrollMotion?.Pinned == true && _graph?.Runs.Any(run => run.IsLive) == true);
+
+    private void InitializeScrollPresentation()
+    {
+        _messageScrollMotion = new MessageScrollController(MessageScroll, MessageColumn,
+            () => _graph?.Runs.Any(run => run.IsLive) == true, () => ReducedMotion, _scrollFeedback.Update,
+            () => _branchVisual is not null || ConversationSwitching || _loadingConversation || _viewport?.Paging == true ||
+                _composerSends.IsStopping(_conversationId) || _search?.Filtering == true);
+        _scrollFeedback.Initialize();
+        SmoothScroll.Attach(MessageScroll, () => ReducedMotion);
+        SmoothScroll.Attach(DrawerScroll, () => ReducedMotion);
+        // Preserve native horizontal wheel and touchpad handling in the attachment strip.
+        var messageBar = OverlayScrollBar.Attach(MessageScroll, () => ReducedMotion);
+        messageBar.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(messageBar).Properties.IsLeftButtonPressed) _messageScrollMotion.ScrollbarHeld(true);
+        }, RoutingStrategies.Tunnel, true);
+        messageBar.AddHandler(PointerWheelChangedEvent, _messageScrollMotion.WheelInput, RoutingStrategies.Tunnel, true);
+        messageBar.AddHandler(PointerReleasedEvent, (_, _) => _messageScrollMotion.ScrollbarHeld(false), RoutingStrategies.Tunnel, true);
+        messageBar.PointerCaptureLost += (_, _) => _messageScrollMotion.ScrollbarHeld(false);
+        OverlayScrollBar.Attach(DrawerScroll, () => ReducedMotion);
+        DrawerScroll.ScrollChanged += (_, _) => { _drawer.UpdateViewport(); _drawerEdge.Update(); };
+        DrawerScroll.SizeChanged += (_, _) => { _drawer.UpdateViewport(); _drawerEdge.Update(); };
+        MessageScroll.SizeChanged += (_, _) => _scrollFeedback.UpdateMessageMask();
+        Closed += (_, _) => { _scrollFeedback.Stop(); _drawerEdge.Stop(); };
+        _viewport = new(this, _messageScrollMotion, () => ReducedMotion, CurrentReading, _mounted.Rows, _mounted.Bodies);
+        _viewport.PageChanged += RenderGraph;
+        _viewport.VisibleRowsChanged += rows => RealizeMessageRows(rows, null, viewportOnly: true);
+        _viewport.ReadFailed += Notice;
+    }
+
+    internal (double Top, double Bottom) SelectionInsets(ScrollViewer viewer) =>
+        viewer == MessageScroll ? (TopBar.Bounds.Bottom, _composerExpanded ? 0 : ComposerHost.Bounds.Height) : (0, 0);
+
+    internal void BeginSelectionScroll(ScrollViewer viewer)
+    {
+        if (viewer == MessageScroll) _messageScrollMotion?.UserScroll();
+    }
+
+    private ReadingPosition CurrentReading() => new(_conversationId, _selectionEpoch, _loadingConversation,
+        ConversationSwitching, _branchVisual != null, _viewport.Mount.Active,
+        _search?.Filtering == true,
+        _search?.Target,
+        _branchVisual?.TargetUser, _switchDestination,
+        _switchDestination is { } destination ? CoverScrollTargetId(destination) : null);
+
+    private void ScrollBottom(object? sender, RoutedEventArgs e) => _viewport.SeekTailPage();
+
     private bool _conversationSearchExpanded;
     private bool _drawerPinned = true;
     private bool? _previousWide;
@@ -67,7 +121,7 @@ public partial class MainWindow
         TasksGlyph.Data = Avalonia.Media.StreamGeometry.Parse(RoundedIcons.Repeat);
         ConfigureShellMotion();
         TitleCapsule.Initialize(TitleContent, TitleLabels, TitlePresentation, ConversationTitle, ConversationSubtitle);
-        ConversationList.KeyDown += NavigateDrawer;
+        ConversationList.KeyDown += _drawer.Navigate;
         var transition = new TopBarTransition(Chat, TopBar);
         Closed += (_, _) => transition.Dispose();
         InitializeScrollPresentation();
@@ -75,7 +129,7 @@ public partial class MainWindow
             transition, _mounted, _viewport, _messageScrollMotion!, () => _path,
             () => _windowClosed || _closingRuntime, () => ConversationSwitching, () => ReducedMotion);
         InitializeConversationCover();
-        MessageScroll.ScrollChanged += (_, _) => TrackScrollBottom();
+        MessageScroll.ScrollChanged += (_, _) => _scrollFeedback.Track();
         InteractionHost.LiftChanged += PositionComposerLayers;
     }
 
@@ -145,7 +199,7 @@ public partial class MainWindow
                 if (_windowClosed || _closingRuntime || classification is not { } task) return;
                 bool completed = status == RunStatus.Completed;
                 if (first && completed && _runtime.AutoGenerateTitle)
-                    _ = GenerateDrawerTitleAsync(id, automatic: true);
+                    _ = _chatDialogs.Titles.GenerateTitleAsync(id, automatic: true);
                 _notifications?.Completed(id, task, completed, inCallAtCompletion);
             }
             catch (Exception) when (_windowClosed || _closingRuntime) { }
@@ -175,9 +229,9 @@ public partial class MainWindow
     {
         get
         {
-            if (_attachmentViewer is not null) return _attachmentViewer;
+            if (_media.Viewer is not null) return _media.Viewer;
             if (_moreMenu is not null) return _moreMenu;
-            if (_pageDialog is not null) return _pageDialog;
+            if (_dialogs.Current is not null) return _dialogs.Current;
             if (_settingsShell is not null) return _settingsShell;
             if (DetailLayer.IsVisible) return DetailLayer;
             return Scrim.IsVisible ? Drawer : null;
@@ -222,6 +276,6 @@ public partial class MainWindow
             KeyboardNavigation.SetTabNavigation(settings, KeyboardNavigationMode.Cycle);
             settings.IsHitTestVisible = layer == settings;
         }
-        if (_pageDialog is { } dialog) dialog.IsHitTestVisible = layer == dialog;
+        if (_dialogs.Current is { } dialog) dialog.IsHitTestVisible = layer == dialog;
     }
 }

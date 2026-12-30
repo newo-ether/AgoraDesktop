@@ -56,8 +56,8 @@ public partial class MainWindow
             share.Tag = row.Id; share.IsEnabled = MessageMutationAllowed(row);
             share.Click += async (_, e) => { e.Handled = true; await _transfers.ShareAsync(_conversationId, row.Id); };
             actions.Children.Add(share);
-            if (_voiceOutputAvailable && !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text")))
-                actions.Children.Add(ReadAloudButton(row));
+            if (_voice.OutputAvailable && !string.IsNullOrWhiteSpace(StringValue(row.Payload.Element, "text")))
+                actions.Children.Add(_reading.Create(row));
             var more = MessageButton("AssistantMessageMore", UiText.Get("Options"), MoreGeometry);
             more.Tag = row.Id;
             more.Click += (_, e) =>
@@ -123,7 +123,7 @@ public partial class MainWindow
             if (Current()) Notice(UiText.Detail(UiText.Get("Could not change message"), error.GetType().Name));
             return;
         }
-        if (!Current() || _pageDialog != null) return;
+        if (!Current() || _dialogs.Current != null) return;
         var scope = confirmation.Pair;
         bool SameScope() => scope == (PeerChats.IsSharedChat(row.ConversationId) ? ComposerHost.Session.Policy.Pair : null);
         var dialog = new MaterialPageDialog(warnsConversation && scope == null ? UiText.Get("Delete Conversation?") : UiText.Get("Delete Message?"), ReducedMotion);
@@ -182,7 +182,7 @@ public partial class MainWindow
             }
         };
         dialog.Footer.Children.Add(cancel); dialog.Footer.Children.Add(confirm); dialog.Section.Children.Add(dialog.Footer);
-        await OpenPageDialogAsync(dialog, cancel);
+        await _dialogs.OpenAsync(dialog, cancel);
     }
     private static Button MessageButton(string name, string label, string geometry, int size = 32, int iconSize = 18)
     {

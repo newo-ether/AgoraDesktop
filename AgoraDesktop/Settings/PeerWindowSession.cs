@@ -21,18 +21,9 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal interface IPeerHost : ISettingsSurface
-{
-    IPeerConversationActions Conversations { get; }
-    IClipboard? Clipboard { get; }
-    IStorageProvider StorageProvider { get; }
-    void PeerHistoryChanged();
-    void PeerStatusChanged();
-}
-
 // One window owns one transport. Settings navigation replaces only the page.
 // Accepted operations finish before the transport or its backing store closes.
-internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
+internal sealed class PeerWindowSession(DesktopRuntime runtime, ISettingsSurface host, PeerNavigation navigation)
 {
     internal PeerSyncService? Service { get; private set; }
     internal PeerSettingsPresentation? View { get; private set; }
@@ -55,9 +46,9 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
             }
             Service = service;
             runtime.BrowserSync = service;
-            service.Changed += host.PeerStatusChanged;
-            service.HistoryChanged += host.PeerHistoryChanged;
-            host.PeerStatusChanged();
+            service.Changed += navigation.StatusChanged;
+            service.HistoryChanged += navigation.HistoryChanged;
+            navigation.StatusChanged();
             if (service.Enabled) await service.ResumeAsync();
         }
         catch (Exception) when (!Actions.Closing) { if (!host.Closing) host.Notice(Get("Storage unavailable")); }
@@ -74,8 +65,8 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
             if (Service is { } service)
             {
                 Service = null;
-                service.Changed -= host.PeerStatusChanged;
-                service.HistoryChanged -= host.PeerHistoryChanged;
+                service.Changed -= navigation.StatusChanged;
+                service.HistoryChanged -= navigation.HistoryChanged;
                 try { runtime.BrowserSync = null; }
                 finally { await service.DisposeAsync(); }
             }
@@ -218,8 +209,8 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
             controls.Add(Page.Row("PeerCopy", Get("Copy Invitation"), Get("Expires in two minutes."),
                 RoundedIcons.ContentCopy, async () =>
                 {
-                    if (!view.Current || service.Invitation != invitation || host.Clipboard == null) return;
-                    try { await host.Clipboard.SetTextAsync(invitation); if (view.Current) host.Notice(Get("Copied")); }
+                    if (!view.Current || service.Invitation != invitation || navigation.Clipboard == null) return;
+                    try { await navigation.Clipboard.SetTextAsync(invitation); if (view.Current) host.Notice(Get("Copied")); }
                     catch (Exception) { if (view.Current) host.Notice(Get("Storage unavailable")); }
                 }));
             controls.Add(Page.Row("PeerCancel", Get("Cancel"), Get("Cancel this invitation."), RoundedIcons.Clear,
@@ -261,7 +252,7 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
                     }))));
             if (service.Libraries is { } libraries && view.Pair is { } pair)
                 page.Body.Children.Add(new PeerLibrarySettings(view, libraries, pair, service.PhoneTag).Build());
-            new PeerConversationList(service, view, host.Conversations, () => runtime.ReadChatCatalog(creationOrder: true)).Render(page);
+            new PeerConversationList(service, view, navigation.Chats, () => runtime.ReadChatCatalog(creationOrder: true)).Render(page);
         }
     }
 
@@ -269,7 +260,7 @@ internal sealed class PeerWindowSession(DesktopRuntime runtime, IPeerHost host)
     {
         try
         {
-            if (await host.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            if (await navigation.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 { Title = Get("Save Recovery Key"), SuggestedFileName = "agora-recovery.txt" }) is not { } file) return;
             if (!view.Current || service.Recovery != recovery) return;
             await Actions.RunAsync(async () =>

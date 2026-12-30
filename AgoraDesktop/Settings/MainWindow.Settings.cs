@@ -19,13 +19,13 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
     bool ISettingsSurface.ReducedMotion => ReducedMotion;
     SettingsWrites ISettingsSurface.Writes => _settingsWrites;
     bool ISettingsSurface.Closing => _closingRuntime || _windowClosed;
-    bool ISettingsSurface.DialogOpen => _pageDialog != null;
+    bool ISettingsSurface.DialogOpen => _dialogs.Current != null;
     bool ISettingsSurface.MenuOpen => _moreMenu != null;
     double ISettingsSurface.ClientHeight => ClientSize.Height;
-    Task<string?> ISettingsSurface.ShowAsync(MaterialPageDialog dialog, Control? focus) => OpenPageDialogAsync(dialog, focus);
+    Task<string?> ISettingsSurface.ShowAsync(MaterialPageDialog dialog, Control? focus) => _dialogs.OpenAsync(dialog, focus);
     Task<bool> ISettingsSurface.ConfirmAsync(string title, string message, string action,
         Func<MaterialPageDialog, Control, Task<string?>>? present, string cancel) =>
-        ConfirmDestructiveActionAsync(title, message, action, cancel, present);
+        SettingsConfirmation.Destructive(ReducedMotion, title, message, action, cancel).ShowAsync(present ?? _dialogs.OpenAsync);
     void ISettingsSurface.Notice(string text) => Notice(text);
     Action? ISettingsSurface.ShowMenu(Control anchor, IEnumerable<MaterialMenuItem> items, Action? onClosed)
     {
@@ -85,8 +85,8 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
 
     private void OpenSection(bool tasks, string? initial = null, bool preserveFocus = false)
     {
-        if (_closingRuntime || _windowClosed || _settingsNavigation is not null || _pageDialog is not null || _attachmentViewer is not null || _moreMenu is not null) return;
-        StopVoiceSession();
+        if (_closingRuntime || _windowClosed || _settingsNavigation is not null || _dialogs.Current is not null || _media.Viewer is not null || _moreMenu is not null) return;
+        _voice.Stop();
         if (!preserveFocus) _settingsFocusReturn = FocusManager?.GetFocusedElement();
         _settingsShell = new DesktopSettingsShell(() => ReducedMotion, CloseSettings, NavigateSettings, tasks,
             ClientSize.Width, SettingsLayoutChanged) { ZIndex = 15 };
@@ -110,7 +110,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
     {
         if (_settingsShell is null || _settingsNavigation is not { IsClosing: false } || _archiveActivity.Busy || InstructionBusy) return;
         _settingsWrites.FlushEdits();
-        if (_settingsDestination == "sync") ClearPeerSettings();
+        if (_settingsDestination == "sync") _peerNavigation.ClearPage();
         CloseRemoteSettings();
         _providerSession.Detach();
         _instructions = null;
@@ -162,7 +162,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
         if (GuardSettingsNavigation(() => NavigateSettings(destination))) return;
         _settingsWrites.FlushEdits();
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
-        if (_settingsDestination == "sync" && destination != "sync") ClearPeerSettings();
+        if (_settingsDestination == "sync" && destination != "sync") _peerNavigation.ClearPage();
         CloseRemoteSettings();
         _providerSession.Detach();
         _instructions = null;
@@ -183,10 +183,10 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
         else if (destination == "titlegen") new TitleSettings(_runtime, _runtime.Settings.Titles, this, _settingsPage).Render();
         else if (destination == "automation") new AutomationSettings(_runtime.Settings.Automation, this).Render(_settingsPage);
         else if (destination == "notifications") RenderNotifications();
-        else if (destination == "tasks") RenderTasks();
+        else if (destination == "tasks") _taskNavigation.Render();
         else if (destination == "mcp") (_mcpSettings ??= new(_runtime.McpServers, _runtime.Mcp, this)).Open(_settingsPage, !returningToMcp);
-        else if (destination == "appearance") new AppearanceSettings(_runtime, this, _settingsPage, () => ApplyAppearance()).Render();
-        else if (destination == "language") new LanguageSettings(_runtime.Settings.Language, this, _settingsPage, RebuildLanguagePage).Render();
+        else if (destination == "appearance") new AppearanceSettings(_runtime, this, _settingsPage, () => _appearance.Apply()).Render();
+        else if (destination == "language") new LanguageSettings(_runtime.Settings.Language, this, _settingsPage, _language.Rebuild).Render();
         else if (destination == "about") new AboutSettings(_runtime, _runtime.Settings.AutoUpdate, _runtime.Settings.Documentation, this, _settingsPage).Render();
         else if (destination == "interaction") new InteractionSettings(_runtime.Settings.AskUser, _runtime.Settings.QuestionTimeout, this, _settingsPage, _runtime.QuestionTimeoutMinutes).Render();
         else if (destination == "prompts") new PromptSettings(_runtime, _runtime.Settings.ReadActivePromptId, this, _settingsPage).Render();
@@ -204,7 +204,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
         else if (destination == "search") new ConversationSearchSettings(_runtime.Settings.ConversationSearch, this, _settingsPage).Render();
         else if (destination == "proxy") new ProxySettings(_runtime.NetworkProxy, this, _settingsPage).Render();
         else if (destination == "webui") new WebUiSettings(_runtime.RemoteServices.WebUi, this).Render(_settingsPage);
-        else if (destination == "sync") RenderPeerSync(_settingsPage);
+        else if (destination == "sync") _peerNavigation.Session.Render(_settingsPage);
         else if (destination == "remote")
             (_remoteSettings ??= new RemoteSettings(RemoteServiceManager ?? new FiloManager(_runtime), this)).Open(_settingsPage);
         else if (destination == "usage") new UsageSettings(_runtime.Usage, _runtime.ReadModelNames, this).Render(_settingsPage);
@@ -240,7 +240,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
 
     void IVoiceSettingsHost.VoiceChanged()
     {
-        if (!_closingRuntime && !_windowClosed) RefreshVoiceControls();
+        if (!_closingRuntime && !_windowClosed) _voice.Refresh();
     }
 
     void IToolSettingsHost.ShowEditor(DesktopSettingsPage page, string category, bool document)
@@ -295,7 +295,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
         _settingsPage = null;
         shell.IsHitTestVisible = false;
         navigation.Close();
-        if (_settingsDestination == "sync") ClearPeerSettings();
+        if (_settingsDestination == "sync") _peerNavigation.ClearPage();
         CloseRemoteSettings();
         _providerSession.Detach();
         _instructions = null;
@@ -338,7 +338,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
     }
 
     void IProviderSettingsHost.ModelsChanged(string? previous, string? current) =>
-        ProviderModelsChanged(previous, current);
+        _models.ProviderModelsChanged(previous, current, _graph?.Conversation.ModelId);
 
     void IProviderSettingsHost.ShowProviderPage(DesktopSettingsPage page, bool editing, bool restoreFocus)
     {
@@ -359,7 +359,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
     async Task IArchiveHost.ImportedAsync(bool resetSelection, bool applyAppearance)
     {
         if (resetSelection) SelectConversation(null);
-        if (applyAppearance) ApplyAppearance();
+        if (applyAppearance) _appearance.Apply();
         await ReloadAsync();
     }
 
@@ -372,7 +372,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
     }
 
     void IArchiveHost.ReturnToData() => NavigateSettings("data");
-    Task IArchiveHost.DeleteAsync(Agora.Storage.StoredConversation chat) => DeleteChatAndDraftsAsync(chat);
+    Task IArchiveHost.DeleteAsync(Agora.Storage.StoredConversation chat) => _chatDialogs.Commands.DeleteAsync(chat);
     Task IArchiveHost.ReloadAsync() => ReloadAsync();
 
     private void RenderDataSettings()

@@ -16,7 +16,7 @@ using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
 
-internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
+internal sealed class TaskEditor(ITaskWorkspace workspace, IToolSettingsHost surface, TaskNavigation navigation)
 {
     internal void Open(ScheduledAgentTask? original)
     {
@@ -112,7 +112,7 @@ internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
         });
         var systemRow = EditRow("TaskSystemPrompt", "System Prompt", RoundedIcons.Psychology, SystemLabel, async () =>
         {
-            await surface.SelectPromptAsync(draft.PromptId, picked =>
+            await navigation.SelectPromptAsync(draft.PromptId, picked =>
             {
                 if (!Current()) return Task.CompletedTask;
                 prompts = workspace.ReadSystemPrompts();
@@ -231,7 +231,7 @@ internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
             surface.ShowMenu(more, [new("DeleteExecution", Get("Delete"), RoundedIcons.Delete, async () =>
             {
                 if (conversation is null || !current()) return;
-                await surface.DeleteHistoryAsync(conversation);
+                await navigation.DeleteHistoryAsync(conversation);
             }, Destructive: true)]);
         };
         var summary = Get(status) + " · " + TaskDate(entry.StartedAt);
@@ -240,7 +240,7 @@ internal sealed class TaskEditor(ITaskWorkspace workspace, ITaskHost surface)
         var row = Page.Row("TaskHistory", title, summary, RoundedIcons.History, async () =>
         {
             if (conversation is null || !current() || !await discard() || !current()) return;
-            await surface.OpenHistoryAsync(conversation);
+            await navigation.OpenHistoryAsync(conversation);
         }, conversation is not null && entry.Status != "claimed" ? more : null, compactLabels: false);
         var labels = ((Grid)row.Content!).Children.OfType<StackPanel>().Single();
         var heading = (TextBlock)labels.Children[0];

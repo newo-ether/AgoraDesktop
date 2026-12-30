@@ -62,7 +62,7 @@ public partial class MainWindow
         };
         textBody.HorizontalAlignment = HorizontalAlignment.Left;
         var body = new StackPanel();
-        var attachments = UserAttachments(row, text.Length != 0);
+        var attachments = _media.UserAttachments(row, text.Length != 0);
         if (attachments is not null) body.Children.Add(attachments);
         else textBody.HorizontalAlignment = HorizontalAlignment.Center;
         if (text.Length != 0)

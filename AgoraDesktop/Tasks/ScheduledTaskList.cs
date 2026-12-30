@@ -15,7 +15,7 @@ using static AgoraDesktop.TaskPresentation;
 
 namespace AgoraDesktop;
 
-internal sealed class ScheduledTaskList(ITaskWorkspace workspace, ITaskHost surface, Page page)
+internal sealed class ScheduledTaskList(ITaskWorkspace workspace, IToolSettingsHost surface, TaskNavigation navigation, Page page)
 {
     private int revision;
     private bool acting;
@@ -25,7 +25,7 @@ internal sealed class ScheduledTaskList(ITaskWorkspace workspace, ITaskHost surf
     private void Edit(ScheduledAgentTask? task, int render)
     {
         if (!Current(render) || acting || surface.DialogOpen) return;
-        new TaskEditor(workspace, surface).Open(task);
+        navigation.Edit(task);
     }
 
     internal void Render()

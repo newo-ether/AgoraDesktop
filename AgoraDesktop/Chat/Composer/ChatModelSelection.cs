@@ -20,6 +20,13 @@ internal sealed class ChatModelSelection(
     internal string? Presented { get; private set; }
     internal bool Selecting { get; private set; }
 
+    internal void ProviderModelsChanged(string? previous, string? current, string? stored)
+    {
+        if (closed()) return;
+        if (previous != null && Draft == previous) Draft = current;
+        _ = LoadChatModelAsync(stored ?? Draft);
+    }
+
     internal async Task<bool> LoadChatModelAsync(string? id, bool menu = false)
     {
         if (closed()) return false;

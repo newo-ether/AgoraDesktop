@@ -99,7 +99,7 @@ public partial class MainWindow
             });
             view.Rendered += _search.Paint;
         }
-        if (row.Role == StoredMessageRole.Model) BindMarkdownMedia(view, row, "answer", sourceOffset);
+        if (row.Role == StoredMessageRole.Model) _media.BindMarkdownMedia(view, row, "answer", sourceOffset);
         bool active = row.Status is not (StoredMessageStatus.Success or StoredMessageStatus.Error or StoredMessageStatus.Stopped);
         view.SetCitations(CitationSegments.Read(row.Payload.Element).ToArray(), sourceOffset, _citations.OpenSources,
             active && row.Payload.Json.Contains("deepSeekEndpoint", StringComparison.Ordinal));
