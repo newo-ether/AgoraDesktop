@@ -29,6 +29,7 @@ internal static class VoiceDrawerTests
             !talking.CanConnect && !talking.CanSubmit && talking.Matches(draft),
             "Voice freeze accepts its own submit lease while interruption still needs a settled run");
         await SearchAsync(window);
+        await DeleteSelectedAsync(window);
         await CommandsAsync();
     }
 
@@ -82,6 +83,33 @@ internal static class VoiceDrawerTests
         Check(reads == 2 && published == 1, "Closing the drawer owner cancels its outstanding history query");
     }
 
+    private static async Task DeleteSelectedAsync(MainWindow window)
+    {
+        var list = new DrawerList();
+        var catalog = new ChatCatalog([Pin, Ordinary], new HashSet<string>());
+        string selected = Pin.Id;
+        var view = new DrawerView(window, list, new ScrollViewer(), new TextBox(), new TextBlock(),
+            () => new DrawerPage(catalog, selected, false, true, false));
+        using var history = new DrawerHistory(view, (_, _) => [], _ => { }, () => { }, _ => { });
+        using var drawer = new ConversationDrawer(view, history, _ => { }, (_, _) => { }, _ => null, () => { }, () => { });
+        drawer.Render();
+        Check(list.TryGetTop(Pin.Id, out _), "Selected pinned conversation starts in the drawer");
+        // No store notification arrives after the selection changes. A cover only runs its mutation.
+        var commands = new DrawerCommands((_, _) => Task.FromResult(true), (_, _) => Task.FromResult(true),
+            _ => Task.CompletedTask, _ => false, () => selected,
+            () => { selected = ""; drawer.Render(); },
+            () =>
+            {
+                catalog = new ChatCatalog([Ordinary], new HashSet<string>());
+                drawer.Render();
+                return Task.CompletedTask;
+            }, _ => { });
+        await commands.DeleteAndRefreshAsync(Pin, () => { }, apply => apply());
+        Check(selected == "" && !list.TryGetTop(Pin.Id, out _) && list.TryGetTop(Ordinary.Id, out var top) &&
+            top == 0 && list.Children.OfType<ConversationRow>().Single().Tag as string == Ordinary.Id,
+            "Deleting the selected chat removes its row and empty pinned group without a later notification");
+    }
+
     private static async Task CommandsAsync()
     {
         bool submitting = true, cleared = false, expectedPin = false;
@@ -110,8 +138,8 @@ internal static class VoiceDrawerTests
         selected = Ordinary.Id;
         finish.SetResult();
         await deletion.WaitAsync(Limit);
-        Check(!cleared && events.SequenceEqual(["cover", "delete", "dismiss"]),
-            "Deleting a selected chat keeps a newer selection and leaves refresh to the cover");
+        Check(!cleared && events.SequenceEqual(["cover", "delete", "dismiss", "reload"]),
+            "Deleting a selected chat refreshes the drawer without clearing a newer selection");
         events.Clear();
         await commands.DeleteAndRefreshAsync(Pin, () => events.Add("dismiss"), Cover);
         Check(events.SequenceEqual(["delete", "dismiss", "reload"]), "Background deletion refreshes after dismissal");

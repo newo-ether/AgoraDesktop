@@ -70,6 +70,7 @@ internal sealed class MessageVirtualizationTests(MainWindow testWindow, FakeProv
                 await new ComposerQueueTests(window, provider).CheckQueueMotionAsync();
                 await tests.NewChatAsync();
                 await tests.CheckLivePlanAsync();
+                await tests.DeleteFamilyAsync(runtime, width == 480);
             }
             finally { window.Close(); }
         }
@@ -337,6 +338,26 @@ internal sealed class MessageVirtualizationTests(MainWindow testWindow, FakeProv
             Check(!pointerLayer.IsEffectivelyVisible && pointerLayer.Cursor == null && pointer.Captured == null,
                 $"{button} exits without rearming");
         }
+    }
+
+    private async Task DeleteFamilyAsync(DesktopRuntime runtime, bool narrow)
+    {
+        if (narrow) Click("DrawerToggle");
+        var list = Find<DrawerList>("ConversationList");
+        ConversationRow? ParentRow() => list.Children.OfType<ConversationRow>().FirstOrDefault(row => row.Tag is "parent");
+        await UntilAsync(() => ParentRow() is { IsEffectivelyVisible: true }, "parent available before deletion");
+        ParentRow()!.Row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(() => Lookup<Border>("UserBubble")?.Tag is "parent-user" &&
+            !Find<ConversationCover>("ConversationCover").Active, "family selected before deletion");
+        Click("MoreButton");
+        ClickMenuItem(await MenuAsync("delete from the selected chat"), "DeleteChatMenu");
+        await UntilAsync(() => Lookup<Button>("ConfirmConversationDelete") is { IsLoaded: true }, "delete dialog ready");
+        Click("ConfirmConversationDelete");
+        await UntilAsync(() => Lookup<Button>("ConfirmConversationDelete") == null &&
+            Find<Control>("Welcome").IsVisible && !list.TryGetTop("parent", out _), "deleted family leaves the drawer");
+        Check(ParentRow() == null && list.TryGetTop("pages", out _) &&
+            runtime.Store.ReadChatHeader("parent") == null && runtime.Store.ReadChatHeader("child") == null,
+            "drawer and store agree after deleting the selected family, retaining other conversations");
     }
 
     private async Task CheckLivePlanAsync()

@@ -33,7 +33,9 @@ multiple callers actually need it. For a single operation prefer a method group.
   transaction and cleanup. A stale mount is ignored before any local file read.
 - Composer tools use a typed session-control contract instead of maintaining
   a second record of function pointers. The drawer may pin, rename, title,
-  search and delete through existing authenticated commands. Neither contract
+  search and delete through existing authenticated commands. After a successful
+  local deletion, reload the catalog for the current selection even if the
+  deleted chat was covered. Clear only a still-selected deleted family. Neither contract
   exposes connection, settings-store or shutdown ownership.
 - ComposerQueue observes a factory for a single owner. ComposerQueueWatch retains
   the selected mailbox, retires its invalidation callback on disposal and uses

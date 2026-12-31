@@ -43,13 +43,13 @@ internal sealed class DrawerCommands(
         {
             await DeleteAsync(conversation);
             dismiss();
+            // Clearing the selection redraws the previous catalog and can invalidate
+            // an in-flight store notification. The cover only owns the transition.
+            await reload();
         }
         if (Selected(conversation.Id))
             await cover(Apply);
         else
-        {
             await Apply();
-            await reload();
-        }
     }
 }
