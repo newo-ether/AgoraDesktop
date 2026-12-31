@@ -79,6 +79,8 @@ internal sealed class ScrollAffordances(
         _bottomAppearance.Start();
     }
 
+    private (double Start, double End)? _maskStops;
+
     internal void UpdateMessageMask()
     {
         if (MessageScroll is null || MessageScroll.Bounds.Height <= 0) return;
@@ -87,6 +89,9 @@ internal sealed class ScrollAffordances(
         double bottom = layout.Expanded ? 0 : layout.Height;
         double start = Math.Clamp((height - bottom) / height, 0, 1);
         double end = Math.Clamp((height - bottom + 40) / height, start, 1);
+        // Scroll position and drawer travel do not change the vertical fade.
+        if (_maskStops == (start, end)) return;
+        _maskStops = (start, end);
         MessageScroll.OpacityMask = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
             EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops = new GradientStops
             { new GradientStop(Colors.Black, 0), new GradientStop(Colors.Black, start),

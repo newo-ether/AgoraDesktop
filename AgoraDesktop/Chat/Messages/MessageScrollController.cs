@@ -25,6 +25,7 @@ public sealed class MessageScrollController
     private readonly SplineEasing _startup = MotionClock.Standard;
     private bool _hasNewerPage;
     public bool OwnsMotion => _opening || _mode != Motion.None;
+    internal bool IdleHistory => !OwnsMotion && !Pinned && !_generating() && !_dragging && !_scrollbarHeld && !_scrollIdle.IsEnabled;
     public bool Pinned => _opening || _mode is Motion.Seek or Motion.Settle ||
         _mode == Motion.None && _tail is TailMode.Attached or TailMode.Settling;
     private Control? _anchor;

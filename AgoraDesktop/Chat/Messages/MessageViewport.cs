@@ -37,6 +37,7 @@ internal sealed class MessageViewport : IDisposable
     private bool _windowUpdateQueued;
     private double? _readingEnd;
     private (MessageEntrance Row, double Top)? _readingAnchor;
+    private (Control Block, double ScreenY)? _reflowBlock;
     private readonly MessagePages _messagePages = new();
     private MessagePagePaint? _pagePaint;
     private MessagePageProgress? _olderPageProgress, _newerPageProgress;
@@ -188,6 +189,7 @@ internal sealed class MessageViewport : IDisposable
         var anchor = BeginPagePresentation(rows, reading);
         _readingAnchor = null;
         _readingEnd = null;
+        _reflowBlock = null;
         Images.Publish(rows);
         Layout.Reset(reading.Conversation, reading.Epoch, rows);
         return (rows, anchor);
@@ -359,8 +361,72 @@ internal sealed class MessageViewport : IDisposable
         else QueueMessageWindow();
     }
 
+    // Set both gutters before measurement. Waiting for Chat.SizeChanged would
+    // wrap once with the previous left gutter and again with the correct one.
+    internal void SetMessageInsets(double chatWidth, double bottom)
+    {
+        double rail = MessageRail.Inset;
+        double left = Math.Clamp(chatWidth - MessageColumn.MaxWidth - rail, 8, rail);
+        if (MessageColumn.Margin.Bottom != bottom) CaptureGeometryAnchor(false);
+        MessageColumn.Margin = new Thickness(left, 140, rail, bottom);
+    }
+
+    // Keep the shell moving, but never typeset a long answer for an intermediate
+    // drawer width. The narrow endpoint fits throughout both travel directions.
+    private void InitializeDrawerLayout()
+    {
+        var chat = window.FindControl<Grid>("Chat")!;
+        var drawer = window.FindControl<Border>("Drawer")!;
+        void UpdateWidth()
+        {
+            double client = window.ClientSize.Width;
+            double narrow = client - drawer.Width - MessageRail.Inset - 8;
+            double chatWidth = client - chat.Margin.Left;
+            bool reflows = client > 960 && narrow < MessageColumn.MaxWidth;
+            bool sliding = chat.Margin.Left > 0 && chat.Margin.Left < drawer.Width;
+            double target = reflows && sliding ? narrow : double.NaN;
+            if (reflows && (!sliding || !MessageColumn.Width.Equals(target)))
+            {
+                double wrappingWidth = chat.Margin.Left > 0 ? narrow : MessageColumn.MaxWidth;
+                if (Math.Abs(MessageColumn.Bounds.Width - wrappingWidth) > .5) CaptureGeometryAnchor(true);
+            }
+            if (!MessageColumn.Width.Equals(target)) MessageColumn.Width = target;
+            SetMessageInsets(chatWidth, MessageColumn.Margin.Bottom);
+        }
+        chat.PropertyChanged += (_, e) => { if (e.Property == Control.MarginProperty) UpdateWidth(); };
+        window.SizeChanged += (_, _) => { if (!double.IsNaN(MessageColumn.Width)) UpdateWidth(); };
+    }
+
+    private bool IdleGeometry => CanPreserveReadingAnchor && motion.IdleHistory && !Paging &&
+        position() is { Searching: false, Mounting: false };
+
+    private void CaptureGeometryAnchor(bool reflow)
+    {
+        if (_reflowBlock != null || !IdleGeometry) return;
+        if (MessageScroll.Extent.Height - MessageScroll.Viewport.Height - MessageScroll.Offset.Y <= .5)
+        {
+            _readingAnchor = null;
+            _readingEnd = MessageScroll.Offset.Y;
+            return;
+        }
+        if (!reflow) return;
+        double center = MessageScroll.Viewport.Height * .4;
+        foreach (var view in markdown.Values)
+        {
+            if (!view.IsEffectivelyVisible || view.TranslatePoint(default, MessageScroll) is not { } origin ||
+                center < origin.Y || center >= origin.Y + view.Bounds.Height) continue;
+            // A single row can span hundreds of screens. Retain its nearest
+            // preceding block, not just the top of the message.
+            var block = view.Children.LastOrDefault(child => child.Bounds.Top <= center - origin.Y);
+            if (block == null) continue;
+            _reflowBlock = (block, origin.Y + block.Bounds.Top);
+            break;
+        }
+    }
+
     private void InitializeMessageWindow()
     {
+        InitializeDrawerLayout();
         MessageScroll.ScrollChanged += (_, args) =>
         {
             if (ReferenceEquals(args.Source, MessageScroll)) QueueMessageWindow();
@@ -369,29 +435,45 @@ internal sealed class MessageViewport : IDisposable
         // before a pending reflow can apply its delta to an explicit end jump.
         MessageScroll.PropertyChanged += (_, change) =>
         {
-            if (change.Property != ScrollViewer.OffsetProperty || _readingAnchor == null) return;
+            if (change.Property != ScrollViewer.OffsetProperty || (_readingAnchor == null && _reflowBlock == null)) return;
             double y = MessageScroll.Offset.Y;
             if (y > change.GetOldValue<Vector>().Y &&
                 MessageScroll.Extent.Height - MessageScroll.Viewport.Height - y <= .5 &&
                 CanPreserveReadingAnchor)
             {
                 _readingAnchor = null;
+                _reflowBlock = null;
                 _readingEnd = y;
             }
         };
         MessageScroll.SizeChanged += (_, _) => QueueMessageWindow();
         MessageColumn.LayoutUpdated += (_, _) =>
         {
+            if (_reflowBlock is { } saved)
+            {
+                _reflowBlock = null;
+                if (IdleGeometry && MessageColumn.IsVisualAncestorOf(saved.Block) &&
+                    saved.Block.TranslatePoint(default, MessageScroll) is { } point)
+                {
+                    _readingAnchor = null;
+                    // ScrollViewer may already have clamped the old offset to a shorter extent.
+                    double shift = point.Y - saved.ScreenY;
+                    if (Math.Abs(shift) > .1) SmoothScroll.Rebase(MessageScroll, MessageScroll.Offset.Y + shift);
+                    QueueMessageWindow();
+                }
+            }
             if (_readingEnd is { } end)
             {
                 double bottom = MessageScroll.Extent.Height - MessageScroll.Viewport.Height;
-                if (!CanPreserveReadingAnchor || MessageScroll.Offset.Y < Math.Min(end, bottom) - .5)
+                if (!CanPreserveReadingAnchor || (!Layout.VirtualPage && !IdleGeometry) ||
+                    MessageScroll.Offset.Y < Math.Min(end, bottom) - .5)
                     _readingEnd = null;
                 else if (Math.Abs(bottom - end) > .1)
                 {
                     _readingEnd = bottom;
                     MessageScroll.Offset = new Vector(MessageScroll.Offset.X, bottom);
                 }
+                if (!Layout.VirtualPage) _readingEnd = null;
             }
             if (_readingAnchor is not { } anchor) return;
             double delta = anchor.Row.Bounds.Top - anchor.Top;

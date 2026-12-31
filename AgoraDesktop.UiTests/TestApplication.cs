@@ -84,6 +84,16 @@ public sealed class TestApplication : Application
                     desktop.Shutdown(0);
                     return;
                 }
+                bool geometryOnly = Environment.GetCommandLineArgs().Contains("--message-geometry");
+                if (geometryOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await MessageGeometryTests.RunAsync(desktop);
+                    if (geometryOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 if (Environment.GetCommandLineArgs().Contains("--markdown-long-traces"))
                 {
                     await MarkdownLongTraceTests.RunAsync();

@@ -97,6 +97,17 @@ parity checks and 104 preview checks. Timing varies between runs, including
 settlement. Use functional assertions for admission and repeated measurements
 for performance investigations.
 
+### Drawer and composer geometry
+Keep mounted Markdown and text layouts when only the composer height or an
+overlay changes. Reuse the message opacity mask until its stops change. During
+a wide drawer slide keep the narrower reading width, wrapping once on entry
+when narrowing and once on completion when widening. Keep the shell moving,
+including a reversal. Normal window resizing still uses live constraints.
+For idle history preserve the reading position or the physical end through
+these geometry changes. Never take over an active seek or streaming follow.
+Run `--message-geometry` with the isolated UI runner for the narrow overlay,
+wide capped column, real wrap changes and composer growth.
+
 ### Resize and explicit end navigation
 
 A reader in the middle of a virtual page keeps the current row during a

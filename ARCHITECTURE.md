@@ -98,7 +98,10 @@ to check browser rendering independently of transport and server construction.
   follow WebUI design while remaining an Avalonia implementation. Preserve
   actual WebUI, Web Search and protocol names.
 - The chat shell delegates mounted row lifetime to MountedMessages, tool sections
-  to ToolDetailPanel and native Markdown publication to MarkdownView. Preserve the
+  to ToolDetailPanel and native Markdown publication to MarkdownView. MessageViewport
+  applies composer clearance and drawer width before layout, preserving idle reading
+  anchors without taking over live scroll motion. Run `--message-geometry` in the
+  isolated UI runner for these transitions. Preserve the
   [streaming and selection rules](development/avalonia-long-traces.md). The embedded
   browser uses the same [trace renderer](development/webui-long-traces.md) as Android.
 - New handwritten partial declarations require a concrete shared generated
