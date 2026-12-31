@@ -22,18 +22,14 @@ internal sealed class TitleSettings(ITitleSettings settings, TitlePreferences pr
         var names = settings.ReadModelNames();
         void Choice(string? id, string label)
         {
-            var item = new MaterialRadioButton { Name = "SettingsModelChoice",
-                Content = MaterialModelChoice.Labels(names, id, id == selected, label), Tag = id, IsChecked = id == selected,
-                MinHeight = id == null ? 48 : 64, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var item = MaterialModelChoice.Radio(names, "SettingsModelChoice", id, id == selected, label);
             item.Click += (_, _) => dialog.Dismiss(id ?? "");
             list.Children.Add(item);
         }
         if (current) Choice(null, UiText.Get("Use Current Model"));
         foreach (var choice in settings.ReadChoices()) Choice(choice.Reference.Prefixed, choice.Label);
         if (list.Children.Count == 0) list.Children.Add(new TextBlock { Text = UiText.Get("Enable a model in Models first.") });
-        dialog.Section.Children.Add(new ScrollViewer { Content = list, MaxHeight = Math.Max(100, surface.ClientHeight - 280),
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        var cancel = dialog.AddActions("CancelModelChoice");
+        var cancel = MaterialModelChoice.AddList(dialog, list, "CancelModelChoice");
         if (await surface.ShowAsync(dialog, list.Children.OfType<RadioButton>().FirstOrDefault() ?? (Control)cancel) is { } model && surface.IsCurrent(page))
         {
             try { apply(model.Length == 0 ? null : model); }

@@ -17,6 +17,7 @@ internal sealed class ImageSettingsTests(MainWindow testWindow, FakeProvider tes
             await UntilAsync(() => Lookup<Button>("ImageModelChoice") is { IsEffectivelyVisible: true },
                 name + " opens model picker");
             var choice = Find<Button>("ImageModelChoice");
+            CheckModelRow(choice, name == "TranscriptionAdd");
             Check(choice.GetVisualDescendants().OfType<TextBlock>().Any(t =>
                 t.Name == "ModelProvider" && t.FontSize == 11 && !string.IsNullOrWhiteSpace(t.Text)),
                 name + " displays provider under model");

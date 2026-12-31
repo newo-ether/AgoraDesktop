@@ -23,6 +23,17 @@ internal static class WindowChecks
         Console.WriteLine("PASS " + label);
     }
 
+    internal static void CheckModelRow(Button row, bool multiple = false)
+    {
+        Check((multiple ? row is MaterialCheckBox : row is MaterialRadioButton) &&
+            row.Classes.Contains("interactionChoice") && !row.Classes.Contains("promptChoice") &&
+            row.MinHeight == 64 && row.Padding == new Thickness(12, 12) &&
+            row.Content is StackPanel labels && labels.Children.Count == 2 &&
+            labels.Children[0] is TextBlock { FontSize: 16, LineHeight: 24, TextWrapping: TextWrapping.Wrap } &&
+            labels.Children[1] is TextBlock { Name: "ModelProvider", FontSize: 11, LineHeight: 16 } &&
+            !string.IsNullOrWhiteSpace(AutomationProperties.GetName(row)), row.Name + " uses the shared model row");
+    }
+
     internal static void ClickMenuItem(MaterialMoreMenu menu, string name)
     {
         var button = menu.Items.FirstOrDefault(item => item.Name == name) ?? throw new InvalidOperationException($"Missing menu item {name}");

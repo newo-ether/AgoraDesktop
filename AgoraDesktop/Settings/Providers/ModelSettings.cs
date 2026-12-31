@@ -338,10 +338,8 @@ internal sealed class ModelSettings
         foreach (var reference in enabled)
         {
             bool selected = reference == view.Active;
-            var labels = MaterialModelChoice.Labels(names, reference.Prefixed, selected, "");
-            var radio = new MaterialRadioButton { Name = "DefaultModelChoice" + SafeName(reference.Prefixed), GroupName = "default-model",
-                HorizontalAlignment = HorizontalAlignment.Stretch, IsChecked = selected,
-                Content = labels, Padding = new Thickness(0, 8) };
+            var radio = MaterialModelChoice.Radio(names, "DefaultModelChoice" + SafeName(reference.Prefixed),
+                reference.Prefixed, selected);
             radio.IsCheckedChanged += async (_, _) =>
             {
                 if (radio.IsChecked != true || !radio.IsLoaded || !dialog.Section.IsHitTestVisible ||
@@ -356,10 +354,7 @@ internal sealed class ModelSettings
             };
             options.Children.Add(radio);
         }
-        dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, host.ClientHeight - 240),
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        var close = MaterialControls.DialogAction("Close", "CloseDefaultModel"); close.Click += (_, _) => dialog.Dismiss();
-        dialog.Footer.Children.Add(close); dialog.Section.Children.Add(dialog.Footer);
+        MaterialModelChoice.AddList(dialog, options, "CloseDefaultModel");
         if (await host.ShowAsync(dialog, options.Children.OfType<RadioButton>().FirstOrDefault(item => item.IsChecked == true)) == "picked"
             && _page == origin && host.IsCurrent(origin))
         {

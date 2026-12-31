@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Agora.Execution;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -15,6 +16,22 @@ namespace AgoraDesktop;
 
 internal sealed class TaskDialogs(ISettingsSurface surface, MaterialPickers pickers)
 {
+    internal Task<string?> TaskModelAsync(DesktopModelNames names, IEnumerable<DesktopModelReference> models, string? selected)
+    {
+        var dialog = new MaterialPageDialog(Get("Model"), surface.ReducedMotion);
+        var list = new StackPanel();
+        Button? focus = null;
+        foreach (var id in models.Select(model => model.Prefixed).Prepend(""))
+        {
+            var row = MaterialModelChoice.Radio(names, "TaskChoice" + list.Children.Count, id, selected == id, Get("App Default"));
+            if (selected == id) focus = row;
+            row.Click += (_, _) => dialog.Dismiss(id);
+            list.Children.Add(row);
+        }
+        var cancel = MaterialModelChoice.AddList(dialog, list, "CloseTaskChoice");
+        return surface.ShowAsync(dialog, focus ?? cancel);
+    }
+
     internal sealed record TaskOption(string Id, string Label, string? Description = null);
 
     internal async Task<string?> TaskOptionsAsync(string title, IEnumerable<TaskOption> options, string? selected)

@@ -8,6 +8,56 @@ namespace AgoraDesktop.UiTests;
 
 internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
+    internal async Task ModelDialogsAsync(DesktopRuntime runtime)
+    {
+        runtime.Settings.Update(root =>
+        {
+            root["titleGenerationEnabled"] = true;
+            root["contextCompactPreserveSystemPrompt"] = false;
+            root["subagentToolsEnabled"] = true;
+        });
+        async Task Open(string entry, string choice)
+        {
+            await UntilAsync(() => Lookup<Button>(entry) is { IsLoaded: true } &&
+                !Find<DesktopSettingsNavigation>("SettingsNavigation").IsTransitioning, entry + " ready");
+            Click(entry);
+            await UntilAsync(() => Lookup<Button>(choice) is { IsLoaded: true } &&
+                Find<Border>("PageDialogSurface").Opacity > .99, entry + " shown");
+        }
+        async Task Close(string cancel)
+        {
+            Click(cancel);
+            await UntilAsync(() => Lookup<MaterialPageDialog>("PageDialogLayer") == null, cancel + " closed");
+        }
+        Click("SettingsNavtitlegen");
+        await Open("SettingsTitleModel", "SettingsModelChoice");
+        CheckModelRow(window.GetVisualDescendants().OfType<RadioButton>().First(row =>
+            row.Name == "SettingsModelChoice" && row.Tag is string));
+        await Close("CancelModelChoice");
+        Click("SettingsNavcontext");
+        await Open("SettingsCompactModel", "CompactSettingModel");
+        CheckModelRow(Find<Button>("CompactSettingModel"));
+        await Close("CancelCompactSettingModel");
+        Click("SettingsNavsubagent");
+        await Open("AgentAddModels", "ImageModelChoice");
+        var option = Find<CheckBox>("ImageModelChoice");
+        CheckModelRow(option, multiple: true);
+        option.IsChecked = true;
+        Click("ImageModelChoice");
+        await Close("AddImageModels");
+        await Open("AgentRecommendation", "ImageModelChoice");
+        CheckModelRow(window.GetVisualDescendants().OfType<RadioButton>().First(row =>
+            row.Name == "ImageModelChoice" && row.Tag is string { Length: > 0 }));
+        await Close("CancelImageModel");
+        runtime.Settings.Update(root =>
+        {
+            root["titleGenerationEnabled"] = false;
+            root.Remove("contextCompactPreserveSystemPrompt");
+            root.Remove("subagentToolsEnabled");
+            root.Remove("subagentEnabledModels");
+        });
+    }
+
     internal async Task PromptNavigationAsync(DesktopRuntime runtime)
     {
         bool Ready() => Lookup<DesktopSettingsNavigation>("SettingsNavigation") is { IsTransitioning: false };

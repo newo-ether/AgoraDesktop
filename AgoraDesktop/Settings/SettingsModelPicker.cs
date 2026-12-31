@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Agora.Execution;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -74,17 +73,10 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
         {
             string id = model?.Prefixed ?? "";
             bool active = (selected ?? "") == id && add is null;
-            var labels = MaterialModelChoice.Labels(names, model?.Prefixed, active, UiText.Get(emptyChoice ?? ""));
-            labels.Margin = new Thickness(28, 0, 0, 0);
-            if (labels.Children.Count > 1 && labels.Children[1] is TextBlock provider)
-            {
-                provider.FontSize = 11;
-                provider.LetterSpacing = .4;
-            }
             ToggleButton choice;
             if (add is null)
             {
-                choice = new MaterialRadioButton { GroupName = "ImageModelOptions", IsChecked = active };
+                choice = MaterialModelChoice.Radio(names, "ImageModelChoice", id, active, UiText.Get(emptyChoice ?? ""));
                 choice.Click += (_, _) =>
                 {
                     if (!choice.IsAttachedToVisualTree() || !dialog.Section.IsHitTestVisible) return;
@@ -94,7 +86,7 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
             }
             else
             {
-                choice = new MaterialCheckBox { IsChecked = pending.Contains(id) };
+                choice = MaterialModelChoice.Check(names, "ImageModelChoice", id, pending.Contains(id), surface.ReducedMotion);
                 choice.Click += (_, _) =>
                 {
                     if (!choice.IsAttachedToVisualTree() || !dialog.Section.IsHitTestVisible) return;
@@ -102,13 +94,6 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
                     else pending.Remove(id);
                 };
             }
-            choice.Name = "ImageModelChoice";
-            choice.Tag = id;
-            choice.Content = labels;
-            choice.Padding = new Thickness(28, model is null ? 12 : 16, 16, model is null ? 12 : 16);
-            choice.MinHeight = model is null ? 72 : 80;
-            choice.HorizontalAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetName(choice, model is null ? UiText.Get(emptyChoice ?? "") : names.Label(model));
             return choice;
         }
 
@@ -119,7 +104,6 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
             // A virtualized container briefly has no content while recycling. Only the explicit preference row can be empty.
             ItemTemplate = new FuncDataTemplate<DesktopModelReference>((model, _) => model is null ? null : Choice(model))
         };
-        var viewport = new ScrollViewer { Content = options, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (imageModels != null)
         {
             var likely = all.Where(model => imageModels.Contains(model.Prefixed) ||
@@ -134,7 +118,7 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
                     if (!showAll.IsAttachedToVisualTree() || !surface.IsCurrent(page)) return;
                     ShowAll = showAll.IsChecked == true;
                     options.ItemsSource = ShowAll ? all : likely;
-                    viewport.Offset = default;
+                    options.FindAncestorOfType<ScrollViewer>()?.ScrollToHome();
                 };
                 dialog.Section.Children.Add(showAll);
                 options.ItemsSource = ShowAll ? all : likely;
@@ -149,25 +133,14 @@ internal sealed class SettingsModelPicker(IModelLabels settings, ISettingsSurfac
         }
         options.ItemsSource ??= all;
         if (emptyChoice is not null) dialog.Section.Children.Add(Choice(null));
-        int extras = dialog.Section.Children.Count - 1;
-        void Resize() => viewport.MaxHeight = Math.Max(80, surface.ClientHeight - 216 - extras * 72);
-        Resize();
-        EventHandler<SizeChangedEventArgs> resized = (_, _) => Resize();
-        dialog.SizeChanged += resized;
-        dialog.Section.Children.Add(viewport);
-        var cancel = MaterialControls.DialogAction("Cancel", "CancelImageModel");
-        cancel.Click += (_, _) => dialog.Dismiss();
-        dialog.Footer.Children.Add(cancel);
+        Button? accept = null;
         if (add is not null)
         {
-            var accept = MaterialControls.DialogAction("Add", "AddImageModels");
+            accept = MaterialControls.DialogAction("Add", "AddImageModels");
             accept.Click += (_, _) => dialog.Dismiss("add");
-            dialog.Footer.Children.Add(accept);
         }
-        dialog.Section.Children.Add(dialog.Footer);
-        string? result;
-        try { result = await surface.ShowAsync(dialog, dialog); }
-        finally { dialog.SizeChanged -= resized; }
+        MaterialModelChoice.AddList(dialog, options, "CancelImageModel", accept);
+        var result = await surface.ShowAsync(dialog, dialog);
         if (!surface.IsCurrent(page)) return;
         if (result == "selected" && picked is not null) choose?.Invoke(picked);
         if (result == "add") add?.Invoke(pending.ToArray());

@@ -152,6 +152,9 @@ internal sealed class TaskPickerTests(MainWindow testWindow, FakeProvider testPr
             Click("TaskModel");
             await UntilAsync(() => Lookup<Button>("TaskChoice1") is { IsLoaded: true }, "model picker has one explicit provider");
             Check(Find<Button>("TaskChoice1").Tag as string == selected.Prefixed, "the model choice retains its qualified ID");
+            await Snapshot("task-model");
+            CheckModelRow(Find<Button>("TaskChoice1"));
+            Check(Find<Button>("TaskChoice0") is MaterialRadioButton { MinHeight: 48 }, "App Default is a one-line option");
             beforeChoice?.Invoke();
             Click("TaskChoice1");
             await UntilAsync(() => Lookup<MaterialPageDialog>("PageDialogLayer") == null, "model picker closes");

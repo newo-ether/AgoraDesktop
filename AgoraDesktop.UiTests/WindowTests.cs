@@ -426,6 +426,7 @@ internal sealed class WindowTests(MainWindow testWindow, FakeProvider testProvid
         await AttachmentDefaultsAsync(runtime);
         await ModelInputStabilityAsync();
         await new ImageSettingsTests(window, provider).ImageSettingsAsync(runtime);
+        await new SettingsWorkflowTests(window, provider).ModelDialogsAsync(runtime);
         await new SearchPreferencesTests(window, provider).SearchPreferencesAsync(runtime);
         await new ProviderConnectionEditTests(window, provider).ProviderConnectionEditAsync(runtime);
         await new SettingsWorkflowTests(window, provider).PromptNavigationAsync(runtime);

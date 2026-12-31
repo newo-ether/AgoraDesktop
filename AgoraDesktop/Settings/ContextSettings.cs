@@ -89,9 +89,8 @@ internal sealed class ContextSettings(IContextSettings settings, IToolSettingsHo
         bool restoring = false;
         void Add(string? id)
         {
-            var choice = new MaterialRadioButton { Name = id is null ? "CompactSettingCurrentModel" : "CompactSettingModel", Tag = id, GroupName = "compact-setting-model",
-                HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "promptChoice" }, IsChecked = selected == id,
-                MinHeight = id == null ? 48 : 64, Content = MaterialModelChoice.Labels(names, id, id == selected, UiText.Get("Use Current Model")) };
+            var choice = MaterialModelChoice.Radio(names, id is null ? "CompactSettingCurrentModel" : "CompactSettingModel",
+                id, selected == id, UiText.Get("Use Current Model"));
             choice.IsCheckedChanged += (_, _) =>
             {
                 if (restoring || choice.IsChecked != true || !choice.IsLoaded || !dialog.Section.IsHitTestVisible) return;
@@ -109,9 +108,7 @@ internal sealed class ContextSettings(IContextSettings settings, IToolSettingsHo
             options.Children.Add(choice);
         }
         Add(null); foreach (string id in models.Order(StringComparer.Ordinal)) Add(id);
-        dialog.Section.Children.Add(new ScrollViewer { Content = options, MaxHeight = Math.Max(100, surface.ClientHeight - 240),
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        dialog.AddActions("CancelCompactSettingModel");
+        MaterialModelChoice.AddList(dialog, options, "CancelCompactSettingModel");
         await surface.ShowAsync(dialog, dialog);
     }
 }

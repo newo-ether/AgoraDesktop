@@ -207,6 +207,8 @@ internal sealed class ModelContextTests(MainWindow testWindow, FakeProvider test
             Click("SettingsModelDefault");
             await UntilAsync(() => Lookup<RadioButton>(id) is { IsLoaded: true } &&
                 Find<Border>("PageDialogSurface").Opacity > .99, "default chooser mounted");
+            await Snapshot("default-model");
+            CheckModelRow(Find<RadioButton>(id));
             whileOpen?.Invoke();
             Find<RadioButton>(id).IsChecked = true;
             await UntilAsync(() => Lookup<Border>("PageDialogSurface") == null, "default chooser closed");
