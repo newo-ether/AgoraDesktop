@@ -83,13 +83,15 @@ internal sealed class RemoteRefreshTests(MainWindow testWindow, FakeProvider tes
             "stale running actions removed");
         service.FailReads = true;
         Click("FiloRefresh");
-        await UntilAsync(() => Lookup<Border>("FiloError") != null && Lookup<Border>("FiloNotice") != null,
-            "failed refresh leaves a retry path");
+        var snackbar = Find<MaterialSnackbar>("SettingsSnackbar");
+        await UntilAsync(() => Lookup<Border>("FiloError") != null && snackbar.IsShowing &&
+            snackbar.Message.Text == UiText.Get("Could not complete the Filo operation. Refresh and try again."),
+            "failed refresh shows the settings snackbar and leaves a retry path");
         service.FailReads = false;
         service.Status = original;
         Click("FiloRefresh");
         await UntilAsync(() => Lookup<Button>("FiloPair")?.IsEffectivelyVisible == true && Lookup<Border>("FiloNotice") == null,
-            "fresh service status clears the notice");
+            "fresh service status without an inline notice");
         Check(detaches == 0 && ReferenceEquals(button, Find<Button>("FiloRefresh")) && service.Commands == commands,
             "same Refresh control survives state transitions and recovery without changing the service");
         button.RaiseEvent(new PointerEventArgs(InputElement.PointerExitedEvent, button, pointer, window,

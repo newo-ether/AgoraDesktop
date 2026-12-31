@@ -5,6 +5,7 @@ using Agora.Execution.FiloManagement;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using static AgoraDesktop.UiTests.WindowChecks;
 
@@ -24,6 +25,7 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
         public int Commands;
         public string BindAddress = "192.168.1.42";
         public DateTimeOffset? RetryAt;
+        public bool UpToDate;
         public FiloStatus Status = new(FiloState.NotInstalled, "", []);
         public async Task<FiloStatus> StatusAsync(CancellationToken token)
         {
@@ -37,6 +39,7 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
         {
             if (action == FiloAction.Upgrade && RetryAt is { } retry)
                 throw new FiloRateLimitException(System.Net.HttpStatusCode.TooManyRequests, retry);
+            if (action == FiloAction.Upgrade && UpToDate) return Task.FromResult<FiloPlan?>(null);
             string revision = action switch
             {
                 FiloAction.Install => First, FiloAction.Upgrade => Second, _ => expected.Revision
@@ -180,6 +183,12 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
         }
         CheckAgentCount(1);
         CheckFiloRows("FiloPair", "FiloConfigure", "FiloRefresh", "FiloRestart", "FiloStop", "FiloUpgrade", "FiloUninstall");
+        var remove = Find<Button>("FiloUninstall");
+        var title = remove.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == UiText.Get("Uninstall Filo"));
+        Check(remove.TryFindResource("Error", remove.ActualThemeVariant, out var error) &&
+            error is ISolidColorBrush expected && title.Foreground is ISolidColorBrush ink && ink.Color == expected.Color &&
+            Find<TextBlock>("FiloUninstallDescription").Foreground is ISolidColorBrush detail && detail.Color != expected.Color,
+            "Uninstall title uses the error color and preserves the muted description");
         await new RemoteRefreshTests(window, provider).CheckRemoteRefreshAsync(service);
         await Next("FiloConfigure");
         await UntilAsync(() => Lookup<MaterialCheckBox>("FiloClient2") is { IsLoaded: true }, "client settings are editable");
@@ -245,12 +254,22 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
             await UntilAsync(() => expiring.Child == null && Lookup<Control>("FiloQr") == null,
                 "one-minute expiry clears the image and closes the dialog");
         }
+        var snackbar = Find<MaterialSnackbar>("SettingsSnackbar");
+        var upgrade = Find<Button>("FiloUpgrade");
+        var position = upgrade.TranslatePoint(default, window);
+        service.UpToDate = true;
+        await Next("FiloUpgrade");
+        await UntilAsync(() => snackbar.IsShowing &&
+            snackbar.Message.Text == UiText.Get("No newer compatible Filo version is available."), "no update snackbar");
+        Check(Lookup<Border>("FiloNotice") == null && upgrade.TranslatePoint(default, window) == position,
+            "checking updates leaves the service layout in place");
+        service.UpToDate = false;
         var retry = DateTimeOffset.Now.AddMinutes(3);
         service.RetryAt = retry;
         await Next("FiloUpgrade");
-        await UntilAsync(() => Lookup<Border>("FiloNotice") is { IsLoaded: true }, "quota notice");
-        var text = Find<Border>("FiloNotice").GetVisualDescendants().OfType<TextBlock>()
-            .Select(x => x.Text).First(s => s?.Contains("GitHub", StringComparison.Ordinal) == true);
+        await UntilAsync(() => snackbar.IsShowing && snackbar.Message.Text?.Contains("GitHub", StringComparison.Ordinal) == true,
+            "quota notice replaces the update snackbar");
+        var text = snackbar.Message.Text;
         Check(text!.Contains(retry.ToString("G", System.Globalization.CultureInfo.CurrentCulture), StringComparison.Ordinal)
             && service.Status.State == FiloState.Running && Lookup<Button>("FiloRestart") != null,
             "rate limit shows local retry time and keeps service controls");

@@ -32,6 +32,15 @@ rebuilds controls in place, also check the originating row or render generation.
   through 2,147,483,647 including Arabic-Indic and full-width digits, and retains
   invalid or rejected input. Save commits before the dialog disappears.
 
+## Filo service actions
+
+Remote keeps version, service state, connected agents and action progress on
+the settings page. Send transient results, including no update, rate limits,
+cancellation and operation errors, through the current settings surface's
+`Notice` method. Never insert a notice row or move the controls. Use the
+theme's Error color for both the uninstall icon and title, keeping the
+retention description muted. Test both widths with `--remote-settings`.
+
 ## Preference updates
 
 `DesktopSettingsStore` binds keys and defaults to `SettingValue<T>`, `SettingToggle`

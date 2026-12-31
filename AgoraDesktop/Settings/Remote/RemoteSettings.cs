@@ -61,6 +61,8 @@ internal sealed class RemoteSettings(IFiloManager manager, ISettingsSurface surf
             end.Children.Add(activity);
             var row = Page.Row(name, title, summary, icon, () => _ = RunAsync(activity, action, pair), end,
                 iconColor: action == FiloAction.Uninstall ? "Error" : "Primary");
+            if (action == FiloAction.Uninstall)
+                row.Bind(Button.ForegroundProperty, row.GetResourceObservable("Error"));
             row.MinHeight = 72;
             row.VerticalContentAlignment = VerticalAlignment.Center;
             return row;
@@ -69,7 +71,6 @@ internal sealed class RemoteSettings(IFiloManager manager, ISettingsSurface surf
         // Keep the Services group and Refresh attached for the lifetime of this page.
         // Detaching a button even briefly loses pointer feedback and keyboard focus.
         var info = new Border();
-        var message = new Border { IsVisible = false };
         var installation = new Border { IsVisible = false };
         var services = Page.Group("Services");
         var operations = new List<Button>();
@@ -152,7 +153,7 @@ internal sealed class RemoteSettings(IFiloManager manager, ISettingsSurface surf
         };
         body.Children.Add(info);
 
-        void Show(FiloStatus? before, string? notice, bool initial)
+        void Show(FiloStatus? before, bool initial)
         {
             bool stateChanged = initial || before?.State != status?.State;
             bool optionsChanged = stateChanged || before?.Managed != status?.Managed || before?.Modified != status?.Modified;
@@ -164,12 +165,8 @@ internal sealed class RemoteSettings(IFiloManager manager, ISettingsSurface surf
                 installation.Child = InstallationGroup();
                 installation.IsVisible = installation.Child != null;
             }
-            message.Child = notice == null ? null : Page.Group(null,
-                Page.Information("FiloNotice", notice, "", RoundedIcons.Info));
-            message.IsVisible = message.Child != null;
             if (initial)
             {
-                body.Children.Add(message);
                 body.Children.Add(services);
                 body.Children.Add(installation);
             }
@@ -249,7 +246,8 @@ internal sealed class RemoteSettings(IFiloManager manager, ISettingsSurface surf
                         activity.IsVisible = false;
                         activity.Child = null;
                     }
-                    if (refreshPage) Show(before, notice, initial: activity == null);
+                    if (refreshPage) Show(before, initial: activity == null);
+                    if (notice != null) surface.Notice(notice);
                 }
             }
         }
