@@ -58,7 +58,7 @@ its feature until another consumer needs the same behavior.
 
 | Need | API and contract |
 | --- | --- |
-| Settings page | `DesktopSettingsShell` and `DesktopSettingsNavigation` own the stack. Add groups to `DesktopSettingsPage.Body`. Use `HeaderActions` for page actions and the existing Back path for Escape. |
+| Settings page | `DesktopSettingsShell` and `DesktopSettingsNavigation` own the stack. Set the content width on each `DesktopSettingsPage` so both pages keep their layout throughout a fade. Add groups to `DesktopSettingsPage.Body`. Use `HeaderActions` for page actions and the existing Back path for Escape. |
 | Grouped list | `DesktopSettingsPage.Group` supplies the heading, 24-unit outer corners, 5-unit inner corners and 2-unit row spacing. Use `Row` for navigation, `Information` for read-only details, `Empty` for an inert placeholder, `Add` for creation and `PromptRow` for a two-line preview. |
 | Boolean preference | Use `SettingsChanges.Switch` for a `SettingToggle`. Use `DesktopSettingsPage.SwitchAsync` for a custom operation. `MaterialControls.BindSwitch` gives one accessible row the click and reads back the accepted state. `MaterialSwitch` draws the indicator. |
 | Choice | `MaterialRadioButton` for one choice, `MaterialCheckBox` for multiple. Use `MaterialModelChoice.Radio`, `Check` and `AddList` for all model dialogs (task, default, title, compact, image, transcription and subagent). Use the same full-width 64 px minimum row, 16/24 model name, 11/16 muted provider, and 48 px minimum for a one-line fallback. Wrap long names. Single choices use Cancel and multiple choices use Cancel and Add. Keep identities separate from labels and use `MenuItem` in menus. |

@@ -15,8 +15,11 @@ rebuilds controls in place, also check the originating row or render generation.
   pixels. Resizing keeps the active editor and input. Changing language builds a new
   shell and restores the language page's offset and selected option.
 - `DesktopSettingsNavigation` owns the current target. During a fade the outgoing
-  page stays visible. Only the current page handles Back, including Escape on wide
-  layouts where the button is hidden. Tasks use the same page stack without the pane.
+  page stays visible. Center each page's heading, actions and viewport at its own
+  content width (1000 for Remote, 840 by default). Switching categories must not
+  resize the outgoing content during the fade. Only the current page handles Back,
+  including Escape on wide layouts where the button is hidden. Tasks use the same
+  page stack without the pane.
 - For a dirty provider connection or prompt, Back, the side pane and closing Settings
   ask the same discard question. Cancel retains the draft. Discard continues the
   chosen action once. Save releases the guard after a successful commit. Voice, MCP

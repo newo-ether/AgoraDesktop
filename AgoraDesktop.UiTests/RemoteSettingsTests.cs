@@ -293,6 +293,35 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
         await Next("ApplyFilo");
         await ButtonAsync("FiloInstall");
         Check(service.Commands == 7, "only confirmed operations dispatched once");
+        if (!narrow) await CheckPageWidthsAsync();
+    }
+
+    private async Task CheckPageWidthsAsync()
+    {
+        var navigation = Find<DesktopSettingsNavigation>("SettingsNavigation");
+        if (window.Width == 1280)
+        {
+            window.Width = 1600;
+            await UntilAsync(() => window.ClientSize.Width >= 1500, "wide settings window");
+        }
+        foreach (var destination in new[] { "notifications", "remote" })
+        {
+            await UntilAsync(() => !navigation.IsTransitioning, "previous settings fade finished");
+            window.UpdateLayout();
+            var outgoing = navigation.Children.OfType<DesktopSettingsPage>().Single();
+            double HeadingX() => outgoing.Heading.TranslatePoint(default, window)!.Value.X;
+            var left = HeadingX();
+            var width = outgoing.Viewport.Bounds.Width;
+            Click("SettingsNav" + destination);
+            window.UpdateLayout();
+            Check(navigation.IsTransitioning && !outgoing.IsHitTestVisible &&
+                HeadingX() == left && outgoing.Viewport.Bounds.Width == width,
+                $"fade to {destination} keeps outgoing title X {left} -> {HeadingX()} and viewport width {width} -> {outgoing.Viewport.Bounds.Width}");
+            var incoming = navigation.Children.OfType<DesktopSettingsPage>().Last();
+            var expected = Math.Min(destination == "remote" ? 1000 : 840, window.ClientSize.Width - 432);
+            Check(Math.Abs(incoming.Viewport.Bounds.Width - expected) < 1, $"{destination} uses its own content width");
+        }
+        await UntilAsync(() => !navigation.IsTransitioning, "Remote fade finished");
     }
 
     private void CheckFiloRows(params string[] names)

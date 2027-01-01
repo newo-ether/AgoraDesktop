@@ -36,6 +36,8 @@ public sealed class DesktopSettingsShell : Grid
         Name = "SettingsShell";
         this.Bind(BackgroundProperty, this.GetResourceObservable("Surface"));
 
+        // Both pages cover the same pane during a fade. Each page centers its
+        // own header and viewport without resizing the outgoing content.
         Navigation = new DesktopSettingsNavigation();
         Grid.SetColumn(Navigation, 1);
         Children.Add(Navigation);
@@ -78,10 +80,7 @@ public sealed class DesktopSettingsShell : Grid
         pane.IsVisible = wide;
         ColumnDefinitions[0].Width = new GridLength(wide ? 400 : 0);
         Navigation.Margin = new Thickness(wide ? 16 : 0, 0);
-        UpdateContentWidth();
     }
-
-    private void UpdateContentWidth() => Navigation.MaxWidth = IsWide ? ContentWidth : double.PositiveInfinity;
 
     private Control BuildNavigation(Action close, IReadOnlyList<DesktopSettingsCategory> categories)
     {
@@ -186,7 +185,6 @@ public sealed class DesktopSettingsShell : Grid
         if (selected == key) return;
         if (items.TryGetValue(selected, out var previous)) previous.Classes.Remove("selected");
         selected = key;
-        UpdateContentWidth();
         if (items.TryGetValue(key, out var current))
         {
             current.Classes.Add("selected");

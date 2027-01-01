@@ -138,6 +138,8 @@ authenticated download path.
 [Window and editor capabilities](development/desktop-consumers.md) are bound in
 MainWindow.axaml.cs. The shell keeps the profile lifetime and the selected visit.
 Presentation, drafts, peer navigation and settings bind to their own operations.
+During [settings navigation](development/desktop-settings.md), the shell hosts
+both pages across the full pane. Each page owns its header and content width.
 A stored delegate may still keep its target alive. Unsubscribe or revoke it
 when the corresponding visit or service ends. Never pass a runtime through a
 page options object. See [remote consumers](development/remote-consumers.md) for
