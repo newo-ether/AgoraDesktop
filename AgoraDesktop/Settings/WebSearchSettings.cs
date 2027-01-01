@@ -144,7 +144,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
     {
         var (label, hint) = provider switch
         {
-            "deepseek" => ("DeepSeek API Key", "API key from platform.deepseek.com/api_keys"),
+            "deepseek" => ("DeepSeek API key", "API key from platform.deepseek.com/api_keys"),
             "brave" => ("Brave Search API Key", "API key from brave.com/search/api/"),
             "kagi" => ("Kagi Search API Key", "API key from kagi.com/api/keys"),
             "serper" => ("Serper API Key", "API key from serper.dev"),

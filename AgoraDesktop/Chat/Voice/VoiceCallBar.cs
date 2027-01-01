@@ -70,7 +70,7 @@ internal sealed class VoiceCallBar : IDisposable
 
         _callAdd = Action("Attach", "Attach File", RoundedIcons.Add, 21);
         _callAdd.Click += (sender, args) => { if (current is { Stopped: false }) Attach?.Invoke(sender, args); };
-        _callVision = Action("Vision", "Live vision", ChatIcons.Video, 21, 240);
+        _callVision = Action("Vision", "Live Vision", ChatIcons.Video, 21, 240);
         _callVision.Click += (_, _) => ShowVisionOptions();
         _callMute = Action("Mute", "Mute microphone", VoiceIcons.MicOff, 21);
         _callMute.Click += (_, _) =>
@@ -201,11 +201,11 @@ internal sealed class VoiceCallBar : IDisposable
         if (current is not { Stopped: false } call) return;
         var items = new List<MaterialMenuItem>
         {
-            new("VoiceCamera", Get("Live camera"), ChatIcons.Video, () => _ = StartVisionAsync(call, false)),
-            new("VoiceScreen", Get("Share screen"), IVoiceVision.ShareScreenIcon, () => _ = StartVisionAsync(call, true))
+            new("VoiceCamera", Get("Live Camera"), ChatIcons.Video, () => _ = StartVisionAsync(call, false)),
+            new("VoiceScreen", Get("Share Screen"), IVoiceVision.ShareScreenIcon, () => _ = StartVisionAsync(call, true))
         };
         if (call.Vision.Active)
-            items.Add(new("VoiceVisionStop", Get("Stop live vision"), VoiceIcons.Stop, () => StopVision(call), Destructive: true));
+            items.Add(new("VoiceVisionStop", Get("Stop Live Vision"), VoiceIcons.Stop, () => StopVision(call), Destructive: true));
         Menu?.Invoke(_callVision, items);
     }
 
@@ -235,7 +235,7 @@ internal sealed class VoiceCallBar : IDisposable
     private void ResetVisionButton()
     {
         _callVision.Content = Icon(ChatIcons.Video, 21);
-        AutomationProperties.SetName(_callVision, Get("Live vision"));
+        AutomationProperties.SetName(_callVision, Get("Live Vision"));
     }
 
     public void Dispose()

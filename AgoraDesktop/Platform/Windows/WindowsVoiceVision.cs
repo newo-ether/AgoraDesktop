@@ -304,8 +304,8 @@ internal sealed class WindowsVoiceVision : IVoiceVision
             <footer>
               <button id="stop">{{Label("Cancel")}}</button>
               <button id="start"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : ChatIcons.Video)}}"/></svg>{{Label(screen ? "Choose screen" : "Start camera")}}</button>
-              <button id="next" hidden>{{Label("Switch camera")}}</button>
+                <path d="{{(screen ? IVoiceVision.ShareScreenIcon : ChatIcons.Video)}}"/></svg>{{Label(screen ? "Choose Screen" : "Start Camera")}}</button>
+              <button id="next" hidden>{{Label("Switch Camera")}}</button>
             </footer>
             <script>
               'use strict';
@@ -315,7 +315,7 @@ internal sealed class WindowsVoiceVision : IVoiceVision
               const idle = document.querySelector('#idle'), error = document.querySelector('#error');
               const statusBadge = document.querySelector('#status');
               const cancelLabel = stop.textContent;
-              const stopLabel = {{System.Text.Json.JsonSerializer.Serialize(UiText.Get("Stop sharing"))}};
+              const stopLabel = {{System.Text.Json.JsonSerializer.Serialize(UiText.Get("Stop Sharing"))}};
               function setLive(live) {
                 document.body.classList.toggle("live", live);
                 statusBadge.hidden = !live;

@@ -24,7 +24,7 @@ internal static class VoicePreviewWindow
             Width = 552, Height = 464, MinWidth = 372, MinHeight = 392,
             WindowDecorations = WindowDecorations.None, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Title = UiText.Get(screen ? "Share screen" : "Live camera"),
+            Title = UiText.Get(screen ? "Share Screen" : "Live Camera"),
             FontFamily = new FontFamily("fonts:Agora#Mi Outfit")
         };
         title.Text = preview.Title;

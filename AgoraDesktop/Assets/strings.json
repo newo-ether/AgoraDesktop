@@ -8189,6 +8189,20 @@
     "ar": "يستمع",
     "vi": "Đang lắng nghe"
   },
+  "Live Camera": {
+    "zh": "实时摄像头",
+    "zh-Hant": "即時相機",
+    "es": "Cámara en directo",
+    "fr": "Caméra en direct",
+    "de": "Live-Kamera",
+    "ru": "Камера в реальном времени",
+    "pt-BR": "Câmera ao vivo",
+    "ja": "ライブカメラ",
+    "ko": "실시간 카메라",
+    "pl": "Kamera na żywo",
+    "ar": "الكاميرا المباشرة",
+    "vi": "Camera trực tiếp"
+  },
   "Live camera": {
     "zh": "实时摄像头",
     "zh-Hant": "即時相機",
@@ -8203,7 +8217,7 @@
     "ar": "الكاميرا المباشرة",
     "vi": "Camera trực tiếp"
   },
-  "Live vision": {
+  "Live Vision": {
     "zh": "实时画面",
     "zh-Hant": "即時畫面",
     "es": "Vista en directo",
@@ -12823,7 +12837,7 @@
     "ar": "مشاركة",
     "vi": "Chia sẻ"
   },
-  "Share screen": {
+  "Share Screen": {
     "zh": "共享屏幕",
     "zh-Hant": "分享螢幕",
     "es": "Compartir pantalla",
@@ -13537,7 +13551,7 @@
     "ar": "إيقاف وتحويل إلى نص",
     "vi": "Dừng và chuyển văn bản"
   },
-  "Stop live vision": {
+  "Stop Live Vision": {
     "zh": "停止实时画面",
     "zh-Hant": "停止即時畫面",
     "es": "Detener vista en directo",
@@ -13733,7 +13747,7 @@
     "ar": "تعليمات التلخيص",
     "vi": "Hướng dẫn tóm tắt"
   },
-  "Switch camera": {
+  "Switch Camera": {
     "zh": "切换摄像头",
     "zh-Hant": "切換相機",
     "es": "Cambiar de cámara",
@@ -17051,7 +17065,7 @@
     "ar": "الكاميرا",
     "vi": "Máy ảnh"
   },
-  "Start camera": {
+  "Start Camera": {
     "zh": "开启摄像头",
     "zh-Hant": "開啟攝影機",
     "es": "Activar cámara",
@@ -17065,7 +17079,7 @@
     "ar": "تشغيل الكاميرا",
     "vi": "Bật máy ảnh"
   },
-  "Choose screen": {
+  "Choose Screen": {
     "zh": "选择屏幕",
     "zh-Hant": "選擇螢幕",
     "es": "Elegir pantalla",
@@ -17079,7 +17093,7 @@
     "ar": "اختيار الشاشة",
     "vi": "Chọn màn hình"
   },
-  "Stop sharing": {
+  "Stop Sharing": {
     "zh": "停止共享",
     "zh-Hant": "停止分享",
     "es": "Dejar de compartir",
@@ -20789,7 +20803,7 @@
     "ar": "استخدام مفتاح API لـ DeepSeek",
     "vi": "Dùng khóa API DeepSeek"
   },
-  "DeepSeek API Key": {
+  "DeepSeek API key": {
     "zh": "DeepSeek API 密钥",
     "zh-Hant": "DeepSeek API 金鑰",
     "es": "Clave de API de DeepSeek",

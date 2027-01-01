@@ -49,7 +49,7 @@ internal sealed class LinuxVoiceVision : IVoiceVision
         {
             if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ||
                 Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland")
-                yield return new Input(UiText.Get("Choose screen"), null, null);
+                yield return new Input(UiText.Get("Choose Screen"), null, null);
             else
             {
                 int number = 0;
@@ -79,7 +79,7 @@ internal sealed class LinuxVoiceVision : IVoiceVision
             _sources.ItemsSource = inputs;
             _sources.SelectedIndex = 0;
             _sources.IsVisible = inputs.Count > 1 || !screen || inputs[0].Screen.HasValue;
-            _start.Content = UiText.Get(screen ? "Choose screen" : "Start camera");
+            _start.Content = UiText.Get(screen ? "Choose Screen" : "Start Camera");
             _start.Click += (_, _) => Begin((Input)_sources.SelectedItem!);
             _stop.Content = UiText.Get("Cancel");
             _stop.Click += (_, _) => Stop();
@@ -199,7 +199,7 @@ internal sealed class LinuxVoiceVision : IVoiceVision
         if (_started.Task.IsCompleted) return;
         _start.IsVisible = _sources.IsVisible = false;
         if (_image.Parent is Grid layout) layout.Children[0].IsVisible = false;
-        _stop.Content = UiText.Get("Stop sharing");
+        _stop.Content = UiText.Get("Stop Sharing");
         _status.Text = UiText.Get(_screen ? "Sharing screen" : "Live camera");
         _started.TrySetResult();
     }
