@@ -150,7 +150,7 @@ See [English capitalization by UI role](operations.md#english-capitalization-by-
 ## Windows Speech Devices
 
 Show System Default first and then active WinMM endpoints by full Windows
-friendly name. Refresh on opening each picker. Use the same selection in Speech
+friendly name. Use VoiceDropdown typography, primary ink and a supporting line for each direction. Refresh on opening each picker. Use the same selection in Speech
 to Text, Text to Speech, Voice Chat and the two controls beside the in-call
 title. Store endpoint IDs locally in speechRecognitionInputDevice and
 textToSpeechOutputDevice. Resolve the current driver index at open time.

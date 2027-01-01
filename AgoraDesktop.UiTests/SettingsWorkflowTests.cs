@@ -121,6 +121,17 @@ internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider 
         await UntilAsync(() => Lookup<Button>("VoiceInput") is { IsLoaded: true } && Ready(), "Voice category opens");
         Click("VoiceInput");
         await UntilAsync(() => Lookup<Button>("AddVoice") is { IsLoaded: true } && Ready(), "Recognizers available");
+        var deviceRow = Find<Button>("VoiceInputDevice");
+        await UntilAsync(() => deviceRow.GetVisualDescendants().OfType<TextBlock>().Any(t =>
+            t.Text == UiText.Get("System Default") && t.LineHeight == 18 && t.MaxLines == 1 &&
+            t.FontWeight == Avalonia.Media.FontWeight.Medium && Equals(t.Foreground, window.Resources["Primary"])) &&
+            deviceRow.Bounds.Height >= 72, "Audio row has supporting text and primary dropdown value");
+        if (Environment.GetEnvironmentVariable("AGORA_VOICE_SCREEN_DIR") is { } dir)
+        {
+            using var shot = new Avalonia.Media.Imaging.RenderTargetBitmap(Avalonia.PixelSize.FromSize(deviceRow.Bounds.Size, 1));
+            shot.Render(deviceRow);
+            shot.Save(Path.Combine(dir, $"input-{window.Width}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
         foreach (var (item, device) in new[] { (2, "mic-b"), (0, "auto"), (1, "mic-a"), (0, "auto") })
         {
             var previous = Find<Button>("VoiceEnable");

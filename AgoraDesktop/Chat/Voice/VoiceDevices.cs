@@ -5,8 +5,6 @@ using System.Threading.Tasks;
 using Agora.Storage;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
 using static AgoraDesktop.UiText;
 
 namespace AgoraDesktop;
@@ -76,11 +74,11 @@ internal sealed class VoiceDevices(IAudioDevices catalog, VoiceControlPreference
 
     internal Button Row(bool output, IVoiceSettingsHost surface, DesktopSettingsPage page, Action redraw)
     {
-        var text = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, MaxWidth = 160,
-            VerticalAlignment = VerticalAlignment.Center };
+        var text = VoiceFields.DropdownValue();
         Button row = null!;
         bool Current() => surface.IsCurrent(page) && row.IsLoaded;
-        row = DesktopSettingsPage.Row(Key(output), Title(output), "",
+        row = DesktopSettingsPage.Row(Key(output), Title(output),
+            Get(output ? "Choose where to play speech" : "Choose the microphone for voice input"),
             output ? VoiceIcons.VolumeUp : VoiceIcons.HeadsetMic, () =>
             {
                 if (Current()) _ = OpenAsync(output, Current, items => surface.ShowMenu(row, items),
@@ -99,6 +97,7 @@ internal sealed class VoiceDevices(IAudioDevices catalog, VoiceControlPreference
             catch (Exception) { label = Get("Audio device unavailable"); }
             if (!Current()) return;
             text.Text = label;
+            ToolTip.SetTip(text, label);
             AutomationProperties.SetName(row, Title(output) + ", " + label);
         };
         return row;
