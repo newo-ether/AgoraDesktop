@@ -130,6 +130,8 @@ to check browser rendering independently of transport and server construction.
 ## Window and runtime ownership
 
 ChatToolCatalog registers DeepSeek hosted search separately from Web Search.
+WebSearchConfiguration resolves standalone DeepSeek opt-in through the published
+provider snapshot. Only an availability flag crosses into WebSearchSettings.
 Exercise fresh and switched requests in DeepSeekSearchTests. For deepseek-flash,
 the composer keeps the stored choice inactive without Thinking. The serializer
 accepts standalone hosted search without Thinking but rejects mixed requests

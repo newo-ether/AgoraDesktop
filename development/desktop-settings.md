@@ -108,6 +108,13 @@ warning when the platform vault is unavailable.
 
 ## Tools and credentials
 
+DeepSeek Search in Web Search uses the standalone tools endpoint. Default to a
+dedicated credential. Reuse only an active built-in DeepSeek key at the official
+base or /v1. Missing keys disable opt-in but always allow opting out. Preserve
+the hidden dedicated key and never use it as fallback while reuse is on.
+Provider changes retire the editor. Keep this choice independent of Thinking
+and the hosted model tool.
+
 The proxy and Web Search editors have separate vault namespaces. Changing the
 proxy endpoint, search provider or relevant enable switch invalidates the old
 credential editor. Voice previews and saves check the provider revision, preset,

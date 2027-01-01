@@ -394,7 +394,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource, IChatPr
     public int WebSearchLimit => policy.WebSearchLimit;
     private WebSearchConfiguration? searchConfiguration;
     public WebSearchConfiguration SearchConfiguration => LazyInitializer.EnsureInitialized(ref searchConfiguration,
-        () => new WebSearchConfiguration(Settings, providerState.Keys.Vault is ISystemProviderKeyVault));
+        () => new WebSearchConfiguration(Settings, providerState.Keys));
 
     public string WebSearchProvider => SearchConfiguration.WebSearchProvider;
     public string WebSearchBaseUrl => SearchConfiguration.WebSearchBaseUrl;

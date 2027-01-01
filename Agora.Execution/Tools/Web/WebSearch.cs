@@ -48,6 +48,7 @@ internal static class WebSearch
             var body = await WebTransport.ReadAsync(client,
                 () => Request(provider, key, baseUrl, query, limit), token).ConfigureAwait(false);
             var json = provider == "searxng" ? SearxngResponse(body) : JsonNode.Parse(body)!.AsObject();
+            if (provider == "deepseek" && json.ContainsKey("error")) return Failure(envelope, "search_error");
             results = Normalize(provider, json, limit);
             if (provider == "tavily" && !string.IsNullOrWhiteSpace(json["answer"]?.ToString()))
                 envelope["answer"] = json["answer"]!.ToString();
@@ -75,6 +76,8 @@ internal static class WebSearch
             "brave" => Request($"https://api.search.brave.com/res/v1/web/search?q={q}&count={limit}",
                 header: "X-Subscription-Token", value: key),
             "kagi" => Request("https://kagi.com/api/v1/search", new { query, workflow = "search", limit }, "Authorization", "Bearer " + key),
+            "deepseek" => Request("https://api.deepseek.com/v1/tools/search",
+                new { query, count = Math.Clamp(limit, 1, 10) }, "Authorization", "Bearer " + key),
             "serper" => Request("https://google.serper.dev/search", new { q = query, num = limit }, "X-API-KEY", key),
             "tavily" => Request("https://api.tavily.com/search", new
             {
@@ -150,6 +153,13 @@ internal static class WebSearch
                 ? (Value("text").Length > 0 ? Value("text") : Value("summary"))
                 : (Value("content").Length > 0 ? Value("content") : Value("description"));
             var item = Item(Value("title"), url, description);
+            if (provider == "deepseek")
+            {
+                string snippet = Value("snippet");
+                if (snippet.Length > 0) item["snippet"] = snippet;
+                item["description"] = Value("summary") is { Length: > 0 } summary ? summary :
+                    snippet.Length > 0 ? snippet : Value("content");
+            }
             if (provider == "tavily")
             {
                 item.Remove("description");

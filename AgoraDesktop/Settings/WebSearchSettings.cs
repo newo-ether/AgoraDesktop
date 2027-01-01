@@ -41,7 +41,32 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
             selector.Margin = new Thickness(0, 2, 0, 0);
             selector.CornerRadius = provider == "duckduckgo" ? new CornerRadius(5, 5, 24, 24) : new CornerRadius(5);
             group.Children.Add(selector);
-            if (provider != "duckduckgo")
+            bool shared = provider == "deepseek" && preferences.UseDeepSeekKey.Enabled;
+            if (provider == "deepseek")
+            {
+                ToggleButton Row(bool available)
+                {
+                    var toggle = SettingsChanges.Switch("UseDeepSeekKey", "Use DeepSeek API Key",
+                        available ? "Reuse the key from your Provider settings" : "No API key configured.",
+                        RoundedIcons.Key, preferences.UseDeepSeekKey, surface, page,
+                        () => { surface.ToolsChanged(); UpdateRows(); });
+                    toggle.Margin = new Thickness(0, 2, 0, 0);
+                    toggle.CornerRadius = shared ? new CornerRadius(5, 5, 24, 24) : new CornerRadius(5);
+                    toggle.IsEnabled = available || shared;
+                    return toggle;
+                }
+                var pending = Row(false);
+                group.Children.Add(pending);
+                async Task CheckKeyAsync()
+                {
+                    bool available = await Task.Run(settings.HasDeepSeekKey);
+                    if (!surface.IsCurrent(page) || !group.Children.Contains(pending) ||
+                        settings.WebSearchProvider != provider || preferences.UseDeepSeekKey.Enabled != shared) return;
+                    if (available) group.Children[group.Children.IndexOf(pending)] = Row(true);
+                }
+                _ = CheckKeyAsync();
+            }
+            if (provider != "duckduckgo" && !shared)
             {
                 var field = (Border)(provider == "searxng" ? WebBaseUrl() : WebProviderKey(provider));
                 field.Margin = new Thickness(0, 2, 0, 0);
@@ -119,6 +144,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
     {
         var (label, hint) = provider switch
         {
+            "deepseek" => ("DeepSeek API Key", "API key from platform.deepseek.com/api_keys"),
             "brave" => ("Brave Search API Key", "API key from brave.com/search/api/"),
             "kagi" => ("Kagi Search API Key", "API key from kagi.com/api/keys"),
             "serper" => ("Serper API Key", "API key from serper.dev"),
@@ -143,6 +169,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
             string description = provider switch
             {
                 "duckduckgo" => "Free, no API key. Web scraping lite.duckduckgo.com. May be unstable and trigger anti-bot protection.",
+                "deepseek" => "DeepSeek's search API requires a DeepSeek API key and bills per request.",
                 "brave" => "Privacy-focused search API. Free tier available.",
                 "kagi" => "Premium search API with personalized results. Pay per use.",
                 "serper" => "Fast Google Search API. 2,500 free queries/month.",

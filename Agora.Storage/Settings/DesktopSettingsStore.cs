@@ -120,7 +120,8 @@ public sealed class DesktopSettingsStore
             }
             var proxyChanged = Changed("proxyEnabled") || Changed("proxyType") || Changed("proxyHost")
                 || Changed("proxyPort") || Changed("proxyUsername");
-            var webChanged = Changed("webSearchEnabled") || Changed("webSearchProvider");
+            var webChanged = Changed("webSearchEnabled") || Changed("webSearchProvider")
+                || Changed("webSearchUseDeepSeekProviderKey");
             Directory.CreateDirectory(paths.Root);
             // POSIX rename can overwrite a read-only target. Respect the same
             // user intent on every platform before publishing a replacement.

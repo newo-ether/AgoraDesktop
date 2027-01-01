@@ -25,7 +25,7 @@ internal sealed class WebSearchTools(Func<WebSearchConfiguration> current, Func<
                 if (string.IsNullOrWhiteSpace(query)) return WebSearch.Failure(envelope, "no_query");
                 int count = Math.Min(max, limitNow());
                 if (args.TryGetProperty("num_results", out var value) && int.TryParse(value.ToString(), out int n)) count = Math.Clamp(n, 1, count);
-                var key = configuration.ReadWebKey(provider);
+                var key = configuration.RequestKey(provider);
                 if (provider is not ("duckduckgo" or "searxng" or "exa") && string.IsNullOrWhiteSpace(key))
                     return WebSearch.Failure(envelope, "no_api_key");
                 try

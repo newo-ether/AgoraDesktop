@@ -53,7 +53,7 @@ public sealed class WebSearchTests
     {
         using var http = new HttpClient(new Fake((_, _) => throw new InvalidOperationException()));
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
-        Assert.Equal(new[] { "duckduckgo", "brave", "kagi", "serper", "tavily", "exa", "searxng" }, DesktopRuntime.WebProviders);
+        Assert.Equal(new[] { "duckduckgo", "brave", "kagi", "serper", "tavily", "exa", "deepseek", "searxng" }, DesktopRuntime.WebProviders);
         Assert.Equal("exa", runtime.WebSearchProvider);
         runtime.Settings.Update(s => s["webSearchProvider"] = "OpenAI");
         Assert.Equal("exa", runtime.WebSearchProvider);
@@ -206,6 +206,73 @@ public sealed class WebSearchTests
         Assert.False(ToolHttpRetry.Transient(failure));
         Assert.Equal("exa_auth", failure.Code);
         Assert.DoesNotContain("secret", failure.Message);
+    }
+
+    [Fact]
+    public async Task StandaloneDeepSeekUsesOnlyTheChosenKeyAcrossRestarts()
+    {
+        var paths = DesktopRuntimeTests.Paths();
+        var vault = new MemoryProviderKeyVault();
+        int requests = 0;
+        string expected = "independent";
+        bool reject = false;
+        using var http = new HttpClient(new Fake((request, body) =>
+        {
+            requests++;
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("https://api.deepseek.com/v1/tools/search", request.RequestUri!.AbsoluteUri);
+            Assert.True(request.Headers.Authorization?.ToString() == "Bearer " + expected);
+            using var payload = JsonDocument.Parse(body);
+            Assert.Equal("test", payload.RootElement.GetProperty("query").GetString());
+            Assert.Equal(1, payload.RootElement.GetProperty("count").GetInt32());
+            return reject ? """{"error":{"message":"private"},"results":[]}""" :
+                """{"results":[{},{"url":" url ","summary":"brief","snippet":"sample"},{"url":"ignored"}]}""";
+        }));
+        async Task Search(DesktopRuntime runtime, string? error = null)
+        {
+            var result = await Call(runtime.BuildTools("chat", Config, false), "web_search", new { query = "test", num_results = 1 });
+            using var json = JsonDocument.Parse(result.Content);
+            Assert.DoesNotContain("private", result.Content);
+            if (error != null) { Assert.Equal(error, json.RootElement.GetProperty("error").GetString()); return; }
+            Assert.False(result.IsError);
+            var row = Assert.Single(json.RootElement.GetProperty("results").EnumerateArray());
+            Assert.Equal("brief", row.GetProperty("description").GetString());
+            Assert.Equal("sample", row.GetProperty("snippet").GetString());
+            Assert.Equal("url", row.GetProperty("url").GetString());
+        }
+        await using (var runtime = new DesktopRuntime(paths, http, providerVault: vault))
+        {
+            runtime.Settings.Update(root => root["webSearchProvider"] = "deepseek");
+            Assert.False(runtime.SearchConfiguration.HasDeepSeekKey());
+            await Search(runtime, "no_api_key");
+            runtime.SaveWebKey("deepseek", "independent");
+            runtime.SetProviderKey("DeepSeek", "shared");
+            Assert.True(runtime.SearchConfiguration.HasDeepSeekKey());
+            await Search(runtime);
+            using var stale = runtime.SearchConfiguration.OpenWebKey("deepseek")!;
+            var toggle = runtime.Settings.WebSearch.UseDeepSeekKey;
+            Assert.True(toggle.TryChange(toggle.Read()));
+            Assert.False(stale.TrySave("ignored"));
+            Assert.Null(runtime.SearchConfiguration.OpenWebKey("deepseek"));
+            expected = "shared";
+            await Search(runtime);
+            runtime.Settings.Update(root => root["providerBaseUrls"] = new System.Text.Json.Nodes.JsonObject { ["DeepSeek"] = "https://relay.invalid" });
+            await Search(runtime, "no_api_key");
+            runtime.Settings.Update(root => root["providerBaseUrls"]!["DeepSeek"] = "https://api.deepseek.com/v1/");
+            Assert.True(toggle.TryChange(toggle.Read()));
+            expected = "independent";
+            await Search(runtime);
+            Assert.True(toggle.TryChange(toggle.Read()));
+        }
+        await using var next = new DesktopRuntime(paths, http, providerVault: vault);
+        Assert.True(next.Settings.WebSearch.UseDeepSeekKey.Enabled);
+        expected = "shared";
+        await Search(next);
+        reject = true;
+        await Search(next, "search_error");
+        next.SetProviderKey("DeepSeek", null);
+        await Search(next, "no_api_key");
+        Assert.Equal(5, requests);
     }
 
     private sealed class Fake(Func<HttpRequestMessage, string, string> reply) : HttpMessageHandler
