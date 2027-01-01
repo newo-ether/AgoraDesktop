@@ -50,7 +50,7 @@ internal sealed class VoiceInputBar : IDisposable
     private TextBlock? _voiceTimer;
     private ComposerLevelHistory _voiceHistory = null!;
     private RotateTransform? _voiceCancelRotation;
-    private readonly SpeechLevelRecorder _voiceRecorder = new();
+    private readonly SpeechLevelRecorder _voiceRecorder;
     private FrameTimer? _voiceFrame;
     private double _capsuleProgress, _capsuleFrom, _capsuleTarget;
     private long _capsuleStart;
@@ -91,6 +91,7 @@ internal sealed class VoiceInputBar : IDisposable
         this.devices = devices;
         this.reducedMotion = reducedMotion;
         ComposerHost = host.FindControl<ChatComposer>("ComposerHost")!;
+        _voiceRecorder = new(ComposerLevelHistory.CapacityFor(ComposerHost.MaxWidth));
         VoiceCapsule = host.FindControl<ComposerCapsuleHost>("VoiceCapsule")!;
         VoiceAttachGlyph = host.FindControl<MaterialIcon>("VoiceAttachGlyph")!;
         VoiceOverlayCapsule = host.FindControl<Grid>("VoiceOverlayCapsule")!;
@@ -233,6 +234,8 @@ internal sealed class VoiceInputBar : IDisposable
     internal void SetCapsuleTarget(double target)
     {
         if (_capsuleTarget == target) return;
+        // A new press can reverse the closing animation before capture starts.
+        if (target == 1 && !_voiceRecorder.IsRunning) _voiceRecorder.Reset();
         _capsuleTarget = target;
         if (ReducedMotion)
         {
@@ -293,6 +296,8 @@ internal sealed class VoiceInputBar : IDisposable
         VoiceCapsule.Progress = progress;
         ControlCapsule.Opacity = idle;
         ControlCapsule.IsHitTestVisible = progress <= 0.001;
+        if (VoiceOverlayCapsule.IsVisible && progress <= 0.001 && _capsuleTarget == 0)
+            _voiceRecorder.Reset();
         VoiceOverlayCapsule.IsVisible = progress > 0.001;
         if (_voiceOverlayCancel is not null) _voiceOverlayCancel.Opacity = progress;
         if (_voiceCancelRotation is not null) _voiceCancelRotation.Angle = -45 * progress;

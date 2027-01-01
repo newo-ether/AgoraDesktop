@@ -65,6 +65,31 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
         var capsule = Find<ComposerCapsuleHost>("VoiceCapsule");
         var history = capsule.GetVisualDescendants().OfType<ComposerLevelHistory>().Single();
         var recorder = history.Recorder!;
+        void CheckTrace(bool full, bool empty = false)
+        {
+            using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(capsule.Bounds.Size, 1));
+            bitmap.Render(capsule);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+            using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+            var origin = history.TranslatePoint(default, capsule)!.Value;
+            int left = (int)origin.X, right = (int)(origin.X + history.Bounds.Width);
+            int top = (int)origin.Y;
+            var background = pixels.GetPixel(left + 2, top);
+            bool Ink(int x, int dy) => pixels.GetPixel(x, top + dy) != background;
+            if (empty)
+            {
+                Check(!Enumerable.Range(left, right - left).Any(x => Ink(x, 6) || Ink(x, 12)),
+                    "Delayed device startup does not reveal a previous waveform");
+                return;
+            }
+            Check(Enumerable.Range(right - 40, 35).Count(x => Ink(x, 6)) >= 4,
+                "Recording bars paint after delayed startup");
+            int blocks = (right - left - 20) / 20;
+            Check(blocks > 0 && Enumerable.Range(0, blocks).All(block =>
+                Enumerable.Range(left + 10 + block * 20, 20).Any(i => Ink(i, full ? 6 : 12))),
+                $"Meter spans {right - left}px including {(full ? "recorded levels" : "quiet baseline")}");
+        }
         var glyph = Find<MaterialIcon>("VoiceAttachGlyph");
         var position = glyph.TranslatePoint(default, capsule);
         window.VoiceInput.SetCapsuleTarget(1);
@@ -82,23 +107,46 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
                 recorder.AddPeak(.85);
                 await Task.Delay(65);
             }
-            using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(capsule.Bounds.Size, 1));
-            bitmap.Render(capsule);
-            using var stream = new MemoryStream();
-            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
-            using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
-            var origin = history.TranslatePoint(default, capsule)!.Value;
-            int y = (int)origin.Y + 6;
-            int right = (int)(origin.X + history.Bounds.Width);
-            var background = pixels.GetPixel((int)origin.X + 2, y);
-            Check(Enumerable.Range(right - 40, 35).Count(x => pixels.GetPixel(x, y) != background) >= 4,
-                "recording bars actually paint above the capsule after delayed startup");
+            CheckTrace(false);
+            var host = Find<ChatComposer>("ComposerHost");
+            double width = history.Bounds.Width;
+            if (width > 480)
+            {
+                double maximum = host.MaxWidth;
+                host.MaxWidth = 480;
+                try
+                {
+                    await UntilAsync(() => history.Bounds.Width < width && history.IsArrangeValid, "Live meter shrinks");
+                    CheckTrace(false);
+                    void Peak() => recorder.AddPeak(.85);
+                    recorder.Advanced += Peak;
+                    try { await Task.Delay(TimeSpan.FromMilliseconds((width / 5 + 6) * SpeechLevelRecorder.TickMilliseconds)); }
+                    finally { recorder.Advanced -= Peak; }
+                }
+                finally { host.MaxWidth = maximum; }
+                await UntilAsync(() => history.Bounds.Width == width && history.IsArrangeValid, "Live meter expands");
+                CheckTrace(true);
+            }
+            recorder.Stop();
+            history.Transcribing = true;
+            await Task.Delay(100);
+            Check(recorder.Snapshot().Samples.Length > 0, "Transcription keeps the stopped levels");
+            history.Transcribing = false;
+            window.VoiceInput.SetCapsuleTarget(0);
+            window.VoiceInput.SetCapsuleTarget(1);
+            Check(recorder.Snapshot().Samples.Length == 0 && recorder.StartedAt == 0,
+                "A rapid second recording clears history before the new driver starts");
+            CheckTrace(false, empty: true);
+            recorder.Start();
+            recorder.AddPeak(.85);
+            await UntilAsync(() => recorder.Snapshot().Total >= 2, "Fresh levels advance");
+            recorder.Stop();
         }
         finally
         {
-            recorder.Reset();
             window.VoiceInput.SetCapsuleTarget(0);
         }
         await UntilAsync(() => capsule.Progress == 0 && !history.IsEffectivelyVisible, "recording capsule closed");
+        Check(recorder.Snapshot().Samples.Length == 0, "Normal collapse releases the previous trace");
     }
 }

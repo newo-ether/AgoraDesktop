@@ -27,6 +27,10 @@ public sealed class ComposerLevelHistory : Control
     private const double SweepStrengthMilliseconds = 240;
     private const double EdgeFade = 16;
 
+    // Keep enough history to widen the composer mid-recording, including the
+    // two pending samples and the partial bar at the left edge.
+    internal static int CapacityFor(double width) => (int)Math.Ceiling(width / Step + HeadLag) + 1;
+
     private SpeechLevelRecorder? recorder;
     private bool transcribing;
     private bool attached;
@@ -95,7 +99,12 @@ public sealed class ComposerLevelHistory : Control
     // even if the recording capsule has already finished its entrance.
     private void RecordingChanged()
     {
-        if (recorder?.IsRunning == true) head = -HeadLag;
+        if (recorder?.IsRunning == true || recorder?.StartedAt is null or 0)
+        {
+            head = -HeadLag;
+            sweepStrength = strengthFrom = strengthTo = sweep = 0;
+            sweepActive = transcribing = false;
+        }
         SyncClock();
         InvalidateVisual();
     }
@@ -112,9 +121,9 @@ public sealed class ComposerLevelHistory : Control
     {
         long nowTimestamp = Stopwatch.GetTimestamp();
         double nowMs = nowTimestamp * 1000.0 / Stopwatch.Frequency;
-        if (recorder is { } source && !transcribing)
+        if (recorder is { IsRunning: true } source && !transcribing)
         {
-            var (_, _, start) = source.Snapshot();
+            long start = source.StartedAt;
             if (start != 0)
                 head = (nowTimestamp - start) * 1000.0 / Stopwatch.Frequency / SpeechLevelRecorder.TickMilliseconds - HeadLag;
         }
@@ -137,8 +146,8 @@ public sealed class ComposerLevelHistory : Control
         base.Render(context);
         double width = Bounds.Width, height = Bounds.Height;
         if (recorder is null || width <= 0 || height <= 0 || Alpha <= 0.001) return;
-        var (samples, total, _) = recorder.Snapshot();
-        if (samples.Length == 0) return;
+        var (samples, total, start) = recorder.Snapshot();
+        if (start == 0) return;
         var color = (Foreground as ISolidColorBrush)?.Color ?? Colors.Black;
         double strength = sweepStrength;
         float sweepCenter = sweepActive ? (float)(-0.25 + 1.5 * sweep) : 0f;
@@ -160,14 +169,18 @@ public sealed class ComposerLevelHistory : Control
         using (context.PushClip(rect))
         using (context.PushOpacityMask(mask, rect))
         {
-            for (int k = samples.Length - 1; k >= 0; k--)
+            // Fill unsampled time with the silence baseline. Keep the same
+            // scroll speed and spacing as the window changes size.
+            int slots = CapacityFor(width);
+            double position = Math.Min(head, total);
+            for (int offset = 0; offset < slots; offset++)
             {
                 // Sample n is due at tick n and enters at the right edge at head n - 1.
-                int n = total - (samples.Length - 1 - k);
-                double x = width - Step * (head - n + 1);
+                int n = total - offset;
+                double x = width - Step * (position - n + 1);
                 if (x >= width) continue;
                 if (x + BarWidth < 0) break;
-                float level = samples[k];
+                float level = offset < samples.Length ? samples[^(offset + 1)] : 0;
                 double u = (x + BarWidth / 2) / width;
                 double glow = 0;
                 if (strength > 0)

@@ -132,7 +132,9 @@ to check browser rendering independently of transport and server construction.
 [Runtime services](development/runtime-ownership.md) own chat, shell, prompt,
 automation and voice policy. DesktopRuntime composes them and retains its
 compatibility API. [Window collaborators](development/voice-drawer-lifetimes.md)
-handle voice leases, navigation and dialogs. ConversationMedia owns viewer focus
+handle voice leases, navigation and dialogs. VoiceInputBar owns each dictation
+trace through transcription and retires it before another capture can appear.
+ConversationMedia owns viewer focus
 and branch validation. ComposerFileInput samples the draft owner before I/O.
 ScrollAffordances owns motion and masks. Keep the selected branch, mount, stop
 and close transitions coordinated in the window. See

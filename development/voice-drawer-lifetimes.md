@@ -11,6 +11,11 @@ behavior to their respective owners.
   visibility listener. Hiding or minimizing stops any capture, reading and preview.
   Closing revokes the lease before disposing the bars, then awaits driver release.
   Preserve error aggregation during exit and allow a repeated close.
+- VoiceInputBar keeps one level per 70 ms across the widest composer. Draw at
+  five logical pixels per sample within the actual meter bounds. Use quiet dots
+  for time before capture, never samples from a previous recording. Freeze the
+  current trace during transcription. Clear it on collapse or reversal into a
+  new session, before waiting for the device. Exercise both widths in VoiceBarTests.
 - VoiceConversation owns exactly one pending or active call. Its page snapshot
   is read on the UI thread. Capture the mounted editor before waiting for the
   device. Recheck configuration, queue, live run and editor after profile lookup.

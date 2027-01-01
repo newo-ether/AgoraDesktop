@@ -8,13 +8,13 @@ namespace AgoraDesktop;
 
 /// <summary>
 /// Loudness history behind the composer voice capsule, a port of SpeechInputController: one
-/// peak sample per 70 ms tick on an absolute schedule from the capture start, newest 96 kept.
+/// peak sample per 70 ms tick on an absolute schedule from the capture start.
 /// The capture thread only raises the pending peak; ticks run on the UI thread.
 /// </summary>
 public sealed class SpeechLevelRecorder
 {
     public const int TickMilliseconds = 70;
-    public const int MaxLevels = 96;
+    private readonly int capacity;
 
     private readonly object gate = new();
     private readonly List<float> samples = new();
@@ -25,7 +25,14 @@ public sealed class SpeechLevelRecorder
     private int tick, total;
     private bool running;
 
-    public SpeechLevelRecorder() => timer.Tick += OnTick;
+    public SpeechLevelRecorder() : this(96) { }
+
+    internal SpeechLevelRecorder(int capacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
+        this.capacity = capacity;
+        timer.Tick += OnTick;
+    }
 
     /// <summary>Raised on the UI thread after each sample tick, so elapsed text can follow it.</summary>
     public event Action? Advanced;
@@ -40,6 +47,8 @@ public sealed class SpeechLevelRecorder
     {
         get { lock (gate) return elapsedMilliseconds; }
     }
+
+    internal long StartedAt { get { lock (gate) return start; } }
 
     public (float[] Samples, int Total, long Start) Snapshot()
     {
@@ -120,7 +129,7 @@ public sealed class SpeechLevelRecorder
             tick++;
             elapsedMilliseconds = (long)((now - start) * 1000.0 / Stopwatch.Frequency);
             samples.Add(peak);
-            if (samples.Count > MaxLevels) samples.RemoveAt(0);
+            if (samples.Count > capacity) samples.RemoveAt(0);
             total = tick;
             peak = 0;
         }
