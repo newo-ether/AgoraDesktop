@@ -121,7 +121,7 @@ internal sealed class LinuxCallAudio : ICallAudio
         return result;
     }
 
-    public async Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing)
+    public async Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing, string device)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         token.ThrowIfCancellationRequested();

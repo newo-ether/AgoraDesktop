@@ -47,8 +47,8 @@ internal sealed class SettingsPanels(IToolSettingsHost surface, SettingToggle li
     }
 
     internal void BindVoice(IVoiceSettingsHost host, IVoiceProfiles profiles, ISpeechService speech,
-        VoiceControlPreferences preferences) =>
-        Add("voice", page => (voice ??= new(profiles, speech, preferences, host, FillerAudio)).Open(page));
+        VoiceControlPreferences preferences, VoiceDevices? devices) =>
+        Add("voice", page => (voice ??= new(profiles, speech, preferences, host, FillerAudio, devices)).Open(page));
 
     internal void BindPrompts(IPromptSettingsHost host, ISystemPromptCatalog catalog, Func<string?> active,
         InstructionPermissions permissions, InstructionFileStore skills, InstructionFileStore memories,

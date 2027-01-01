@@ -8,6 +8,7 @@
   <Grid x:Name="Shell" ClipToBounds="True">
     <Grid x:Name="Chat" Focusable="True">
       <Grid x:Name="TopBar" Margin="12,8,12,8" ColumnDefinitions="*,16,98" Height="52" VerticalAlignment="Top" ZIndex="2">
+        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
         <local:ChatTitleCapsule x:Name="TitleCapsule" MaxWidth="260">
           <Grid x:Name="TitleContent" ColumnDefinitions="44,*" Margin="0">
             <local:MaterialButton x:Name="DrawerToggle" Classes="icon" Click="ToggleDrawer" Margin="4,0,-4,0">
@@ -25,6 +26,13 @@
             </local:CrossfadeSurface>
           </Grid>
         </local:ChatTitleCapsule>
+          <Border Grid.Column="1" Classes="capsule" Margin="8,0,0,0" Padding="5,0" IsVisible="False" x:Name="CallAudioCapsule">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <local:MaterialButton x:Name="CallMicrophone" Classes="icon" />
+              <local:MaterialButton x:Name="CallSpeaker" Classes="icon" />
+            </StackPanel>
+          </Border>
+        </Grid>
         <Border Grid.Column="2" Classes="capsule" Width="98" Padding="5,0">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <local:MaterialButton x:Name="NewChatButton" Classes="icon" Click="NewChat">

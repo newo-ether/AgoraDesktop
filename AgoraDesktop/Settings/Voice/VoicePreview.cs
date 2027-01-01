@@ -77,7 +77,7 @@ internal sealed class VoicePreview(IVoiceProfiles profiles, ISpeechService speec
                     var audio = await PreviewAsync(() => CallAudio.SynthesizeAsync(session, profile, sample, token, previewKey));
                     token.ThrowIfCancellationRequested();
                     heading.Text = Get("Playing sample");
-                    await CallAudio.PlayAsync(audio, token);
+                    await CallAudio.PlayAsync(audio, token, device: profiles.ReadVoice(true).OutputDevice);
                     summary.Text = subtitle;
                 }
                 else

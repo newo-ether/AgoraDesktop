@@ -74,7 +74,7 @@ internal sealed class VoiceConversation(
             var id = page().Conversation;
             setVoiceCall(id, null);
             clearAlert(id);
-            await call.CaptureAsync(DesktopPlatform.Current.Audio, stt.InputDevice);
+            await call.CaptureAsync(DesktopPlatform.Current.Audio, stt.InputDevice, tts.OutputDevice);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception) { if (lease.Current && !page().Closed) Notice?.Invoke(UiText.Get("Unable to record audio")); }

@@ -77,7 +77,7 @@ public partial class MainWindow : Window
 
     public MainWindow(DesktopRuntime runtime) : this(runtime, interactive: false) { }
 
-    private MainWindow(DesktopRuntime runtime, bool interactive)
+    internal MainWindow(DesktopRuntime runtime, bool interactive, IAudioDevices? audioDevices = null)
     {
         _profile = runtime;
         _remoteServices = runtime.RemoteServices;
@@ -152,7 +152,9 @@ public partial class MainWindow : Window
         _taskNavigation = new(runtime, this, () => _settingsDestination == "tasks" ? _settingsPage : null,
             _promptPicker.SelectAsync, CloseSettings, OpenConversationAsync, _chatDialogs.DeleteConversationAsync);
         _language = CreateLanguage(runtime.Settings.Language);
-        _panels = CreateSettingsPanels(runtime);
+        var voiceDevices = (audioDevices ?? DesktopPlatform.Current.Audio.Devices) is { } catalog
+            ? new VoiceDevices(catalog, runtime.Settings.Voice) : null;
+        _panels = CreateSettingsPanels(runtime, voiceDevices);
         _language.Apply();
         AddHandler(PointerPressedEvent, ClearTextFocusOutside, RoutingStrategies.Tunnel, handledEventsToo: true);
         DesktopPlatform.Current.AttachFrame(this);
@@ -192,7 +194,7 @@ public partial class MainWindow : Window
         QueueHost.Notice += Notice;
         DraftInput.PastingFromClipboard += _fileInput.ComposerPasting;
         _fileInput.InitializeAttachmentDrop(Chat);
-        (_voice, _reading) = CreateVoiceControls(runtime, runtime, runtime.SetVoiceCall);
+        (_voice, _reading) = CreateVoiceControls(runtime, runtime, runtime.SetVoiceCall, voiceDevices);
         _voice.Refresh();
         InitializeContextPresentation();
         Closed += (_, _) => _welcome.Dispose();
@@ -230,7 +232,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private SettingsPanels CreateSettingsPanels(DesktopRuntime runtime)
+    private SettingsPanels CreateSettingsPanels(DesktopRuntime runtime, VoiceDevices? devices)
     {
         var settings = runtime.Settings;
         var panels = new SettingsPanels(this, settings.Documentation, _dataRoot);
@@ -239,7 +241,7 @@ public partial class MainWindow : Window
         panels.BindAgent(runtime, settings.Agents, _capsules.Refresh, settings.Automation, settings.AskUser,
             settings.QuestionTimeout, () => runtime.QuestionTimeoutMinutes);
         panels.BindModels(runtime, settings.Images, runtime, settings.ReplayReasoning, runtime, runtime, settings.Titles);
-        panels.BindVoice(this, runtime, runtime, settings.Voice);
+        panels.BindVoice(this, runtime, runtime, settings.Voice, devices);
         panels.BindPrompts(this, runtime, settings.ReadActivePromptId, settings.Instructions, runtime.Skills,
             runtime.Memories, runtime.ActiveMemory);
         panels.BindEditors(runtime.ShellDevices, runtime.McpServers, runtime.Mcp,
@@ -327,7 +329,7 @@ public partial class MainWindow : Window
     }
 
     private (VoiceControls, VoiceReadActions) CreateVoiceControls(IVoiceProfiles profiles,
-        ISpeechService speech, Action<string?, string?> setVoiceCall)
+        ISpeechService speech, Action<string?, string?> setVoiceCall, VoiceDevices? voiceDevices)
     {
         VoicePage Current() => new(
             new(ComposerHost.Session, _models.Presented, QueueHost.HasItems, string.IsNullOrWhiteSpace(DraftInput.Text)),
@@ -341,6 +343,7 @@ public partial class MainWindow : Window
         var controls = new VoiceControls(this, profiles, speech, call, () => ReducedMotion,
             UpdateCommands, Notice);
         controls.StopPreview += _panels.StopPreview;
+        controls.CallBar.BindDevices(voiceDevices, (button, entries) => OpenMessageMenu(button, entries));
         controls.CallBar.Attach += ShowAttachmentMenu;
         controls.CallBar.Menu += (button, items) => OpenMessageMenu(button, items, above: true);
         var reading = new VoiceReadActions(controls.Reader, _mounted, () => _windowClosed || _closingRuntime,

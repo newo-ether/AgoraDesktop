@@ -9,12 +9,13 @@ namespace AgoraDesktop;
 
 internal interface ICallAudio
 {
+    IAudioDevices? Devices => null;
     string[] InstalledVoices();
     Task CaptureAsync(string device, Func<byte[], int, bool> onFrame, CancellationToken token,
         Func<int> captureEpoch, Action? started);
     Task<string> RecognizeAsync(VoiceProfile profile, byte[] wav, CancellationToken token);
     Task<byte[]> SynthesizeAsync(VoiceProfile profile, string text, CancellationToken token);
-    Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing);
+    Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing, string device);
 }
 
 internal static class CallAudio
@@ -62,18 +63,18 @@ internal static class CallAudio
         }
     }
 
-    public static async Task PlayAsync(byte[] wave, CancellationToken token, Func<bool>? hold = null, Spectrum? spectrum = null, Action? playing = null)
+    public static async Task PlayAsync(byte[] wave, CancellationToken token, Func<bool>? hold = null, Spectrum? spectrum = null, Action? playing = null, string device = "auto")
     {
         token.ThrowIfCancellationRequested();
         using var source = new MemoryStream(wave, false);
         using var reader = new WaveFileReader(source);
-        await PlayProviderAsync(reader, token, hold, spectrum, playing).ConfigureAwait(false);
+        await PlayProviderAsync(reader, token, hold, spectrum, playing, device).ConfigureAwait(false);
     }
 
     // Fetch at most one sentence ahead. A raw PCM response feeds a bounded playout buffer
     // while later packets are still in flight; a WAV retains its declared sample rate.
     public static async Task SpeakAsync(ISpeechService runtime, VoiceProfile profile, string text,
-        Task previous, Action playing, Func<bool>? hold, Spectrum? spectrum, CancellationToken token)
+        Task previous, Action playing, Func<bool>? hold, Spectrum? spectrum, CancellationToken token, Func<string> output)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         token.ThrowIfCancellationRequested();
@@ -82,7 +83,7 @@ internal static class CallAudio
             var wave = await SynthesizeAsync(runtime, profile, text, token).ConfigureAwait(false);
             await previous.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            await PlayAsync(wave, token, hold, spectrum, playing).ConfigureAwait(false);
+            await PlayAsync(wave, token, hold, spectrum, playing, output()).ConfigureAwait(false);
             return;
         }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -99,7 +100,7 @@ internal static class CallAudio
                     token.ThrowIfCancellationRequested();
                     if (packet.IsWave)
                     {
-                        await PlayAsync(packet.Data, token, hold, spectrum, playing).ConfigureAwait(false);
+                        await PlayAsync(packet.Data, token, hold, spectrum, playing, output()).ConfigureAwait(false);
                         return;
                     }
                     pcm = new BufferedWaveProvider(new WaveFormat(24000, 16, 1))
@@ -121,7 +122,7 @@ internal static class CallAudio
                     if (count == 0) { await Task.Delay(15, token).ConfigureAwait(false); continue; }
                     pcm.AddSamples(packet.Data, offset, count);
                     offset += count;
-                    playback ??= PlayProviderAsync(pcm, stop.Token, hold, spectrum, playing);
+                    playback ??= PlayProviderAsync(pcm, stop.Token, hold, spectrum, playing, output());
                 }
             }
             if (pcm != null) pcm.ReadFully = false;
@@ -135,6 +136,6 @@ internal static class CallAudio
     }
 
     private static Task PlayProviderAsync(IWaveProvider reader, CancellationToken token,
-        Func<bool>? hold, Spectrum? spectrum, Action? playing) =>
-        Local.PlayAsync(spectrum == null ? reader : new MeteredProvider(reader, spectrum), token, hold, playing);
+        Func<bool>? hold, Spectrum? spectrum, Action? playing, string device) =>
+        Local.PlayAsync(spectrum == null ? reader : new MeteredProvider(reader, spectrum), token, hold, playing, device);
 }

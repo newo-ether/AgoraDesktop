@@ -44,7 +44,7 @@ internal sealed class WindowTests(MainWindow testWindow, FakeProvider testProvid
             ToolDetailsTests.SeedImageTool(runtime.Paths);
             var reporter = new DesktopCrashReporter(runtime.Paths.Root);
             reporter.TryWrite(new InvalidOperationException("private crash fixture"));
-            var window = new MainWindow(runtime) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
+            var window = new MainWindow(runtime, interactive: false, new FixtureDevices()) { Width = width, MinWidth = width, Height = narrow ? 720 : 800 };
             desktop.MainWindow = window;
             window.Show();
             try
@@ -63,7 +63,9 @@ internal sealed class WindowTests(MainWindow testWindow, FakeProvider testProvid
                     await tests.IdleSpinnersAsync();
                     await tests.DialogMotionAsync();
                 }
-                await new VoiceBarTests(window, provider).VoiceBarAsync();
+                var bars = new VoiceBarTests(window, provider);
+                await bars.VoiceBarAsync();
+                await bars.DevicesAsync(runtime);
                 await VoiceDrawerTests.RunAsync(window);
                 await new SystemPromptPickerTests(window, provider).RunAsync(runtime);
                 if (voiceDrawerOnly)

@@ -60,6 +60,40 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
             Math.Abs(original.Height - composer.Bounds.Height) < 1, "Exiting restores the editor and original attachment strip");
     }
 
+    internal async Task DevicesAsync(Agora.Execution.DesktopRuntime runtime)
+    {
+        var audio = Find<Border>("CallAudioCapsule");
+        Check(!audio.IsVisible, "Idle title has no routing actions");
+        var profile = new Agora.Execution.VoiceProfile("test", "test", "SYSTEM");
+        var call = new VoiceCall(profile, profile, runtime.ReadVoiceCall(), runtime,
+            new VoiceFillerAudio(runtime.Paths.Root, new SettingsWrites()), (_, _, _) => { }, CancellationToken.None);
+        window.CallBar.Present(call, false);
+        try
+        {
+            await UntilAsync(() => audio.IsEffectivelyVisible && audio.Bounds.Width > 0, "Call audio controls appear");
+            Check(audio.TranslatePoint(new Point(audio.Bounds.Width, 0), window)!.Value.X <
+                Find<Button>("NewChatButton").TranslatePoint(default, window)!.Value.X, "Audio controls clear the actions capsule");
+            foreach (bool output in new[] { true, false })
+            {
+                Click(output ? "CallSpeaker" : "CallMicrophone");
+                var menu = await MenuAsync("Call device list opens");
+                var labels = menu.Items.SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>()).Select(t => t.Text);
+                Check(labels.SequenceEqual(new[] { UiText.Get("System Default") }.Concat(new FixtureDevices().List(output)
+                    .Select(d => d.Name))), "System Default precedes full device names in the correct direction");
+                ClickMenuItem(menu, output ? "VoiceOutputDevice1" : "VoiceInputDevice0");
+                await UntilAsync(() => !menu.IsLoaded, "Routing menu closes");
+                if (output) Check(runtime.ReadVoice(true).OutputDevice == "out-a", "Call speaker persists to settings");
+            }
+        }
+        finally
+        {
+            window.CallBar.Present(null, false);
+            call.End();
+            runtime.Settings.Voice.OutputDevice.TrySet("out-a", "auto");
+        }
+        await UntilAsync(() => !audio.IsVisible && Find<Border>("ComposerCard").IsVisible, "Call exit hides routing");
+    }
+
     private async Task RecordingHistoryAsync()
     {
         var capsule = Find<ComposerCapsuleHost>("VoiceCapsule");

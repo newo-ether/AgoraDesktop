@@ -91,11 +91,40 @@ internal sealed class VoiceCallBar : IDisposable
         };
     }
 
+    private Border? audioCapsule;
+
+    internal void BindDevices(VoiceDevices? devices, Action<Button, List<MaterialMenuItem>> show)
+    {
+        if (devices == null) return;
+        audioCapsule = host.FindControl<Border>("CallAudioCapsule")!;
+        foreach (bool output in new[] { false, true })
+        {
+            var button = host.FindControl<Button>(output ? "CallSpeaker" : "CallMicrophone")!;
+            button.Content = Icon(output ? VoiceIcons.VolumeUp : VoiceIcons.HeadsetMic, 22);
+            button.Click += async (_, _) =>
+            {
+                if (current is not { Stopped: false } owner) return;
+                await devices.OpenAsync(output, () => current == owner && !owner.Stopped && button.IsEffectivelyVisible,
+                    items => show(button, items), id => owner.SelectDevice(output, id), text => Notice?.Invoke(text));
+            };
+        }
+    }
+
     public void Present(VoiceCall? call, bool canAttach)
     {
         if (call != current)
         {
             current = call;
+            if (audioCapsule != null)
+            {
+                audioCapsule.IsVisible = call != null;
+                foreach (bool output in new[] { false, true })
+                {
+                    var button = host.FindControl<Button>(output ? "CallSpeaker" : "CallMicrophone")!;
+                    AutomationProperties.SetName(button, VoiceDevices.Title(output));
+                    ToolTip.SetTip(button, VoiceDevices.Title(output));
+                }
+            }
             ResetVisionButton();
         }
         morph.SetCall(call != null, reducedMotion(), field, attachments);

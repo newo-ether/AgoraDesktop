@@ -22,16 +22,18 @@ internal sealed class VoiceSettings
     private readonly VoicePreview preview;
     private readonly VoiceEditor editor;
     private readonly VoiceCallSettings calls;
+    private readonly VoiceDevices? devices;
 
     public VoiceSettings(IVoiceProfiles profiles, ISpeechService speech, VoiceControlPreferences preferences,
-        IVoiceSettingsHost surface, VoiceFillerAudio filler)
+        IVoiceSettingsHost surface, VoiceFillerAudio filler, VoiceDevices? devices)
     {
+        this.devices = devices;
         this.profiles = profiles;
         this.preferences = preferences;
         this.surface = surface;
         preview = new(profiles, speech, surface);
         editor = new(profiles, surface, preview);
-        calls = new(profiles, speech, surface, filler, preferences);
+        calls = new(profiles, speech, surface, filler, preferences, devices);
     }
 
     public bool GuardNavigation(Action leave) => editor.GuardNavigation(leave);
@@ -84,7 +86,8 @@ internal sealed class VoiceSettings
             var enable = SettingsChanges.Switch("VoiceEnable", label, subtitle, output ? VoiceIcons.VolumeUp : VoiceIcons.Mic,
                 output ? preferences.Synthesis : preferences.Recognition, surface, page, surface.VoiceChanged);
             var common = new List<Control> { enable };
-            if (!output)
+            if (devices != null) common.Add(devices.Row(output, surface, page, Redraw));
+            else if (!output)
                 common.Add(VoiceDropdown(surface, page, "VoiceInputDevice", "Microphone Input",
                     "Choose whether voice input uses the built-in microphone or a connected headset", VoiceIcons.HeadsetMic, settings.InputDevice,
                     [("auto", "System Default"), ("builtin", "Built-in Microphone"), ("headset", "Headset Microphone")],

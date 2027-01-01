@@ -229,3 +229,10 @@ during a stream, release on close and scroll-to-bottom at both window widths.
 
 Follow [localization before commit](operations.md#localization-before-commit)
 for every new or revised component, its consumers and shared WebUI.
+
+### Voice Device Controls
+
+During a Windows call the title row also contains CallMicrophone and CallSpeaker.
+Each opens the same checked device menu as its settings row. MaterialMenuItem
+supports WrapLabel for long literal device names and automatic row height.
+Verify the default first, matching direction, narrow layouts and stale callbacks.

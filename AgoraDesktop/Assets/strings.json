@@ -20704,5 +20704,47 @@
     "pl": "Wpisz liczbę tokenów od 128 do 100 000 000",
     "ar": "أدخل عددًا صحيحًا من 128 إلى 100,000,000",
     "vi": "Nhập từ 128 đến 100.000.000 token"
+  },
+  "Speaker Output": {
+    "zh": "扬声器输出",
+    "zh-Hant": "揚聲器輸出",
+    "es": "Salida de altavoces",
+    "fr": "Sortie audio",
+    "de": "Lautsprecherausgabe",
+    "ru": "Вывод звука",
+    "pt-BR": "Saída de áudio",
+    "ja": "スピーカー出力",
+    "ko": "스피커 출력",
+    "pl": "Wyjście głośnikowe",
+    "ar": "إخراج مكبر الصوت",
+    "vi": "Đầu ra loa"
+  },
+  "Audio Devices": {
+    "zh": "音频设备",
+    "zh-Hant": "音訊裝置",
+    "es": "Dispositivos de audio",
+    "fr": "Périphériques audio",
+    "de": "Audiogeräte",
+    "ru": "Аудиоустройства",
+    "pt-BR": "Dispositivos de áudio",
+    "ja": "オーディオデバイス",
+    "ko": "오디오 장치",
+    "pl": "Urządzenia audio",
+    "ar": "أجهزة الصوت",
+    "vi": "Thiết bị âm thanh"
+  },
+  "Audio device unavailable": {
+    "zh": "音频设备不可用",
+    "zh-Hant": "音訊裝置無法使用",
+    "es": "Dispositivo de audio no disponible",
+    "fr": "Périphérique audio indisponible",
+    "de": "Audiogerät nicht verfügbar",
+    "ru": "Аудиоустройство недоступно",
+    "pt-BR": "Dispositivo de áudio indisponível",
+    "ja": "オーディオデバイスを利用できません",
+    "ko": "오디오 장치를 사용할 수 없음",
+    "pl": "Urządzenie audio jest niedostępne",
+    "ar": "جهاز الصوت غير متاح",
+    "vi": "Thiết bị âm thanh không khả dụng"
   }
 }

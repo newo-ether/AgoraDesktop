@@ -95,8 +95,31 @@ internal sealed class VoiceCall(VoiceProfile input, VoiceProfile output, VoiceCa
         NextSynthesis = Task.CompletedTask;
     }
 
-    public async Task CaptureAsync(ICallAudio audio, string device)
+    private CancellationTokenSource? capture;
+    private string microphone = "auto";
+    private volatile string speaker = "auto";
+
+    internal void SelectDevice(bool output, string id)
     {
+        if (Stopped) return;
+        if (output) { speaker = id; return; }
+        if (microphone == id) return;
+        microphone = id;
+        capture?.Cancel();
+        lock (Detector)
+        {
+            CaptureEpoch++;
+            Detector.Reset();
+            Capturing = false;
+        }
+        Draft = null;
+        Turns.Reset();
+    }
+
+    public async Task CaptureAsync(ICallAudio audio, string device, string outputDevice = "auto")
+    {
+        microphone = device;
+        speaker = outputDevice;
         Turns = new VoiceTurnCollector(
             (wave, token) => Input.Cloud
                 ? speech.TranscribeSpeechAsync(Input, wave, token)
@@ -108,13 +131,24 @@ internal sealed class VoiceCall(VoiceProfile input, VoiceProfile output, VoiceCa
             () => { if (!Stopped) Notice?.Invoke(Get("Unable to record audio")); }, Token);
         try
         {
-            await audio.CaptureAsync(device, OnFrame, Token, () => CaptureEpoch, () =>
-                Dispatcher.UIThread.Post(() =>
+            while (!Stopped)
+            {
+                using var next = capture = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                try
                 {
-                    if (Stopped) return;
-                    Connected = true;
-                    Changed?.Invoke();
-                }));
+                    await audio.CaptureAsync(microphone, (frame, epoch) =>
+                        !next.IsCancellationRequested && OnFrame(frame, epoch), next.Token, () => CaptureEpoch, () =>
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (Stopped || next.IsCancellationRequested || capture != next) return;
+                            Connected = true;
+                            Changed?.Invoke();
+                        }));
+                    if (!next.IsCancellationRequested) break;
+                }
+                catch (OperationCanceledException) when (next.IsCancellationRequested) { }
+                finally { capture = null; }
+            }
         }
         catch (OperationCanceledException) when (Stopped) { }
         catch (Exception) { if (!Stopped) Notice?.Invoke(Get("Unable to record audio")); }
@@ -213,7 +247,7 @@ internal sealed class VoiceCall(VoiceProfile input, VoiceProfile output, VoiceCa
             }
             token.ThrowIfCancellationRequested();
             Playing = true;
-            await CallAudio.PlayAsync(audio, token, () => Hold, Meter);
+            await CallAudio.PlayAsync(audio, token, () => Hold, Meter, device: speaker);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
@@ -262,7 +296,7 @@ internal sealed class VoiceCall(VoiceProfile input, VoiceProfile output, VoiceCa
             {
                 if (!token.IsCancellationRequested) playing = Playing = true;
                 started.TrySetResult();
-            }, () => Hold, Meter, token);
+            }, () => Hold, Meter, token, () => speaker);
         }
         catch (Exception) { if (!token.IsCancellationRequested) Notice?.Invoke(Get("Unable to play speech")); }
         finally

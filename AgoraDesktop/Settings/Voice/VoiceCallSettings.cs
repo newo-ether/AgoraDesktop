@@ -20,7 +20,7 @@ using static AgoraDesktop.VoiceFields;
 namespace AgoraDesktop;
 
 internal sealed class VoiceCallSettings(IVoiceProfiles profiles, ISpeechService speech, IVoiceSettingsHost surface,
-    VoiceFillerAudio filler, VoiceControlPreferences preferences)
+    VoiceFillerAudio filler, VoiceControlPreferences preferences, VoiceDevices? devices)
 {
     private CancellationTokenSource? active;
     public void Stop() => active?.Cancel();
@@ -43,6 +43,9 @@ internal sealed class VoiceCallSettings(IVoiceProfiles profiles, ISpeechService 
                     () => { if (surface.IsCurrent(page)) openEngine(output); }, SettingsControls.Glyph(VoiceIcons.ChevronRight, 24)));
             }
             if (missing.Count != 0) page.Body.Children.Add(Page.Group("Required", missing.ToArray()));
+            if (devices != null)
+                page.Body.Children.Add(Page.Group("Audio Devices", devices.Row(false, surface, page, Render),
+                    devices.Row(true, surface, page, Render)));
             var settings = profiles.ReadVoiceCall();
             void Save(Action write, bool redraw)
             {
@@ -116,7 +119,7 @@ internal sealed class VoiceCallSettings(IVoiceProfiles profiles, ISpeechService 
                 {
                     var line = filler.Next(lines);
                     var wave = await File.ReadAllBytesAsync(filler.PathFor(profile, line), source.Token);
-                    await CallAudio.PlayAsync(wave, source.Token);
+                    await CallAudio.PlayAsync(wave, source.Token, device: preferences.OutputDevice.Read());
                     return;
                 }
                 var description = (TextBlock)((StackPanel)((Grid)item.Content!).Children[1]).Children[1];

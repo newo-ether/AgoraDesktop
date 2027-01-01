@@ -17,7 +17,10 @@ namespace AgoraDesktop;
 public sealed record MaterialMenuItem(string Name, string Label, string Geometry, Action Execute,
     bool Enabled = true, bool Destructive = false, Func<bool>? ReadChecked = null, bool KeepOpen = false, Control? Trailing = null,
     Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24, string? Badge = null, bool PrimaryIcon = false,
-    Func<Task>? ExecuteAsync = null);
+    Func<Task>? ExecuteAsync = null)
+{
+    public bool WrapLabel { get; init; }
+}
 
 // MoreMenu keeps its modal layer until the same scale/alpha springs settle.
 public sealed class MaterialMoreMenu : Panel
@@ -54,7 +57,7 @@ public sealed class MaterialMoreMenu : Panel
             var icon = new MaterialIcon { Data = StreamGeometry.Parse(geometry), Width = entry.IconSize, Height = entry.IconSize };
             icon.Bind(MaterialIcon.ForegroundProperty, this.GetResourceObservable(ink));
             var label = new TextBlock { Text = entry.Label, FontSize = 13, LineHeight = 18, FontWeight = FontWeight.Medium,
-                VerticalAlignment = VerticalAlignment.Center, TextWrapping = above ? TextWrapping.Wrap : TextWrapping.NoWrap };
+                VerticalAlignment = VerticalAlignment.Center, TextWrapping = above || entry.WrapLabel ? TextWrapping.Wrap : TextWrapping.NoWrap };
             var body = new Grid { ColumnDefinitions = new ColumnDefinitions(hasLeadingColumn ? "24,12,*,Auto" : "0,0,*,Auto") };
             icon.IsVisible = geometry.Length > 0;
             body.Children.Add(icon);
@@ -101,7 +104,7 @@ public sealed class MaterialMoreMenu : Panel
                 trailing.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(trailing, 3); body.Children.Add(trailing);
             }
             Button button = entry.ReadChecked is null ? new Button() : new ToggleButton { IsChecked = entry.ReadChecked() };
-            button.Name = entry.Name; button.Content = body; button.Height = above ? double.NaN : 48; button.MinHeight = 48;
+            button.Name = entry.Name; button.Content = body; button.Height = above || entry.WrapLabel ? double.NaN : 48; button.MinHeight = 48;
             button.Margin = new Thickness(8, 0); button.Padding = new Thickness(4, 0); button.CornerRadius = new CornerRadius(24);
             button.Classes.Add("preview"); button.Classes.Add("webMenuItem"); button.IsEnabled = entry.Enabled;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.HorizontalAlignment = HorizontalAlignment.Stretch;

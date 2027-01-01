@@ -35,7 +35,7 @@ internal sealed class ChatSpeechReader(IVoiceProfiles profiles, ISpeechService s
             await lease.Ready.WaitAsync(token);
             await Task.Run(async () =>
             {
-                if (profiles.ReadVoice(true) is not { Enabled: true, Active: { } profile }) return;
+                if (profiles.ReadVoice(true) is not { Enabled: true, Active: { } profile, OutputDevice: var device }) return;
                 var plain = VoiceSpeechText.Clean(text);
                 token.ThrowIfCancellationRequested();
                 if (!VoiceSpeechText.HasSpeech(plain))
@@ -61,7 +61,7 @@ internal sealed class ChatSpeechReader(IVoiceProfiles profiles, ISpeechService s
                             Loading = false;
                             Changed?.Invoke(id);
                         });
-                    }, null, null, token);
+                    }, null, null, token, () => device);
                 }
             }, token);
         }

@@ -54,7 +54,7 @@ public sealed record VoiceProfile(string Id, string Name, string Type, string Pr
     }
 }
 
-public sealed record VoicePreferences(bool Enabled, VoiceProfile[] Profiles, string ActiveId, string InputDevice)
+public sealed record VoicePreferences(bool Enabled, VoiceProfile[] Profiles, string ActiveId, string InputDevice, string OutputDevice = "auto")
 {
     public VoiceProfile? Active => Profiles.FirstOrDefault(p => p.Id == ActiveId) ?? Profiles.FirstOrDefault();
     public bool Usable => Enabled && Active is not null;
@@ -90,7 +90,8 @@ internal sealed class VoiceProfiles : IVoiceProfiles, ISpeechService
         var profiles = (root[prefix + "Configs"] as JsonArray ?? []).OfType<JsonObject>()
             .Select(VoiceProfile.From).OfType<VoiceProfile>().DistinctBy(p => p.Id).ToArray();
         return new(root[prefix + "Enabled"]?.GetValue<bool>() == true, profiles,
-            root[prefix + "ActiveId"]?.GetValue<string>() ?? "", root["speechRecognitionInputDevice"]?.GetValue<string>() ?? "auto");
+            root[prefix + "ActiveId"]?.GetValue<string>() ?? "", root["speechRecognitionInputDevice"]?.GetValue<string>() ?? "auto",
+            root["textToSpeechOutputDevice"]?.GetValue<string>() ?? "auto");
     }
 
     public VoicePreferences ReadVoice(bool output) => VoiceState(JsonNode.Parse(state.Settings.Read().Json)!.AsObject(), output);

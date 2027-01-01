@@ -8,6 +8,7 @@ public sealed class VoiceControlPreferences
             new(store, key, fallback, value => choices.Contains(value) ? value : fallback);
         Recognition = new(store, "speechRecognitionEnabled", false);
         Synthesis = new(store, "textToSpeechEnabled", false);
+        OutputDevice = new(store, "textToSpeechOutputDevice", "auto");
         InputDevice = new(store, "speechRecognitionInputDevice", "auto");
         BargeIn = new(store, "voiceCallBargeInEnabled", true);
         Sensitivity = Choice("voiceCallBargeInSensitivity", "MEDIUM", "LOW", "HIGH");
@@ -19,6 +20,7 @@ public sealed class VoiceControlPreferences
 
     public SettingToggle Recognition { get; }
     public SettingToggle Synthesis { get; }
+    public SettingValue<string> OutputDevice { get; }
     public SettingValue<string> InputDevice { get; }
     public SettingToggle BargeIn { get; }
     public SettingValue<string> Sensitivity { get; }

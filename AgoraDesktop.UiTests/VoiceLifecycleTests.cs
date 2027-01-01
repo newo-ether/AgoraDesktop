@@ -11,6 +11,7 @@ internal static class VoiceLifecycleTests
     private sealed class DelayedAudio : ICallAudio
     {
         public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<string> Switched = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Func<byte[], int, bool> Frame = null!;
         public Func<int> Epoch = null!;
         public Action Started = null!;
@@ -23,7 +24,10 @@ internal static class VoiceLifecycleTests
             Epoch = captureEpoch;
             Started = started!;
             Token = token;
-            return Release.Task;
+            if (device == "auto") return Release.Task;
+            Switched.TrySetResult(device);
+            started?.Invoke();
+            return Task.Delay(Timeout.Infinite, token);
         }
 
         public string[] InstalledVoices() => throw new NotSupportedException();
@@ -31,7 +35,7 @@ internal static class VoiceLifecycleTests
             throw new NotSupportedException();
         public Task<byte[]> SynthesizeAsync(VoiceProfile profile, string text, CancellationToken token) =>
             throw new NotSupportedException();
-        public Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing) =>
+        public Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing, string device) =>
             throw new NotSupportedException();
     }
 
@@ -76,6 +80,31 @@ internal static class VoiceLifecycleTests
             await run.WaitAsync(Limit);
             Check(!call.Connected && call.Stopped && frames == (beforeStart ? 0 : 1),
                 "native release retires the call without reviving its meter");
+        }
+        using (var lease = devices.TryBegin(VoiceDeviceSession.Mode.Call)!)
+        {
+            var adapter = new DelayedAudio();
+            int frames = 0;
+            var call = new VoiceCall(profile, profile, runtime.ReadVoiceCall(), runtime, settings,
+                (_, _, _) => frames++, lease.Token);
+            var run = call.CaptureAsync(adapter, "auto");
+            adapter.Started();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var old = adapter.Frame;
+            call.SetMuted(true);
+            call.SelectDevice(true, "speaker");
+            Check(!adapter.Token.IsCancellationRequested, "Changing output keeps microphone capture alive");
+            call.SelectDevice(false, "other");
+            Check(adapter.Token.IsCancellationRequested && !adapter.Switched.Task.IsCompleted,
+                "New microphone waits for native release");
+            adapter.Release.SetResult();
+            string target = await adapter.Switched.Task.WaitAsync(Limit);
+            Check(target == "other" && call.Muted && !old(data, adapter.Epoch()), "Switch retains mute and rejects stale audio");
+            call.SetMuted(false);
+            adapter.Frame(data, adapter.Epoch());
+            Check(frames == 1 && call.Connected, "New microphone delivers audio within the same call");
+            call.End();
+            await run.WaitAsync(Limit);
         }
         await devices.CloseAsync().WaitAsync(Limit);
     }

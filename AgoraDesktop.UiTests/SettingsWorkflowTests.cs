@@ -6,6 +6,14 @@ using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
 
+internal sealed class FixtureDevices : IAudioDevices
+{
+    public AudioEndpoint[] List(bool output) => output
+        ? [new("out-a", "Monitor (USB Display Audio)", 0)]
+        : [new("mic-a", "Microphone Array (USB Audio)", 0), new("mic-b", "Headset Microphone (Bluetooth)", 1)];
+    public int Number(bool output, string device) => throw new InvalidOperationException();
+}
+
 internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider testProvider) : WindowFixture(testWindow, testProvider)
 {
     internal async Task ModelDialogsAsync(DesktopRuntime runtime)
@@ -113,7 +121,7 @@ internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider 
         await UntilAsync(() => Lookup<Button>("VoiceInput") is { IsLoaded: true } && Ready(), "Voice category opens");
         Click("VoiceInput");
         await UntilAsync(() => Lookup<Button>("AddVoice") is { IsLoaded: true } && Ready(), "Recognizers available");
-        foreach (var (item, device) in new[] { (2, "headset"), (0, "auto"), (1, "builtin"), (0, "auto") })
+        foreach (var (item, device) in new[] { (2, "mic-b"), (0, "auto"), (1, "mic-a"), (0, "auto") })
         {
             var previous = Find<Button>("VoiceEnable");
             Click("VoiceInputDevice");
@@ -176,6 +184,15 @@ internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider 
         runtime.SaveVoice(true, synth, null);
         Click("VoiceOutput");
         await UntilAsync(() => Lookup<Button>("VoiceProfile") is { IsLoaded: true } && Ready(), "Synthesizers available");
+        Click("VoiceOutputDevice");
+        ClickMenuItem(await MenuAsync("Playback choices open"), "VoiceOutputDevice1");
+        await UntilAsync(() => runtime.ReadVoice(true).OutputDevice == "out-a" &&
+            runtime.ReadVoice(false).InputDevice == "auto" && Lookup<Button>("VoiceEnable") is { IsLoaded: true },
+            "Speaker selection changes only the output");
+        Click("VoiceOutputDevice");
+        ClickMenuItem(await MenuAsync("Playback choices reopen"), "VoiceOutputDevice0");
+        await UntilAsync(() => runtime.ReadVoice(true).OutputDevice == "auto" &&
+            Lookup<Button>("VoiceEnable") is { IsLoaded: true }, "System Default restores output");
         var before = Find<Button>("VoiceEnable");
         Click("VoiceProfile");
         await UntilAsync(() => !before.IsLoaded && Lookup<Button>("VoiceEnable") is { IsLoaded: true } &&

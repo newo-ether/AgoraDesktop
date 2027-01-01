@@ -12,6 +12,8 @@ using NAudio.Wave;
 namespace AgoraDesktop;
 internal sealed class WindowsCallAudio : ICallAudio
 {
+    public IAudioDevices Devices { get; } = new WindowsAudioDevices();
+
     public string[] InstalledVoices()
     {
         if (!OperatingSystem.IsWindows()) return [];
@@ -33,7 +35,7 @@ internal sealed class WindowsCallAudio : ICallAudio
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         token.ThrowIfCancellationRequested();
-        using var mic = new WaveInEvent { DeviceNumber = Device(device), BufferMilliseconds = VoiceAudio.FrameMilliseconds,
+        using var mic = new WaveInEvent { DeviceNumber = Devices.Number(false, device), BufferMilliseconds = VoiceAudio.FrameMilliseconds,
             NumberOfBuffers = 4, WaveFormat = new WaveFormat(VoiceAudio.Rate, 16, 1) };
         var frames = Channel.CreateBounded<(byte[] Data, int Epoch)>(new BoundedChannelOptions(64) { SingleReader = true, SingleWriter = true });
         mic.DataAvailable += (_, e) =>
@@ -69,19 +71,6 @@ internal sealed class WindowsCallAudio : ICallAudio
             }
         }
         finally { mic.StopRecording(); }
-    }
-
-    private static int Device(string device)
-    {
-        if (device == "auto") return -1;
-        for (int i = 0; i < WaveInEvent.DeviceCount; i++)
-        {
-            string label = WaveInEvent.GetCapabilities(i).ProductName.ToLowerInvariant();
-            bool headset = label.Contains("headset") || label.Contains("headphone") || label.Contains("hands-free") || label.Contains("耳机");
-            if (device == "headset" ? headset : !headset && (label.Contains("array") || label.Contains("built-in") || label.Contains("阵列")))
-                return i;
-        }
-        return -1;
     }
 
     public Task<string> RecognizeAsync(VoiceProfile profile, byte[] wav, CancellationToken token)
@@ -137,12 +126,12 @@ internal sealed class WindowsCallAudio : ICallAudio
             return output.ToArray();
         }, token);
 
-    public async Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing)
+    public async Task PlayAsync(IWaveProvider reader, CancellationToken token, Func<bool>? hold, Action? playing, string device)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         token.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        using var player = new WaveOutEvent { DesiredLatency = 90 };
+        using var player = new WaveOutEvent { DeviceNumber = Devices.Number(true, device), DesiredLatency = 90 };
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         player.PlaybackStopped += (_, e) =>
         {
