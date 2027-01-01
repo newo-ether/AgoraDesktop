@@ -21,7 +21,7 @@ internal static class VoiceVisionTests
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 var token = timeout.Token;
-                if (OperatingSystem.IsLinux())
+                if (OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("AGORA_TEST_LINUX_PREVIEW") == "fixture")
                 {
                     await CheckLinuxVisionAsync(owner, screen, token);
                     continue;
@@ -148,7 +148,7 @@ internal static class VoiceVisionTests
         await Task.Delay(100, token);
         Check(ended == 1 && await source.SnapshotAsync(token) == null && !owner.OwnedWindows.Any(),
             "Linux camera and display capture reject stale frames after stop");
-        if (!screen || Environment.GetEnvironmentVariable("AGORA_TEST_AUDIO") != "fixture") return;
+        if (!OperatingSystem.IsLinux() || !screen || Environment.GetEnvironmentVariable("AGORA_TEST_AUDIO") != "fixture") return;
         var audio = DesktopPlatform.Current.Audio;
         Check(audio.InstalledVoices().Length > 0, "Local speech synthesis voices are available");
         var wave = await audio.SynthesizeAsync(new VoiceProfile("test", "test", "SYSTEM", Language: "en"),
