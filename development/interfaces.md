@@ -59,6 +59,8 @@ when extending these paths. Record request order and durable results separately.
   Keep content, errors and images distinct. Verify missing capability, denial,
   cancellation and exactly one result. Follow [MCP](native-integration.md#stdio-mcp-transport)
   and [job ownership](native-integration.md#shell-ownership-and-verification).
+  Complete the [tool presentation checklist](#tool-presentation-checklist) for
+  each new tool and each new operation behind a search/call router.
 - **Automation.** Inject [ITaskWorkspace](../Agora.Execution/Automation/ITaskWorkspace.cs)
   into editing and task views. `CanRunTask(model)` checks eligibility.
   `RunTaskNowAsync(ScheduledAgentTask)` returns `Task<string?>`. Keep credentials
@@ -67,6 +69,56 @@ when extending these paths. Record request order and durable results separately.
   through [SettingsWrites](../AgoraDesktop/Settings/SettingsWrites.cs) where
   applicable. Flush pending edits before leaving the owner. Preserve draft
   and report a failed commit. Verify stale selection after credential resolution.
+
+## Tool presentation checklist
+
+Include the following in the same change as the tool. These requirements also apply
+when displaying a routed operation from another client. They do not grant execution
+capabilities to a client that only renders the history.
+
+1. Bind the canonical tool or operation ID to a localized action title, icon, summary
+   rules and error formatter. Use `ToolLabels`, `ToolDetails` and `ToolStrings` under
+   `Agora.Execution/ToolPresentation` for both native cards and WebUI. Supply all
+   supported locales, quantity forms and accessible text. Keep protocol names, model
+   payloads, copied arguments and user-defined names unchanged.
+2. For schemas obtained through tool search, give search and call separate localized
+   titles. Follow MCP streaming behavior. Start with a generic call title, then resolve
+   the complete top-level selector as soon as its closing quote arrives. Use a bounded
+   JSON prefix (4096 characters), not substring matching. Ignore partial, nested or
+   unknown IDs. Fall back to parsed arguments when the selector is beyond the bound.
+   For app-owned operations use a lookup table (LUT) from router and exact ID to locale
+   resource keys. For example, `remote_search_tools` displays `查找远程工具` in zh;
+   `remote_call_tool` changes from `使用远程工具` to `读取远程消息` on root `name`
+   equal to `read_messages`. Update the same card before the result arrives. Keep stable
+   IDs for locale changes and offline replay. Preserve external MCP metadata when no
+   built-in mapping exists. Never infer permissions from display metadata.
+3. Write operation-specific active, completed, empty, failed and stopped summaries.
+   Cover timeout and background states where applicable. Distinguish unknown counts
+   from zero, a page from the entire collection, and submission from confirmed delivery.
+   Keep message bodies and opaque routing IDs out of the summary.
+4. Resolve failure from recorded state and recognized error envelopes before formatting.
+   Map known codes to localized reasons. For `ok: false` with `error.code` equal to
+   `not_authorized`, show `未获远程访问授权` in zh and retain the exact code in Result.
+   For unknown failures use a safe diagnostic, then a readable code, then a localized
+   action fallback. Support legacy strings. Strip wrappers and cap the short reason at
+   160 characters using `FailureReason`. Keep safe diagnostics and actionable recovery
+   hints in the detail body. Never reinterpret successful user content, `error: null`,
+   a normal shell exit code or Stop as a failure. Formatting must never retry an action.
+5. Extend `Agora.Runtime.Tests/ToolPresentation` and WebUI tests. Check every bundled
+   selector and known error code against every locale. Exercise split and escaped names,
+   nested keys, unknown/late names, partial and malformed results, the lifecycle above,
+   and replay after switching languages. Verify actual card and detail text, not just
+   resource key presence. Record verification and outstanding gaps before merge.
+
+## Built-in display terminology
+
+Use the same term across settings, model pickers, tool titles, summaries, errors and
+WebUI. In simplified Chinese use `提供商` for the model provider, `显示提供商名称`
+for the model editor switch, `ChatGPT 账号` for the built-in account and `远程` for
+Remote controls. In traditional Chinese follow the settings label `服務商` and use
+`遠端` for Remote. Keep translated labels separate from provider IDs, credential keys,
+protocol fields and custom names. Verify existing and new conversations after changing
+language. Do not use a global replacement on stored text.
 
 ## Storage and external boundaries
 
