@@ -224,3 +224,8 @@ Message rows read the selected branch and current appearance at render time.
 Keep disclosure keys, retry reuse and stream-tail updates scoped to a window.
 Validate navigation, inherited focus, expanded composer insets, switching
 during a stream, release on close and scroll-to-bottom at both window widths.
+
+## Localization acceptance
+
+Follow [localization before commit](operations.md#localization-before-commit)
+for every new or revised component, its consumers and shared WebUI.
