@@ -75,13 +75,14 @@ internal sealed class VoiceSettings
         });
         string label = output ? "Read Aloud" : "Voice Input";
         string subtitle = output ? "Show a speaker button below assistant messages" : "Show a microphone button next to Send";
-        var enable = SettingsChanges.Switch("VoiceEnable", label, subtitle, output ? VoiceIcons.VolumeUp : VoiceIcons.Mic,
-            output ? preferences.Synthesis : preferences.Recognition, surface, page, surface.VoiceChanged);
         void Redraw()
         {
             if (!surface.IsCurrent(page)) return;
             var settings = profiles.ReadVoice(output);
             page.Body.Children.Clear();
+            // Removing a group leaves its rows parented to that group.
+            var enable = SettingsChanges.Switch("VoiceEnable", label, subtitle, output ? VoiceIcons.VolumeUp : VoiceIcons.Mic,
+                output ? preferences.Synthesis : preferences.Recognition, surface, page, surface.VoiceChanged);
             var common = new List<Control> { enable };
             if (!output)
                 common.Add(VoiceDropdown(surface, page, "VoiceInputDevice", "Microphone Input",

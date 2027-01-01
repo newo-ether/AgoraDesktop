@@ -113,6 +113,17 @@ internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider 
         await UntilAsync(() => Lookup<Button>("VoiceInput") is { IsLoaded: true } && Ready(), "Voice category opens");
         Click("VoiceInput");
         await UntilAsync(() => Lookup<Button>("AddVoice") is { IsLoaded: true } && Ready(), "Recognizers available");
+        foreach (var (item, device) in new[] { (2, "headset"), (0, "auto"), (1, "builtin"), (0, "auto") })
+        {
+            var previous = Find<Button>("VoiceEnable");
+            Click("VoiceInputDevice");
+            ClickMenuItem(await MenuAsync("Microphone choices open"), "VoiceInputDevice" + item);
+            await UntilAsync(() => !previous.IsLoaded && Lookup<Button>("VoiceEnable") is { IsLoaded: true } &&
+                Lookup<Button>("VoiceInputDevice") is { IsLoaded: true } && runtime.ReadVoice(false).InputDevice == device,
+                "Microphone selection redraws the current controls for " + device);
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(runtime.ReadVoice(false).Enabled == old.Enabled, "Replaced voice switch cannot change the current setting");
+        }
         var oldToggle = Find<Button>("VoiceEnable");
         Click("AddVoice");
         await UntilAsync(() => Lookup<Button>("VoiceTypeSYSTEM") is { IsLoaded: true }, "Local recognizer choice");
@@ -138,6 +149,9 @@ internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider 
             result.Profiles.Last() is { Name: "Fixture · 语音", Cloud: false },
             "Detached voice controls cannot rewrite the saved profile or activate recording");
         var added = result.Profiles.Last();
+        Click("VoiceProfile");
+        await UntilAsync(() => Lookup<Button>("VoiceEnable") is { IsLoaded: true } &&
+            runtime.ReadVoice(false).Active?.Id == added.Id, "Recognizer selection keeps its settings visible");
         var page = Find<Button>("AddVoice").GetVisualAncestors().OfType<DesktopSettingsPage>().First();
         await CheckDeletionShutdownAsync(page);
         var options = page.GetVisualDescendants().OfType<Button>()
@@ -156,6 +170,17 @@ internal sealed class SettingsWorkflowTests(MainWindow testWindow, FakeProvider 
         await UntilAsync(() => Lookup<Button>("ConfirmMcpDelete") == null, "Stale voice confirmation closes");
         Check(runtime.ReadVoice(false).Profiles.Contains(added), "Recreated voice profile survives an older confirmation");
         runtime.DeleteVoice(false, added.Id);
+        Click("SettingsBack");
+        await UntilAsync(() => Lookup<Button>("VoiceOutput") is { IsLoaded: true } && Ready(), "Voice overview returns");
+        var synth = new VoiceProfile(Guid.NewGuid().ToString("D"), "Fixture TTS", "SYSTEM");
+        runtime.SaveVoice(true, synth, null);
+        Click("VoiceOutput");
+        await UntilAsync(() => Lookup<Button>("VoiceProfile") is { IsLoaded: true } && Ready(), "Synthesizers available");
+        var before = Find<Button>("VoiceEnable");
+        Click("VoiceProfile");
+        await UntilAsync(() => !before.IsLoaded && Lookup<Button>("VoiceEnable") is { IsLoaded: true } &&
+            runtime.ReadVoice(true).Active?.Id == synth.Id, "Synthesizer selection rebuilds the output controls");
+        runtime.DeleteVoice(true, synth.Id);
     }
 
     private async Task CheckDeletionShutdownAsync(DesktopSettingsPage page)
