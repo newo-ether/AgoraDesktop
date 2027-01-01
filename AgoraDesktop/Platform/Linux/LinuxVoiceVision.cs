@@ -32,8 +32,8 @@ internal sealed class LinuxVoiceVision : IVoiceVision
         public override string ToString() => Title;
     }
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
-    private readonly Button _start = new() { Name = "StartCapture", MinHeight = 40, Padding = new Thickness(18, 8) };
-    private readonly Button _stop = new() { Name = "StopCapture", MinHeight = 40, Padding = new Thickness(18, 8) };
+    private readonly Button _start = new MaterialButton() { Name = "StartCapture", MinHeight = 40, Padding = new Thickness(18, 8) };
+    private readonly Button _stop = new MaterialButton() { Name = "StopCapture", MinHeight = 40, Padding = new Thickness(18, 8) };
     private readonly ComboBox _sources = new() { MaxWidth = 280, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _status = new() { FontSize = 16, FontWeight = FontWeight.SemiBold };
     private bool _screen;
@@ -83,26 +83,31 @@ internal sealed class LinuxVoiceVision : IVoiceVision
             _start.Click += (_, _) => Begin((Input)_sources.SelectedItem!);
             _stop.Content = UiText.Get("Cancel");
             _stop.Click += (_, _) => Stop();
-            _status.Text = UiText.Get(screen ? "Share screen" : "Live camera");
-            var buttons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            foreach (var action in new[] { _start, _stop })
+            {
+                action.CornerRadius = new CornerRadius(20);
+                action.FontWeight = FontWeight.Medium;
+                action.FontSize = 14;
+                action.Bind(Button.BackgroundProperty, action.GetResourceObservable(action == _start ? "Primary" : "SurfaceContainer"));
+                action.Bind(Button.ForegroundProperty, action.GetResourceObservable(action == _start ? "OnPrimary" : "OnSurface"));
+            }
+            var buttons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             _stop.Margin = new Thickness(4);
             _start.Margin = new Thickness(4);
             buttons.Children.Add(_stop);
             buttons.Children.Add(_start);
             var footer = new StackPanel { Spacing = 8, Children = { _sources, buttons } };
-            var view = new DockPanel { Margin = new Thickness(16) };
-            DockPanel.SetDock(_status, Dock.Top);
+            var view = new DockPanel { Margin = new Thickness(24, 0, 24, 16) };
             DockPanel.SetDock(footer, Dock.Bottom);
-            view.Children.Add(_status);
             view.Children.Add(footer);
-            view.Children.Add(new Border { Margin = new Thickness(0, 12), ClipToBounds = true, CornerRadius = new CornerRadius(12),
-                Background = new SolidColorBrush(Color.FromArgb(28, 128, 128, 128)), Child = _image });
-            var preview = _preview = new Window
-            {
-                Width = 552, Height = 424, MinWidth = 372, MinHeight = 322, Title = _status.Text,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                RequestedThemeVariant = owner.ActualThemeVariant, ShowInTaskbar = false, Content = view
-            };
+            var icon = new MaterialIcon { Width = 36, Height = 36, Viewport = 24,
+                Data = StreamGeometry.Parse(screen ? IVoiceVision.ShareScreenIcon : ChatIcons.Video) };
+            icon.Bind(MaterialIcon.ForegroundProperty, icon.GetResourceObservable("Primary"));
+            var card = new Border { Margin = new Thickness(0, 0, 0, 16), ClipToBounds = true,
+                CornerRadius = new CornerRadius(24), Child = new Grid { Children = { icon, _image } } };
+            card.Bind(Border.BackgroundProperty, card.GetResourceObservable("SurfaceContainer"));
+            view.Children.Add(card);
+            var preview = _preview = VoicePreviewWindow.Create(owner, screen, _status, view);
             preview.Closed += (_, _) => { _preview = null; Stop(); };
             preview.Show(owner);
             await _started.Task;
@@ -193,6 +198,7 @@ internal sealed class LinuxVoiceVision : IVoiceVision
         _last = jpeg;
         if (_started.Task.IsCompleted) return;
         _start.IsVisible = _sources.IsVisible = false;
+        if (_image.Parent is Grid layout) layout.Children[0].IsVisible = false;
         _stop.Content = UiText.Get("Stop sharing");
         _status.Text = UiText.Get(_screen ? "Sharing screen" : "Live camera");
         _started.TrySetResult();

@@ -1,6 +1,5 @@
 using System.Net;
-using System.Linq;
-using Avalonia.Styling;
+using static AgoraDesktop.VoicePreviewWindow;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -60,14 +59,8 @@ internal sealed class WindowsVoiceVision : IVoiceVision
         _registration = token.Register(() => Dispatcher.UIThread.Post(Stop));
         try
         {
-            var preview = _preview = new Window
-            {
-                Width = 552, Height = 424, MinWidth = 372, MinHeight = 322,
-                Title = UiText.Get(screen ? "Share screen" : "Camera"),
-                Background = new SolidColorBrush(Role(owner, "Surface")),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                RequestedThemeVariant = owner.ActualThemeVariant, ShowInTaskbar = false
-            };
+            var preview = _preview = VoicePreviewWindow.Create(owner, screen, new TextBlock());
+            preview.ScalingChanged += (_, _) => Position();
             preview.Closed += (_, _) => { _preview = null; Stop(); };
             preview.Resized += (_, _) => Position();
             preview.PositionChanged += (_, _) => _controller?.NotifyParentWindowPositionChanged();
@@ -145,6 +138,13 @@ internal sealed class WindowsVoiceVision : IVoiceVision
         web.WebResourceRequested += (_, args) =>
         {
             args.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "Cache-Control: no-store");
+            if (!_closed && served && args.ResourceContext == CoreWebView2WebResourceContext.Font &&
+                args.Request.Uri == Root + "font.ttf" && args.Request.Method == "GET")
+            {
+                var font = typeof(Agora.Execution.WebUiService).Assembly.GetManifestResourceStream("WebUi/Fonts/mioutfit_variable.ttf");
+                if (font != null) args.Response = env.CreateWebResourceResponse(font, 200, "OK", "Content-Type: font/ttf");
+                return;
+            }
             if (_closed || served || args.Request.Uri != Root || args.Request.Method != "GET" ||
                 args.ResourceContext != CoreWebView2WebResourceContext.Document) return;
             served = true;
@@ -165,7 +165,10 @@ internal sealed class WindowsVoiceVision : IVoiceVision
     private void Position()
     {
         if (_controller != null && GetClientRect(_hwnd, out var bounds) && bounds.Width > 0 && bounds.Height > 0)
-            _controller.Bounds = bounds;
+        {
+            int top = (int)Math.Round(Header * (_preview?.RenderScaling ?? 1));
+            _controller.Bounds = new System.Drawing.Rectangle(0, top, bounds.Width, Math.Max(1, bounds.Height - top));
+        }
     }
 
     public async Task<byte[]?> SnapshotAsync(CancellationToken token)
@@ -225,15 +228,9 @@ internal sealed class WindowsVoiceVision : IVoiceVision
     private static string Headers(bool screen) =>
         "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
         "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-        "media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n" +
+        "font-src 'self'; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n" +
         "Permissions-Policy: microphone=(), geolocation=(), " +
         (screen ? "camera=(), display-capture=(self)" : "camera=(self), display-capture=()");
-
-    private static Color Role(Window owner, string name) =>
-        owner.TryFindResource(name, owner.ActualThemeVariant, out var resource) && resource is ISolidColorBrush brush
-            ? brush.Color
-            : DesktopPalette.Read("NORDIC", "TONAL_SPOT", owner.ActualThemeVariant == ThemeVariant.Dark)
-                [DesktopPalette.RoleNames.ToList().IndexOf(name)];
 
     private static string ThemeScript(Window owner)
     {
@@ -258,28 +255,26 @@ internal sealed class WindowsVoiceVision : IVoiceVision
             <meta charset="utf-8">
             <script>{{ThemeScript(owner)}}</script>
             <style>
+              @font-face { font-family:"Mi Outfit"; src:url("/font.ttf") format("truetype"); font-weight:200 700 }
               * { box-sizing:border-box }
               [hidden] { display:none!important }
-              body { margin:0; height:100dvh; padding:16px; background:var(--surface); color:var(--ink);
-                     display:flex; flex-direction:column; gap:14px; font:500 14px/1.4 "Segoe UI Variable",sans-serif }
+              body { margin:0; height:100dvh; padding:0 24px 20px; background:var(--surface); color:var(--ink);
+                     display:flex; flex-direction:column; gap:16px; font:400 14px/20px "Mi Outfit",sans-serif }
               main { display:grid; place-items:center; background:var(--card); border-radius:24px;
                      overflow:hidden; position:relative; flex:1; min-height:80px; isolation:isolate }
-              main::before { content:""; position:absolute; inset:0; z-index:-1;
-                  background:radial-gradient(ellipse at 50% 30%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 80%) }
-              video { background:#101114; width:100%; height:100%; object-fit:contain; position:absolute; inset:0 }
+              video { background:var(--card); width:100%; height:100%; object-fit:contain; position:absolute; inset:0 }
               #idle { display:grid; justify-items:center; gap:14px; text-align:center }
               #idle span { display:grid; place-items:center; width:72px; height:72px; border-radius:26px;
                   color:var(--accent); background:color-mix(in srgb,var(--accent) 13%,var(--card)) }
               #idle svg { width:34px; height:34px }
-              strong { font-size:20px; font-weight:650 }
               #status { position:absolute; inset-block-start:12px; inset-inline-start:12px; max-width:calc(100% - 24px);
-                  border-radius:32px; background:#111a; color:white; font-size:12px; font-weight:600;
-                  display:flex; align-items:center; gap:8px; padding:6px 12px; backdrop-filter:blur(12px) }
-              #status::before { content:""; display:block; flex:none; width:8px; height:8px; background:#77e6b8; border-radius:50% }
+                  border-radius:32px; background:var(--surface); color:var(--ink); font-size:12px; font-weight:500;
+                  display:flex; align-items:center; gap:8px; padding:6px 12px }
+              #status::before { content:""; display:block; flex:none; width:8px; height:8px; background:var(--accent); border-radius:50% }
               p { display:flex; align-items:center; gap:10px; color:var(--muted); margin:0 6px; font-size:13px }
               p svg,button svg { width:18px; height:18px; flex:none }
               footer { display:flex; justify-content:flex-end; align-items:center; gap:8px }
-              button { border:0; border-radius:40px; font:inherit; font-weight:600; min-height:42px; padding:10px 18px;
+              button { border:0; border-radius:40px; font:inherit; font-weight:500; min-height:40px; padding:10px 20px;
                        cursor:pointer; background:var(--accent); color:var(--onAccent);
                        display:flex; align-items:center; justify-content:center; gap:8px }
               button:hover { filter:brightness(.93) }
@@ -298,7 +293,7 @@ internal sealed class WindowsVoiceVision : IVoiceVision
             <main>
               <div id="idle"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="{{(screen ? IVoiceVision.ShareScreenIcon : ChatIcons.Video)}}"/>
-              </svg></span><strong>{{Label(screen ? "Share screen" : "Live camera")}}</strong></div>
+              </svg></span></div>
               <video autoplay muted playsinline hidden></video>
               <div id="status" role="status" hidden>{{Label(screen ? "Sharing screen" : "Live camera")}}</div>
               <div role="alert" id="error" hidden>{{Label("Unable to start video. Please try again.")}}</div>

@@ -235,6 +235,13 @@ during a stream, release on close and scroll-to-bottom at both window widths.
 Follow [localization before commit](operations.md#localization-before-commit)
 for every new or revised component, its consumers and shared WebUI.
 
+### Live vision
+
+VoicePreviewWindow owns the undecorated Material surface, draggable heading and
+close action. The trusted WebView stays below the heading, uses the bundled font
+and grants no additional source permissions. Linux uses the same host with its
+native source picker. Closing and stopping release the same capture lifetime.
+
 ### Recording history
 
 Only recorded samples occupy the composer history. Reserve timer width before drawing,

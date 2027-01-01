@@ -29,6 +29,7 @@ internal static class VoiceVisionTests
                 using var source = new WindowsVoiceVision();
                 int ended = 0;
                 source.Ended += () => ended++;
+                owner.RequestedThemeVariant = screen ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
                 var start = source.StartAsync(owner, screen, token);
                 // Reach the private controller only in this test. The application exposes no
                 // arbitrary script entry point into the privileged capture document.
@@ -50,12 +51,48 @@ internal static class VoiceVisionTests
                     document.documentElement.scrollWidth <= innerWidth &&
                     document.documentElement.scrollHeight <= innerHeight
                     """) == "true", "Capture waits for a source and offers cancel without clipping");
+                var preview = owner.OwnedWindows.Single();
+                Check(preview.WindowDecorations == WindowDecorations.None &&
+                    preview.GetVisualDescendants().Any(x => x is Border { Name: "VoicePreviewDrag" }),
+                    "No native caption and an independent drag zone");
+                await Evaluate("document.fonts.load('500 14px \"Mi Outfit\"')");
+                while (await Evaluate("Array.from(document.fonts).some(f => f.status === 'loaded')") != "true")
+                    await Task.Delay(40, token);
+                Check(await Evaluate("""
+                    getComputedStyle(document.body).fontFamily.includes("Mi Outfit") &&
+                    getComputedStyle(document.querySelector("main"), "::before").backgroundImage === "none"
+                    """) == "true", "Preview loads the bundled Material font and a flat surface");
+                async Task SaveAsync(string phase)
+                {
+                    if (Environment.GetEnvironmentVariable("AGORA_VOICE_SCREEN_DIR") is not { } dir) return;
+                    await Task.Delay(180, token);
+                    using var stream = new MemoryStream();
+                    object web = browser;
+                    var capture = web.GetType().GetMethod("CapturePreviewAsync")!;
+                    var png = Enum.Parse(capture.GetParameters()[0].ParameterType, "Png");
+                    await (Task)capture.Invoke(web, [png, stream])!;
+                    using var body = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+                    var size = PixelSize.FromSize(preview.Bounds.Size, preview.RenderScaling);
+                    using var host = new RenderTargetBitmap(size, new Vector(96, 96) * preview.RenderScaling);
+                    host.Render(preview);
+                    using var frame = new MemoryStream();
+                    host.Save(frame, PngBitmapEncoderOptions.Default);
+                    using var result = SkiaSharp.SKBitmap.Decode(frame.ToArray());
+                    using var canvas = new SkiaSharp.SKCanvas(result);
+                    canvas.DrawBitmap(body, 0, result.Height - body.Height);
+                    using var file = File.Create(Path.Combine(dir, $"preview-{(screen ? "screen" : "camera")}-{phase}.png"));
+                    result.Encode(file, SkiaSharp.SKEncodedImageFormat.Png, 100);
+                }
+                await SaveAsync("idle");
                 // Provide a local synthetic track without requesting camera, microphone or desktop access.
                 await Evaluate("""
                     (() => {
                         const canvas = document.createElement('canvas');
                         canvas.width = 1920; canvas.height = 1080;
-                        canvas.getContext('2d').fillRect(0, 0, 1920, 1080);
+                        const context = canvas.getContext('2d');
+                        ['#557579', '#95bca9', '#ffdb9d', '#d18468'].forEach((color, i) => {
+                            context.fillStyle = color; context.fillRect(i * 480, 0, 480, 1080);
+                        });
                         stream = canvas.captureStream(5);
                         video.srcObject = stream; video.hidden = false;
                         idle.hidden = start.hidden = true; setLive(true);
@@ -69,8 +106,10 @@ internal static class VoiceVisionTests
                 using var bitmap = new Bitmap(new MemoryStream(jpeg!));
                 Check(jpeg is [255, 216, ..] && bitmap.PixelSize == new PixelSize(1280, 720),
                     "One scaled JPEG per speech turn");
+                await SaveAsync("live");
                 if (screen) await Evaluate("finish()");
-                else owner.OwnedWindows.Single().Close();
+                else preview.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CloseVoicePreview")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 while (ended == 0) await Task.Delay(25, token);
                 Check(ended == 1 && await source.SnapshotAsync(token) == null && !owner.OwnedWindows.Any(),
                     "Stopping video releases the source and prevents stale frames");
@@ -92,6 +131,7 @@ internal static class VoiceVisionTests
         source.Ended += () => ended++;
         var task = source.StartAsync(owner, screen, token);
         var dialog = owner.OwnedWindows.Single();
+        Check(dialog.WindowDecorations == WindowDecorations.None, "Linux uses frameless preview");
         Button ButtonNamed(string name) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
         void Click(string name) => ButtonNamed(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Task.Delay(150, token);
