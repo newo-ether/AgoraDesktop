@@ -159,7 +159,9 @@ See [English capitalization by UI role](operations.md#english-capitalization-by-
 Show System Default first and then active WinMM endpoints by full Windows
 friendly name. Use VoiceDropdown typography, primary ink and a supporting line for each direction. Refresh on opening each picker. Use the same selection in Speech
 to Text, Text to Speech, Voice Chat and the single in-call audio menu. Store endpoint IDs locally in speechRecognitionInputDevice and
-textToSpeechOutputDevice. Resolve the current driver index at open time.
+textToSpeechOutputDevice. Resolve the current driver index at open time. For the call icon, resolve the
+WinMM default mapper or the selected output. Use endpoint form factor where
+available and label hints for Bluetooth and legacy headsets.
 Never substitute another device by index if a saved endpoint goes missing.
 Present a disconnected device as unavailable, allowing an explicit switch to
 System Default. Legacy input categories resolve to the prior matching endpoint

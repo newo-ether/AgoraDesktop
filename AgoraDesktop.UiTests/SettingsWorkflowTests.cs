@@ -8,8 +8,9 @@ namespace AgoraDesktop.UiTests;
 
 internal sealed class FixtureDevices : IAudioDevices
 {
+    public int DefaultOutput() => 1;
     public AudioEndpoint[] List(bool output) => output
-        ? [new("out-a", "Monitor (USB Display Audio)", 0)]
+        ? [new("out-a", "Monitor (USB Display Audio)", 0), new("out-b", "Studio USB", 1, IsHeadset: true)]
         : [new("mic-a", "Microphone Array (USB Audio)", 0), new("mic-b", "Headset Microphone (Bluetooth)", 1)];
     public int Number(bool output, string device) => throw new InvalidOperationException();
 }

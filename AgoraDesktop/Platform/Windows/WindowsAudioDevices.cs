@@ -64,6 +64,17 @@ internal sealed class WindowsAudioDevices : IAudioDevices
             ? System.Text.Encoding.Unicode.GetString(buffer, 0, (int)length).TrimEnd('\0') : null;
     }
 
+    // PKEY_AudioEndpoint_FormFactor may be absent on virtual endpoints.
+    private static bool Headset(string id)
+    {
+        if (CM_Locate_DevNodeW(out uint node, Prefix + id, 0) != 0) return false;
+        var key = new PropertyKey { Format = new("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), Id = 0 };
+        byte[] value = new byte[sizeof(uint)];
+        uint length = sizeof(uint);
+        return CM_Get_DevNode_PropertyW(node, ref key, out var type, value, ref length, 0) == 0 &&
+            type == 7 && length == sizeof(uint) && BitConverter.ToUInt32(value) is 3 or 5; // Headphones or Headset
+    }
+
     public AudioEndpoint[] List(bool output)
     {
         var devices = new List<AudioEndpoint>();
@@ -77,7 +88,7 @@ internal sealed class WindowsAudioDevices : IAudioDevices
                 name = Label(id) ?? (output ? OutputLabel(i) : WaveInEvent.GetCapabilities(i).ProductName);
             }
             catch (NAudio.MmException) { continue; } // Unplugged during enumeration.
-            if (name.Length > 0 && Endpoint(output, i) == id) devices.Add(new(id, name, i));
+            if (name.Length > 0 && Endpoint(output, i) == id) devices.Add(new(id, name, i, output && Headset(id)));
         }
         return devices.ToArray();
     }

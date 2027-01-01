@@ -65,6 +65,8 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
         var audio = Find<Button>("CallAudioButton");
         var create = Find<Button>("NewChatButton");
         var more = Find<Button>("MoreButton");
+        bool MatchesIcon(string path) => audio.Content is MaterialIcon icon &&
+            icon.Data?.Bounds == Avalonia.Media.StreamGeometry.Parse(path).Bounds;
         Rect Slot(Button button) => new(button.TranslatePoint(default, window)!.Value, button.Bounds.Size);
         var slot = Slot(create);
         var fixedMore = Slot(more);
@@ -77,6 +79,8 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
         {
             await UntilAsync(() => audio.IsEffectivelyVisible && audio.Bounds.Width > 0, "Call audio controls appear");
             await UntilAsync(() => !create.IsVisible && audio.Opacity == 1, "New chat crossfade completes");
+            await UntilAsync(() => MatchesIcon(VoiceIcons.HeadsetMic),
+                "System default resolves the active headset even without a descriptive label");
             Check(Slot(audio) == slot && Slot(more) == fixedMore && !create.IsHitTestVisible,
                 "Routing replaces just New Chat without moving More");
             foreach (bool output in new[] { true, false })
@@ -94,11 +98,15 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
                     await Task.Delay(420);
                     using var shot = new RenderTargetBitmap(PixelSize.FromSize(window.Bounds.Size, 1));
                     shot.Render(window);
-                    shot.Save(Path.Combine(dir, $"routes-{window.Width}.png"), PngBitmapEncoderOptions.Default);
+                    shot.Save(Path.Combine(dir, $"routes-{window.Width}{(output ? "-default" : "")}.png"), PngBitmapEncoderOptions.Default);
                 }
                 ClickMenuItem(menu, output ? "VoiceOutputDevice1" : "VoiceInputDevice0");
                 await UntilAsync(() => !menu.IsLoaded, "Routing menu closes");
-                if (output) Check(runtime.ReadVoice(true).OutputDevice == "out-a", "Call speaker persists to settings");
+                if (output)
+                {
+                    Check(runtime.ReadVoice(true).OutputDevice == "out-a", "Call speaker persists to settings");
+                    await UntilAsync(() => MatchesIcon(VoiceIcons.VolumeUp), "Explicit output changes the call icon");
+                }
             }
         }
         finally
