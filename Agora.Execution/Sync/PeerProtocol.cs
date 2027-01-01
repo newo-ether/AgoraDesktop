@@ -12,7 +12,7 @@ internal sealed class PeerUpgradeRequired() : Exception("Update both devices to 
 internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, CancellationToken token,
     string? staging = null, Action<string, string>? progress = null,
     Func<string, SyncChat?>? cached = null, Func<string, bool>? canReceiveFull = null, PeerInventory? inventory = null,
-    Func<string, bool>? generationActive = null)
+    Func<string, bool>? generationActive = null, ReopenProof? proofs = null)
 {
     private readonly byte[] local = identity.Id;
     private readonly byte[] remote = identity.RemoteId!;
@@ -102,7 +102,28 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
         foreach (var key in (inventory ?? new PeerInventory()).Page(roots))
         {
             token.ThrowIfCancellationRequested();
+            var prior = allowed(key) && generationActive?.Invoke(key) != true ? proofs?.Read(key) : null;
+            object?[]? requestedHeaders = null;
+            if (prior != null)
+            {
+                var oldScope = Convert.FromHexString(prior[..64]);
+                var oldEdit = Convert.FromHexString(prior[64..128]);
+                var bytes = Convert.FromHexString(key);
+                await Send(5, 1, bytes, new object[] { oldScope });
+                await Send(5, 3, bytes, new object[] { oldEdit });
+                requestedHeaders = await Next();
+                if (Number(requestedHeaders[0]) != 6)
+                {
+                    if (!Receipt(requestedHeaders, key, oldEdit, false) || !allowed(key) || proofs?.Read(key) != prior)
+                        complete = false;
+                    else progress?.Invoke(key, "Synced");
+                    continue;
+                }
+                Expect(requestedHeaders, Want(oldScope, oldEdit));
+            }
+            var fence = proofs?.Arm(key);
             var chat = read(key);
+            if (prior != null) Check(chat != null && allowed(key));
             if (chat is null) { progress?.Invoke(key, unavailable(key)); complete = false; continue; }
             if (!allowed(chat.Root)) { complete = false; continue; }
             byte[] payload;
@@ -113,7 +134,7 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
                 journal = RunJournal.Capture(chat, checkpoint);
                 payload = journal.Manifest();
             }
-            catch (InvalidDataException) { progress?.Invoke(key, "Sync blocked"); complete = false; continue; }
+            catch (InvalidDataException) when (prior == null) { progress?.Invoke(key, "Sync blocked"); complete = false; continue; }
             // Invalidate the old receipt so an unchanged offer can repair a lost local file.
             if (chat.Blobs?.Any(file => file.Path.Length == 0) == true) inventory?.Receipts.Remove(key);
             var root = Convert.FromHexString(chat.Root);
@@ -121,9 +142,13 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
             var scopeId = Hash(Pack(scope));
             var edit = identity.Record(3, root, scopeId, Array.Empty<object>(), 3, Encode(Hash(payload), payload.Length));
             var editId = Hash(Pack(edit));
-            await Send(5, 1, root, new object[] { scopeId });
-            await Send(5, 3, root, new object[] { editId });
-            var response = await Next();
+            if (prior == null)
+            {
+                await Send(5, 1, root, new object[] { scopeId });
+                await Send(5, 3, root, new object[] { editId });
+            }
+            else Check(prior[..128] == Hex(scopeId) + Hex(editId));
+            var response = requestedHeaders ?? await Next();
             bool requested = response.Length == 2 && Number(response[0]) == 6;
             if (requested)
             {
@@ -135,23 +160,34 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
                 await SendTree(editId, payload, () => allowed(key));
                 response = await ServeChanges(chat, journal, editId, () => allowed(key));
             }
-            if (Number(response[0]) == 9)
+            if (!Receipt(response, key, editId, requested) || !allowed(key))
             {
-                var code = Number(response[1]);
-                Check(code is 1 or 2 || code == 3 && requested);
-                Expect(response, new object[] { 9, code, editId });
-                progress?.Invoke(key, code == 3 ? "Missing attachment" : code == 2 ? "Peer not sharing" :
-                    requested ? "Peer rejected" : "Generation active");
                 complete = false;
                 continue;
             }
-            Expect(ArrayOf(response, 2)[0], 7);
-            Expect(identity.Verified(ArrayOf(response[1], 2)), new object[] { 5, local, editId, 1 });
+            if (fence != null && chat.Full && chat.Blobs is not { Count: > 0 })
+                proofs!.Acknowledged(key, fence, payload, scopeId, editId);
             journal.Confirm(checkpoint, editId);
             progress?.Invoke(key, "Synced");
         }
         await Send(End);
         return complete;
+    }
+
+    private bool Receipt(object?[] response, string key, byte[] editId, bool requested)
+    {
+        if (Number(response[0]) == 9)
+        {
+            var code = Number(response[1]);
+            Check(code is 1 or 2 || code == 3 && requested);
+            Expect(response, new object[] { 9, code, editId });
+            progress?.Invoke(key, code == 3 ? "Missing attachment" : code == 2 ? "Peer not sharing" :
+                requested ? "Peer rejected" : "Generation active");
+            return false;
+        }
+        Expect(ArrayOf(response, 2)[0], 7);
+        Expect(identity.Verified(ArrayOf(response[1], 2)), new object[] { 5, local, editId, 1 });
+        return true;
     }
 
     private async Task<object?[]> Transfer(byte[] id)
@@ -197,6 +233,15 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
                     complete = false;
                     continue;
                 }
+                var proof = proofs?.Read(key);
+                if (proof != null && proof[128..] == Hex(scopeId) + Hex(id) && stillShared(key))
+                {
+                    Check(canReceiveFull(key));
+                    applied[key] = Hex(id);
+                    await Send(7, identity.Record(5, remote, id, 1));
+                    progress?.Invoke(key, "Received");
+                    continue;
+                }
                 progress?.Invoke(key, "Syncing");
                 await Send(Want(scopeId, id));
                 Expect(await Transfer(scopeId), Scope(root));
@@ -229,8 +274,10 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
                     complete = false;
                     continue;
                 }
+                proofs?.Received(key, body, scopeId, id);
                 applied[key] = Hex(id);
             }
+            Check(canReceiveFull(key));
             await Send(7, identity.Record(5, remote, id, 1));
             progress?.Invoke(key, "Received");
         }

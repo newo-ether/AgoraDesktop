@@ -339,7 +339,8 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
         }
         var protocol = new PeerProtocol(identity, tls, token, staging, exchange.Report,
             Export, root => store.CanSyncRoot(pair, root) && store.CanReceiveFull(pair, root), inventory,
-            root => store.SyncConversationId(pair, root) is { } id && store.ReadGeneratingConversations().Contains(id));
+            root => store.SyncConversationId(pair, root) is { } id && store.ReadGeneratingConversations().Contains(id),
+            new ReopenProof(store.SyncProofs, pair));
         var transcript = await protocol.AuthenticateSession(Libraries != null, Libraries?.Upgraded(pair) == true);
         if (transcript != null) Libraries!.Negotiated(pair);
         bool metadata = await ExchangeLifecycle(protocol, pair, inventory, token);

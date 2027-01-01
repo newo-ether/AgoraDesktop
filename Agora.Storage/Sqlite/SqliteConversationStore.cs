@@ -295,8 +295,8 @@ public sealed class SqliteConversationStore : IDisposable, IComposerStore, IRemo
     public void ForgetSync(string pair, bool clearLocalTrash = false) => sharing.ForgetSync(pair, clearLocalTrash);
     public void ForgetLostSyncIdentity() => sharing.ForgetLostSyncIdentity();
     public IReadOnlyList<SyncChat> ExportSync(string pair) => sharing.ExportSync(pair);
-    public SyncChat? ExportSyncRoot(string pair, string root) => sharing.ExportSyncRoot(pair, root);
-    public SyncChat? ExportSyncRoot(string pair, string root, Action<string>? failure, bool allowPendingMedia = false) =>
+    public SyncProofStore SyncProofs => new(session);
+    public SyncChat? ExportSyncRoot(string pair, string root, Action<string>? failure = null, bool allowPendingMedia = false) =>
         sharing.ExportSyncRoot(pair, root, failure, allowPendingMedia);
 
     public bool ApplySync(string pair, SyncChat chat, bool allowPendingMedia = false) =>

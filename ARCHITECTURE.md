@@ -114,6 +114,9 @@ to check browser rendering independently of transport and server construction.
   [Native integration](development/native-integration.md) covers settings,
   media, shell and tools. [Replica behavior](development/crdt-sync.md) and
   [transport](development/e2e-transport.md) govern cross-device writes.
+  [Cold reopen](development/sync-text-prototype.md#unchanged-conversations-after-process-restart)
+  uses SQLite 11 transaction triggers to invalidate per-family inventory proofs.
+  Execution checks current grants and verifies receipts on every exchange.
 - Run [baseline checks](development/verify-baseline.ps1) following the
   [engineering checks](development/README.md#engineering-checks). Apply the
   [parity matrix](development/cross-client-parity.md) and record both

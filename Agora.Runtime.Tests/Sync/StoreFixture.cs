@@ -10,10 +10,10 @@ public sealed class StoreFixture : IDisposable
 {
     public string PathName { get; }
     public SqliteConversationStore Store { get; }
-    public StoreFixture(string tempDirectory, string label = "desktop")
+    public StoreFixture(string tempDirectory, string label = "desktop", bool reopen = false)
     {
         Directory.CreateDirectory(tempDirectory);
-        PathName = Path.GetFullPath(Path.Combine(tempDirectory, label + "-" + Guid.NewGuid().ToString("N") + ".sqlite"));
+        PathName = Path.GetFullPath(Path.Combine(tempDirectory, reopen ? "reopen.sqlite" : label + "-" + Guid.NewGuid().ToString("N") + ".sqlite"));
         Store = new SqliteConversationStore(PathName);
     }
 

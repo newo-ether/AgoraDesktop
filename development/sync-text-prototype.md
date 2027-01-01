@@ -317,12 +317,42 @@ checkpoints cause recomputation. They never suppress a fresh request or
 replace local facts, removal barriers or authorization. No wall-clock
 cutoff or cached conversation body is needed.
 
+### Unchanged conversations after process restart
+
+Room 60 and Desktop SQLite 11 add an initially empty, local `sync_proofs` table.
+No pairing change, new frame or feature negotiation is required. Every session
+still authenticates, exchanges lifecycle changes, checks the live grant and
+generation state, and verifies fresh signed receipts per root. A hit sends
+the two ordinary inventory headers. No message rows, Run index or manifest
+body are needed on either side when both peers recognize those headers.
+
+A proof binds one roster and root to both signed scope and edit identifiers.
+The v1 checksum covers this identity and the four identifiers. Change its
+version when projection semantics change. Only full, file-free conversations
+qualify. An empty wire member list is normal for one owner with no Plan.
+The owner must have a durable membership row. Android verifies its sent
+receipt and the peer's identical manifest against a fresh local echo.
+Desktop verifies the incoming offer and matches its digest against the
+acknowledged local export. Each adapter arms a random token before the
+decisive local projection and can publish only while that token survives.
+Native conversation, message, Run, membership, content binding and grant
+writes invalidate the affected family in the same transaction. Rollback
+restores the prior token. No timestamp, message count or UI state proves
+equality.
+
+Missing, damaged, obsolete and invalidated proofs take the existing Run
+path. Files always retain the normal availability and repair checks.
+A peer that requests data still gets the usual signed records, manifest and
+requested Runs after re-projection. If the offered identity changed while
+waiting, abort that exchange and retry from current state. Never grant access
+from a cached identifier or replace local history with a cache entry.
+
 The desktop store may reuse immutable per-Run projections in a bounded
 process-local cache. Connection-private SQLite tickets are invalidated by
 native and mapping writes in the same transaction. Another connection's
 commit invalidates the cache. Recheck ownership, graph shape, file bytes,
 current plans and grants before offering a manifest. External tool links
-require ordinary projection. Eviction and restart rebuild from native rows.
+require ordinary projection. On a proof miss after restart, rebuild from native rows.
 Reusing a projection never supplies a receipt, changes permission or prevents
 the peer from requesting a Run again.
 
@@ -372,6 +402,36 @@ blocked and confirmed. Confirmation refers to the last
 accepted snapshot. It cannot recall copies or guarantee remote retention.
 
 ## Verification and rollback
+
+### Repeatable cold reopen lab
+
+From AgoraDesktop run `./development/bench-peer-reopen.ps1 -AndroidRoot ../Agora -Samples 3`.
+Use an idle loopback lab with JDK 21. The script creates private synthetic profiles,
+pairs over TLS, transfers 12 independent one-Run conversations with 256 KiB
+answers, then completes a bilateral settling round. Each step waits for the
+previous Android JVM worker and .NET test process to exit. Reopen the same
+native SQLite state, profile and checkpoints. Only isolated test workers
+exit. Real apps, profiles and chats stay untouched.
+
+Measure Android-side wall time from loading the saved profile and opening
+Room through the final inventory terminator. Desktop starts listening first.
+Its open time is reported separately. Exclude test framework launch, UI,
+physical network latency and notifications. Count protocol bytes in both
+directions above TLS, outbound frames and Android projection calls. The
+last step edits one conversation offline. Require delivery of its new answer
+and exactly one distinct projected root. The other eleven retain their proofs.
+
+| Cold lab on Windows, three samples | Previous | With proofs |
+| --- | --- | --- |
+| History exchange, ms | 435, 438, 451 | 126, 120, 121 |
+| Total, ms | 1171, 1205, 1276 | 911, 868, 838 |
+| Android projections per round | 24 | 0 |
+| Android frames per round | 102 | 54 |
+| Protocol bytes per round | 40,186 | 22,066 |
+
+These are sample observations, never latency thresholds. The previous
+measurement ran the same workload before integrating proofs. Assert the
+work avoided and actual delivery independently of timing.
 
 On a Windows development host with restored dependencies and Android JDK 21,
 run [the paired test](verify-peer-sync.ps1) from the desktop checkout with

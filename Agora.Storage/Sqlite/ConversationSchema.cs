@@ -5,7 +5,7 @@ namespace Agora.Storage;
 // This is the only point at which a database can be created or upgraded.
 internal static class ConversationSchema
 {
-    private const int SchemaVersion = 10;
+    private const int SchemaVersion = 11;
     private static readonly string[] Schema =
     [
         """
@@ -138,7 +138,8 @@ internal static class ConversationSchema
             conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
             plan TEXT NOT NULL CHECK(json_valid(plan)),
             PRIMARY KEY(root,member), UNIQUE(root,conversation_id))
-        """
+        """,
+        .. SyncProofStore.Schema()
     ];
 
     internal static SqliteConnection Open(string databasePath)
@@ -168,7 +169,7 @@ internal static class ConversationSchema
             }
             else if (version is >= 1 and < SchemaVersion)
             {
-                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, 5 => 13, 6 => 16, 7 => 17, 8 => 18, _ => 19 };
+                int priorCount = version switch { 1 => 7, 2 => 8, 3 => 9, 4 => 11, 5 => 13, 6 => 16, 7 => 17, 8 => 18, 9 => 19, _ => 20 };
                 ValidateSchema(transaction, Schema[..priorCount]);
                 foreach (var statement in Schema[priorCount..]) Execute(transaction, statement);
                 Execute(transaction, $"PRAGMA user_version={SchemaVersion}");

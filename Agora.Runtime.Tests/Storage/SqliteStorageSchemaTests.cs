@@ -72,6 +72,46 @@ public sealed class SqliteStorageSchemaTests
     }
 
     [Fact]
+    public void VersionTenReopensWithEmptyProofsAndNativeWritesInvalidateOnlyTheirFamily()
+    {
+        var dir = Path.GetDirectoryName(DatabasePath())!;
+        var pair = new string('b', 64);
+        string path, root, other;
+        using (var f = new StoreFixture(dir))
+        {
+            path = f.PathName;
+            root = f.Seed(pair);
+            other = f.Seed(pair);
+            Assert.Equal(2, f.Store.ExportSync(pair).Count);
+        }
+        using (var raw = Open(path)) Sql(raw, RemoveProofSchema + "PRAGMA user_version=10");
+        using (var migrated = new SqliteConversationStore(path))
+        {
+            Assert.Null(migrated.SyncProofs.Read(pair, root));
+            foreach (var id in new[] { root, other })
+            {
+                string version = migrated.SyncProofs.Arm(pair, id);
+                Assert.True(migrated.SyncProofs.Seal(pair, id, version, "valid"));
+            }
+        }
+        using var store = new SqliteConversationStore(path);
+        var proofs = store.SyncProofs;
+        Assert.Equal("valid", proofs.Read(pair, root));
+        Assert.Null(proofs.Read(new string('c', 64), root));
+        using var writer = Open(path);
+        string edit = $"UPDATE messages SET payload=json_set(payload,'$.text','new') WHERE conversation_id=(SELECT conversation_id FROM sync_roots WHERE root='{root}')";
+        Sql(writer, "BEGIN; " + edit + "; ROLLBACK");
+        Assert.Equal("valid", proofs.Read(pair, root));
+        var fence = proofs.Arm(pair, root);
+        Sql(writer, edit);
+        Assert.False(proofs.Seal(pair, root, fence, "stale"));
+        Assert.Null(proofs.Read(pair, root));
+        Assert.Equal("valid", proofs.Read(pair, other));
+        Sql(writer, $"UPDATE sync_states SET paused=1 WHERE root='{other}'");
+        Assert.Null(proofs.Read(pair, other));
+    }
+
+    [Fact]
     public void VersionEightAddsPriorFactsWithoutDroppingMediaBindings()
     {
         string path = DatabasePath();
@@ -114,7 +154,7 @@ public sealed class SqliteStorageSchemaTests
         {
             using var version = raw.CreateCommand();
             version.CommandText = "PRAGMA user_version";
-            Assert.Equal(10L, version.ExecuteScalar());
+            Assert.Equal(11L, version.ExecuteScalar());
             Sql(raw, "INSERT INTO automation_state VALUES(1,'{\"tasks\":[]}')");
             Assert.Throws<SqliteException>(() => Sql(raw, "UPDATE automation_state SET payload='[]'"));
         }
@@ -178,12 +218,16 @@ public sealed class SqliteStorageSchemaTests
         Assert.DoesNotContain(typeof(ConversationRuntimeReducer).Assembly.GetReferencedAssemblies(), name => name.Name == "Microsoft.Data.Sqlite");
     }
 
-    internal const string RemovePriorFactsSchema = "DROP TABLE sync_members; DROP TABLE sync_prior_facts; ";
-    internal const string RemoveMediaSchema = RemovePriorFactsSchema + "DROP TABLE sync_media; ";
-    internal const string RemoveClockSchema = RemoveMediaSchema + "DROP TABLE sync_trash_clock; ";
-    internal const string RemoveStateSchema = RemoveClockSchema + "DROP VIEW sync_hidden; DROP TABLE sync_recovery; DROP TABLE sync_states; ";
-    internal const string RemoveRichSyncSchema = RemoveStateSchema + "DROP TABLE sync_details; DROP TABLE sync_full; ";
-    internal const string RemoveSyncSchema = RemoveRichSyncSchema + "DROP TABLE sync_nodes; DROP TABLE sync_roots; ";
+    internal static readonly string RemoveProofSchema = string.Concat(
+        from table in new[] { "sync_roots", "sync_full", "sync_nodes", "sync_members", "sync_states", "sync_recovery",
+            "sync_details", "sync_media", "sync_prior_facts", "conversations", "messages", "runs" }
+        from op in new[] { "INSERT", "UPDATE", "DELETE" } select $"DROP TRIGGER proof_{table}_{op}; ") + "DROP INDEX sync_proof_owner; DROP TABLE sync_proofs; ";
+    internal static readonly string RemovePriorFactsSchema = RemoveProofSchema + "DROP TABLE sync_members; DROP TABLE sync_prior_facts; ";
+    internal static readonly string RemoveMediaSchema = RemovePriorFactsSchema + "DROP TABLE sync_media; ";
+    internal static readonly string RemoveClockSchema = RemoveMediaSchema + "DROP TABLE sync_trash_clock; ";
+    internal static readonly string RemoveStateSchema = RemoveClockSchema + "DROP VIEW sync_hidden; DROP TABLE sync_recovery; DROP TABLE sync_states; ";
+    internal static readonly string RemoveRichSyncSchema = RemoveStateSchema + "DROP TABLE sync_details; DROP TABLE sync_full; ";
+    internal static readonly string RemoveSyncSchema = RemoveRichSyncSchema + "DROP TABLE sync_nodes; DROP TABLE sync_roots; ";
 
     internal static string DatabasePath() =>
         Path.Combine(TestStorage.Root, Guid.NewGuid().ToString("N") + ".sqlite");
