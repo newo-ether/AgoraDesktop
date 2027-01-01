@@ -9,7 +9,7 @@ public sealed class EmbeddedWebUiAssetsTests
 {
     // Android app/src/main/assets/webui. Keep shared capabilities in the client, including flags that
     // Desktop deliberately leaves unset. Desktop also serves its native fonts and license.
-    private const string AndroidFingerprint = "ed44cb112bbd85343fe92afb83249029f22a4c60097a3e5e3ff875bda1311f83";
+    private const string AndroidFingerprint = "70c9137c56aa2f7df856116c99777e9f7b938ca23c2aaae4f5846c193f6057c9";
 
     [Fact]
     public void EmbeddedClientMatchesAndroid()

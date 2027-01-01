@@ -13,7 +13,7 @@ public class ToolLabelsTests
     [InlineData("read_memory_file", "MEMORY_READ", "Read Memory")]
     [InlineData("read_active_memory", "MEMORY_READ", "Read Active Memory")]
     [InlineData("file_read", "FILE_READ", "Read File")]
-    [InlineData("read_skill_file", "SKILL_READ", "Read skill")]
+    [InlineData("read_skill_file", "SKILL_READ", "Read Skill")]
     [InlineData("gemini_google_search", "WEB_SEARCH", "Google Search")]
     [InlineData("phone_claim", "PHONE", "Claim Control")]
     [InlineData("mcp_server_read-current.user_aabbcc", "MCP", "Read Current User")]
