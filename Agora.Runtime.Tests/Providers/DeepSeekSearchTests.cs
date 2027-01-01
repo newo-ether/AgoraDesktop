@@ -73,6 +73,36 @@ public sealed class DeepSeekSearchTests
     }
 
     [Fact]
+    public async Task NewChatInheritsGlobalSearchWithoutLeakingPreviousChatOverrides()
+    {
+        var recorder = new Handler(plain: true);
+        using var http = new HttpClient(recorder);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        var config = new OpenAiChatConfiguration(Endpoint, "deepseek-flash");
+        runtime.Settings.Update(s =>
+        {
+            s["webSearchEnabled"] = false;
+            s["openAiWebSearchEnabled"] = true;
+            s["thinkingEnabled"] = true;
+        });
+        async Task Send(string id, bool hosted)
+        {
+            var run = await runtime.SendAsync(id, "test", config, token: Token);
+            Assert.Equal(RunStatus.Completed, (await run!.Completion.WaitAsync(Token)).Status);
+            using var request = JsonDocument.Parse(recorder.Bodies.Last());
+            var tools = request.RootElement.GetProperty("tools").EnumerateArray().ToArray();
+            Assert.Equal(hosted, tools.Any(tool => tool.GetProperty("type").GetString() == "deepseek_web_search"));
+            Assert.DoesNotContain(tools, tool => tool.TryGetProperty("function", out var fn) &&
+                fn.GetProperty("name").GetString() is "web_search" or "web_fetch");
+        }
+        await Send("first", true);
+        await runtime.SetChatSwitchAsync("first", "openAiWebSearchEnabled", false);
+        await Send("first", false);
+        await Send("second", true);
+        Assert.Equal(3, recorder.Bodies.Count);
+    }
+
+    [Fact]
     public async Task ServerEventsRemainDisplayOnlyAndReplayOnlyAtMatchingEndpoint()
     {
         var recorder = new Handler();

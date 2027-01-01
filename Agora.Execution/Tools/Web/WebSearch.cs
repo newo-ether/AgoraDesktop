@@ -110,7 +110,9 @@ internal static class WebSearch
     {
         try
         {
-            if (JsonNode.Parse(body) is JsonObject json && json["results"] is JsonArray) return json;
+            // Reject duplicate keys in nested result rows before lazy access in Normalize.
+            var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
+            if (JsonNode.Parse(body, documentOptions: options) is JsonObject json && json["results"] is JsonArray) return json;
         }
         catch (Exception error) when (error is JsonException or ArgumentException) { }
         throw new SearchFailure("searxng_invalid_response",
