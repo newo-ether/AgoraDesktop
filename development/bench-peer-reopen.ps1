@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$AndroidRoot, [ValidateRange(1, 20)][int]$Samples = 3)
+param([Parameter(Mandatory)][string]$AndroidRoot, [ValidateRange(1, 20)][int]$Samples = 3,
+    [ValidateRange(1, 128)][int]$Roots = 12)
 
 $ErrorActionPreference = 'Stop'
 $desktop = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -20,6 +21,7 @@ try {
     if ($LASTEXITCODE) { throw 'Android test assembly failed to build.' }
 
     [void](New-Item -ItemType Directory -Path $directory)
+    Set-Content -LiteralPath (Join-Path $directory 'roots') -Value $Roots -Encoding ascii
     $env:AGORA_REOPEN_LAB = $directory
     foreach ($step in (@('seed', 'settle') + (1..$Samples) + 'changed')) {
         Set-Content -LiteralPath (Join-Path $directory 'step') -Value $step -Encoding ascii

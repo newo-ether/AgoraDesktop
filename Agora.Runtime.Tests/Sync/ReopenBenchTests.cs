@@ -36,7 +36,8 @@ public sealed class ReopenBenchTests
         Task Await(string key) => Wait(() => File.Exists(Path.Combine(lab, key)));
         string step = Read("step").Trim();
         bool seed = step == "seed";
-        const int count = 12;
+        int count = int.Parse(Read("roots").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(count, 1, PeerInventory.PageSize);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var f = new StoreFixture(lab, reopen: true);
         using var sync = new PeerSyncService(f.Store, lab);

@@ -416,7 +416,7 @@ accepted snapshot. It cannot recall copies or guarantee remote retention.
 
 From AgoraDesktop run `./development/bench-peer-reopen.ps1 -AndroidRoot ../Agora -Samples 3`.
 Use an idle loopback lab with JDK 21. The script creates private synthetic profiles,
-pairs over TLS, transfers 12 independent one-Run conversations with 256 KiB
+pairs over TLS and by default transfers 12 independent one-Run conversations with 256 KiB
 answers, then completes a bilateral settling round. Each step waits for the
 previous Android JVM worker and .NET test process to exit. Reopen the same
 native SQLite state, profile and checkpoints. Only isolated test workers
@@ -428,7 +428,7 @@ Its open time is reported separately. Exclude test framework launch, UI,
 physical network latency and notifications. Count protocol bytes in both
 directions above TLS, outbound frames and Android projection calls. The
 last step edits one conversation offline. Require delivery of its new answer
-and exactly one distinct projected root. The other eleven retain their proofs.
+and exactly one distinct projected root. All other roots retain their proofs.
 
 | Cold lab on Windows, three samples | Previous | With proofs |
 | --- | --- | --- |
@@ -441,6 +441,102 @@ and exactly one distinct projected root. The other eleven retain their proofs.
 These are sample observations, never latency thresholds. The previous
 measurement ran the same workload before integrating proofs. Assert the
 work avoided and actual delivery independently of timing.
+
+### History size and serial receipt cost
+
+Run in PowerShell from the Desktop checkout with an idle loopback interface.
+The opt-in test uses only synthetic data. It requires no Android checkout.
+
+```powershell
+$previous = $env:AGORA_RUN_SCALE
+try {
+    $env:AGORA_RUN_SCALE = '1'
+    dotnet test Agora.Runtime.Tests/Agora.Runtime.Tests.csproj -c Release `
+        --filter 'FullyQualifiedName~SyncRunScaleTests|FullyQualifiedName~SyncRunProbeTests' `
+        --logger 'console;verbosity=detailed'
+    if ($LASTEXITCODE) { throw 'Sync Run benchmark failed' }
+} finally {
+    $env:AGORA_RUN_SCALE = $previous
+}
+```
+
+[SyncRunScaleTests](../Agora.Runtime.Tests/Sync/SyncRunScaleTests.cs) fixes
+the page at 128 conversations with 1, 100 or 1,000 completed Runs and one
+message per Run. [PeerPageLab](../Agora.Runtime.Tests/Sync/PeerPageLab.cs)
+seeds a private SQLite store via `ApplySync`, copies it while closed and
+settles both peers before timing. Each variant gets one warmup. Record
+three samples per variant and report their median in milliseconds. Alternate
+the order of old and new checks for the file and protocol measurements.
+
+- **SQL** runs 128 prepared probes in memory using the fixture's real table
+  definitions and rows. Compare `DISTINCT` with the live-slot `EXISTS`.
+  Inspect the printed plan. Both use the same covering index. The old query
+  scans it for every root. The new search binds both `conversation_id` and `active_slot`.
+- **Store** makes 128 file-backed checks including current grant resolution.
+  The old callback materializes the set of generating conversations each time.
+  The new callback resolves the owner and probes its slot in one read transaction.
+- **Page** times both directions of the production `PeerProtocol` over loopback
+  TCP with new inventories and open SQLite stores. Only the measured Desktop
+  callback changes. Its .NET counterpart always uses the point lookup. Each
+  page requires 256 Desktop checks, 256 signed receipts and zero projections
+  or applies across both peers. This isolates the callback change. Pairing,
+  process startup, TLS, lifecycle and Android are outside this timer.
+
+Windows, .NET 10.0.16, SQLite 3.53.3. Each cell shows old → new.
+
+| Completed Runs | SQL, ms | Store, ms | Page, ms |
+| ---: | ---: | ---: | ---: |
+| 128 | 0.314 → 0.198 | 2.582 → 1.891 | 119.209 → 124.312 |
+| 12,800 | 22.049 → 0.095 | 25.145 → 1.814 | 166.575 → 112.084 |
+| 128,000 | 228.424 → 0.101 | 629.720 → 2.297 | 1477.778 → 125.468 |
+
+The receipt experiment uses one completed Run per root. It adds a single
+wait before each signed ACK body on a proof hit, in both directions. It
+does not delay other frames. The sender waits for each response. With N
+roots in each direction the added cost is approximately 2 × N × RTT.
+The table gives three-sample medians. Parentheses show the measured sum of
+waits per page. Windows timer scheduling can overshoot each requested delay.
+
+| Roots | ACKs | No delay, ms | +10 ms per ACK, ms | +30 ms per ACK, ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 1.09 | 29.61 (27.79) | 90.77 (88.31) |
+| 16 | 32 | 15.25 | 499.36 (475.31) | 1174.37 (1146.62) |
+| 128 | 256 | 109.49 | 3980.72 (3782.31) | 9239.33 (9015.14) |
+
+For 128 roots, exact 10 or 30 ms RTT would add 2.56 or 7.68 seconds
+respectively. This models serial waiting only. There is no real phone,
+radio, traffic shaping, packet loss, congestion or protocol change in this test.
+
+### Paired 128-root comparison
+
+Run `./development/bench-peer-reopen.ps1 -AndroidRoot ../Agora -Roots 128 -Samples 3`
+with Android at `1de90732a` and JDK 21. For the previous build, extract
+`git archive 3a34212` into a separate directory and copy only the updated
+`development/bench-peer-reopen.ps1` and `Agora.Runtime.Tests/Sync/ReopenBenchTests.cs`
+there to support the same root count. Pass the same absolute Android checkout
+path to both runs. Run sequentially since the listeners share a port.
+
+This is the cold reopen lab above, with one Run and a 256 KiB answer per
+conversation. Both fresh processes use the production TLS exchange.
+Android runs under Robolectric. Timings exclude launching the test workers
+and opening the Desktop listener. Each column is an independent median.
+
+| Desktop | Desktop open, ms | Android open, ms | TLS, ms | Lifecycle, ms | Chats, ms | Android total, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3a34212 | 93 | 406 | 214 | 408 | 547 | 1594 |
+| e0c6fe1 | 94 | 416 | 213 | 381 | 561 | 1553 |
+
+All six measured rounds returned `Synced`, with 128 receipts in each
+direction, zero Android projections and applies, 518 Android outbound
+frames and 225,880 protocol bytes. One offline Desktop edit then required
+exactly one distinct projected root and one Android apply. Android verified
+the new answer and Desktop verified that the other 127 proofs survived.
+The 128,000-Run fixture is specific to the SQL, store and .NET page tests.
+In the small paired fixture, chat times overlap (539–571 ms before and
+508–576 ms after). Three rounds do not establish a small-history speedup.
+The history-size sweep isolates the effect of the live-slot lookup.
+
+### Paired protocol regression
 
 On a Windows development host with restored dependencies and Android JDK 21,
 run [the paired test](verify-peer-sync.ps1) from the desktop checkout with
