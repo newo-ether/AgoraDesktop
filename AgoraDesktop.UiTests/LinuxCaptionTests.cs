@@ -14,6 +14,8 @@ internal static class LinuxCaptionTests
     {
         Check(LinuxWindowControls.SupportsGtk("XID", "x11", null, null) &&
             !LinuxWindowControls.SupportsGtk("HWND", "x11", null, null) &&
+            !LinuxWindowControls.SupportsGtk("wl_surface", null, null, null) &&
+            !LinuxWindowControls.SupportsGtk("XID", " wayland ", null, null) &&
             !LinuxWindowControls.SupportsGtk("XID", "Wayland", null, null) &&
             !LinuxWindowControls.SupportsGtk("XID", null, "wayland-0", null) &&
             !LinuxWindowControls.SupportsGtk("XID", "x11", null, "4"),
@@ -44,6 +46,12 @@ internal static class LinuxCaptionTests
                 new[] { frame.Minimize, frame.Maximize, frame.Close }.All(b => b.IsEffectivelyVisible &&
                     b.Bounds is { Width: 46, Height: 32 } && !string.IsNullOrEmpty(AutomationProperties.GetName(b))),
                 "Managed caption exposes three named controls without a native overlay");
+            owner.CanMinimize = owner.CanMaximize = false;
+            Check(!frame.Minimize.IsEffectivelyVisible && !frame.Maximize.IsEffectivelyVisible &&
+                frame.Close.IsEffectivelyVisible, "Managed controls follow window restrictions");
+            owner.CanMinimize = owner.CanMaximize = true;
+            Check(frame.Minimize.IsEffectivelyVisible && frame.Maximize.IsEffectivelyVisible,
+                "Managed controls can be restored without attaching a native overlay");
             frame.Close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(closed, "Managed close button still closes its window");
         }
