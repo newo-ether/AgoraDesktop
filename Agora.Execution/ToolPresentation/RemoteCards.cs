@@ -19,7 +19,7 @@ internal static class RemoteCards
 
     internal static readonly HashSet<string> Codes = new(StringComparer.Ordinal)
     {
-        "disabled", "result_too_large", "not_authorized", "offline", "stale_target", "busy", "confirmation_denied", "confirmation_expired",
+        "disabled", "invalid_context", "result_too_large", "not_authorized", "offline", "stale_target", "busy", "confirmation_denied", "confirmation_expired",
         "duplicate_pending", "invalid_arguments", "not_found", "operation_expired", "stale_cursor", "stale_turn",
         "temporarily_unavailable", "unsupported"
     };

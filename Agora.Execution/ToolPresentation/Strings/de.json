@@ -2,6 +2,7 @@
   "searxng_invalid_response": "Ungültige Antwort von SearXNG. Prüfe die Basis-URL und aktiviere die JSON-Ausgabe.",
   "searxng_url_required": "Gib die Basis-URL einer SearXNG-Instanz mit aktivierter JSON-Ausgabe ein.",
   "generation_error_instruction_storage": "Lokale Anweisungen konnten nicht gelesen werden. Prüfe die Ordner für Erinnerungen und Skills auf Verknüpfungen und fehlende Berechtigungen.",
+  "remote_card_error_invalid_context": "Remote-Tools sind in diesem Kontext nicht verfügbar",
   "remote_card_error_disabled": "Remote-Werkzeuge deaktiviert",
   "remote_card_error_result_too_large": "Remote-Ergebnis zu groß",
   "remote_card_status_pending": "Vorgang ausstehend",

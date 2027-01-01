@@ -2,6 +2,7 @@
   "searxng_invalid_response": "SearXNG 傳回無效的回應。請檢查基底網址並啟用 JSON 輸出。",
   "searxng_url_required": "請輸入已啟用 JSON 輸出的 SearXNG 執行個體基底網址。",
   "generation_error_instruction_storage": "無法讀取本機指令。請檢查記憶與技能資料夾中的連結及存取權限。",
+  "remote_card_error_invalid_context": "目前的情境無法使用遠端工具",
   "remote_card_error_disabled": "遠端工具已停用",
   "remote_card_error_result_too_large": "遠端結果過大",
   "remote_card_status_pending": "操作待處理",
