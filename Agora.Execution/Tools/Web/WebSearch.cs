@@ -47,7 +47,7 @@ internal static class WebSearch
         {
             var body = await WebTransport.ReadAsync(client,
                 () => Request(provider, key, baseUrl, query, limit), token).ConfigureAwait(false);
-            var json = JsonNode.Parse(body)!.AsObject();
+            var json = provider == "searxng" ? SearxngResponse(body) : JsonNode.Parse(body)!.AsObject();
             results = Normalize(provider, json, limit);
             if (provider == "tavily" && !string.IsNullOrWhiteSpace(json["answer"]?.ToString()))
                 envelope["answer"] = json["answer"]!.ToString();
@@ -94,9 +94,27 @@ internal static class WebSearch
 
     private static string SearxngUrl(string baseUrl, string query)
     {
-        var uri = WebTransport.Validate(baseUrl.Length == 0 ? "https://searx.be" : baseUrl, false);
-        if (uri.Query.Length != 0 || uri.Fragment.Length != 0) throw new ArgumentException("Invalid SearXNG URL.");
-        return uri.AbsoluteUri.TrimEnd('/') + "/search?q=" + query + "&format=json";
+        Uri uri;
+        try { uri = WebTransport.Validate(baseUrl, false); }
+        catch (ArgumentException) { throw MissingAddress(); }
+        if (uri.Query.Length != 0 || uri.Fragment.Length != 0) throw MissingAddress();
+        string url = uri.AbsoluteUri.TrimEnd('/');
+        if (!url.EndsWith("/search", StringComparison.Ordinal)) url += "/search";
+        return url + "?q=" + query + "&format=json";
+
+        static SearchFailure MissingAddress() => new("searxng_url_required",
+            "Set a valid SearXNG base URL in Web Search settings.");
+    }
+
+    private static JsonObject SearxngResponse(string body)
+    {
+        try
+        {
+            if (JsonNode.Parse(body) is JsonObject json && json["results"] is JsonArray) return json;
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException) { }
+        throw new SearchFailure("searxng_invalid_response",
+            "SearXNG returned an invalid response. Check the base URL and enable JSON output.");
     }
 
     private static JsonObject Item(string title, string url, string description) =>

@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "استجابة SearXNG غير صالحة. تحقّق من عنوان URL الأساسي وفعّل إخراج JSON.",
+  "searxng_url_required": "أدخل عنوان URL الأساسي لخادم SearXNG يدعم إخراج JSON.",
   "generation_error_instruction_storage": "تعذّرت قراءة التعليمات المحلية. تحقّق من الروابط وأذونات الوصول في مجلدات الذاكرة والمهارات.",
   "remote_card_error_disabled": "الأدوات البعيدة معطّلة",
   "remote_card_error_result_too_large": "النتيجة البعيدة كبيرة جدًا",

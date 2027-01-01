@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "SearXNG 返回了无效响应。请检查基础地址并启用 JSON 输出。",
+  "searxng_url_required": "请填写已启用 JSON 输出的 SearXNG 实例基础地址。",
   "generation_error_instruction_storage": "无法读取本地指令。请检查记忆和技能文件夹中的链接及访问权限。",
   "remote_card_error_disabled": "远程工具已停用",
   "remote_card_error_result_too_large": "远程结果过大",

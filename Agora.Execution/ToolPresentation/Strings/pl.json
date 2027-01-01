@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "Nieprawidłowa odpowiedź SearXNG. Sprawdź bazowy adres URL i włącz format JSON.",
+  "searxng_url_required": "Wprowadź bazowy adres URL instancji SearXNG z włączonym formatem JSON.",
   "generation_error_instruction_storage": "Nie można odczytać lokalnych instrukcji. Sprawdź łącza i uprawnienia w folderach pamięci i umiejętności.",
   "remote_card_error_disabled": "Narzędzia zdalne są wyłączone",
   "remote_card_error_result_too_large": "Zbyt duży wynik zdalny",

@@ -129,6 +129,12 @@ to check browser rendering independently of transport and server construction.
 
 ## Window and runtime ownership
 
+ChatToolCatalog registers DeepSeek hosted search separately from Web Search.
+Exercise fresh and switched requests in DeepSeekSearchTests. For deepseek-flash,
+the composer keeps the stored choice inactive without Thinking. The serializer
+accepts standalone hosted search without Thinking but rejects mixed requests
+in that mode. A declaration leaves the choice of tools to the model.
+
 LinuxWindowControls selects the caption host before mounting a native child.
 Wayland sessions retain the managed ClientWindowFrame even under XWayland.
 Exercise the same frame with the isolated `--linux-caption` UI test.

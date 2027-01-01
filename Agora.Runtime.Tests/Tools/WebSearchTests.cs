@@ -11,6 +11,37 @@ public sealed class WebSearchTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly OpenAiChatConfiguration Config = new(new Uri("https://example.invalid/v1/chat/completions"), "model", "model-secret");
+
+    [Theory]
+    [InlineData("", "{}", "searxng_url_required", 0)]
+    [InlineData("not-a-url", "{}", "searxng_url_required", 0)]
+    [InlineData("https://example.org", "<html>secret</html>", "searxng_invalid_response", 1)]
+    [InlineData("https://example.org/search", "null", "searxng_invalid_response", 1)]
+    [InlineData("https://example.org", "{}", "searxng_invalid_response", 1)]
+    [InlineData("https://example.org", "{\"results\":{}}", "searxng_invalid_response", 1)]
+    public async Task SearxngRejectsMissingAddressAndReportsNonJson(string url, string body, string reason, int expected)
+    {
+        int calls = 0;
+        using var http = new HttpClient(new Fake((_, _) => { calls++; return body; }));
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        runtime.Settings.Update(s => { s["webSearchProvider"] = "searxng"; s["webSearchBaseUrl"] = url; });
+        var result = await Call(runtime.BuildTools("chat", Config, false), "web_search", new { query = "test" });
+        Assert.Equal(expected, calls);
+        using var json = JsonDocument.Parse(result.Content);
+        Assert.Equal("search_error", json.RootElement.GetProperty("error").GetString());
+        Assert.Equal(reason, json.RootElement.GetProperty("reason").GetString());
+        Assert.DoesNotContain("JsonReaderException", result.Content);
+        Assert.DoesNotContain("secret", result.Content);
+        var row = JsonSerializer.SerializeToElement(new { type = "tool", toolName = "web_search",
+            toolArgs = "{\"query\":\"test\"}", toolResult = result.Content, toolState = "FAILED" });
+        foreach (string language in "en zh zh-Hant es fr de ru pt-BR ja ko ar vi pl".Split(' '))
+        {
+            string expectedText = ToolStrings.Get(language, reason);
+            if (language != "en") Assert.NotEqual(ToolStrings.Get("en", reason), expectedText);
+            Assert.Equal(expectedText, ToolLabels.Summary(row, language));
+            Assert.Equal(expectedText, ToolDetails.Project(row, language).GetProperty("body").GetProperty("text").GetString());
+        }
+    }
     private static Task<AgentToolResult> Call(AgentToolRegistry tools, string name, object args) =>
         tools.ExecuteAsync(new ProviderToolCall("call", "call", name, JsonSerializer.Serialize(args), JsonSerializer.SerializeToElement(new { })), Token);
 

@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "SearXNG 응답이 올바르지 않습니다. 기본 URL을 확인하고 JSON 출력을 활성화하세요.",
+  "searxng_url_required": "JSON 출력이 활성화된 SearXNG 인스턴스의 기본 URL을 입력하세요.",
   "generation_error_instruction_storage": "로컬 지침을 읽을 수 없습니다. 메모리 및 스킬 폴더의 링크와 접근 권한을 확인하세요.",
   "remote_card_error_disabled": "원격 도구 사용 중지됨",
   "remote_card_error_result_too_large": "원격 결과가 너무 큼",

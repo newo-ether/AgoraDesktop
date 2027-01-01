@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "SearXNG の応答が無効です。ベース URL を確認し、JSON 出力を有効にしてください。",
+  "searxng_url_required": "JSON 出力が有効な SearXNG インスタンスのベース URL を入力してください。",
   "generation_error_instruction_storage": "ローカルの指示を読み取れません。メモリとスキルのフォルダ内のリンクやアクセス権を確認してください。",
   "remote_card_error_disabled": "リモートツールは無効です",
   "remote_card_error_result_too_large": "リモートの結果が大きすぎます",

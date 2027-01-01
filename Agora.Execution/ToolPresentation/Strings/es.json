@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "Respuesta de SearXNG no válida. Comprueba la URL base y activa la salida JSON.",
+  "searxng_url_required": "Introduce la URL base de una instancia de SearXNG con la salida JSON activada.",
   "generation_error_instruction_storage": "No se pudieron leer las instrucciones locales. Revisa los enlaces y los permisos de las carpetas de memoria y habilidades.",
   "remote_card_error_disabled": "Herramientas remotas desactivadas",
   "remote_card_error_result_too_large": "Resultado remoto demasiado grande",

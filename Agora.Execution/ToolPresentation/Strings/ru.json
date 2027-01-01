@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "Недопустимый ответ SearXNG. Проверьте базовый URL и включите вывод JSON.",
+  "searxng_url_required": "Введите базовый URL экземпляра SearXNG с включённым выводом JSON.",
   "generation_error_instruction_storage": "Не удалось прочитать локальные инструкции. Проверьте ссылки и права доступа в папках памяти и навыков.",
   "remote_card_error_disabled": "Удалённые инструменты отключены",
   "remote_card_error_result_too_large": "Слишком большой результат удалённого запроса",

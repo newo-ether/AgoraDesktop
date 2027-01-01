@@ -59,7 +59,7 @@ use the separate allowlist and activation rules in `NativeSettingsArchive`.
 | Shell | `shellEnabled` and `shellConfirmEnabled` on, `localShellEnabled` off | Independent switches. Preserve local consent and job ownership. |
 | MCP and automation | `mcpToolsEnabled` and `automationToolsEnabled` off | Enabling a server and enabling the MCP tool group are separate UI actions. |
 | Conversation search | `accessPastConversations` on, `searchContextWindow` 8, `searchMatchLimit` 10 | Commit the changed field only. |
-| Web Search | `webSearchEnabled` on, `webSearchProvider` resolves to Exa, `webSearchNumResults` 5 | The SearXNG URL uses delayed save. Keys belong to the selected search provider. |
+| Web Search | `webSearchEnabled` on, `webSearchProvider` resolves to Exa, `webSearchNumResults` 5 | SearXNG requires an explicit URL and JSON output. The URL uses delayed save. An empty URL sends no request. Keys belong to the selected search provider. |
 | Images | `imageTranscriptionEnabled` and `imageGenEnabled` off, `imageTranscriptionBatchSize` 3 | Merge target models in the transaction. Check the connection again after asynchronous input preparation. |
 | Voice | `speechRecognitionEnabled` and `textToSpeechEnabled` off | Profile Save checks the original direction, profile and credential source. |
 | Automatic backup | `desktopBackup` disabled, period 24 hours, deletion off, `MaxCount` 3 | Compare displayed options under the schedule lock and settings lock. Preserve positive existing counts and nested category extensions. |

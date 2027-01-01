@@ -522,6 +522,15 @@ public static class ToolLabels
 
     public static string Summary(JsonElement segment, string language) => Summary(Resolve(segment), language);
 
+    internal static string? SearxngFailure(Presentation p, string language) =>
+        p.Name == "web_search" && Text(p.Result, "provider") == "SearXNG" && Text(p.Result, "error") == "search_error"
+            ? Text(p.Result, "reason") switch
+            {
+                "searxng_url_required" => ToolStrings.Get(language, "searxng_url_required"),
+                "searxng_invalid_response" => ToolStrings.Get(language, "searxng_invalid_response"),
+                _ => null
+            } : null;
+
     public static string Summary(Presentation p, string language) => new SummaryText(p, language).Format();
 
     private readonly struct SummaryText(Presentation p, string language)
@@ -567,6 +576,7 @@ public static class ToolLabels
 
         private string Failed()
         {
+            if (SearxngFailure(p, language) is { } search) return search;
             if (p.Name == "phone_claim")
             {
                 if (Text(p.Result, "error") == "claim_denied") return T("phone_claim_denied");

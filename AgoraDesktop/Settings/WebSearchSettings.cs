@@ -70,7 +70,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
     private Control WebBaseUrl()
     {
         var previous = preferences.BaseUrl.Read();
-        var url = WebSearchInput("WebSearchBaseUrl", previous?.Trim() ?? "", "https://searx.be");
+        var url = WebSearchInput("WebSearchBaseUrl", previous?.Trim() ?? "", "https://search.example.org");
         var save = new SettingsTextSave(surface, page, url);
         url.TextChanging += (_, _) =>
         {
@@ -81,7 +81,7 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
                 previous = next;
             });
         };
-        var hint = new TextBlock { Text = Get("Public instances are often rate-limited. Self-hosting is recommended for reliable use."),
+        var hint = new TextBlock { Text = ToolStrings.Get(UiText.Language, "searxng_url_required"),
             TextWrapping = TextWrapping.Wrap, FontSize = 11, LineHeight = 16, LetterSpacing = .4, Opacity = .6 };
         hint.Bind(TextBlock.ForegroundProperty, page.GetResourceObservable("Muted"));
         var field = Fields.Outlined(url);

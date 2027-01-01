@@ -1,4 +1,6 @@
 {
+  "searxng_invalid_response": "SearXNG returned an invalid response. Check the base URL and enable JSON output.",
+  "searxng_url_required": "Enter the base URL of a SearXNG instance with JSON output enabled.",
   "generation_error_instruction_storage": "Could not read local instructions. Check the memory and skills folders for links or missing permissions.",
   "remote_card_error_disabled": "Remote tools disabled",
   "remote_card_error_result_too_large": "Remote result too large",

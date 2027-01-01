@@ -112,7 +112,7 @@ public static class ToolDetails
                     "claim_timeout" => ToolStrings.Get(lang, "tool_state_timeout"),
                     _ => null
                 } : null;
-                var reason = claim ?? RemoteCards.Failure(p, lang, true) ?? p.ErrorMessage ??
+                var reason = claim ?? RemoteCards.Failure(p, lang, true) ?? ToolLabels.SearxngFailure(p, lang) ?? p.ErrorMessage ??
                     (p.Kind == "FILE_TRANSFER" ? Summary() : ToolStrings.Get(lang, "tool_call_failed"));
                 return new { type = "failed", text = reason, output = p.LiveOutput };
             case "TIMED_OUT":
