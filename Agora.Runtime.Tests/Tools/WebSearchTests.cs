@@ -246,7 +246,8 @@ public sealed class WebSearchTests
             Assert.False(runtime.SearchConfiguration.HasDeepSeekKey());
             await Search(runtime, "no_api_key");
             runtime.SaveWebKey("deepseek", "independent");
-            runtime.SetProviderKey("DeepSeek", "shared");
+            runtime.CommitProviderKeys("DeepSeek",
+                [new("one", "First", "unused"), new("two", "Second", "shared")], "two");
             Assert.True(runtime.SearchConfiguration.HasDeepSeekKey());
             await Search(runtime);
             using var stale = runtime.SearchConfiguration.OpenWebKey("deepseek")!;
@@ -256,6 +257,9 @@ public sealed class WebSearchTests
             Assert.Null(runtime.SearchConfiguration.OpenWebKey("deepseek"));
             expected = "shared";
             await Search(runtime);
+            runtime.Settings.Update(root => root["providerKeys"]!["DeepSeek"]!.AsObject().Remove("active"));
+            await Search(runtime, "no_api_key");
+            runtime.Settings.Update(root => root["providerKeys"]!["DeepSeek"]!["active"] = "two");
             runtime.Settings.Update(root => root["providerBaseUrls"] = new System.Text.Json.Nodes.JsonObject { ["DeepSeek"] = "https://relay.invalid" });
             await Search(runtime, "no_api_key");
             runtime.Settings.Update(root => root["providerBaseUrls"]!["DeepSeek"] = "https://api.deepseek.com/v1/");

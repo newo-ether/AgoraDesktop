@@ -97,6 +97,21 @@ internal sealed class ProviderKeyStore(IProviderKeyVault vault, object publicati
         return string.IsNullOrWhiteSpace(id) ? null : Read(CompositeKeyTarget(name, id));
     }
 
+    // Standalone consumers may reuse only an explicit active key or the
+    // unique unambiguous entry from an older catalog. Never open other keys.
+    internal string? SelectedForReuse(JsonObject root, string name)
+    {
+        if (root["providerKeys"] is null) return Get(name);
+        if (root["providerKeys"] is not JsonObject providers) return null;
+        if (!providers.ContainsKey(name)) return Get(name);
+        if (providers[name] is not JsonObject catalog || catalog["keys"] is not JsonArray keys) return null;
+        var id = catalog.ContainsKey("active") ? Text(catalog, "active") :
+            keys.Count == 1 && keys[0] is JsonObject single ? Text(single, "id") : null;
+        if (string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl) ||
+            keys.OfType<JsonObject>().Count(row => Text(row, "id") == id) != 1) return null;
+        return Get(CompositeKeyTarget(name, id));
+    }
+
     internal (IReadOnlyList<DesktopProviderKeyEntry> Keys, string? ActiveId) Read(JsonObject root, string name)
     {
         var catalog = KeyCatalog(root, name);

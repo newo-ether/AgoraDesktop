@@ -62,17 +62,17 @@ public sealed class WebSearchConfiguration
             {
                 static bool Official(string? address)
                 {
-                    var url = address?.Trim().TrimEnd('/');
-                    return string.IsNullOrEmpty(url) || url.Equals("https://api.deepseek.com", StringComparison.OrdinalIgnoreCase)
-                        || url.Equals("https://api.deepseek.com/v1", StringComparison.OrdinalIgnoreCase);
+                    if (string.IsNullOrWhiteSpace(address)) return true;
+                    var url = address.Trim().TrimEnd('/');
+                    return url.Equals("https://api.deepseek.com", StringComparison.OrdinalIgnoreCase) ||
+                        url.EndsWith("/v1", StringComparison.Ordinal) &&
+                        url[..^3].Equals("https://api.deepseek.com", StringComparison.OrdinalIgnoreCase);
                 }
                 const string name = "DeepSeek";
                 var provider = ProviderCatalogJson.Read(root).SingleOrDefault(p => p.Name == name);
                 if (provider?.BuiltIn != true || !Official(provider.BaseUrl) ||
                     !Official(root["providerBaseUrls"]?[name]?.GetValue<string>())) return "";
-                var (entries, active) = models.Read(root, name);
-                var entry = active == null ? entries.SingleOrDefault() : entries.SingleOrDefault(x => x.Id == active);
-                return entry?.Secret.Trim() ?? "";
+                return models.SelectedForReuse(root, name)?.Trim() ?? "";
             });
         }
         catch (Exception) { return ""; } // Never expose vault errors or fall back to a different credential.
