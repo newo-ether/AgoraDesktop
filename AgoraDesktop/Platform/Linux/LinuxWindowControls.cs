@@ -40,10 +40,20 @@ internal sealed class LinuxWindowControls : NativeControlHost
         };
     }
 
+    internal static bool SupportsGtk(string? handle, string? session, string? display, string? socket) =>
+        handle == "XID" && !string.Equals(session?.Trim(), "wayland", StringComparison.OrdinalIgnoreCase) &&
+        string.IsNullOrWhiteSpace(display) && string.IsNullOrWhiteSpace(socket);
+
     internal static void TryAttach(Window owner, ClientWindowFrame frame)
     {
+        // Avalonia also reports XID under XWayland. Never create the separate
+        // GTK/X11 child there: a mapped but unpainted child covers the caption.
+        if (!SupportsGtk(owner.TryGetPlatformHandle()?.HandleDescriptor,
+                Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"),
+                Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"),
+                Environment.GetEnvironmentVariable("WAYLAND_SOCKET"))) return;
         string path = Path.Combine(AppContext.BaseDirectory, "agora-controls");
-        if (File.Exists(path) && owner.TryGetPlatformHandle()?.HandleDescriptor == "XID")
+        if (File.Exists(path))
             frame.HostControls(new LinuxWindowControls(owner, frame, path));
     }
 

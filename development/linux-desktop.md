@@ -44,7 +44,7 @@ sudo apt install libgtk-4-1 libwebkit2gtk-4.1-0 libportal1 libnotify4 libsecret-
 
 | Feature | Linux behavior and dependencies |
 | --- | --- |
-| Frame and tray | One client-drawn title area, with the system minimize, maximize and close buttons on the right. A GTK4 helper hosts the native controls. Managed controls are the fallback. The tray uses StatusNotifierItem. Desktop notifications use libnotify. |
+| Frame and tray | One client-drawn title area with minimize, maximize and close on the right. Use managed buttons on Wayland, including XWayland windows reporting an XID. Only X11 may overlay GTK4 controls. Keep the managed buttons when the helper is unavailable. The tray uses StatusNotifierItem. Desktop notifications use libnotify. |
 | Preview | WebKitGTK 4.1 renders interactive HTML in its own process. GTK3 and GTK4 stay in separate helpers. |
 | Speech and media | PulseAudio or PipeWire with Pulse compatibility and `pactl`, `parec` and `pacat`. Use eSpeak NG for local reading, PocketSphinx with a matching acoustic model for local dictation, or configure provider speech. FFmpeg supplies audio/video conversion and camera capture. PDF uses Poppler. |
 | Screen sharing | On Wayland, install a portal backend for your compositor, PipeWire and the GStreamer PipeWire plugin. Select a source in the system prompt. The frame and embedded previews still need XWayland. |

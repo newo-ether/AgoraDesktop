@@ -129,6 +129,10 @@ to check browser rendering independently of transport and server construction.
 
 ## Window and runtime ownership
 
+LinuxWindowControls selects the caption host before mounting a native child.
+Wayland sessions retain the managed ClientWindowFrame even under XWayland.
+Exercise the same frame with the isolated `--linux-caption` UI test.
+
 PromptLibrary sets the Linux instruction store boundary at the application
 data directory. InstructionFileStore guards that directory and its descendants
 on each access. See [Linux instruction directories](development/linux-desktop.md#instruction-directories).

@@ -1,5 +1,10 @@
 # Desktop UI components
 
+Linux caption controls use the three managed buttons in ClientWindowFrame
+under Wayland and XWayland. On X11 only, LinuxWindowControls may host the
+GTK child. The managed controls remain available if the helper exits.
+Verify placement and close behavior with `--linux-caption`.
+
 Use this guide when adding a page, choosing a control or changing a shared
 template. The user should recognize the same action by its appearance,
 keyboard behavior and result everywhere it occurs. A failed save keeps the

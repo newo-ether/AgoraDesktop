@@ -77,6 +77,16 @@ public sealed class TestApplication : Application
         {
             try
             {
+                bool captionOnly = Environment.GetCommandLineArgs().Contains("--linux-caption");
+                if (captionOnly || Environment.GetCommandLineArgs().Length == 1)
+                {
+                    await LinuxCaptionTests.RunAsync();
+                    if (captionOnly)
+                    {
+                        desktop.Shutdown(0);
+                        return;
+                    }
+                }
                 if (Environment.GetCommandLineArgs().Contains("--voice-drawer"))
                 {
                     await WindowTests.RunAsync(desktop, 1280, voiceDrawerOnly: true);
