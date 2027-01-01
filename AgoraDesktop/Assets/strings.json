@@ -1764,8 +1764,8 @@
     "vi": "Giao diện & Ngôn ngữ"
   },
   "Append the Provider name to the model name.": {
-    "zh": "在模型名称后附加服务商名称。",
-    "zh-Hant": "在模型名稱後附加服務供應商名稱。",
+    "zh": "在模型名称后附加提供商名称。",
+    "zh-Hant": "在模型名稱後附加服務商名稱。",
     "es": "Añadir el nombre del proveedor al nombre del modelo.",
     "fr": "Ajouter le nom du fournisseur après le nom du modèle.",
     "de": "Den Anbieternamen an den Modellnamen anhängen.",
@@ -3583,6 +3583,20 @@
     "fr": "Sous-agents simultanés",
     "pt-BR": "Subagentes simultâneos"
   },
+  "Configure the provider and enable this model first.": {
+    "zh": "请先配置提供商并启用此模型。",
+    "zh-Hant": "請先設定服務商並啟用此模型。",
+    "es": "Configura el proveedor y activa este modelo primero.",
+    "fr": "Configurez d’abord le fournisseur et activez ce modèle.",
+    "de": "Richte zuerst den Anbieter ein und aktiviere dieses Modell.",
+    "ru": "Сначала настройте провайдера и включите эту модель.",
+    "pt-BR": "Primeiro, configure o provedor e ative este modelo.",
+    "ja": "先にプロバイダーを設定し、このモデルを有効にしてください。",
+    "ko": "먼저 제공업체를 설정하고 이 모델을 활성화하세요.",
+    "ar": "اضبط المزوّد وفعّل هذا النموذج أولاً.",
+    "vi": "Hãy thiết lập nhà cung cấp và bật mô hình này trước.",
+    "pl": "Najpierw skonfiguruj dostawcę i włącz ten model."
+  },
   "Configure both Speech to Text and Text to Speech first": {
     "zh": "请先开启并配置语音转文字与文字转语音",
     "zh-Hant": "請先開啟並設定語音轉文字與文字轉語音",
@@ -4396,7 +4410,7 @@
     "vi": "Mô hình tùy chỉnh"
   },
   "Custom Provider": {
-    "zh": "自定义服务商",
+    "zh": "自定义提供商",
     "zh-Hant": "自訂服務商",
     "es": "Proveedor personalizado",
     "fr": "Fournisseur personnalisé",
@@ -6468,8 +6482,8 @@
     "vi": "Còn trống"
   },
   "Free, no API key. Web scraping lite.duckduckgo.com. May be unstable and trigger anti-bot protection.": {
-    "zh": "免费，无需 API Key。抓取 lite.duckduckgo.com。可能不稳定并触发反爬保护。",
-    "zh-Hant": "免費，無需 API Key。抓取 lite.duckduckgo.com。可能不穩定並觸發反爬保護。",
+    "zh": "免费，无需 API 密钥。抓取 lite.duckduckgo.com。可能不稳定并触发反爬保护。",
+    "zh-Hant": "免費，無需 API 金鑰。抓取 lite.duckduckgo.com。可能不穩定並觸發反爬保護。",
     "de": "Kostenlos, kein API-Key. Web-Scraping von lite.duckduckgo.com. Kann instabil sein und Bot-Schutz auslösen.",
     "ru": "Бесплатно, без API-ключа. Веб-скрапинг lite.duckduckgo.com. Может быть нестабильным и вызывать защиту от ботов.",
     "ja": "無料、APIキー不要。lite.duckduckgo.com をスクレイピング。不安定な場合があり、ボット対策が作動する可能性があります。",
@@ -8946,7 +8960,7 @@
     "zh-Hant": "名稱已存在或無效"
   },
   "Names and terms to favor, separated by commas. Ignored by providers without hint support.": {
-    "zh": "需要优先识别的人名和术语，用逗号分隔。不支持提示的服务商会忽略。",
+    "zh": "需要优先识别的人名和术语，用逗号分隔。不支持提示的提供商会忽略。",
     "zh-Hant": "需優先辨識的人名與術語，以逗號分隔。不支援提示的服務商會忽略。",
     "es": "Nombres y términos preferentes, separados por comas. Los proveedores sin soporte de pistas los ignoran.",
     "fr": "Noms et termes à privilégier, séparés par des virgules. Ignorés par les fournisseurs sans prise en charge des indices.",
@@ -11760,7 +11774,7 @@
     "vi": "Thử lại"
   },
   "Reuse the key from your Provider settings": {
-    "zh": "复用服务商设置里的密钥",
+    "zh": "复用提供商设置里的密钥",
     "zh-Hant": "沿用服務商設定中的金鑰",
     "es": "Reutiliza la clave de la configuración del proveedor",
     "fr": "Réutilise la clé des réglages du fournisseur",
@@ -12978,8 +12992,8 @@
     "vi": "Hiển thị liên kết tài liệu hướng dẫn"
   },
   "Show Provider name": {
-    "zh": "显示 Provider 名称",
-    "zh-Hant": "顯示 Provider 名稱",
+    "zh": "显示提供商名称",
+    "zh-Hant": "顯示服務商名稱",
     "es": "Mostrar nombre del proveedor",
     "fr": "Afficher le nom du fournisseur",
     "de": "Anbieternamen anzeigen",
@@ -13118,8 +13132,8 @@
     "vi": "Đăng nhập"
   },
   "Sign in with your account in the browser. No API key needed.": {
-    "zh": "在浏览器中登录账号，无需 API Key。",
-    "zh-Hant": "在瀏覽器中登入帳號，無需 API Key。",
+    "zh": "在浏览器中登录账号，无需 API 密钥。",
+    "zh-Hant": "在瀏覽器中登入帳號，無需 API 金鑰。",
     "es": "Inicia sesión con tu cuenta en el navegador. No se necesita clave de API.",
     "fr": "Connectez-vous avec votre compte dans le navigateur. Aucune clé API nécessaire.",
     "de": "Melde dich im Browser mit deinem Konto an. Kein API-Schlüssel nötig.",
@@ -14910,8 +14924,8 @@
     "vi": "Mô hình tiêu đề"
   },
   "Title Prompt": {
-    "zh": "标题 Prompt",
-    "zh-Hant": "標題 Prompt",
+    "zh": "标题提示词",
+    "zh-Hant": "標題提示詞",
     "es": "Prompt de títulos",
     "fr": "Prompt de titre",
     "de": "Titel-Prompt",
@@ -15190,8 +15204,8 @@
     "pt-BR": "Modelo de transcrição"
   },
   "Transcription Prompt": {
-    "zh": "转述 Prompt",
-    "zh-Hant": "轉述 Prompt",
+    "zh": "转述提示词",
+    "zh-Hant": "轉述提示詞",
     "de": "Transkriptions-Prompt",
     "ru": "Промпт транскрипции",
     "ja": "文字起こしプロンプト",
@@ -15611,7 +15625,7 @@
   },
   "Use the provider’s /responses endpoint instead of Chat Completions.": {
     "zh": "使用提供商的 /responses 端点，而非 Chat Completions。",
-    "zh-Hant": "使用供應商的 /responses 端點，而非 Chat Completions。",
+    "zh-Hant": "使用服務商的 /responses 端點，而非 Chat Completions。",
     "es": "Usar el endpoint /responses del proveedor en lugar de Chat Completions.",
     "fr": "Utiliser le point de terminaison /responses du fournisseur au lieu de Chat Completions.",
     "de": "Den /responses-Endpunkt des Anbieters anstelle von Chat Completions verwenden.",
@@ -18117,7 +18131,7 @@
   },
   "Add a provider before adding a custom model.": {
     "zh": "添加自定义模型前，请先添加提供商。",
-    "zh-Hant": "新增自訂模型前，請先新增供應商。",
+    "zh-Hant": "新增自訂模型前，請先新增服務商。",
     "es": "Añade un proveedor antes del modelo personalizado.",
     "fr": "Ajoutez un fournisseur avant d’ajouter un modèle personnalisé.",
     "de": "Vor dem Hinzufügen eines eigenen Modells einen Anbieter hinzufügen.",
@@ -18257,7 +18271,7 @@
   },
   "Configure a provider before syncing.": {
     "zh": "同步前请先配置提供商。",
-    "zh-Hant": "同步前請先設定供應商。",
+    "zh-Hant": "同步前請先設定服務商。",
     "es": "Configura un proveedor antes de sincronizar.",
     "fr": "Configurez un fournisseur avant la synchronisation.",
     "de": "Vor dem Synchronisieren einen Anbieter einrichten.",
@@ -18691,7 +18705,7 @@
   },
   "Enter a provider name.": {
     "zh": "请输入提供商名称。",
-    "zh-Hant": "請輸入供應商名稱。",
+    "zh-Hant": "請輸入服務商名稱。",
     "es": "Introduce un nombre de proveedor.",
     "fr": "Saisissez un nom de fournisseur.",
     "de": "Anbieternamen eingeben.",
@@ -19167,7 +19181,7 @@
   },
   "Provider options": {
     "zh": "提供商选项",
-    "zh-Hant": "供應商選項",
+    "zh-Hant": "服務商選項",
     "es": "Opciones del proveedor",
     "fr": "Options du fournisseur",
     "de": "Anbieteroptionen",
@@ -19251,7 +19265,7 @@
   },
   "Remove Provider?": {
     "zh": "移除提供商？",
-    "zh-Hant": "移除供應商？",
+    "zh-Hant": "移除服務商？",
     "es": "¿Quitar proveedor?",
     "fr": "Retirer le fournisseur ?",
     "de": "Anbieter entfernen?",
