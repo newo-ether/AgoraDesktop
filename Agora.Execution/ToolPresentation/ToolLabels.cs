@@ -78,7 +78,8 @@ public static class ToolLabels
         // until a terminal result is present. Do not reparse the full content while the call grows.
         bool awaitingResult = raw == null && structured == null;
         var args = awaitingResult ? default : Parse(rawArgs);
-        var hints = args.ValueKind != JsonValueKind.Object ? HintRoot(rawArgs, 4096) : default;
+        var remote = RemoteCards.Operation(segment, name, rawArgs, args);
+        var hints = remote == null && args.ValueKind != JsonValueKind.Object ? HintRoot(rawArgs, 4096) : default;
         string? ReadArg(string key) => Text(args, key) ?? HintContent(Hint(hints, key));
         var (subject, readCount) = Subject(kind, args, hints, ReadArg, ReadResult);
         int? count = SemanticCount(kind, result) ?? readCount;
@@ -109,6 +110,9 @@ public static class ToolLabels
         string pending = wireState ?? (string.IsNullOrEmpty(progress) ? "CALLING" : "RUNNING");
         string state = (transfer, raw) switch
         {
+            _ when remote != null && wireState is "STOPPED" or "TIMED_OUT" => wireState,
+            _ when remote != null && (failed || Field(envelope, "ok").ValueKind == JsonValueKind.False) => "FAILED",
+            _ when remote != null && !awaitingResult => "COMPLETED",
             (true, _) when wireState == "STOPPED" => "STOPPED",
             (true, _) when failed => "FAILED",
             (true, _) => awaitingResult ? pending : "COMPLETED",
@@ -153,7 +157,7 @@ public static class ToolLabels
                 ReadArg("server"),
             Provider = kind == "WEB_SEARCH" ? ReadResult("provider") ??
                 (name == "google_search" ? "Google" : name == "deepseek_search" ? "DeepSeek" : null) : null,
-            Operation = ReadArg("operation")?.Trim().ToLowerInvariant(),
+            Operation = name is RemoteCards.Call or RemoteCards.Search ? remote : ReadArg("operation")?.Trim().ToLowerInvariant(),
             Destination = Normalize(transfer ? Endpoint("destination", ReadArg, ReadResult) : ReadArg("new_name")),
             Outcome = kind switch
             {
@@ -424,6 +428,8 @@ public static class ToolLabels
     {
         var name = Canonical(Name(segment));
         var kind = KindOf(name);
+        if (name is RemoteCards.Call or RemoteCards.Search &&
+            RemoteCards.Title(segment, name, RawArgs(segment), language) is { } title) return title;
         if (kind == "MCP" && NameOf(segment) != Malformed)
         {
             var remoteName = NotBlank(Text(segment, "toolDisplayName")) ??
@@ -528,6 +534,7 @@ public static class ToolLabels
 
         internal string Format()
         {
+            if (RemoteCards.Summary(p, language) is { } remote) return remote;
             if (p.State == "FAILED") return Failed();
             if (p.State == "TIMED_OUT") return T("tool_state_timeout");
             if (p.State == "STOPPED") return T(p.JobState == "interrupted" ? "tool_interrupted" :
@@ -761,7 +768,7 @@ public static class ToolLabels
         return ToolStrings.Get(language, p.State == "FAILED" ? "tool_state_failed" : "tool_shell_detail_executed");
     }
 
-    private static string? FailureReason(string? message)
+    internal static string? FailureReason(string? message)
     {
         if (string.IsNullOrWhiteSpace(message)) return null;
         var reason = Regex.Replace(message.Trim(), @"^(?:Error executing tool '[^']+':\s*)?(?:Error:\s*)?",
