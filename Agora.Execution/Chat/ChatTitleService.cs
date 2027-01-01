@@ -107,8 +107,8 @@ internal sealed class ChatTitleService(RuntimeHost host, IConversationSnapshots 
                 new JsonObject { ["role"] = "user", ["content"] = prompt })
         };
         config.ApplyGenerationControls(body, new DesktopThinkingOptions(Enabled: false), true);
-        var request = new OpenAiChatRequest(config.Endpoint, config.CompilePayload(JsonSerializer.SerializeToElement(body)),
-            config.BearerToken, config.Headers, protocol: config.Protocol);
+        var compiled = JsonNode.Parse(config.CompilePayload(JsonSerializer.SerializeToElement(body)).GetRawText())!.AsObject();
+        var request = await OpenAiChatContext.FinalizeRequestAsync(config, compiled, null, token).ConfigureAwait(false);
         var output = new ProviderOutputAccumulator();
         await foreach (var item in client().StreamAsync(request, token).ConfigureAwait(false))
         {

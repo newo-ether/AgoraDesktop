@@ -146,6 +146,67 @@ public sealed class AccountBindingTests
         Assert.Equal(1, handler.Requests);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AccountTitleUsesFinalizedRequestEvenWithToolOnlyFirstReply(bool automatic)
+    {
+        using var handler = new TitleResponse();
+        using var http = new HttpClient(handler);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), http);
+        using var catalog = new HttpClient(new Catalog());
+        SignIn(runtime, catalog, ChatGpt);
+        Assert.Null((await runtime.SyncProviderModelsAsync(ChatGpt, catalog, Ct)).Error);
+        var config = Select(runtime, ChatGpt);
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(
+                   new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = runtime.Paths.Database, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                INSERT INTO conversations VALUES ('c','question',$model,1,0,0,'{}');
+                INSERT INTO runs VALUES ('r','c',NULL,2,0,0,0,NULL,1,0,NULL,'{}');
+                INSERT INTO messages VALUES('u','c',NULL,'r',0,NULL,0,4,0,NULL,'{"text":"question"}');
+                INSERT INTO messages VALUES('m','c','u','r',1,NULL,1,4,1,NULL,'{"text":"","segments":[{"type":"tool","content":"private-tool"}]}');
+                """;
+            command.Parameters.AddWithValue("$model", config.Model);
+            command.ExecuteNonQuery();
+        }
+        Assert.True(await runtime.GenerateChatTitleAsync("c", Ct, automatic));
+        Assert.Equal("Bearer example-openai", handler.Auth);
+        Assert.Equal("https://api.openai.com/v1/responses", handler.Url);
+        Assert.False(handler.Body.GetProperty("store").GetBoolean());
+        Assert.Equal(runtime.TitlePrompt, handler.Body.GetProperty("instructions").GetString());
+        Assert.Contains("question", handler.Body.GetRawText());
+        Assert.DoesNotContain("private-tool", handler.Body.GetRawText());
+        Assert.False(handler.Body.TryGetProperty("tools", out _));
+        Assert.Equal("Generated", runtime.Store.ReadSnapshot("c")!.Conversation.Title);
+    }
+
+    private sealed class TitleResponse : HttpMessageHandler
+    {
+        public string? Auth { get; private set; }
+        public string? Url { get; private set; }
+        public JsonElement Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Auth = Catalog.Credential(request);
+            Url = request.RequestUri!.AbsoluteUri;
+            Body = JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(token));
+            const string stream = """
+                data: {"type":"response.output_text.delta","sequence_number":0,"output_index":0,"delta":"Generated"}
+
+                data: {"type":"response.completed","sequence_number":1,"response":{"status":"completed"}}
+
+                """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(stream + "\n", System.Text.Encoding.UTF8, "text/event-stream")
+            };
+        }
+    }
+
     private sealed class Catalog(HttpStatusCode status = HttpStatusCode.OK, Task? release = null) : HttpMessageHandler
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

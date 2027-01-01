@@ -77,7 +77,10 @@ The stopping state changes once, before remote listeners are drained. Preserve
 the existing failure aggregation and release order. A borrowed HTTP client
 belongs to the caller. DesktopNetwork owns the default client and lazily binds
 the same proxy settings for its web clients. Title preferences are read afresh
-by ChatTitleService on each request.
+by ChatTitleService on each request. Finalize the title request through the selected
+model transport so account authentication and Responses input conversion match
+chat. Use no chat session header or tool declarations. A successful tool-only
+first reply permits a title from the initial user text alone.
 
 ## Ownership after the change
 
