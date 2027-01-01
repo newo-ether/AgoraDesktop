@@ -148,7 +148,7 @@ automation and voice policy. DesktopRuntime composes them and retains its
 compatibility API. [Window collaborators](development/voice-drawer-lifetimes.md)
 handle voice leases, navigation and dialogs. VoiceInputBar owns each dictation
 trace through transcription and retires it before another capture can appear.
-VoiceDevices shares the window's input/output choices with settings. Windows
+VoiceDevices shares the window's input/output choices between settings and the in-call New Chat slot. Windows
 resolves stable endpoint IDs immediately before opening WinMM handles. VoiceCall
 serializes microphone replacement inside the original device lease.
 ConversationMedia owns viewer focus

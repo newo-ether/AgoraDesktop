@@ -62,7 +62,12 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
 
     internal async Task DevicesAsync(Agora.Execution.DesktopRuntime runtime)
     {
-        var audio = Find<Border>("CallAudioCapsule");
+        var audio = Find<Button>("CallAudioButton");
+        var create = Find<Button>("NewChatButton");
+        var more = Find<Button>("MoreButton");
+        Rect Slot(Button button) => new(button.TranslatePoint(default, window)!.Value, button.Bounds.Size);
+        var slot = Slot(create);
+        var fixedMore = Slot(more);
         Check(!audio.IsVisible, "Idle title has no routing actions");
         var profile = new Agora.Execution.VoiceProfile("test", "test", "SYSTEM");
         var call = new VoiceCall(profile, profile, runtime.ReadVoiceCall(), runtime,
@@ -71,15 +76,26 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
         try
         {
             await UntilAsync(() => audio.IsEffectivelyVisible && audio.Bounds.Width > 0, "Call audio controls appear");
-            Check(audio.TranslatePoint(new Point(audio.Bounds.Width, 0), window)!.Value.X <
-                Find<Button>("NewChatButton").TranslatePoint(default, window)!.Value.X, "Audio controls clear the actions capsule");
+            await UntilAsync(() => !create.IsVisible && audio.Opacity == 1, "New chat crossfade completes");
+            Check(Slot(audio) == slot && Slot(more) == fixedMore && !create.IsHitTestVisible,
+                "Routing replaces just New Chat without moving More");
             foreach (bool output in new[] { true, false })
             {
-                Click(output ? "CallSpeaker" : "CallMicrophone");
+                Click("CallAudioButton");
                 var menu = await MenuAsync("Call device list opens");
                 var labels = menu.Items.SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>()).Select(t => t.Text);
-                Check(labels.SequenceEqual(new[] { UiText.Get("System Default") }.Concat(new FixtureDevices().List(output)
-                    .Select(d => d.Name))), "System Default precedes full device names in the correct direction");
+                Check(labels.SequenceEqual(new[] { true, false }.SelectMany(direction =>
+                    new[] { UiText.Get("System Default") }.Concat(new FixtureDevices().List(direction).Select(d => d.Name)))) &&
+                    menu.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name?.EndsWith("DeviceHeader") == true)
+                        .Select(t => t.Text).SequenceEqual(new[] { VoiceDevices.Title(true), VoiceDevices.Title(false) }),
+                    "Checked speaker and microphone sections in one menu");
+                if (Environment.GetEnvironmentVariable("AGORA_VOICE_SCREEN_DIR") is { } dir)
+                {
+                    await Task.Delay(420);
+                    using var shot = new RenderTargetBitmap(PixelSize.FromSize(window.Bounds.Size, 1));
+                    shot.Render(window);
+                    shot.Save(Path.Combine(dir, $"routes-{window.Width}.png"), PngBitmapEncoderOptions.Default);
+                }
                 ClickMenuItem(menu, output ? "VoiceOutputDevice1" : "VoiceInputDevice0");
                 await UntilAsync(() => !menu.IsLoaded, "Routing menu closes");
                 if (output) Check(runtime.ReadVoice(true).OutputDevice == "out-a", "Call speaker persists to settings");
@@ -91,7 +107,7 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
             call.End();
             runtime.Settings.Voice.OutputDevice.TrySet("out-a", "auto");
         }
-        await UntilAsync(() => !audio.IsVisible && Find<Border>("ComposerCard").IsVisible, "Call exit hides routing");
+        await UntilAsync(() => create.IsVisible && Slot(create) == slot && !audio.IsVisible && Find<Border>("ComposerCard").IsVisible, "Call exit hides routing");
     }
 
     private async Task RecordingHistoryAsync()

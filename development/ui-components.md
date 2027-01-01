@@ -237,7 +237,8 @@ for every new or revised component, its consumers and shared WebUI.
 
 ### Voice Device Controls
 
-During a Windows call the title row also contains CallMicrophone and CallSpeaker.
-Each opens the same checked device menu as its settings row. MaterialMenuItem
+During calls the top-right New Chat slot crossfades to CallAudioButton.
+More and the drawer stay fixed. The one menu groups checked outputs before inputs.
+Only the active layer accepts keyboard and pointer input. MaterialMenuItem
 supports WrapLabel for long literal device names and automatic row height.
 Verify the default first, matching direction, narrow layouts and stale callbacks.

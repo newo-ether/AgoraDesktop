@@ -19,6 +19,7 @@ public sealed record MaterialMenuItem(string Name, string Label, string Geometry
     Func<bool, string>? SupportingText = null, bool? Selected = null, double IconSize = 24, string? Badge = null, bool PrimaryIcon = false,
     Func<Task>? ExecuteAsync = null)
 {
+    public bool Section { get; init; }
     public bool WrapLabel { get; init; }
 }
 
@@ -51,6 +52,15 @@ public sealed class MaterialMoreMenu : Panel
         bool hasLeadingColumn = _entries.Any(entry => entry.Selected.HasValue || entry.Geometry.Length > 0);
         foreach (var entry in _entries)
         {
+            if (entry.Section)
+            {
+                var heading = new TextBlock { Name = entry.Name, Text = entry.Label, FontSize = 13,
+                    LineHeight = 18, FontWeight = FontWeight.Medium, Margin = new Thickness(16, 8),
+                    TextWrapping = TextWrapping.Wrap };
+                heading.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("Primary"));
+                list.Children.Add(heading);
+                continue;
+            }
             string geometry = entry.Selected == true ? (above ? ChatIcons.Check : RoundedIcons.Check) : entry.Geometry;
             string ink = entry.Destructive ? entry.Enabled ? "Error" : "DisabledErrorInk"
                 : !entry.Enabled ? "DisabledMenuIcon" : entry.PrimaryIcon || (entry.Selected == true && !above) ? "Primary" : "Muted";

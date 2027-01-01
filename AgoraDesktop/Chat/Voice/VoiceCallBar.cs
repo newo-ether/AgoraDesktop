@@ -91,22 +91,59 @@ internal sealed class VoiceCallBar : IDisposable
         };
     }
 
-    private Border? audioCapsule;
+    private Action<bool>? switchSlot;
 
     internal void BindDevices(VoiceDevices? devices, Action<Button, List<MaterialMenuItem>> show)
     {
         if (devices == null) return;
-        audioCapsule = host.FindControl<Border>("CallAudioCapsule")!;
-        foreach (bool output in new[] { false, true })
+        var button = host.FindControl<Button>("CallAudioButton")!;
+        var create = host.FindControl<Button>("NewChatButton")!;
+        int revision = 0;
+        async Task RefreshIcon()
         {
-            var button = host.FindControl<Button>(output ? "CallSpeaker" : "CallMicrophone")!;
-            button.Content = Icon(output ? VoiceIcons.VolumeUp : VoiceIcons.HeadsetMic, 22);
-            button.Click += async (_, _) =>
+            int ticket = ++revision;
+            var geometry = await devices.OutputIconAsync();
+            if (ticket == revision && current != null) button.Content = Icon(geometry, 24);
+        }
+        button.Click += async (_, _) =>
+        {
+            if (current is not { Stopped: false } owner) return;
+            _ = RefreshIcon();
+            await devices.OpenAsync(null, () => current == owner && !owner.Stopped && button.IsEffectivelyVisible,
+                items => show(button, items), (output, id) =>
+                {
+                    owner.SelectDevice(output, id);
+                    if (output) _ = RefreshIcon();
+                }, text => Notice?.Invoke(text));
+        };
+        switchSlot = active =>
+        {
+            if (active)
             {
-                if (current is not { Stopped: false } owner) return;
-                await devices.OpenAsync(output, () => current == owner && !owner.Stopped && button.IsEffectivelyVisible,
-                    items => show(button, items), id => owner.SelectDevice(output, id), text => Notice?.Invoke(text));
-            };
+                button.Content = Icon(VoiceIcons.VolumeUp, 24);
+                AutomationProperties.SetName(button, Get("Audio Devices"));
+                ToolTip.SetTip(button, Get("Audio Devices"));
+                _ = RefreshIcon();
+            }
+            Fade(button, active);
+            Fade(create, !active);
+        };
+
+        async void Fade(Button item, bool showing)
+        {
+            bool animate = !reducedMotion();
+            item.Transitions = animate ? new Transitions
+            {
+                new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(160) }
+            } : null;
+            if (showing) item.IsVisible = true;
+            item.IsHitTestVisible = item.Focusable = showing;
+            item.Opacity = showing ? 1 : 0;
+            if (!showing)
+            {
+                if (animate) await Task.Delay(180);
+                if (!item.IsHitTestVisible) item.IsVisible = false;
+            }
         }
     }
 
@@ -115,16 +152,7 @@ internal sealed class VoiceCallBar : IDisposable
         if (call != current)
         {
             current = call;
-            if (audioCapsule != null)
-            {
-                audioCapsule.IsVisible = call != null;
-                foreach (bool output in new[] { false, true })
-                {
-                    var button = host.FindControl<Button>(output ? "CallSpeaker" : "CallMicrophone")!;
-                    AutomationProperties.SetName(button, VoiceDevices.Title(output));
-                    ToolTip.SetTip(button, VoiceDevices.Title(output));
-                }
-            }
+            switchSlot?.Invoke(call != null);
             ResetVisionButton();
         }
         morph.SetCall(call != null, reducedMotion(), field, attachments);

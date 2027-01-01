@@ -194,7 +194,7 @@ public partial class MainWindow : Window
         QueueHost.Notice += Notice;
         DraftInput.PastingFromClipboard += _fileInput.ComposerPasting;
         _fileInput.InitializeAttachmentDrop(Chat);
-        (_voice, _reading) = CreateVoiceControls(runtime, runtime, runtime.SetVoiceCall, voiceDevices);
+        (_voice, _reading) = CreateVoiceControls(runtime, runtime, runtime.SetVoiceCall, voiceDevices ?? new VoiceDevices(null, runtime.Settings.Voice));
         _voice.Refresh();
         InitializeContextPresentation();
         Closed += (_, _) => _welcome.Dispose();

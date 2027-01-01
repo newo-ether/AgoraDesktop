@@ -82,6 +82,15 @@ internal sealed class WindowsAudioDevices : IAudioDevices
         return devices.ToArray();
     }
 
+    // Query the WinMM mapper used by playback without opening an audio stream.
+    public int DefaultOutput()
+    {
+        const uint preferredGet = 0x2000 + 21; // DRVM_MAPPER_PREFERRED_GET
+        nint data = Marshal.AllocHGlobal(2 * sizeof(int));
+        try { return Output(-1, preferredGet, data, data + sizeof(int)) == 0 ? Marshal.ReadInt32(data) : -1; }
+        finally { Marshal.FreeHGlobal(data); }
+    }
+
     public int Number(bool output, string device)
     {
         if (device == "auto") return -1;
