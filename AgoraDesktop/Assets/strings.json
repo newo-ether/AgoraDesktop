@@ -755,7 +755,7 @@
     "ar": "الحساب",
     "vi": "Tài khoản"
   },
-  "Account info": {
+  "Account Info": {
     "zh": "账号信息",
     "zh-Hant": "帳號資訊",
     "es": "Información de la cuenta",
@@ -6971,7 +6971,7 @@
     "zh": "帮助",
     "zh-Hant": "說明"
   },
-  "Hide API key": {
+  "Hide API Key": {
     "zh": "隐藏 API 密钥",
     "zh-Hant": "隱藏 API 金鑰",
     "de": "API-Schlüssel ausblenden",
@@ -12949,7 +12949,7 @@
     "ar": "جملة قصيرة",
     "vi": "Một câu ngắn"
   },
-  "Show API key": {
+  "Show API Key": {
     "zh": "显示 API 密钥",
     "zh-Hant": "顯示 API 金鑰",
     "de": "API-Schlüssel anzeigen",
@@ -12991,7 +12991,7 @@
     "ar": "عرض روابط الوثائق",
     "vi": "Hiển thị liên kết tài liệu hướng dẫn"
   },
-  "Show Provider name": {
+  "Show Provider Name": {
     "zh": "显示提供商名称",
     "zh-Hant": "顯示服務商名稱",
     "es": "Mostrar nombre del proveedor",
@@ -13117,7 +13117,7 @@
     "ar": "عرض الوكلاء الفرعيين بشكل منفصل أو في كبسولة واحدة",
     "vi": "Hiển thị tác nhân con riêng lẻ hoặc trong một viên nang"
   },
-  "Sign in": {
+  "Sign In": {
     "zh": "登录",
     "zh-Hant": "登入",
     "es": "Iniciar sesión",
@@ -13145,7 +13145,7 @@
     "ar": "سجّل الدخول بحسابك في المتصفح. لا حاجة إلى مفتاح API.",
     "vi": "Đăng nhập bằng tài khoản của bạn trong trình duyệt. Không cần khóa API."
   },
-  "Sign out": {
+  "Sign Out": {
     "zh": "退出登录",
     "zh-Hant": "登出",
     "es": "Cerrar sesión",

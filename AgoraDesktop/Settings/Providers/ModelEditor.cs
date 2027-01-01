@@ -216,7 +216,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
 
     private static ToggleButton ProviderNameSwitch(Func<bool> read, Action toggle)
     {
-        string title = UiText.Get("Show Provider name");
+        string title = UiText.Get("Show Provider Name");
         var summary = new TextBlock { Text = UiText.Get("Append the Provider name to the model name."),
             FontSize = 12, LineHeight = 16, TextWrapping = TextWrapping.Wrap };
         summary.Bind(TextBlock.ForegroundProperty, summary.GetResourceObservable("Muted"));

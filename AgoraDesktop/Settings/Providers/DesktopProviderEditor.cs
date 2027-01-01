@@ -244,13 +244,13 @@ internal sealed class DesktopProviderEditor : IProviderEditor
         var toggle = new MaterialButton { Content = eye, Width = 40, Height = 40, Classes = { "icon" },
             VerticalAlignment = VerticalAlignment.Center };
         bool visible = false;
-        AutomationProperties.SetName(toggle, UiText.Get("Show API key"));
+        AutomationProperties.SetName(toggle, UiText.Get("Show API Key"));
         toggle.Click += (_, _) =>
         {
             visible = !visible;
             keyBox.PasswordChar = visible ? '\0' : '\u2022';
             eye.Data = StreamGeometry.Parse(visible ? SecretEyeOffIcon : SecretEyeIcon);
-            AutomationProperties.SetName(toggle, visible ? UiText.Get("Hide API key") : UiText.Get("Show API key"));
+            AutomationProperties.SetName(toggle, visible ? UiText.Get("Hide API Key") : UiText.Get("Show API Key"));
         };
         var keyGrid = new Grid { MinHeight = 56, ColumnDefinitions = new ColumnDefinitions("*,46") };
         keyBox.MinHeight = 0;

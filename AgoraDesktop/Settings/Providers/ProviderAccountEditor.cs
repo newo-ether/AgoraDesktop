@@ -134,12 +134,12 @@ internal sealed class ProviderAccountEditor : IProviderEditor
         else if (state.SignedIn)
         {
             var icon = new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Logout), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign out"), icon, () => sync.Accounts.StartAccountSignOut(ProviderName));
+            trailing = BuildAccountActionButton("ProviderAccountSignOut", UiText.Get("Sign Out"), icon, () => sync.Accounts.StartAccountSignOut(ProviderName));
         }
         else
         {
             var icon = new MaterialIcon { Width = 18, Height = 18, Data = StreamGeometry.Parse(RoundedIcons.Login), VerticalAlignment = VerticalAlignment.Center };
-            trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign in"), icon, () => sync.Accounts.StartAccountSignIn(ProviderName));
+            trailing = BuildAccountActionButton("ProviderAccountSignIn", UiText.Get("Sign In"), icon, () => sync.Accounts.StartAccountSignIn(ProviderName));
         }
         accountTrailing!.Content = trailing;
 
@@ -282,7 +282,7 @@ internal sealed class ProviderAccountEditor : IProviderEditor
             row.Bind(Border.BackgroundProperty, row.GetResourceObservable("Tonal1"));
             detailRows.Add(row);
         }
-        accountInfo = DesktopSettingsPage.Group("Account info", [.. detailRows]);
+        accountInfo = DesktopSettingsPage.Group("Account Info", [.. detailRows]);
         accountInfo.IsVisible = false;
         accountHost.Children.Add(accountInfo);
     }
