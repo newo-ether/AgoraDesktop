@@ -337,10 +337,10 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
             exchange.RecordExport(root, tree, reason);
             return tree;
         }
+        var proofs = store.SyncProofs;
         var protocol = new PeerProtocol(identity, tls, token, staging, exchange.Report,
             Export, root => store.CanSyncRoot(pair, root) && store.CanReceiveFull(pair, root), inventory,
-            root => store.SyncConversationId(pair, root) is { } id && store.ReadGeneratingConversations().Contains(id),
-            new ReopenProof(store.SyncProofs, pair));
+            root => proofs.GenerationActive(pair, root) == true, new ReopenProof(proofs, pair));
         var transcript = await protocol.AuthenticateSession(Libraries != null, Libraries?.Upgraded(pair) == true);
         if (transcript != null) Libraries!.Negotiated(pair);
         bool metadata = await ExchangeLifecycle(protocol, pair, inventory, token);
@@ -365,21 +365,9 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
             token.ThrowIfCancellationRequested();
             grants.Refresh(pair);
             outgoing = exchange.Pending();
-            if (outgoing.Length > 0)
-            {
-                var stamps = store.ReadConversations().ToDictionary(c => c.Id, c => c.DataChangedAt);
-                var candidates = outgoing.ToHashSet();
-                foreach (var (id, grant) in grants.Active)
-                    if (candidates.Contains(grant.Root)) grant.ExportedAt = stamps.GetValueOrDefault(id);
-            }
         }
         bool sent = await protocol.SendChats(outgoing, Export, Allowed,
-            root =>
-            {
-                var id = store.SyncConversationId(pair, root);
-                if (id is null || store.ReadGeneratingConversations().Contains(id)) return "Some chats pending";
-                return "Sync blocked";
-            });
+            root => proofs.GenerationActive(pair, root) == false ? "Sync blocked" : "Some chats pending");
         if (transcript != null) await new LibraryExchange(identity, tls, Libraries!, transcript, token).Exchange();
         if (Answers != null && tls.NegotiatedApplicationProtocol == new System.Net.Security.SslApplicationProtocol("agora-peer/1+media"))
             await protocol.ExchangeAnswers(Answers);

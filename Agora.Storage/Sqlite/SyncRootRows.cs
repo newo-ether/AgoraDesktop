@@ -41,6 +41,14 @@ internal static class SyncRootRows
         return entry;
     }
 
+    internal static string? AuthorizedOwner(SqliteTransaction tx, string pair, string root)
+    {
+        if (!CanSyncRoot(tx, pair, root)) return null;
+        using var cmd = Command(tx, "SELECT conversation_id FROM sync_roots WHERE root=$root AND pair=$pair",
+            ("$root", root), ("$pair", pair));
+        return cmd.ExecuteScalar() as string;
+    }
+
     internal static bool CanSyncRoot(SqliteTransaction tx, string pair, string root) =>
         ScalarLong(tx, """
             SELECT count(*) FROM sync_roots LEFT JOIN sync_states USING(root)

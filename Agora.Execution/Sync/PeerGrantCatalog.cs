@@ -12,7 +12,6 @@ internal sealed class PeerGrantCatalog(ISharedChatCatalog store, AnswerTransfers
         public string State = "Some chats pending";
         public long Version;
         public long Confirmed;
-        public long? ExportedAt;
         private static long nextRevision;
         public long Revision { get; private set; } = Interlocked.Increment(ref nextRevision);
         public bool Paused
@@ -34,7 +33,6 @@ internal sealed class PeerGrantCatalog(ISharedChatCatalog store, AnswerTransfers
             Version++;
             State = "Some chats pending";
             Confirmed = 0;
-            ExportedAt = null;
             Failure = null;
             Files = null;
             Bytes = null;

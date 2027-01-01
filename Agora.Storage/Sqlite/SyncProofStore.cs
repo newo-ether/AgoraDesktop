@@ -39,15 +39,26 @@ public sealed class SyncProofStore
         }
     }
 
-    private T InTransaction<T>(Func<SqliteTransaction, T> work)
+    private T InTransaction<T>(Func<SqliteTransaction, T> work, bool deferred = false)
     {
         lock (writer.Gate)
         {
-            using var tx = writer.Connection.BeginTransaction();
+            using var tx = writer.Connection.BeginTransaction(deferred: deferred);
             var result = work(tx);
             tx.Commit();
             return result;
         }
+    }
+
+    // Null means there is no authorized local owner. A first incoming offer can
+    // still be eligible, so the protocol checks receive permission independently.
+    public bool? GenerationActive(string pair, string root)
+    {
+        SyncHistoryPolicy.CheckSyncId(pair);
+        SyncHistoryPolicy.CheckSyncId(root);
+        return InTransaction<bool?>(tx =>
+            SyncRootRows.AuthorizedOwner(tx, pair, root) is { } id
+                ? ConversationRows.HasLiveRun(tx, id) : null, deferred: true);
     }
 
     public string? Read(string pair, string root) => InTransaction(tx =>
@@ -55,7 +66,7 @@ public sealed class SyncProofStore
         using var command = Command(tx, "SELECT headers FROM sync_proofs WHERE root=$r AND pair=$p",
             ("$r", root), ("$p", pair));
         return command.ExecuteScalar() as string;
-    });
+    }, deferred: true);
 
     public string Arm(string pair, string root) => InTransaction(tx =>
     {

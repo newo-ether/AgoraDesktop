@@ -102,7 +102,19 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
         foreach (var key in (inventory ?? new PeerInventory()).Page(roots))
         {
             token.ThrowIfCancellationRequested();
-            var prior = allowed(key) && generationActive?.Invoke(key) != true ? proofs?.Read(key) : null;
+            if (!allowed(key))
+            {
+                progress?.Invoke(key, unavailable(key));
+                complete = false;
+                continue;
+            }
+            if (generationActive?.Invoke(key) == true)
+            {
+                progress?.Invoke(key, "Generation active");
+                complete = false;
+                continue;
+            }
+            var prior = proofs?.Read(key);
             object?[]? requestedHeaders = null;
             if (prior != null)
             {
@@ -223,16 +235,16 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
                 complete = false;
                 continue;
             }
+            // A remembered edit can predate a newly started Run. Defer before ACK or WANT.
+            if (generationActive?.Invoke(key) == true)
+            {
+                await Send(9, 1, id);
+                progress?.Invoke(key, "Generation active");
+                complete = false;
+                continue;
+            }
             if (!applied.TryGetValue(key, out var previous) || previous != Hex(id) || !stillShared(key))
             {
-                // Defer before WANT to avoid fetching a tree and files that cannot yet be applied.
-                if (generationActive?.Invoke(key) == true)
-                {
-                    await Send(9, 1, id);
-                    progress?.Invoke(key, "Generation active");
-                    complete = false;
-                    continue;
-                }
                 var proof = proofs?.Read(key);
                 if (proof != null && proof[128..] == Hex(scopeId) + Hex(id) && stillShared(key))
                 {

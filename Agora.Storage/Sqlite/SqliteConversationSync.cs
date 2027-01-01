@@ -60,10 +60,7 @@ internal sealed class SyncSharing(
         lock (session.Gate)
         {
             using var tx = session.Connection.BeginTransaction(deferred: true);
-            if (!CanSyncRoot(tx, pair, root)) return null;
-            using var cmd = Command(tx, "SELECT conversation_id FROM sync_roots WHERE root=$root AND pair=$pair",
-                ("$root", root), ("$pair", pair));
-            return cmd.ExecuteScalar() as string;
+            return AuthorizedOwner(tx, pair, root);
         }
     }
 
@@ -241,10 +238,7 @@ internal sealed class SyncSharing(
             lock (session.Gate)
             {
                 using var tx = session.Connection.BeginTransaction();
-                if (!CanSyncRoot(tx, pair, root)) return null;
-                using var cmd = Command(tx, "SELECT conversation_id FROM sync_roots WHERE root=$root AND pair=$pair",
-                    ("$root", root), ("$pair", pair));
-                if (cmd.ExecuteScalar() is not string id) return null;
+                if (AuthorizedOwner(tx, pair, root) is not { } id) return null;
                 var chat = capture.CaptureSync(tx, root, id, media);
                 tx.Commit();
                 return chat;

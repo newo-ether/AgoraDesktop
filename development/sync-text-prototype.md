@@ -326,6 +326,15 @@ generation state, and verifies fresh signed receipts per root. A hit sends
 the two ordinary inventory headers. No message rows, Run index or manifest
 body are needed on either side when both peers recognize those headers.
 
+Each Desktop generation check must address just the granted owner. Resolve
+the pair and root and test the owner's live slot in the same read transaction.
+Do this afresh before using a proof or acknowledging a repeated incoming edit,
+and when explaining an unavailable export. Skip busy roots before sending
+an offer or projecting the conversation. Continue the page for other roots.
+Never materialize a global set of running owners once per root.
+A missing owner can still receive a first offer
+under the existing independent authorization checks.
+
 A proof binds one roster and root to both signed scope and edit identifiers.
 The v1 checksum covers this identity and the four identifiers. Change its
 version when projection semantics change. Only full, file-free conversations

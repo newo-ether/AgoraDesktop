@@ -117,6 +117,9 @@ to check browser rendering independently of transport and server construction.
   [Cold reopen](development/sync-text-prototype.md#unchanged-conversations-after-process-restart)
   uses SQLite 11 transaction triggers to invalidate per-family inventory proofs.
   Execution checks current grants and verifies receipts on every exchange.
+  Storage resolves the granted owner and probes its live Run slot in one read
+  transaction per check. Only signed inventory headers survive a restart as
+  proofs. Never cache a generation decision for the page.
 - Run [baseline checks](development/verify-baseline.ps1) following the
   [engineering checks](development/README.md#engineering-checks). Apply the
   [parity matrix](development/cross-client-parity.md) and record both
