@@ -435,6 +435,16 @@ internal sealed class ProviderOutputAccumulator(Func<string, bool, string>? text
 
     public JsonObjectPayload PassSnapshot() => Snapshot(includePrior: false);
 
+    internal JsonObjectPayload InstructionFailure(string message)
+    {
+        const string code = "instruction_storage";
+        var result = JsonNode.Parse(Snapshot().Json)!.AsObject();
+        result["errorCode"] = code;
+        result["statusDetail"] = message;
+        result["segments"]!.AsArray().Add(new JsonObject { ["type"] = "error", ["content"] = message, ["errorCode"] = code });
+        return new JsonObjectPayload(result.ToJsonString());
+    }
+
     private static JsonObject ErrorSegment(ProviderFailure failure) => new()
     {
         ["type"] = "error", ["content"] = failure.Message,

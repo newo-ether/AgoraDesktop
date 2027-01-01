@@ -64,6 +64,15 @@ public sealed class OpenAiChatGeneration(SqliteConversationStore store, OpenAiCh
             {
                 OpenAiChatRequest initial;
                 try { initial = await Compile(context.CancellationToken).ConfigureAwait(false); }
+                catch (InstructionStorageException)
+                {
+                    var failed = await context.DispatchAsync(new ConversationCommand.ProviderPassCompleted(effect, ProviderPassResult.Failed)).ConfigureAwait(false);
+                    RequireEffect<RunEffect.ProviderPassAccepted>(failed, context);
+                    var local = new ProviderOutputAccumulator(priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs)
+                        { PriorSegments = committedSegments, Transcriptions = imagePass.PassTranscription?.Segments };
+                    return new ExecutionOutcome(RunStatus.Failed, RunEndReason.ProviderError,
+                        local.InstructionFailure(ToolStrings.Get(configuration.ErrorLanguage, "generation_error_instruction_storage")));
+                }
                 catch (Exception error) when (error is TranscriptionException or CompactCapacityException or IOException)
                 {
                     output = new ProviderOutputAccumulator(priorUsage: completedUsage, priorThoughtTimeMs: priorThoughtTimeMs)

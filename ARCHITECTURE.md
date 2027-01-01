@@ -129,6 +129,10 @@ to check browser rendering independently of transport and server construction.
 
 ## Window and runtime ownership
 
+PromptLibrary sets the Linux instruction store boundary at the application
+data directory. InstructionFileStore guards that directory and its descendants
+on each access. See [Linux instruction directories](development/linux-desktop.md#instruction-directories).
+
 [Runtime services](development/runtime-ownership.md) own chat, shell, prompt,
 automation and voice policy. DesktopRuntime composes them and retains its
 compatibility API. [Window collaborators](development/voice-drawer-lifetimes.md)

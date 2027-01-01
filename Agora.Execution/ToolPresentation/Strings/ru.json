@@ -1,4 +1,5 @@
 {
+  "generation_error_instruction_storage": "Не удалось прочитать локальные инструкции. Проверьте ссылки и права доступа в папках памяти и навыков.",
   "remote_card_error_disabled": "Удалённые инструменты отключены",
   "remote_card_error_result_too_large": "Слишком большой результат удалённого запроса",
   "remote_card_status_pending": "Операция ожидает обработки",

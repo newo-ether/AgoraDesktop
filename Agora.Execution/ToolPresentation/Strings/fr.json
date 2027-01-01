@@ -1,4 +1,5 @@
 {
+  "generation_error_instruction_storage": "Impossible de lire les instructions locales. Vérifiez les liens et les autorisations des dossiers de mémoire et de compétences.",
   "remote_card_error_disabled": "Outils à distance désactivés",
   "remote_card_error_result_too_large": "Résultat distant trop volumineux",
   "remote_card_status_pending": "Opération en attente",

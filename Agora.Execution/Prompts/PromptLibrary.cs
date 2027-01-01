@@ -2,6 +2,8 @@ using Agora.Storage;
 
 namespace Agora.Execution;
 
+internal sealed class InstructionStorageException(Exception error) : IOException("Instruction storage unavailable.", error);
+
 // Keep synchronized libraries and the live voice overlay scoped to this process.
 internal sealed class PromptLibrary
 {
@@ -15,9 +17,10 @@ internal sealed class PromptLibrary
     internal PromptLibrary(string root, Func<string, bool, bool> readSwitch)
     {
         ReadSwitch = readSwitch;
-        Memories = new(Path.Combine(root, "memories", "memory_db"), "memory_meta.json");
-        ActiveMemory = new(Path.Combine(root, "memories"), "active_meta.json");
-        Skills = new(Path.Combine(root, "skills", "skill_db"), "skill_meta.json");
+        string? boundary = OperatingSystem.IsLinux() ? root : null;
+        Memories = new(Path.Combine(root, "memories", "memory_db"), "memory_meta.json", boundary);
+        ActiveMemory = new(Path.Combine(root, "memories"), "active_meta.json", boundary);
+        Skills = new(Path.Combine(root, "skills", "skill_db"), "skill_meta.json", boundary);
     }
 
     public bool SkillReadEnabled => ReadSwitch("accessSkills", false);
@@ -41,6 +44,15 @@ internal sealed class PromptLibrary
     }
 
     internal IReadOnlyDictionary<string, string> BuildPromptValues(string? conversationId, string model, IEnumerable<string> referencedVariables, ChatControls controls)
+    {
+        try { return ReadPromptValues(conversationId, model, referencedVariables, controls); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new InstructionStorageException(error);
+        }
+    }
+
+    private IReadOnlyDictionary<string, string> ReadPromptValues(string? conversationId, string model, IEnumerable<string> referencedVariables, ChatControls controls)
     {
         var variables = referencedVariables.ToHashSet(StringComparer.Ordinal);
         string active = "";

@@ -1,5 +1,15 @@
 # Desktop platforms and Linux packaging
 
+## Instruction Directories
+
+On Linux the selected app data directory is the first protected directory.
+Its parent path may contain system aliases such as Fedora Atomic's
+`/home` pointing to `/var/home`. Check the data directory itself, each store
+directory, Markdown entries and metadata for links on every access. Preserve
+the Windows reparse-point policy. A blocked instruction read fails the pass
+locally with `instruction_storage` before contacting the provider. Exercise
+the first request and the saved memory case with `InstructionLinkTests`.
+
 ## Choose an installation
 
 Use one installation method per account. Close the program with **Quit** before upgrading. On a desktop without a tray host, launch it again to show the existing window.

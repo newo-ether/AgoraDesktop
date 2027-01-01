@@ -1,4 +1,5 @@
 {
+  "generation_error_instruction_storage": "تعذّرت قراءة التعليمات المحلية. تحقّق من الروابط وأذونات الوصول في مجلدات الذاكرة والمهارات.",
   "remote_card_error_disabled": "الأدوات البعيدة معطّلة",
   "remote_card_error_result_too_large": "النتيجة البعيدة كبيرة جدًا",
   "remote_card_status_pending": "العملية قيد الانتظار",

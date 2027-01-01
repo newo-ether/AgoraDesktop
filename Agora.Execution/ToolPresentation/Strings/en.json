@@ -1,4 +1,5 @@
 {
+  "generation_error_instruction_storage": "Could not read local instructions. Check the memory and skills folders for links or missing permissions.",
   "remote_card_error_disabled": "Remote tools disabled",
   "remote_card_error_result_too_large": "Remote result too large",
   "remote_card_status_pending": "Operation pending",

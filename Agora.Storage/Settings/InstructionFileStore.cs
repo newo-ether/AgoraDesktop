@@ -10,6 +10,7 @@ public sealed record SavedInstructionFile(string Name, string Description);
 public sealed class InstructionFileStore
 {
     private readonly string root;
+    private readonly string[] protectedDirectories;
     private readonly string metadata;
     private readonly object gate = new();
     public volatile HashSet<string> BlockedNames = new(StringComparer.OrdinalIgnoreCase);
@@ -22,10 +23,22 @@ public sealed class InstructionFileStore
     public T WithSnapshot<T>(Func<T> action) { lock (gate) return action(); }
     public long ModifiedTicks(string name) { lock (gate) return File.GetLastWriteTimeUtc(FilePath(name)).Ticks; }
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    public InstructionFileStore(string directory, string metadataName)
+    public InstructionFileStore(string directory, string metadataName) : this(directory, metadataName, null) { }
+
+    public InstructionFileStore(string directory, string metadataName, string? dataRoot)
     {
         if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("Instruction store root must be absolute.");
-        root = Path.GetFullPath(directory);
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        if (dataRoot != null && !Path.IsPathFullyQualified(dataRoot)) throw new ArgumentException("Data root must be absolute.");
+        var boundary = dataRoot is null ? Path.GetPathRoot(root)! : Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataRoot));
+        var chain = new Stack<string>();
+        for (var node = new DirectoryInfo(root); node != null; node = node.Parent)
+        {
+            chain.Push(node.FullName);
+            if (HostFileSystem.Comparer.Equals(node.FullName, boundary)) break;
+        }
+        if (!HostFileSystem.Comparer.Equals(chain.Peek(), boundary)) throw new ArgumentException("Instruction store is outside the data directory.");
+        protectedDirectories = chain.ToArray();
         metadata = Path.Combine(root, metadataName);
         if (Path.GetDirectoryName(metadata) != root) throw new ArgumentException("Metadata must belong to its store.");
     }
@@ -34,8 +47,8 @@ public sealed class InstructionFileStore
     {
         lock (gate)
         {
-            if (!Directory.Exists(root)) return [];
             CheckRoot();
+            if (!Directory.Exists(root)) return [];
             var descriptions = Descriptions();
             return Directory.EnumerateFiles(root, "*.md").Select(Path.GetFileName).Select(name =>
             {
@@ -194,8 +207,8 @@ public sealed class InstructionFileStore
 
     private Dictionary<string, string> Descriptions()
     {
-        if (!File.Exists(metadata)) return new(StringComparer.OrdinalIgnoreCase);
         CheckFile(metadata);
+        if (!File.Exists(metadata)) return new(StringComparer.OrdinalIgnoreCase);
         try { return new(JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(metadata, Utf8)) ?? [], StringComparer.OrdinalIgnoreCase); }
         catch (JsonException) { return new(StringComparer.OrdinalIgnoreCase); }
     }
@@ -239,13 +252,20 @@ public sealed class InstructionFileStore
     }
     private void CheckRoot()
     {
-        for (var directory = new DirectoryInfo(root); directory is not null; directory = directory.Parent)
-            if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Instruction stores cannot traverse links.");
+        // The OS owns the prefix above the supplied data directory (e.g. /home
+        // on Fedora Atomic). Neither the data directory nor a store may be a link.
+        foreach (string directory in protectedDirectories)
+            if (IsLink(new DirectoryInfo(directory))) throw new IOException("Instruction stores cannot traverse links.");
     }
+    private static bool IsLink(FileSystemInfo entry)
+    {
+        var flags = entry.Attributes;
+        return flags != (FileAttributes)(-1) && flags.HasFlag(FileAttributes.ReparsePoint);
+    }
+
     private static void CheckFile(string path)
     {
-        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        if (IsLink(new FileInfo(path)))
             throw new IOException("Instruction files cannot be links.");
     }
     private void AtomicWrite(string path, string content, bool overwrite = true)

@@ -1,4 +1,5 @@
 {
+  "generation_error_instruction_storage": "Không thể đọc hướng dẫn cục bộ. Hãy kiểm tra các liên kết và quyền truy cập trong thư mục bộ nhớ và kỹ năng.",
   "remote_card_error_disabled": "Đã tắt công cụ từ xa",
   "remote_card_error_result_too_large": "Kết quả từ xa quá lớn",
   "remote_card_status_pending": "Thao tác đang chờ",
