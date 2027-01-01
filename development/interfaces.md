@@ -160,3 +160,5 @@ Bind at the window constructor and [feature editors](desktop-consumers.md).
 Use [browser and remote integration rules](remote-consumers.md) for connections,
 draft uploads and grants. Review the [architecture gate](architecture-enforcement.md)
 when a consumer gains access, even if no public signature changes.
+
+All UI changes must pass the [English capitalization rules by role](operations.md#english-capitalization-by-ui-role) and the full localization gate before commit.

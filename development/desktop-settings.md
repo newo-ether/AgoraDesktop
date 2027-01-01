@@ -144,3 +144,5 @@ Runtime coverage includes `ScopedPreferenceTests`, `SettingsCredentialTests`,
 `DesktopBackupTests`. Use controlled handlers and synthetic credentials. Verify a
 rejected route by checking that the handler receives no request, then exercise
 a valid selection with the same fixture.
+
+See [English capitalization by UI role](operations.md#english-capitalization-by-ui-role) for the mandatory distinction between names, commands, fields and summaries.
