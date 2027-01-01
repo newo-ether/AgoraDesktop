@@ -14,11 +14,11 @@ internal sealed class ProviderAccounts(Func<bool> stopping, Action refresh)
 
     public event Action<string, OAuthAccountState>? AccountStateChanged;
 
-    internal void Initialize(string root, IRecordProtection protection, HttpClient http, TimeProvider? clock)
+    internal void Initialize(string root, IRecordProtection protection, HttpClient http, TimeProvider? clock, Func<string> language)
     {
         string appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "1.0.0";
-        chatGptAccount = new ChatGptAccount(new ProtectedOAuthCredentialStore(root, "chatgpt", protection), http, clock);
-        deepSeekAccount = new DeepSeekAccount(new ProtectedOAuthCredentialStore(root, "deepseek", protection), http, appVersion);
+        chatGptAccount = new ChatGptAccount(new ProtectedOAuthCredentialStore(root, "chatgpt", protection), http, clock) { DisplayLanguage = language };
+        deepSeekAccount = new DeepSeekAccount(new ProtectedOAuthCredentialStore(root, "deepseek", protection), http, appVersion) { DisplayLanguage = language };
         openCodeAccount = new OpenCodeAccount(new ProtectedOAuthCredentialStore(root, "opencode", protection), http, clock);
         AttachAccountEvents(chatGptAccount);
         AttachAccountEvents(deepSeekAccount);

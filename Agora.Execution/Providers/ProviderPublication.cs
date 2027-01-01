@@ -31,6 +31,7 @@ internal sealed class ProviderPublication
     }
 
     internal JsonObject ReadRoot() => JsonNode.Parse(Settings.Read().Json)!.AsObject();
+    internal string ReadLanguage() => ToolStrings.Language(ReadRoot()["appLanguage"]?.ToString());
     internal ProviderRevision Revision(string name) => revisions.GetValueOrDefault(name);
 
     public OpenAiChatConfiguration? ActiveConfiguration

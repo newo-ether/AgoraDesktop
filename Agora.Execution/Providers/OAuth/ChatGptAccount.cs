@@ -74,6 +74,7 @@ public sealed class ChatGptAccount : IAccountSession
         PropertyNameCaseInsensitive = true
     };
 
+    internal Func<string> DisplayLanguage { private get; init; } = () => ToolStrings.Language(null);
     private readonly IOAuthCredentialStore store;
     private readonly HttpClient http;
     private readonly TimeProvider clock;
@@ -295,7 +296,7 @@ public sealed class ChatGptAccount : IAccountSession
                     try
                     {
                         var credential = await HandleCallbackAsync(previous, current, parameters, redirectUri, linked.Token).ConfigureAwait(false);
-                        return ((credential, null), new CallbackReply.Page("Signed in", "You can return to Agora now."));
+                        return ((credential, null), AccountPresentation.Page(DisplayLanguage()));
                     }
                     catch (InvalidGrantException invalidGrant) when (restarts < MaxRestarts)
                     {
@@ -307,7 +308,7 @@ public sealed class ChatGptAccount : IAccountSession
                     catch (Exception error)
                     {
                         string message = string.IsNullOrWhiteSpace(error.Message) ? "Unknown error" : error.Message;
-                        return ((null, error), new CallbackReply.Page("Sign-in failed", message));
+                        return ((null, error), AccountPresentation.Page(DisplayLanguage(), message));
                     }
                 }, linked.Token).ConfigureAwait(false);
             }

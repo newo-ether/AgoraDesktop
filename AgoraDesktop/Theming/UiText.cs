@@ -43,6 +43,9 @@ internal static class UiText
         language = ToolStrings.Language(Selection);
     }
 
+    internal static string ProviderLabel(string name, bool builtIn = true) =>
+        builtIn ? DesktopModelNames.AccountLabel(name, language) : name;
+
     internal static string ProviderSummary(ProviderAvailability status) => status.State switch
     {
         ProviderState.SignedIn => status.Detail ?? Get("Signed in"),

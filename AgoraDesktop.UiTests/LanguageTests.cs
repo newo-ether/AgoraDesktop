@@ -36,6 +36,11 @@ internal sealed class LanguageTests(MainWindow testWindow, FakeProvider testProv
             foreach (var (code, _) in UiText.Languages.Where(option => option.Code != "system"))
             {
                 UiText.InitializeLanguage(code);
+                var account = UiText.ProviderLabel("ChatGPT Account");
+                var toggle = UiText.Get("Show Provider name");
+                Check(UiText.ProviderLabel("ChatGPT Account", false) == "ChatGPT Account", "Custom label retained");
+                if (code == "zh") Check(account == "ChatGPT 账号" && toggle == "显示提供商名称", "Chinese model labels");
+                if (code != "en") Check(account != "ChatGPT Account" && toggle != "Show Provider name", $"Model labels in {code}");
                 Check(UiText.ProviderSummary(new(ProviderState.SignedIn, "Settings")) == "Settings" &&
                     UiText.ProviderSummary(new(ProviderState.Address, "Settings")) == "Settings",
                     $"Provider values matching a translation key stay literal in {code}");

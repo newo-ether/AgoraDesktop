@@ -105,6 +105,36 @@ public sealed class DesktopModelNamesTests
     }
 
     [Fact]
+    public void ProviderLabelsFollowLanguageWithoutChangingIdentityOrUserNames()
+    {
+        const string key = "ChatGPT Account";
+        Assert.Equal(key, ChatGptAccount.ProviderDisplayName);
+        var model = new DesktopModelReference(key, "gpt-test");
+        var provider = new DesktopProviderInfo(key, ProviderProtocol.OpenAiChat, "", true, []);
+        var settings = new JsonObject
+        {
+            ["modelAliases"] = new JsonObject { [model.Prefixed] = key },
+            ["modelProviderNames"] = new JsonObject { [model.Prefixed] = true }
+        };
+        foreach (var (language, expected) in new[] { ("en", key), ("zh", "ChatGPT 账号"),
+            ("zh-Hant", "ChatGPT 帳號"), ("de", "ChatGPT-Konto"), ("es", "Cuenta de ChatGPT"), ("en", key) })
+        {
+            settings["appLanguage"] = language;
+            var names = new DesktopModelNames(settings, [provider]);
+            Assert.Equal(expected, names.ProviderName(key));
+            Assert.True(names.Matches(model, expected));
+            Assert.Equal($"ChatGPT Account ({expected})", names.Label(model.Prefixed));
+            Assert.Equal(key, names.RawAlias(model));
+            Assert.Equal(names.Label(model), new DesktopModelNames(settings, []).Label(model.Prefixed));
+            Assert.Equal(key, new DesktopModelNames(settings, [provider with { BuiltIn = false }]).ProviderName(key));
+        }
+        Assert.Equal("ChatGPT Account:gpt-test", model.Prefixed);
+        Assert.Equal("DeepSeek · 登录失败 (HTTP 400)", AccountPresentation.Error("zh", "DeepSeek sign-in failed (HTTP 400)"));
+        Assert.Equal("登录超时", AccountPresentation.Page("zh", "Sign-in timed out").Message);
+        Assert.Equal("Settings", AccountPresentation.Error("zh", "Settings"));
+    }
+
+    [Fact]
     public void ProviderIdsAreResolvedForDisplayOnly()
     {
         const string id = "custom-provider-23c4f231-5ea4-47c7-b09d-621c2a3c6420";

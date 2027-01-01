@@ -39,6 +39,7 @@ public sealed class DeepSeekAccount : IAccountSession
         PropertyNameCaseInsensitive = true
     };
 
+    internal Func<string> DisplayLanguage { private get; init; } = () => ToolStrings.Language(null);
     private readonly IOAuthCredentialStore store;
     private readonly HttpClient http;
     private readonly string appVersion;
@@ -274,7 +275,7 @@ public sealed class DeepSeekAccount : IAccountSession
                 catch (Exception error)
                 {
                     string message = string.IsNullOrWhiteSpace(error.Message) ? "Unknown error" : error.Message;
-                    return ((null, error), new CallbackReply.Page("Sign-in failed", message));
+                    return ((null, error), AccountPresentation.Page(DisplayLanguage(), message));
                 }
             }, linked.Token).ConfigureAwait(false);
 

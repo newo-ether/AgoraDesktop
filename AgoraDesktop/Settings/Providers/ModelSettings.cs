@@ -73,7 +73,7 @@ internal sealed class ModelSettings
             var chosen = enabled.FirstOrDefault(reference => reference == view.Active);
             defaultRows.Add(DesktopSettingsPage.Row("SettingsModelDefault",
                 chosen is null ? UiText.Get("Select Default Model") : names.Alias(chosen),
-                chosen?.Provider ?? "", chosen is null ? RoundedIcons.Layers : ProviderIcons.For(chosen.Provider),
+                chosen is null ? "" : names.ProviderName(chosen.Provider), chosen is null ? RoundedIcons.Layers : ProviderIcons.For(chosen.Provider),
                 () =>
                 {
                     if (origin == _page && defaultRows[0].IsLoaded) _ = OpenDefaultModelPickerAsync(view);
@@ -215,7 +215,7 @@ internal sealed class ModelSettings
         var arrow = new MaterialIcon { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
         arrow.Bind(MaterialIcon.ForegroundProperty, arrow.GetResourceObservable("Muted"));
         DesktopModelGroup group = null!;
-        var header = DesktopSettingsPage.Row("SettingsModelGroup" + SafeName(key), provider.Name, Status(),
+        var header = DesktopSettingsPage.Row("SettingsModelGroup" + SafeName(key), UiText.ProviderLabel(provider.Name, provider.BuiltIn), Status(),
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () =>
             {
                 if (frame != rendering) return;
@@ -259,13 +259,13 @@ internal sealed class ModelSettings
             if (namePrefix == "Custom") _ = _editor.OpenCustomModelDialogAsync(origin, view, reference);
             else _ = _editor.OpenRenameModelDialogAsync(origin, view, provider, model); };
         var check = new MaterialCheckBox(compact: false, reduced: host.ReducedMotion) { Classes = { "modelCheck" }, Width = 48, Height = 48, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
-        Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(on ? "Disable %1$s" : "Enable %1$s", provider.Name + " " + model));
+        Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(on ? "Disable %1$s" : "Enable %1$s", view.Names.ProviderName(provider.Name) + " " + model));
         bool restoring = false;
         long revision = 0;
         void Present(bool selected)
         {
             if (selected) enabledKeys.Add(reference.Prefixed); else enabledKeys.Remove(reference.Prefixed);
-            Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(selected ? "Disable %1$s" : "Enable %1$s", provider.Name + " " + model));
+            Avalonia.Automation.AutomationProperties.SetName(check, UiText.Format(selected ? "Disable %1$s" : "Enable %1$s", view.Names.ProviderName(provider.Name) + " " + model));
             changed();
         }
         check.IsCheckedChanged += async (_, _) =>

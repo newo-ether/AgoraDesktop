@@ -41,7 +41,7 @@ internal sealed class ProviderAccountEditor : IProviderEditor
         this.surface = surface;
         this.sync = sync;
         reduced = surface.ReducedMotion;
-        Page = new DesktopSettingsPage(ProviderName, back, () => reduced);
+        Page = new DesktopSettingsPage(UiText.ProviderLabel(ProviderName), back, () => reduced);
         accountHost = new StackPanel { Name = "ProviderEditorAccountHost", Spacing = 24 };
         Page.Body.Children.Add(accountHost);
         accountState = account.State;
@@ -111,7 +111,7 @@ internal sealed class ProviderAccountEditor : IProviderEditor
                 : UiText.Get("Not signed in");
         accountSupporting!.Text = state switch
         {
-            { Error: { } errorText } => UiText.Get(errorText),
+            { Error: { } errorText } => AccountPresentation.Error(UiText.Language, errorText),
             { DeviceCode: { } code } => string.Format(CultureInfo.CurrentCulture, UiText.Get("Enter code {0}"), code),
             { SignedIn: true } => UiText.Get("Signed in"),
             _ when account.ProviderName == OpenCodeAccount.ProviderDisplayName => UiText.Get("Sign in with an OpenCode Go subscription."),

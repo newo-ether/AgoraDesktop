@@ -136,10 +136,10 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
         static string Glyph(DesktopProviderInfo provider) => provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api;
         void Present(DesktopProviderInfo provider)
         {
-            value.Text = provider.Name;
+            value.Text = UiText.ProviderLabel(provider.Name, provider.BuiltIn);
             icon.Data = StreamGeometry.Parse(Glyph(provider));
             icon.Width = icon.Height = provider.BuiltIn ? 20 : 24;
-            AutomationProperties.SetName(button, UiText.Get("Provider") + " " + provider.Name);
+            AutomationProperties.SetName(button, UiText.Detail(UiText.Get("Provider"), value.Text));
         }
         Present(selected);
         button.Click += (_, _) =>
@@ -149,7 +149,7 @@ internal sealed class ModelEditor(IProviderSettingsHost host, ModelEdits edits, 
             field.SetExpanded(true);
             arrow.RenderTransform = new RotateTransform(180);
             var entries = providers.Select(provider => new MaterialMenuItem("CustomModelProvider" + SafeName(provider.Name),
-                provider.Name, Glyph(provider), () => { Present(provider); change(provider); }, IconSize: provider.BuiltIn ? 20 : 24));
+                UiText.ProviderLabel(provider.Name, provider.BuiltIn), Glyph(provider), () => { Present(provider); change(provider); }, IconSize: provider.BuiltIn ? 20 : 24));
             host.ShowMenu(button, entries, onClosed: () =>
             {
                 dialog.CanDismiss = true;

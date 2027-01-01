@@ -147,7 +147,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource, IChatPr
                 projection.ResolveInstructions, (id, config) => BuildTools(id, config, automation: true)));
         automation.Scheduler.Start();
         Backups = new DesktopBackupScheduler(Settings, ExportArchiveAsync, clock);
-        providerState.Accounts.Initialize(Paths.Root, LocalProtection, http, clock);
+        providerState.Accounts.Initialize(Paths.Root, LocalProtection, http, clock, providerState.ReadLanguage);
     }
 
     private ChatToolCatalog CreateToolCatalog(ShellToolSet shell)

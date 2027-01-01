@@ -122,7 +122,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         handle.Margin = new Thickness(-8, 0);
         trailing.Children.Add(handle);
 
-        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), provider.Name, UiText.Get("Loading…"),
+        var row = DesktopSettingsPage.Row("SettingsProvider" + SafeName(provider.Name), UiText.ProviderLabel(provider.Name, provider.BuiltIn), UiText.Get("Loading…"),
             provider.BuiltIn ? ProviderIcons.For(provider.Name) : RoundedIcons.Api, () => OpenProviderEditor(page, provider), trailing,
             compactLabels: false, iconColor: "EmptyIconInk");
         reorder.Attach(provider.Name, row, handle, index => OpenProviderMenu(page, provider, index, count, handle));
@@ -195,14 +195,16 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
             var builtInRows = new List<Control>();
             foreach (var option in catalog.ReadBuiltInProviderOptions())
             {
-                if (query.Length > 0 && !option.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+                var label = UiText.ProviderLabel(option.Name);
+                if (query.Length > 0 && !option.Name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                    !label.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
                 bool added = existing.Contains(option.Name);
                 var summary = added
                     ? UiText.Get("Added")
                     : sync.Accounts.GetAccount(option.Name) is { } account
                         ? account.State.SignedIn ? account.State.Account ?? UiText.Get("Signed in") : UiText.Get("Not signed in")
                         : UiText.Get("Not configured");
-                var row = DesktopSettingsPage.Row("SettingsAddBuiltIn" + SafeName(option.Name), option.Name, summary, ProviderIcons.For(option.Name),
+                var row = DesktopSettingsPage.Row("SettingsAddBuiltIn" + SafeName(option.Name), label, summary, ProviderIcons.For(option.Name),
                     () => OpenProviderEditor(page, builtIn: option), compactLabels: false);
                 if (added)
                 {
@@ -299,7 +301,7 @@ internal sealed class ProviderCatalogSettings(IProviderCatalogEditor catalog, Pr
         bool builtIn = provider.BuiltIn;
         var dialog = new MaterialPageDialog(builtIn ? UiText.Get("Remove Provider?") : UiText.Get("Delete Provider?"), host.ReducedMotion);
         string warning = provider.IsAccountProvider
-            ? UiText.Format("Remove '%1$s'? Its models stop working until you add it again. This cannot be undone.", provider.Name)
+            ? UiText.Format("Remove '%1$s'? Its models stop working until you add it again. This cannot be undone.", UiText.ProviderLabel(provider.Name, provider.BuiltIn))
             : UiText.Format("Remove '%1$s'? Its stored API key is deleted and its models stop working. This cannot be undone.", provider.Name);
         var text = new TextBlock { Text = warning,
             FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };

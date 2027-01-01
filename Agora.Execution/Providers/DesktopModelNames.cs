@@ -8,6 +8,7 @@ namespace Agora.Execution;
 // Never write generated labels into the catalog, request model or alias map.
 public sealed class DesktopModelNames
 {
+    private readonly string language;
     private readonly JsonObject? aliases;
     private readonly JsonObject? visibility;
     private readonly Dictionary<string, string> providerNames = new(StringComparer.Ordinal);
@@ -18,6 +19,8 @@ public sealed class DesktopModelNames
 
     internal DesktopModelNames(JsonObject root, IEnumerable<DesktopProviderInfo> providers, bool detach = false)
     {
+        language = ToolStrings.Language(root["appLanguage"] is JsonValue setting &&
+            setting.TryGetValue<string>(out var code) ? code : null);
         aliases = root["modelAliases"] as JsonObject;
         visibility = root["modelProviderNames"] as JsonObject;
         // A retained settings page needs only these two leaf maps. Do not let
@@ -39,7 +42,16 @@ public sealed class DesktopModelNames
         }
     }
 
-    public string ProviderName(string key) => ProviderId.Replace(providerNames.GetValueOrDefault(key, key), "Custom");
+    // Only the built-in identity selects a template. Never re-translate a custom name or alias.
+    public static string AccountLabel(string name, string language) =>
+        DesktopProviderCatalog.IsAccountProvider(name)
+            ? ToolStrings.Get(language, "provider_account_name", name[..^" Account".Length])
+            : name;
+
+    public string ProviderName(string key) =>
+        DesktopProviderCatalog.IsAccountProvider(key) && providersByName.GetValueOrDefault(key, !providerNames.ContainsKey(key))
+            ? AccountLabel(key, language)
+            : ProviderId.Replace(providerNames.GetValueOrDefault(key, key), "Custom");
 
     // Android replaceCustomProviderIdsForDisplay: visible text, never stored names.
     public string DisplayText(string text) => ReplaceIds(text);
@@ -67,7 +79,8 @@ public sealed class DesktopModelNames
     }
 
     public string Label(string id) => DesktopModelReference.TryParse(id, out var model)
-        && (providersByName.ContainsKey(model.Provider) || providerNames.ContainsKey(model.Provider) || ProviderId.IsMatch(model.Provider))
+        && (providersByName.ContainsKey(model.Provider) || providerNames.ContainsKey(model.Provider) ||
+            DesktopProviderCatalog.IsAccountProvider(model.Provider) || ProviderId.IsMatch(model.Provider))
         ? Label(model) : Infer(ApiName(id));
 
     public bool Matches(DesktopModelReference model, string query)
