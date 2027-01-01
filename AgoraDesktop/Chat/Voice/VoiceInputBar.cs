@@ -196,8 +196,9 @@ internal sealed class VoiceInputBar : IDisposable
     {
         if (_voiceTimer is null || _voiceTimer.MinWidth > 0) return;
         var face = new Typeface(_voiceTimer.FontFamily ?? FontFamily.Default, _voiceTimer.FontStyle, _voiceTimer.FontWeight);
-        var text = new FormattedText("00:00", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, _voiceTimer.FontSize, Brushes.Black);
-        _voiceTimer.MinWidth = Math.Ceiling(text.Width);
+        double Measure(string text) => new FormattedText(text, CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, face, _voiceTimer.FontSize, Brushes.Black).Width;
+        _voiceTimer.MinWidth = Math.Ceiling(4 * "0123456789".Max(digit => Measure(digit.ToString())) + Measure(":"));
     }
 
     public void Present(bool ready, bool available, bool connecting, bool visible)

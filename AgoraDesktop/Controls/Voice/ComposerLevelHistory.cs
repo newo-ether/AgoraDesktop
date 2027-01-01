@@ -10,7 +10,7 @@ namespace AgoraDesktop;
 /// <summary>
 /// Scrolling loudness history drawn inside the composer voice capsule, ported from
 /// ComposerLevelHistory.kt. Bars sit by absolute sample number on the producer's 70 ms clock, so
-/// only frame time moves them; both ends fade out; while transcribing, the scroll freezes under a
+/// only frame time moves them; old bars fade at the left; while transcribing, the scroll freezes under a
 /// soft highlight that sweeps across the bars.
 /// </summary>
 public sealed class ComposerLevelHistory : Control
@@ -22,13 +22,13 @@ public sealed class ComposerLevelHistory : Control
 
     private const double BarWidth = 3;
     private const double Step = 5;
-    private const double HeadLag = 2;
+    private const double HeadLag = 1;
     private const double SweepMilliseconds = 1100;
     private const double SweepStrengthMilliseconds = 240;
     private const double EdgeFade = 16;
 
     // Keep enough history to widen the composer mid-recording, including the
-    // two pending samples and the partial bar at the left edge.
+    // pending sample and the partial bar at the left edge.
     internal static int CapacityFor(double width) => (int)Math.Ceiling(width / Step + HeadLag) + 1;
 
     private SpeechLevelRecorder? recorder;
@@ -161,26 +161,24 @@ public sealed class ComposerLevelHistory : Control
             {
                 new GradientStop(Color.FromArgb(0, 0, 0, 0), 0),
                 new GradientStop(Color.FromArgb(255, 0, 0, 0), fade),
-                new GradientStop(Color.FromArgb(255, 0, 0, 0), 1 - fade),
-                new GradientStop(Color.FromArgb(0, 0, 0, 0), 1),
+                new GradientStop(Color.FromArgb(255, 0, 0, 0), 1),
             }
         };
         using (context.PushOpacity(Alpha))
         using (context.PushClip(rect))
         using (context.PushOpacityMask(mask, rect))
         {
-            // Fill unsampled time with the silence baseline. Keep the same
-            // scroll speed and spacing as the window changes size.
-            int slots = CapacityFor(width);
-            double position = Math.Min(head, total);
+            // Sample n is published at tick n. Place its full width against the
+            // right edge then slide it left by one step per capture interval.
+            int slots = samples.Length;
+            double position = Math.Clamp(head, total - 1, total);
             for (int offset = 0; offset < slots; offset++)
             {
-                // Sample n is due at tick n and enters at the right edge at head n - 1.
                 int n = total - offset;
-                double x = width - Step * (position - n + 1);
+                double x = width - BarWidth - Step * (position - n + 1);
                 if (x >= width) continue;
                 if (x + BarWidth < 0) break;
-                float level = offset < samples.Length ? samples[^(offset + 1)] : 0;
+                float level = samples[^(offset + 1)];
                 double u = (x + BarWidth / 2) / width;
                 double glow = 0;
                 if (strength > 0)

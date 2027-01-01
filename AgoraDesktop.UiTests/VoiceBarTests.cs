@@ -136,9 +136,13 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
             Check(Enumerable.Range(right - 40, 35).Count(x => Ink(x, 6)) >= 4,
                 "Recording bars paint after delayed startup");
             int blocks = (right - left - 20) / 20;
-            Check(blocks > 0 && Enumerable.Range(0, blocks).All(block =>
-                Enumerable.Range(left + 10 + block * 20, 20).Any(i => Ink(i, full ? 6 : 12))),
-                $"Meter spans {right - left}px including {(full ? "recorded levels" : "quiet baseline")}");
+            if (full)
+                Check(blocks > 0 && Enumerable.Range(0, blocks).All(block =>
+                    Enumerable.Range(left + 10 + block * 20, 20).Any(i => Ink(i, 6))),
+                    $"Meter spans {right - left}px with actual recorded levels");
+            else
+                Check(!Enumerable.Range(left, Math.Max(1, right - left - recorder.Snapshot().Total * 5 - 5))
+                    .Any(x => Ink(x, 12)), "No baseline before capture");
         }
         var glyph = Find<MaterialIcon>("VoiceAttachGlyph");
         var position = glyph.TranslatePoint(default, capsule);
@@ -152,11 +156,37 @@ internal sealed class VoiceBarTests(MainWindow testWindow, FakeProvider testProv
                 glyph.RenderTransform is Avalonia.Media.RotateTransform { Angle: -45 },
                 "The same attachment glyph rotates into cancel at the fixed control center");
             recorder.Start();
+            recorder.AddPeak(.95);
+            await UntilAsync(() => recorder.Snapshot().Total > 0, "First sample published");
+            var rightAnchor = history.Bounds.Right;
+            var distances = new List<int>();
+            for (int frame = 0; frame < 9; frame++)
+            {
+                using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(capsule.Bounds.Size, 1));
+                bitmap.Render(capsule);
+                using var stream = new MemoryStream();
+                bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+                using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+                var origin = history.TranslatePoint(default, capsule)!.Value;
+                int left = (int)origin.X, right = (int)(origin.X + history.Bounds.Width);
+                int y = (int)origin.Y + 5;
+                var signal = Enumerable.Range(left, right - left).Where(x => pixels.GetPixel(x, y) != pixels.GetPixel(left, y)).ToArray();
+                Check(signal.Length > 0 && signal.Length <= 5, "One isolated pulse in rendered history");
+                distances.Add(right - signal.Max());
+                Console.WriteLine($"Wave {window.Width} frame {frame} t={System.Diagnostics.Stopwatch.GetElapsedTime(recorder.StartedAt).TotalMilliseconds:F0}ms width={right-left} gap={distances.Last()}");
+                if (Environment.GetEnvironmentVariable("AGORA_VOICE_SCREEN_DIR") is { } path)
+                    bitmap.Save(Path.Combine(path, $"wave-{window.Width}-{frame}.png"), PngBitmapEncoderOptions.Default);
+                await Task.Delay(25);
+            }
+            Check(distances.First() <= 6 && distances.Last() > distances.First() + 8 &&
+                distances.SequenceEqual(distances.Order()) && distances.Distinct().Count() >= 4,
+                "Pulse enters on right and slides continuously left between sample ticks");
             for (int i = 0; i < 12; i++)
             {
                 recorder.AddPeak(.85);
                 await Task.Delay(65);
             }
+            Check(history.Bounds.Right == rightAnchor, "Timer second rollover keeps the right anchor");
             CheckTrace(false);
             var host = Find<ChatComposer>("ComposerHost");
             double width = history.Bounds.Width;

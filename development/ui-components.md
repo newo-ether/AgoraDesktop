@@ -235,6 +235,12 @@ during a stream, release on close and scroll-to-bottom at both window widths.
 Follow [localization before commit](operations.md#localization-before-commit)
 for every new or revised component, its consumers and shared WebUI.
 
+### Recording history
+
+Only recorded samples occupy the composer history. Reserve timer width before drawing,
+enter each sample at the right edge and advance old bars left on the capture clock.
+Resize without stretching time. Keep the call spectrum separate.
+
 ### Voice Device Controls
 
 During calls the top-right New Chat slot crossfades to CallAudioButton.
