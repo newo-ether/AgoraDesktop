@@ -28,9 +28,19 @@ internal sealed class SearchPreferencesTests(MainWindow testWindow, FakeProvider
             await UntilAsync(() => runtime.WebSearchProvider == id && Lookup<Button>("WebProvider_" + id) == null,
                 "Web search switched to " + id);
         }
+        async Task CaptureAsync(string state)
+        {
+            if (Environment.GetEnvironmentVariable("AGORA_VOICE_SCREEN_DIR") is not { } directory) return;
+            await Task.Delay(350);
+            var group = (Control)Find<Button>("UseDeepSeekKey").Parent!;
+            using var shot = new Avalonia.Media.Imaging.RenderTargetBitmap(Avalonia.PixelSize.FromSize(group.Bounds.Size, 1));
+            shot.Render(group);
+            shot.Save(Path.Combine(directory, $"deepseek-{state}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
         await Choose("deepseek");
         await UntilAsync(() => Lookup<Button>("UseDeepSeekKey") is { IsLoaded: true, IsEnabled: false } &&
             Lookup<TextBox>("WebSearchApiKey") is { IsEnabled: true }, "Missing provider key blocks opt-in");
+        await CaptureAsync("missing");
         Find<TextBox>("WebSearchApiKey").Text = "standalone-fixture";
         await UntilAsync(() => runtime.ReadWebKey("deepseek") == "standalone-fixture", "Dedicated credential saved");
         runtime.SetProviderKey("DeepSeek", "model-fixture");
@@ -40,6 +50,7 @@ internal sealed class SearchPreferencesTests(MainWindow testWindow, FakeProvider
         Click("UseDeepSeekKey");
         await UntilAsync(() => Lookup<TextBox>("WebSearchApiKey") == null &&
             runtime.Settings.WebSearch.UseDeepSeekKey.Enabled, "Reuse hides dedicated field");
+        await CaptureAsync("reuse");
         runtime.SetProviderKey("DeepSeek", null);
         await Choose("searxng");
         await Choose("deepseek");
@@ -48,6 +59,7 @@ internal sealed class SearchPreferencesTests(MainWindow testWindow, FakeProvider
         Click("UseDeepSeekKey");
         await UntilAsync(() => Lookup<TextBox>("WebSearchApiKey") is { IsLoaded: true, Text: "" } &&
             runtime.ReadWebKey("deepseek") == "standalone-fixture", "Independent credential survives reuse");
+        await CaptureAsync("separate");
         await Choose("searxng");
         await UntilAsync(() => Lookup<TextBox>("WebSearchBaseUrl") is { IsLoaded: true }, "SearXNG restored");
         var address = Find<TextBox>("WebSearchBaseUrl");
