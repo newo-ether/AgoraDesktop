@@ -79,6 +79,45 @@ public sealed class InstructionLinkTests
     }
 
     [Fact]
+    public void RechecksDirectoryAfterReadingThroughHomeAlias()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux data-directory aliases only.");
+        var paths = LinkedHome();
+        var store = new PromptLibrary(paths.Root, (_, fallback) => fallback).Skills;
+        store.Create("note", "original", "private");
+        var before = store.ReadFile("note");
+        string directory = Path.Combine(paths.Root, "skills");
+        string outside = DesktopRuntimeTests.Paths().Root;
+        Directory.Move(directory, outside);
+        Directory.CreateSymbolicLink(directory, outside);
+        Assert.Throws<IOException>(() => store.Read("note"));
+        Assert.Throws<IOException>(() => store.Capture());
+        Assert.Throws<IOException>(() => store.Save(before, new("renamed", "replacement")));
+        Assert.Throws<IOException>(() => store.Import([], replace: true));
+        File.Delete(directory);
+        Directory.Move(outside, directory);
+        Assert.Equal(before, Assert.Single(store.Capture()));
+    }
+
+    [Fact]
+    public async Task InvalidUtf8FailsLocallyWithoutContactingProvider()
+    {
+        await using var server = new LoopbackProviderServer((_, _) => Task.CompletedTask);
+        var paths = DesktopRuntimeTests.Paths();
+        await using var runtime = new DesktopRuntime(paths);
+        var directory = Directory.CreateDirectory(Path.Combine(paths.Root, "memories"));
+        File.WriteAllBytes(Path.Combine(directory.FullName, "active_memory.md"), [0x80]);
+        var config = new OpenAiChatConfiguration(server.Endpoint, "model",
+            systemPrompt: _ => ValueTask.FromResult<string?>("{active_memory}"));
+        var run = await runtime.SendAsync("local", "hello", config, token: Token);
+        Assert.Equal(RunStatus.Failed, (await run!.Completion.WaitAsync(Token)).Status);
+        Assert.Equal(0, server.RequestCount);
+        var payload = runtime.Store.ReadSnapshot("local")!.Messages.Single(m => m.Role == StoredMessageRole.Model).Payload;
+        Assert.Equal("instruction_storage", payload.Element.GetProperty("errorCode").GetString());
+        Assert.DoesNotContain(paths.Root, payload.Json);
+    }
+
+    [Fact]
     public async Task InternalDirectoryLinkFailsLocallyWithoutContactingProvider()
     {
         await using var server = new LoopbackProviderServer((_, _) => Task.CompletedTask);

@@ -46,7 +46,7 @@ internal sealed class PromptLibrary
     internal IReadOnlyDictionary<string, string> BuildPromptValues(string? conversationId, string model, IEnumerable<string> referencedVariables, ChatControls controls)
     {
         try { return ReadPromptValues(conversationId, model, referencedVariables, controls); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.DecoderFallbackException)
         {
             throw new InstructionStorageException(error);
         }
