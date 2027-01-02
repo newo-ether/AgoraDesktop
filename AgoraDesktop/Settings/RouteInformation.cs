@@ -6,7 +6,7 @@ namespace AgoraDesktop;
 
 internal static class RouteInformation
 {
-    internal static Control Card(bool sync = false) => Page.Group("Connection Method",
+    internal static Control Card(bool sync = false) => Page.Group("Tips",
         Page.Information("RouteNetwork", sync ? Get("IP / Domain") : "IP / URL",
             Get(sync ? "TCP only. Use the local IP unless the phone needs a different IP or domain. Default port 39453. Examples: host.example:443 or [2001:db8::1]:39453." :
                 "Use a reachable device IP or service URL on a LAN, the internet or an existing private network."), ProxyIcons.Lan),

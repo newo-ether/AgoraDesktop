@@ -16,7 +16,8 @@ internal sealed class PeerSettingsPresentation : IDisposable
     public ISettingsSurface Surface { get; }
     public PeerSettingsActions Actions { get; }
     public bool Current => !Actions.Closing && !lifetime.IsCancellationRequested && Surface.IsCurrent(page);
-    public string? Pair => readPolicy().Pair;
+    internal NewChatPolicy Policy => readPolicy();
+    public string? Pair => Policy.Pair;
 
     // Once accepted, a grant may finish during shutdown. Never apply it to a
     // replacement page or a different pairing, even with the same category.

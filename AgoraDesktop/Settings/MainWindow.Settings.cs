@@ -97,7 +97,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
     {
         if (_settingsShell is null || _settingsNavigation is not { IsClosing: false } || _dataSettings.Activity.Busy || _panels.InstructionBusy) return;
         _settingsWrites.FlushEdits();
-        if (_settingsDestination == "sync") _peerNavigation.ClearPage();
+        _peerNavigation.Leave(_settingsDestination, _managementParent);
         _panels.CloseRemote();
         _providerSession.Detach();
         _panels.ClearInstructions();
@@ -147,7 +147,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
         if (GuardSettingsNavigation(() => NavigateSettings(destination))) return;
         _settingsWrites.FlushEdits();
         bool returningToMcp = _settingsDestination == "management-editor" && _managementParent == "mcp";
-        if (_settingsDestination == "sync" && destination != "sync") _peerNavigation.ClearPage();
+        _peerNavigation.Leave(_settingsDestination, _managementParent);
         _panels.CloseRemote();
         _providerSession.Detach();
         _panels.ClearInstructions();
@@ -248,7 +248,7 @@ public partial class MainWindow : IProviderSettingsHost, IToolSettingsHost, IVoi
         _settingsPage = null;
         shell.IsHitTestVisible = false;
         navigation.Close();
-        if (_settingsDestination == "sync") _peerNavigation.ClearPage();
+        _peerNavigation.Leave(_settingsDestination, _managementParent);
         _panels.CloseRemote();
         _providerSession.Detach();
         _panels.ClearInstructions();

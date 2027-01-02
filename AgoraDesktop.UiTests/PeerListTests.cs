@@ -98,9 +98,28 @@ internal sealed class PeerListTests(MainWindow testWindow, FakeProvider testProv
         var nav = narrow ? "SettingsHomesync" : "SettingsNavsync";
         await UntilAsync(() => Lookup<Button>(nav) is { IsEffectivelyVisible: true }, "Device Sync navigation");
         Click(nav);
-        await UntilAsync(() => Lookup<Button>("PeerForget") is { IsLoaded: true }, "Forget Device available");
+        await UntilAsync(() => Lookup<Button>("PeerOptions") is { IsLoaded: true }, "Paired device menu available");
         await window.PendingPeerSettingsActions.WaitAsync(Limit);
-        Click("PeerForget");
+        foreach (bool useMenu in new[] { false, true })
+        {
+            Check(Lookup<TextBox>("PeerAddress") == null && Lookup<Border>("RouteNetwork") == null,
+                "No connection controls on the paired overview");
+            if (useMenu)
+            {
+                Click("PeerOptions");
+                ClickMenuItem(await MenuAsync("Device actions"), "PeerEdit");
+            }
+            else Click("PeerEnabled");
+            await UntilAsync(() => Lookup<TextBox>("PeerAddress") is { IsLoaded: true } && Lookup<Button>("PeerOptions") == null &&
+                Lookup<Button>("SettingsBack") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "Edit opens connection fields");
+            Check(Lookup<Border>("RouteNetwork") != null && Lookup<Button>("PeerPaused") != null &&
+                runtime.BrowserSync?.Enabled == false, "Editing shows tips without resuming the device");
+            Click("SettingsBack");
+            await UntilAsync(() => Lookup<Button>("PeerOptions") is { IsLoaded: true } && Lookup<TextBox>("PeerAddress") == null,
+                "Back returns to Device Sync");
+        }
+        Click("PeerOptions");
+        ClickMenuItem(await MenuAsync("Device actions for disconnect"), "PeerForget");
         await UntilAsync(() => Lookup<Button>("ConfirmShellDialog") is { IsLoaded: true }, "Forget requires confirmation");
         var pending = window.PendingPeerSettingsActions;
         Check(!pending.IsCompleted, "Forget is tracked until the decision and write settle");

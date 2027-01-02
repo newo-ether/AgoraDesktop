@@ -78,8 +78,8 @@ internal static class FiloPairingPresentation
         });
         routes.Select(tunnel ? 1 : 0, false);
         routes.Margin = new Thickness(0, 0, 0, 16);
-        dialog.Section.Children.Add(routes);
         dialog.Section.Children.Add(RouteInformation.Card());
+        dialog.Section.Children.Add(routes);
         dialog.Section.Children.Add(guide);
         dialog.Section.Children.Add(addressRow);
         dialog.Section.Children.Add(qr);

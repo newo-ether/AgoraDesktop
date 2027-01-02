@@ -3,6 +3,18 @@
 See the [desktop development contract](README.md) for [backup retention](native-integration.md#desktop-backup-default),
 [Shell ownership](native-integration.md#shell-ownership-and-verification) and [baseline verification](README.md#engineering-checks).
 
+## Context and device editors
+
+In Context label the first group Context Window and the global slider Fallback Context
+Window. Keep model and chat fields independent. Place Tips directly above the connection group
+in Conch, Filo pairing and Device Sync, after any earlier help or device groups. Keep the actual method selector unchanged.
+Follow the Shell device row layout. Only the switch changes sync; Options follows it.
+The paired phone row and Edit open the same Edit Device page. Disconnect asks for
+confirmation before forgetting the pairing, with the existing local Trash warning.
+Keep route drafts and offers scoped to the current page and pair. Never resume a paused
+device by opening the editor. Back cancels an outstanding offer. Keep the standard
+settings layout, translations, motion and narrow viewport behavior.
+
 ## Navigation and editor lifetime
 
 The window composes pages with their own settings capabilities. It retains the overlay,

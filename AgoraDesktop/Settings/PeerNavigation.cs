@@ -22,7 +22,13 @@ internal sealed class PeerNavigation(
     internal IClipboard? Clipboard => host.Clipboard;
     internal IStorageProvider StorageProvider => host.StorageProvider;
 
-    internal void ClearPage() => session?.ClearPage();
+    internal static bool Owns(string destination, string parent) =>
+        destination == "sync" || destination == "management-editor" && parent == "sync";
+
+    internal void Leave(string destination, string parent)
+    {
+        if (Owns(destination, parent)) session?.ClearPage();
+    }
 
     internal void HistoryChanged()
     {

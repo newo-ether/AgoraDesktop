@@ -41,8 +41,8 @@ internal sealed class ContextSettings(IContextSettings settings, IToolSettingsHo
                 () => ApplyContextSetting(change, rerender), independentSwitch: true);
         var presets = GenerationParameters.ContextPresets;
         int index = Enumerable.Range(0, presets.Length).MinBy(i => Math.Abs(presets[i] - options.Window));
-        body.Children.Add(DesktopSettingsPage.Group("Default Context Window",
-            new DesktopSettingsSlider("SettingsContextWindow", "Context Window", "Maximum context available to a generation", ContextSettingsIcon,
+        body.Children.Add(DesktopSettingsPage.Group("Context Window",
+            new DesktopSettingsSlider("SettingsContextWindow", "Fallback Context Window", "Used when neither the conversation nor the model specifies a window", ContextSettingsIcon,
                 0, presets.Length - 1, index, true, surface.ReducedMotion, value => ContextUsage.CompactLabel(presets[(int)Math.Round(value)]),
                 value => ApplyContextSetting(current => current with { Window = presets[(int)Math.Round(value)] }, false)),
             Toggle("SettingsContextVisualize", "Visualize Context Roll-Out", "Dim messages outside the context window", VisibleSettingsIcon,

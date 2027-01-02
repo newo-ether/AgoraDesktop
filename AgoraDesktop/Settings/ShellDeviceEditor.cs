@@ -133,9 +133,9 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
             selected => { tunnel = selected; key.Text = ""; });
         var endpointUrl = FieldGroup("DeviceEndpoint", RoundedIcons.Link, destination.Content);
         var connection = Page.Group("Connection", typeRow, identity, endpointUrl);
-        editor.Body.Children.Add(connection);
         var explanation = RouteInformation.Card();
         editor.Body.Children.Add(explanation);
+        editor.Body.Children.Add(connection);
 
         var conchAuth = Page.Group("Authentication", FieldGroup("DeviceKeyField", RoundedIcons.Key, LabeledInput("API Key", key, true)));
         var modes = new DesktopPillTabs([Get("Password"), Get("Private Key")], "DeviceAuth", surface.ReducedMotion, i => chooseMode?.Invoke(i));

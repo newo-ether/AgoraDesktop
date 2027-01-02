@@ -184,7 +184,8 @@ old LAN flows separately from active tunnel and relay/direct path evidence.
 ### Local pairing and changing a sync address
 
 Keep separate Shell, Remote and Device Sync entries. Place the existing information
-card beside route controls. Compare the existing Add Device and Pair Device pages
+card under Tips directly above the connection group. On a paired device place route controls
+in Edit Device, opened by the paired row or its Edit menu action. Compare the Add Device and Pair Device pages
 in both themes at narrow width. Scans populate the owning draft only and never
 connect automatically. Keep secrets masked. Filo can be installed from Desktop or
 independently with the CLI. Desktop fetches only on demand. The pinned v0.6.2

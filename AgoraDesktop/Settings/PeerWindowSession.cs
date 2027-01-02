@@ -24,7 +24,7 @@ namespace AgoraDesktop;
 // One window owns one transport. Settings navigation replaces only the page.
 // Accepted operations finish before the transport or its backing store closes.
 internal sealed class PeerWindowSession(
-    ISettingsSurface host, PeerNavigation navigation, Func<NewChatPolicy> policy,
+    IToolSettingsHost host, PeerNavigation navigation, Func<NewChatPolicy> policy,
     Func<PeerSyncService> create, Action<PeerSyncService?> publish, Func<IReadOnlyList<StoredConversation>> catalog)
 {
     internal PeerSyncService? Service { get; private set; }
@@ -75,8 +75,9 @@ internal sealed class PeerWindowSession(
         }
     }
 
-    internal void ClearPage()
+    internal void ClearPage(bool leaving = true)
     {
+        if (leaving) route.EndEdit(Service, Policy.Pair);
         var old = View;
         View = null;
         old?.Dispose();
@@ -111,7 +112,7 @@ internal sealed class PeerWindowSession(
     {
         if (Actions.Closing || !host.IsCurrent(page)) return;
         var view = new PeerSettingsPresentation(View, page, host, Actions, () => Policy);
-        ClearPage();
+        ClearPage(leaving: false);
         View = view;
         page.Body.Children.Clear();
         if (Service is not { } service)
@@ -121,6 +122,12 @@ internal sealed class PeerWindowSession(
             return;
         }
 
+        bool editing = route.EditingPair != null;
+        if (editing && (!service.Paired || route.EditingPair != view.Pair))
+        {
+            host.ReturnToCategory("sync");
+            return;
+        }
         var invitation = service.Invitation;
         var comparison = service.Comparison;
         view.Stage = (service.Paired, service.Enabled, invitation, comparison);
@@ -162,35 +169,20 @@ internal sealed class PeerWindowSession(
                 Get("Both devices keep existing chats."), SettingsSymbols.LinkOff, async () => await Forget(null))));
             return;
         }
-        if (service.Paired)
+        if (service.Paired && !editing)
         {
             controls.Add(Page.Information("PeerLocal", Environment.MachineName,
                 Get("On this device") + " · " + service.Address, SettingsSymbols.SyncDesktop));
-            var forget = MaterialControls.IconButton("PeerForget", Get("Forget Device"), SettingsControls.Glyph(SettingsSymbols.LinkOff), 48);
             var device = Policy;
-            var confirmedPair = device.Pair;
-            forget.Click += async (_, e) =>
+            controls.Add(PeerDeviceRow.Create(view, service, device, PeerStatusText(service.Status), Change, Forget, pair =>
             {
-                e.Handled = true;
-                if (confirmedPair != null) await Forget(confirmedPair);
-            };
-            var enabled = Page.SwitchAsync("PeerEnabled", $"Android · {service.PhoneTag}", PeerStatusText(service.Status),
-                VoiceIcons.PhoneAndroid, () => service.Enabled, () => Change(async () =>
-                {
-                    var current = Policy;
-                    if (current.Pair != device.Pair || current.Generation != device.Generation || current.Enabled != device.Enabled) return;
-                    if (device.Enabled) await Task.Run(() => service.Stop(current));
-                    else await Task.Run(() => service.ResumeAsync(current));
-                }), translate: false, action: forget);
-            view.Status = PeerSummary(enabled);
-            if (view.Status != null) TintPeerLabel(view.Status, service.Status);
-            controls.Add(enabled);
-            if (device.Enabled && invitation == null && !route.Editing)
-                controls.Add(Page.Row("PeerEdit", Get("Change Connection"), Get("IP / Domain") + " · Tailcat",
-                    ProxyIcons.Lan, () =>
-                    {
-                        if (view.Current && view.HasPair(confirmedPair)) { route.Edit(service.Address, service.Target); Render(page); }
-                    }));
+                if (busy) return;
+                var editor = new Page(Get("Edit Device"), () => host.ReturnToCategory("sync"), () => host.ReducedMotion);
+                host.ShowEditor(editor, "sync", document: false);
+                if (!host.IsCurrent(editor)) return;
+                route.Edit(pair, service.Address, service.Target);
+                Render(editor);
+            }));
         }
         else if (comparison != null)
         {
@@ -210,9 +202,8 @@ internal sealed class PeerWindowSession(
             controls.Add(Page.Row("PeerReject", Get("Cancel"), Get("Cancel this invitation."),
                 RoundedIcons.Clear, async () => await Confirm(false)));
         }
-        if (invitation != null)
+        if (invitation != null && (!service.Paired || editing))
         {
-            route.Editing = false;
             controls.Add(Fields.Row("PeerQr", ProxyIcons.Lan, route.Tailcat ? "Tailcat" : route.Draft ?? service.Address,
                 InvitationQr(invitation), 8));
             controls.Add(Page.Row("PeerCopy", Get("Copy Invitation"), Get("Expires in two minutes."),
@@ -225,13 +216,13 @@ internal sealed class PeerWindowSession(
             controls.Add(Page.Row("PeerCancel", Get("Cancel"), Get("Cancel this invitation."), RoundedIcons.Clear,
                 async () => await Change(() => { if (service.Invitation == invitation) { if (service.Paired) service.CancelRoute(); else service.Stop(); } return Task.CompletedTask; })));
         }
-        else if (comparison == null && (!service.Paired || service.Enabled && route.Editing))
+        else if (comparison == null && (!service.Paired || editing))
         {
+            page.Body.Children.Add(RouteInformation.Card(sync: true));
             route.AddEditor(controls, view, service, FirstLanAddress, () => Render(page), Change);
         }
-        page.Body.Children.Add(Page.Group(service.Paired ? "Devices" : "Pair Device", controls.ToArray()));
-        if (invitation == null && comparison == null && (!service.Paired || route.Editing))
-            page.Body.Children.Add(RouteInformation.Card(sync: true));
+        page.Body.Children.Add(Page.Group(editing ? "Change Connection" : service.Paired ? "Devices" : "Pair Device", controls.ToArray()));
+        if (editing) return;
         if (service.Recovery is { } recovery)
             page.Body.Children.Add(Page.Group("Security", Page.Row("PeerRecovery", Get("Save Recovery Key"),
                 Get("Keep this key offline. Never send it to another device."), RoundedIcons.Key,

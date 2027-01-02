@@ -296,7 +296,7 @@ public partial class MainWindow : Window
     private PeerNavigation CreatePeerNavigation(Action<Agora.Execution.Sync.PeerSyncService?> publish,
         Func<IReadOnlyList<StoredConversation>> catalog, Func<StoredConversation, string?> taskSource) =>
         new(this, this, ConversationList,
-        () => _settingsDestination == "sync" ? _settingsPage : null, () => OnStoreChanged(""),
+        () => PeerNavigation.Owns(_settingsDestination, _managementParent) ? _settingsPage : null, () => OnStoreChanged(""),
         navigation => new(this, navigation, () => _remoteServices.NewChatPolicy,
             _remoteServices.CreatePeerService, publish, catalog),
         (session, refresh) => new(session, this, ComposerHost, () => _dialogs.Current,
