@@ -109,7 +109,7 @@ def inventory(folder):
 def portable(app, out, stem, targets, machine):
     archive = out / f"{stem}.tar.gz"
     distro.run("tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner",
-               "-czf", archive, "-C", app.parent, app.name)
+               "--use-compress-program=gzip -9n", "-cf", archive, "-C", app.parent, app.name)
     if "setup" in targets:
         setup = out / f"{stem}-Setup.run"
         head = (HERE / "setup.in").read_text()

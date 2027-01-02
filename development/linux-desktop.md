@@ -75,7 +75,7 @@ dotnet test Agora.Runtime.Tests/Agora.Runtime.Tests.csproj -c Release --no-build
 sh build-linux.sh "$PWD/artifacts/linux-x64" --rid linux-x64
 ```
 
-Build as an ordinary user. The output directory must be new. The packager verifies the helper architecture, unpacks each requested artifact, checks the payload and emits `SHA256SUMS-<rid>.txt`. Restrict targets with `--targets setup portable` or any subset of `setup portable deb rpm arch`. Use `--skip-tests` after a separate test pass.
+Build as an ordinary user. The output directory must be new. The portable archive and the user installer share one `gzip -9n` tar payload. This changes build time and compressed size only. Extraction needs the same gzip support as before. Distribution packages keep their own compression settings. The packager verifies the helper architecture, unpacks each requested artifact, checks the payload and emits `SHA256SUMS-<rid>.txt`. Restrict targets with `--targets setup portable` or any subset of `setup portable deb rpm arch`. Use `--skip-tests` after a separate test pass.
 
 For portable binaries across distributions, compile the native helpers on the oldest supported userspace for the CPU. Example for an ARM64 build host or matching build container, followed by packaging on a Linux host with the target runtime packs available.
 
