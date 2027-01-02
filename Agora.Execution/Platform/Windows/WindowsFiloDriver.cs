@@ -31,6 +31,14 @@ internal sealed class WindowsFiloDriver : FiloDriver
     internal override Task<FiloPayload?> BundledAsync(CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
+        using var packed = typeof(WindowsFiloDriver).Assembly.GetManifestResourceStream("FiloWindows.zip.br");
+        if (packed != null)
+        {
+            if (packed.Length is <= 0 or > FiloPackage.MaxArchive) throw new InvalidDataException();
+            var data = new byte[(int)packed.Length];
+            packed.ReadExactly(data);
+            return Task.FromResult<FiloPayload?>(Verified(WindowsFiloArchive.Unpack(data)));
+        }
         var content = Embedded("FiloWindows.zip");
         return Task.FromResult(content == null ? null : Verified(WindowsFiloArchive.Verify(content)));
     }

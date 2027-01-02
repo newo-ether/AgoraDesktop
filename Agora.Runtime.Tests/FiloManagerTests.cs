@@ -43,6 +43,57 @@ public sealed class FiloManagerTests
     }
 
     [Fact]
+    public void PackedWindowsInstallerRequiresOneCompleteBoundedVerifiedArchive()
+    {
+        string[] paths = ["Install-Filo.ps1", "scripts/install.ps1", "scripts/windows/Uninstall-Transaction.ps1",
+            "tools/filo.exe", "tools/filo-codex-shim.exe", "tools/nssm.exe", "tools/FiloBackground.exe"];
+        byte[] fixture = [1, 2, 3];
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fixture));
+        var manifest = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            revision = Current, managementVersion = 1, files = paths.Select(path => new { path, sha256 = digest })
+        });
+        byte[] Resource(bool corrupt)
+        {
+            using var data = new MemoryStream();
+            using (var archive = new System.IO.Compression.ZipArchive(data, System.IO.Compression.ZipArchiveMode.Create, true))
+            {
+                foreach (var path in paths.Append("manifest.json"))
+                {
+                    var item = archive.CreateEntry($"filo-windows-{Current}/{path}", System.IO.Compression.CompressionLevel.NoCompression);
+                    using var output = item.Open();
+                    output.Write(path == "manifest.json" ? manifest : corrupt ? new byte[] { 0 } : fixture);
+                }
+            }
+            var zip = data.ToArray();
+            using var result = new MemoryStream();
+            using var writer = new BinaryWriter(result);
+            writer.Write(zip.Length);
+            writer.Write(System.Security.Cryptography.SHA256.HashData(zip));
+            using (var compressor = new System.IO.Compression.BrotliStream(result, System.IO.Compression.CompressionLevel.Fastest, true))
+                compressor.Write(zip);
+            return result.ToArray();
+        }
+        var good = Resource(false);
+        var package = WindowsFiloArchive.Unpack(good);
+        Assert.Equal(Current, package.Identity.Revision);
+        Assert.True(package.Identity.Managed);
+        Assert.Equal(paths.Length, package.Identity.Files.Count);
+        Assert.Throws<InvalidDataException>(() => WindowsFiloArchive.Unpack(Resource(true)));
+        Assert.Throws<InvalidDataException>(() => WindowsFiloArchive.Unpack(good[..35]));
+        Assert.Throws<InvalidDataException>(() => WindowsFiloArchive.Unpack(good[..^1]));
+        Assert.Throws<InvalidDataException>(() => WindowsFiloArchive.Unpack([.. good, 0]));
+        foreach (int length in new[] { -1, 0, package.Archive.Length - 1, package.Archive.Length + 1, FiloPackage.MaxArchive + 1 })
+        {
+            byte[] changed = good.ToArray();
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(changed, length);
+            Assert.Throws<InvalidDataException>(() => WindowsFiloArchive.Unpack(changed));
+        }
+        good[4] ^= 1;
+        Assert.Throws<InvalidDataException>(() => WindowsFiloArchive.Unpack(good));
+    }
+
+    [Fact]
     public async Task DiscoveryIsOfflineAndConsentIsBoundToOriginalRevisionAndClients()
     {
         var driver = new FakeDriver();

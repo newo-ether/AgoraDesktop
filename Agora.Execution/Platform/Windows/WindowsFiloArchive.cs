@@ -71,6 +71,21 @@ internal sealed class WindowsFiloArchive
             root.TryGetProperty("managementVersion", out var version) ? version.GetInt32() : 0, ancestors, files);
     }
 
+    // The private resource is a little-endian ZIP length, SHA-256 of the ZIP, then one Brotli stream.
+    internal static WindowsFiloArchive Unpack(ReadOnlySpan<byte> resource)
+    {
+        const int header = sizeof(int) + SHA256.HashSizeInBytes;
+        if (resource.Length <= header || resource.Length > MaxArchive) throw new InvalidDataException();
+        int length = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(resource);
+        if (length is <= 0 or > MaxArchive) throw new InvalidDataException();
+        byte[] zip = new byte[length];
+        using var decoder = new BrotliDecoder();
+        var status = decoder.Decompress(resource[header..], zip, out int consumed, out int written);
+        if (status != System.Buffers.OperationStatus.Done || consumed != resource.Length - header || written != length)
+            throw new InvalidDataException("Invalid packed Filo resource.");
+        return Verify(zip, Convert.ToHexString(resource[sizeof(int)..header]));
+    }
+
     internal static WindowsFiloArchive Verify(byte[] bytes, string? expected = null)
     {
         if (bytes.Length is 0 or > MaxArchive) throw new InvalidDataException();

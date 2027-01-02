@@ -159,7 +159,7 @@ Use Windows PowerShell 5.1 or PowerShell 7, the .NET 10 SDK, NSIS 3 and 7-Zip. R
 
 The script looks for `makensis.exe` and `7z.exe` on `PATH` and in standard Program Files directories. For portable tools, pass `-MakeNsis` and `-SevenZip` with executable paths. Alternatively, put the original `nsis-3.13.zip` in `artifacts/tools/`. The script verifies the archive checksum before use.
 
-Each run builds in Release mode, runs the runtime tests and publishes a self-contained app using the version in `AgoraDesktop/AgoraDesktop.csproj`. Use `-SkipTests` for a local packaging check. The script extracts all three packages and compares each file with the staged app by SHA-256. Installation and upload are separate steps.
+Each run builds in Release mode, runs the runtime tests and publishes a self-contained app using the version in `AgoraDesktop/AgoraDesktop.csproj`. Use `-SkipTests` for a local packaging check. The script extracts all three packages and compares each file with the staged app by SHA-256. Installation and upload are separate steps. To bundle offline Filo, pass `-FiloBundle` and `-FiloBundleSha256` for the original Windows release ZIP. The [packaging step](development/linux-desktop.md#build) verifies and compresses the bundle with the .NET SDK. No Filo download is needed to install that bundled revision.
 
 The final `Packages:` line points to a fresh directory under `artifacts/` containing the installer, ZIP, 7z and `SHA256SUMS.txt`. Launching from Explorer keeps the result open until you press Enter. From a terminal, use `.\build.ps1 -PauseOnSuccess` for the same behavior. CI and redirected runs finish without prompting.
 
