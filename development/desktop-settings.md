@@ -125,7 +125,10 @@ warning when the platform vault is unavailable.
 
 DeepSeek Search in Web Search uses the standalone tools endpoint. Default to a
 dedicated credential. Reuse only an active built-in DeepSeek key at the official
-base or /v1. Missing keys disable opt-in but always allow opting out. Preserve
+base or /v1. Missing keys disable opt-in but always allow opting out. Follow
+the [shared switch rule](ui-components.md#before-any-ui-change) while checking
+the key and when it is missing. Keep the missing-key hint fully readable and
+the dedicated key field editable when reuse is off, as in Compose. Preserve
 the hidden dedicated key and never use it as fallback while reuse is on.
 Provider changes retire the editor. Keep this choice independent of Thinking
 and the hosted model tool.

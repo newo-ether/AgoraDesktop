@@ -258,12 +258,10 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
-  <!-- MaterialSwitch already paints disabled track and thumb colors. -->
-  <Style Selector="ToggleButton.materialSwitch:disabled">
+  <!-- MaterialSwitch paints the disabled track and thumb. Keep labels and card surfaces readable. -->
+  <Style Selector="ToggleButton.materialSwitch:disabled, ToggleButton.desktopSettingsSwitch:disabled">
     <Setter Property="Opacity" Value="1" />
-  </Style>
-  <Style Selector="ToggleButton.desktopSettingsSwitch:disabled">
-    <Setter Property="Opacity" Value="0.38" />
+    <Setter Property="Cursor" Value="Arrow" />
   </Style>
   <Style Selector="ToggleSwitch">
     <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />

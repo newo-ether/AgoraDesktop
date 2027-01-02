@@ -1,6 +1,7 @@
 using Agora.Execution;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using static AgoraDesktop.UiTests.WindowChecks;
 
 namespace AgoraDesktop.UiTests;
@@ -41,6 +42,13 @@ internal sealed class SearchPreferencesTests(MainWindow testWindow, FakeProvider
         await UntilAsync(() => Lookup<Button>("UseDeepSeekKey") is { IsLoaded: true, IsEnabled: false } &&
             Lookup<TextBox>("WebSearchApiKey") is { IsEnabled: true }, "Missing provider key blocks opt-in");
         await CaptureAsync("missing");
+        var unavailable = Find<Button>("UseDeepSeekKey");
+        var indicator = unavailable.GetVisualDescendants().OfType<MaterialSwitch>().Single();
+        Check(unavailable.Opacity == 1 && !indicator.IsEffectivelyEnabled && !indicator.IsChecked,
+            "Missing DeepSeek key keeps the row opaque and the switch disabled");
+        unavailable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!runtime.Settings.WebSearch.UseDeepSeekKey.Enabled && !indicator.IsChecked,
+            "Activating the unavailable row cannot enable key reuse");
         Find<TextBox>("WebSearchApiKey").Text = "standalone-fixture";
         await UntilAsync(() => runtime.ReadWebKey("deepseek") == "standalone-fixture", "Dedicated credential saved");
         runtime.SetProviderKey("DeepSeek", "model-fixture");

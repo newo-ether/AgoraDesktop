@@ -52,8 +52,6 @@ internal sealed class WebSearchSettings(WebSearchConfiguration settings, IToolSe
                         () => { surface.ToolsChanged(); UpdateRows(); });
                     toggle.Margin = new Thickness(0, 2, 0, 0);
                     toggle.CornerRadius = shared ? new CornerRadius(5, 5, 24, 24) : new CornerRadius(5);
-                    // Disabled rows are composited through a translucent layer.
-                    TextOptions.SetTextRenderingMode(toggle, TextRenderingMode.Antialias);
                     toggle.IsEnabled = available || shared;
                     return toggle;
                 }
