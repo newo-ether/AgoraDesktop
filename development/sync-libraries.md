@@ -112,7 +112,12 @@ round-trip unmodified. If runtime meanings differ, mark the template unavailable
 for new use until supported or edited. Never serialize compiled output, example
 values, live model IDs from resolution or a built-in migration flag.
 
-Stock prompts vary by platform. Only an exact known unmodified built-in with
+Android and Desktop stock v7 share the opening sentence and the next line,
+`Current model ID: {{current_model_id}}`. Store the variable as a PREDEFINED item,
+resolve the selected model name per request, and keep native device and media guidance
+specific to each client. For revision 6, only exact v6 stock may migrate. Do not
+upgrade accepted older text, renamed templates or edited wrappers.
+Only an exact known unmodified built-in with
 verified local provenance is excluded. A user edit or explicit duplicate makes
 a portable custom template. Do not infer stock status from the title or one
 matching section. An incoming custom template matching old default text must

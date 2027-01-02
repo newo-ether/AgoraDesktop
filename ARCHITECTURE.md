@@ -144,6 +144,10 @@ LinuxWindowControls selects the caption host before mounting a native child.
 Wayland sessions retain the managed ClientWindowFrame even under XWayland.
 Exercise the same frame with the isolated `--linux-caption` UI test.
 
+BuiltInSystemPrompt owns the editable stock template and exact startup upgrades.
+PromptTemplate resolves `current_model_id` from the request model on both desktop platforms.
+[Library sync](development/sync-libraries.md) carries template items, never the resolved ID.
+
 PromptLibrary sets the Linux instruction store boundary at the application
 data directory. InstructionFileStore guards that directory and its descendants
 on each access. See [Linux instruction directories](development/linux-desktop.md#instruction-directories).

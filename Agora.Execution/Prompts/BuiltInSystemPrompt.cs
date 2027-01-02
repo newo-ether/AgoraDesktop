@@ -4,11 +4,11 @@ using System.Text.Json.Nodes;
 
 namespace Agora.Execution;
 
-// DefaultSystemPrompt v6. The editable desktop guidance matches the capabilities of
+// DefaultSystemPrompt v7. The editable desktop guidance matches the capabilities of
 // the native renderer. No strings are appended at request time.
 internal static class BuiltInSystemPrompt
 {
-    internal const int Version = 6;
+    internal const int Version = 7;
 
     private static string Title(string? language) => ToolStrings.Language(language) switch
     {
@@ -35,9 +35,9 @@ internal static class BuiltInSystemPrompt
             ["id"] = Guid.NewGuid().ToString(), ["title"] = Title(language), ["content"] = "",
             ["builtInMigrationVersion"] = Version,
             ["systemItems"] = new JsonArray(
-                Custom($$"""
-                    You are an assistant in Agora, a personal AI client.
-
+                Custom("You are an assistant in Agora, a personal AI client.\nCurrent model ID: "),
+                Variable("current_model_id"),
+                Custom("\n\n" + $$"""
                     ## Response
                     - Answer in the user's language.
                     - Be accurate and concise. State uncertainty plainly; do not fill gaps with guesses.
@@ -160,9 +160,14 @@ internal static class BuiltInSystemPrompt
             foreach (string field in new[] { "systemItems", "userItems", "assistantItems" })
             {
                 var items = current[field]!.AsArray();
-                if (prompt[field] is JsonArray previous && previous.Count == items.Count)
-                    for (int i = 0; i < items.Count; i++)
-                        if (previous[i]!["id"] is { } id) items[i]!["id"] = id.DeepClone();
+                if (prompt[field] is JsonArray previous)
+                {
+                    // v7 splits the first text item around the model variable. Keep the old body ID.
+                    int offset = field == "systemItems" && items.Count == previous.Count + 2 ? 2 : 0;
+                    if (previous.Count + offset == items.Count)
+                        for (int i = 0; i < previous.Count; i++)
+                            if (previous[i]!["id"] is { } id) items[i + offset]!["id"] = id.DeepClone();
+                }
                 prompt[field] = items.DeepClone();
             }
             prompt.Remove("userPrependItems");
@@ -196,6 +201,10 @@ internal static class BuiltInSystemPrompt
             }
             canonical.Append('\0');
         }
-        return Historical.Contains(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString()))));
+        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())));
+        if (hash is "6df8a3d74487a39df8f3a353310ba70b7d6b4822fd5b536e1b0a3c8adb516670" or // Windows v6
+            "11d7a4459abd2ca0763de8b3136a239c94dbe0703645ff2fa09eed2d2507dbcf") return true; // Linux v6
+        // A v6 save of an even older template was a deliberate edit, not the v6 default.
+        return prompt[Marker]?.GetValue<int>() != 6 && Historical.Contains(hash);
     }
 }

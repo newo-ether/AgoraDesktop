@@ -27,7 +27,7 @@ public sealed class BuiltInPromptMigrationTests
     {
         var entry = DesktopRuntime.CreateSystemPromptDraft(builtIn: true, language: language).Element;
         Assert.Equal(expected, entry.GetProperty("title").GetString());
-        Assert.Equal(6, entry.GetProperty("builtInMigrationVersion").GetInt32());
+        Assert.Equal(7, entry.GetProperty("builtInMigrationVersion").GetInt32());
     }
 
     [Fact]
@@ -40,17 +40,21 @@ public sealed class BuiltInPromptMigrationTests
         Assert.Equal("默认", prompt.Title);
         var entry = runtime.ReadSystemPromptDefinition(prompt.Id).Element;
         var editor = DesktopRuntime.CreateSystemPromptDraft(builtIn: true, language: "zh").Element;
-        var values = new Dictionary<string, string> { ["memory_catalog"] = "saved", ["skill_catalog"] = "skills", ["active_memory"] = "active" };
+        var values = PromptTemplate.Values(DateTimeOffset.UnixEpoch, "Provider:demo:model", "active", "skills", "saved");
         var compiled = PromptTemplate.Compile(entry, values);
         Assert.Equal(compiled, PromptTemplate.Compile(editor, values));
-        Assert.Equal(["memory_catalog", "skill_catalog", "active_memory", "sent_date", "sent_time", "prompt", "prompt"],
+        Assert.Equal(["current_model_id", "memory_catalog", "skill_catalog", "active_memory", "sent_date", "sent_time", "prompt", "prompt"],
             PromptTemplate.Variables(entry));
-        Assert.Equal(7, entry.GetProperty("systemItems").GetArrayLength());
+        Assert.Equal(9, entry.GetProperty("systemItems").GetArrayLength());
         Assert.Equal("<agora_user_message sent_date=\"{sent_date}\" sent_time=\"{sent_time}\">\n", compiled.UserBefore);
         Assert.Equal("\n</agora_user_message>", compiled.UserAfter);
         Assert.Empty(compiled.AssistantBefore);
         Assert.Empty(compiled.AssistantAfter);
         string system = Assert.IsType<string>(compiled.System);
+        Assert.StartsWith("You are an assistant in Agora, a personal AI client.\nCurrent model ID: demo:model\n\n## Response", system);
+        var changed = PromptTemplate.Values(DateTimeOffset.UnixEpoch, "Provider:second", "active", "skills", "saved");
+        Assert.Equal(system.Replace("Current model ID: demo:model", "Current model ID: second"), PromptTemplate.Compile(entry, changed).System);
+        Assert.DoesNotContain("demo:model", entry.GetRawText());
         Assert.Equal(["Response", "Tools", "Memory", "Skills", "Past conversations", "Web", "Devices",
             "Subagents and automation", "Asking the user", "Interactive HTML preview", "Media links"],
             system.Split('\n').Where(line => line.StartsWith("## ")).Select(line => line[3..]));
@@ -89,6 +93,7 @@ public sealed class BuiltInPromptMigrationTests
         Edited(item => item["assistantItems"]![0]!["value"] = "manual");
         Edited(item => item["builtInMigrationVersion"] = 6);
         Edited(item => item["builtInMigrationVersion"] = 7);
+        Edited(item => item["builtInMigrationVersion"] = 8);
         Edited(item => item["builtInMigrationVersion"] = "invalid");
         var before = catalog.DeepClone().AsArray();
         runtime.Settings.Update(settings =>
@@ -104,13 +109,13 @@ public sealed class BuiltInPromptMigrationTests
         Assert.Equal(catalog.Count, migrated.Count);
         Assert.True(JsonNode.DeepEquals(catalog[1]!["id"], settings["activeSystemPromptId"]));
         for (int i = 1; i < before.Count; i++) Assert.True(JsonNode.DeepEquals(before[i], migrated[i]));
-        Assert.Equal(6, migrated[0]!["builtInMigrationVersion"]!.GetValue<int>());
+        Assert.Equal(7, migrated[0]!["builtInMigrationVersion"]!.GetValue<int>());
         Assert.Equal("Par défaut", migrated[0]!["title"]!.GetValue<string>());
-        Assert.Contains("html-preview", migrated[0]!["systemItems"]![0]!["value"]!.GetValue<string>());
+        Assert.Contains("html-preview", migrated[0]!["systemItems"]![2]!["value"]!.GetValue<string>());
         foreach (var key in new[] { "id", "userItems", "assistantItems", "future" })
             Assert.True(JsonNode.DeepEquals(before[0]![key], migrated[0]![key]));
         for (int i = 0; i < items.Count; i++)
-            Assert.True(JsonNode.DeepEquals(items[i]!["id"], migrated[0]!["systemItems"]![i]!["id"]));
+            Assert.True(JsonNode.DeepEquals(items[i]!["id"], migrated[0]!["systemItems"]![i + 2]!["id"]));
         await using var reopened = new DesktopRuntime(paths);
         reopened.InitializeDefaultSystemPrompt();
         Assert.Equal(saved.Json, reopened.Settings.Read().Json);
@@ -133,7 +138,7 @@ public sealed class BuiltInPromptMigrationTests
         runtime.InitializeDefaultSystemPrompt();
         var catalog = JsonNode.Parse(runtime.Settings.Read().Json)!["systemPrompts"]!.AsArray();
         Assert.Equal("Domyślny", catalog[0]!["title"]!.GetValue<string>());
-        Assert.Equal(6, catalog[0]!["builtInMigrationVersion"]!.GetValue<int>());
+        Assert.Equal(7, catalog[0]!["builtInMigrationVersion"]!.GetValue<int>());
         Assert.True(JsonNode.DeepEquals(before, catalog[1]));
     }
 
@@ -146,7 +151,7 @@ public sealed class BuiltInPromptMigrationTests
         string id = entry["id"]!.GetValue<string>();
         runtime.SaveSystemPromptDefinition(new JsonObjectPayload(entry.ToJsonString()));
         var saved = runtime.ReadSystemPromptDefinition(id);
-        Assert.Equal(6, saved.Element.GetProperty("builtInMigrationVersion").GetInt32());
+        Assert.Equal(7, saved.Element.GetProperty("builtInMigrationVersion").GetInt32());
         await using var reopened = new DesktopRuntime(paths);
         reopened.InitializeDefaultSystemPrompt();
         Assert.Equal(saved.Json, reopened.ReadSystemPromptDefinition(id).Json);
@@ -166,10 +171,39 @@ public sealed class BuiltInPromptMigrationTests
         }
     }
 
+    [Fact]
+    public void VersionSixUpgradesOnceAndPreservesEditsAndExplicitRemoval()
+    {
+        var old = VersionSix();
+        var edited = VersionSix();
+        var first = edited["systemItems"]![0]!;
+        first["value"] = first["value"]!.GetValue<string>() + " ";
+        var removed = VersionSix();
+        removed["builtInMigrationVersion"] = 7;
+        var before = edited.DeepClone();
+        var catalog = new JsonObject { ["systemPrompts"] = new JsonArray(old, edited, removed) };
+        Assert.True(BuiltInSystemPrompt.Initialize(catalog));
+        Assert.Equal("current_model_id", old["systemItems"]![1]!["value"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(before, edited));
+        Assert.Equal(7, removed["systemItems"]!.AsArray().Count);
+        Assert.False(BuiltInSystemPrompt.Initialize(catalog));
+    }
+
+    private static JsonObject VersionSix()
+    {
+        var entry = JsonNode.Parse(DesktopRuntime.CreateSystemPromptDraft(builtIn: true, language: "en").Json)!.AsObject();
+        var items = entry["systemItems"]!.AsArray();
+        items.RemoveAt(0);
+        items.RemoveAt(0);
+        items[0]!["value"] = "You are an assistant in Agora, a personal AI client." + items[0]!["value"]!.GetValue<string>();
+        entry["builtInMigrationVersion"] = 6;
+        return entry;
+    }
+
     private static JsonObject Legacy()
     {
         // Exact f04db76 desktop template. The remaining variables and wrappers are unchanged.
-        var entry = JsonNode.Parse(DesktopRuntime.CreateSystemPromptDraft(builtIn: true, language: "en").Json)!.AsObject();
+        var entry = VersionSix();
         entry.Remove("builtInMigrationVersion");
         entry["future"] = 42;
         entry["systemItems"]![0]!["value"] = LegacyFirstItem;
