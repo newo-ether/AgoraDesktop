@@ -468,6 +468,7 @@
   "tool_state_stopped": "Arrêté",
   "tool_state_timeout": "Délai dépassé",
   "tool_stop_agent": "Arrêter le sous-agent",
+  "tool_loop_status": "État de la boucle",
   "tool_stop_loop": "Arrêter la boucle",
   "tool_stop_shell_job": "Arrêter la tâche shell",
   "tool_stopped_agent": "Sous-agent arrêté",

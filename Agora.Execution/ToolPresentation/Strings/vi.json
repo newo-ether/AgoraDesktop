@@ -445,6 +445,7 @@
   "tool_state_stopped": "Đã dừng",
   "tool_state_timeout": "Hết thời gian",
   "tool_stop_agent": "Dừng tác nhân phụ",
+  "tool_loop_status": "Trạng thái vòng lặp",
   "tool_stop_loop": "Dừng vòng lặp",
   "tool_stop_shell_job": "Dừng tác vụ shell",
   "tool_stopped_agent": "Đã dừng tác nhân phụ",

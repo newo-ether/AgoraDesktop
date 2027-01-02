@@ -66,6 +66,7 @@ when extending these paths. Record request order and durable results separately.
   into editing and task views. `CanRunTask(model)` checks eligibility.
   `RunTaskNowAsync(ScheduledAgentTask)` returns `Task<string?>`. Keep credentials
   outside the editor. Test missing models, task replacement and duplicate triggers.
+  [Loop controls](native-integration.md#conversation-loop-controls) use the claimed occurrence, never a caller-supplied chat ID.
 - **Settings.** Select the [page owner](desktop-settings.md) and route writes
   through [SettingsWrites](../AgoraDesktop/Settings/SettingsWrites.cs) where
   applicable. Flush pending edits before leaving the owner. Preserve draft

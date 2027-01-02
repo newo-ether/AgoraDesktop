@@ -30,11 +30,12 @@ internal sealed class AutomationExecution
             (task, now) => BeginTaskAsync(task, false, now), BeginLoopAsync);
     }
 
-    internal IEnumerable<AgentTool> Definitions(string conversation, OpenAiChatConfiguration configuration, Func<bool> enabled) =>
+    internal IEnumerable<AgentTool> Definitions(string conversation, OpenAiChatConfiguration configuration,
+        Func<bool> enabled, ConversationLoop? claim) =>
         new AutomationToolCatalog(automation, clock, enabled,
             () => RegisterAutomationProvider(configuration),
             (interval, max, prompt, offered) => StartLoop(conversation, interval, max, prompt, offered, configuration),
-            () => StopLoop(conversation)).Definitions(conversation, configuration.Model);
+            () => StopLoop(conversation, claim)).Definitions(conversation, configuration.Model, claim);
 
     // Only an explicitly supplied session configuration may authorize a scheduled Provider call.
     internal void RegisterAutomationProvider(OpenAiChatConfiguration configuration)
@@ -72,14 +73,15 @@ internal sealed class AutomationExecution
         return loop;
     }
 
-    internal void StopLoop(string conversationId)
+    internal bool StopLoop(string conversationId, ConversationLoop? claim = null)
     {
         lock (providers.Gate)
         {
-            automation.StopLoop(conversationId);
+            if (!automation.TryStopLoop(conversationId, claim)) return false;
             providers.Bindings.StopLoop(conversationId);
         }
         LoopChanged?.Invoke(conversationId);
+        return true;
     }
 
     internal async Task<string?> RunTaskNowAsync(string taskId) =>
@@ -152,7 +154,7 @@ internal sealed class AutomationExecution
             try
             {
                 LoopChanged?.Invoke(loop.ConversationId);
-                var run = generation.ExecuteLoop(session, loop, configuration, Scheduler.Token);
+                var run = generation.ExecuteLoop(session, claimed, configuration, Scheduler.Token);
                 return ObserveAutomationAsync("loop", loop.ConversationId, loop.ConversationId, run, claimed);
             }
             catch (Exception error)

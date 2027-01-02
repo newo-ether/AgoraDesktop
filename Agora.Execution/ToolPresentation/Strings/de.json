@@ -468,6 +468,7 @@
   "tool_state_stopped": "Gestoppt",
   "tool_state_timeout": "Zeitüberschreitung",
   "tool_stop_agent": "Unteragent stoppen",
+  "tool_loop_status": "Schleifenstatus",
   "tool_stop_loop": "Schleife stoppen",
   "tool_stop_shell_job": "Shell-Auftrag stoppen",
   "tool_stopped_agent": "Unteragent gestoppt",

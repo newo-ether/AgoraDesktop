@@ -16,9 +16,13 @@ internal sealed class ChatToolCatalog(ChatControls controls, ChatToolPolicy poli
     internal AgentToolRegistry Tools(string id, OpenAiChatConfiguration configuration) =>
         BuildTools(id, configuration, false);
 
+    internal AgentToolRegistry ScheduledTools(string id, OpenAiChatConfiguration config, ConversationLoop? claim) =>
+        BuildTools(id, config, automation: true, claim: claim);
+
     private sealed record Group(string Id, string Label, bool Enabled, AgentTool[] Entries);
 
-    private IEnumerable<Group> ToolGroups(string id, OpenAiChatConfiguration config, bool automation, JsonObject settings)
+    private IEnumerable<Group> ToolGroups(string id, OpenAiChatConfiguration config, bool automation,
+        JsonObject settings, ConversationLoop? claim = null)
     {
         var disabled = ChatToolGroups.DisabledGroups(settings);
         var memory = new List<AgentTool>();
@@ -38,9 +42,9 @@ internal sealed class ChatToolCatalog(ChatControls controls, ChatToolPolicy poli
         yield return new("todo", "Plan", !disabled.Contains("todo"), [.. interaction.Plan(id)]);
         if (!automation && !policy.IsAgent(id))
             yield return new("subagent", "Subagents", !disabled.Contains("subagent"), interaction.AgentsEnabled ? [.. interaction.Agents(id)] : []);
-        if (!automation && !policy.IsAgent(id))
+        if ((!automation || claim?.ConversationId == id) && !policy.IsAgent(id))
             yield return new("automation", "Automation", !disabled.Contains("automation"),
-                policy.AutomationToolsEnabled ? [.. interaction.Automation(id, config)] : []);
+                policy.AutomationToolsEnabled ? [.. interaction.Automation(id, config, claim)] : []);
         yield return new("ask_user", "Interaction", !disabled.Contains("ask_user"), policy.ReadSwitch("askUserEnabled", true)
             ? [interaction.Question(id, config, automation)] : []);
         yield return new("mcp", "MCP", !disabled.Contains("mcp"), [.. interaction.Mcp(id)]);
@@ -87,10 +91,10 @@ internal sealed class ChatToolCatalog(ChatControls controls, ChatToolPolicy poli
         }).ToArray();
     }
 
-    internal AgentToolRegistry BuildTools(string conversationId, OpenAiChatConfiguration configuration, bool automation, IReadOnlySet<string>? denied = null)
+    internal AgentToolRegistry BuildTools(string conversationId, OpenAiChatConfiguration configuration, bool automation, IReadOnlySet<string>? denied = null, ConversationLoop? claim = null)
     {
         var settings = controls.ChatSettings(conversationId);
-        var registry = new AgentToolRegistry(ToolGroups(conversationId, configuration, automation, settings)
+        var registry = new AgentToolRegistry(ToolGroups(conversationId, configuration, automation, settings, claim)
             .Where(g => g.Enabled && (g.Id is "web" or "terminal" || denied?.Contains(g.Id) != true)).SelectMany(g => g.Entries));
         bool On(string key) => settings[key]?.GetValue<bool>() ?? policy.ReadSwitch(key, key == "shellEnabled");
         if (configuration.Protocol == ProviderProtocol.Gemini)

@@ -110,10 +110,20 @@ public sealed class AutomationStore
     }
 
     public IReadOnlyList<ScheduledAgentTask> Tasks { get { lock (gate) return Data.Tasks.ToArray(); } }
-    public (ConversationLoop? Loop, bool Running) ReadLoopStatus(string conversationId)
+    // Unlike the active-only composer, the tool must see a final cycle while it is running.
+    public (ConversationLoop? Loop, bool Running) ReadLoopStatus(string conversationId, ConversationLoop? claim = null)
     {
-        var status = ReadLoopOverview(conversationId);
-        return (status.Loop, status.Running);
+        lock (gate)
+        {
+            var data = Data;
+            var timer = data.Loops.SingleOrDefault(item => item.ConversationId == conversationId);
+            var running = data.History.LastOrDefault(item => item.Kind == "loop" &&
+                item.ConversationId == conversationId)?.Status == "claimed";
+            if (claim != null && claim.ConversationId != conversationId) throw new ArgumentException(nameof(claim));
+            if (claim != null && timer != claim)
+                return (claim with { Active = false, NextFireAt = null }, running);
+            return (timer, running && timer is { CycleCount: > 0 });
+        }
     }
 
     public (ConversationLoop? Loop, bool Running, AutomationFailure? Failure) ReadLoopOverview(string conversationId)
@@ -237,13 +247,17 @@ public sealed class AutomationStore
             return saved;
         }
     }
-    public void StopLoop(string conversation)
+    public void StopLoop(string conversation) => TryStopLoop(conversation, null);
+    public bool TryStopLoop(string conversation, ConversationLoop? claim)
     {
         lock (gate)
         {
             var data = Data;
-            Commit(data with { Loops = data.Loops.Select(value => value.ConversationId == conversation ? value with
+            var current = data.Loops.SingleOrDefault(value => value.ConversationId == conversation);
+            if (current is not { Active: true } || claim != null && current != claim) return false;
+            Commit(data with { Loops = data.Loops.Select(value => value == current ? value with
                 { Active = false, NextFireAt = null, Revision = checked(value.Revision + 1) } : value).ToArray() });
+            return true;
         }
     }
     public bool ClaimTask(ScheduledAgentTask expected, string conversation, DateTimeOffset now, bool manual = false)

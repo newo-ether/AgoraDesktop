@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Agora.Execution;
+using Agora.Providers;
 using Agora.Runtime;
 using Agora.Storage;
 using Xunit;
@@ -82,6 +83,7 @@ public sealed class AutomationTests
         var clock = new Clock(Epoch);
         await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), clock: clock);
         runtime.RegisterAutomationProvider(new(server.Endpoint, "model"));
+        runtime.Settings.Update(root => root["automationToolsEnabled"] = true);
         runtime.Automation.SaveTask(new("t", "Timer", "scheduled input", "* * * * *", null, "model", "task system", "UTC", true), Epoch);
         clock.Now = Epoch.AddMinutes(1);
         await runtime.TickAutomationAsync();
@@ -89,6 +91,8 @@ public sealed class AutomationTests
         Assert.Contains("task system", first.Body);
         Assert.DoesNotContain("task_create", first.Body);
         Assert.DoesNotContain("loop_start", first.Body);
+        Assert.DoesNotContain("loop_status", first.Body);
+        Assert.DoesNotContain("loop_stop", first.Body);
         await runtime.TickAutomationAsync();
         await server.NextRequestAsync(Token);
         await UntilAsync(() => runtime.Automation.History.Single().Status == "completed");
@@ -106,6 +110,87 @@ public sealed class AutomationTests
         Assert.Empty(runtime.Automation.History);
         Assert.Null(runtime.Store.ReadSnapshot(history.ConversationId));
         Assert.Empty(runtime.Store.ReadConversations());
+    }
+
+    [Fact]
+    public async Task LoopStatusAndStopAreBoundToTheClaimAndRespectBothSwitches()
+    {
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), clock: new Clock(Epoch));
+        var config = new OpenAiChatConfiguration(new Uri("https://example.invalid"), "model");
+        runtime.Settings.Update(root => root["automationToolsEnabled"] = true);
+        var tools = runtime.BuildTools("c", config, false);
+        Task<AgentToolResult> Call(string name, string args = "{}") => tools.ExecuteAsync(
+            new ProviderToolCall("call", "call", name, args, JsonSerializer.SerializeToElement(new { })), Token);
+        var missing = await Call("loop_status");
+        Assert.False(missing.IsError);
+        Assert.Equal("""{"active":false,"running":false}""", missing.Content);
+        var timer = runtime.Automation.StartLoop("c", 15, 1, "original", Epoch);
+        var waiting = JsonSerializer.Deserialize<JsonElement>((await Call("loop_status")).Content);
+        Assert.Equal(Epoch.AddSeconds(15).ToUnixTimeMilliseconds(), waiting.GetProperty("next_fire_at").GetInt64());
+        Assert.False(waiting.GetProperty("running").GetBoolean());
+        var final = runtime.Automation.ClaimLoop(timer, Epoch.AddSeconds(15))!;
+        Assert.Null(runtime.Automation.ReadLoopOverview("c").Loop);
+        var status = JsonSerializer.Deserialize<JsonElement>((await Call("loop_status")).Content);
+        Assert.False(status.GetProperty("active").GetBoolean());
+        Assert.True(status.GetProperty("running").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("next_fire_at").ValueKind);
+        Assert.Equal(1, status.GetProperty("cycle_count").GetInt32());
+        Assert.Equal("original", status.GetProperty("prompt").GetString());
+        var replacement = runtime.Automation.StartLoop("c", 15, 3, "replacement", Epoch.AddSeconds(15));
+        Assert.False(runtime.Automation.TryStopLoop("c", final));
+        Assert.Equal(final, runtime.Automation.ReadLoopStatus("c", final).Loop);
+        Assert.False(runtime.Automation.ReadLoopStatus("c").Running);
+        Assert.True((await Call("loop_stop", """{"conversation_id":"other"}""")).IsError);
+        Assert.True((await Call("loop_status", """{"conversation_id":"other"}""")).IsError);
+        runtime.Settings.Update(root => root["automationToolsEnabled"] = false);
+        Assert.True((await Call("loop_stop")).IsError);
+        Assert.True((await Call("loop_status")).IsError);
+        Assert.Equal(replacement, Assert.Single(runtime.Automation.Loops));
+    }
+
+    [Fact]
+    public async Task LoopCanStopItselfAndFinishItsOwnReply()
+    {
+        var pass = 0;
+        await using var server = new LoopbackProviderServer(async (stream, token) =>
+        {
+            await LoopbackProviderServer.HeadersAsync(stream, token);
+            var n = Interlocked.Increment(ref pass);
+            var tool = n == 2 ? "loop_status" : "loop_stop";
+            var response = new { choices = new[] { new { delta = new { tool_calls = new[] {
+                new { index = 0, id = "call" + n, function = new { name = tool, arguments = "{}" } }
+            } }, finish_reason = "tool_calls" } } };
+            await LoopbackProviderServer.WriteAsync(stream, n is 2 or 3
+                ? "data: " + JsonSerializer.Serialize(response) + "\n\ndata: [DONE]\n\n" : Answer, token);
+        });
+        var clock = new Clock(Epoch);
+        await using var runtime = new DesktopRuntime(DesktopRuntimeTests.Paths(), clock: clock);
+        runtime.Settings.Update(root => root["automationToolsEnabled"] = true);
+        var config = new OpenAiChatConfiguration(server.Endpoint, "model");
+        runtime.RegisterAutomationProvider(config);
+        await (await runtime.SendAsync("c", "seed", config, token: Token))!.Completion.WaitAsync(Token);
+        await server.NextRequestAsync(Token);
+        runtime.StartLoop("c", 10, 3, "check");
+        clock.Now = Epoch.AddSeconds(10);
+        await runtime.TickAutomationAsync();
+        var request = await server.NextRequestAsync(Token);
+        using var doc = JsonDocument.Parse(request.Body);
+        var names = doc.RootElement.GetProperty("tools").EnumerateArray()
+            .Select(t => t.GetProperty("function").GetProperty("name").GetString())
+            .Where(n => n!.StartsWith("loop_") || n.StartsWith("task_")).Order().ToArray();
+        Assert.Equal(new[] { "loop_status", "loop_stop" }, names);
+        Assert.Contains("cycle_count", (await server.NextRequestAsync(Token)).Body);
+        Assert.Contains("stopped", (await server.NextRequestAsync(Token)).Body);
+        await UntilAsync(() => runtime.Automation.History.Single().Status == "completed");
+        var loop = Assert.Single(runtime.Automation.Loops);
+        Assert.False(loop.Active);
+        Assert.Equal(1, loop.CycleCount);
+        Assert.False(runtime.Automation.ReadLoopStatus("c").Running);
+        await runtime.SetChatToolGroupAsync("c", "automation", false);
+        Assert.DoesNotContain(runtime.BuildTools("c", config, false).Entries, t => t.Name == "loop_status");
+        clock.Now = Epoch.AddHours(1);
+        await runtime.TickAutomationAsync();
+        Assert.Equal(4, server.RequestCount);
     }
 
     [Fact]

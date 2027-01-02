@@ -468,6 +468,7 @@
   "tool_state_stopped": "Stopped",
   "tool_state_timeout": "Timeout",
   "tool_stop_agent": "Stop Subagent",
+  "tool_loop_status": "Loop status",
   "tool_stop_loop": "Stop Loop",
   "tool_stop_shell_job": "Stop Shell Job",
   "tool_stopped_agent": "Stopped subagent",

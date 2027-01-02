@@ -144,7 +144,7 @@ public sealed class DesktopRuntime : IAsyncDisposable, IChatAlertSource, IChatPr
         automation = new(Host, Store, providerState, Automation, clock ?? TimeProvider.System,
             new AutomationGeneration(generation,
                 (id, input, model, task) => requests.BuildRequest(id, input, model, null, taskId: task),
-                projection.ResolveInstructions, (id, config) => BuildTools(id, config, automation: true)));
+                projection.ResolveInstructions, catalog.ScheduledTools));
         automation.Scheduler.Start();
         Backups = new DesktopBackupScheduler(Settings, ExportArchiveAsync, clock);
         providerState.Accounts.Initialize(Paths.Root, LocalProtection, http, clock, providerState.ReadLanguage);

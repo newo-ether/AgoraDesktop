@@ -514,6 +514,7 @@
   "tool_state_stopped": "Остановлено",
   "tool_state_timeout": "Время вышло",
   "tool_stop_agent": "Остановить субагента",
+  "tool_loop_status": "Состояние цикла",
   "tool_stop_loop": "Остановить цикл",
   "tool_stop_shell_job": "Остановить задачу оболочки",
   "tool_stopped_agent": "Субагент остановлен",

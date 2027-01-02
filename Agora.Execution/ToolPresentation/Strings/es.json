@@ -468,6 +468,7 @@
   "tool_state_stopped": "Detenido",
   "tool_state_timeout": "Tiempo agotado",
   "tool_stop_agent": "Detener subagente",
+  "tool_loop_status": "Estado del bucle",
   "tool_stop_loop": "Detener bucle",
   "tool_stop_shell_job": "Detener tarea de shell",
   "tool_stopped_agent": "Subagente detenido",

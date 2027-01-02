@@ -445,6 +445,7 @@
   "tool_state_stopped": "已停止",
   "tool_state_timeout": "超时",
   "tool_stop_agent": "停止子代理",
+  "tool_loop_status": "循环状态",
   "tool_stop_loop": "停止循环",
   "tool_stop_shell_job": "停止 Shell 任务",
   "tool_stopped_agent": "已停止子代理",

@@ -468,6 +468,7 @@
   "tool_state_stopped": "Interrompido",
   "tool_state_timeout": "Tempo esgotado",
   "tool_stop_agent": "Parar subagente",
+  "tool_loop_status": "Estado do loop",
   "tool_stop_loop": "Parar loop",
   "tool_stop_shell_job": "Interromper tarefa do shell",
   "tool_stopped_agent": "Subagente parado",

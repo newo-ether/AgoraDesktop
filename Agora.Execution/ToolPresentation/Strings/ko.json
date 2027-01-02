@@ -445,6 +445,7 @@
   "tool_state_stopped": "중지됨",
   "tool_state_timeout": "시간 초과",
   "tool_stop_agent": "하위 에이전트 중지",
+  "tool_loop_status": "루프 상태",
   "tool_stop_loop": "루프 중지",
   "tool_stop_shell_job": "셸 작업 중지",
   "tool_stopped_agent": "하위 에이전트를 중지했습니다",

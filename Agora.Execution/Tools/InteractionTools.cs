@@ -13,8 +13,9 @@ internal sealed class InteractionTools(ConversationPlanTools plan, ChatControls 
 
     internal IEnumerable<AgentTool> Plan(string id) => plan.Definitions(id);
     internal IEnumerable<AgentTool> Agents(string id) => agents.Definitions(id);
-    internal IEnumerable<AgentTool> Automation(string id, OpenAiChatConfiguration config) =>
-        scheduler().Definitions(id, config, () => policy.AutomationToolsEnabled);
+    internal IEnumerable<AgentTool> Automation(string id, OpenAiChatConfiguration config, ConversationLoop? claim) =>
+        scheduler().Definitions(id, config, () => policy.AutomationToolsEnabled &&
+            !ChatToolGroups.DisabledGroups(controls.ChatSettings(id)).Contains("automation"), claim);
     internal IEnumerable<AgentTool> Mcp(string id) =>
         new McpToolDiscovery(mcp, () => !ChatToolGroups.DisabledGroups(controls.ChatSettings(id)).Contains("mcp"))
             .Definitions();

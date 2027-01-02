@@ -514,6 +514,7 @@
   "tool_state_stopped": "Zatrzymane",
   "tool_state_timeout": "Przekroczono limit czasu",
   "tool_stop_agent": "Zatrzymaj podagenta",
+  "tool_loop_status": "Stan pętli",
   "tool_stop_loop": "Zatrzymaj pętlę",
   "tool_stop_shell_job": "Zatrzymaj zadanie powłoki",
   "tool_stopped_agent": "Zatrzymano podagenta",

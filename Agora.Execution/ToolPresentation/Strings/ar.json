@@ -560,6 +560,7 @@
   "tool_state_stopped": "متوقف",
   "tool_state_timeout": "انتهت المهلة",
   "tool_stop_agent": "إيقاف وكيل فرعي",
+  "tool_loop_status": "حالة الحلقة",
   "tool_stop_loop": "إيقاف الحلقة",
   "tool_stop_shell_job": "إيقاف مهمة الصدفة",
   "tool_stopped_agent": "تم إيقاف الوكيل الفرعي",

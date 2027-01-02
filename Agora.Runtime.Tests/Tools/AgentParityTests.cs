@@ -218,7 +218,7 @@ public sealed class AgentParityTests
             image_generate goal_read goal_update todo_read todo_update
             agent_delete agent_list agent_send_message agent_spawn agent_stop agent_wait
             conversation_search conversation_list conversation_read
-            loop_start loop_stop task_create task_delete task_list ask_user mcp_call_tool mcp_list_servers mcp_search_tools
+            loop_start loop_status loop_stop task_create task_delete task_list ask_user mcp_call_tool mcp_list_servers mcp_search_tools
             """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var actual = runtime.BuildTools("root", Config, false).Entries.Select(t => t.Name).ToArray();
         Assert.True(names.Order().SequenceEqual(actual.Order()), $"Missing {string.Join(',', names.Except(actual))}. " +

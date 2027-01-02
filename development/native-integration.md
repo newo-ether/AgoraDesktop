@@ -258,6 +258,16 @@ item is an approved deviation, not a licence to redesign chat interaction.
 - **Packaging.** The product ships as an MSIX package with the Agora identity. No
   deployment, signing or publication is implied by building the package.
 
+## Conversation Loop controls
+
+Manual chats retain Task and Loop controls when both automation switches allow them. Scheduled
+Tasks get none; a Loop receives only `loop_status` and `loop_stop` in this group. Bind them to
+the claimed cycle. Never stop a newer timer or interrupt the current generation. The read-only
+`loop_status` takes `{}`. Return `active` for future scheduling and `running` for a claimed
+turn, including a final inactive cycle. Both are false without a timer. For a saved timer include
+`cycle_count` (claims), `max_cycles`, `interval_seconds`, the effective `prompt` and `next_fire_at`
+(Unix milliseconds, provisional while running, null when inactive). Preserve active-only composer UI.
+
 ## Model defaults, Remote and scheduled tasks (2026-12-29)
 
 - An explicit chat window overrides a saved provider and model value. If neither

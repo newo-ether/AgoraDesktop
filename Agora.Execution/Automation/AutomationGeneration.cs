@@ -7,7 +7,7 @@ namespace Agora.Execution;
 internal sealed class AutomationGeneration(OpenAiChatGeneration generation,
     Func<string, JsonObjectPayload, OpenAiChatConfiguration, string?, DirectSendRequest> buildRequest,
     Func<OpenAiChatConfiguration, string?, string?, OpenAiChatConfiguration> instructionsFor,
-    Func<string, OpenAiChatConfiguration, AgentToolRegistry> tools)
+    Func<string, OpenAiChatConfiguration, ConversationLoop?, AgentToolRegistry> tools)
 {
     internal Task<ExecutionRun?> ExecuteTaskAsync(RuntimeHost host, string conversation, ScheduledAgentTask task,
         OpenAiChatConfiguration configuration, CancellationToken token)
@@ -18,7 +18,7 @@ internal sealed class AutomationGeneration(OpenAiChatGeneration generation,
             ? instructionsFor(selected, null, null)
             : instructionsFor(selected, conversation, task.SystemPromptId);
         return generation.SendAsync(host.OpenConversation(conversation), request, instructions,
-            token, tools(conversation, selected));
+            token, tools(conversation, selected, null));
     }
 
     internal ExecutionRun? ExecuteLoop(ConversationRuntime session, ConversationLoop loop,
@@ -26,7 +26,7 @@ internal sealed class AutomationGeneration(OpenAiChatGeneration generation,
     {
         var request = BuildAutomationRequest(loop.ConversationId, loop.Prompt, configuration, "loop");
         return session.StartAutomation(request, context => generation.ExecuteAutomationAsync(context,
-            instructionsFor(configuration, loop.ConversationId, null), tools(loop.ConversationId, configuration)), token);
+            instructionsFor(configuration, loop.ConversationId, null), tools(loop.ConversationId, configuration, loop)), token);
     }
 
     private DirectSendRequest BuildAutomationRequest(string conversation, string prompt, OpenAiChatConfiguration configuration,

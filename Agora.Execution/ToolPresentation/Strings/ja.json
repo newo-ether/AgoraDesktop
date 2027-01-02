@@ -445,6 +445,7 @@
   "tool_state_stopped": "停止",
   "tool_state_timeout": "タイムアウト",
   "tool_stop_agent": "サブエージェントを停止",
+  "tool_loop_status": "ループの状態",
   "tool_stop_loop": "ループを停止",
   "tool_stop_shell_job": "シェルジョブを停止",
   "tool_stopped_agent": "サブエージェントを停止しました",

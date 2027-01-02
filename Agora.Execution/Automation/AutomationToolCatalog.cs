@@ -4,10 +4,13 @@ using Agora.Storage;
 namespace Agora.Execution;
 
 internal sealed class AutomationToolCatalog(AutomationStore automation, TimeProvider clock, Func<bool> enabled,
-    Action registerProvider, Func<int, int, string?, TaskProviderMap, ConversationLoop> startLoop, Action stopLoop)
+    Action registerProvider, Func<int, int, string?, TaskProviderMap, ConversationLoop> startLoop, Func<bool> stopLoop)
 {
-    internal IEnumerable<AgentTool> Definitions(string conversation, string defaultModel)
+    internal IEnumerable<AgentTool> Definitions(string conversation, string defaultModel, ConversationLoop? claim)
     {
+        if (string.IsNullOrWhiteSpace(conversation) || claim != null && claim.ConversationId != conversation) yield break;
+        foreach (var tool in LoopControls(conversation, claim)) yield return tool;
+        if (claim != null) yield break;
         var providers = automation.TaskProviders;
         AgentTool Tool(string name, string description, string schema, Func<JsonElement, Task<object>> execute) =>
             new(name, description, new JsonObjectPayload(schema), async (args, token) =>
@@ -52,8 +55,35 @@ internal sealed class AutomationToolCatalog(AutomationStore automation, TimeProv
                     args.TryGetProperty("max_cycles", out var maximum) ? maximum.GetInt32() : 10,
                     args.TryGetProperty("prompt", out var prompt) ? prompt.GetString() : null, providers));
             });
-        yield return Tool("loop_stop", "Stop future cycles in this chat without interrupting the current turn. No confirmation needed.",
-            """{"type":"object","properties":{},"additionalProperties":false}""",
-            _ => { stopLoop(); return Task.FromResult<object>(new { stopped = conversation }); });
+    }
+
+    private IEnumerable<AgentTool> LoopControls(string conversation, ConversationLoop? claim)
+    {
+        AgentTool Control(string name, string description, Func<object> execute) =>
+            new(name, description, new JsonObjectPayload("""{"type":"object","properties":{},"additionalProperties":false}"""),
+                (args, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!enabled()) return Task.FromResult(new AgentToolResult("Automation tools are disabled.", true));
+                    if (args.EnumerateObject().Any()) return Task.FromResult(new AgentToolResult($"{name} takes no arguments.", true));
+                    return Task.FromResult(new AgentToolResult(JsonSerializer.Serialize(execute())));
+                });
+        yield return Control("loop_status", "Check this chat's loop schedule, progress and prompt. Active means future cycles; running includes the final turn.",
+            () => Status(conversation, claim));
+        yield return Control("loop_stop", "Stop future cycles in this chat without interrupting the current turn. No confirmation needed.",
+            () => new { stopped = conversation, status = stopLoop() ? "stopped" : "already_stopped" });
+    }
+
+    private object Status(string conversation, ConversationLoop? claim)
+    {
+        var (loop, running) = automation.ReadLoopStatus(conversation, claim);
+        if (loop == null) return new { active = false, running = false };
+        return new
+        {
+            active = loop.Active, running, interval_seconds = loop.IntervalSeconds,
+            cycle_count = loop.CycleCount, max_cycles = loop.MaxCycles,
+            next_fire_at = loop.Active ? loop.NextFireAt?.ToUnixTimeMilliseconds() : null,
+            prompt = loop.Prompt
+        };
     }
 }
