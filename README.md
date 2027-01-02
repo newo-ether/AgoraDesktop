@@ -28,7 +28,7 @@ Agora Desktop is an open-source AI client for Windows and Linux. Your conversati
 
 ## Remote
 
-1. Open **Settings → Remote** on the computer. Install [Filo](https://github.com/newo-ether/filo), select **Agora Desktop** and any other clients you use, then confirm. You can change the selection, check for updates or stop the service here.
+1. Open **Settings → Remote** on the computer. Choose **Install Filo** to download the [Filo](https://github.com/newo-ether/filo) version pinned by this Desktop build from GitHub. After verification, select **Agora Desktop** and any other clients you use, then confirm. You can change the selection, check for updates or stop the service here.
 2. Pair the phone in **Remote** on Android. Keep the pairing code private. A paired phone can send messages and approve tools with the permissions of the original session.
 3. Start your client as usual. Open the computer in Remote and select the client and session. Keep a CLI session open to control it.
 
@@ -159,7 +159,7 @@ Use Windows PowerShell 5.1 or PowerShell 7, the .NET 10 SDK, NSIS 3 and 7-Zip. R
 
 The script looks for `makensis.exe` and `7z.exe` on `PATH` and in standard Program Files directories. For portable tools, pass `-MakeNsis` and `-SevenZip` with executable paths. Alternatively, put the original `nsis-3.13.zip` in `artifacts/tools/`. The script verifies the archive checksum before use.
 
-Each run builds in Release mode, runs the runtime tests and publishes a self-contained app using the version in `AgoraDesktop/AgoraDesktop.csproj`. Use `-SkipTests` for a local packaging check. The script extracts all three packages and compares each file with the staged app by SHA-256. Installation and upload are separate steps. To bundle offline Filo, pass `-FiloBundle` and `-FiloBundleSha256` for the original Windows release ZIP. The [packaging step](development/linux-desktop.md#build) verifies and compresses the bundle with the .NET SDK. No Filo download is needed to install that bundled revision.
+Each run builds in Release mode, runs the runtime tests and publishes a self-contained app using the version in `AgoraDesktop/AgoraDesktop.csproj`. Use `-SkipTests` for a local packaging check. The script extracts all three packages and compares each file with the staged app by SHA-256. Installation and upload are separate steps. Windows and Linux packages omit the Filo binary. Installing Desktop or opening Remote does not download Filo. Installing or checking for updates to Filo requires an internet connection. Existing installations and pairing settings remain in place.
 
 The final `Packages:` line points to a fresh directory under `artifacts/` containing the installer, ZIP, 7z and `SHA256SUMS.txt`. Launching from Explorer keeps the result open until you press Enter. From a terminal, use `.\build.ps1 -PauseOnSuccess` for the same behavior. CI and redirected runs finish without prompting.
 

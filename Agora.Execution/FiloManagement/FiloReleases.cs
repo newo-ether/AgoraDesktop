@@ -5,7 +5,17 @@ using System.Text.RegularExpressions;
 
 namespace Agora.Execution.FiloManagement;
 
-internal sealed record FiloRelease(string Version, string Revision);
+internal sealed record FiloRelease(string Version, string Revision, IReadOnlyDictionary<string, string>? Pins = null)
+{
+    // First install does not need the GitHub API. Update all assets and the tag commit together.
+    internal static readonly FiloRelease Install = new("v0.6.2", "f5e37ee642c128715e89f98c03f0d4cf593a76b8",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["filo-windows-amd64.zip"] = "5cf12dcbd491300928b2c2c6f8e9aba96fa0be003e16358dc4f5cc6d5b25f693",
+            ["filo-linux-amd64"] = "8fcde301a44eac9574489ffb03ee88b3ba33a7a6992a1f4059e295f81a6ca1c0",
+            ["filo-linux-arm64"] = "d08541c50a0a8cd818712161a7015c2868592e2ebc8a5ee704f6c2c8b9ec81bd"
+        });
+}
 
 /// <summary>The public release endpoint declined a request until the indicated time.</summary>
 public sealed class FiloRateLimitException : HttpRequestException
@@ -65,12 +75,23 @@ internal sealed class FiloReleases(HttpClient http)
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
         string prefix = Assets + release.Version + "/";
-        var sums = Encoding.UTF8.GetString(await GetAsync(prefix + manifest, 65536, timeout.Token));
-        var rows = Regex.Matches(sums, @"(?m)^([a-fA-F0-9]{64})[ \t]+\*?" + Regex.Escape(asset) + @"\r?$");
-        if (rows.Count != 1) throw new InvalidDataException("Missing or ambiguous Filo checksum.");
+        string digest;
+        if (release.Pins is { } pins)
+        {
+            if (!pins.TryGetValue(asset, out var pin) || pin.Length != 64 || !pin.All(char.IsAsciiHexDigit))
+                throw new InvalidDataException("Missing or invalid Filo release pin.");
+            digest = pin;
+        }
+        else
+        {
+            var sums = Encoding.UTF8.GetString(await GetAsync(prefix + manifest, 65536, timeout.Token));
+            var rows = Regex.Matches(sums, @"(?m)^([a-fA-F0-9]{64})[ \t]+\*?" + Regex.Escape(asset) + @"\r?$");
+            if (rows.Count != 1) throw new InvalidDataException("Missing or ambiguous Filo checksum.");
+            digest = rows[0].Groups[1].Value;
+        }
         var bytes = await GetAsync(prefix + asset, FiloPackage.MaxArchive, timeout.Token);
         if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-            System.Security.Cryptography.SHA256.HashData(bytes), Convert.FromHexString(rows[0].Groups[1].Value)))
+            System.Security.Cryptography.SHA256.HashData(bytes), Convert.FromHexString(digest)))
             throw new InvalidDataException("Unexpected Filo checksum.");
         return bytes;
     }

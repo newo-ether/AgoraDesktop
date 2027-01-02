@@ -75,7 +75,6 @@ internal abstract class FiloDriver
 {
     internal abstract Task<FiloStatus> InspectAsync(CancellationToken cancel);
     internal abstract Task<FiloPayload> InstalledAsync(string revision, CancellationToken cancel);
-    internal abstract Task<FiloPayload?> BundledAsync(CancellationToken cancel);
     internal abstract Task<FiloPayload> DownloadAsync(FiloReleases releases, FiloRelease release, CancellationToken cancel);
     internal abstract Task<string[]> DiscoverAsync(FiloPayload payload, CancellationToken cancel);
     internal abstract Task ApplyAsync(FiloPlan plan, string[] selection);
@@ -102,12 +101,14 @@ public sealed class FiloManager : IFiloManager
     private readonly SemaphoreSlim mutation = new(1, 1);
     private sealed record ReleaseLimit(HttpStatusCode Status, DateTimeOffset RetryAt);
     private volatile ReleaseLimit? releaseLimit;
+    private volatile ReleaseLimit? installLimit;
+    private readonly FiloRelease installRelease;
 
     public FiloManager(DesktopRuntime runtime)
         : this(ExecutionPlatform.Current.FiloDriver, () => runtime.CreateNetworkClient(publicOnly: true)) { }
 
-    internal FiloManager(FiloDriver driver, Func<HttpClient> transport) =>
-        (this.driver, this.transport) = (driver, transport);
+    internal FiloManager(FiloDriver driver, Func<HttpClient> transport, FiloRelease? installRelease = null) =>
+        (this.driver, this.transport, this.installRelease) = (driver, transport, installRelease ?? FiloRelease.Install);
 
     public Task<FiloStatus> StatusAsync(CancellationToken cancel) =>
         Task.Run(() => driver.InspectAsync(cancel), cancel);
@@ -129,32 +130,33 @@ public sealed class FiloManager : IFiloManager
         return await driver.PairAsync(current, cancel).ConfigureAwait(false);
     }
 
-    // A local package wins if it can upgrade the installed revision. No request on page open.
+    // Only the explicit Install and Upgrade actions resolve public releases.
     private async Task<FiloPayload?> CandidateAsync(FiloStatus current, CancellationToken cancel)
     {
-        var bundled = await driver.BundledAsync(cancel).ConfigureAwait(false);
-        if (bundled != null && (!current.Installed || bundled.Ancestors.Contains(current.Revision))) return bundled;
-        if (releaseLimit is { } limit && limit.RetryAt > DateTimeOffset.UtcNow)
+        cancel.ThrowIfCancellationRequested();
+        if ((current.Installed ? releaseLimit : installLimit) is { } limit && limit.RetryAt > DateTimeOffset.UtcNow)
             throw new FiloRateLimitException(limit.Status, limit.RetryAt);
         try
         {
-            return await PublishedAsync(current, bundled, cancel).ConfigureAwait(false);
+            return await PublishedAsync(current, cancel).ConfigureAwait(false);
         }
         catch (FiloRateLimitException error)
         {
-            releaseLimit = new(error.StatusCode!.Value, error.RetryAt);
+            var blocked = new ReleaseLimit(error.StatusCode!.Value, error.RetryAt);
+            if (current.Installed) releaseLimit = blocked;
+            else installLimit = blocked;
             throw;
         }
     }
 
-    private async Task<FiloPayload?> PublishedAsync(FiloStatus current, FiloPayload? bundled, CancellationToken cancel)
+    private async Task<FiloPayload?> PublishedAsync(FiloStatus current, CancellationToken cancel)
     {
         using var client = transport();
         var releases = new FiloReleases(client);
-        var release = await releases.LatestAsync(cancel).ConfigureAwait(false);
-        if (current.Installed && (release.Revision == current.Revision ||
-            bundled?.Revision == current.Revision && bundled.Ancestors.Contains(release.Revision))) return null;
+        var release = current.Installed ? await releases.LatestAsync(cancel).ConfigureAwait(false) : installRelease;
+        if (current.Installed && release.Revision == current.Revision) return null;
         var candidate = await driver.DownloadAsync(releases, release, cancel).ConfigureAwait(false);
+        cancel.ThrowIfCancellationRequested();
         if (candidate.Revision != release.Revision) throw new InvalidDataException();
         if (current.Installed && !candidate.Ancestors.Contains(current.Revision)) return null;
         return candidate;

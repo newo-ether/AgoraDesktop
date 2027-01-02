@@ -85,12 +85,6 @@ internal sealed class LinuxFiloDriver : FiloDriver
         return Task.FromResult(result);
     }
 
-    internal override async Task<FiloPayload?> BundledAsync(CancellationToken cancel)
-    {
-        var data = Embedded("FiloLinux");
-        return data == null ? null : await InspectPayloadAsync(data, cancel).ConfigureAwait(false);
-    }
-
     internal override async Task<FiloPayload> DownloadAsync(FiloReleases releases, FiloRelease release, CancellationToken cancel)
     {
         var data = await releases.AssetAsync(release, "checksums-linux.txt", "filo-linux-" + Cpu, cancel).ConfigureAwait(false);

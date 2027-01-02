@@ -85,22 +85,16 @@ sh AgoraDesktop/Platform/Linux/Native/build.sh /tmp/agora-native-arm64
 sh build-linux.sh "$PWD/artifacts/linux-arm64" --rid linux-arm64 --native-dir /tmp/agora-native-arm64
 ```
 
-To include an offline Filo installer, supply `--filo-dir` with the official binary, `checksums-linux.txt`, `LICENSE` and `THIRD_PARTY_NOTICES.txt`. Pin the selected binary's digest with `--filo-sha256`. Windows uses `-FiloBundle` and `-FiloBundleSha256` for its ZIP. Installing Desktop leaves Filo installation under the user's control.
-
-Windows `build.ps1` verifies the pinned release ZIP before packing. Its SDK-only
-[packing tool](../packaging/windows/FiloPack.csproj) verifies the managed manifest,
-then stores the same entries in one Brotli-compressed ZIP resource instead of
-compressing each executable separately. The original ZIP remains the fallback
-if the stored ZIP would exceed 128 MiB or packing would not save space. Only the
-private embedded representation changes. The public download, Linux binary and
-unbundled build stay unchanged. No code runs from the archive during packaging.
-The Windows driver expands the resource only for offline Filo management, checks
-its length and digest, and applies the normal ZIP, manifest and file checks.
-A broken resource fails closed. The verified staging ZIP gets its own digest for
-the elevated handoff. Packaging must round-trip the chosen representation and
-check the published assembly against the pinned input before building Setup,
-ZIP and 7z. To roll back, pass the verified ZIP as the original MSBuild
-`FiloBundle` property instead of `FiloPackedBundle`.
+Windows and Linux packages never carry a Filo release binary. Remove `-FiloBundle`,
+`-FiloBundleSha256`, `--filo-dir` and `--filo-sha256` from old release commands.
+Windows still includes its fixed management script. See [Filo service actions](desktop-settings.md#filo-service-actions)
+for the download, verification and installation boundary. For an isolated Linux
+lifecycle test, set `AGORA_VERIFY_DISPOSABLE_LINUX_FILO=1` only in a disposable
+account with the older installation and point `AGORA_TEST_FILO_DIR` at a trusted
+local release directory with the matching binary and `checksums-linux.txt`.
+Set `AGORA_TEST_FILO_REVISION` to its full commit ID and `AGORA_TEST_FILO_SHA256`
+to the trusted digest of that platform's executable. The test serves this fixture
+through an in-memory HTTP handler without calling GitHub.
 
 ## Platform boundary
 

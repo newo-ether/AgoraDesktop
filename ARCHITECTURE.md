@@ -111,9 +111,9 @@ to check browser rendering independently of transport and server construction.
   [declaration inventory](development/Architecture/declarations.tsv) describe
   existing debt. Reduce both as responsibilities move out.
 - Use [platform integration](development/linux-desktop.md) for OS services.
-  For offline Windows Filo, `build.ps1` runs the [bundle packer](packaging/windows/FiloPack.csproj)
-  and verifies the published resource. `WindowsFiloArchive` owns its bounded
-  decoding and validation. The Windows driver still supplies a verified ZIP.
+  Desktop packages omit Filo binaries. [FiloManager](Agora.Execution/FiloManagement/FiloManager.cs)
+  resolves releases only for user-initiated install and upgrade checks. The platform
+  driver verifies the selected asset before [installation consent](development/desktop-settings.md#filo-service-actions).
   [Native integration](development/native-integration.md) covers settings,
   media, shell and tools. [Replica behavior](development/crdt-sync.md) and
   [transport](development/e2e-transport.md) govern cross-device writes.

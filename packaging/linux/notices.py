@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-def collect(root: Path, app: Path, assets_file: Path, version: str, filo: Path | None):
+def collect(root: Path, app: Path, assets_file: Path, version: str):
     notices = app / "Notices"
     notices.mkdir()
     shutil.copyfile(root / "LICENSE", notices / "LICENSE.txt")
@@ -18,10 +18,6 @@ def collect(root: Path, app: Path, assets_file: Path, version: str, filo: Path |
         target = notices / "WebUI" / file.relative_to(web)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, target)
-    if filo:
-        (notices / "Filo").mkdir()
-        for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
-            shutil.copyfile(filo / name, notices / "Filo" / name)
     lines = [f"Agora Desktop v{version}", "https://github.com/newo-ether/AgoraDesktop", "",
              "See Agora.md for fonts and asset credits.", ""]
     search = json.loads(assets_file.read_bytes())["packageFolders"]

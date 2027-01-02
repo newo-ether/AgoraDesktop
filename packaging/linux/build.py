@@ -38,26 +38,7 @@ def check_elf(path, rid):
         raise ValueError(f"Wrong architecture or invalid executable for {rid}: {path.name}")
 
 
-def read_bundle(args):
-    if not args.filo_dir and not args.filo_sha256:
-        return []
-    if not args.filo_dir or not re.fullmatch("[0-9a-fA-F]{64}", args.filo_sha256 or ""):
-        raise ValueError("Supply both --filo-dir and a trusted --filo-sha256 for the selected CPU.")
-    filename = f"filo-linux-{ARCH[args.rid][1]}"
-    checks = (args.filo_dir / "checksums-linux.txt").read_text().splitlines()
-    for name in (filename, "LICENSE", "THIRD_PARTY_NOTICES.txt"):
-        file = args.filo_dir / name
-        if file.is_symlink() or not file.is_file() or f"{sha(file)}  {name}" not in checks:
-            raise ValueError(f"Invalid Filo release asset: {name}")
-    binary = args.filo_dir / filename
-    if sha(binary) != args.filo_sha256.lower():
-        raise ValueError("Filo checksum mismatch")
-    check_elf(binary, args.rid)
-    return ["-p:FiloLinuxBundle=" + str(binary.resolve())]
-
-
 def publish(args, work, version):
-    props = read_bundle(args)
     native = args.native_dir or work / "native"
     if args.native_dir is None:
         if platform.machine() != ARCH[args.rid][0]:
@@ -74,7 +55,7 @@ def publish(args, work, version):
     distro.run("dotnet", "publish", PROJECT, "-r", args.rid, "-c", "Release", "--self-contained", "true",
                "--artifacts-path", artifacts, "-o", app, "-p:AgoraPackagePlatform=Linux", "-p:DebugType=None",
                "-p:DebugSymbols=false", "-p:PrebuiltLinuxNative=true", "-p:LinuxNativeDir=" + str(native.resolve()),
-               *props, cwd=ROOT)
+               cwd=ROOT)
     for file in app.rglob("*.pdb"):
         file.unlink()
     for name in ("System.Speech.dll", "NAudio.WinMM.dll", "Microsoft.Web.WebView2.Core.dll"):
@@ -86,7 +67,7 @@ def publish(args, work, version):
         if sha(native / name) != sha(app / name):
             raise ValueError(f"Native helper changed: {name}")
     shutil.copyfile(PROJECT.parent / "Assets/agora.png", app / "agora.png")
-    notices.collect(ROOT, app, artifacts / "obj/AgoraDesktop/project.assets.json", version, args.filo_dir)
+    notices.collect(ROOT, app, artifacts / "obj/AgoraDesktop/project.assets.json", version)
     for file in app.rglob("*"):
         if file.is_symlink():
             raise ValueError(f"Unexpected link: {file}")
@@ -157,8 +138,6 @@ def main():
     parser.add_argument("output", type=Path, help="New directory for one architecture")
     parser.add_argument("--rid", choices=ARCH, default=next((k for k, v in ARCH.items() if v[0] == platform.machine()), None))
     parser.add_argument("--native-dir", type=Path)
-    parser.add_argument("--filo-dir", type=Path)
-    parser.add_argument("--filo-sha256")
     parser.add_argument("--targets", nargs="+", choices=TARGETS, default=list(TARGETS))
     parser.add_argument("--skip-tests", action="store_true", help="Use after a separate build and test gate")
     args = parser.parse_args()

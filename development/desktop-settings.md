@@ -37,6 +37,21 @@ rebuilds controls in place, also check the originating row or render generation.
 
 ## Filo service actions
 
+Installing or starting Desktop, opening Remote and refreshing status never download
+Filo. On Windows and Linux, **Install Filo** uses `FiloManager.PrepareAsync`
+to download just the selected platform asset from the GitHub release pinned in
+`FiloRelease.Install`. Verify its pinned SHA-256 before inspecting the payload.
+When changing this pin, update the tag, commit and all three digests together and
+verify all three published assets. Only explicit upgrade checks query GitHub's
+latest release API and use the release checksum list. Skip the asset download for
+the installed revision. Verify release identity before offering a plan. Upgrades must include
+the installed revision in their ancestry. Failure or cancellation before approval
+must leave the service untouched. A new click retries, respecting any rate limit.
+Only `ApplyAsync` can install after client selection and confirmation. Changes to
+client selection, pairing, start, stop, restart and removal use the installed copy
+without contacting the release service. Test these boundaries in `FiloManagerTests`.
+
+
 Remote keeps version, service state, connected agents and action progress on
 the settings page. Send transient results, including no update, rate limits,
 cancellation and operation errors, through the current settings surface's
