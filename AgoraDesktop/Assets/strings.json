@@ -2029,6 +2029,20 @@
     "zh": "附件不可用",
     "zh-Hant": "附件無法使用"
   },
+  "Connection Method": {
+    "zh": "连接方式",
+    "zh-Hant": "連線方式",
+    "es": "Método de conexión",
+    "fr": "Mode de connexion",
+    "de": "Verbindungsart",
+    "ru": "Способ подключения",
+    "pt-BR": "Método de conexão",
+    "ja": "接続方法",
+    "ko": "연결 방식",
+    "pl": "Metoda połączenia",
+    "ar": "طريقة الاتصال",
+    "vi": "Phương thức kết nối"
+  },
   "Custom…": {
     "zh": "自定义…",
     "zh-Hant": "自訂…",
@@ -2071,6 +2085,20 @@
     "ar": "أدخل عددًا صحيحًا موجبًا.",
     "vi": "Nhập một số nguyên dương."
   },
+  "Enter the Tailcat address and access token on your phone.": {
+    "zh": "请在手机上输入 Tailcat 地址和访问令牌。",
+    "zh-Hant": "請在手機上輸入 Tailcat 位址和存取權杖。",
+    "es": "Introduce la dirección de Tailcat y el token de acceso en el teléfono.",
+    "fr": "Saisissez l’adresse Tailcat et le jeton d’accès sur votre téléphone.",
+    "de": "Gib die Tailcat-Adresse und das Zugriffstoken auf deinem Smartphone ein.",
+    "ru": "Введите адрес Tailcat и токен доступа на телефоне.",
+    "pt-BR": "Digite o endereço Tailcat e o token de acesso no celular.",
+    "ja": "スマートフォンで Tailcat アドレスとアクセストークンを入力してください。",
+    "ko": "휴대폰에 Tailcat 주소와 액세스 토큰을 입력하세요.",
+    "pl": "Wpisz adres Tailcat i token dostępu na telefonie.",
+    "ar": "أدخل عنوان Tailcat ورمز الوصول على هاتفك.",
+    "vi": "Nhập địa chỉ Tailcat và mã truy cập trên điện thoại."
+  },
   "Keep the newest automatic backups. Delete extra copies after a complete backup.": {
     "zh": "完整备份成功后，保留最新的自动备份，删除超出数量的旧备份",
     "zh-Hant": "完整備份成功後，保留最新的自動備份，刪除超出數量的舊備份",
@@ -2084,6 +2112,20 @@
     "pl": "Po udanym zapisie zachowaj tylko najnowsze automatyczne kopie zapasowe",
     "ar": "بعد نجاح النسخ الاحتياطي، احتفظ بأحدث النسخ التلقائية فقط",
     "vi": "Sau khi sao lưu thành công, chỉ giữ lại các bản sao lưu tự động mới nhất"
+  },
+  "Local Network": {
+    "zh": "局域网",
+    "zh-Hant": "區域網路",
+    "es": "Red local",
+    "fr": "Réseau local",
+    "de": "Lokales Netzwerk",
+    "ru": "Локальная сеть",
+    "pt-BR": "Rede local",
+    "ja": "ローカルネットワーク",
+    "ko": "로컬 네트워크",
+    "pl": "Sieć lokalna",
+    "ar": "الشبكة المحلية",
+    "vi": "Mạng cục bộ"
   },
   "Maximum Backups to Keep": {
     "zh": "最多保留的备份数量",
@@ -13831,6 +13873,34 @@
     "zh": "永久删除两台设备上的这些对话？离线设备将在重新连接后更新。",
     "zh-Hant": "永久刪除兩部裝置上的這些對話？離線裝置會在重新連線後更新。"
   },
+  "Tailcat Address": {
+    "ar": "عنوان Tailcat",
+    "de": "Tailcat-Adresse",
+    "es": "Dirección de Tailcat",
+    "fr": "Adresse Tailcat",
+    "ja": "Tailcat アドレス",
+    "ko": "Tailcat 주소",
+    "pl": "Adres Tailcat",
+    "pt-BR": "Endereço Tailcat",
+    "ru": "Адрес Tailcat",
+    "vi": "Địa chỉ Tailcat",
+    "zh": "Tailcat 地址",
+    "zh-Hant": "Tailcat 位址"
+  },
+  "This address contains credentials. Keep it private.": {
+    "ar": "يحتوي العنوان على بيانات اعتماد. لا تشاركه.",
+    "de": "Die Adresse enthält Zugangsdaten. Nicht weitergeben.",
+    "es": "La dirección contiene credenciales. No la compartas.",
+    "fr": "Cette adresse contient des identifiants. Ne la partagez pas.",
+    "ja": "接続情報を含むため、共有しないでください。",
+    "ko": "인증 정보가 포함된 주소입니다. 공유하지 마세요.",
+    "pl": "Adres zawiera dane dostępowe. Nie udostępniaj go.",
+    "pt-BR": "O endereço contém credenciais. Não o compartilhe.",
+    "ru": "Адрес содержит данные доступа. Не передавайте его.",
+    "vi": "Địa chỉ chứa thông tin đăng nhập. Không chia sẻ.",
+    "zh": "地址内含连接凭据，请勿分享。",
+    "zh-Hant": "位址內含連線憑證，請勿分享。"
+  },
   "This empties Trash on this device only. Other chats and recovered changes stay on this device.": {
     "ar": "سيتم إفراغ المهملات على هذا الجهاز فقط. ستبقى المحادثات الأخرى والتغييرات المستردة هنا.",
     "de": "Nur der Papierkorb dieses Geräts wird geleert. Andere Chats und wiederhergestellte Änderungen bleiben hier erhalten.",
@@ -13872,6 +13942,20 @@
     "vi": "Thiết bị kia không thể hợp nhất cuộc trò chuyện này",
     "zh": "另一台设备未能合并此对话",
     "zh-Hant": "另一部裝置未能合併此對話"
+  },
+  "Update Filo and enable this connection method in setup.": {
+    "ar": "حدّث Filo وفعّل طريقة الاتصال هذه أثناء الإعداد.",
+    "de": "Aktualisiere Filo und aktiviere diese Verbindungsart bei der Einrichtung.",
+    "es": "Actualiza Filo y activa este método de conexión durante la instalación.",
+    "fr": "Mettez à jour Filo et activez ce mode de connexion à l’installation.",
+    "ja": "Filo を更新し、セットアップでこの接続方法を有効にしてください。",
+    "ko": "Filo를 업데이트하고 설치 시 이 연결 방식을 사용 설정하세요.",
+    "pl": "Zaktualizuj Filo i włącz tę metodę połączenia podczas instalacji.",
+    "pt-BR": "Atualize o Filo e ative este método de conexão na instalação.",
+    "ru": "Обновите Filo и включите этот способ подключения при установке.",
+    "vi": "Cập nhật Filo và bật phương thức kết nối này khi cài đặt.",
+    "zh": "请更新 Filo，并在安装时启用此连接方式。",
+    "zh-Hant": "請更新 Filo，並在安裝時啟用此連線方式。"
   },
   "Update both devices to sync": {
     "ar": "حدّث التطبيق على كلا الجهازين للمزامنة",
@@ -15762,6 +15846,20 @@
     "pl": "Nazwa użytkownika (opcjonalnie)",
     "ar": "اسم المستخدم (اختياري)",
     "vi": "Tên đăng nhập (tùy chọn)"
+  },
+  "Uses a relay when a direct connection is unavailable.": {
+    "zh": "无法直连时使用中继。",
+    "zh-Hant": "無法直接連線時使用中繼。",
+    "es": "Se usa un relé si la conexión directa no está disponible.",
+    "fr": "Un relais est utilisé si la connexion directe est impossible.",
+    "de": "Wenn keine Direktverbindung möglich ist, wird ein Relay verwendet.",
+    "ru": "Если прямое подключение недоступно, используется ретранслятор.",
+    "pt-BR": "Usa um retransmissor quando a conexão direta não está disponível.",
+    "ja": "直接接続できない場合はリレーを使用します。",
+    "ko": "직접 연결할 수 없을 때 릴레이를 사용합니다.",
+    "pl": "Gdy połączenie bezpośrednie jest niedostępne, używany jest przekaźnik.",
+    "ar": "يُستخدم خادم ترحيل عند تعذّر الاتصال المباشر.",
+    "vi": "Dùng máy chủ chuyển tiếp khi không thể kết nối trực tiếp."
   },
   "Uses the conversation model while Preserve Context is on": {
     "zh": "开启「保留上下文」时跟随对话模型",
