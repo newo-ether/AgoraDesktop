@@ -29,18 +29,26 @@ Agora Desktop is an open-source AI client for Windows and Linux. Your conversati
 ## Remote
 
 1. Open **Settings → Remote** on the computer. Choose **Install Filo** to download the [Filo](https://github.com/newo-ether/filo) version pinned by this Desktop build from GitHub. After verification, select **Agora Desktop** and any other clients you use, then confirm. You can change the selection, check for updates or stop the service here.
-2. Pair the phone in **Remote** on Android. Keep the pairing code private. A paired phone can send messages and approve tools with the permissions of the original session.
+2. Choose **Pair Device** or use `filo pair --qr` in a private terminal with a compatible Filo installation. Pair the phone in **Remote** on Android. Keep the pairing code private. A paired phone can send messages and approve tools with the permissions of the original session.
 3. Start your client as usual. Open the computer in Remote and select the client and session. Keep a CLI session open to control it.
 
 For Agora Desktop, you can choose a model and a saved system prompt before the first message, see the estimated context, switch branches and regenerate replies. For other clients, available controls depend on the native session. You can also [install Filo directly](https://github.com/newo-ether/filo#readme) on a computer without Agora Desktop.
 
+For IP / URL, use a reachable service on your LAN, an existing network or the internet. With Tailcat enabled at both ends, devices can connect across networks without a public IP or port forwarding. Tailcat tries a direct connection and uses an encrypted relay when needed. Keep the address and QR secret. Hiding a code does not revoke credentials.
+
+The pinned first-install release v0.6.2 supports IP. Tailcat and terminal QR require a newer compatible Filo build. Install or update only from a verified source, then enable the intended connection method.
+
 ## Cross-device sync
 
-Pair **one Windows or Linux PC and one [Android phone](https://github.com/newo-ether/Agora/releases/latest)** over a private network. The devices exchange selected data directly with end-to-end encryption. If you continue a chat offline on both devices, you can switch between the replies as branches after reconnecting.
+Pair **one Windows or Linux PC and one [Android phone](https://github.com/newo-ether/Agora/releases/latest)** using IP / Domain or Tailcat. The devices exchange selected data with end-to-end encryption. If you continue a chat offline on both devices, you can switch between the replies as branches after reconnecting.
 
 1. Open **Settings → Device Sync** on each device. Choose **Pair Device** on your PC. Scan the QR code on Android or paste the invitation.
 2. Compare the verification codes. Approve only if every group matches.
 3. Choose **Sync Chat** on a conversation. **Sync New Chats** starts off on each device. Enabling it includes future ordinary chats created there and leaves existing chats alone.
+
+For IP / Domain, bind a local IP and set the phone target separately if needed. TCP defaults to port 39453. Use `[2001:db8::1]:39453` or `sync.example:39453` for a custom target. HTTP URLs and paths are unsupported.
+
+After changing networks, open **Change Connection** on the paired PC with sync enabled. Scan the new code under **Change Connection** on Android and choose **Verify and Save**. You can also type the reachable TCP target for an existing listener. This works even if the old connection has failed. Cancel to keep the old address. Keep the original pairing.
 
 Keep Desktop running and Agora in the foreground on Android for transfers. If the apps report incompatible sync protocols, update both before trying to pair again.
 

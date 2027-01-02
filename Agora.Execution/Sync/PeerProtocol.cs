@@ -20,10 +20,12 @@ internal sealed class PeerProtocol(PeerIdentity identity, Stream stream, Cancell
     private readonly byte[] owner = identity.Profile.Owner;
 
     internal static async Task<SslStream> Authenticate(Stream connection, PeerIdentity identity, bool pairing,
-        CancellationToken ct, bool answers = false)
+        CancellationToken ct, bool answers = false, bool routeOnly = false)
     {
         var alpn = new SslApplicationProtocol(pairing ? "agora-pair/1" : "agora-peer/1");
         List<SslApplicationProtocol> protocols = !pairing && answers ? [new("agora-peer/1+media"), alpn] : [alpn];
+        if (routeOnly) protocols.Clear();
+        if (!pairing) protocols.Add(PeerRoute.Protocol);
         var tls = new SslStream(connection, false, (_, cert, _, _) => pairing
             ? cert is null
             : cert is X509Certificate2 leaf && ValidPeer(leaf, Bytes(identity.Remote![2])));

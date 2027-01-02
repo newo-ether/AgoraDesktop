@@ -180,3 +180,26 @@ and approval. Cancel closes pending connections. Old Filo lacks the route
 and requires an update and explicit configuration.
 Test missing capability, malformed codes, private state, cancellation and
 old LAN flows separately from active tunnel and relay/direct path evidence.
+
+### Local pairing and changing a sync address
+
+Keep separate Shell, Remote and Device Sync entries. Place the existing information
+card beside route controls. Compare the existing Add Device and Pair Device pages
+in both themes at narrow width. Scans populate the owning draft only and never
+connect automatically. Keep secrets masked. Filo can be installed from Desktop or
+independently with the CLI. Desktop fetches only on demand. The pinned v0.6.2
+lacks Tailcat. After an official release verify the archive, revision, hashes,
+installer interface, provenance and supported platforms before updating the pins.
+
+Conch codes use a distinct agora-conch-v1 prefix and canonical base64url fields.
+Filo still accepts binary-IP v1 and expiring Tailcat v2. Both require local
+interactive consent and a private screen. Expiry and clearing do not revoke keys.
+Device Sync always uses pinned TLS 1.3 over TCP. Select a local interface separately
+from the advertised IP or DNS name. Default TCP port 39453, bracket IPv6 with a
+port. The virtual Tailcat port stays fixed. Preserve v1 IPv4 and v2 Tailcat.
+Use v3 for extended socket targets. Never route tunnel credentials through DNS.
+Address updates use a separate expiring desktop-signed code bound to the current
+roster. Confirm a candidate with the original peer keys before committing. Allow
+the old network to be down. Cancel and time out temporary listeners without
+changing the roster, grants, history, verification code or accepted sync state.
+Test legacy enrollment, wrong issuer, cancellation, restarts and both directions.

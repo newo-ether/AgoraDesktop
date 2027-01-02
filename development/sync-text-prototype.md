@@ -7,14 +7,14 @@ for a production release. The [product contract](crdt-sync.md) and
 
 ## Trying the prototype
 
-1. On a private network open Settings → Device Sync on Windows. Check the
-   proposed local IPv4 address before choosing Pair Device. This starts a
-   listener on that address, TCP port 39453. The UI can display a separate
+1. Open Settings → Device Sync on Windows or Linux. Select Tailcat or the
+   local IP and optional port, then check the phone target before choosing
+   Pair Device. TCP defaults to 39453. The UI can display a separate
    one-time owner recovery credential. Keep it offline and private. It does
    not contain chats. This prototype has no recovery import screen.
 2. Open Device Sync on Android. Scan the invitation QR or paste the
-   `agora-pair-v1.` invitation, check the displayed address and connect.
-   Compare every group on both screens before confirming on Windows. A new
+   v1, v2 or v3 invitation, check the displayed address and connect.
+   Compare every group on both screens before confirming on Desktop. A new
    invitation is required after cancellation, failure or the two-minute timeout.
    If confirmation was interrupted after Windows saved membership, forget
    that pairing before starting again.
@@ -561,3 +561,39 @@ SQLite advances to schema 7 with a pre-migration backup and Room advances to
 Pause sync first if a problem occurs. Preserve the upgraded stores and
 repair forward. Older applications may reject the upgraded schemas. Do not
 overwrite current data with a pre-migration backup.
+
+## Pairing and address updates
+
+Conch and Filo use separate scan parsers. A scan only fills the add-device
+draft. Conch uses `agora-conch-v1.<kind>.<endpoint>.<port>.<key>.<label>.<expiry>`.
+Binary IP, UTF-8 key and label use unpadded canonical base64url. Kind `ip` uses a
+decimal port. Kind `tc` uses the opaque address and port marker 0. QR display
+lasts at most 60 seconds. Check the signed-in device, address and key before
+saving. Neither hiding nor expiry revokes long-lived credentials. Filo IP v1
+has no expiry. Preserve its JSON management reply and Tailcat v2 format.
+
+The sync listener accepts one local IP literal with optional port. The
+advertised target can instead specify another reachable IP or DNS name and
+port. Wrap IPv6 in brackets when entering it. The v3 invitation carries a raw
+host and integer port, signed through the existing enrollment transcript.
+IPv4 on port 39453 keeps v1, Tailcat keeps v2 and virtual port 39453.
+No HTTP, proxy, path or WebSocket parsing is involved.
+
+A paired device can change transport without another enrollment. Desktop
+signs an `agora-route-v1.` record with the existing owner, device, roster,
+random ticket, 120-second deadline and target. The other device authenticates
+this record before dialing. A changed bind opens a temporary verification-only
+listener. Same-bind changes use the existing one. Both negotiate
+`agora-route/1` with TLS 1.3, mutual pins and signed challenge responses.
+Manual IP/domain verification omits the ticket and can only reach an existing
+listener. A ticket must match the active offer and listener. Check the original
+pair again before committing. Android stages the protected profile before
+acceptance and finishes after a signed receipt. Desktop replaces its protected
+profile atomically and rolls back a failed receipt write. No new grants, roster,
+chat changes, automatic failover or permanent second listener are permitted.
+If the final response is lost after a successful write, issue a fresh route
+code from the same paired desktop. Neither enrollment nor access reset is needed.
+
+Run the isolated `verify-peer-sync.ps1` lab from Desktop with the Android root.
+The default loopback lab substitutes the tunnel bridge only. Verify relay and
+direct connectivity separately on authorized test devices.

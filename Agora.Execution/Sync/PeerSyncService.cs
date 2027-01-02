@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -19,7 +18,7 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
     private readonly PeerGrantCatalog grants;
     private TaskCompletionSource<bool>? decision;
     private volatile bool disposed;
-    private const int Port = 39453;
+
     public string Status { get; private set; } = "Off";
     public string? Invitation { get; private set; }
     public string? Comparison { get; private set; }
@@ -53,17 +52,9 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
             store.Changed += OnHistoryWritten;
             return;
         }
-        var encrypted = File.ReadAllBytes(path);
         try
         {
-            var data = protection.Unprotect("peer/device.v1", encrypted);
-            try
-            {
-                var restored = JsonSerializer.Deserialize<PeerProfile>(data);
-                Check(restored?.Roster != null && restored.PhoneKeys != null);
-                profile = restored;
-            }
-            finally { CryptographicOperations.ZeroMemory(data); }
+            profile = PeerProfileFile.Load(path, protection);
             Status = Enabled ? "Waiting for phone" : "Paused";
         }
         catch (Exception e) when (e is CryptographicException or JsonException or InvalidDataException)
@@ -86,21 +77,9 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
 
     private void Save(PeerProfile value)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var data = JsonSerializer.SerializeToUtf8Bytes(value);
-        try
-        {
-            byte[] encrypted = protection.Protect("peer/device.v1", data, !File.Exists(path));
-            using (var file = new FileStream(path + ".new", FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                file.Write(encrypted);
-                file.Flush(true);
-            }
-            File.Move(path + ".new", path, true);
-            profile = value;
-            InstallNewChatPolicy();
-        }
-        finally { CryptographicOperations.ZeroMemory(data); }
+        PeerProfileFile.Save(path, protection, value);
+        profile = value;
+        InstallNewChatPolicy();
     }
 
     public IReadOnlyDictionary<string, string> Shared()
@@ -158,10 +137,74 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
         });
     }
 
-    public Task InviteAsync(string address) => Start(address);
+    private readonly PeerRouteWindow candidate = new();
+    internal PeerTunnel? TunnelBridge { init => candidate.Bridge = value; }
+    private string? TunnelAddress;
+    public string? Target => profile?.Target;
+
+    public static bool ValidBinding(string bind, string target) => PeerTarget.ValidBinding(bind, target);
+    public void CancelRoute()
+    {
+        lock (gate)
+        {
+            if (candidate.Committing) return;
+            candidate.Stop();
+            if (Paired) Invitation = null;
+        }
+        NotifyChanged();
+    }
+
+    public Task ChangeRouteAsync(string bind, string target, string pair)
+    {
+        lock (gate)
+        {
+            Check(!disposed && Paired && profile!.Enabled && listener.Running && pair == Hex(Hash(profile.Roster!)));
+            candidate.Start(profile!, bind, target, TunnelAddress, gate, code =>
+            {
+                Invitation = code;
+                if (code == null) Status = "Connection failed";
+            }, NotifyChanged, CommitRoute);
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task CommitRoute(PeerRoute change, Func<Task> acknowledge)
+    {
+        PeerProfile staged;
+        lock (gate)
+        {
+            staged = candidate.Begin(change, profile ?? throw Bad());
+            try { Save(staged); }
+            catch { candidate.Finish(); Invitation = null; throw; }
+        }
+        bool delivered = false;
+        try { await acknowledge(); delivered = true; }
+        finally
+        {
+            lock (gate)
+            {
+                Invitation = null;
+                candidate.Finish();
+                if (profile?.Rollback == staged.Rollback && profile != null)
+                {
+                    Save(delivered ? profile with { Rollback = null } : PeerProfileFile.Recover(profile));
+                    if (delivered && !disposed && profile.Enabled && staged.Rollback!.Address != change.Bind)
+                    {
+                        listener.Stop();
+                        var next = profile;
+                        var release = candidate.Pending;
+                        listener.Start(async token => { await release; await Listen(next.Address, next, token); });
+                    }
+                }
+            }
+            NotifyChanged();
+        }
+    }
+
+    public Task InviteAsync(string address, string? target = null) => Start(address, target: target);
     public Task ResumeAsync() => Start(null);
     public Task ResumeAsync(NewChatPolicy displayed) => Start(null, displayed);
-    private Task Start(string? address, NewChatPolicy? displayed = null)
+    private Task Start(string? address, NewChatPolicy? displayed = null, string? target = null)
     {
         lock (gate)
         {
@@ -181,14 +224,18 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
             }
             else
             {
-                Check(!Paired && (address == "Tailcat" || IPAddress.TryParse(address, out var ip) &&
-                    ip.AddressFamily == AddressFamily.InterNetwork &&
-                    ip.GetAddressBytes()[0] is > 0 and < 224 && ip.ToString() == address));
+                Check(!Paired);
+                if (address != "Tailcat")
+                {
+                    address = PeerTarget.Parse(address, true).Text;
+                    target = string.IsNullOrEmpty(target) ? null : PeerTarget.Parse(target).Text;
+                }
+                else Check(string.IsNullOrEmpty(target));
                 CancelLocked();
             }
             var current = profile;
             Status = "Connecting";
-            listener.Start(token => Listen(address ?? current!.Address, current, token));
+            listener.Start(token => Listen(address ?? current!.Address, current, token, target));
         }
         NotifyChanged();
         return Task.CompletedTask;
@@ -212,11 +259,11 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
         NotifyChanged();
     }
 
-    private async Task Listen(string host, PeerProfile? current, CancellationToken token)
+    private async Task Listen(string host, PeerProfile? current, CancellationToken token, string? target = null)
     {
         while (!token.IsCancellationRequested)
         {
-            await ListenOnce(host, current, token);
+            await ListenOnce(host, current, token, target);
             if (token.IsCancellationRequested) return;
             lock (gate)
             {
@@ -229,19 +276,20 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task ListenOnce(string host, PeerProfile? current, CancellationToken token)
+    private async Task ListenOnce(string host, PeerProfile? current, CancellationToken token, string? target = null)
     {
         string failed = "Connection failed";
         try
         {
             if (host == "Tailcat" && current is { Tunnel: null }) throw new InvalidDataException();
-            using var server = await PeerEndpoint.Open(host, current?.Tunnel, token);
+            using var server = await PeerEndpoint.Open(host, current?.Tunnel, token, candidate.Bridge);
+            lock (gate) { token.ThrowIfCancellationRequested(); TunnelAddress = server.Address; }
             if (current == null)
             {
                 failed = "Pairing failed";
                 using var expiry = CancellationTokenSource.CreateLinkedTokenSource(token);
                 expiry.CancelAfter(TimeSpan.FromSeconds(120));
-                try { current = await Enroll(server, host, expiry.Token); }
+                try { current = await Enroll(server, host, expiry.Token, target); }
                 catch (OperationCanceledException) { failed = "Pairing expired"; throw; }
             }
             using var identity = new PeerIdentity(current);
@@ -281,16 +329,16 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task<PeerProfile> Enroll(PeerEndpoint listener, string host, CancellationToken token)
+    private async Task<PeerProfile> Enroll(PeerEndpoint listener, string host, CancellationToken token, string? target)
     {
         var (created, recovery) = PeerIdentity.Create(host);
-        created = created with { Tunnel = listener.Profile };
+        created = created with { Tunnel = listener.Profile, Target = target };
         using var identity = new PeerIdentity(created);
         var invite = identity.Invitation(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 120, listener.Address);
         lock (gate)
         {
             token.ThrowIfCancellationRequested();
-            Invitation = PeerIdentity.Token(listener.Address == null ? "agora-pair-v1." : "agora-pair-v2.", Pack(invite));
+            Invitation = PeerIdentity.Token("agora-pair-v" + invite[0] + ".", Pack(invite));
             Recovery = recovery;
         }
         Publish(token, "Waiting for phone");
@@ -326,6 +374,11 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
     {
         client.NoDelay = true;
         using var tls = await PeerProtocol.Authenticate(client.GetStream(), identity, false, token, Answers != null);
+        if (tls.NegotiatedApplicationProtocol == PeerRoute.Protocol)
+        {
+            await candidate.Confirm(tls, identity, false, token, CommitRoute);
+            return;
+        }
         string pair = identity.Pair;
         var staging = Path.Combine(Path.GetDirectoryName(path)!, "incoming", pair);
         var exchange = new ExchangeState(this, token);
@@ -378,6 +431,7 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
 
     private void CancelLocked()
     {
+        candidate.Stop();
         delivery = new();
         foreach (var item in grants.Active.Values) item.Dirty();
         listener.Stop();
@@ -438,7 +492,7 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         Dispose();
-        lock (gate) return new ValueTask(listener.Pending);
+        lock (gate) return new ValueTask(Task.WhenAll(listener.Pending, candidate.Pending));
     }
 
     public void Dispose()

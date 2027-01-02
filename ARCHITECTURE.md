@@ -199,3 +199,12 @@ Windows builds a c-shared DLL with a C compiler. Linux runs the packaged
 handlers. Its private stdio carries requests, never argv. EOF releases
 the child. For cross-packaging include the target Go helper alongside
 the prebuilt GTK helpers. Old installations without it remain upgradeable.
+
+### Local pairing and transport verification
+
+Terminal codes are untrusted drafts and never grant access on scan. The sync
+owner separates interface binding, phone target and roster identity. PeerTarget
+validates TCP targets. PeerRouteWindow and RouteUpdate negotiate a short-lived
+signed route proof with pinned mutual TLS. Credentials remain in the protected
+profile. Old routes persist until the candidate is authenticated. The transport
+change preserves all grant, roster, conversation and receipt identifiers.

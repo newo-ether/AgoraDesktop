@@ -7,6 +7,21 @@ namespace Agora.Runtime.Tests.Sync;
 
 public sealed class PeerInteropTests
 {
+    // Only the bridge is synthetic. Exercise the real candidate listener, nonce,
+    // TLS, both signing identities, profile commit, shutdown and restart.
+    private sealed class LocalBridge : PeerTunnel
+    {
+        internal override Task<int> Listen(string profile, int port, byte[] nonce, byte[] output)
+        {
+            Assert.True(profile is "" or "synthetic");
+            Array.Fill(nonce, (byte)17);
+            var address = "tc" + port.ToString("D5") + new string('x', 95);
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { "synthetic", address }).CopyTo(output, 0);
+            return Task.FromResult(1);
+        }
+        internal override void Stop(byte[] key) { }
+    }
+
     private static string? DirectoryName => Environment.GetEnvironmentVariable("AGORA_SYNC_LAB_DIR");
     public static bool Enabled => !string.IsNullOrWhiteSpace(DirectoryName) &&
         (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() && LinuxKeyringTests.Enabled);
@@ -40,7 +55,7 @@ public sealed class PeerInteropTests
         runtime.Skills.Create("desktop.md", "tool\r\n中", " 中文\r\n🙂 ");
         runtime.Skills.Create("A.md", "body");
         string pair;
-        using (var sync = new PeerSyncService(f.Store, lab, runtime))
+        using (var sync = new PeerSyncService(f.Store, lab, runtime) { TunnelBridge = Environment.GetEnvironmentVariable("AGORA_TEST_TAILCAT") == "1" ? null : new LocalBridge() })
         {
             sync.ExchangeFailed += error => Send("failed", error.ToString());
             await sync.InviteAsync(Environment.GetEnvironmentVariable("AGORA_TEST_TAILCAT") == "1" ? "Tailcat" : "127.0.0.1");
@@ -63,6 +78,43 @@ public sealed class PeerInteropTests
                 "shell://Local%20Windows/D:/pixel.png", 1, 0, pixel);
             Send("pixel", png);
             foreach (int category in Enumerable.Range(1, 4)) sync.Libraries!.Set(pair, category, true);
+            if (Environment.GetEnvironmentVariable("AGORA_TEST_TAILCAT") != "1")
+            {
+                using var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                port.Start();
+                var number = ((System.Net.IPEndPoint)port.LocalEndpoint).Port;
+                port.Stop();
+                var previousShares = sync.Shared();
+                var device = sync.PhoneTag;
+                var local = "127.0.0.1:" + number;
+                var target = "192.0.2.8:" + number;
+                await sync.ChangeRouteAsync(local, target, pair);
+                await Wait(() => sync.Invitation != null);
+                Send("cancelled-route", sync.Invitation!);
+                sync.CancelRoute();
+                Assert.Equal("127.0.0.1", sync.Address);
+                await sync.ChangeRouteAsync(local, target, pair);
+                await Wait(() => sync.Invitation != null);
+                Send("new-route", sync.Invitation!);
+                await Await("verified-route");
+                Assert.Equal(local, sync.Address);
+                Assert.Equal(target, sync.Target);
+                Assert.Equal(device, sync.PhoneTag);
+                Assert.Equal(previousShares, sync.Shared());
+                await sync.ChangeRouteAsync("Tailcat", "", pair);
+                await Wait(() => sync.Invitation != null);
+                Send("tunnel-route", sync.Invitation!);
+                await Await("tunnel-verified");
+                Assert.Equal("Tailcat", sync.Address);
+                await Wait(() => sync.Status == "Waiting for phone");
+                await sync.ChangeRouteAsync(local, target, pair);
+                await Wait(() => sync.Invitation != null);
+                Send("return-route", sync.Invitation!);
+                await Await("return-verified");
+                Assert.Equal(local, sync.Address);
+                Assert.Equal(device, sync.PhoneTag);
+                Assert.Equal(previousShares, sync.Shared());
+            }
             Send("root", root);
             string chatId = f.Store.SyncConversationId(pair, root)!;
             foreach (string reason in new[] { "sharing", "busy" })

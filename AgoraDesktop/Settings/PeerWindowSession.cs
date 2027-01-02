@@ -185,6 +185,12 @@ internal sealed class PeerWindowSession(
             view.Status = PeerSummary(enabled);
             if (view.Status != null) TintPeerLabel(view.Status, service.Status);
             controls.Add(enabled);
+            if (device.Enabled && invitation == null && !route.Editing)
+                controls.Add(Page.Row("PeerEdit", Get("Change Connection"), Get("IP / Domain") + " · Tailcat",
+                    ProxyIcons.Lan, () =>
+                    {
+                        if (view.Current && view.HasPair(confirmedPair)) { route.Edit(service.Address, service.Target); Render(page); }
+                    }));
         }
         else if (comparison != null)
         {
@@ -204,8 +210,9 @@ internal sealed class PeerWindowSession(
             controls.Add(Page.Row("PeerReject", Get("Cancel"), Get("Cancel this invitation."),
                 RoundedIcons.Clear, async () => await Confirm(false)));
         }
-        else if (invitation != null)
+        if (invitation != null)
         {
+            route.Editing = false;
             controls.Add(Fields.Row("PeerQr", ProxyIcons.Lan, route.Tailcat ? "Tailcat" : route.Draft ?? service.Address,
                 InvitationQr(invitation), 8));
             controls.Add(Page.Row("PeerCopy", Get("Copy Invitation"), Get("Expires in two minutes."),
@@ -216,23 +223,15 @@ internal sealed class PeerWindowSession(
                     catch (Exception) { if (view.Current) host.Notice(Get("Storage unavailable")); }
                 }));
             controls.Add(Page.Row("PeerCancel", Get("Cancel"), Get("Cancel this invitation."), RoundedIcons.Clear,
-                async () => await Change(() => { if (service.Invitation == invitation) service.Stop(); return Task.CompletedTask; })));
+                async () => await Change(() => { if (service.Invitation == invitation) { if (service.Paired) service.CancelRoute(); else service.Stop(); } return Task.CompletedTask; })));
         }
-        else
+        else if (comparison == null && (!service.Paired || service.Enabled && route.Editing))
         {
-            controls.Add(route.Selector(host, () => view.Current, () => Render(page)));
-            var address = route.Address(service.Address, FirstLanAddress, () => view.Current);
-            if (!route.Tailcat) controls.Add(Fields.FieldGroup("PeerInterface", ProxyIcons.Lan, Fields.LabeledInput("Local IPv4 Address", address)));
-            controls.Add(Page.Row("PeerInvite", Get("Pair Device"), Get(route.Tailcat ? "Uses a relay when a direct connection is unavailable." : "Use the same private network on both devices."),
-                RoundedIcons.Link, async () =>
-                {
-                    if (!view.Current) return;
-                    route.Draft = address.Text?.Trim() ?? "";
-                    if (!route.Tailcat && !ValidAddress(route.Draft)) { host.Notice(Get("Connection failed")); return; }
-                    await Change(() => service.InviteAsync(route.Tailcat ? "Tailcat" : route.Draft));
-                }));
+            route.AddEditor(controls, view, service, FirstLanAddress, () => Render(page), Change);
         }
         page.Body.Children.Add(Page.Group(service.Paired ? "Devices" : "Pair Device", controls.ToArray()));
+        if (invitation == null && comparison == null && (!service.Paired || route.Editing))
+            page.Body.Children.Add(RouteInformation.Card(sync: true));
         if (service.Recovery is { } recovery)
             page.Body.Children.Add(Page.Group("Security", Page.Row("PeerRecovery", Get("Save Recovery Key"),
                 Get("Keep this key offline. Never send it to another device."), RoundedIcons.Key,

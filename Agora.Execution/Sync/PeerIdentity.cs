@@ -12,6 +12,8 @@ internal sealed record PeerProfile(string Address, byte[] Certificate, byte[] Si
     byte[] Owner, byte[] Genesis, byte[]? Roster = null, byte[]? PhoneKeys = null, bool Enabled = true, bool SyncNewChats = false,
     long DraftGeneration = 0, string? Tunnel = null)
 {
+    public string? Target { get; init; }
+    public PreviousRoute? Rollback { get; init; }
     public override string ToString() => "PeerProfile";
 }
 
@@ -121,8 +123,14 @@ internal sealed class PeerIdentity : IDisposable
         return ArrayOf(statement[3]);
     }
 
-    internal object?[] Invitation(long expiry, string? tunnel = null) =>
-        [tunnel == null ? 1 : 2, Profile.Owner, Keys, Random(), expiry, new object?[][] { [tunnel ?? Profile.Address, 39453] }];
+    internal object?[] Invitation(long expiry, string? tunnel = null)
+    {
+        if (tunnel != null) return [2, Profile.Owner, Keys, Random(), expiry, new object?[][] { [tunnel, PeerTarget.Default] }];
+        var target = PeerTarget.Parse(Profile.Target ?? Profile.Address);
+        var v1 = target.Port == PeerTarget.Default && System.Net.IPAddress.TryParse(target.Host, out var ip) &&
+            ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+        return [v1 ? 1 : 3, Profile.Owner, Keys, Random(), expiry, new object?[][] { [target.Host, target.Port] }];
+    }
 
     internal (PeerProfile Profile, string Comparison, object?[] Grant) Join(object?[] invite, object?[] join)
     {

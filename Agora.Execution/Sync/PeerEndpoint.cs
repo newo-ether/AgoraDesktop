@@ -5,10 +5,18 @@ using System.Text.Json;
 
 namespace Agora.Execution.Sync;
 
+internal class PeerTunnel
+{
+    internal virtual Task<int> Listen(string profile, int port, byte[] nonce, byte[] output) =>
+        Tailcat.AgoraListen(profile, port, nonce, output);
+    internal virtual void Stop(byte[] key) => Tailcat.AgoraStop(key);
+}
+
 internal sealed class PeerEndpoint : IDisposable
 {
     private readonly TcpListener listener;
     private byte[]? secret;
+    private PeerTunnel? tunnel;
     internal string? Profile { get; private set; }
     internal string? Address { get; private set; }
 
@@ -18,16 +26,20 @@ internal sealed class PeerEndpoint : IDisposable
         listener.Start(4);
     }
 
-    internal static async Task<PeerEndpoint> Open(string host, string? profile, CancellationToken token)
+    internal static async Task<PeerEndpoint> Open(string host, string? profile, CancellationToken token, PeerTunnel? bridge = null)
     {
-        if (host != "Tailcat") return new(IPAddress.Parse(host), 39453);
-        var endpoint = new PeerEndpoint(IPAddress.Loopback, 0);
+        if (host != "Tailcat")
+        {
+            var bind = PeerTarget.Parse(host, local: true);
+            return new(IPAddress.Parse(bind.Host), bind.Port);
+        }
+        var endpoint = new PeerEndpoint(IPAddress.Loopback, 0) { tunnel = bridge ?? new PeerTunnel() };
         try
         {
             byte[] nonce = RandomNumberGenerator.GetBytes(32);
             var output = new byte[2048];
             int port = ((IPEndPoint)endpoint.listener.LocalEndpoint).Port;
-            if (await Task.Run(() => Tailcat.AgoraListen(profile ?? "", port, nonce, output), token) != 1)
+            if (await Task.Run(() => endpoint.tunnel.Listen(profile ?? "", port, nonce, output), token) != 1)
                 throw new IOException("Connection failed");
             endpoint.secret = nonce;
             token.ThrowIfCancellationRequested();
@@ -67,7 +79,7 @@ internal sealed class PeerEndpoint : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref secret, null) is { } key) Tailcat.AgoraStop(key);
+        if (Interlocked.Exchange(ref secret, null) is { } key) tunnel!.Stop(key);
         listener.Dispose();
     }
 }

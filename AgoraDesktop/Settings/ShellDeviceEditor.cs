@@ -134,6 +134,8 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
         var endpointUrl = FieldGroup("DeviceEndpoint", RoundedIcons.Link, destination.Content);
         var connection = Page.Group("Connection", typeRow, identity, endpointUrl);
         editor.Body.Children.Add(connection);
+        var explanation = RouteInformation.Card();
+        editor.Body.Children.Add(explanation);
 
         var conchAuth = Page.Group("Authentication", FieldGroup("DeviceKeyField", RoundedIcons.Key, LabeledInput("API Key", key, true)));
         var modes = new DesktopPillTabs([Get("Password"), Get("Private Key")], "DeviceAuth", surface.ReducedMotion, i => chooseMode?.Invoke(i));
@@ -253,6 +255,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
             current.Margin = new Thickness(0, 2, 0, 0);
             ((Border)current).CornerRadius = new CornerRadius(5, 5, 24, 24);
             if (connection.Children[^1] != current) connection.Children[^1] = current;
+            explanation.IsVisible = !useSsh;
             conchAuth.IsVisible = !useSsh;
             sshAuth.IsVisible = pinGroup.IsVisible = useSsh;
             Changed();
