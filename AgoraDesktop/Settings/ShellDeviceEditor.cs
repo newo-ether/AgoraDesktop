@@ -23,6 +23,18 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
     public void Close() => release?.Invoke();
     public bool GuardNavigation(Action leave) => _shellEditorGuard?.Invoke(leave) == true;
 
+    private static MaterialButton VerifyButton(Control icon)
+    {
+        var verify = new MaterialButton { Name = "VerifySshKey", Height = 40, CornerRadius = new CornerRadius(20),
+            HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(16, 12), BorderThickness = new Thickness(1),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+                Children = { icon, new TextBlock { Text = Get("Verify & Pin Host Key"), FontSize = 14,
+                    FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center } } } };
+        verify.Bind(Button.ForegroundProperty, verify.GetResourceObservable("Primary"));
+        verify.Bind(Button.BorderBrushProperty, verify.GetResourceObservable("Outline"));
+        return verify;
+    }
+
     public void Open(bool enableOnSave)
     {
         var original = edit.Source?.Conch;
@@ -44,7 +56,9 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
         bool Owns() => surface.IsCurrent(editor) && _shellEditorGuard is not null;
         var name = Input("DeviceName", original?.Name ?? ssh?.Name, Get("My Server"));
         var description = Input("DeviceDescription", original?.Description ?? ssh?.Description, Get("Build server in the office"));
-        var url = Input("DeviceUrl", original?.Endpoint.ToString(), "http://192.168.1.100:14216");
+        bool tunnel = original?.Tunnel != null;
+        var route = Input("DeviceTailcat", original?.Tunnel, "tc…");
+        var url = Input("DeviceUrl", tunnel ? "" : original?.Endpoint.ToString(), "http://192.168.1.100:14216");
         var savedKey = original is null ? null : edit.ReadCredential();
         var key = Input("DeviceKey", savedKey);
         var host = Input("SshHost", ssh?.Host, "192.168.1.100");
@@ -56,9 +70,9 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
         static string Value(TextBox field) => field.Text?.Trim() ?? "";
         int Port() => int.TryParse(port.Text, out int number) && number is > 0 and <= 65535 ? number : 0;
         string Username() => Value(user) is { Length: > 0 } value ? value : "root";
-        var fields = new[] { name, description, url, key, host, port, user, password, passphrase };
+        var fields = new[] { name, description, url, route, key, host, port, user, password, passphrase };
         var opening = fields.Select(input => input.Text).ToArray();
-        bool Dirty() => importing || imported is not null || useSsh != (ssh is not null) ||
+        bool Dirty() => tunnel != (original?.Tunnel != null) || importing || imported is not null || useSsh != (ssh is not null) ||
             privateMode != originalMode ||
             pin != (ssh?.HostKey ?? "") || !fields.Select(input => input.Text).SequenceEqual(opening);
 
@@ -115,7 +129,9 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
         var identity = FieldGroup("DeviceIdentity", RoundedIcons.Label, new StackPanel
             { Spacing = 12, Children = { nameField, LabeledInput("Description", description) } });
         var endpoint = DeviceEndpoint(host, port);
-        var endpointUrl = FieldGroup("DeviceEndpoint", RoundedIcons.Link, LabeledInput("Server URL", url));
+        var destination = new ConchEndpointField(surface, url, route, tunnel, () => Owns() && !saving,
+            selected => { tunnel = selected; key.Text = ""; });
+        var endpointUrl = FieldGroup("DeviceEndpoint", RoundedIcons.Link, destination.Content);
         var connection = Page.Group("Connection", typeRow, identity, endpointUrl);
         editor.Body.Children.Add(connection);
 
@@ -142,13 +158,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
         var verifyError = ShellError();
         verifyError.Margin = new Thickness(16, 0);
         var verifyIcon = controls.DeviceActionIcon(ShellDeviceIcons.Shield, 18, "Primary");
-        var verify = new MaterialButton { Name = "VerifySshKey", Height = 40, CornerRadius = new CornerRadius(20),
-            HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(16, 12), BorderThickness = new Thickness(1),
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
-                Children = { verifyIcon.Content, new TextBlock { Text = Get("Verify & Pin Host Key"), FontSize = 14,
-                    FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center } } } };
-        verify.Bind(Button.ForegroundProperty, verify.GetResourceObservable("Primary"));
-        verify.Bind(Button.BorderBrushProperty, verify.GetResourceObservable("Outline"));
+        var verify = VerifyButton(verifyIcon.Content);
         var keyPanel = new StackPanel();
         var keyCard = new Border { Child = keyPanel };
         keyCard.Bind(Border.BackgroundProperty, keyCard.GetResourceObservable("Tonal1"));
@@ -350,10 +360,8 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
                 }
                 else
                 {
-                    if (enabled && Value(key).Length == 0) throw new ArgumentException(Get("Credentials required"));
-                    var endpoint = new Uri(Value(url), UriKind.Absolute);
-                    edit.SaveConch(new(id, Value(name), endpoint, enabled, Value(description)),
-                        Value(key) == (savedKey ?? "") && original?.Endpoint == endpoint ? null : Value(key));
+                    var server = destination.Server(id, Value(name), enabled, Value(description), Value(key));
+                    edit.SaveConch(server, Value(key) == (savedKey ?? "") && original?.Endpoint == server.Endpoint ? null : Value(key));
                 }
                 Release();
                 surface.ToolsChanged();
@@ -374,6 +382,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
             }
         }
 
+        destination.Changed = Changed;
         pickKey = ImportAsync;
         chooseType = index =>
         {
@@ -384,7 +393,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
             modes.Select(0, false);
             imported = null;
             pin = "";
-            host.Text = user.Text = url.Text = key.Text = password.Text = passphrase.Text = "";
+            host.Text = user.Text = url.Text = route.Text = key.Text = password.Text = passphrase.Text = "";
             port.Text = "22";
             ChangeProtocol();
         };
@@ -407,7 +416,7 @@ internal sealed class ShellDeviceEditor(ShellDeviceEdit edit, IToolSettingsHost 
                 if (field == port && port.Text is { } number && number.Any(c => !char.IsAsciiDigit(c)))
                     port.Text = new string(number.Where(char.IsAsciiDigit).ToArray());
                 // An unchanged saved secret belongs only to its original destination.
-                if (field == url && key.Text == savedKey) key.Text = "";
+                if ((field == url || field == route) && key.Text == savedKey) key.Text = "";
                 if ((field == host || field == port || field == user) && password.Text == savedPassword)
                     password.Text = "";
                 if ((field == host || field == port) && pin.Length != 0)

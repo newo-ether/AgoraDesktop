@@ -52,16 +52,20 @@ def publish(args, work, version):
                    "-c", "Release", "--no-build", cwd=ROOT)
     app = work / distro.NAME
     artifacts = work / "build"
+    bridge = []
+    if platform.machine() != ARCH[args.rid][0]:
+        check_elf(native / "agora-tailcat", args.rid)
+        bridge = ["-p:PrebuiltTailcat=" + str((native / "agora-tailcat").resolve())]
     distro.run("dotnet", "publish", PROJECT, "-r", args.rid, "-c", "Release", "--self-contained", "true",
                "--artifacts-path", artifacts, "-o", app, "-p:AgoraPackagePlatform=Linux", "-p:DebugType=None",
-               "-p:DebugSymbols=false", "-p:PrebuiltLinuxNative=true", "-p:LinuxNativeDir=" + str(native.resolve()),
+               "-p:DebugSymbols=false", "-p:PrebuiltLinuxNative=true", "-p:LinuxNativeDir=" + str(native.resolve()), *bridge,
                cwd=ROOT)
     for file in app.rglob("*.pdb"):
         file.unlink()
     for name in ("System.Speech.dll", "NAudio.WinMM.dll", "Microsoft.Web.WebView2.Core.dll"):
         if (app / name).exists():
             raise ValueError(f"Unexpected Windows payload: {name}")
-    for name in ("AgoraDesktop", *HELPERS, "libcoreclr.so", "libe_sqlite3.so", "libSkiaSharp.so"):
+    for name in ("AgoraDesktop", *HELPERS, "libcoreclr.so", "agora-tailcat", "libe_sqlite3.so", "libSkiaSharp.so"):
         check_elf(app / name, args.rid)
     for name in HELPERS:
         if sha(native / name) != sha(app / name):
@@ -71,7 +75,7 @@ def publish(args, work, version):
     for file in app.rglob("*"):
         if file.is_symlink():
             raise ValueError(f"Unexpected link: {file}")
-        file.chmod(0o755 if file.is_dir() or file.name in (*HELPERS, "AgoraDesktop") else 0o644)
+        file.chmod(0o755 if file.is_dir() or file.name in (*HELPERS, "AgoraDesktop", "agora-tailcat") else 0o644)
     app.chmod(0o755)
     (app / MANIFEST).write_bytes(inventory(app))
     return app
@@ -128,7 +132,7 @@ def verify(target, app):
         expected = (app / MANIFEST).read_bytes()
         if inventory(recovered) != expected or (recovered / MANIFEST).read_bytes() != expected:
             raise ValueError(f"Archive changed the payload: {target.name}")
-        for name in ("AgoraDesktop", *HELPERS):
+        for name in ("AgoraDesktop", "agora-tailcat", *HELPERS):
             if not (recovered / name).stat().st_mode & stat.S_IXUSR:
                 raise ValueError(f"Executable bit missing: {name}")
 

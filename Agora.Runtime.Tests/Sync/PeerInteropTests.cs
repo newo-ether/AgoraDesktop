@@ -34,7 +34,8 @@ public sealed class PeerInteropTests
                 catch (IOException) when (attempt < 20) { Thread.Sleep(20); }
         }
         Task Await(string key) => Wait(() => File.Exists(Path.Combine(lab, key)));
-        using var f = new StoreFixture(lab);
+        // Only coordination files need to cross the WSL mount. Exercise SQLite on native storage.
+        using var f = new StoreFixture(TestStorage.Root);
         await using var runtime = new Agora.Execution.DesktopRuntime(DesktopRuntimeTests.Paths());
         runtime.Skills.Create("desktop.md", "tool\r\n中", " 中文\r\n🙂 ");
         runtime.Skills.Create("A.md", "body");
@@ -42,7 +43,7 @@ public sealed class PeerInteropTests
         using (var sync = new PeerSyncService(f.Store, lab, runtime))
         {
             sync.ExchangeFailed += error => Send("failed", error.ToString());
-            await sync.InviteAsync("127.0.0.1");
+            await sync.InviteAsync(Environment.GetEnvironmentVariable("AGORA_TEST_TAILCAT") == "1" ? "Tailcat" : "127.0.0.1");
             await Wait(() => sync.Invitation != null || !sync.Enabled);
             Assert.NotNull(sync.Invitation);
             Send("invitation", sync.Invitation);

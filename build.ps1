@@ -134,7 +134,7 @@ function Get-PackageManifest($Root, [switch]$Installer) {
 }
 
 function Test-PackageFiles($App) {
-    foreach ($name in 'AgoraDesktop.exe','AgoraDesktop.dll','coreclr.dll','libSkiaSharp.dll',
+    foreach ($name in 'AgoraDesktop.exe','AgoraDesktop.dll','coreclr.dll','libSkiaSharp.dll','agoratc.dll','TAILCAT-LICENSE',
         'runtimes\win-x64\native\WebView2Loader.dll','Notices\WebUI\LICENSE','Notices\Dependencies.txt') {
         if (!(Test-Path -LiteralPath "$App\$name" -PathType Leaf)) { throw "Missing payload file $name" }
     }

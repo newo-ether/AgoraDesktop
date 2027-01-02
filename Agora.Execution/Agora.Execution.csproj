@@ -25,4 +25,25 @@
     <InternalsVisibleTo Include="Agora.Runtime.Tests" />
     <InternalsVisibleTo Include="AgoraDesktop.UiTests" />
   </ItemGroup>
+  <PropertyGroup>
+    <TunnelDir>$(MSBuildProjectDirectory)/../native/tailcat</TunnelDir>
+    <TunnelFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">agoratc.dll</TunnelFile>
+    <TunnelFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">agora-tailcat</TunnelFile>
+    <TunnelCgo Condition="'$(TunnelFile)' == 'agoratc.dll'">1</TunnelCgo>
+    <TunnelCgo Condition="'$(TunnelFile)' == 'agora-tailcat'">0</TunnelCgo>
+    <TunnelMode Condition="'$(TunnelFile)' == 'agoratc.dll'">-buildmode=c-shared</TunnelMode>
+    <TunnelPath Condition="'$(PrebuiltTailcat)' != ''">$(PrebuiltTailcat)</TunnelPath>
+    <TunnelPath Condition="'$(PrebuiltTailcat)' == ''">$(MSBuildProjectDirectory)/obj/tunnel/$(TunnelFile)</TunnelPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TunnelFile)' != ''">
+    <TunnelSource Include="$(TunnelDir)/**/*.go;$(TunnelDir)/go.*;$(TunnelDir)/tags.txt" />
+    <None Include="$(TunnelPath)" Link="$(TunnelFile)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(TunnelDir)/TAILCAT-LICENSE" Link="TAILCAT-LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildTailcat" BeforeTargets="PrepareForBuild" Condition="'$(TunnelFile)' != '' and '$(PrebuiltTailcat)' == ''"
+          Inputs="@(TunnelSource)" Outputs="$(TunnelPath)">
+    <ReadLinesFromFile File="$(TunnelDir)/tags.txt"><Output TaskParameter="Lines" ItemName="TunnelTags" /></ReadLinesFromFile>
+    <Exec WorkingDirectory="$(TunnelDir)" EnvironmentVariables="CGO_ENABLED=$(TunnelCgo)"
+          Command="go build -mod=readonly $(TunnelMode) -trimpath -buildvcs=false -tags @(TunnelTags) -ldflags=&quot;-s -w -buildid=&quot; -o &quot;$(TunnelPath)&quot; ." />
+  </Target>
 </Project>

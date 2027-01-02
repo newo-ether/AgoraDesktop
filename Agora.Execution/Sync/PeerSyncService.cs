@@ -181,9 +181,9 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
             }
             else
             {
-                Check(!Paired && IPAddress.TryParse(address, out var ip) &&
+                Check(!Paired && (address == "Tailcat" || IPAddress.TryParse(address, out var ip) &&
                     ip.AddressFamily == AddressFamily.InterNetwork &&
-                    ip.GetAddressBytes()[0] is > 0 and < 224 && ip.ToString() == address);
+                    ip.GetAddressBytes()[0] is > 0 and < 224 && ip.ToString() == address));
                 CancelLocked();
             }
             var current = profile;
@@ -234,10 +234,8 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
         string failed = "Connection failed";
         try
         {
-            using var server = new TcpListener(IPAddress.Parse(host), Port);
-            server.ExclusiveAddressUse = true;
-            server.Start(4);
-            using var stop = token.Register(server.Stop);
+            if (host == "Tailcat" && current is { Tunnel: null }) throw new InvalidDataException();
+            using var server = await PeerEndpoint.Open(host, current?.Tunnel, token);
             if (current == null)
             {
                 failed = "Pairing failed";
@@ -283,15 +281,16 @@ public sealed class PeerSyncService : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task<PeerProfile> Enroll(TcpListener listener, string host, CancellationToken token)
+    private async Task<PeerProfile> Enroll(PeerEndpoint listener, string host, CancellationToken token)
     {
         var (created, recovery) = PeerIdentity.Create(host);
+        created = created with { Tunnel = listener.Profile };
         using var identity = new PeerIdentity(created);
-        var invite = identity.Invitation(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 120);
+        var invite = identity.Invitation(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 120, listener.Address);
         lock (gate)
         {
             token.ThrowIfCancellationRequested();
-            Invitation = PeerIdentity.Token("agora-pair-v1.", Pack(invite));
+            Invitation = PeerIdentity.Token(listener.Address == null ? "agora-pair-v1." : "agora-pair-v2.", Pack(invite));
             Recovery = recovery;
         }
         Publish(token, "Waiting for phone");

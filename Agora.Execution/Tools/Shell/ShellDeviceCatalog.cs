@@ -107,8 +107,10 @@ public sealed class ShellDeviceCatalog
                 new Uri(row.GetProperty("endpoint").GetString()!, UriKind.Absolute), row.GetProperty("enabled").GetBoolean(),
                 row.TryGetProperty("description", out var description) ? description.GetString() ?? "" : "");
             ValidateConch(server);
-            var key = records.Read(row, ShellCredentials.For(server))?.ApiKey;
-            var client = string.IsNullOrWhiteSpace(key) ? null : new ConchClient(http, server.Endpoint, key);
+            var credential = records.Read(row, ShellCredentials.For(server));
+            var key = credential?.ApiKey;
+            server = server with { Tunnel = credential?.Tunnel };
+            var client = string.IsNullOrWhiteSpace(key) ? null : ConchClient.For(http, server, key);
             if (!devices.TryAdd((false, server.Id), new(new(server, client != null), new(Conch, server.Id, row), client)))
                 throw new InvalidDataException("Duplicate Conch identity.");
         }
@@ -227,12 +229,12 @@ public sealed class ShellDeviceCatalog
             var source = Previous(false, server.Id, server.Name, replace, edit);
             bool reuse = sessionKey == null && source?.Entry.Conch?.Endpoint == server.Endpoint;
             var client = reuse ? source!.Client : string.IsNullOrEmpty(sessionKey) ? null :
-                new ConchClient(http, server.Endpoint, sessionKey);
+                ConchClient.For(http, server, sessionKey);
             if (server.Enabled && client == null) throw new ArgumentException("An API key is required to enable Conch.");
             var row = JsonSerializer.SerializeToNode(server, JsonSerializerOptions.Web)!.AsObject();
             records.Change(source?.Record ?? new(Conch, server.Id), Conch, row,
                 string.IsNullOrEmpty(sessionKey) ? null : new ShellCredentials {
-                    Binding = ShellCredentials.For(server), ApiKey = sessionKey }, reuse);
+                    Binding = ShellCredentials.For(server), ApiKey = sessionKey, Tunnel = server.Tunnel }, reuse);
             if (replace) devices.Remove((true, server.Id));
             devices[(false, server.Id)] = new(new(server, client != null), new(Conch, server.Id, row), client);
         }

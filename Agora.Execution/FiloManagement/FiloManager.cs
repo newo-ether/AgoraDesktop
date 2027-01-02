@@ -37,11 +37,14 @@ public enum FiloAction { Install, Configure, Upgrade, Start, Stop, Restart, Unin
 
 public sealed class FiloPairing
 {
-    internal FiloPairing(string address, int port, string token)
+    internal FiloPairing(string address, int port, string token, string? tunnel = null, string? mode = null)
     {
         if (!IPAddress.TryParse(address, out _) || port is < 1 or > 65535 ||
             token.Length != 64 || !token.All(char.IsAsciiHexDigit))
             throw new InvalidDataException();
+        if (!string.IsNullOrEmpty(tunnel) && !Tailcat.Valid(tunnel)) throw new InvalidDataException();
+        Tunnel = string.IsNullOrEmpty(tunnel) ? null : tunnel;
+        Transport = mode;
         Address = address;
         Port = port;
         Token = token;
@@ -50,6 +53,8 @@ public sealed class FiloPairing
     public string Address { get; }
     public int Port { get; }
     public string Token { get; }
+    public string? Tunnel { get; }
+    public string? Transport { get; }
     public override string ToString() => "Filo pairing";
 }
 

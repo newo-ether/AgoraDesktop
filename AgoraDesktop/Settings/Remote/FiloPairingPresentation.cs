@@ -20,7 +20,10 @@ internal static class FiloPairingPresentation
         var addresses = FiloDeviceCode.Addresses(pairing, PairingVisuals.LocalAddresses());
         IPAddress? address = addresses.FirstOrDefault();
         var dialog = new FiloSettingsDialog(Get("Pair Device"), surface.ReducedMotion, 540);
-        bool manual = address == null;
+        bool tunnel = pairing.Transport == "tailcat";
+        bool visible = false;
+        bool manual = !tunnel && address == null;
+        long expires = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60;
         bool cleared = false;
         Action? closeMenu = null;
         var guide = FiloSettingsDialog.Description("");
@@ -38,6 +41,13 @@ internal static class FiloPairingPresentation
         var addressRow = new Grid { ColumnDefinitions = new("*,Auto") };
         var change = MaterialControls.DialogAction("Manual Entry", "FiloPairMode");
         addressRow.Children.Add(endpoint);
+        var warning = FiloSettingsDialog.Description(Get("Keep this code private. It hides after one minute, but the access token remains valid."));
+        warning.Bind(TextBlock.ForegroundProperty, warning.GetResourceObservable("Muted"));
+        var reveal = MaterialControls.IconButton("RevealTailcat", Get("Show Value"),
+            SettingsControls.Glyph(RoundedIcons.Visibility, 24), 40);
+        Grid.SetColumn(reveal, 1);
+        addressRow.Children.Add(reveal);
+        Button? chooser = null;
         if (addresses.Length > 1)
         {
             var select = MaterialControls.IconButton("FiloChooseAddress", Get("Change Address"),
@@ -50,11 +60,25 @@ internal static class FiloPairingPresentation
                     address = ip;
                     Render();
                 }, Selected: ip.Equals(address))).ToArray());
+            chooser = select;
             Grid.SetColumn(select, 1);
             addressRow.Children.Add(select);
         }
-        var warning = FiloSettingsDialog.Description(Get("Keep this code private. It hides after one minute, but the access token remains valid."));
-        warning.Bind(TextBlock.ForegroundProperty, warning.GetResourceObservable("Muted"));
+        reveal.Click += (_, _) => { visible = !visible; Render(); };
+        DesktopPillTabs? routes = null;
+        routes = new DesktopPillTabs([Get("Local Network"), "Tailcat"], "FiloRoute", surface.ReducedMotion, i =>
+        {
+            if (cleared || cancel.IsCancellationRequested) return;
+            closeMenu?.Invoke();
+            tunnel = i == 1;
+            visible = false;
+            manual = !tunnel && address == null;
+            routes!.Select(i);
+            Render();
+        });
+        routes.Select(tunnel ? 1 : 0, false);
+        routes.Margin = new Thickness(0, 0, 0, 16);
+        dialog.Section.Children.Add(routes);
         dialog.Section.Children.Add(guide);
         dialog.Section.Children.Add(addressRow);
         dialog.Section.Children.Add(qr);
@@ -70,12 +94,31 @@ internal static class FiloPairingPresentation
         void Render()
         {
             if (cleared) return;
-            guide.Text = address == null
+            bool missing = tunnel ? pairing.Tunnel == null : pairing.Transport == "tailcat";
+            if (chooser != null) chooser.IsVisible = !tunnel;
+            reveal.IsVisible = tunnel && !missing;
+            addressRow.IsVisible = !missing;
+            change.IsVisible = !missing && (tunnel || address != null);
+            warning.IsVisible = !missing;
+            qr.Child = null;
+            key.Text = "";
+            endpoint.Text = "";
+            if (missing)
+            {
+                qr.IsVisible = key.IsVisible = false;
+                guide.Text = Get(pairing.Transport is "both" or "tailcat" && tunnel ? "Connection failed" :
+                    "Update Filo and enable this connection method in setup.");
+                return;
+            }
+            warning.Text = Get(tunnel ? "This address contains credentials. Keep it private." :
+                "Keep this code private. It hides after one minute, but the access token remains valid.");
+            guide.Text = tunnel && manual ? Get("Enter the Tailcat address and access token on your phone.")
+                : !tunnel && address == null
                 ? Get("No address is available for scanning. Enter a reachable service URL on your phone.")
                 : manual ? Get("Enter the service URL and access token on your phone.")
                 : UiText.Format("On your phone, open %1$s → %2$s → %3$s.",
                     Get("Remote"), Get("Add Device"), Get("Scan QR Code"));
-            endpoint.Text = address == null ? UiText.Detail(Get("Port"), pairing.Port)
+            endpoint.Text = tunnel ? visible ? pairing.Tunnel : "tc••••••••••••••" : address == null ? UiText.Detail(Get("Port"), pairing.Port)
                 : "http://" + new IPEndPoint(address, pairing.Port);
             string label = Get(manual ? "QR Code" : "Manual Entry");
             ((TextBlock)change.Content!).Text = label;
@@ -84,8 +127,10 @@ internal static class FiloPairingPresentation
             qr.IsVisible = !manual;
             key.Text = manual ? pairing.Token : "";
             key.IsVisible = manual;
-            if (manual || address == null) return;
-            var image = PairingVisuals.InvitationQr(FiloDeviceCode.Encode(pairing, address, Environment.MachineName));
+            if (manual || !tunnel && address == null) return;
+            var image = PairingVisuals.InvitationQr(tunnel
+                ? FiloDeviceCode.EncodeTailcat(pairing, Environment.MachineName, expires)
+                : FiloDeviceCode.Encode(pairing, address!, Environment.MachineName));
             image.HorizontalAlignment = HorizontalAlignment.Center;
             qr.Child = image;
         }
@@ -94,6 +139,7 @@ internal static class FiloPairingPresentation
         {
             if (cleared) return;
             cleared = true;
+            endpoint.Text = "";
             key.Text = "";
             qr.Child = null;
             closeMenu?.Invoke();

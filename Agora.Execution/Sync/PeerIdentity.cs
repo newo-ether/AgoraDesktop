@@ -10,7 +10,10 @@ namespace Agora.Execution.Sync;
 // A two-device installation. The protected profile never contains the recovery secret.
 internal sealed record PeerProfile(string Address, byte[] Certificate, byte[] SigningSeed, byte[] ReceivingSeed,
     byte[] Owner, byte[] Genesis, byte[]? Roster = null, byte[]? PhoneKeys = null, bool Enabled = true, bool SyncNewChats = false,
-    long DraftGeneration = 0);
+    long DraftGeneration = 0, string? Tunnel = null)
+{
+    public override string ToString() => "PeerProfile";
+}
 
 internal sealed class PeerIdentity : IDisposable
 {
@@ -118,8 +121,8 @@ internal sealed class PeerIdentity : IDisposable
         return ArrayOf(statement[3]);
     }
 
-    internal object?[] Invitation(long expiry) =>
-        [1, Profile.Owner, Keys, Random(), expiry, new object?[][] { [Profile.Address, 39453] }];
+    internal object?[] Invitation(long expiry, string? tunnel = null) =>
+        [tunnel == null ? 1 : 2, Profile.Owner, Keys, Random(), expiry, new object?[][] { [tunnel ?? Profile.Address, 39453] }];
 
     internal (PeerProfile Profile, string Comparison, object?[] Grant) Join(object?[] invite, object?[] join)
     {

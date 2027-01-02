@@ -13,6 +13,15 @@ public sealed class ConchClient
     private readonly Uri endpoint;
     private readonly string apiKey;
     internal string KeyForEdit => apiKey;
+    internal bool CanDelegate => !endpoint.Host.EndsWith(".tailcat.invalid", StringComparison.Ordinal);
+    internal static ConchClient For(HttpClient http, ConchServerConfiguration server, string key)
+    {
+        if (server.Tunnel is { } address && Tailcat.Origin(address) == server.Endpoint)
+            return new ConchClient(Tailcat.Client(address), server.Endpoint, key);
+        if (server.Endpoint.Host.EndsWith(".tailcat.invalid", StringComparison.Ordinal)) throw new InvalidDataException();
+        return new ConchClient(http, server.Endpoint, key);
+    }
+
     public ConchClient(HttpClient http, Uri endpoint, string apiKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
@@ -182,6 +191,7 @@ public sealed class ConchClient
     // A destination receives a single pre-authorized read, never the source's API key.
     internal async Task<object> SealReadAsync(bool probe, object args, CancellationToken token)
     {
+        if (!CanDelegate) throw new InvalidOperationException("Tailcat requires client-mediated transfer.");
         var path = "/file/transfer/" + (probe ? "capabilities" : "read");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));

@@ -166,7 +166,7 @@ internal sealed class ShellTransfers(string root, ShellToolAccess access, ShellC
         var caps = await client.TransferAsync("capabilities", new { }, token).ConfigureAwait(false);
         if (caps["chunk_bytes"]?.GetValue<int>() != TransferChunk || caps["max_bytes"]?.GetValue<long>() < TransferMax || caps["max_bytes"] is null)
             throw new IOException("Incompatible Conch transfer protocol.");
-        return caps["direct"]?.GetValue<bool>() == true;
+        return client.CanDelegate && caps["direct"]?.GetValue<bool>() == true;
     }
 
     private static async Task VerifyTransferAsync(FileStream file, long size, string hash, CancellationToken token)

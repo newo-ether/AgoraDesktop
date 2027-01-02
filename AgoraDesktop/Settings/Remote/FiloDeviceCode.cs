@@ -37,6 +37,16 @@ internal static class FiloDeviceCode
 
     // This code has the same authority as the existing manual token. It is neither
     // a Device Sync invitation nor a URL, and must never reach logging or the clipboard.
+    internal static string EncodeTailcat(FiloPairing pairing, string computer, long expiry)
+    {
+        if (pairing.Tunnel == null) throw new InvalidOperationException();
+        string label = computer.Length <= 64 && computer.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.')
+            ? computer : "";
+        var name = Convert.ToBase64String(Encoding.UTF8.GetBytes(label)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        if (name.Length + pairing.Tunnel.Length > 406) name = "";
+        return FormattableString.Invariant($"agora-filo-v2.{pairing.Tunnel}.{pairing.Token}.{expiry}.{name}");
+    }
+
     internal static string Encode(FiloPairing pairing, IPAddress address, string computer)
     {
         if (!Usable(address)) throw new ArgumentException(nameof(address));

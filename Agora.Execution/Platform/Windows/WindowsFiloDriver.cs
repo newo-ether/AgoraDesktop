@@ -52,8 +52,8 @@ internal sealed class WindowsFiloDriver : FiloDriver
     {
         var value = await InvokeAsync("Pair", expected, [], null, cancel).ConfigureAwait(false);
         var parts = value.Split('|');
-        if (parts.Length != 3 || !int.TryParse(parts[1], out int port)) throw new InvalidDataException();
-        return new(parts[0], port, parts[2]);
+        if (parts.Length is not (3 or 5) || !int.TryParse(parts[1], out int port)) throw new InvalidDataException();
+        return new(parts[0], port, parts[2], parts.ElementAtOrDefault(3), parts.ElementAtOrDefault(4));
     }
 
     // A fixed PowerShell resource is the sole entry point. No executable path, code or
@@ -152,7 +152,7 @@ internal sealed class WindowsFiloDriver : FiloDriver
         await channel.WaitForConnectionAsync(cancel).ConfigureAwait(false);
         if (!GetNamedPipeClientProcessId(channel.SafePipeHandle, out uint client) || client != pid)
             throw new UnauthorizedAccessException();
-        byte[] bytes = new byte[256];
+        byte[] bytes = new byte[512];
         try
         {
             int length = await channel.ReadAtLeastAsync(bytes, bytes.Length, false, cancel).ConfigureAwait(false);

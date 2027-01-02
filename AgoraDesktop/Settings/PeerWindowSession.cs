@@ -31,7 +31,7 @@ internal sealed class PeerWindowSession(
     internal PeerSettingsPresentation? View { get; private set; }
     internal PeerSettingsActions Actions { get; } = new();
     internal NewChatPolicy Policy => policy();
-    private string? addressDraft;
+    private readonly PeerRouteChoice route = new();
     private Task? restoration;
     private Task? closing;
 
@@ -206,7 +206,7 @@ internal sealed class PeerWindowSession(
         }
         else if (invitation != null)
         {
-            controls.Add(Fields.Row("PeerQr", ProxyIcons.Lan, addressDraft ?? service.Address,
+            controls.Add(Fields.Row("PeerQr", ProxyIcons.Lan, route.Tailcat ? "Tailcat" : route.Draft ?? service.Address,
                 InvitationQr(invitation), 8));
             controls.Add(Page.Row("PeerCopy", Get("Copy Invitation"), Get("Expires in two minutes."),
                 RoundedIcons.ContentCopy, async () =>
@@ -220,18 +220,16 @@ internal sealed class PeerWindowSession(
         }
         else
         {
-            var address = Fields.Input("PeerAddress", addressDraft ?? (string.IsNullOrEmpty(service.Address)
-                ? FirstLanAddress() : service.Address));
-            address.MaxLength = 15;
-            address.TextChanged += (_, _) => { if (view.Current) addressDraft = address.Text; };
-            controls.Add(Fields.FieldGroup("PeerInterface", ProxyIcons.Lan, Fields.LabeledInput("Local IPv4 Address", address)));
-            controls.Add(Page.Row("PeerInvite", Get("Pair Device"), Get("Use the same private network on both devices."),
+            controls.Add(route.Selector(host, () => view.Current, () => Render(page)));
+            var address = route.Address(service.Address, FirstLanAddress, () => view.Current);
+            if (!route.Tailcat) controls.Add(Fields.FieldGroup("PeerInterface", ProxyIcons.Lan, Fields.LabeledInput("Local IPv4 Address", address)));
+            controls.Add(Page.Row("PeerInvite", Get("Pair Device"), Get(route.Tailcat ? "Uses a relay when a direct connection is unavailable." : "Use the same private network on both devices."),
                 RoundedIcons.Link, async () =>
                 {
                     if (!view.Current) return;
-                    addressDraft = address.Text?.Trim() ?? "";
-                    if (!ValidAddress(addressDraft)) { host.Notice(Get("Connection failed")); return; }
-                    await Change(() => service.InviteAsync(addressDraft));
+                    route.Draft = address.Text?.Trim() ?? "";
+                    if (!route.Tailcat && !ValidAddress(route.Draft)) { host.Notice(Get("Connection failed")); return; }
+                    await Change(() => service.InviteAsync(route.Tailcat ? "Tailcat" : route.Draft));
                 }));
         }
         page.Body.Children.Add(Page.Group(service.Paired ? "Devices" : "Pair Device", controls.ToArray()));

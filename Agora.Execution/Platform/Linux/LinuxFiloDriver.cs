@@ -127,7 +127,9 @@ internal sealed class LinuxFiloDriver : FiloDriver
         var program = await InstalledAsync(expected.Revision, cancel).ConfigureAwait(false);
         using var result = await CommandAsync(program.Content, ["pair", .. Expected(expected)], cancel).ConfigureAwait(false);
         var info = result.RootElement;
-        return new(Text(info, "bind"), info.GetProperty("port").GetInt32(), Text(info, "token"));
+        return new(Text(info, "bind"), info.GetProperty("port").GetInt32(), Text(info, "token"),
+            info.TryGetProperty("tailcat", out var route) ? route.GetString() : null,
+            info.TryGetProperty("transport", out var mode) ? mode.GetString() : null);
     }
 
     internal override async Task ApplyAsync(FiloPlan plan, string[] selection)

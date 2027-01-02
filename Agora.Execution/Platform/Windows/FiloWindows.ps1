@@ -67,13 +67,21 @@ function Send-Pairing($Config) {
     Assert-LocalFile $file
     $value = [IO.File]::ReadAllText($file).Trim()
     if ($value -notmatch '^[0-9a-fA-F]{64}$') { exit 15 }
+    $mode = [string]$Config.transport
+    $route = ''
+    $identityPath = Join-Path $state 'tailcat.json'
+    if ($mode -in @('tailcat','both') -and (Test-Path -LiteralPath $identityPath)) {
+        Assert-LocalFile $identityPath
+        $route = ([IO.File]::ReadAllText($identityPath) | ConvertFrom-Json).Address
+        if ($route -cnotmatch '^tc[A-Za-z0-9_-]{88,238}$') { exit 15 }
+    }
     # Transfer only on the one-time current-user pipe, with no impersonation.
     $peer = [IO.Pipes.NamedPipeClientStream]::new('.', 'Agora-Filo-__PIPE__',
         [IO.Pipes.PipeDirection]::Out, [IO.Pipes.PipeOptions]::None,
         [Security.Principal.TokenImpersonationLevel]::Identification)
     try {
         $peer.Connect(5000)
-        $bytes = [Text.Encoding]::ASCII.GetBytes(([string]$Config.bind + '|' + [int]$Config.port + '|' + $value))
+        $bytes = [Text.Encoding]::ASCII.GetBytes(([string]$Config.bind + '|' + [int]$Config.port + '|' + $value + '|' + $route + '|' + $mode))
         $peer.Write($bytes,0,$bytes.Length)
         $peer.Flush()
     } finally { $peer.Dispose() }

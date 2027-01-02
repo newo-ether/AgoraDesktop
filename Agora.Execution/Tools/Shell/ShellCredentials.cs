@@ -10,6 +10,7 @@ namespace Agora.Execution;
 internal sealed class ShellCredentials
 {
     public required string Binding { get; init; }
+    public string? Tunnel { get; init; }
     public string? ApiKey { get; init; }
     public string? Password { get; init; }
     public string? PrivateKey { get; init; }

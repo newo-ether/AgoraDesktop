@@ -23,6 +23,7 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
         public int Reads;
         public bool FailReads;
         public int Commands;
+        public string? Tunnel;
         public string BindAddress = "192.168.1.42";
         public DateTimeOffset? RetryAt;
         public bool UpToDate;
@@ -59,7 +60,7 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
             }, plan.Target, clients);
         }
         public Task<FiloPairing> PairAsync(FiloStatus expected, CancellationToken cancel) =>
-            Task.FromResult(new FiloPairing(BindAddress, 7435, new('c', 64)));
+            Task.FromResult(new FiloPairing(BindAddress, 7435, new('c', 64), Tunnel, Tunnel != null ? "both" : null));
     }
 
     internal static async Task CheckRemoteSettingsAsync(IClassicDesktopStyleApplicationLifetime desktop, int width)
@@ -216,6 +217,18 @@ internal sealed class RemoteSettingsTests(MainWindow testWindow, FakeProvider te
         Click("CloseFiloPairing");
         await UntilAsync(() => key.Text == "" && qr.Child == null && Lookup<Control>("FiloToken") == null,
             "pairing cleared on dismissal");
+        service.Tunnel = "tc" + new string('x', 152);
+        await Next("FiloPair");
+        await Next("FiloRouteTailcat");
+        await UntilAsync(() => Find<Border>("FiloQr").Child is Image { Bounds.Width: > 0 }, "Tailcat QR");
+        var label = Find<TextBlock>("FiloEndpoint");
+        Check(label.Text!.Contains('•') && !label.Text.Contains(service.Tunnel), "Route is hidden");
+        await Snapshot("remote-tailcat");
+        await Next("RevealTailcat");
+        Check(label.Text == service.Tunnel, "Explicit reveal");
+        await Next("CloseFiloPairing");
+        await UntilAsync(() => label.Text == "" && Lookup<Control>("FiloToken") == null, "Route cleared");
+        service.Tunnel = null;
         service.BindAddress = "127.0.0.1";
         await Next("FiloPair");
         await ButtonAsync("CloseFiloPairing");

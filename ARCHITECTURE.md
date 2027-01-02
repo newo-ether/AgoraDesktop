@@ -176,3 +176,26 @@ when the corresponding visit or service ends. Never pass a runtime through a
 page options object. See [remote consumers](development/remote-consumers.md) for
 HTTP, socket and Filo boundaries. Check [durable type and consumer limits](development/architecture-enforcement.md)
 on every change, including reductions below discovery size.
+
+## Optional Tailcat transport
+
+The per-device selector keeps IP/URL as default. SSH and legacy pairing
+stay unchanged. A masked Tailcat address is a secret independent of API keys.
+Use a compact region-index address with PSK, never DNS, redirects, proxies,
+logs or tool output. Keep the credential in the private device profile.
+Only explicit use starts networking. No IP fallback on errors.
+Conch 14216 and Filo 7435 use their existing authenticated protocols.
+Do not delegate a Tailcat endpoint to a file-transfer peer.
+Desktop offers LAN or Tailcat for pairing. Android recognizes the invitation
+and connects to Desktop on virtual 39453 with the same pinned TLS, comparison
+and approval. Cancel closes pending connections. Old Filo lacks the route
+and requires an update and explicit configuration.
+Test missing capability, malformed codes, private state, cancellation and
+old LAN flows separately from active tunnel and relay/direct path evidence.
+
+Build the bridge from `native/tailcat` using Go 1.27.4 and the checked-in tags.
+Windows builds a c-shared DLL with a C compiler. Linux runs the packaged
+`agora-tailcat` executable on demand to isolate Go and CoreCLR signal
+handlers. Its private stdio carries requests, never argv. EOF releases
+the child. For cross-packaging include the target Go helper alongside
+the prebuilt GTK helpers. Old installations without it remain upgradeable.

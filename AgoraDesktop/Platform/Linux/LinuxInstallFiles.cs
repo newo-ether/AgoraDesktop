@@ -94,7 +94,8 @@ internal sealed class LinuxInstallFiles
             if (linkIfPossible && Link(source, target) == 0) continue;
             File.Copy(source, target, overwrite: false);
             var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            if (Programs.Contains(name)) mode |= UnixFileMode.UserExecute;
+            // Old installs lack the optional helper but must remain upgradeable.
+            if (name == "agora-tailcat" || Programs.Contains(name)) mode |= UnixFileMode.UserExecute;
             File.SetUnixFileMode(target, mode);
         }
         if (new LinuxInstallFiles(empty).Identity != Identity)
