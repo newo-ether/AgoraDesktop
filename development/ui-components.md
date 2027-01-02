@@ -11,6 +11,33 @@ keyboard behavior and result everywhere it occurs. A failed save keeps the
 draft available for correction. Cancelling a dialog leaves the saved value
 alone. Switching pages retires the old page's input and focus callbacks.
 
+## Before any UI change
+
+This applies to new screens, small fixes, state changes, popups, and shared WebUI.
+Before writing UI code, record these decisions in the owning feature or page contract.
+For a small fix, link the existing rule and describe just the intended difference.
+
+1. **Interaction.** Trace the user's route from entry to completion. Specify what each action
+   does, which controls are available, what stays visible, and how focus, Back, cancel, retry
+   and dismissal work. Include pending, empty, failed and restored states when applicable.
+2. **Layout.** Choose an approved screen in the app for comparison. Sketch or describe the
+   content hierarchy, grouping, alignment, action placement, spacing and responsive behavior.
+   Resolve long translations, larger text, keyboard insets and narrow widths before coding.
+3. **Appearance and motion.** Match the reference's typography, visual hierarchy, colors,
+   icon sizes, corner shapes, highlights and transition behavior. Define which elements stay
+   anchored while state changes. Keep input responsive, avoid jumps, clipping and stale frames,
+   and honor reduced motion.
+4. **Reuse.** Search this catalog and the existing screens for the same interaction. Use the
+   shared component first. When a screen-local control fits another surface, extract the common
+   layout, styling, interaction and accessibility behavior into the shared UI layer and migrate
+   both callers together. Keep feature decisions and data with each caller. Prefer a small variant
+   or content slot over a second implementation. Record the concrete constraint for any exception.
+
+Before committing, compare the changed view with its reference, including the transition into
+and out of each changed state. Exercise the original and new callers of an extracted control.
+Check both themes, supported inputs, sizing, localization and accessibility. Record actual
+results and any visual checks still pending in [the closeout](operations.md#required-closeout-for-every-task).
+
 ## Find the existing surface
 
 Paths below start at [AgoraDesktop](../AgoraDesktop/). Use the
